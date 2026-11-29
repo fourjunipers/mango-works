@@ -15,7 +15,30 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 ## Phase 3, stage 2b: the order core and the test port (branch `platform/phase-3-stage-2b-core`, 25 Nov 2026)
 
-The third build stage of Phase 3 (`docs/phase-3-plan.md` §2, §3.3, §3.8 row 3, §4.2, §5.1, §8 row 2b). From `main` at `e2cf33d` (PR 77 merged; 71 migrations). **One migration, `20261125000100_platform_order_core.sql`, local only.** Nothing on staging or live was touched. **It deletes rows** (item 1), so its staging push is a separate step on the owner's word.
+The third build stage of Phase 3 (`docs/phase-3-plan.md` §2, §3.3, §3.8 row 3, §4.2, §5.1, §8 row 2b). From `main` at `e2cf33d` (PR 77 merged; 71 migrations). **One migration, `20261125000100_platform_order_core.sql`.** **Migration on staging since 29 Nov 2026, 72/72** (see "On staging" below); **not on live.** It can delete rows (item 1); on staging it deleted none.
+
+**On staging since 29 Nov 2026; not on live.** Migration 20261125000100 pushed to staging, 72/72. It was pushed to staging (`mango-works-staging`, `qafhmdxsodeqkeznafaq`) at 14:31 UTC on 29 Nov 2026 (21:31 in Bangkok, 09:31 Eastern), on the owner's word ("push to staging", this migration only), from `main` at `1d24c1e` (PR 79 squash-merged), with `supabase db push --db-url` (CLI 2.121.0; never `--linked`); the connection string was checked to name the staging project, and not live's, before each use, and was never printed. Live (`mfaqydyoweerlqsgwnay`) was not touched. The demo seed was not re-run; no test suite was run; no local stack was stopped or reset.
+
+- **Checks before** (`docs/runbook/pr79-staging-checks.sql`, read-only session, 14:30 UTC), every value as expected:
+  1. 71 migrations on record, newest `20261124000100`, this one not among them.
+  2. The md5 guard "ok" on all five functions (`reserve` `e0ca7239…`, `confirm_hold` `fb5aa3c6…`, `cancel_reservation` `858f50b0…`, `assign_units` `8e3813d7…`, `currency_locked` `fe3d2da0…`).
+  3. Nothing in the way: no other session held a lock on `reservations`, `unit_blocks`, `coupon_redemptions`, `orders` or `rentals`; no advisory lock; no other session in a transaction.
+  4. Bookings: **reservations 0 (none without a rental), coupon redemptions 0, unit blocks 21, all downtime** (BSR 20, big-fleet 1), no allocation, hold or transfer, none naming a reservation. So the migration's clearing had nothing to delete: 0 reservations, 0 blocks, 0 redemptions.
+  5. Baseline: tenants 3 (big-fleet, bsr, saigon-scooters); members 10; locations 4; products 34; units 215; customers, orders, rentals, order charges and order lines 0; order counters 3; coupons 2, coupon products 0; product pricing 15; price templates 5; **audit events 3,463**, highest id 3976, newest 25 Nov (the five reservation deletes of the PR 77 push).
+  6. None of the six order functions, the twelve private cores and helpers, the new columns (`orders.coupon_id`, `orders.coupon_amount`, `rentals.position`), the new constraints or the `orders_require_number` trigger existed; `reservations.rental_id` was nullable; the four Phase 2 entry points were there.
+  7. RLS on for all 36 tables in `platform`.
+- **Dry run:** exactly one migration to push, `20261125000100_platform_order_core.sql`.
+- **Push** (14:31:11 to 14:31:16 UTC): applied at the first attempt. No lock timeout (`55P03`), no guard stop.
+- **The migration's NOTICE lines were not captured:** the CLI (2.121.0) prints no notices, as found at stage 2a. The counts they report are the ones the checks read a minute before and straight after: **before, 0 reservations with no rental, 0 of their blocks, 0 coupon redemptions of no order (21 other blocks stay); after, 0 and 0 (21 other blocks stay).** The migration raises an error, and applies nothing, if either count is not 0 afterwards or the other blocks' count moved, and it did not.
+- **Checks after** (the same file with `-v post=1`, 14:31 UTC): the before-and-after diff held only the file's expected differences.
+  1. 72 on record, newest `20261125000100`.
+  2. `reserve`, `confirm_hold`, `cancel_reservation` and `assign_units` are gone (no function of those names is left in `platform`); `currency_locked()` is re-created (`3ce89008…`).
+  3. **Nothing deleted:** reservations 0, redemptions 0, downtime blocks 21 (BSR 20, big-fleet 1), as before. Every count of the baseline unchanged; **audit events still 3,463, highest id still 3976**: the migration wrote no audit event.
+  4. All six order functions, the twelve private cores and helpers, the three columns, the eight constraints and the deferred trigger exist; `reservations.rental_id` is NOT NULL.
+  5. The six order functions: `security definer`, empty search path, `lock_timeout = 6s`; execute for `authenticated` on all six and for `service_role` on all but `assign_order_units`; none for `anon` or `PUBLIC`. `currency_locked()` as it was (definer, empty search path, `authenticated` and `service_role`). The twelve private functions: empty search path on every one, `lock_timeout = 6s` on `reserve_core`, `confirm_hold`, `cancel_reservation` and `assign_units`, and no execute for `authenticated`, `anon` or `PUBLIC`. None of them reads `auth.uid()` or `auth.role()` directly.
+  6. `orders_coupon_fkey` has no on-delete action, like the key from `coupon_redemptions` to `coupons`; `orders_coupon_check` is `(coupon_id is null) = (coupon_amount is null)`; `cancelled_by` and `cancel_reason` have their lists; `request_status` has none. `orders_require_number` is deferrable, initially deferred, enabled.
+  7. RLS on for all 36 tables in `platform`, as before.
+- **Not checked here:** nothing in a browser against staging; no order function was called (each would write). Staging has no order yet: the seed, which now books through `create_order`, was not re-run.
 
 **Every booking is an order.** `platform.reserve()`, `confirm_hold()`, `cancel_reservation()` and `assign_units()` are dropped; the only ways in are `create_order()`, `hold_order()`, `reserve_order()`, `confirm_order()`, `cancel_order()` and `assign_order_units()`.
 
