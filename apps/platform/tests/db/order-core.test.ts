@@ -16,8 +16,12 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { readSnapshot, readSnapshotLine } from "@mango/core/quote-snapshot";
 import { exactlyOne } from "@mango/db/rows";
+import { bookOnline, type OnlineDb } from "@/lib/book-online";
+import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import {
+  closedGate,
   createCustomer,
   createTenant,
   createUser,
@@ -25,10 +29,13 @@ import {
   deleteTenant,
   deleteUser,
   GATE_TIMEOUTS,
+  holding,
   period,
+  seenWaitingForLock,
   serviceClient,
   sql,
   sqlAs,
+  sqlBackground,
   type TestTenant,
   type TestUser,
 } from "./helpers";
@@ -499,8 +506,11 @@ describe("create_order(): what an order writes", () => {
 describe("numbering", () => {
   it("50 orders at once in each shop: no number and no code twice, the numbers run on from the counter, and every order has its number", async () => {
     const before = deadlocks();
-    await Promise.all(
-      [shop, newYork, saigon].map(async (tenant) => {
+    // One shop after another. The test is 50 calls at once in a shop; all
+    // three shops together (150 calls) only queue at the API's connection
+    // pool, which gives up after 10 seconds on a busy machine (PGRST003).
+    for (const tenant of [shop, newYork, saigon]) {
+      {
         const helmet = await gear(100, tenant);
         const start = (await written(tenant)).next_number;
         const answers = await Promise.all(
@@ -535,8 +545,8 @@ describe("numbering", () => {
         ).data!;
         expect(stored.every((o) => o.number !== null)).toBe(true);
         expect((await written(tenant)).next_number).toBe(start + 50);
-      }),
-    );
+      }
+    }
     expect(deadlocks()).toBe(before);
   }, 180_000);
 
@@ -683,6 +693,9 @@ describe("the line cap", () => {
     });
     console.log(`create_order, 200 lines: ${took} ms`);
     expect(took).toBeGreaterThan(0);
+    // A loose bound, so a regression shows before stage 5 revisits the cap:
+    // about 2.7 s on an idle machine, inside the database (no API limit).
+    expect(took).toBeLessThan(6_000);
     const tooMany = await order(staff(), shop, walkIn(lines(201)));
     expect(tooMany.error?.message).toBe("invalid_request");
     expect((await written()).orders).toBe(before.orders + 1);
@@ -792,6 +805,30 @@ describe("a refusal leaves nothing written", () => {
         charge(500, { kind: "difference" }),
       ],
       ["an unknown field", charge(500, { paid: true })],
+      [
+        "lines that do not add up to the total: 500, with one line of 5",
+        charge(500, {
+          lines: [{ rental: 0, kind: "period", amount: "5", tax_amount: "0" }],
+        }),
+      ],
+      [
+        "on-top VAT left out of the sum",
+        charge(107, {
+          tax_total: "7",
+          snapshot: { version: 1 },
+          rate_groups: [{ rate_bp: 700, net: "100", vat: "7", gross: "107" }],
+          lines: [
+            {
+              rental: 0,
+              kind: "period",
+              amount: "107",
+              tax_inclusive: false,
+              tax_amount: "7",
+            },
+          ],
+        }),
+      ],
+      ["no line at all for a total", charge(500, { lines: [] })],
     ];
     for (const [what, wrong] of bad) {
       const { data, error } = await order(
@@ -1622,6 +1659,7 @@ describe("charges", () => {
                     kind: "extra",
                     quantity: 2,
                     amount: "100",
+                    tax_inclusive: false,
                     tax_amount: "7",
                   },
                 ],
@@ -1828,6 +1866,483 @@ describe("the currency lock knows about orders", () => {
       await deleteTenant(fresh);
     }
   });
+});
+
+describe("stored snapshots are the ones snapshotQuote() wrote (review of PR 79)", () => {
+  let tenant: TestTenant;
+  let bike: { id: string; units: string[] };
+  let helmet: string;
+
+  beforeAll(async () => {
+    tenant = await createTenant("core-snapshots", {
+      country: "TH",
+      currency: "THB",
+      locale: "th-TH",
+      timezone: "Asia/Bangkok",
+    });
+    // Open every day, 10:00 to 18:00 at the shop (11:00 is 04:00 UTC).
+    await service
+      .from("location_hours")
+      .insert(
+        [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+          tenant_id: tenant.id,
+          location_id: tenant.locationId,
+          weekday,
+          open: "10:00",
+          close: "18:00",
+        })),
+      )
+      .throwOnError();
+    bike = await vehicle(4, tenant);
+    helmet = await gear(10, tenant);
+    for (const [productId, amount] of [
+      [bike.id, 30_000],
+      [helmet, 5_000],
+    ] as const) {
+      const priced = await tenant.members.owner.db.rpc("save_product_pricing", {
+        p_product_id: productId,
+        p_settings: {
+          pricing_method: "per_period",
+          price_amount: amount,
+          price_period: "day",
+        } as never,
+      });
+      if (priced.error) throw new Error(priced.error.message);
+    }
+    // One helmet comes free with the scooter; a second is charged.
+    const offered = await tenant.members.owner.db.rpc("save_product_extras", {
+      p_tenant_id: tenant.id,
+      p_product_id: bike.id,
+      p_extras: [{ extra_product_id: helmet, included_quantity: 1 }],
+    } as never);
+    if (offered.error) throw new Error(offered.error.message);
+  }, 120_000);
+
+  afterAll(async () => {
+    await deleteTenant(tenant);
+  });
+
+  /** The order's charge and lines read back through @mango/core's readers. */
+  async function readBack(orderId: string) {
+    const charge = await exactlyOne(
+      service
+        .from("order_charges")
+        .select("id, total, tax_total, deposit, snapshot")
+        .eq("order_id", orderId)
+        .throwOnError(),
+    );
+    const lines = (
+      await service
+        .from("order_lines")
+        .select("position, kind, amount, rental_id, snapshot")
+        .eq("order_id", orderId)
+        .order("position")
+        .throwOnError()
+    ).data!;
+    return {
+      charge: charge.data!,
+      lines,
+      // These throw on a field that is missing, unknown or of another type.
+      snapshot: readSnapshot(charge.data!.snapshot),
+      lineSnapshots: lines.map((l) => readSnapshotLine(l.snapshot)),
+    };
+  }
+
+  it("bookAsStaff() and bookOnline(), with a coupon and an extra: the charge's snapshot and every line's snapshot read back, null keys and all, and say what the quote said", async () => {
+    const code = `SNAP${tag}`.toUpperCase();
+    const couponId = await coupon(tenant, { code });
+    const lines = (day: number) => [
+      {
+        productId: bike.id,
+        start: at(day, 4),
+        end: at(day + 2, 4),
+        quantity: 1,
+      },
+      {
+        productId: helmet,
+        start: at(day, 4),
+        end: at(day + 2, 4),
+        quantity: 2,
+        parent: 0,
+      },
+    ];
+    const counter = await bookAsStaff(
+      tenant.members.staff.db as unknown as StaffDb,
+      tenant.id,
+      {
+        channel: "walk_in",
+        locationId: tenant.locationId,
+        lines: lines(1),
+        couponCode: code,
+      },
+    );
+    if (!counter.ok) throw new Error(`bookAsStaff: ${counter.reason}`);
+    const online = await bookOnline(
+      {
+        tenantId: tenant.id,
+        locationId: tenant.locationId,
+        channel: "booking_page",
+        mode: "instant",
+        lines: lines(1),
+        couponCode: code,
+      },
+      { db: service as unknown as OnlineDb },
+    );
+    if (!online.ok) throw new Error(`bookOnline: ${online.reason}`);
+
+    for (const [what, orderId, quoted] of [
+      ["staff", counter.booking_id, counter.quote],
+      ["online", online.bookingId, online.quote],
+    ] as const) {
+      const stored = await readBack(orderId);
+      // Two days: the scooter 600.00 and one charged helmet 100.00, less 10%.
+      expect(quoted.totals.total, what).toBe(BigInt(63_000));
+      expect(stored.snapshot.totals.total, what).toBe(quoted.totals.total);
+      expect(stored.snapshot.totals.vat, what).toBe(quoted.totals.vat);
+      expect(stored.snapshot.lines, what).toHaveLength(2);
+      expect(BigInt(stored.charge.total), what).toBe(quoted.totals.total);
+      // The coupon is in the snapshot, by its id and code.
+      expect(
+        stored.snapshot.discounts.map((d) => [
+          d.source,
+          d.couponId,
+          d.couponCode,
+        ]),
+        what,
+      ).toEqual([["coupon", couponId, code]]);
+      // The lines: the scooter's period and the helmets as its extra.
+      expect(
+        stored.lines.map((l) => l.kind),
+        what,
+      ).toEqual(["period", "extra"]);
+      expect(
+        stored.lineSnapshots.map((l) => [
+          l.productId,
+          l.parentLineId,
+          l.quantity,
+          l.includedQuantity,
+          l.chargedQuantity,
+        ]),
+        what,
+      ).toEqual([
+        [bike.id, null, 1, 0, 1],
+        [helmet, "0", 2, 1, 1],
+      ]);
+      expect(
+        stored.lineSnapshots.map((l) => l.amount),
+        what,
+      ).toEqual(quoted.lines.map((l) => l.amount));
+      // The keys that are null are stored as null, not dropped: this is
+      // what jsonb_strip_nulls took out.
+      const first = stored.lines[0].snapshot as Record<string, unknown>;
+      expect("parent_line_id" in first, what).toBe(true);
+      expect(first.parent_line_id, what).toBeNull();
+      expect("rental_start" in first, what).toBe(true);
+      // And the lines add up to the charge.
+      expect(
+        stored.lines.reduce((sum, l) => sum + l.amount, 0),
+        what,
+      ).toBe(stored.charge.total);
+    }
+    // One use each, for what the quote says the coupon took.
+    expect(
+      sql(
+        `select count(*) || ' ' || sum(amount) from platform.coupon_redemptions where coupon_id = '${couponId}' and released_at is null;`,
+      ).out,
+    ).toBe("2 14000");
+  }, 60_000);
+});
+
+describe("a draft's coupon is recorded on the order and taken again (the owner, 25 Nov 2026)", () => {
+  const live = (couponId: string) =>
+    sql(
+      `select coalesce(string_agg(booking_id::text || ' ' || amount, ',' order by redeemed_at), '') from platform.coupon_redemptions where coupon_id = '${couponId}' and released_at is null;`,
+    ).out;
+
+  it("a one-use coupon on a draft, used by another order meanwhile: reserving or holding the draft is refused coupon_used_up, and nothing is written", async () => {
+    const helmet = await gear(20);
+    const code = await coupon(shop, { max_uses: 1 });
+    const draft = await order(
+      staff(),
+      shop,
+      walkIn([line(shop, helmet, at(1), at(2))], {
+        action: "draft",
+        coupon: { coupon_id: code, amount: "70" },
+      }),
+    );
+    const id = draft.data!.order_id!;
+    // Recorded on the order; no use held.
+    expect(
+      sql(
+        `select coupon_id || ' ' || coupon_amount from platform.orders where id = '${id}';`,
+      ).out,
+    ).toBe(`${code} 70`);
+    expect(live(code)).toBe("");
+    // Someone else takes the coupon's one use.
+    const other = await order(
+      staff(),
+      shop,
+      walkIn([line(shop, helmet, at(1), at(2))], {
+        coupon: { coupon_id: code, amount: "50" },
+      }),
+    );
+    expect(other.data?.ok, other.data?.reason).toBe(true);
+    const before = await written();
+    for (const fn of ["reserve_order", "hold_order"] as const) {
+      const refused = await staff().rpc(fn, {
+        p_tenant_id: shop.id,
+        p_order_id: id,
+      });
+      expect(refused.error, fn).toBeNull();
+      expect(refused.data, fn).toEqual({
+        ok: false,
+        reason: "coupon_used_up",
+        line: null,
+      });
+      expect(await written(), fn).toEqual(before);
+    }
+    expect((await orderRow(id)).status).toBe("draft");
+    expect(live(code)).toBe(`${other.data!.order_id} 50`);
+  });
+
+  it("draft → reserve, draft → hold → confirm, and a hold that ran out held again: each ends with exactly one live use, the order's own, for the amount recorded", async () => {
+    const helmet = await gear(30);
+    const draftWith = async (couponId: string, amount: string) =>
+      (
+        await order(
+          staff(),
+          shop,
+          walkIn([line(shop, helmet, at(1), at(2))], {
+            action: "draft",
+            coupon: { coupon_id: couponId, amount },
+          }),
+        )
+      ).data!.order_id!;
+    const call = (
+      fn: "reserve_order" | "hold_order" | "confirm_order",
+      id: string,
+    ) => staff().rpc(fn, { p_tenant_id: shop.id, p_order_id: id });
+
+    // Straight to booked.
+    const a = await coupon(shop, { max_uses: 1 });
+    const first = await draftWith(a, "40");
+    expect((await call("reserve_order", first)).data).toMatchObject({
+      ok: true,
+      status: "booked",
+    });
+    expect(live(a)).toBe(`${first} 40`);
+    // Used: a second draft with it can't be reserved.
+    const late = await draftWith(a, "40");
+    expect((await call("reserve_order", late)).data).toMatchObject({
+      ok: false,
+      reason: "coupon_used_up",
+    });
+
+    // Held, then confirmed: still one.
+    const b = await coupon(shop, { max_uses: 1 });
+    const second = await draftWith(b, "45");
+    expect((await call("hold_order", second)).data).toMatchObject({
+      ok: true,
+      status: "new",
+    });
+    expect(live(b)).toBe(`${second} 45`);
+    expect((await call("confirm_order", second)).data).toMatchObject({
+      ok: true,
+    });
+    expect(live(b)).toBe(`${second} 45`);
+
+    // Held, run out (the use is given back), held again from the order's
+    // own record: one live use, one released.
+    const c = await coupon(shop, { max_uses: 1 });
+    const third = await draftWith(c, "55");
+    expect((await call("hold_order", third)).data).toMatchObject({ ok: true });
+    runOut(third);
+    expect((await call("hold_order", third)).data).toMatchObject({
+      ok: true,
+      status: "new",
+    });
+    expect(live(c)).toBe(`${third} 55`);
+    expect(
+      sql(
+        `select count(*) filter (where released_at is not null) || ' ' || count(*) from platform.coupon_redemptions where coupon_id = '${c}';`,
+      ).out,
+    ).toBe("1 2");
+
+    // A coupon sent with the call replaces the order's.
+    const d = await coupon(shop, { max_uses: 1 });
+    const e = await coupon(shop, { max_uses: 1 });
+    const fourth = await draftWith(d, "60");
+    const swapped = await staff().rpc("reserve_order", {
+      p_tenant_id: shop.id,
+      p_order_id: fourth,
+      p_request: { coupon: { coupon_id: e, amount: "65" } },
+    });
+    expect(swapped.data).toMatchObject({ ok: true });
+    expect(live(d)).toBe("");
+    expect(live(e)).toBe(`${fourth} 65`);
+    expect(
+      sql(
+        `select coupon_id || ' ' || coupon_amount from platform.orders where id = '${fourth}';`,
+      ).out,
+    ).toBe(`${e} 65`);
+    // A draft with no coupon takes none.
+    const plain = (
+      await order(
+        staff(),
+        shop,
+        walkIn([line(shop, helmet, at(1), at(2))], { action: "draft" }),
+      )
+    ).data!.order_id!;
+    const before = (await written()).redemptions;
+    expect((await call("reserve_order", plain)).data).toMatchObject({
+      ok: true,
+    });
+    expect((await written()).redemptions).toBe(before);
+  });
+});
+
+describe("a run-out hold over two products is settled under both products' locks (review of PR 79)", () => {
+  /** A held order of one bike of each of two products, run out. */
+  async function twoProductHold(tenant: TestTenant) {
+    const [a, b] = [await vehicle(1, tenant), await vehicle(1, tenant)];
+    const held = await order(
+      staff(tenant),
+      tenant,
+      walkIn(
+        [line(tenant, a.id, at(1), at(3)), line(tenant, b.id, at(1), at(3))],
+        { action: "hold" },
+      ),
+    );
+    expect(held.data?.ok, held.data?.reason).toBe(true);
+    runOut(held.data!.order_id!);
+    return { a, b, held: held.data! };
+  }
+  const asStaff = (tenant: TestTenant) =>
+    `select set_config('request.jwt.claims', '${JSON.stringify({ sub: tenant.members.staff.id, role: "authenticated" })}', true); set local role authenticated;`;
+  const answerOf = (out: string) =>
+    JSON.parse(out.split("\n").find((l) => l.startsWith('{"ok"'))!) as Raw;
+  const blocksOf = (orderId: string) =>
+    sql(
+      `select count(*) from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id where r.booking_id = '${orderId}';`,
+    ).out;
+
+  for (const [what, callOf] of [
+    [
+      "assign_order_units() on one rental",
+      (tenant: TestTenant, s: Awaited<ReturnType<typeof twoProductHold>>) =>
+        `select platform.assign_order_units('${tenant.id}', '${s.held.order_id}', '${s.held.lines![0].rental_id}')::text;`,
+    ],
+    [
+      "the one-row cancel core",
+      (tenant: TestTenant, s: Awaited<ReturnType<typeof twoProductHold>>) =>
+        `reset role; select platform_private.cancel_reservation('${tenant.id}', '${s.held.order_id}', '${s.held.lines![0].reservation_id}', 'shop', 'shop_request')::text;`,
+    ],
+  ] as const) {
+    it(`${what}: while someone holds the OTHER product's lock it waits, holding nothing settled; then the whole order is settled`, async () => {
+      for (const tenant of [shop, newYork, saigon]) {
+        const scene = await twoProductHold(tenant);
+        const id = scene.held.order_id!;
+        const gate = await closedGate();
+        const marker = `other-product-${tag}-${++counter}`;
+        // The other product's lock, as move_unit() or the sweep would hold it.
+        const holder = sqlBackground(`
+          begin;
+          select platform_private.lock_products_stock(array['${scene.b.id}']::uuid[], array['${tenant.locationId}']::uuid[]);
+          ${gate.wait(marker)}
+          commit;`);
+        await holding(marker, holder);
+        const waiter = `settle-waits-${tag}-${++counter}`;
+        const call = sqlBackground(`
+          begin;
+          ${asStaff(tenant)}
+          ${callOf(tenant, scene).replace("select platform", `select /* ${waiter} */ platform`)}
+          commit;`);
+        // It waits for that lock, and nothing of the order is settled yet.
+        await seenWaitingForLock(waiter);
+        expect((await orderRow(id)).status, tenant.slug).toBe("new");
+        expect(await statesOf(id), tenant.slug).toEqual(["held", "held"]);
+        expect(blocksOf(id), tenant.slug).toBe("2");
+        await gate.open();
+        const [held, done] = await Promise.all([holder, call]);
+        expect(held.failed, tenant.slug).toBe("");
+        expect(done.failed, tenant.slug).toBe("");
+        // The assign needed the hold: hold_expired. The cancel carries on
+        // from the draft: nothing live is left of its row to cancel.
+        if (what.startsWith("assign")) {
+          expect(answerOf(done.out), tenant.slug).toEqual({
+            ok: false,
+            reason: "hold_expired",
+          });
+        } else {
+          expect(answerOf(done.out), tenant.slug).toMatchObject({
+            ok: true,
+            reservation_ids: [],
+          });
+        }
+        expect((await orderRow(id)).status, tenant.slug).toBe("draft");
+        expect(await statesOf(id), tenant.slug).toEqual(["expired", "expired"]);
+        expect(blocksOf(id), tenant.slug).toBe("0");
+      }
+    }, 120_000);
+  }
+
+  it("assign on one rental against move_unit() of the other product's bike, 10 rounds in each shop: no deadlock, the order settled whole, and every block still on its reservation's product", async () => {
+    const before = deadlocks();
+    await Promise.all(
+      [shop, newYork, saigon].map(async (tenant) => {
+        for (let round = 0; round < 10; round++) {
+          const scene = await twoProductHold(tenant);
+          const elsewhere = await vehicle(0, tenant);
+          const id = scene.held.order_id!;
+          const [assigned, moved] = await Promise.all([
+            staff(tenant).rpc("assign_order_units", {
+              p_tenant_id: tenant.id,
+              p_order_id: id,
+              p_rental_id: scene.held.lines![0].rental_id,
+            }),
+            tenant.members.owner.db.rpc("move_unit", {
+              p_tenant_id: tenant.id,
+              p_unit_id: scene.b.units[0],
+              p_product_id: elsewhere.id,
+              p_location_id: tenant.locationId,
+            }),
+          ]);
+          const what = `${tenant.slug} round ${round}`;
+          expect(assigned.error, what).toBeNull();
+          expect(moved.error, what).toBeNull();
+          expect(
+            ["hold_expired", "try_again"],
+            `${what}: ${JSON.stringify(assigned.data)}`,
+          ).toContain((assigned.data as Raw).reason);
+          // Sent again after a try_again, it settles.
+          if ((assigned.data as Raw).reason === "try_again") {
+            const again = await staff(tenant).rpc("assign_order_units", {
+              p_tenant_id: tenant.id,
+              p_order_id: id,
+              p_rental_id: scene.held.lines![0].rental_id,
+            });
+            expect((again.data as Raw).reason, what).toBe("hold_expired");
+          }
+          expect((await orderRow(id)).status, what).toBe("draft");
+          expect(await statesOf(id), what).toEqual(["expired", "expired"]);
+          expect(blocksOf(id), what).toBe("0");
+          // No block sits on a unit of another product or place than its
+          // reservation names.
+          expect(
+            sql(`
+              select count(*) from platform.unit_blocks b
+              join platform.reservations r on r.id = b.reservation_id
+              join platform.units u on u.id = b.unit_id
+              where r.tenant_id = '${tenant.id}'
+                and (u.product_id <> r.product_id or u.location_id <> r.location_id);`)
+              .out,
+            what,
+          ).toBe("0");
+        }
+      }),
+    );
+    expect(deadlocks()).toBe(before);
+  }, 240_000);
 });
 
 describe("the cores are nobody's to call", () => {

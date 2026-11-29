@@ -1,3 +1,4 @@
+import "server-only";
 import type { Json, StoredSnapshot } from "@mango/core/quote-snapshot";
 
 /**

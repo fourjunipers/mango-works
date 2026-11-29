@@ -1,3 +1,5 @@
+import "server-only";
+
 /**
  * A booking's lines as platform.create_order() takes them, and its answer
  * folded back (docs/phase-3-plan.md §2.2, decision 2).

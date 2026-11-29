@@ -1180,7 +1180,26 @@ describe("bookOnline(): the coupon goes through decideDiscounts(), quote() and r
 const ENTRY = "packages/booking/src/book-online.ts";
 
 /** A call of the booking function through the API client. */
-const CALLS_RESERVE = /\.rpc\s*(?:<[^>]*>)?\s*\(\s*["'`]create_order["'`]/;
+const RPC_RESERVE = /\.rpc\s*(?:<[^>]*>)?\s*\(\s*["'`]create_order["'`]/;
+/**
+ * The function's name handed to anything as a string, so that a call through
+ * a wrapper is seen too: `call(db, "create_order", …)` in the platform's
+ * lib/staff-booking.ts reaches the same function as `db.rpc("create_order")`.
+ * Comments are taken out first (they talk about create_order()); a type that
+ * only lists the name counts as a caller too, which errs on the safe side.
+ */
+const NAMES_RESERVE = /["'`]create_order["'`]/;
+const withoutComments = (source: string) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const CALLS_RESERVE = {
+  test: (source: string) =>
+    RPC_RESERVE.test(source) || NAMES_RESERVE.test(withoutComments(source)),
+};
+/**
+ * The generated database types name every function of the schema. They are
+ * types only (`supabase gen types`), so that one file is not a caller.
+ */
+const GENERATED_TYPES = "packages/db/src/database.types.ts";
 /** Anything that makes or names a client with the service role. */
 const SERVICE_ROLE =
   /@mango\/db\/admin|createAdminClient|SUPABASE_SERVICE_ROLE_KEY|service_role/;
@@ -1195,7 +1214,8 @@ const ONLINE_CHANNEL =
 function pathsRoundBookOnline(files: Map<string, string>): string[] {
   const found: string[] = [];
   const callers = [...files].filter(
-    ([path, source]) => path !== ENTRY && CALLS_RESERVE.test(source),
+    ([path, source]) =>
+      path !== ENTRY && path !== GENERATED_TYPES && CALLS_RESERVE.test(source),
   );
   for (const [path, source] of callers) {
     if (path.startsWith("apps/marketplace/")) {
@@ -1243,9 +1263,7 @@ function pathsRoundBookOnline(files: Map<string, string>): string[] {
     } else if (reserveAt < 0 || reserveAt < offerAt) {
       found.push(`${ENTRY}: create_order() is not after offer()`);
     }
-    if (
-      (entry.match(new RegExp(CALLS_RESERVE.source, "g")) ?? []).length !== 1
-    ) {
+    if ((entry.match(new RegExp(RPC_RESERVE.source, "g")) ?? []).length !== 1) {
       found.push(`${ENTRY}: more than one call of create_order()`);
     }
   }
@@ -1368,6 +1386,30 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     expect(pathsRoundBookOnline(handed)).toEqual([
       "apps/platform/app/api/hook/route.ts: has the service role and imports apps/platform/lib/staff-book.ts, which calls create_order()",
     ]);
+    // A call through a wrapper, where the name is handed on as a string
+    // (the shape of the platform's lib/staff-booking.ts), is seen too.
+    expect(
+      pathsRoundBookOnline(
+        withFile(
+          "apps/platform/lib/wrapped.ts",
+          `import { createAdminClient } from "@mango/db/admin";
+           const call = (db, fn, args) => db.rpc(fn, args);
+           export const book = (r) => call(createAdminClient(), "create_order", r);`,
+        ),
+      ),
+    ).toEqual([
+      "apps/platform/lib/wrapped.ts: calls create_order() with the service role",
+    ]);
+    // A comment that talks about it is not a call.
+    expect(
+      pathsRoundBookOnline(
+        withFile(
+          "apps/platform/lib/notes.ts",
+          `// "create_order" is called by bookOnline(), with the service_role.
+           export const nothing = 1;`,
+        ),
+      ),
+    ).toEqual([]);
     // The entry point itself, if it stopped asking offer() first.
     expect(
       pathsRoundBookOnline(
@@ -1417,11 +1459,22 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     // the walk goes there.
     expect(files.has("packages/db/src/admin.ts")).toBe(true);
     expect(pathsRoundBookOnline(files)).toEqual([]);
-    // And today it is the only file that calls create_order() at all.
+    // And today two files call create_order() at all: the entry point, and
+    // the staff path, which calls it through a wrapper (`call(db,
+    // "create_order", …)`) as the signed-in member, on a counter or phone
+    // channel only. Anything else that starts to must be looked at here.
     expect(
       [...files]
-        .filter(([, source]) => CALLS_RESERVE.test(source))
-        .map(([p]) => p),
-    ).toEqual([ENTRY]);
+        .filter(
+          ([path, source]) =>
+            path !== GENERATED_TYPES && CALLS_RESERVE.test(source),
+        )
+        .map(([p]) => p)
+        .sort(),
+    ).toEqual(["apps/platform/lib/staff-booking.ts", ENTRY]);
+    // The staff path has no service role and names no online channel.
+    const staffPath = files.get("apps/platform/lib/staff-booking.ts")!;
+    expect(SERVICE_ROLE.test(staffPath)).toBe(false);
+    expect(ONLINE_CHANNEL.test(staffPath)).toBe(false);
   });
 });

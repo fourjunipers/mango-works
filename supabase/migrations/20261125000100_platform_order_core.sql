@@ -177,6 +177,22 @@ create index coupon_redemptions_customer_idx
   on platform.coupon_redemptions (tenant_id, customer_id)
   where customer_id is not null;
 
+-- The coupon the order was priced with, and what the quote says it took.
+-- Recorded on the order whether or not it holds a use: a draft holds none,
+-- and a hold that ran out gave its use back, so hold_order() and
+-- reserve_order() take the coupon from here again, under the coupon's row
+-- (the owner, 25 Nov 2026). A coupon that is deleted leaves the order
+-- without one.
+alter table platform.orders
+  add column coupon_id uuid,
+  add column coupon_amount bigint
+    constraint orders_coupon_amount_check check (coupon_amount > 0),
+  add constraint orders_coupon_fkey
+    foreign key (tenant_id, coupon_id) references platform.coupons (tenant_id, id)
+    on delete set null (coupon_id);
+
+create index orders_coupon_idx on platform.orders (coupon_id) where coupon_id is not null;
+
 -- Who cancelled, and why. cancel_order() is their first writer. 'system'
 -- with 'expired' is an online hold that ran out (decision 5). Anything
 -- longer than a word goes in the order's notes. request_status gets its
@@ -398,6 +414,8 @@ revoke all on function platform_private.settle_order_hold(uuid, uuid, timestampt
 --   * the rate groups' VAT adds up to the charge's tax_total, and each
 --     group's gross is its net plus its VAT;
 --   * the groups' gross, plus what is not taxable, is the charge's total;
+--   * the lines add up to the charge's total: each line's amount, plus its
+--     VAT when the VAT is added on top (plan §3.2);
 --   * the lines' VAT adds up to the charge's tax_total, and the lines'
 --     deposits to no more than the charge's;
 --   * where the snapshot carries totals and a deposit, they are the
@@ -448,6 +466,7 @@ declare
   v_sum_vat bigint;
   v_sum_gross bigint;
   v_sum_line_tax bigint;
+  v_sum_line_gross bigint;
   v_sum_line_deposit bigint;
   v_charge_id uuid;
   v_position integer := 0;
@@ -563,6 +582,7 @@ begin
     end if;
 
     v_sum_line_tax := 0;
+    v_sum_line_gross := 0;
     v_sum_line_deposit := 0;
     for v_j in 0..jsonb_array_length(coalesce(v_charge -> 'lines', '[]'::jsonb)) - 1 loop
       v_line := v_charge -> 'lines' -> v_j;
@@ -612,6 +632,10 @@ begin
         raise exception 'invalid_charge' using errcode = '22023';
       end if;
       v_sum_line_tax := v_sum_line_tax + v_line_tax;
+      -- What the line comes to in the total: its amount, and its VAT when
+      -- the VAT is added on top (an inclusive amount holds its VAT already).
+      v_sum_line_gross := v_sum_line_gross + v_amount
+        + case when (v_line ->> 'tax_inclusive')::boolean is false then v_line_tax else 0 end;
       v_sum_line_deposit := v_sum_line_deposit + v_line_deposit;
 
       if p_store then
@@ -652,7 +676,9 @@ begin
       end if;
       v_position := v_position + 1;
     end loop;
-    if v_sum_line_tax <> v_tax or v_sum_line_deposit > v_deposit then
+    if v_sum_line_tax <> v_tax or v_sum_line_gross <> v_total
+      or v_sum_line_deposit > v_deposit
+    then
       raise exception 'invalid_charge' using errcode = '22023';
     end if;
   end loop;
@@ -703,7 +729,13 @@ revoke all on function platform_private.store_charges(uuid, uuid, text, jsonb, u
 -- unit_not_found, not_reservable, customer_not_found.
 --
 -- A draft takes no stock, so no advisory lock and no coupon use: it checks
--- the request and writes the order, its rentals and its charges.
+-- the request and writes the order, its rentals and its charges. Its coupon
+-- is recorded on the order (orders.coupon_id, coupon_amount), as every
+-- order's is. When a draft, or a hold that ran out, is held or reserved
+-- with no coupon sent, the order's own is taken again: counted under the
+-- coupon's row like any other, so if its last use went to someone else in
+-- between the call is refused coupon_used_up with nothing written. A
+-- coupon sent with hold_order() or reserve_order() replaces the order's.
 --
 -- The exception handler of an attempt treats as "a unit was taken, pick
 -- again" only an exclusion violation and a failure of the block's own key
@@ -799,6 +831,7 @@ declare
   v_short integer[];
   v_free integer;
   v_demand integer;
+  v_take integer;
   -- The shop's default buffers, for a vehicle with none of its own.
   v_shop_before integer;
   v_shop_after integer;
@@ -809,6 +842,8 @@ declare
   -- The coupon: which one, and what the quote says it took.
   v_coupon_id uuid;
   v_coupon_amount bigint;
+  v_coupon_sent boolean := false;
+  v_recorded record;
   v_currency text;
   v_coupon record;
   v_uses record;
@@ -853,7 +888,9 @@ begin
       raise exception 'invalid_request' using errcode = '22023';
     end if;
     -- Not found, or another shop's: the same answer.
-    select o.channel, o.mode, o.customer_id, o.status, o.hold_expires_at into v_found
+    select o.channel, o.mode, o.customer_id, o.status, o.hold_expires_at,
+      o.coupon_id, o.coupon_amount
+    into v_found
     from platform.orders o
     where o.id = v_order_id and o.tenant_id = p_tenant_id;
     if not found then
@@ -1104,6 +1141,17 @@ begin
     end if;
   end if;
 
+  -- An order there is, with no coupon sent: the one recorded on it, when it
+  -- was saved as a draft or held (read again under the order's row).
+  v_coupon_sent := v_coupon_id is not null;
+  if v_existing and not v_coupon_sent then
+    -- (Nested: v_found is only set for an order there is.)
+    if v_found.coupon_id is not null and v_found.coupon_amount is not null then
+      v_coupon_id := v_found.coupon_id;
+      v_coupon_amount := v_found.coupon_amount;
+    end if;
+  end if;
+
   -- The charges, checked before any lock; stored with the order.
   perform platform_private.store_charges(
     p_tenant_id, v_order_id, v_currency, p_request -> 'charges', null, v_count, false);
@@ -1223,17 +1271,6 @@ begin
         continue when v_types[v_i] = 'service' or v_i = any (v_named_line);
         -- What is free, less what short reservations are waiting for: the
         -- ones saved already, and this call's own earlier lines.
-        select count(*) into v_free
-        from platform_private.free_units(
-          v_product_ids[v_i], v_location_ids[v_i], v_periods[v_i]) f(id)
-        where f.id <> all (v_exclude)
-          and not exists (
-            select 1 from unnest(v_pick_unit, v_pick_period, v_pick_line) t(u, period, line)
-            where t.u = f.id and (
-              t.period && v_periods[v_i]
-              or tstzrange(v_starts[t.line], v_ends[t.line], '[]')
-                && tstzrange(v_starts[v_i], v_ends[v_i], '[]'))
-          );
         v_demand := platform_private.shortage_demand(
             v_product_ids[v_i], v_location_ids[v_i], v_periods[v_i])
           + coalesce((
@@ -1244,6 +1281,27 @@ begin
               and v_location_ids[j] = v_location_ids[v_i]
               and v_periods[j] && v_periods[v_i]
           ), 0);
+        -- How many this line may take. With nothing owed to a short
+        -- reservation that is all it asks for (the pick below can't return
+        -- more units than are free), so the free units are only counted
+        -- when something is owed: one read fewer for every other line,
+        -- which is most of them.
+        if v_demand > 0 then
+          select count(*) into v_free
+          from platform_private.free_units(
+            v_product_ids[v_i], v_location_ids[v_i], v_periods[v_i]) f(id)
+          where f.id <> all (v_exclude)
+            and not exists (
+              select 1 from unnest(v_pick_unit, v_pick_period, v_pick_line) t(u, period, line)
+              where t.u = f.id and (
+                t.period && v_periods[v_i]
+                or tstzrange(v_starts[t.line], v_ends[t.line], '[]')
+                  && tstzrange(v_starts[v_i], v_ends[v_i], '[]'))
+            );
+          v_take := least(v_quantities[v_i], greatest(v_free - v_demand, 0));
+        else
+          v_take := v_quantities[v_i];
+        end if;
         select coalesce(array_agg(x.id), '{}') into v_units
         from (
           select f.id
@@ -1269,7 +1327,7 @@ begin
             )
           order by before.ends desc nulls last, after.starts asc nulls last,
             hashtext(f.id::text), f.id
-          limit least(v_quantities[v_i], greatest(v_free - v_demand, 0))
+          limit v_take
         ) x;
         if cardinality(v_units) < v_quantities[v_i] then
           if not v_overbook then
@@ -1299,6 +1357,18 @@ begin
         if v_status <> 'draft' then
           v_refusal := jsonb_build_object('ok', false, 'reason', 'not_draft', 'line', null);
           raise exception 'refused' using errcode = 'RSV03';
+        end if;
+        -- The order's own coupon, read again under its row.
+        if not v_coupon_sent then
+          select o.coupon_id, o.coupon_amount into v_recorded
+          from platform.orders o where o.id = v_order_id;
+          if v_recorded.coupon_id is not null and v_recorded.coupon_amount is not null then
+            v_coupon_id := v_recorded.coupon_id;
+            v_coupon_amount := v_recorded.coupon_amount;
+          else
+            v_coupon_id := null;
+            v_coupon_amount := null;
+          end if;
         end if;
         -- Read again: the rentals are the ones the locks were chosen for.
         if exists (
@@ -1476,7 +1546,9 @@ begin
       if v_existing then
         update platform.orders o
         set status = case when v_hold then 'new' else 'booked' end,
-          hold_expires_at = v_expires
+          hold_expires_at = v_expires,
+          coupon_id = v_coupon_id,
+          coupon_amount = v_coupon_amount
         where o.id = v_order_id;
         update platform.rentals n set status = 'booked'
         where n.id = any (v_rental_ids);
@@ -1486,12 +1558,13 @@ begin
           v_code := platform_private.order_code();
           insert into platform.orders (
             id, tenant_id, code, customer_id, status, hold_expires_at, channel, mode,
-            currency, idempotency_key, notes
+            currency, idempotency_key, notes, coupon_id, coupon_amount
           )
           values (
             v_order_id, p_tenant_id, v_code, v_customer_id,
             case when v_draft then 'draft' when v_hold then 'new' else 'booked' end,
-            v_expires, v_channel, v_mode, v_currency, v_idem, v_notes
+            v_expires, v_channel, v_mode, v_currency, v_idem, v_notes,
+            v_coupon_id, v_coupon_amount
           )
           on conflict do nothing;
           exit when found;
@@ -1890,6 +1963,9 @@ declare
   v_location_ids uuid[];
   v_cancelled uuid[];
   v_lines jsonb;
+  v_lock_ids uuid[];
+  v_lock_products uuid[];
+  v_lock_locations uuid[];
 begin
   if p_order_id is null
     or p_cancelled_by is null or p_cancelled_by not in ('customer', 'shop', 'system')
@@ -1915,17 +1991,35 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
 
-  -- Product locks, then unit locks, then rows.
-  perform platform_private.lock_products_stock(v_product_ids, v_location_ids);
+  -- Product locks, then unit locks, then rows. For one row too, the locks
+  -- of every live reservation of the order: a hold that has run out is
+  -- settled below for the whole order, each reservation under its own
+  -- product's lock.
+  if not v_whole then
+    select v_ids || coalesce(array_agg(r.id), '{}'),
+      v_product_ids || coalesce(array_agg(r.product_id), '{}'),
+      v_location_ids || coalesce(array_agg(r.location_id), '{}')
+    into v_lock_ids, v_lock_products, v_lock_locations
+    from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and r.state in ('held', 'reserved', 'out') and r.id <> all (v_ids);
+  else
+    v_lock_ids := v_ids;
+    v_lock_products := v_product_ids;
+    v_lock_locations := v_location_ids;
+  end if;
+  perform platform_private.lock_products_stock(v_lock_products, v_lock_locations);
   -- The locks were chosen from what the rows named a moment ago. If a unit
   -- was moved meanwhile (move_unit) a row names another product or place
   -- now, or the order has a new row: these are not the right locks.
   if exists (
     select 1 from platform.reservations r
     where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
-      and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id)
+      and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id
+        or r.state in ('held', 'reserved', 'out'))
       and not exists (
-        select 1 from unnest(v_ids, v_product_ids, v_location_ids) t(id, product_id, location_id)
+        select 1 from unnest(v_lock_ids, v_lock_products, v_lock_locations)
+          t(id, product_id, location_id)
         where t.id = r.id and t.product_id = r.product_id and t.location_id = r.location_id
       )
   ) then
@@ -2087,6 +2181,9 @@ declare
   v_after uuid[];
   v_locked_product uuid;
   v_locked_location uuid;
+  v_live_ids uuid[];
+  v_live_products uuid[];
+  v_live_locations uuid[];
   v_constraint text;
 begin
   if p_order_id is null or p_reservation_id is null then
@@ -2128,11 +2225,35 @@ begin
     end if;
   end if;
 
-  -- 1. The product-and-location lock.
+  -- 1. The product-and-location locks: this reservation's, and those of
+  -- every live reservation of the order. A hold that has run out is settled
+  -- below for the whole order, and each reservation it releases must be
+  -- under its own product's lock (as in confirm_hold): move_unit() and the
+  -- sweep write those rows under that lock alone.
   v_locked_product := v_r.product_id;
   v_locked_location := v_r.location_id;
+  select coalesce(array_agg(r.id), '{}'), coalesce(array_agg(r.product_id), '{}'),
+    coalesce(array_agg(r.location_id), '{}')
+  into v_live_ids, v_live_products, v_live_locations
+  from platform.reservations r
+  where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+    and r.state in ('held', 'reserved', 'out');
   perform platform_private.lock_products_stock(
-    array[v_locked_product], array[v_locked_location]);
+    v_live_products || v_locked_product, v_live_locations || v_locked_location);
+  -- A unit moved meanwhile (move_unit), or a reservation added: a live row
+  -- names another product or place now. Not the right locks.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and r.state in ('held', 'reserved', 'out')
+      and not exists (
+        select 1 from unnest(v_live_ids, v_live_products, v_live_locations)
+          t(id, product_id, location_id)
+        where t.id = r.id and t.product_id = r.product_id and t.location_id = r.location_id
+      )
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
 
   for v_attempt in 1..c_attempts loop
     begin
@@ -2385,10 +2506,14 @@ begin
     p_tenant_id,
     p_order - 'action' - 'lines' - 'coupon' - 'charges',
     p_order -> 'lines',
-    jsonb_strip_nulls(jsonb_build_object(
-      'action', p_order -> 'action',
-      'coupon', p_order -> 'coupon',
-      'charges', p_order -> 'charges')));
+    -- Only the keys that were sent, and each as it was sent: nothing here
+    -- may reach inside a charge (jsonb_strip_nulls would take every null
+    -- key out of the stored snapshots, which readSnapshot() then refuses).
+    jsonb_build_object('action', p_order -> 'action')
+      || case when p_order ? 'coupon'
+        then jsonb_build_object('coupon', p_order -> 'coupon') else '{}'::jsonb end
+      || case when p_order ? 'charges'
+        then jsonb_build_object('charges', p_order -> 'charges') else '{}'::jsonb end);
 end;
 $function$;
 
@@ -2399,9 +2524,10 @@ alter function platform.create_order(uuid, jsonb) set lock_timeout = '6s';
 -- A draft held (hold_order) or reserved (reserve_order): its rentals as
 -- they were saved, through reserve_core(). Also a hold that has run out and
 -- not been settled yet: it is settled, and held or reserved again from the
--- draft that leaves (decision 22). p_request may carry the coupon, as
--- create_order's: a draft holds no use, and a hold that ran out gave its
--- use back.
+-- draft that leaves (decision 22). A draft holds no use, and a hold that
+-- ran out gave its use back: the coupon recorded on the order is taken
+-- again under the coupon's row. p_request may carry another coupon, as
+-- create_order's, which replaces the order's.
 create function platform_private.reserve_existing(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -2477,9 +2603,9 @@ begin
     p_tenant_id,
     jsonb_build_object('id', p_order_id),
     v_rentals,
-    jsonb_strip_nulls(jsonb_build_object(
-      'action', p_action,
-      'coupon', case when p_request is null then null else p_request -> 'coupon' end)));
+    jsonb_build_object('action', p_action)
+      || case when p_request ? 'coupon'
+        then jsonb_build_object('coupon', p_request -> 'coupon') else '{}'::jsonb end);
 end;
 $function$;
 

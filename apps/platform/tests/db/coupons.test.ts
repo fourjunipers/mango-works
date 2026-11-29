@@ -3712,33 +3712,87 @@ describe("the migration's guard", () => {
     // one of them (review of PR 48, finding 1).
     expect(guard!.match(/'[0-9a-f]{32}'/g)).toHaveLength(8);
     expect(guard).toContain("'platform.confirm_hold(uuid, uuid)'");
-    // Today's database is not the one the guard expects: run again it
-    // refuses and changes nothing (it is one statement, and it only reads).
-    // Since Phase 3 stage 2b (20261125000100) the first function it looks
-    // at, reserve(), is gone, so it stops there, where it used to stop on a
-    // body that differs.
-    const gone = /function "platform\.reserve\(uuid, jsonb\)" does not exist/;
-    const again = sql(guard!);
-    expect(again.failed).toMatch(gone);
-    // On a database that has the bodies it expects, it passes: each
-    // function is put back as main had it, inside a transaction that is
-    // undone, with the guard's own MD5 for it checked first.
     const names = [
       ...guard!.matchAll(
         /'((?:platform|platform_private)\.[a-z_]+\([^']*\))'/g,
       ),
     ].map((match) => match[1]);
     expect(names).toHaveLength(8);
-    const drifted = sql(`
-      begin;
+    const md5Of = (name: string) =>
+      sql(
+        `select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('${name}');`,
+      ).out;
+
+    // Since Phase 3 stage 2b (20261125000100) three of the eight are gone:
+    // reserve(), cancel_reservation() and confirm_hold() gave way to the
+    // order functions. The guard as it is written stops at the first of
+    // them, before it compares anything.
+    const gone = names.filter((name) => md5Of(name) === "");
+    expect(gone).toEqual([
+      "platform.reserve(uuid, jsonb)",
+      "platform.cancel_reservation(uuid, uuid, uuid)",
+      "platform.confirm_hold(uuid, uuid)",
+    ]);
+    expect(sql(guard!).failed).toMatch(
+      /function "platform\.reserve\(uuid, jsonb\)" does not exist/,
+    );
+
+    // So the comparison is run on the five that are still there: the
+    // guard's own text, read from the migration, with those three entries
+    // taken out of its list (here, not in the file) and nothing else changed.
+    const literal = (text: string) =>
+      text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const entry = (name: string) =>
+      new RegExp(`('${literal(name)}',\\s*)'([0-9a-f]{32})'(,?)`);
+    let rest = guard!;
+    for (const name of gone) rest = rest.replace(entry(name), "");
+    const kept = names.filter((name) => !gone.includes(name));
+    expect(rest.match(/'[0-9a-f]{32}'/g)).toHaveLength(5);
+    for (const name of kept) expect(rest).toContain(`'${name}'`);
+    for (const name of gone) expect(rest).not.toContain(name);
+    const expected = Object.fromEntries(
+      kept.map((name) => [name, entry(name).exec(rest)![2]]),
+    );
+    const before = Object.fromEntries(kept.map((name) => [name, md5Of(name)]));
+    for (const name of kept) expect(before[name]).toMatch(/^[0-9a-f]{32}$/);
+    const stop =
+      /(platform\S*\([^)]*\)) is not the body main has \(md5 ([0-9a-f]{32}), expected ([0-9a-f]{32})\)/;
+
+    // Today's bodies are the migration's own (or a later one's), not the
+    // ones it replaced: the guard run again refuses, naming a function that
+    // differs with the MD5 it has today and the one the guard expects, and
+    // changes nothing (it is one statement, and it only reads).
+    const again = stop.exec(sql(rest).failed);
+    expect(again).not.toBeNull();
+    expect(kept).toContain(again![1]);
+    expect(again![2]).toBe(before[again![1]]);
+    expect(again![3]).toBe(expected[again![1]]);
+    // And with one of them changed as well, inside a transaction that is
+    // undone: the same stop.
+    const drift = `
       create or replace function platform.currency_locked(p_tenant_id uuid)
       returns boolean language sql stable security definer set search_path = ''
-      as $$ select false; $$;
-      ${guard}
-      rollback;
-    `);
-    // The same stop, for the same reason, and the transaction is undone.
-    expect(drifted.failed).toMatch(gone);
+      as $$ select false; $$;`;
+    expect(sql(`begin; ${drift} ${rest} rollback;`).failed).toMatch(stop);
+
+    // Both sides of the comparison. The same guard with each of the five
+    // MD5s set to the body the function has today is the guard on a
+    // database that has the bodies it expects: it passes. With one function
+    // then changed, inside a transaction that is undone, it stops, names
+    // that function, and says the MD5 it found and the one it expected.
+    let today = rest;
+    for (const name of kept)
+      today = today.replace(entry(name), `$1'${before[name]}'$3`);
+    expect(today).not.toBe(rest);
+    expect(sql(today).failed).toBe("");
+    expect(sql(`begin; ${today} rollback;`).failed).toBe("");
+    const drifted = stop.exec(sql(`begin; ${drift} ${today} rollback;`).failed);
+    expect(drifted).not.toBeNull();
+    expect(drifted![1]).toBe("platform.currency_locked(uuid)");
+    expect(drifted![2]).not.toBe(before["platform.currency_locked(uuid)"]);
+    expect(drifted![3]).toBe(before["platform.currency_locked(uuid)"]);
+    // Nothing was changed by any of it.
+    for (const name of kept) expect(md5Of(name), name).toBe(before[name]);
   });
 
   it("stage 10's migration has the same guard for the three functions it re-creates, and its check of stored codes passes on today's coupons", () => {

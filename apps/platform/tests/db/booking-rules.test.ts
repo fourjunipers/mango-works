@@ -1445,12 +1445,14 @@ describe("confirm_order() for a Moto Mangos hold: under the listing's row, its e
    * it comes by, and a scene that needs such a hold left alone can't keep
    * it away. So the scene is not timed to miss it: it is run with a scooter
    * of its own, and again with a new one if the sweep is seen to have
-   * taken its hold (a reservation in state expired). The job can't meet two
-   * runs within its minute; the third run is for a sweep some other test
-   * file called meanwhile. Since Phase 3 stage 2b a confirm that finds its
-   * hold run out settles it, which leaves an expired reservation too: so a
-   * scene that fails after such a confirm is run again as well, and its
-   * failure is thrown from the third run.
+   * taken its hold. The job can't meet two runs within its minute; the
+   * third run is for a sweep some other test file called meanwhile.
+   *
+   * A failure is retried in that one case and no other; any other failure
+   * is thrown from the first run. "The sweep took its hold" is not read off
+   * the reservations: since Phase 3 stage 2b a confirm that finds its hold
+   * run out settles it, and leaves the same expired rows. It is read off
+   * the audit trail, where the two differ (sweptByTheSweep below).
    */
   async function leftAloneByTheSweep(
     scene: (bike: { id: string; units: string[] }) => Promise<void>,
@@ -1460,12 +1462,45 @@ describe("confirm_order() for a Moto Mangos hold: under the listing's row, its e
       try {
         return await scene(bike);
       } catch (error) {
-        const swept = (await reservationsOf(bike.id)).some(
-          (r) => r.state === "expired",
-        );
-        if (attempt > 1 || !swept) throw error;
+        if (attempt > 1 || !sweptByTheSweep(bike.id)) throw error;
       }
     }
+  }
+  /**
+   * True when a sweep, and not a confirm, released a hold on this scooter.
+   *
+   * Whoever releases a hold writes one 'expire' event for its order, in the
+   * transaction that deletes the blocks. The sweep (expire_holds(): the
+   * minute's job, release_expired_holds(), the sweep inside a booking)
+   * writes that event and nothing else for the order. A confirm that finds
+   * the hold run out goes through settle_order_hold(), which writes the
+   * 'expire' event and then, always and in the same transaction, a
+   * 'hold_expired' event for the same order. So an 'expire' event with no
+   * 'hold_expired' event written by the same transaction (xmin) is a sweep's.
+   *
+   * Why this can't hide a defect of the functions under test: after a
+   * confirm of the scene has settled the hold there is nothing held left
+   * for a sweep to release, so no sweep event can follow it, and the
+   * confirm's own event is never counted; a failure after such a confirm
+   * is thrown at once. A sweep's event means the sweep released the hold
+   * before the scene's confirm got to it, which is the timing the scene
+   * can't keep away and the only thing retried. A defect that shows every
+   * time still fails: the third run's failure is thrown whatever is found.
+   */
+  function sweptByTheSweep(productId: string) {
+    const { out, failed } = sql(`
+      select count(*) from platform.audit_events e
+      where e.entity = 'bookings' and e.action = 'expire'
+        and e.entity_id in (
+          select r.booking_id::text from platform.reservations r
+          where r.product_id = '${productId}')
+        and not exists (
+          select 1 from platform.audit_events s
+          where s.entity = 'bookings' and s.entity_id = e.entity_id
+            and s.action = 'hold_expired' and s.xmin = e.xmin);
+    `);
+    expect(failed).toBe("");
+    return Number(out) > 0;
   }
 
   // Since stage 8 (20261118000100, review of PR 48) every hold is judged by

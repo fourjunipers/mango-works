@@ -2,7 +2,7 @@
   "name": "@mango/booking",
   "version": "0.0.0",
   "private": true,
-  "description": "The one server entry point for online bookings (bookOnline) and what it reads: booking inputs, pricing inputs, coupons. Server only.",
+  "description": "The one server entry point for online bookings (bookOnline), server-only with the charge and lines it sends; and the pure reads it shares with the platform: booking inputs, pricing inputs, coupons.",
   "sideEffects": false,
   "exports": {
     "./book-online": "./src/book-online.ts",

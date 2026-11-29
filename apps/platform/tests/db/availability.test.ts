@@ -163,29 +163,42 @@ const cancel = (client: Db, tenant: TestTenant, booking: string) =>
  * name a reservation, as Phase 2's assign_units() did; the order function
  * names the order and the rental, which are read here with the service role.
  * A vehicle rental is one bike, so the reservation of a line for several
- * bikes is one of several: each bike is filled or named on its own. A
- * reservation that does not exist is sent as an order and a rental that
- * do not exist.
+ * bikes is one of several: each bike is filled or named on its own. Gear
+ * keeps its quantity on one reservation. A reservation that does not exist
+ * is sent as an order and a rental that do not exist.
+ *
+ * The read is a round trip of its own, so it is done here, before the call:
+ * what comes back does nothing but the rpc. A race prepares its assign
+ * before it starts, and every side is then sent together.
  */
-const assign = async (
-  client: Db,
-  tenant: TestTenant,
-  reservation: string,
-  units?: string[],
-): Promise<Result<Simple>> => {
+const prepareAssign = async (reservation: string) => {
   const { data: rows } = await service
     .from("reservations")
     .select("booking_id, rental_id")
     .eq("id", reservation)
     .throwOnError();
   const row = rows?.[0];
-  return (await client.rpc("assign_order_units", {
-    p_tenant_id: tenant.id,
-    p_order_id: row?.booking_id ?? randomUUID(),
-    p_rental_id: row?.rental_id ?? randomUUID(),
-    ...(units ? { p_unit_ids: units } : {}),
-  })) as Result<Simple>;
+  const order = row?.booking_id ?? randomUUID();
+  const rental = row?.rental_id ?? randomUUID();
+  return (client: Db, tenant: TestTenant, units?: string[]) =>
+    Promise.resolve(
+      client.rpc("assign_order_units", {
+        p_tenant_id: tenant.id,
+        p_order_id: order,
+        p_rental_id: rental,
+        ...(units ? { p_unit_ids: units } : {}),
+      }),
+    ) as Promise<Result<Simple>>;
 };
+
+/** The same in one step, for a call that races nothing. */
+const assign = async (
+  client: Db,
+  tenant: TestTenant,
+  reservation: string,
+  units?: string[],
+): Promise<Result<Simple>> =>
+  (await prepareAssign(reservation))(client, tenant, units);
 
 const sweep = () =>
   Promise.resolve(service.rpc("release_expired_holds")) as Promise<
@@ -285,11 +298,15 @@ async function addUnits(
   return units.data.map((u) => u.id);
 }
 
-/** Rental gear, a service or an item for sale, made as the owner. */
+/**
+ * Rental gear, a service or an item for sale, made as the owner. With
+ * `track`, gear is tracked unit by unit, so its units can be named.
+ */
 async function general(
   type: "gear" | "service" | "sale_item",
   quantity = 0,
   tenant: TestTenant = shop,
+  options: { track?: boolean } = {},
 ) {
   const { data, error } = await db("owner", tenant).rpc(
     "create_general_product",
@@ -297,7 +314,7 @@ async function general(
       p_tenant_id: tenant.id,
       p_type: type,
       p_name: name(type),
-      p_track_units: false,
+      p_track_units: options.track ?? false,
       p_quantities:
         type === "service"
           ? []
@@ -1474,6 +1491,221 @@ describe("assign_units()", () => {
       [b],
     );
     expect(same.data).toMatchObject({ ok: true, added: [], removed: [] });
+  });
+
+  /**
+   * Gear tracked unit by unit keeps its quantity on one reservation (a
+   * vehicle line is a rental a bike): `want` of a camera with `have` units,
+   * saved short in Saigon.
+   */
+  async function shortGear(have: number, want: number) {
+    await setShop(saigon, { allow_overbooking: true });
+    const camera = await general("gear", have, saigon, { track: true });
+    expect(camera.units).toHaveLength(have);
+    const short = booked(
+      await staffBook(
+        "staff",
+        [
+          {
+            product_id: camera.id,
+            starts_at: at(1),
+            ends_at: at(3),
+            quantity: want,
+          },
+        ],
+        { tenant: saigon },
+      ),
+    );
+    await setShop(saigon, { allow_overbooking: false });
+    expect(short.lines).toHaveLength(1);
+    expect(short.lines[0].shortage).toBe(want - have);
+    const rows = await reservationsOf(camera.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: short.lines[0].reservation_id,
+      quantity: want,
+      shortage: want - have,
+    });
+    return { camera, short, id: short.lines[0].reservation_id };
+  }
+
+  /** More units of a camera in Saigon, as they are when the shop buys some. */
+  async function addGear(productId: string, count: number) {
+    const units = await service
+      .from("units")
+      .insert(
+        Array.from({ length: count }, () => ({
+          tenant_id: saigon.id,
+          product_id: productId,
+          product_type: "gear",
+          location_id: saigon.locationId,
+        })),
+      )
+      .select("id");
+    if (units.error) throw units.error;
+    return units.data.map((u) => u.id);
+  }
+
+  it("gear, one reservation short by three: with no unit free the shortage stays; when two become free, one call fills both and answers the one still owed", async () => {
+    const { camera, short, id } = await shortGear(1, 4);
+    expect((await assign(db("staff", saigon), saigon, id)).data).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+    expect((await reservationsOf(camera.id))[0].shortage).toBe(3);
+    const fresh = await addGear(camera.id, 2);
+    // One call, no unit named: it takes what there is.
+    const part = await assign(db("staff", saigon), saigon, id);
+    expect(part.error).toBeNull();
+    expect(part.data).toMatchObject({
+      ok: true,
+      order_id: short.booking_id,
+      reservation_id: id,
+      removed: [],
+      shortage: 1,
+    });
+    expect([...(part.data!.added as string[])].sort()).toEqual(
+      [...fresh].sort(),
+    );
+    expect([...(part.data!.unit_ids as string[])].sort()).toEqual(
+      [...camera.units, ...fresh].sort(),
+    );
+    // The rows say the same: one reservation for four, three blocks, one owed.
+    const rows = await reservationsOf(camera.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id,
+      quantity: 4,
+      shortage: 1,
+      state: "reserved",
+    });
+    expect((await blocksOf(camera.id)).map((b) => b.unit_id).sort()).toEqual(
+      [...camera.units, ...fresh].sort(),
+    );
+    expect(await held(camera.id)).toBe(
+      "reserved | allocation,allocation,allocation",
+    );
+    expect(await counts(camera.id, at(1), at(3), saigon)).toBe("3 / 0 / 1 / 0");
+    const events = await eventsOf(short.booking_id);
+    expect(events.map((e) => e.action)).toEqual(["reserve", "assign"]);
+    expect(events[1].after).toMatchObject({
+      reservation_id: id,
+      removed: [],
+      shortage: 1,
+    });
+    // Nothing more is free: the one still owed stays owed.
+    expect((await assign(db("staff", saigon), saigon, id)).data).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+    expect((await reservationsOf(camera.id))[0].shortage).toBe(1);
+    expect(await eventsOf(short.booking_id)).toHaveLength(2);
+  });
+
+  it("gear by name: the units it holds named again with a new one keeps them and adds the new one", async () => {
+    const { camera, short, id } = await shortGear(2, 3);
+    const [third] = await addGear(camera.id, 1);
+    const heldBefore = (await blocksOf(camera.id)).map((b) => b.id).sort();
+    expect(heldBefore).toHaveLength(2);
+    const named = await assign(db("manager", saigon), saigon, id, [
+      ...camera.units,
+      third,
+    ]);
+    expect(named.error).toBeNull();
+    expect(named.data).toMatchObject({
+      ok: true,
+      order_id: short.booking_id,
+      reservation_id: id,
+      added: [third],
+      removed: [],
+      shortage: 0,
+    });
+    expect([...(named.data!.unit_ids as string[])].sort()).toEqual(
+      [...camera.units, third].sort(),
+    );
+    const rows = await reservationsOf(camera.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id, quantity: 3, shortage: 0 });
+    // The two it held are the same blocks as before; the third is new.
+    const blocks = await blocksOf(camera.id);
+    expect(blocks.map((b) => b.unit_id).sort()).toEqual(
+      [...camera.units, third].sort(),
+    );
+    expect(
+      blocks
+        .filter((b) => b.unit_id !== third)
+        .map((b) => b.id)
+        .sort(),
+    ).toEqual(heldBefore);
+    expect(await held(camera.id)).toBe(
+      "reserved | allocation,allocation,allocation",
+    );
+    const events = await eventsOf(short.booking_id);
+    expect(events.map((e) => e.action)).toEqual(["reserve", "assign"]);
+    expect(events[1]).toMatchObject({
+      actor: saigon.members.manager.id,
+      after: { reservation_id: id, added: [third], removed: [], shortage: 0 },
+    });
+  });
+
+  it("a key failure that is not the block's key to its unit is raised, never answered as a unit taken or as unavailable; the unit's own is 'pick again'", async () => {
+    const { bike, short, third, id } = await shortOne();
+    const rental = (await reservationsOf(bike.id)).find(
+      (r) => r.id === id,
+    )!.rental_id;
+    const written = async () =>
+      JSON.stringify([
+        await reservationsOf(bike.id),
+        await blocksOf(bike.id),
+        await eventsOf(short.booking_id),
+      ]);
+    const before = await written();
+    // A trigger that fails as a foreign key would, on the blocks' table and
+    // with the constraint named; the call is a signed-in member's. All of it
+    // inside a transaction that is rolled back.
+    const attempt = (constraint: string, units: readonly string[] | null) =>
+      sql(`
+        begin;
+        create function pg_temp.fail() returns trigger language plpgsql as $f$
+        begin
+          raise exception 'made-up key failure' using errcode = '23503', constraint = '${constraint}';
+        end $f$;
+        create trigger zz_fail before insert on platform.unit_blocks
+          for each row execute function pg_temp.fail();
+        ${actingAs(saigon.members.staff.id)}
+        select platform.assign_order_units('${saigon.id}', '${short.booking_id}', '${rental}'${
+          units ? `, array['${units.join("','")}']::uuid[]` : ""
+        })::text;
+        rollback;`);
+    const answer = (out: string) =>
+      JSON.parse(
+        out.split("\n").find((l) => l.startsWith('{"ok"')) ?? "null",
+      ) as unknown;
+    for (const [what, units] of [
+      ["a fill", null],
+      ["by name", [third]],
+    ] as const) {
+      // Not the block's key to its unit: raised as it is.
+      const other = attempt("unit_blocks_tenant_id_reservation_id_fkey", units);
+      expect(other.failed, what).toMatch(/made-up key failure/);
+      expect(other.out, what).not.toMatch(/unit_taken|unavailable|"ok"/);
+      // The block's key to its unit (a unit deleted under the call): every
+      // attempt picks again, and the answer is a plain refusal.
+      const unit = attempt("unit_blocks_tenant_id_unit_id_fkey", units);
+      expect(unit.failed, what).toBe("");
+      expect(answer(unit.out), what).toEqual({
+        ok: false,
+        reason: units ? "unit_taken" : "unavailable",
+      });
+    }
+    // Nothing was written by any of the four.
+    expect(await written()).toBe(before);
+    // Without the trigger the same call fills the shortage.
+    expect((await assign(db("staff", saigon), saigon, id)).data).toMatchObject({
+      ok: true,
+      added: [third],
+      shortage: 0,
+    });
   });
 
   it("a held reservation keeps blocks of kind 'hold' when it is moved", async () => {
@@ -2814,8 +3046,10 @@ describe("races between reserve, confirm, cancel, assign and the sweep: no deadl
             { tenant },
           ),
         );
+        // Read before the race: both sides are sent together.
+        const move = await prepareAssign(one.lines[0].reservation_id);
         const [moved, rival] = await Promise.all([
-          assign(db("staff", tenant), tenant, one.lines[0].reservation_id, [b]),
+          move(db("staff", tenant), tenant, [b]),
           round % 2
             ? staffBook(
                 "owner",
@@ -2865,8 +3099,10 @@ describe("races between reserve, confirm, cancel, assign and the sweep: no deadl
         const shortId = (await reservationsOf(bike.id)).find(
           (r) => r.shortage > 0,
         )!.id;
+        // Read before the race: all four are sent together.
+        const fill = await prepareAssign(shortId);
         const [filled, down, rival, swept] = await Promise.all([
-          assign(db("staff", tenant), tenant, shortId),
+          fill(db("staff", tenant), tenant),
           db("mechanic", tenant)
             .from("unit_blocks")
             .insert({
@@ -2915,9 +3151,11 @@ describe("races between reserve, confirm, cancel, assign and the sweep: no deadl
         await setShop(tenant, { allow_overbooking: false });
         // The first is cancelled while the short one is filled and a new
         // booking for one helmet arrives.
+        // (The fill's order and rental are read before the race.)
+        const fill = await prepareAssign(short.lines[0].reservation_id);
         const [cancelled, filled, rival, swept] = await Promise.all([
           cancel(db("owner", tenant), tenant, first.booking_id),
-          assign(db("staff", tenant), tenant, short.lines[0].reservation_id),
+          fill(db("staff", tenant), tenant),
           onlineBook([line], { tenant, hold: round % 2 === 0 }),
           sweep(),
         ]);
