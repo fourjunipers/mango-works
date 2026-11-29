@@ -13,6 +13,150 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 2b: the order core and the test port (branch `platform/phase-3-stage-2b-core`, 25 Nov 2026)
+
+The third build stage of Phase 3 (`docs/phase-3-plan.md` §2, §3.3, §3.8 row 3, §4.2, §5.1, §8 row 2b). From `main` at `e2cf33d` (PR 77 merged; 71 migrations). **One migration, `20261125000100_platform_order_core.sql`, local only.** Nothing on staging or live was touched. **It deletes rows** (item 1), so its staging push is a separate step on the owner's word.
+
+**Every booking is an order.** `platform.reserve()`, `confirm_hold()`, `cancel_reservation()` and `assign_units()` are dropped; the only ways in are `create_order()`, `hold_order()`, `reserve_order()`, `confirm_order()`, `cancel_order()` and `assign_order_units()`.
+
+**What the migration does** (replaced functions behind an MD5 guard: `reserve`, `confirm_hold`, `cancel_reservation`, `assign_units`, `currency_locked`)
+
+1. **Locks the three booking tables first, then looks again for reservations with no rental and clears them** with their blocks and the coupon uses of bookings that are no order, as migration 2 did; then `reservations.rental_id` is required. Same lock hardening as migration 2 (one `DO` block: `set_config('lock_timeout', '10s', true)`, then `lock table … in access exclusive mode`). Downtime blocks are counted before and after and must not move.
+2. **A reservation's rental is one of its own order's**: `(tenant_id, booking_id, rental_id)` is keyed to `rentals (tenant_id, order_id, id)`.
+3. **`rentals.position`** (the line a rental was booked as); **`coupon_redemptions.customer_id` is keyed to `customers`**; **value lists**: `orders.cancelled_by` is `customer`, `shop` or `system`, `cancel_reason` is `expired`, `customer_request`, `shop_request`, `no_show` or `other` (`request_status` stays without a list until 3M).
+4. **No order is committed without its number**: a deferred constraint trigger, `orders_require_number`.
+5. **`platform_private.reserve_core(tenant, order, rentals, request)`**: `reserve()` written for orders. It inserts the order and its rentals after the coupon's row and before the reservations, each reservation with its `rental_id`, stores the booking charge with its lines, writes the coupon's use with the order's customer, and takes the shop's counter last. Hold, reserve or draft (a draft takes no stock and no lock). 200 lines. Only an exclusion violation and the block's own key to its unit are "a unit was taken, pick again"; any other key failure is raised.
+6. **The cores** `confirm_hold` (live reservations only), `cancel_reservation` and `assign_units` in `platform_private`, each taking the order's row; nobody signed in can call them.
+7. **The six order functions**, each `security definer`, empty search path, `lock_timeout = '6s'`; `create_order` is idempotent by an optional key.
+8. **`platform.currency_locked()`** is true for a shop with an order, and Settings maps the orders' currency key (`23503`) to the same "currency is fixed" message as the trigger's.
+
+**The owner's decisions in this stage**
+
+- **"A unit on an order only once" means not twice at the same time** (25 Nov 2026). Extensions, a long rental's monthly periods and a swap back may reuse the unit. **No new table constraint and no `rentals.unit_id`** (plan M2 stands). `create_order` and the assign core refuse the same unit on two lines of one order whose rental times overlap or touch (`unit_twice`, not `unit_taken`), and the automatic pick follows the rule; another period of the same unit is allowed. Plan §3.8 row 3 and §14.
+
+- **Shop members may cancel any order of their own shop except Moto Mangos (`marketplace`) orders, whose cancellation rules come at 3M** (25 Nov 2026, after the PR was opened). `cancel_order` answers a member `not_allowed` for a marketplace order; the server cancels any order, as before. The PR first let members cancel every order of the shop, as Phase 2's cancel did; fixed in the same PR, with a test (member refused on a marketplace order in three shops and three roles with nothing changed; member allowed on walk-in, phone, booking-page and api orders; the server allowed on marketplace). **Shown to bite:** with the channel condition taken out of `order_caller()` on this stack the test failed (the owner cancelled a marketplace order); put back, it passed.
+- **The 200-line cap stays for now; revisit at stage 5** (25 Nov 2026).
+- **One line per vehicle stays; the `cancelled_by` and `cancel_reason` lists stand as built; the reading of "touching" stands** (25 Nov 2026). Each is described below.
+
+**Built as recommended, and since confirmed by the owner** (asked 25 Nov 2026 with the unit question; confirmed the same day)
+
+- **One line per vehicle.** A vehicle rental is one bike (`rentals_vehicle_quantity_check`), so `create_order` refuses a vehicle line with a quantity above 1 (`invalid_request`) and callers send N lines. `bookOnline()` and `bookAsStaff()` still take a line for N bikes: they price it as one quote line and send N rentals, and its one billed line names the first rental. The screens of stage 9 send one line per bike.
+- **The cancel lists** above.
+- **"Touch" is read on rental times**: a line that starts the moment another ends, for the same unit, is refused; a period that starts after the turnaround (so the two blocks sit back to back) is allowed. The owner's note said both "overlapping or touching: refused" and "back-to-back periods: allowed"; this is the reading that keeps both.
+
+**Differed from the plan** (each is in the plan's §14)
+
+- **Where the order's row is taken.** §3.3 says "advisory locks, then the order's row, then settle". A function that picks units knows its unit locks only after the pick, and a retry must give them back. So `reserve_core` (holding or reserving a draft) and the `assign_units` core take the order's row inside each attempt, after that attempt's unit locks: §4.2's order holds exactly. A run-out hold is settled there; since a refusal undoes the attempt, `reserve_core` takes the row once more after the loop, with no unit lock held, and settles again, so the settlement is still kept.
+- **Who may cancel.** The server for any order; a member with the cancel role for any order of the shop except a Moto Mangos one (the owner's decision above). So a shop cancels a booking-page booking at the counter. Making, holding, reserving and confirming follow the channel, as §3.9 says.
+- **One reservation of an order can't be cancelled through the API** until `cancel_rental()` (migration 6). The core still can; only tests reach it.
+- **Charges are optional in `create_order`**, and checked by addition and comparison only: the lines against the total (since the review), the rate groups against the totals, the lines' VAT against the charge's, the snapshot's totals and deposit against the columns. Kinds `booking` and `period`.
+- **A draft holds no coupon use**; its coupon is recorded on the order and taken again by `hold_order` and `reserve_order` (the review, below).
+- **`create_order` takes the id of a customer there is**; it does not make one (plan §4.2 class 3.6). `save_customer()` first, today.
+- **The idempotent repeat answers the order as it stands now**, marked `repeat`.
+- **Callers answer `try_again` for `40P01` too** (`isOrderTryAgain`), with `55P03` and `57014`.
+- **Audit**: the booking events keep Phase 2's entity `bookings` (the order's id), beside the row events of `orders` and `rentals`; a settled hold writes `hold_expired`.
+
+**App code**
+
+- **`packages/booking` (`@mango/booking`)**, new, server-only (decision 15): `bookOnline()` moved here with `booking-inputs`, `pricing-inputs`, `coupons` and `try-again`, plus `charges` (the booking charge from a quote snapshot) and `order-lines` (N bikes to N lines and back). `apps/platform/lib` keeps re-exports. The static test (`src/book-online.test.ts`) walks both apps and every package: nothing but `bookOnline()` can be a path to `create_order()` for an online channel. CI's matrix has the new workspace.
+- **`apps/platform/lib/staff-booking.ts`** calls the order functions; new `reserveDraft()`; `cancelReservation()` cancels a whole order; `assignUnits()` names the order and the rental.
+- **Seed** (`scripts/seed.mts`) and `e2e/unit-move.spec.ts` book through `create_order`.
+
+**After the PR was opened** (25 Nov 2026; the migration was still local only, so it was edited in place)
+
+1. **A member can't cancel a Moto Mangos order** (the owner's decision, above).
+2. **`assign_order_units()` after the sweep.** The hold sweep runs every minute. When it had already released a run-out hold's reservations, `assign_order_units()` found nothing live, answered `not_assignable` and left the order `new`. It now hands the rental's last expired reservation to the core, which takes the order's row, settles the order and answers `hold_expired`, as it does when it gets there before the sweep. Found when `order-core.test.ts` ran beside another file and the sweep landed between the test's two steps; the test now makes that order of events on purpose (sweep, then assign). `confirm_order`, `hold_order`, `reserve_order` and `cancel_order` already took that order of events.
+3. **`main` merged in** (PR 80, `25a82df`: test reliability). No conflict.
+4. **Checked after these, on a fresh `supabase db reset`:** `order-core`, `security-audit`, `availability` and `default-grants` together, 178 of 178, deadlock counter 0; typecheck and lint clean; unit tests 370, 693, 39, 720, 11. The full database suite was not run again locally: CI runs it on the PR.
+
+**After the independent review of PR 79** ("merge after fixes", one must-fix, six should-fix; 26 Nov 2026; the migration was still local only, so it was edited in place)
+
+1. **Must-fix: stored snapshots lost their null keys.** `create_order` built the request for the core with `jsonb_strip_nulls`, which works at every depth: every charge and line snapshot was stored without its null keys (`parent_line_id`, `rental_start`, …) and `readSnapshot()` / `readSnapshotLine()` refused them. It now adds only the top-level keys that were sent; `reserve_existing` the same. No other `jsonb_strip_nulls` is left in the migration. Test: `bookAsStaff()` and `bookOnline()` with a coupon and an extra, both stored snapshots read back with the core's readers.
+2. **`assign_order_units` and the one-reservation cancel settle a run-out hold under every product's lock.** They took only their own reservation's product-and-place lock and then settled the whole order. They now take the locks of all the order's live reservations first, in §4.2's order, and read again, as `confirm_hold` does. Tests: with another session holding the other product's lock, each is seen waiting with nothing settled, then settles the whole order (three shops); and an assign against `move_unit()` of the other product's bike, 10 rounds × 3 shops, no deadlock, no block left on a unit of another product than its reservation names.
+3. **A draft's coupon is recorded on the order** (the owner's decision): `orders.coupon_id` and `coupon_amount`, written for every order. `hold_order` and `reserve_order` take it again under the coupon's row; used up meanwhile, they answer `coupon_used_up` and write nothing; a coupon sent with the call replaces the order's. **Changed by the re-check (29 Nov 2026):** the key from the order to its coupon is a plain key (no action), as a use's key to its coupon is, so a coupon an order names can't be deleted (it is archived, as today); and `orders_coupon_check` holds the pair together (both set or both empty). The first fix set the coupon to null on delete and left its amount behind. Deleting a whole shop still works. Test: deleting a coupon a draft names is refused `23503`; half a pair, either way, is refused `23514`; the shop that owns the order and the coupon is deleted with both. Tests: a one-use coupon on a draft, used by another order, then reserving and holding the draft refused with nothing written; draft → reserve, draft → hold → confirm and a run-out hold held again each end with exactly one live use.
+4. **A charge's lines add up to its total** (plan §3.2): each line's amount, plus its VAT when the VAT is on top. Test: a charge of 500 with one line of 5 is refused, and so are on-top VAT left out of the sum and a total with no line.
+5. **The port's weakenings undone** (`booking-rules`, `coupons`, `availability`): see "Tests" below.
+6. **The 200-line order has a loose bound** (6 s inside the database). Timed alone on this stack it had grown to 4.1 to 4.8 s, and read 6.6 s with another run on the machine, so the pick was made cheaper in the same change: it counted the free units for every line, and now counts them only when a short reservation is owed some (otherwise the line may take all it asks for, and the pick can't return more units than are free: the same result). After: 2.5 and 3.5 s on two runs alone.
+7. **`@mango/booking`:** `charges` and `order-lines` now `import "server-only"`, with `book-online`. **Not** `booking-inputs`, `pricing-inputs`, `coupons` and `try-again`: the platform's browser code uses them (the price check and the pricing form price in the browser; the extras editor reads `try-again`), so marking them would break those screens. The README now says which modules are server-only and why the others are not. The static test also sees a call made through a wrapper (`call(db, "create_order", …)`): today's callers are `bookOnline()` and the staff path, and the staff path has no service role and names no online channel; the generated types file is left out by name.
+
+**Each new test was shown to fail without its fix** (the function broken on this stack, the test run, the function put back with the same MD5): the snapshot test (`parent_line_id` "is missing"), the two lock tests (the call never waits for the other product's lock), the draft's coupon tests (reserving after the coupon was used up is not refused), the line sum (a charge of 500 with a line of 5 is stored).
+
+**Checked after the review's fixes** (29 Nov 2026, this stack, a fresh `supabase db reset`, no other database suite running): `order-core`, `booking-rules`, `coupons`, `availability`, `reservations`, `product-extras`, `default-grants`, `tenant-isolation`, `caller-functions`, `lock-strength` and `orders` together: 438 of 439, deadlock counter 0. The one failure was load: `order-core`'s "50 orders at once" sent its three shops' 150 calls together straight after the reset and the API's connection pool timed out (`PGRST003`). The shops now run one after another (50 calls at once each, as the plan asks); the file alone afterwards: 37 of 37, deadlock counter 0, the 200-line order 2.4 s. Typecheck and lint clean; unit tests 370, 693, 39, 720, 11. The full database suite was not run locally: CI runs it.
+
+**The port's weakenings, undone** (item 5 above; counts in the table below are after this)
+
+- **`booking-rules.test.ts`, `leftAloneByTheSweep`:** it retried a scene whenever it found an `expired` reservation, which since the port a settling `confirm_order` leaves too, so a real failure after a confirm was retried. It now retries only when the audit trail shows a sweep released the hold (an `expire` event with no `hold_expired` event of the same transaction, which only `settle_order_hold()` writes); any other failure is thrown on the first run. Shown to bite on a failure made on purpose in both cases.
+- **`coupons.test.ts`, the stage 8 guard:** after the port both assertions stopped at "`reserve` does not exist". The test now runs the guard's own block with the dropped functions' entries taken out, once as it is and once with a function that still exists drifted, and sees the MD5 comparison stop it ("is not the body main has").
+- **`availability.test.ts`:** the assign helper's lookup of the order and rental is done before the race, so both sides are released together; a test that fills part of a gear shortage in one call and one that names the held units plus a new one are back (on gear tracked unit by unit, where a reservation still has a quantity); and a new test for the assign core's key-failure handler (a failure that is not the block's key to its unit is raised, the unit's own is "pick again"). The last three were each shown to fail with `assign_units` broken on the stack, and the function put back (same MD5).
+
+**Recorded by the review, not fixed here**
+
+- **Idempotency, before stage 9 and Phase 8:** `bookOnline()` and `bookAsStaff()` read availability and the coupon's uses before the database sees the key, so a retry after a lost answer for the last bike or the last coupon use is refused. Look the key up first.
+- **Prices are the caller's:** a staff member can call `create_order` with any charge. Enforce when `staff_can_change_price` is built (stage 5).
+- **A priced line for N bikes** (quantity N on the first rental) must be split per rental before `cancel_rental` (stage 5).
+- **The Settings action** matches any constraint ending `_currency_fkey`; tighten if another such key appears.
+- **An early refusal on a run-out hold** (an unknown coupon sent with `hold_order`, say) returns before settling; the next call settles it.
+- **Credits, before stage 6 sends them:** `store_charges`' line-sum check refuses a charge that carries credits, because a credit lowers the total but is not a line. Stage 6 needs a credit line (the `credit` line kind is there) before credits are sent (re-check, 29 Nov 2026).
+
+**Stage 1's known issues**
+
+- **N7: gone with `reserve()`.** The tolerance it described lives in `expire_holds()` (a run-out hold found through its blocks' units as well as through its own product), which this stage did not re-create; `move_unit()` keeps a reservation on its unit's product, so that branch still can't be reached by a test.
+- **N3 and N6: not fixed here.** This stage re-created none of their functions (`units_product_not_retired`, the counts triggers, `units_busy_on_delete`, `unit_blocks_guard`). N6's `unit_blocks_guard` is still migration 5's.
+
+**Tests** (`apps/platform/tests/db`)
+
+**The port, counted per file** (tests are `it(` / `it.each(` declarations; assertions are `expect(` calls). No test was deleted, skipped or weakened; every race keeps its rounds.
+
+| File | Tests before | Tests after | Assertions before | Assertions after |
+| --- | --- | --- | --- | --- |
+| `reservations.test.ts` | 52 | 52 | 281 | 282 |
+| `availability.test.ts` | 78 | 81 | 462 | 507 |
+| `booking-rules.test.ts` | 45 | 45 | 205 | 206 |
+| `coupons.test.ts` | 57 | 57 | 414 | 435 |
+| `product-extras.test.ts` | 28 | 28 | 147 | 147 |
+| `phase-2-accept.test.ts` | 4 | 4 | 14 | 14 |
+| `unit-lock-rules.test.ts` | 24 | 24 | 157 | 157 |
+| `orders.test.ts` | 30 | 30 | 164 | 165 |
+
+- **How it was ported.** Shared helpers at the end of `helpers.ts` (`createOrder`, `orderSql`, `cancelOrder`, `cancelReservationCore`, `orderWithRental`, `createCustomer`) take a Phase 2 request, send a vehicle line for N bikes as N lines and fold the answer back to one entry per line the test sent, so requests, rounds and outcomes stay as they were.
+- **Outcomes that changed, by design:**
+  - a vehicle line for N bikes is N reservations of one, so row assertions count rows and add up shortages; a shortage is filled rental by rental;
+  - two lines of one product whose times touch no longer share a bike (the 25 Nov rule): `reservations.test.ts` moves the second line an hour later;
+  - a coupon with a limit per customer and no customer is refused `customer_needed` (it was booked, with the limit not enforced);
+  - a confirm or an assign on a run-out hold answers `hold_expired` and settles the order (assign answered `not_assignable`; a confirm left the rows `held` for the sweep);
+  - cancelling one row with its extras goes through the core, so who may do it is not tested until `cancel_rental()`;
+  - the `move_unit()` split tests use gear, since a vehicle row is never for several units now;
+  - an order by hand needs its number, and a rental its position; `rental_id` is required.
+- **`order-core.test.ts`** (new, 37 tests, 283 assertions): what an order writes; one line per vehicle; a held order's one expiry; drafts; who may; **50 orders at once in each of three shops** (no number or code twice, numbers run on from the counter); an order with no number refused at commit; the idempotency key, also six calls at once; **200 lines booked and timed, 201 refused**; a refusal leaves nothing written (orders, rentals, reservations, blocks, charges, lines, uses, the counter); a key failure that is not the block's key to its unit is raised, the unit's own is "pick again"; the unit rule (twice with overlapping or touching times refused, back-to-back periods allowed, an overlap across orders refused by the pick, by name and by the exclusion constraint; the assign core); **a draft held, run out, held again and confirmed**, three shops; **a run-out hold settled and kept** when `confirm_order` or `assign_order_units` answers `hold_expired`, staff and online; `cancel_order` and its lists; charges stored; **the per-customer limit, the last use of one customer by two staff at once, 10 rounds × 3 shops**; the currency lock; the cores closed to everyone; **migration 3's re-check**, run again from the migration's own text inside a transaction that is rolled back.
+- **`caller-functions.test.ts`: the pin went down from 24 lines to 21** (16 functions, 4 column defaults, 1 policy): `reserve`, `confirm_hold` and `cancel_reservation` left it and nothing joined.
+- `default-grants.test.ts`, `lock-strength.test.ts`, `tenant-isolation.test.ts`: the new functions and columns.
+- **Unit:** `packages/booking` 39 (the 28 of `book-online.test.ts` moved from the platform, 11 new for `order-lines`); the platform's `staff-booking.test.ts` and `coupons.test.ts` rewritten for the order functions.
+
+**Results** (25 Nov 2026, this worktree's stack)
+
+- `npm run typecheck`, `npm run lint`: clean in every workspace.
+- `npm test`: marketplace 370, platform 693, `@mango/booking` 39, `@mango/core` 720, `@mango/db` 11.
+- **Platform database suite, once, on its own, on a fresh `supabase db reset` (72 migrations): 824 of 825 passed, 28 files, 37 minutes; the database's deadlock counter 0 before and 0 after.** No other database suite was running on the machine. The one failure was `order-core.test.ts`' 200-line order: sent through the API on a machine busy with the suite, it ran past the API's 8-second statement limit and was ended (`57014`, nothing written). That is a finding, not a flake (next item). The test now runs the call in the database as the staff member, without the API's limit, and records the time without bounding it; run alone afterwards it passed (5 runs). **The full suite was not run a second time locally after that change: CI's run on the PR is the full suite on the final commit.**
+- **The 200-line order, timed** (200 lines of one gear product with 300 units, the worst case for the pick: every line reads the same 300 free units again): **about 2.7 s inside the database on an idle machine; 5.3 s through the API in CI; over 8 s through the API on this machine in the middle of the full suite.** So a 200-line order of one product can be ended by the API's 8-second limit on a loaded server; the caller is then answered `try_again` with nothing written. A real group order (40 vehicles of a few models, with extras) is lighter, but this was not measured.
+- An earlier run of the suite the same afternoon is void: the computer went to sleep in the middle of it (single tests report 11 and 87 minutes). It ended 819 of 825, all six failures in the two files that were running across the sleep.
+
+**Known issues and follow-ups**
+
+- **A 200-line order is slow** (above): the pick reads a product's free units once per line and compares them with what the call has already picked, so the work grows with lines × units. **Decided (the owner, 25 Nov 2026): the cap stays for now; revisit at stage 5**, where `add_to_order` reuses the pick and `reserve_core` could pick all the lines of one product, place and window in one read.
+- **An online or priced staff line for N bikes is one billed line** naming the first of its N rentals. Per-vehicle revenue (Phase 1b) wants a line per bike: the screens of stage 9 should send one line per bike, and Phase 8's booking page too.
+- **`create_order` does not make a customer.** A caller saves the customer first.
+- **`assign_order_units` on a rental whose gear row `move_unit()` split** (two live reservations) answers `not_assignable`.
+- **The sweep leaves a run-out order `new`** until an order function touches it; the close job is migration 9's (plan §3.6).
+- **A cancel voids the order's open charges.** Payments and the credit they leave arrive with the ledger (migration 4).
+- **The hold tests set `orders.hold_expires_at` and the reservations' by hand** to run a hold out: `confirm_order` judges the order's, the sweep and `coupon_uses()` the reservations'. The functions always write both together.
+- N3 and N6 above.
+
+**Before this goes to staging** (the owner's word; it deletes data): staging must be at 71 of 71 with `main`'s bodies (the guard checks the five functions and stops with nothing changed if one differs). Count reservations with no rental before (staging's seed made 5 after migration 2, so expect 5 cleared with their blocks; no order exists yet, so every coupon redemption goes too); after: 0, downtime blocks unchanged, `reservations.rental_id` not null, `platform.reserve` gone; then `npm run seed:staging`, which now books through `create_order`. **On live the count must be 0 before the push.**
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-2b`) has its own stack, `Bike_Booking_phase3_s2b`, on ports 638xx (API 63821, database 63822, shadow 63820, Studio 63823, mail 63824, analytics 63827, pooler 63829, inspector 63883), started with CI's service list (the full list failed its health check on analytics and Studio); `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. No other stack was touched.
+
+**Next:** stage 3, the payments ledger (migration 4).
+
 ## Platform: UI polish from the help-docs audit (branch `platform/ui-polish-help-audit`, 26 Nov 2026)
 
 **UI only: no migration, no SQL, no change to booking, pricing or money logic.** From `main` at `466adb6`. Fixes the app inconsistencies the help-docs audit (PR 84) listed, plus the owner's follow-up list. Help articles in `docs/help/en` updated to match; new Thai lines are in `docs/platform/thai-review-products.md` for Korn.
