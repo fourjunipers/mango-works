@@ -99,3 +99,41 @@ export function settingsOptions(displayLocale: string) {
     timeZones: Intl.supportedValuesOf("timeZone"),
   };
 }
+
+/**
+ * The keys that hold a row's currency to its shop's (a foreign key on
+ * `(tenant_id, currency)` to `tenants (id, currency)`, no cascade): a shop
+ * with such a row can't change its currency. Named one by one, not matched
+ * by a suffix: another key that merely ends in `_currency_fkey` is not
+ * "the currency is fixed". tests/db/payments.test.ts holds this list equal
+ * to the keys the database has, so a new one is added here on purpose.
+ */
+export const CURRENCY_KEYS: readonly string[] = [
+  "coupons_currency_fkey",
+  "order_charges_currency_fkey",
+  "order_lines_currency_fkey",
+  "orders_currency_fkey",
+  "payments_currency_fkey",
+  "price_templates_tenant_id_currency_fkey",
+  "pricing_settings_tenant_id_currency_fkey",
+  "product_pricing_tenant_id_currency_fkey",
+  "unit_financials_tenant_id_currency_fkey",
+  "unit_renewal_costs_tenant_id_currency_fkey",
+];
+
+/**
+ * Whether saving the shop's settings was refused because its currency is
+ * fixed: the shop's own trigger said so, or one of the currency keys did
+ * (23503, which names the key).
+ */
+export function isCurrencyLocked(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  if (error.message === "currency_locked") return true;
+  if (error.code !== "23503") return false;
+  const key = /violates foreign key constraint "([^"]+)"/.exec(
+    error.message ?? "",
+  )?.[1];
+  return key !== undefined && CURRENCY_KEYS.includes(key);
+}

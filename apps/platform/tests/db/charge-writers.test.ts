@@ -1,0 +1,483 @@
+/**
+ * "A function that writes platform.order_charges holds the order's row
+ * first" (docs/phase-3-plan.md §4.3, §4.4, §6.4 "Credit"; migration
+ * 20261130000100).
+ *
+ * Credit is applied by statement triggers on platform.order_charges, inside
+ * whichever function wrote the charge. The routine takes the order's row
+ * (class 3.1) and then writes ledger rows (class 3.9), so the writer must
+ * already hold that row: otherwise the row is taken after the charge, out
+ * of the lock order.
+ *
+ * Two checks:
+ *  1. Statically: every function in `platform` and `platform_private` that
+ *     writes order_charges is on the reviewed list below, and either takes
+ *     the order's row (or inserts the order) before its first write, or is
+ *     only called by functions that do. A new writer fails this test until
+ *     it is reviewed and listed; one that is listed as taking the row but
+ *     writes first fails it too.
+ *  2. At run time, for a writer that skipped the row all the same (made
+ *     here, in platform_private, and dropped again): the routine takes the
+ *     row itself, waits for whoever holds it under the 6-second lock
+ *     timeout, and never deadlocks.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  closedGate,
+  createTenant,
+  deleteTenant,
+  GATE_TIMEOUTS,
+  holding,
+  seenWaitingForLock,
+  sql,
+  sqlBackground,
+  stillHolding,
+  type TestTenant,
+} from "./helpers";
+import {
+  addCharge,
+  allocations,
+  brokenInvariants,
+  deadlocks,
+  makeOrder,
+  money,
+  serverPays,
+} from "./ledger";
+
+vi.setConfig(GATE_TIMEOUTS);
+
+type Reviewed =
+  | { how: "takes"; reason: string }
+  | {
+      /** It takes no row itself: every caller holds the order's row. */
+      how: "held";
+      /** Every function that calls it (to write), found by this test. */
+      callers: string[];
+      /** A call that writes nothing (a check): not counted. */
+      notACall?: RegExp;
+      reason: string;
+    };
+
+/** Reviewed writers of platform.order_charges. Add one only after a review. */
+const REVIEWED: Record<string, Reviewed> = {
+  "platform_private.cancel_reservation": {
+    how: "takes",
+    reason:
+      "Voids the order's open charges on a whole-order cancel, after taking the order's row `for no key update` (first of the rows).",
+  },
+  "platform_private.settle_order_hold": {
+    how: "held",
+    callers: [
+      "platform_private.assign_units",
+      "platform_private.cancel_reservation",
+      "platform_private.confirm_hold",
+      "platform_private.reserve_core",
+    ],
+    reason:
+      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its four callers takes just before.",
+  },
+  "platform_private.store_charges": {
+    how: "held",
+    callers: ["platform_private.reserve_core"],
+    // reserve_core() first calls it with p_store false, before any lock: it
+    // checks the charges and writes nothing.
+    notACall: /platform_private\.store_charges\([^;]*?, false\)/g,
+    reason:
+      "Inserts a new order's charges. Its one caller, reserve_core(), stores them after it has inserted the order (a row no other transaction can see or wait for).",
+  },
+};
+
+type Fn = { name: string; body: string };
+
+/** A function body as one line of lower-case code, comments out. */
+const code = (body: string) =>
+  body
+    .replace(/--[^\n]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+const WRITES = /(insert into|update|delete from) platform\.order_charges\b/;
+/** Taking the order's row, or making the order. */
+const OWNS_ORDER =
+  /from platform\.orders [a-z_]+ where [^;]*?for no key update|insert into platform\.orders\b/;
+
+const at = (text: string, pattern: RegExp) => {
+  const found = pattern.exec(text);
+  return found ? found.index : -1;
+};
+
+/** What is wrong with the writers of order_charges among `functions`. */
+function chargeWriterProblems(
+  functions: Fn[],
+  reviewed: Record<string, Reviewed> = REVIEWED,
+): string[] {
+  const problems: string[] = [];
+  const bodies = new Map(functions.map((f) => [f.name, code(f.body)]));
+  const ownsBefore = (name: string, index: number) => {
+    const owns = at(bodies.get(name)!, OWNS_ORDER);
+    return owns >= 0 && owns < index;
+  };
+  const writers = [...bodies].filter(([, body]) => WRITES.test(body));
+  for (const [name, body] of writers) {
+    const entry = reviewed[name];
+    if (!entry) {
+      problems.push(
+        `${name} writes platform.order_charges and is not on the reviewed list`,
+      );
+      continue;
+    }
+    if (entry.how === "takes") {
+      if (!ownsBefore(name, at(body, WRITES)))
+        problems.push(
+          `${name} writes platform.order_charges before it takes the order's row`,
+        );
+      continue;
+    }
+    const call = `${name.toLowerCase()}(`;
+    const callers = [...bodies]
+      .filter(([caller]) => caller !== name)
+      .map(([caller, text]) => {
+        const counted = entry.notACall
+          ? text.replace(entry.notACall, (m) => " ".repeat(m.length))
+          : text;
+        return [caller, counted.indexOf(call)] as const;
+      })
+      .filter(([, index]) => index >= 0);
+    const found = callers.map(([caller]) => caller).sort();
+    if (JSON.stringify(found) !== JSON.stringify([...entry.callers].sort()))
+      problems.push(
+        `${name} is called by ${found.join(", ") || "nobody"}; the reviewed list says ${entry.callers.join(", ")}`,
+      );
+    for (const [caller, index] of callers) {
+      // A caller that is itself on the list as "held" answers for its own
+      // callers.
+      if (reviewed[caller]?.how === "held") continue;
+      if (!ownsBefore(caller, index))
+        problems.push(
+          `${caller} calls ${name} before it takes the order's row`,
+        );
+    }
+  }
+  for (const name of Object.keys(reviewed)) {
+    if (!writers.some(([writer]) => writer === name))
+      problems.push(
+        `${name} is on the reviewed list but writes no order_charges (or is gone)`,
+      );
+    expect(reviewed[name].reason.length, name).toBeGreaterThan(40);
+  }
+  return problems;
+}
+
+const allFunctions = (): Fn[] =>
+  JSON.parse(
+    sql(`
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'name', n.nspname || '.' || p.proname, 'body', p.prosrc)), '[]'::jsonb)
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('platform', 'platform_private') and p.prokind = 'f';`)
+      .out,
+  ) as Fn[];
+
+const ROGUE = "platform_private.rogue_charge_writer";
+
+/** A definer function that writes a charge and never takes the order's row. */
+const createRogue = () => {
+  const made = sql(`
+    create or replace function ${ROGUE}(p_tenant_id uuid, p_order_id uuid, p_total bigint)
+    returns uuid
+    language plpgsql
+    security definer
+    set search_path = ''
+    as $function$
+    declare
+      v_id uuid;
+    begin
+      insert into platform.order_charges (
+        tenant_id, order_id, kind, currency, priced_at, total, tax_total, snapshot
+      )
+      select p_tenant_id, p_order_id, 'addition', o.currency, now(), p_total, 0, '{}'::jsonb
+      from platform.orders o
+      where o.id = p_order_id
+      returning id into v_id;
+      return v_id;
+    end;
+    $function$;
+    revoke all on function ${ROGUE}(uuid, uuid, bigint) from public, anon, authenticated;`);
+  if (made.failed) throw new Error(made.failed);
+};
+const dropRogue = () =>
+  sql(`drop function if exists ${ROGUE}(uuid, uuid, bigint);`);
+
+describe("the writers of platform.order_charges (static)", () => {
+  it("the checker reads code, not comments, and knows the order's row from another table's", () => {
+    const fn = (body: string): Fn[] => [{ name: "platform.f", body }];
+    const takes = {
+      "platform.f": { how: "takes", reason: "x".repeat(41) },
+    } as const;
+    expect(
+      chargeWriterProblems(
+        fn(`perform 1 from platform.orders o where o.id = x for no key update;
+            update platform.order_charges set status = 'void';`),
+        takes,
+      ),
+    ).toEqual([]);
+    // The lock is only in a comment.
+    expect(
+      chargeWriterProblems(
+        fn(`-- from platform.orders o where o.id = x for no key update
+            update platform.order_charges set status = 'void';`),
+        takes,
+      ),
+    ).toEqual([
+      "platform.f writes platform.order_charges before it takes the order's row",
+    ]);
+    // A lock on another table, or a read of orders without the lock.
+    for (const body of [
+      `perform 1 from platform.order_lines o where o.id = x for no key update;
+       insert into platform.order_charges (id) values (x);`,
+      `perform 1 from platform.orders o where o.id = x;
+       delete from platform.order_charges where id = x;`,
+      // The lock comes after the write.
+      `insert into platform.order_charges (id) values (x);
+       perform 1 from platform.orders o where o.id = x for no key update;`,
+    ]) {
+      expect(chargeWriterProblems(fn(body), takes), body).toHaveLength(1);
+    }
+    // Not listed at all.
+    expect(
+      chargeWriterProblems(
+        fn(`insert into platform.order_charges (id) values (x);`),
+        {},
+      ),
+    ).toEqual([
+      "platform.f writes platform.order_charges and is not on the reviewed list",
+    ]);
+  });
+
+  it("every writer is on the reviewed list and holds the order's row first; no reviewed line is stale", () => {
+    expect(chargeWriterProblems(allFunctions())).toEqual([]);
+  });
+
+  it("the ledger's own functions write no order_charges, and each takes the order's row before it writes a ledger row", () => {
+    const ledgerWrite =
+      /insert into platform\.(payments|payment_allocations)\b/;
+    const writers = allFunctions()
+      .map((f) => ({ name: f.name, body: code(f.body) }))
+      .filter((f) => ledgerWrite.test(f.body));
+    expect(writers.map((f) => f.name).sort()).toEqual([
+      "platform_private.apply_order_credit",
+      "platform_private.record_chargeback",
+      "platform_private.record_deposit",
+      "platform_private.record_payment",
+      "platform_private.record_refund",
+      "platform_private.record_reversal",
+      "platform_private.write_off_credit",
+    ]);
+    for (const f of writers) {
+      expect(WRITES.test(f.body), f.name).toBe(false);
+      const lock = at(
+        f.body,
+        /from platform\.orders o where o\.id = [a-z_]+ and o\.tenant_id = p_tenant_id for no key update/,
+      );
+      expect(lock, `${f.name}: the order's row`).toBeGreaterThan(0);
+      expect(lock, `${f.name}: before any ledger row`).toBeLessThan(
+        at(f.body, ledgerWrite),
+      );
+      // No advisory lock and no other row lock: the order's row is the
+      // only lock that can wait.
+      expect(f.body, f.name).not.toMatch(
+        /pg_advisory|lock_products|lock_units/,
+      );
+      expect(
+        f.body.match(/\bfor (no key update|update|share|key share)\b/g),
+        f.name,
+      ).toEqual(["for no key update"]);
+    }
+    // Each has the 6-second lock timeout, and so has every entry point.
+    const timeouts = sql(`
+      select n.nspname || '.' || p.proname || ' ' || coalesce(array_to_string(p.proconfig, ','), '')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform_private' and p.proname in (
+          'apply_order_credit', 'record_chargeback', 'record_deposit', 'record_payment',
+          'record_refund', 'record_reversal', 'write_off_credit'))
+        or (n.nspname = 'platform' and p.proname in (
+          'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
+          'record_reversal', 'write_off_credit'))
+      order by 1;`).out.split("\n");
+    expect(timeouts).toHaveLength(13);
+    for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
+  });
+});
+
+describe("a writer that skipped the order's row (a rogue function, made here and dropped)", () => {
+  let shop: TestTenant;
+  let before: number;
+
+  beforeAll(async () => {
+    shop = await createTenant("rogue", {
+      country: "TH",
+      currency: "THB",
+      locale: "th-TH",
+      timezone: "Asia/Bangkok",
+    });
+    createRogue();
+    before = deadlocks();
+  }, 120_000);
+
+  afterAll(async () => {
+    dropRogue();
+    if (shop) expect(brokenInvariants(shop)).toEqual([]);
+    await deleteTenant(shop);
+  }, 120_000);
+
+  const rogue = (orderId: string, total: number) =>
+    `select ${ROGUE}('${shop.id}', '${orderId}', ${total});`;
+
+  /** A session that holds the order's row until the gate opens. */
+  const holdOrderRow = async (orderId: string, marker: string) => {
+    const gate = await closedGate();
+    const session = sqlBackground(`
+      begin;
+      select 1 from platform.orders where id = '${orderId}' for no key update;
+      ${gate.wait(marker)}
+      commit;`);
+    await holding(marker, session);
+    return { gate, session };
+  };
+
+  it("the static check finds it: a new writer of order_charges that does not take the order's row fails the reviewed-writers test", () => {
+    expect(chargeWriterProblems(allFunctions())).toEqual([
+      `${ROGUE} writes platform.order_charges and is not on the reviewed list`,
+    ]);
+    // Listed as a writer that takes the row, it still fails: it does not.
+    expect(
+      chargeWriterProblems(allFunctions(), {
+        ...REVIEWED,
+        [ROGUE]: {
+          how: "takes",
+          reason: "It says it takes the order's row first, and it does not.",
+        },
+      }),
+    ).toEqual([
+      `${ROGUE} writes platform.order_charges before it takes the order's row`,
+    ]);
+  });
+
+  it("a direct insert into order_charges by the owner is refused; no signed-in person can call the rogue either", async () => {
+    const order = await makeOrder(shop);
+    const refused = await shop.members.owner.db.from("order_charges").insert({
+      tenant_id: shop.id,
+      order_id: order,
+      kind: "addition",
+      currency: "THB",
+      priced_at: "2035-01-01T00:00:00Z",
+      total: 100,
+      tax_total: 0,
+      snapshot: {},
+    });
+    expect(refused.error?.code).toBe("42501");
+    const { out } = sql(
+      `select has_function_privilege('authenticated', '${ROGUE}(uuid, uuid, bigint)', 'execute');`,
+    );
+    expect(out).toBe("f");
+  });
+
+  it("with nobody holding the order's row, the routine takes it itself and the credit is applied", async () => {
+    const order = await makeOrder(shop);
+    const paid = await serverPays(shop, order, 900, { source: "provider" });
+    const made = sql(rogue(order, 600));
+    expect(made.failed).toBe("");
+    const charge = made.out.split("\n")[0];
+    expect(await allocations(order)).toMatchObject([
+      {
+        payment_id: paid.payment_id,
+        charge_id: charge,
+        amount: 600,
+        reason: "credit",
+      },
+    ]);
+    expect(await money(shop, order)).toMatchObject({
+      balance: -300,
+      credit: 300,
+      open: 0,
+    });
+  });
+
+  it("while another session holds the order's row, it waits there, then goes on: the charge is written and the credit applied; 0 deadlocks", async () => {
+    const order = await makeOrder(shop);
+    await serverPays(shop, order, 900, { source: "provider" });
+    const { gate, session } = await holdOrderRow(order, "rogue-waits");
+    const call = sqlBackground(rogue(order, 600));
+    await seenWaitingForLock("rogue_charge_writer");
+    await stillHolding("rogue-waits");
+    // Nothing of it can be seen yet.
+    expect((await money(shop, order)).charges).toEqual([]);
+    await gate.open();
+    expect((await session).failed).toBe("");
+    const done = await call;
+    expect(done.failed).toBe("");
+    expect(await money(shop, order)).toMatchObject({
+      balance: -300,
+      credit: 300,
+      open: 0,
+    });
+    expect((await allocations(order)).map((a) => [a.amount, a.reason])).toEqual(
+      [[600, "credit"]],
+    );
+    expect(deadlocks()).toBe(before);
+  });
+
+  it("the holder is a ledger call that then writes its own rows: the rogue waits for it and never deadlocks", async () => {
+    const order = await makeOrder(shop);
+    await addCharge(shop, order, { total: 500 });
+    const gate = await closedGate();
+    // A payment in flight: it has the order's row and has written its
+    // payment and allocation rows (each takes a key-share lock on the
+    // order's row, as the rogue's charge does).
+    const session = sqlBackground(`
+      begin;
+      select platform_private.record_payment('${shop.id}',
+        '{"order_id": "${order}", "amount": 800, "method": "transfer", "source": "provider",
+          "received_at": "2035-02-01T03:00:00Z"}'::jsonb, false);
+      ${gate.wait("payment-in-flight")}
+      commit;`);
+    await holding("payment-in-flight", session);
+    const call = sqlBackground(rogue(order, 700));
+    await seenWaitingForLock("rogue_charge_writer");
+    await gate.open();
+    expect((await session).failed).toBe("");
+    expect((await call).failed).toBe("");
+    // ฿800 came in: 500 on the first charge, 300 of credit on the rogue's.
+    expect(await money(shop, order)).toMatchObject({
+      balance: 400,
+      open: 400,
+      credit: 0,
+    });
+    expect(deadlocks()).toBe(before);
+    expect(brokenInvariants(shop)).toEqual([]);
+  });
+
+  it("a holder that keeps the order's row past the 6-second lock timeout: the rogue gives up (55P03) with nothing written", async () => {
+    const order = await makeOrder(shop);
+    await serverPays(shop, order, 900, { source: "provider" });
+    const { gate, session } = await holdOrderRow(order, "rogue-times-out");
+    const started = Date.now();
+    const done = await sqlBackground(rogue(order, 600));
+    const waited = Date.now() - started;
+    expect(done.failed).toContain("canceling statement due to lock timeout");
+    // It waited for the lock timeout of apply_order_credit(), not for ever
+    // and not for none.
+    expect(waited).toBeGreaterThan(5_000);
+    expect(waited).toBeLessThan(30_000);
+    await stillHolding("rogue-times-out");
+    await gate.open();
+    expect((await session).failed).toBe("");
+    const read = await money(shop, order);
+    expect(read.charges).toEqual([]);
+    expect(read).toMatchObject({ balance: -900, credit: 900 });
+    expect(await allocations(order)).toEqual([]);
+    expect(deadlocks()).toBe(before);
+  });
+});

@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readSnapshot, readSnapshotLine } from "@mango/core/quote-snapshot";
 import { exactlyOne } from "@mango/db/rows";
 import { bookOnline, type OnlineDb } from "@/lib/book-online";
+import { isCurrencyLocked } from "@/lib/tenant-settings";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import {
   closedGate,
@@ -1969,6 +1970,7 @@ describe("the currency lock knows about orders", () => {
       // What the Settings action reads to say "the currency is fixed".
       expect(change.error?.code).toBe("23503");
       expect(change.error?.message).toMatch(/_currency_fkey"/);
+      expect(isCurrencyLocked(change.error)).toBe(true);
       // Not for someone who is not in the shop.
       expect(
         (await outsider.db.rpc("currency_locked", { p_tenant_id: fresh.id }))

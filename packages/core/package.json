@@ -13,6 +13,7 @@
     "./discounts": "./src/discounts.ts",
     "./listing": "./src/listing.ts",
     "./money": "./src/money.ts",
+    "./payment-vat": "./src/payment-vat.ts",
     "./price-list": "./src/price-list.ts",
     "./pricing": "./src/pricing.ts",
     "./quote": "./src/quote.ts",
