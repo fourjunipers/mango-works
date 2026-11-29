@@ -1830,6 +1830,118 @@ describe("the per-customer coupon limit (plan §5.1)", () => {
   }, 180_000);
 });
 
+describe("the order's coupon is a real coupon, with its amount (re-check of PR 79)", () => {
+  it("a coupon a draft names can't be deleted (23503); half a pair can't be written (23514); the shop that owns both can still be deleted", async () => {
+    const fresh = await createTenant("core-coupon-key");
+    let deleted = false;
+    try {
+      const helmet = await gear(5, fresh);
+      const code = await coupon(fresh, {});
+      const other = await coupon(fresh, {});
+      const draft = await order(
+        staff(fresh),
+        fresh,
+        walkIn([line(fresh, helmet, at(1), at(2))], {
+          action: "draft",
+          coupon: { coupon_id: code, amount: "80" },
+        }),
+      );
+      expect(draft.data?.ok, draft.data?.reason).toBe(true);
+      const id = draft.data!.order_id!;
+      const recorded = () =>
+        sql(
+          `select coalesce(coupon_id::text, '-') || ' ' || coalesce(coupon_amount::text, '-') from platform.orders where id = '${id}';`,
+        ).out;
+      expect(recorded()).toBe(`${code} 80`);
+
+      // 1. The coupon the draft names stays: whoever asks, the key refuses.
+      const byServer = await service
+        .from("coupons")
+        .delete()
+        .eq("id", code)
+        .select("id");
+      expect(byServer.error?.code).toBe("23503");
+      expect(byServer.error?.message).toContain("orders_coupon_fkey");
+      const byOwner = sql(`delete from platform.coupons where id = '${code}';`);
+      expect(byOwner.failed).toMatch(/orders_coupon_fkey/);
+      expect(recorded()).toBe(`${code} 80`);
+      // A coupon no order names goes.
+      const unused = await service
+        .from("coupons")
+        .delete()
+        .eq("id", other)
+        .select("id");
+      expect(unused.error).toBeNull();
+      expect(unused.data).toEqual([{ id: other }]);
+      // The same key as a use's key to its coupon: no action on delete.
+      expect(
+        sql(`
+          select conname || ' ' || confdeltype::text from pg_constraint
+          where conname in ('orders_coupon_fkey', 'coupon_redemptions_tenant_id_coupon_id_fkey')
+          order by 1;`).out.split("\n"),
+      ).toEqual([
+        "coupon_redemptions_tenant_id_coupon_id_fkey a",
+        "orders_coupon_fkey a",
+      ]);
+
+      // 2. Both or neither, by hand with the service role.
+      for (const [what, values] of [
+        ["an amount with no coupon", { coupon_id: null }],
+        ["a coupon with no amount", { coupon_amount: null }],
+      ] as const) {
+        const half = await service
+          .from("orders")
+          .update(values)
+          .eq("id", id)
+          .select("id");
+        expect(half.error?.code, what).toBe("23514");
+        expect(half.error?.message, what).toContain("orders_coupon_check");
+      }
+      expect(recorded()).toBe(`${code} 80`);
+      // Neither is fine, and so is the pair again.
+      const neither = await service
+        .from("orders")
+        .update({ coupon_id: null, coupon_amount: null })
+        .eq("id", id)
+        .select("id");
+      expect(neither.error).toBeNull();
+      expect(recorded()).toBe("- -");
+      const both = await service
+        .from("orders")
+        .update({ coupon_id: code, coupon_amount: 80 })
+        .eq("id", id)
+        .select("id");
+      expect(both.error).toBeNull();
+
+      // 3. The whole shop, with the order and the coupon it names, and a
+      // booked order holding a use of it.
+      const booked = await order(
+        staff(fresh),
+        fresh,
+        walkIn([line(fresh, helmet, at(1), at(2))], {
+          coupon: { coupon_id: code, amount: "30" },
+        }),
+      );
+      expect(booked.data?.ok, booked.data?.reason).toBe(true);
+      // As every test file deletes its shops: the audit rows first (a shop
+      // with audit rows stays), then the shop, in one transaction. It throws
+      // if the delete is refused.
+      await deleteTenant(fresh);
+      deleted = true;
+      expect(
+        sql(`
+          select (select count(*) from platform.orders where tenant_id = '${fresh.id}')
+            || ' ' || (select count(*) from platform.coupons where tenant_id = '${fresh.id}')
+            || ' ' || (select count(*) from platform.coupon_redemptions where tenant_id = '${fresh.id}');`)
+          .out,
+      ).toBe("0 0 0");
+    } finally {
+      // The shop, if the test stopped before deleting it.
+      if (!deleted) await deleteTenant(fresh);
+    }
+  });
+});
+
 describe("the currency lock knows about orders", () => {
   it("a shop with an order, and nothing else that fixes its currency: currency_locked() says so, and the change is refused by the order's own key", async () => {
     const fresh = await createTenant("core-currency");

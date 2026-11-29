@@ -181,15 +181,20 @@ create index coupon_redemptions_customer_idx
 -- Recorded on the order whether or not it holds a use: a draft holds none,
 -- and a hold that ran out gave its use back, so hold_order() and
 -- reserve_order() take the coupon from here again, under the coupon's row
--- (the owner, 25 Nov 2026). A coupon that is deleted leaves the order
--- without one.
+-- (the owner, 25 Nov 2026). Both or neither: a coupon with no amount, or an
+-- amount with no coupon, is not a record of anything. A coupon an order
+-- names can't be deleted (no action, as coupon_redemptions' key to coupons):
+-- it is archived instead, as a coupon with uses is. A whole shop can still
+-- be deleted: its orders and its coupons go in the same statement, and the
+-- key is looked at when that statement ends.
 alter table platform.orders
   add column coupon_id uuid,
   add column coupon_amount bigint
     constraint orders_coupon_amount_check check (coupon_amount > 0),
+  add constraint orders_coupon_check
+    check ((coupon_id is null) = (coupon_amount is null)),
   add constraint orders_coupon_fkey
-    foreign key (tenant_id, coupon_id) references platform.coupons (tenant_id, id)
-    on delete set null (coupon_id);
+    foreign key (tenant_id, coupon_id) references platform.coupons (tenant_id, id);
 
 create index orders_coupon_idx on platform.orders (coupon_id) where coupon_id is not null;
 
