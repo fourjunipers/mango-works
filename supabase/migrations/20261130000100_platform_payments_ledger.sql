@@ -1251,25 +1251,20 @@ begin
       'rate_bp', platform_private.default_tax_rate(p_tenant_id), 'gross', v_left::text);
   end if;
 
-  begin
-    insert into platform.payments (
-      tenant_id, order_id, kind, method, amount, currency, capture_id, provider, provider_ref,
-      source, recorded_by, received_at, idempotency_key, receipt_ref, note, rate_groups
-    )
-    values (
-      p_tenant_id, v_order_id, v_kind, v_method, v_amount, v_currency, p_capture_id,
-      p_payment ->> 'provider', p_payment ->> 'provider_ref', v_source,
-      case when p_staff then platform_private.app_uid() end, v_received,
-      platform_private.json_uuid(p_payment, 'idempotency_key', 'invalid_request'),
-      p_payment ->> 'receipt_ref', p_payment ->> 'note',
-      -- A withholding is a certificate, not money: no tax invoice of its own.
-      case when v_kind = 'payment' then platform_private.payment_vat(v_parts) end
-    )
-    returning id into v_id;
-  exception when unique_violation then
-    -- The same provider row, recorded at this instant for another order.
-    return jsonb_build_object('ok', false, 'reason', 'try_again');
-  end;
+  insert into platform.payments (
+    tenant_id, order_id, kind, method, amount, currency, capture_id, provider, provider_ref,
+    source, recorded_by, received_at, idempotency_key, receipt_ref, note, rate_groups
+  )
+  values (
+    p_tenant_id, v_order_id, v_kind, v_method, v_amount, v_currency, p_capture_id,
+    p_payment ->> 'provider', p_payment ->> 'provider_ref', v_source,
+    case when p_staff then platform_private.app_uid() end, v_received,
+    platform_private.json_uuid(p_payment, 'idempotency_key', 'invalid_request'),
+    p_payment ->> 'receipt_ref', p_payment ->> 'note',
+    -- A withholding is a certificate, not money: no tax invoice of its own.
+    case when v_kind = 'payment' then platform_private.payment_vat(v_parts) end
+  )
+  returning id into v_id;
 
   insert into platform.payment_allocations (
     tenant_id, order_id, payment_id, charge_id, amount, reason, rate_groups
@@ -1282,6 +1277,11 @@ begin
   return platform_private.ledger_answer(p_tenant_id, v_id, false);
 exception
   when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
 end;
 $function$;
@@ -1471,23 +1471,19 @@ begin
     raise exception 'refund_not_placed' using errcode = 'P0001';
   end if;
 
-  begin
-    insert into platform.payments (
-      tenant_id, order_id, kind, method, amount, currency, refunds_payment_id, provider,
-      provider_ref, source, recorded_by, received_at, idempotency_key, receipt_ref, note,
-      rate_groups
-    )
-    values (
-      p_tenant_id, v_order_id, 'refund', v_method, v_amount, v_currency, v_pay.payment_id,
-      p_refund ->> 'provider', p_refund ->> 'provider_ref', v_source,
-      case when p_staff then platform_private.app_uid() end, v_received,
-      platform_private.json_uuid(p_refund, 'idempotency_key', 'invalid_request'),
-      p_refund ->> 'receipt_ref', p_refund ->> 'note', platform_private.payment_vat(v_parts)
-    )
-    returning id into v_id;
-  exception when unique_violation then
-    return jsonb_build_object('ok', false, 'reason', 'try_again');
-  end;
+  insert into platform.payments (
+    tenant_id, order_id, kind, method, amount, currency, refunds_payment_id, provider,
+    provider_ref, source, recorded_by, received_at, idempotency_key, receipt_ref, note,
+    rate_groups
+  )
+  values (
+    p_tenant_id, v_order_id, 'refund', v_method, v_amount, v_currency, v_pay.payment_id,
+    p_refund ->> 'provider', p_refund ->> 'provider_ref', v_source,
+    case when p_staff then platform_private.app_uid() end, v_received,
+    platform_private.json_uuid(p_refund, 'idempotency_key', 'invalid_request'),
+    p_refund ->> 'receipt_ref', p_refund ->> 'note', platform_private.payment_vat(v_parts)
+  )
+  returning id into v_id;
 
   insert into platform.payment_allocations (
     tenant_id, order_id, payment_id, charge_id, amount, reason, rate_groups
@@ -1501,6 +1497,11 @@ begin
   return platform_private.ledger_answer(p_tenant_id, v_id, false);
 exception
   when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
 end;
 $function$;
@@ -1625,22 +1626,18 @@ begin
     v_parts := v_parts || platform_private.take_free_parts(v_pay.payment_id, v_left);
   end if;
 
-  begin
-    insert into platform.payments (
-      tenant_id, order_id, kind, amount, currency, reverses_payment_id, provider, provider_ref,
-      source, received_at, idempotency_key, receipt_ref, note, rate_groups
-    )
-    values (
-      p_tenant_id, v_order_id, 'chargeback', v_amount, v_currency, v_pay.payment_id,
-      p_chargeback ->> 'provider', p_chargeback ->> 'provider_ref', v_source, v_received,
-      platform_private.json_uuid(p_chargeback, 'idempotency_key', 'invalid_request'),
-      p_chargeback ->> 'receipt_ref', p_chargeback ->> 'note',
-      platform_private.payment_vat(v_parts)
-    )
-    returning id into v_id;
-  exception when unique_violation then
-    return jsonb_build_object('ok', false, 'reason', 'try_again');
-  end;
+  insert into platform.payments (
+    tenant_id, order_id, kind, amount, currency, reverses_payment_id, provider, provider_ref,
+    source, received_at, idempotency_key, receipt_ref, note, rate_groups
+  )
+  values (
+    p_tenant_id, v_order_id, 'chargeback', v_amount, v_currency, v_pay.payment_id,
+    p_chargeback ->> 'provider', p_chargeback ->> 'provider_ref', v_source, v_received,
+    platform_private.json_uuid(p_chargeback, 'idempotency_key', 'invalid_request'),
+    p_chargeback ->> 'receipt_ref', p_chargeback ->> 'note',
+    platform_private.payment_vat(v_parts)
+  )
+  returning id into v_id;
 
   insert into platform.payment_allocations (
     tenant_id, order_id, payment_id, charge_id, amount, reason, rate_groups
@@ -1655,6 +1652,11 @@ begin
   return platform_private.ledger_answer(p_tenant_id, v_id, false);
 exception
   when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
 end;
 $function$;
@@ -1731,21 +1733,17 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'already_reversed');
   end if;
 
-  begin
-    insert into platform.payments (
-      tenant_id, order_id, kind, amount, currency, reverses_payment_id, provider, provider_ref,
-      source, received_at, idempotency_key, receipt_ref, note, rate_groups
-    )
-    values (
-      p_tenant_id, v_order_id, 'reversal', v_target.amount, v_currency, v_target.id,
-      p_reversal ->> 'provider', p_reversal ->> 'provider_ref', v_source, v_received,
-      platform_private.json_uuid(p_reversal, 'idempotency_key', 'invalid_request'),
-      p_reversal ->> 'receipt_ref', p_reversal ->> 'note', v_target.rate_groups
-    )
-    returning id into v_id;
-  exception when unique_violation then
-    return jsonb_build_object('ok', false, 'reason', 'try_again');
-  end;
+  insert into platform.payments (
+    tenant_id, order_id, kind, amount, currency, reverses_payment_id, provider, provider_ref,
+    source, received_at, idempotency_key, receipt_ref, note, rate_groups
+  )
+  values (
+    p_tenant_id, v_order_id, 'reversal', v_target.amount, v_currency, v_target.id,
+    p_reversal ->> 'provider', p_reversal ->> 'provider_ref', v_source, v_received,
+    platform_private.json_uuid(p_reversal, 'idempotency_key', 'invalid_request'),
+    p_reversal ->> 'receipt_ref', p_reversal ->> 'note', v_target.rate_groups
+  )
+  returning id into v_id;
 
   if v_target.kind <> 'deposit_out' then
     perform platform_private.apply_order_credit(p_tenant_id, v_order_id);
@@ -1753,6 +1751,11 @@ begin
   return platform_private.ledger_answer(p_tenant_id, v_id, false);
 exception
   when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
 end;
 $function$;
@@ -1856,6 +1859,11 @@ begin
     'balance', platform_private.order_balance(p_tenant_id, p_order_id));
 exception
   when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
 end;
 $function$;
@@ -2013,23 +2021,19 @@ begin
       'rate_bp', platform_private.default_tax_rate(p_tenant_id), 'gross', v_amount::text)));
   end if;
 
-  begin
-    insert into platform.payments (
-      tenant_id, order_id, kind, method, amount, currency, deposit_source_id, provider,
-      provider_ref, source, recorded_by, received_at, idempotency_key, receipt_ref, note,
-      rate_groups
-    )
-    values (
-      p_tenant_id, v_order_id, v_kind, v_method, v_amount, v_currency, v_source_id,
-      p_deposit ->> 'provider', p_deposit ->> 'provider_ref', v_source,
-      case when p_staff then platform_private.app_uid() end, v_received,
-      platform_private.json_uuid(p_deposit, 'idempotency_key', 'invalid_request'),
-      p_deposit ->> 'receipt_ref', p_deposit ->> 'note', v_groups
-    )
-    returning id into v_id;
-  exception when unique_violation then
-    return jsonb_build_object('ok', false, 'reason', 'try_again');
-  end;
+  insert into platform.payments (
+    tenant_id, order_id, kind, method, amount, currency, deposit_source_id, provider,
+    provider_ref, source, recorded_by, received_at, idempotency_key, receipt_ref, note,
+    rate_groups
+  )
+  values (
+    p_tenant_id, v_order_id, v_kind, v_method, v_amount, v_currency, v_source_id,
+    p_deposit ->> 'provider', p_deposit ->> 'provider_ref', v_source,
+    case when p_staff then platform_private.app_uid() end, v_received,
+    platform_private.json_uuid(p_deposit, 'idempotency_key', 'invalid_request'),
+    p_deposit ->> 'receipt_ref', p_deposit ->> 'note', v_groups
+  )
+  returning id into v_id;
 
   if v_kind <> 'deposit_capture' then
     return platform_private.ledger_answer(p_tenant_id, v_id, false);
@@ -2054,6 +2058,11 @@ begin
   return v_answer || jsonb_build_object('capture_id', v_id);
 exception
   when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
 end;
 $function$;

@@ -149,16 +149,19 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  // Every order these tests left, in every shop, still holds the rules.
-  for (const tenant of [bangkok, newYork, saigon]) {
-    if (tenant) expect(brokenInvariants(tenant)).toEqual([]);
+  try {
+    // Every order these tests left, in every shop, still holds the rules.
+    for (const tenant of [bangkok, newYork, saigon]) {
+      if (tenant) expect(brokenInvariants(tenant)).toEqual([]);
+    }
+  } finally {
+    await Promise.all([
+      deleteTenant(bangkok),
+      deleteTenant(newYork),
+      deleteTenant(saigon),
+      deleteUser(outsider),
+    ]);
   }
-  await Promise.all([
-    deleteTenant(bangkok),
-    deleteTenant(newYork),
-    deleteTenant(saigon),
-    deleteUser(outsider),
-  ]);
 }, 120_000);
 
 describe("the two tables: append-only for every role, read like prices, written by the functions only", () => {

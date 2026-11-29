@@ -194,9 +194,12 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(async () => {
-  for (const { tenant } of shops ?? [])
-    expect(brokenInvariants(tenant)).toEqual([]);
-  await Promise.all((shops ?? []).map(({ tenant }) => deleteTenant(tenant)));
+  try {
+    for (const { tenant } of shops ?? [])
+      expect(brokenInvariants(tenant)).toEqual([]);
+  } finally {
+    await Promise.all((shops ?? []).map(({ tenant }) => deleteTenant(tenant)));
+  }
 }, 120_000);
 
 type StoredGroup = { rate_bp: number | null; gross: string };

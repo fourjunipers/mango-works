@@ -77,15 +77,18 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  for (const tenant of [bangkok, newYork, saigon]) {
-    if (tenant) expect(brokenInvariants(tenant)).toEqual([]);
+  try {
+    for (const tenant of [bangkok, newYork, saigon]) {
+      if (tenant) expect(brokenInvariants(tenant)).toEqual([]);
+    }
+    expect(deadlocks()).toBe(deadlocksBefore);
+  } finally {
+    await Promise.all([
+      deleteTenant(bangkok),
+      deleteTenant(newYork),
+      deleteTenant(saigon),
+    ]);
   }
-  expect(deadlocks()).toBe(deadlocksBefore);
-  await Promise.all([
-    deleteTenant(bangkok),
-    deleteTenant(newYork),
-    deleteTenant(saigon),
-  ]);
 }, 120_000);
 
 const json = (value: unknown) => JSON.stringify(value).replaceAll("'", "''");

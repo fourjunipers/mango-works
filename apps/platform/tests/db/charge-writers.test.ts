@@ -328,8 +328,11 @@ describe("a writer that skipped the order's row (a rogue function, made here and
 
   afterAll(async () => {
     dropRogue();
-    if (shop) expect(brokenInvariants(shop)).toEqual([]);
-    await deleteTenant(shop);
+    try {
+      if (shop) expect(brokenInvariants(shop)).toEqual([]);
+    } finally {
+      await deleteTenant(shop);
+    }
   }, 120_000);
 
   const rogue = (orderId: string, total: number) =>
