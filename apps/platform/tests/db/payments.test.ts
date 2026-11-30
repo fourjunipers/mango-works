@@ -30,6 +30,7 @@ import {
 import {
   addCharge,
   allocations,
+  asStaff,
   brokenInvariants,
   defaultTaxRate,
   ledger,
@@ -73,7 +74,7 @@ const staffPays = (
   amount: number,
   more: Record<string, unknown> = {},
 ) =>
-  ledger(staff(tenant), "record_payment", tenant, {
+  asStaff(staff(tenant), "record_payment", tenant, {
     order_id: orderId,
     amount,
     method: "cash",
@@ -314,7 +315,7 @@ describe("the two tables: append-only for every role, read like prices, written 
     const order = await makeOrder(bangkok);
     await addCharge(bangkok, order, { total: thb(900) });
     for (const role of ["owner", "manager", "staff"] as const) {
-      const paid = await ledger(
+      const paid = await asStaff(
         bangkok.members[role].db,
         "record_payment",
         bangkok,
@@ -334,7 +335,7 @@ describe("the two tables: append-only for every role, read like prices, written 
         "record_refund",
         "record_deposit",
       ] as const) {
-        const called = await ledger(db, fn, bangkok, {
+        const called = await asStaff(db, fn, bangkok, {
           ...request,
           ...(fn === "record_deposit" ? { kind: "deposit_in" } : {}),
         });
@@ -868,7 +869,7 @@ describe("refunds, reversals and chargebacks (decisions 34, 35)", () => {
     await addCharge(bangkok, order, { total: thb(2000) });
     const paid = await serverPays(bangkok, order, thb(2000));
     const refund = (db: Db) =>
-      ledger(db, "record_refund", bangkok, {
+      asStaff(db, "record_refund", bangkok, {
         order_id: order,
         amount: thb(100),
         method: "cash",
@@ -1023,7 +1024,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
     const order = await makeOrder(bangkok);
     await addCharge(bangkok, order, { total: thb(1000), deposit: thb(3000) });
     const taken_ = taken(
-      await ledger(staff(), "record_deposit", bangkok, {
+      await asStaff(staff(), "record_deposit", bangkok, {
         order_id: order,
         kind: "deposit_in",
         amount: thb(3000),
@@ -1042,7 +1043,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
     // A deposit is never applied to a charge.
     expect(await allocations(order)).toEqual([]);
     // More than was taken can't be returned.
-    const tooMuch = await ledger(staff(), "record_deposit", bangkok, {
+    const tooMuch = await asStaff(staff(), "record_deposit", bangkok, {
       order_id: order,
       kind: "deposit_out",
       amount: thb(3000) + 1,
@@ -1055,7 +1056,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
       left: thb(3000),
     });
     const back = taken(
-      await ledger(staff(), "record_deposit", bangkok, {
+      await asStaff(staff(), "record_deposit", bangkok, {
         order_id: order,
         kind: "deposit_out",
         amount: thb(3000),
@@ -1093,7 +1094,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
       groups: [[VAT_7, thb(800)]],
     });
     const deposit = taken(
-      await ledger(staff(), "record_deposit", bangkok, {
+      await asStaff(staff(), "record_deposit", bangkok, {
         order_id: order,
         kind: "deposit_in",
         amount: thb(3000),
@@ -1101,7 +1102,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
       }),
     );
     // Staff can't keep more than is open on the order.
-    const over = await ledger(staff(), "record_deposit", bangkok, {
+    const over = await asStaff(staff(), "record_deposit", bangkok, {
       order_id: order,
       kind: "deposit_capture",
       amount: thb(800) + 1,
@@ -1113,7 +1114,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
       open: thb(800),
     });
     const kept = taken(
-      await ledger(staff(), "record_deposit", bangkok, {
+      await asStaff(staff(), "record_deposit", bangkok, {
         order_id: order,
         kind: "deposit_capture",
         amount: thb(500),
@@ -1154,7 +1155,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
       deposit_held: thb(2500),
     });
     // The rest can be returned, and no more.
-    const back = await ledger(staff(), "record_deposit", bangkok, {
+    const back = await asStaff(staff(), "record_deposit", bangkok, {
       order_id: order,
       kind: "deposit_out",
       amount: thb(2500) + 1,
@@ -1171,7 +1172,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
     const order = await makeOrder(bangkok);
     await addCharge(bangkok, order, { total: thb(1000) });
     for (const kind of ["deposit_hold", "deposit_release"]) {
-      const called = await ledger(staff(), "record_deposit", bangkok, {
+      const called = await asStaff(staff(), "record_deposit", bangkok, {
         order_id: order,
         kind,
         amount: thb(100),
@@ -1395,7 +1396,7 @@ describe("deposits and holds: never in the balance (decisions 36, 37, 42)", () =
     });
     // Taking it changes nothing that is owed.
     taken(
-      await ledger(staff(), "record_deposit", bangkok, {
+      await asStaff(staff(), "record_deposit", bangkok, {
         order_id: order,
         kind: "deposit_in",
         amount: thb(5000),
@@ -1755,7 +1756,7 @@ describe("credit, applied automatically (⚑ 4)", () => {
     });
     // Staff can take exactly what is left, and its invoice is on that.
     const rest = taken(
-      await ledger(staff(), "record_payment", bangkok, {
+      await asStaff(staff(), "record_payment", bangkok, {
         order_id: order,
         amount: thb(300),
         method: "cash",
@@ -1834,7 +1835,7 @@ describe("credit, applied automatically (⚑ 4)", () => {
       allocated: -thb(1500),
     });
     const rest = taken(
-      await ledger(staff(), "record_payment", bangkok, {
+      await asStaff(staff(), "record_payment", bangkok, {
         order_id: order,
         amount: thb(300),
         method: "cash",
@@ -2267,7 +2268,7 @@ describe("credit, applied automatically (⚑ 4)", () => {
     const order = await makeOrder(bangkok);
     await addCharge(bangkok, order, { total: thb(1000), deposit: thb(3000) });
     taken(
-      await ledger(staff(), "record_deposit", bangkok, {
+      await asStaff(staff(), "record_deposit", bangkok, {
         order_id: order,
         kind: "deposit_in",
         amount: thb(3000),
@@ -2397,5 +2398,347 @@ describe("the ledger is audited", () => {
          and entity_id = '${paid.payment_id}';`,
     );
     expect(done.out).toBe(`${bangkok.members.staff.id} insert ${thb(100)}`);
+  });
+});
+
+describe("after the review of PR 88 (30 Nov 2026)", () => {
+  /**
+   * Three charges whose due order is the reverse of both the order they
+   * were made in and their kind's rank: the booking is made first and due
+   * last, the extension made last and due first.
+   */
+  const reversed = [
+    { kind: "booking", due: "2036-03-01T00:00:00Z", made: "3 hours" },
+    { kind: "period", due: "2036-02-01T00:00:00Z", made: "2 hours" },
+    { kind: "extension", due: "2036-01-01T00:00:00Z", made: "1 hour" },
+  ];
+
+  it("oldest due first where credit is applied: charges whose due order is the reverse of created_at and of kind, paid from unplaced money by the insert trigger and by an un-void", async () => {
+    // (a) The insert trigger: the money is there first, the three charges
+    // arrive in one statement.
+    const order = await makeOrder(bangkok);
+    await serverPays(bangkok, order, 150, { source: "provider" });
+    const made = sql(`
+      insert into platform.order_charges
+        (tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, snapshot,
+          created_at)
+      values ${reversed
+        .map(
+          (c) =>
+            `('${bangkok.id}', '${order}', '${c.kind}', 'THB', now(), '${c.due}', 100, 0, '{}',
+              now() - interval '${c.made}')`,
+        )
+        .join(", ")};`);
+    expect(made.failed).toBe("");
+    const byKind = async (id: string) =>
+      Object.fromEntries(
+        (await money(bangkok, id)).charges.map((c) => [c.kind, c.allocated]),
+      );
+    // The extension is due first: it is paid in full, then the period.
+    expect(await byKind(order)).toEqual({
+      extension: 100,
+      period: 50,
+      booking: 0,
+    });
+    expect((await allocations(order)).map((a) => a.reason).sort()).toEqual([
+      "credit",
+      "credit",
+    ]);
+
+    // (b) An un-void: the same three charges, voided with nothing on them,
+    // money received meanwhile, all three back in one statement.
+    const other = await makeOrder(bangkok);
+    for (const c of reversed) {
+      await addCharge(bangkok, other, {
+        kind: c.kind,
+        total: 100,
+        due_at: c.due,
+      });
+    }
+    const voided = sql(
+      `update platform.order_charges set status = 'void' where order_id = '${other}';`,
+    );
+    expect(voided.failed).toBe("");
+    await serverPays(bangkok, other, 150, { source: "provider" });
+    expect((await money(bangkok, other)).credit).toBe(150);
+    const back = sql(
+      `update platform.order_charges set status = 'open' where order_id = '${other}';`,
+    );
+    expect(back.failed).toBe("");
+    expect(await byKind(other)).toEqual({
+      extension: 100,
+      period: 50,
+      booking: 0,
+    });
+    // And a payment's own placement takes them in the same order.
+    await serverPays(bangkok, other, 60);
+    expect(await byKind(other)).toEqual({
+      extension: 100,
+      period: 100,
+      booking: 10,
+    });
+  });
+
+  it("the order charges are taken in is written once: record_payment() and apply_order_credit() both read open_charges()", () => {
+    const { out } = sql(`
+      select n.nspname || '.' || p.proname
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('platform', 'platform_private')
+        and p.prosrc ~ 'order by m\\.due'
+      order by 1;`);
+    // open_charges() is the order money is placed in; order_money() only
+    // lists an order's charges for a screen.
+    expect(out.split(/\r?\n/)).toEqual([
+      "platform.order_money",
+      "platform_private.open_charges",
+    ]);
+    const readers = sql(`
+      select p.proname
+      from pg_proc p
+      where p.pronamespace = 'platform_private'::regnamespace
+        and p.prosrc ~ 'platform_private\\.open_charges\\('
+      order by 1;`).out.split(/\r?\n/);
+    expect(readers).toEqual(["apply_order_credit", "record_payment"]);
+  });
+
+  it("payment_vat() rounds a negative tie away from 0, as core does: −105 at 100% is −53", () => {
+    const vat = (gross: number, rate: number) =>
+      sql(
+        `select platform_private.payment_vat('[{"rate_bp": ${rate}, "gross": "${gross}"}]'::jsonb) -> 0 ->> 'vat';`,
+      ).out;
+    expect(vat(105, 10000)).toBe("53");
+    expect(vat(-105, 10000)).toBe("-53");
+    expect(vat(-107, 10000)).toBe("-54");
+    expect(vat(-104, 10000)).toBe("-52");
+    // A refund reverses exactly what its payment's invoice charged.
+    expect(vat(-300000, 700)).toBe("-19626");
+    expect(
+      sql(
+        `select platform_private.payment_vat('[{"rate_bp": 10000, "gross": "-105"}, {"rate_bp": 700, "gross": "105"}]'::jsonb)::text;`,
+      ).out,
+    ).toBe(
+      '[{"net": "98", "vat": "7", "gross": "105", "rate_bp": 700}, {"net": "-52", "vat": "-53", "gross": "-105", "rate_bp": 10000}]',
+    );
+  });
+
+  const archive = async (order: string) => {
+    const { error } = await service
+      .from("orders")
+      .update({ status: "archived", archived_at: new Date().toISOString() })
+      .eq("id", order);
+    if (error) throw new Error(error.message);
+  };
+  const statusOf = async (order: string) =>
+    (
+      await service
+        .from("orders")
+        .select("status, archived_at, payment_after_archive_at")
+        .eq("id", order)
+    ).data![0];
+
+  it("a chargeback on an archived, paid order: the order is unarchived and flagged, with its open chargeback", async () => {
+    const order = await makeOrder(bangkok);
+    await addCharge(bangkok, order, { total: thb(1000) });
+    const paid = await serverPays(bangkok, order, thb(1000));
+    await archive(order);
+    expect(await statusOf(order)).toMatchObject({
+      status: "archived",
+      payment_after_archive_at: null,
+    });
+    const before = Date.now();
+    taken(
+      await ledger(service, "record_chargeback", bangkok, {
+        order_id: order,
+        payment_id: paid.payment_id,
+        source: "provider",
+        received_at: RECEIVED,
+      }),
+    );
+    const after = await statusOf(order);
+    expect(after).toMatchObject({ status: "booked", archived_at: null });
+    expect(Date.parse(after.payment_after_archive_at!)).toBeGreaterThanOrEqual(
+      before - 5_000,
+    );
+    expect(await money(bangkok, order)).toMatchObject({
+      balance: thb(1000),
+      open_chargeback: true,
+    });
+    // A chargeback that is refused leaves an archived order as it was.
+    const other = await makeOrder(bangkok);
+    await addCharge(bangkok, other, { total: thb(500) });
+    const second = await serverPays(bangkok, other, thb(500));
+    await archive(other);
+    const refused = await ledger(service, "record_chargeback", bangkok, {
+      order_id: other,
+      payment_id: second.payment_id,
+      amount: thb(500) + 1,
+      source: "provider",
+      received_at: RECEIVED,
+    });
+    expect(refused.data?.reason).toBe("chargeback_exceeds_payment");
+    expect(await statusOf(other)).toMatchObject({
+      status: "archived",
+      payment_after_archive_at: null,
+    });
+  });
+
+  it("a reversed refund on an archived order: the money is credit again, and the order is unarchived and flagged", async () => {
+    const order = await makeOrder(bangkok);
+    const charge = await addCharge(bangkok, order, { total: thb(800) });
+    const paid = await serverPays(bangkok, order, thb(800));
+    // The charge is voided and the money refunded: nothing owed, no credit.
+    await setChargeStatus(charge, "void");
+    const refund = taken(
+      await serverRefunds(bangkok, order, thb(800), {
+        payment_id: paid.payment_id,
+      }),
+    );
+    expect(await money(bangkok, order)).toMatchObject({
+      balance: 0,
+      credit: 0,
+    });
+    await archive(order);
+    // The bank failed the refund.
+    taken(
+      await ledger(service, "record_reversal", bangkok, {
+        order_id: order,
+        reverses_payment_id: refund.payment_id,
+        source: "provider",
+        received_at: RECEIVED,
+      }),
+    );
+    const after = await statusOf(order);
+    expect(after).toMatchObject({ status: "booked", archived_at: null });
+    expect(after.payment_after_archive_at).not.toBeNull();
+    expect(await money(bangkok, order)).toMatchObject({
+      balance: -thb(800),
+      credit: thb(800),
+    });
+    // A reversal that is refused (made twice) changes nothing more.
+    await archive(order);
+    const again = await ledger(service, "record_reversal", bangkok, {
+      order_id: order,
+      reverses_payment_id: refund.payment_id,
+      source: "provider",
+      received_at: RECEIVED,
+    });
+    expect(again.data).toEqual({ ok: false, reason: "already_reversed" });
+    expect((await statusOf(order)).status).toBe("archived");
+  });
+
+  it("provider rows are unique per shop: the same provider, reference and kind in two shops records both", async () => {
+    const reference = `pi_${randomUUID()}`;
+    const rows: string[] = [];
+    for (const shop of [bangkok, newYork]) {
+      const order = await makeOrder(shop);
+      const paid = taken(
+        await ledger(service, "record_payment", shop, {
+          order_id: order,
+          amount: 500,
+          method: "card",
+          source: "provider",
+          provider: "stripe",
+          provider_ref: reference,
+          received_at: RECEIVED,
+        }),
+      );
+      expect(paid.repeat).toBeUndefined();
+      expect(await payments(order)).toHaveLength(1);
+      rows.push(paid.payment_id);
+    }
+    expect(new Set(rows).size).toBe(2);
+    expect(
+      sql(`select pg_get_indexdef('platform.payments_provider_key'::regclass);`)
+        .out,
+    ).toContain("(tenant_id, provider, provider_ref, kind)");
+  });
+
+  it("staff payments, refunds and deposits need an idempotency key: a call without one is refused; two identical calls with one key give one row", async () => {
+    const order = await makeOrder(bangkok);
+    await addCharge(bangkok, order, { total: thb(1000) });
+    const paid = await serverPays(bangkok, order, thb(400));
+    await permissions(bangkok, { staff_can_refund: true });
+    try {
+      const calls = [
+        ["record_payment", { amount: thb(100), method: "cash" }],
+        [
+          "record_refund",
+          { amount: thb(50), method: "cash", payment_id: paid.payment_id },
+        ],
+        [
+          "record_deposit",
+          { kind: "deposit_in", amount: thb(300), method: "cash" },
+        ],
+      ] as const;
+      for (const who of [staff(), owner(), bangkok.members.manager.db]) {
+        for (const [fn, request] of calls) {
+          // No key, an empty one, or one that is not a uuid.
+          const none = await ledger(who, fn, bangkok, {
+            order_id: order,
+            ...request,
+          });
+          expect(none.data, fn).toEqual({
+            ok: false,
+            reason: "idempotency_key_required",
+          });
+          const empty = await ledger(who, fn, bangkok, {
+            order_id: order,
+            ...request,
+            idempotency_key: null,
+          });
+          expect(empty.data?.reason, fn).toBe("idempotency_key_required");
+          const wrong = await ledger(who, fn, bangkok, {
+            order_id: order,
+            ...request,
+            idempotency_key: "again",
+          });
+          expect(wrong.error?.message, fn).toBe("invalid_request");
+        }
+      }
+      // Nothing was written by any of them.
+      expect(await payments(order)).toHaveLength(1);
+
+      for (const [fn, request] of calls) {
+        const key = randomUUID();
+        const send = () =>
+          ledger(staff(), fn, bangkok, {
+            order_id: order,
+            ...request,
+            idempotency_key: key,
+          });
+        // The double click: both at once. And the retry, afterwards.
+        const [a, b] = await Promise.all([send(), send()]);
+        const c = await send();
+        const ids = new Set([a, b, c].map((x) => taken(x).payment_id));
+        expect(ids.size, fn).toBe(1);
+        expect(
+          [a, b, c].filter((x) => x.data?.repeat === true),
+          fn,
+        ).toHaveLength(2);
+      }
+      // One payment, one refund, one deposit, and the server's payment.
+      expect((await payments(order)).map((p) => p.kind).sort()).toEqual([
+        "deposit_in",
+        "payment",
+        "payment",
+        "refund",
+      ]);
+      expect(await money(bangkok, order)).toMatchObject({
+        balance: thb(550),
+        deposit_held: thb(300),
+      });
+      // The server's rows need none, as before.
+      taken(
+        await ledger(service, "record_payment", bangkok, {
+          order_id: order,
+          amount: thb(10),
+          method: "transfer",
+          source: "system",
+          received_at: RECEIVED,
+        }),
+      );
+    } finally {
+      await permissions(bangkok, { staff_can_refund: false });
+    }
   });
 });

@@ -108,6 +108,31 @@ describe("paymentVat: VAT once on each payment's total, per rate group, half up 
     expect(vatOfGross(n(0), VAT_7)).toBe(n(0));
   });
 
+  it("a negative tie rounds away from 0, as its positive twin does: −105 at 100% is −53", () => {
+    // 52.5 either way. Half up on the size: 53, so −53 (not −52).
+    expect(vatOfGross(n(105), 10000)).toBe(n(53));
+    expect(vatOfGross(n(-105), 10000)).toBe(n(-53));
+    expect(vatOfGross(n(-107), 10000)).toBe(n(-54));
+    // Not a tie: the nearer whole unit.
+    expect(vatOfGross(n(-104), 10000)).toBe(n(-52));
+    expect(
+      paymentVat({
+        amount: n(0),
+        allocations: [
+          {
+            rateGroups: [
+              { rateBp: 10000, gross: n(-105) },
+              { rateBp: 700, gross: n(105) },
+            ],
+          },
+        ],
+      }),
+    ).toEqual([
+      { rateBp: 700, gross: n(105), net: n(98), vat: n(7) },
+      { rateBp: 10000, gross: n(-105), net: n(-52), vat: n(-53) },
+    ]);
+  });
+
   it("refuses allocations that add up to more than the payment, and a rate that is not one", () => {
     expect(() =>
       paymentVat({
@@ -163,6 +188,21 @@ describe("splitOverGroups: what a charge's rate groups receive from a payment", 
         n(amount),
       );
     }
+  });
+
+  it("a negative group takes no share of a part payment, and is taken with the rest by the payment that settles the charge", () => {
+    const mixed = [
+      { rateBp: 700, gross: n(900) },
+      { rateBp: 1000, gross: n(-100) },
+      { rateBp: null, gross: n(200) },
+    ];
+    // 1,000 is open in all (900 − 100 + 200).
+    expect(splitOverGroups(n(110), mixed)).toEqual([
+      { rateBp: 700, gross: n(90) },
+      { rateBp: null, gross: n(20) },
+    ]);
+    expect(splitOverGroups(n(1000), mixed)).toEqual(mixed);
+    expect(() => splitOverGroups(n(1001), mixed)).toThrow(RangeError);
   });
 
   it("refuses more than is open, and a negative amount", () => {

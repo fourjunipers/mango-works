@@ -115,8 +115,16 @@ export function paymentVat(input: PaymentVatInput): PaymentRateGroup[] {
  * tie). An amount equal to everything open takes each group's rest exactly,
  * so a charge's allocations add up to its total group by group.
  *
- * `open` is what each group can still take, never negative, in the charge's
- * own order (its rate groups, then what is not taxable).
+ * `open` is what each group can still take, in the charge's own order (its
+ * rate groups, then what is not taxable). A group may be negative (a credit
+ * set against one rate of a charge): it takes no share of a part payment,
+ * and the payment that settles the charge takes it with the rest, so the
+ * groups of that allocation still add up to the amount.
+ *
+ * This is the split towards a charge's total. The database also splits the
+ * other way (a refund, a chargeback, a void: in proportion to what each
+ * group holds); that split has no twin here, because only the database
+ * makes it.
  */
 export function splitOverGroups(
   amount: bigint,
@@ -124,15 +132,13 @@ export function splitOverGroups(
 ): RatePart[] {
   if (amount < ZERO) throw new RangeError("An amount can't be negative");
   const total = open.reduce((sum, part) => sum + part.gross, ZERO);
-  if (open.some((part) => part.gross < ZERO) || amount > total) {
-    throw new RangeError("More than the charge has open");
-  }
+  if (amount > total) throw new RangeError("More than the charge has open");
   const shares =
     amount === total
       ? open.map((part) => part.gross)
       : splitProportionally(
           amount,
-          open.map((part) => part.gross),
+          open.map((part) => (part.gross > ZERO ? part.gross : ZERO)),
         );
   return open
     .map((part, index) => ({ rateBp: part.rateBp, gross: shares[index] }))

@@ -4,6 +4,7 @@
  * order's money comes to, and the invariants of docs/phase-3-plan.md §6.4
  * "Credit, applied automatically".
  */
+import { randomUUID } from "node:crypto";
 import { type Db, serviceClient, sql, type TestTenant } from "./helpers";
 
 export type Answer = Record<string, unknown> & {
@@ -141,6 +142,22 @@ export async function ledger(
     { p_tenant_id: tenant.id, [PARAMETER[fn]]: request } as never,
   );
   return { data: data as Answer | null, error };
+}
+
+/**
+ * A staff call: a signed-in member's payment, refund or deposit must carry
+ * an idempotency key, so one is added unless the test sends its own.
+ */
+export function asStaff(
+  client: Db,
+  fn: LedgerFunction,
+  tenant: TestTenant,
+  request: Record<string, unknown>,
+): Promise<Called> {
+  return ledger(client, fn, tenant, {
+    idempotency_key: randomUUID(),
+    ...request,
+  });
 }
 
 export const RECEIVED = "2035-02-01T03:00:00Z";

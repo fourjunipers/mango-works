@@ -8,9 +8,18 @@
  * `splitOverGroups` in packages/core/src/payment-vat.ts are the same
  * arithmetic. This test holds the two equal on 1,000 generated payments:
  * three shops (THB, USD, VND), charges whose prices include VAT and charges
- * with VAT added on top, one to three rate groups a charge with or without
- * a part that is not taxable, part payments, payments across several
- * charges, exact settlements and overpayments.
+ * with VAT added on top, one to eight rate groups a charge with or without
+ * a part that is not taxable, the same rate stored twice (the database
+ * merges them), negative groups (a credit set against a rate, which makes
+ * negative VAT groups on the payment that settles the charge), part
+ * payments, payments across several charges, exact settlements and
+ * overpayments.
+ *
+ * **What has no twin in core:** the reversing split (a refund, a
+ * chargeback, a void: in proportion to what each group holds). Only the
+ * database makes it, so there is nothing to compare it with; its results
+ * are held by the invariants (each allocation's groups add up to it, no
+ * group holds more than its gross, a void charge holds nothing).
  *
  * Change the rounding on either side and it fails: the generated set has
  * hundreds of groups whose VAT rounds up, and exact halves (at a 100% rate
@@ -43,7 +52,13 @@ function generator(seed: number) {
 type Charge = {
   id: string;
   total: number;
-  /** In the charge's own order; what is not taxable last. */
+  /** Its rate groups as they are stored: a rate may be there twice. */
+  stored: { rateBp: number; gross: number }[];
+  /**
+   * What the database makes of them (charge_parts): one part a rate, at the
+   * place of its first entry, and what is not taxable last. A part may be
+   * negative; one that comes to 0 is no part.
+   */
   parts: { rateBp: RateBp; gross: number }[];
   inclusive: boolean;
 };
@@ -55,7 +70,9 @@ type Order = {
   payments: Payment[];
 };
 
-const RATES = [700, 1000, 800, 887, 1500, 0, 10000];
+const RATES = [700, 1000, 800, 887, 1500, 0, 10000, 500, 2000, 1250];
+/** The most rate groups a generated charge stores. */
+const MOST_GROUPS = 8;
 
 let shops: { tenant: TestTenant; defaultRate: RateBp }[];
 let orders: Order[];
@@ -98,23 +115,50 @@ beforeAll(async () => {
     const inclusive = Math.floor(orders.length / 3) % 2 === 0;
     const rates = [...RATES].sort(() => random() - 0.5);
     const charges: Charge[] = Array.from({ length: whole(1, 3) }, () => {
-      const parts: Charge["parts"] = Array.from(
-        { length: whole(1, 3) },
-        (_, index) => {
-          const rateBp = rates[index];
-          // Small amounts too: that is where rounding shows.
-          const base = random() < 0.2 ? whole(1, 60) : whole(61, 2_000_000);
-          const gross = inclusive
-            ? base
-            : base + Math.floor((2 * base * rateBp + 10_000) / 20_000);
-          return { rateBp, gross };
-        },
-      );
-      if (random() < 0.3) parts.push({ rateBp: null, gross: whole(1, 50_000) });
+      // One to eight stored groups (mostly few). A rate may come twice, and
+      // an entry may be negative (a credit set against that rate).
+      const count = random() < 0.25 ? whole(4, MOST_GROUPS) : whole(1, 3);
+      const stored: Charge["stored"] = [];
+      let fresh = 0;
+      for (let index = 0; index < count; index++) {
+        const again = index > 0 && random() < 0.2;
+        const rateBp = again
+          ? stored[whole(0, stored.length - 1)].rateBp
+          : rates[fresh++];
+        // Small amounts too: that is where rounding shows.
+        const base = random() < 0.2 ? whole(1, 60) : whole(61, 2_000_000);
+        const gross = inclusive
+          ? base
+          : base + Math.floor((2 * base * rateBp + 10_000) / 20_000);
+        stored.push({ rateBp, gross });
+      }
+      const untaxed = random() < 0.3 ? whole(1, 50_000) : 0;
+      // A negative entry, as long as the charge still comes to more than 0.
+      if (random() < 0.3) {
+        const sum = stored.reduce((s, part) => s + part.gross, 0) + untaxed;
+        const credit = whole(1, Math.max(1, Math.floor(sum / 3)));
+        if (sum - credit > 0) {
+          stored.push({
+            rateBp:
+              random() < 0.6 || fresh >= rates.length
+                ? stored[whole(0, stored.length - 1)].rateBp
+                : rates[fresh++],
+            gross: -credit,
+          });
+        }
+      }
+      const parts: Charge["parts"] = [];
+      for (const entry of stored) {
+        const part = parts.find((p) => p.rateBp === entry.rateBp);
+        if (part) part.gross += entry.gross;
+        else parts.push({ ...entry });
+      }
+      if (untaxed > 0) parts.push({ rateBp: null, gross: untaxed });
       return {
         id: randomUUID(),
         total: parts.reduce((sum, part) => sum + part.gross, 0),
-        parts,
+        stored,
+        parts: parts.filter((part) => part.gross !== 0),
         inclusive,
       };
     });
@@ -158,9 +202,10 @@ beforeAll(async () => {
          ${1_000_000_000 + offset + index}, 'booked', 'walk_in', 'staff', '${tenant.currency}');`,
     );
     order.charges.forEach((charge, position) => {
-      const groups = charge.parts
-        .filter((part) => part.rateBp !== null)
-        .map((part) => ({ rate_bp: part.rateBp, gross: String(part.gross) }));
+      const groups = charge.stored.map((part) => ({
+        rate_bp: part.rateBp,
+        gross: String(part.gross),
+      }));
       script.push(
         `insert into platform.order_charges
            (id, tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total,
@@ -238,6 +283,7 @@ describe("the database's sums equal @mango/core's", () => {
     let ties = 0;
     let unplaced = 0;
     let acrossCharges = 0;
+    let negativeGroups = 0;
     const styles = new Set<string>();
     for (const order of orders) {
       const { defaultRate, tenant } = shops[order.shop];
@@ -316,10 +362,12 @@ describe("the database's sums equal @mango/core's", () => {
         for (const group of vat) {
           if (group.rateBp === null || group.rateBp === 0) continue;
           groups++;
+          const size = group.gross < BigInt(0) ? -group.gross : group.gross;
           const divisor = BigInt(10_000 + group.rateBp);
-          const remainder = (group.gross * BigInt(group.rateBp)) % divisor;
+          const remainder = (size * BigInt(group.rateBp)) % divisor;
           if (remainder * BigInt(2) >= divisor) roundedUp++;
           if (remainder * BigInt(2) === divisor) ties++;
+          if (group.gross < BigInt(0)) negativeGroups++;
         }
       }
     }
@@ -331,6 +379,24 @@ describe("the database's sums equal @mango/core's", () => {
     expect(ties).toBeGreaterThan(10);
     expect(unplaced).toBeGreaterThan(50);
     expect(acrossCharges).toBeGreaterThan(100);
+    // And its charges: up to eight stored groups, the same rate twice,
+    // negative groups, and payments whose own VAT groups are negative.
+    const all = orders.flatMap((order) => order.charges);
+    expect(Math.max(...all.map((charge) => charge.stored.length))).toBe(
+      MOST_GROUPS + 1,
+    );
+    expect(
+      all.filter(
+        (charge) =>
+          new Set(charge.stored.map((part) => part.rateBp)).size <
+          charge.stored.length,
+      ).length,
+    ).toBeGreaterThan(50);
+    expect(
+      all.filter((charge) => charge.parts.some((part) => part.gross < 0))
+        .length,
+    ).toBeGreaterThan(10);
+    expect(negativeGroups).toBeGreaterThan(5);
     expect([...styles].sort()).toEqual([
       "THB included",
       "THB on top",
@@ -366,8 +432,13 @@ describe("the database's sums equal @mango/core's", () => {
         for (const part of charge.parts) {
           const placed =
             got[part.rateBp === null ? "none" : String(part.rateBp)];
-          expect(placed, charge.id).toBeGreaterThanOrEqual(0);
-          expect(placed, charge.id).toBeLessThanOrEqual(part.gross);
+          // Between 0 and its gross, on the gross's own side.
+          expect(placed, charge.id).toBeGreaterThanOrEqual(
+            Math.min(0, part.gross),
+          );
+          expect(placed, charge.id).toBeLessThanOrEqual(
+            Math.max(0, part.gross),
+          );
           // A settled charge: each group holds exactly its gross.
           if (paid === charge.total) expect(placed, charge.id).toBe(part.gross);
         }

@@ -175,9 +175,11 @@ create index payments_order_idx on platform.payments (tenant_id, order_id);
 create unique index payments_idempotency_key
   on platform.payments (tenant_id, idempotency_key) where idempotency_key is not null;
 -- A webhook, the page's return call and the reconciliation job can each try
--- to record one provider row: there is one (decision 39).
+-- to record one provider row: there is one (decision 39). Per shop: two
+-- shops with accounts of their own at one provider may each see the same
+-- reference, and each records its row.
 create unique index payments_provider_key
-  on platform.payments (provider, provider_ref, kind) where provider is not null;
+  on platform.payments (tenant_id, provider, provider_ref, kind) where provider is not null;
 -- One reversal of a row; one chargeback of a payment.
 create unique index payments_reverses_key
   on platform.payments (reverses_payment_id) where reverses_payment_id is not null;
@@ -562,6 +564,27 @@ $function$;
 revoke all on function platform_private.order_charge_money(uuid, uuid)
   from public, anon, authenticated;
 
+-- The order's open charges in the order they are paid: oldest due first
+-- (due_at, or when the charge was made), then created_at, then the kind
+-- (booking, period, extension, addition, the rest), then id. Due or not
+-- yet due. **The one place this order is written**: a new payment's
+-- placement (record_payment) and credit (apply_order_credit) both read it,
+-- by pos.
+create function platform_private.open_charges(p_tenant_id uuid, p_order_id uuid)
+returns table (pos bigint, charge_id uuid, open bigint)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select row_number() over (order by m.due, m.created_at, m.kind_rank, m.charge_id),
+    m.charge_id, m.open
+  from platform_private.order_charge_money(p_tenant_id, p_order_id) m
+  where m.status <> 'void' and m.total > 0 and m.open > 0;
+$function$;
+
+revoke all on function platform_private.open_charges(uuid, uuid) from public, anon, authenticated;
+
 -- Each payment (and withholding) of an order with what has left it (out:
 -- refunds and write-offs that name it and chargebacks on it, less the ones
 -- reversed), what its money sits on (placed: its own allocations and those
@@ -761,9 +784,9 @@ revoke all on function platform_private.order_balance(uuid, uuid) from public, a
 --     credit_applied row with two allocations that add up to 0.
 --  3. Unplaced money, oldest payment first, is allocated from the payment
 --     it came from ('credit'). No new payment row, no VAT, no document.
--- Open charges are taken by due time (due_at, or when the charge was made),
--- then created_at, kind (booking, period, extension, addition, the rest),
--- id. Due or not yet due.
+-- Open charges are taken in the order of platform_private.open_charges():
+-- by due time (due_at, or when the charge was made), then created_at, kind
+-- (booking, period, extension, addition, the rest), id. Due or not yet due.
 --
 -- It takes the order's row first (see the header). Called by every ledger
 -- core below and by the two statement triggers on platform.order_charges.
@@ -883,10 +906,9 @@ begin
 
   -- 2 and 3. Credit against open charges, oldest due first.
   loop
-    select m.charge_id, m.open into v_sink
-    from platform_private.order_charge_money(p_tenant_id, p_order_id) m
-    where m.status <> 'void' and m.total > 0 and m.open > 0
-    order by m.due, m.created_at, m.kind_rank, m.charge_id
+    select c.charge_id, c.open into v_sink
+    from platform_private.open_charges(p_tenant_id, p_order_id) c
+    order by c.pos
     limit 1;
     exit when not found;
 
@@ -992,6 +1014,23 @@ create trigger order_charges_credit_after_update
 after update on platform.order_charges
 referencing old table as old_rows new table as new_rows
 for each statement execute function platform_private.order_charges_apply_credit();
+
+-- An archived order that a provider's or the system's row arrives for is
+-- unarchived and flagged (decision 33; §6.4: neither credit nor an open
+-- chargeback may stay archived). Called under the order's row.
+create function platform_private.unarchive_for_ledger(p_order_id uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $function$
+  update platform.orders o
+  set status = 'booked', archived_at = null, payment_after_archive_at = clock_timestamp()
+  where o.id = p_order_id and o.status = 'archived';
+$function$;
+
+revoke all on function platform_private.unarchive_for_ledger(uuid)
+  from public, anon, authenticated;
 
 -- 5. The cores -----------------------------------------------------------------------------------
 -- Each records a row and its allocations for the server or for a staff
@@ -1214,9 +1253,7 @@ begin
     if p_staff then
       return jsonb_build_object('ok', false, 'reason', 'order_archived');
     end if;
-    update platform.orders o
-    set status = 'booked', archived_at = null, payment_after_archive_at = clock_timestamp()
-    where o.id = v_order_id;
+    perform platform_private.unarchive_for_ledger(v_order_id);
   end if;
 
   -- Credit the order already has goes first; then this payment.
@@ -1232,10 +1269,9 @@ begin
 
   v_left := v_amount;
   for v_charge in
-    select m.charge_id, m.open
-    from platform_private.order_charge_money(p_tenant_id, v_order_id) m
-    where m.status <> 'void' and m.total > 0 and m.open > 0
-    order by m.due, m.created_at, m.kind_rank, m.charge_id
+    select c.charge_id, c.open
+    from platform_private.open_charges(p_tenant_id, v_order_id) c
+    order by c.pos
   loop
     exit when v_left = 0;
     v_take := least(v_left, v_charge.open);
@@ -1519,6 +1555,8 @@ alter function platform_private.record_refund(uuid, jsonb, boolean) set lock_tim
 -- p_chargeback: the shared fields (no method), plus "payment_id"; "amount"
 -- may be left out for the whole of what is left of the payment.
 --
+-- An archived order is unarchived and flagged, as for a provider payment.
+--
 -- Answers as record_payment(), or not_found, try_again, invalid_payment,
 -- already_charged_back, chargeback_exceeds_payment.
 create function platform_private.record_chargeback(p_tenant_id uuid, p_chargeback jsonb)
@@ -1590,6 +1628,8 @@ begin
     return jsonb_build_object(
       'ok', false, 'reason', 'chargeback_exceeds_payment', 'left', v_pay.left_of);
   end if;
+  -- An archived order with an open chargeback is unarchived and flagged.
+  perform platform_private.unarchive_for_ledger(v_order_id);
 
   v_left := v_amount;
   v_take := least(v_left, greatest(v_pay.free, 0));
@@ -1675,6 +1715,8 @@ alter function platform_private.record_chargeback(uuid, jsonb) set lock_timeout 
 -- p_reversal: the shared fields (no amount, no method), plus
 -- "reverses_payment_id".
 --
+-- An archived order is unarchived and flagged, as for a provider payment.
+--
 -- Answers as record_payment(), or not_found, try_again, invalid_payment
 -- (not a refund, chargeback or deposit return of this order),
 -- already_reversed.
@@ -1732,6 +1774,9 @@ begin
   ) then
     return jsonb_build_object('ok', false, 'reason', 'already_reversed');
   end if;
+  -- The money (or the deposit) is back: an archived order is unarchived
+  -- and flagged.
+  perform platform_private.unarchive_for_ledger(v_order_id);
 
   insert into platform.payments (
     tenant_id, order_id, kind, amount, currency, reverses_payment_id, provider, provider_ref,
@@ -2082,7 +2127,10 @@ alter function platform_private.record_deposit(uuid, jsonb, boolean) set lock_ti
 --     transfer or other only (card and PromptPay rows are the provider's,
 --     Phase 7); no provider reference; never more than is open on the
 --     order; a refund needs staff_can_refund, a write-off
---     staff_can_write_off_credit (owners and managers always may).
+--     staff_can_write_off_credit (owners and managers always may). A
+--     payment, a refund and a deposit each need an idempotency key
+--     (idempotency_key_required without one); a write-off needs none
+--     (a second call finds no credit).
 -- Anyone else is answered not_allowed. Each has the 6-second lock timeout;
 -- its caller answers try_again for 55P03, 57014 and 40P01.
 
@@ -2145,6 +2193,11 @@ begin
     return platform_private.record_payment(p_tenant_id, p_payment, false);
   end if;
   perform platform_private.ledger_staff_request(p_payment);
+  -- A staff call carries an idempotency key (S6): a double click or a
+  -- retry after a lost answer must never take the money twice.
+  if platform_private.json_uuid(p_payment, 'idempotency_key', 'invalid_request') is null then
+    return jsonb_build_object('ok', false, 'reason', 'idempotency_key_required');
+  end if;
   -- A withholding has no screen yet (K10): the server's only.
   if p_payment ? 'kind' and (p_payment ->> 'kind') is distinct from 'payment' then
     raise exception 'invalid_request' using errcode = '22023';
@@ -2176,6 +2229,11 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
   perform platform_private.ledger_staff_request(p_refund);
+  -- A staff call carries an idempotency key (S6): a double click or a
+  -- retry after a lost answer must never take the money twice.
+  if platform_private.json_uuid(p_refund, 'idempotency_key', 'invalid_request') is null then
+    return jsonb_build_object('ok', false, 'reason', 'idempotency_key_required');
+  end if;
   return platform_private.record_refund(p_tenant_id, p_refund, true);
 end;
 $function$;
@@ -2202,6 +2260,11 @@ begin
     return platform_private.record_deposit(p_tenant_id, p_deposit, false);
   end if;
   perform platform_private.ledger_staff_request(p_deposit);
+  -- A staff call carries an idempotency key (S6): a double click or a
+  -- retry after a lost answer must never take the money twice.
+  if platform_private.json_uuid(p_deposit, 'idempotency_key', 'invalid_request') is null then
+    return jsonb_build_object('ok', false, 'reason', 'idempotency_key_required');
+  end if;
   if (p_deposit ->> 'kind') in ('deposit_hold', 'deposit_release') then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
