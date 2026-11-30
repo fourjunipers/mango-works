@@ -25,6 +25,8 @@
 --     the pickup time plus the shop's grace (3m-open-points point 3).
 --  9. queue_renewal_notifications re-created: lost vehicles get no renewal
 --     reminder (the owner, 30 Nov 2026).
+-- 10. units_guard re-created: no sale or retirement while the unit is out
+--     (the owner, 30 Nov 2026).
 --
 -- Who is calling: everything here reads the caller through
 -- platform_private.app_uid() and app_role() (decision 43).
@@ -113,6 +115,24 @@ alter table platform.stock_movements
 
 create index stock_movements_order_line_idx on platform.stock_movements (order_line_id)
   where order_line_id is not null;
+
+-- Only pick_up() and revert_pickup() name a line, and only with 'sold' or
+-- 'returned' (review of PR 94: an owner's own 'adjusted' row naming a line
+-- made the line read as handed over, and the next pickup skipped it). The
+-- check holds for everyone, the server too; the members' insert policy,
+-- as 20261113000300 wrote it, gains "names no line".
+alter table platform.stock_movements
+  add constraint stock_movements_order_line_kind_check
+    check (order_line_id is null or kind in ('sold', 'returned'));
+
+drop policy "Owners and managers record stock" on platform.stock_movements;
+create policy "Owners and managers record stock"
+on platform.stock_movements for insert to authenticated
+with check (
+  kind in ('received', 'adjusted')
+  and order_line_id is null
+  and tenant_id = any ((select platform_private.my_tenant_ids('{owner,manager}'))::uuid[])
+);
 
 -- Who cancelled and why (§9.2 ⚑ 9, the owner's lists of 25 Nov 2026):
 -- 'system' is written only with 'expired', and 'expired' only by 'system'
@@ -497,7 +517,8 @@ as $function$
     select case when coalesce(sum(m.quantity), 0) < 0 then 'handed' else 'reserved' end as stage
     from platform.order_lines l
     join platform.order_charges c on c.id = l.charge_id and c.status <> 'void'
-    left join platform.stock_movements m on m.order_line_id = l.id
+    left join platform.stock_movements m
+      on m.order_line_id = l.id and m.kind in ('sold', 'returned')
     where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.kind = 'sale_item'
     group by l.id
   ),
@@ -877,6 +898,7 @@ declare
   v_key text;
   v_asked uuid[];
   v_location uuid;
+  v_location_sent boolean;
   v_rentals uuid[];
   v_sales uuid[];
   v_sale_products uuid[];
@@ -924,6 +946,7 @@ begin
     end if;
   end if;
   v_location := platform_private.json_uuid(v_request, 'location_id', 'invalid_request');
+  v_location_sent := v_location is not null;
   if v_location is not null and not exists (
     select 1 from platform.locations l where l.id = v_location and l.tenant_id = p_tenant_id
   ) then
@@ -947,7 +970,7 @@ begin
   where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.kind = 'sale_item'
     and l.product_id is not null
     and coalesce((
-      select sum(m.quantity) from platform.stock_movements m where m.order_line_id = l.id
+      select sum(m.quantity) from platform.stock_movements m where m.order_line_id = l.id and m.kind in ('sold', 'returned')
     ), 0) >= 0;
   if cardinality(v_sales) > 0 and v_location is null then
     select min(r.location_id::text)::uuid into v_location
@@ -1012,9 +1035,25 @@ begin
     where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.kind = 'sale_item'
       and l.product_id is not null
       and coalesce((
-        select sum(m.quantity) from platform.stock_movements m where m.order_line_id = l.id
+        select sum(m.quantity) from platform.stock_movements m where m.order_line_id = l.id and m.kind in ('sold', 'returned')
       ), 0) >= 0
   ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  -- The place the items for sale leave from, when the call did not name
+  -- it, was worked out from the live reservations before any lock: work it
+  -- out again (a move_unit() between that read and the locks takes the
+  -- reservations to another place; review of PR 94). Its locks were taken
+  -- for the first place.
+  if cardinality(v_sales) > 0 and not v_location_sent
+    and v_location is distinct from (
+      select min(r.location_id::text)::uuid
+      from platform.reservations r
+      where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+        and r.state in ('held', 'reserved', 'out')
+      having count(distinct r.location_id) = 1
+    )
+  then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
   if cardinality(v_target) = 0 and cardinality(v_sales) = 0 then
@@ -1149,6 +1188,7 @@ begin
     from platform.stock_movements m
     join platform.order_lines l on l.id = m.order_line_id
     where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+      and m.kind in ('sold', 'returned')
     group by m.order_line_id, m.product_id, m.location_id
     having sum(m.quantity) < 0
   ) x;
@@ -1199,6 +1239,7 @@ begin
       from platform.stock_movements m
       join platform.order_lines l on l.id = m.order_line_id
       where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+        and m.kind in ('sold', 'returned')
       group by m.order_line_id, m.product_id, m.location_id
       having sum(m.quantity) < 0
     ) x
@@ -1230,6 +1271,7 @@ begin
         from platform.stock_movements m
         join platform.order_lines l on l.id = m.order_line_id
         where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+          and m.kind in ('sold', 'returned')
         group by m.order_line_id, m.product_id, m.location_id
         having sum(m.quantity) < 0
         order by m.product_id, m.order_line_id, m.location_id
@@ -1672,6 +1714,10 @@ begin
       is distinct from v_main.return_id
     or (select n.return_charge_id from platform.rentals n where n.id = p_rental_id)
       is distinct from v_main.return_charge_id
+    -- Its status too: read before the locks (cancel_rental, stage 5, will
+    -- cancel a rental under this same row; review of PR 94).
+    or (select n.status from platform.rentals n where n.id = p_rental_id)
+      is distinct from 'booked'
   then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
@@ -2068,3 +2114,169 @@ begin
   return v_added;
 end;
 $$;
+
+-- 10. Sold or retired: not while the unit is out ----------------------------------------------------
+-- Mark, 30 Nov 2026 (review of PR 94): a unit can't be set to sold or
+-- retired while a reservation on it is out (picked up, not returned). A
+-- late return must never fail (decision 7), and the return path lengthens
+-- only a LOST unit's block (section 3). If the bike is missing, staff mark
+-- it lost, which stays allowed at any time (decision 19). As
+-- 20261123000100 left units_guard (guard below), with that one refusal,
+-- unit_is_out, checked under the unit's lock before unit_has_future_blocks.
+
+do $guard$
+begin
+  if (
+    select md5(p.prosrc) from pg_proc p
+    where p.oid = 'platform_private.units_guard()'::regprocedure
+  ) is distinct from '414c054d2fff79d4900e1ce0f986a5c7' then
+    raise exception 'units_guard is not the body 20261123000100 left';
+  end if;
+end;
+$guard$;
+
+create or replace function platform_private.units_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_role platform.platform_role;
+  v_free text[] := array['current_odometer_km', 'status', 'updated_at'];
+  v_changed text;
+begin
+  if new.product_type = 'gear' then
+    v_free := v_free || array['problem_on', 'expected_back', 'problem_notes'];
+  end if;
+
+  if (select platform_private.app_uid()) is not null then
+    v_role := platform_private.my_role(new.tenant_id);
+    if v_role is null or v_role not in ('owner', 'manager') then
+      -- A lost unit's problem line (the day, the notes) is for whoever may
+      -- mark a unit lost: the rule update_unit_problem() has. A mechanic
+      -- edits the line of a unit in repair, not of a lost one.
+      if new.product_type = 'gear' and old.status = 'lost'
+        and (v_role is null or v_role <> all (platform_private.gear_roles('mark_lost')))
+        and (new.problem_on, new.expected_back, new.problem_notes)
+          is distinct from (old.problem_on, old.expected_back, old.problem_notes)
+      then
+        raise exception 'role_not_allowed' using errcode = '42501';
+      end if;
+      if (to_jsonb(new) - v_free) is distinct from (to_jsonb(old) - v_free) then
+        raise exception 'only_owner_or_manager' using errcode = '42501';
+      end if;
+      if new.status is distinct from old.status then
+        if old.status in ('active', 'maintenance') and new.status in ('active', 'maintenance') then
+          null;
+        elsif old.status in ('active', 'maintenance') and new.status = 'lost' then
+          if v_role is distinct from 'staff' then
+            raise exception 'role_not_allowed' using errcode = '42501';
+          end if;
+        else
+          raise exception 'only_owner_or_manager' using errcode = '42501';
+        end if;
+      end if;
+    end if;
+  end if;
+
+  -- Another product: only inside move_unit(), and only for the unit it is
+  -- moving right now. Before any lock is asked for.
+  if new.product_id <> old.product_id
+    and nullif(current_setting('platform.moving_unit', true), '')
+      is distinct from new.id::text
+  then
+    raise exception 'use_move_unit' using errcode = 'P0001';
+  end if;
+
+  -- Sold, retired or lost: one unit per transaction, unless the transaction
+  -- holds every such unit's lock already. Before this unit's lock is asked
+  -- for, so a refused statement has taken no second lock.
+  if (new.status in ('sold', 'retired') and old.status not in ('sold', 'retired'))
+    or (new.status = 'lost' and old.status <> 'lost')
+  then
+    v_changed := nullif(current_setting('platform.unit_status_change', true), '');
+    if platform_private.holds_unit_lock(new.id) then
+      -- Held already. Fine beside other held units, and for the one unit
+      -- this trigger locked itself a moment ago; not beside another one.
+      if v_changed is null then
+        perform set_config('platform.unit_status_change', 'held', true);
+      elsif v_changed not in ('held', new.id::text) then
+        raise exception 'one_unit_status_change' using errcode = 'P0001';
+      end if;
+    else
+      if v_changed is not null then
+        raise exception 'one_unit_status_change' using errcode = 'P0001';
+      end if;
+      perform set_config('platform.unit_status_change', new.id::text, true);
+    end if;
+  end if;
+
+  -- Selling or retiring: its future blocks must be moved or ended first.
+  if new.status in ('sold', 'retired') and old.status not in ('sold', 'retired') then
+    -- Wait for anyone writing this bike's blocks right now (same lock as
+    -- unit_blocks_guard), so the check below sees what they saved.
+    perform pg_advisory_xact_lock(
+      platform_private.unit_lock_class(), platform_private.unit_lock_key(new.id));
+    -- Not while it is out (picked up, not returned), even past its end: a
+    -- late return must never fail (decision 7), and a sold or retired
+    -- unit's block can't be lengthened. A bike that is missing is marked
+    -- lost instead (Mark, 30 Nov 2026; review of PR 94).
+    if exists (
+      select 1 from platform.unit_blocks b
+      join platform.reservations r on r.id = b.reservation_id
+      where b.unit_id = new.id and r.state = 'out'
+    ) then
+      raise exception 'unit_is_out' using errcode = 'P0001';
+    end if;
+    if exists (
+      select 1 from platform.unit_blocks b
+      where b.unit_id = new.id and (upper_inf(b.period) or upper(b.period) > now())
+    ) then
+      raise exception 'unit_has_future_blocks' using errcode = 'P0001';
+    end if;
+  end if;
+
+  -- Lost, at any time: while it is out, and with bookings ahead. Its
+  -- bookings keep their blocks (they are at risk; staff move them); its
+  -- downtime from now on is cleared.
+  if new.status = 'lost' and old.status <> 'lost' then
+    perform pg_advisory_xact_lock(
+      platform_private.unit_lock_class(), platform_private.unit_lock_key(new.id));
+    delete from platform.unit_blocks b
+    where b.unit_id = new.id and b.kind = 'downtime' and lower(b.period) >= now();
+    update platform.unit_blocks b
+    set period = tstzrange(lower(b.period), now(), '[)')
+    where b.unit_id = new.id and b.kind = 'downtime'
+      and (upper_inf(b.period) or upper(b.period) > now());
+    new.expected_back := null;
+  end if;
+
+  -- Another product or another place: its bookings must be there already.
+  -- move_unit() takes them there first; a place change made any other way
+  -- is refused while a booking still names where the unit was. It reads the
+  -- unit's blocks, so it waits for anyone writing them (the same lock).
+  if new.product_id <> old.product_id or new.location_id <> old.location_id then
+    perform pg_advisory_xact_lock(
+      platform_private.unit_lock_class(), platform_private.unit_lock_key(new.id));
+    if exists (
+      select 1
+      from platform.unit_blocks b
+      join platform.reservations r on r.id = b.reservation_id
+      where b.unit_id = new.id
+        and (upper_inf(b.period) or upper(b.period) > now())
+        and r.state in ('held', 'reserved', 'out')
+        and (r.product_id <> new.product_id or r.location_id <> new.location_id)
+    ) then
+      raise exception 'unit_has_bookings' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if old.status = 'lost' and new.status <> 'lost' then
+    new.problem_on := null;
+    new.expected_back := null;
+    new.problem_notes := null;
+  end if;
+  return new;
+end;
+$function$;
