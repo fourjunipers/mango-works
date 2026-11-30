@@ -25,7 +25,9 @@ import {
   daysUntil,
   reminderSettingsSchema,
   renewalState,
+  renewalsOnDashboard,
   renewalsToShow,
+  renewalWindowEnd,
   type Renewal,
 } from "./renewals";
 
@@ -368,5 +370,32 @@ describe("renewals", () => {
     expect(parse("soon").success).toBe(false);
     expect(parse("1,2,3,4,5,6,7,8,9,10,11").success).toBe(false);
     expect(parse("30", "31").success).toBe(false);
+  });
+});
+
+describe("dashboard renewals: which vehicles and how far out", () => {
+  it("leaves out sold, retired and lost vehicles only", () => {
+    for (const status of ["sold", "retired", "lost"])
+      expect(renewalsOnDashboard(status)).toBe(false);
+    for (const status of ["active", "maintenance", "repair"])
+      expect(renewalsOnDashboard(status)).toBe(true);
+  });
+
+  it("reaches as far as the largest reminder day", () => {
+    const today = { year: 2026, month: 12, day: 20 };
+    expect(renewalWindowEnd(today, [45, 30, 14, 7])).toEqual({
+      year: 2027,
+      month: 2,
+      day: 3,
+    });
+    expect(renewalWindowEnd(today, [7])).toEqual({
+      year: 2026,
+      month: 12,
+      day: 27,
+    });
+  });
+
+  it("has no window when the shop sets no reminder days", () => {
+    expect(renewalWindowEnd({ year: 2026, month: 12, day: 20 }, [])).toBeNull();
   });
 });

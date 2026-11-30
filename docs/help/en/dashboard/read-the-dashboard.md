@@ -23,7 +23,7 @@ Everyone in the shop: owners, managers, staff, mechanics and drivers. Everyone e
 2. Choose a tab under the title:
    - **Today**: due today. The date is shown above the sections.
    - **Tomorrow**: due tomorrow.
-   - **Upcoming**: due later. The line above says "Next 7 days: {from} to {to}", and each item shows its date. Tax and insurance renewals are listed here from your first reminder day, which can be further out than 7 days: see "Common problems" below.
+   - **Upcoming**: due later. The line above says "Next 7 days: {from} to {to}", and each item shows its date. Tax and insurance renewals are listed here from your first reminder day, which can be further out than 7 days. The renewals card says how far it reaches ("Renewals listed up to {date}, your first reminder day"): see "Common problems" below.
    - **Late**: "Overdue or failed: needs action now." Each item shows the date it was due.
 3. Each tab shows how many items it holds, for example **Today 2**. When **Late** has anything in it, its tab is highlighted.
 4. Each section shows its name and count (for example "Tax and insurance renewals due · 3") and lists its items. Tap an item to open it: a renewal opens the vehicle's page.
@@ -35,7 +35,7 @@ Each item is in one tab only. Something due today is under **Today**, not also u
 
 ## Common problems
 
-- **A renewal shows under Upcoming but its date is after the "Next 7 days" range.** Renewals are listed from your first reminder day (for example 45 days before expiry), so they can be further out than the 7 days the line names. Each one shows its own date. To change when renewals first appear, see [Set tax and insurance reminders](../shop-settings/tax-and-insurance-reminders.md).
+- **A renewal shows under Upcoming but its date is after the "Next 7 days" range.** Renewals are listed from your first reminder day (for example 45 days before expiry), so they can be further out than the 7 days the line names. The renewals card has its own line with the last date it reaches, and each renewal shows its own date. We list them early on purpose: a reminder 7 days out would leave too little time to renew. To change when renewals first appear, see [Set tax and insurance reminders](../shop-settings/tax-and-insurance-reminders.md).
 - **A section says "Coming in a later update".** That kind of item isn't built yet: see [What each dashboard section means](dashboard-sections.md).
 - **The day looks wrong.** The dashboard uses the time zone shown as "Shop time": the time zone of your shop's default location. Only an owner can change a location's time zone: see [Change a location's time zone](../locations/change-time-zone.md).
 - **Something you just changed isn't showing.** Press **Refresh**.

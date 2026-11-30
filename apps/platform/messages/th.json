@@ -101,6 +101,8 @@
     },
     "shopTime": "เวลาร้าน: {time} ({zone})",
     "noRenewals": "ไม่มีรายการที่ครบกำหนด",
+    "overdueServicesLater": "เซอร์วิสที่เกินกำหนดจะมาในการอัปเดตครั้งต่อไป",
+    "renewalsRange": "แสดงการต่ออายุถึงวันที่ {to} ซึ่งเป็นวันเตือนแรกของร้าน",
     "motoMangos": {
       "title": "ผลการตรวจจาก Moto Mangos",
       "added": "เพิ่มเข้ารายการ Moto Mangos แล้ว",
@@ -166,6 +168,7 @@
     "searchPlaceholder": "ทะเบียน เลขตัวถัง หรือเลขเครื่องยนต์",
     "due": "รายการถึงกำหนดและเกินกำหนดทั้งหมด",
     "noMatch": "ไม่พบรถที่ตรงกับ “{query}”",
+    "showingFirst": "แสดง {count} รายการแรก โปรดค้นหาให้เจาะจงขึ้น",
     "searchHelp": "พิมพ์ทะเบียน เลขตัวถัง หรือเลขเครื่องยนต์ หรือกดปุ่มกล้องเพื่อสแกนสติกเกอร์ QR ของรถ",
     "openFleet": "ดูรถทั้งหมด",
     "dueLater": "การแจ้งเตือนเซอร์วิสและต่ออายุจะมาในการอัปเดตครั้งต่อไป",
@@ -1766,6 +1769,279 @@
         "wrongChannelBookingPage": "ไม่ได้ใช้: ใช้คูปองนี้ในหน้าจองของร้านไม่ได้",
         "wrongChannelMarketplace": "ไม่ได้ใช้: ใช้คูปองนี้บน Moto Mangos ไม่ได้"
       }
+    }
+  },
+  "OrderPage": {
+    "status": {
+      "held": "กันไว้ชั่วคราว",
+      "draft": "ฉบับร่าง",
+      "requested": "รอร้านยืนยัน",
+      "reserved": "จองแล้ว",
+      "picked_up": "รับรถแล้ว",
+      "returned": "คืนรถแล้ว",
+      "mixed": "หลายสถานะ: {parts}",
+      "mixedOut": "ออกไป {count}",
+      "mixedReserved": "จองไว้ {count}",
+      "mixedReturned": "คืนแล้ว {count}",
+      "archived": "เก็บเข้าคลังแล้ว",
+      "canceled": "ยกเลิกแล้ว"
+    },
+    "stage": {
+      "held": "กันไว้ชั่วคราว",
+      "draft": "ฉบับร่าง",
+      "reserved": "จองแล้ว",
+      "out": "ออกไปแล้ว",
+      "returned": "คืนแล้ว",
+      "canceled": "ยกเลิกแล้ว"
+    },
+    "channel": {
+      "walk_in": "หน้าร้าน",
+      "phone": "โทรศัพท์",
+      "booking_page": "หน้าจองของร้าน",
+      "marketplace": "Moto Mangos",
+      "api": "API"
+    },
+    "header": {
+      "orders": "ออเดอร์",
+      "title": "ออเดอร์ #{number}",
+      "unnumbered": "ออเดอร์ใหม่",
+      "code": "รหัส {code}",
+      "pickup": "รับรถ",
+      "return": "คืนรถ",
+      "firstPickup": "รับรถคันแรก",
+      "lastReturn": "คืนรถคันสุดท้าย",
+      "madeBy": "สร้างเมื่อ {when} โดย {name}",
+      "madeOnline": "จองออนไลน์เมื่อ {when}",
+      "returnTo": "คืนที่ {place}",
+      "channelHelp": "ช่องทางที่ออเดอร์เข้ามา เปลี่ยนไม่ได้",
+      "heldUntil": "กันไว้ถึง {time}",
+      "more": "การทำงานอื่น"
+    },
+    "main": {
+      "pick_up": "รับรถ",
+      "pick_upNamed": "รับรถ {name}",
+      "return": "คืนรถ",
+      "returnNamed": "คืนรถ {name}",
+      "reserve": "จอง",
+      "confirm": "ยืนยัน",
+      "archive": "เก็บเข้าคลัง",
+      "restore": "กู้คืนเป็นฉบับร่าง"
+    },
+    "more": {
+      "take_payment": "รับชำระเงิน",
+      "refund": "คืนเงินเครดิต",
+      "write_off": "ตัดเครดิตทิ้ง",
+      "add_products": "เพิ่มสินค้า",
+      "unreserve": "กลับเป็นฉบับร่าง",
+      "revert": "ย้อนขั้นตอนล่าสุด",
+      "archive": "เก็บเข้าคลัง",
+      "cancel_order": "ยกเลิกออเดอร์"
+    },
+    "why": {
+      "vehicle_out": "มีรถออกไปอยู่: คืนรถก่อน",
+      "no_credit": "ออเดอร์นี้ไม่มีเครดิต",
+      "overdue": "เกินกำหนดคืน: คืนรถก่อน"
+    },
+    "rentalAction": {
+      "pick_up": "รับรถ",
+      "return": "คืนรถ",
+      "extend": "ต่อเวลาเช่า",
+      "swap": "เปลี่ยนรถ",
+      "change_dates": "เปลี่ยนวันที่",
+      "edit_return_time": "แก้เวลาคืนรถ",
+      "return_early": "คืนรถก่อนกำหนด",
+      "cancel_rental": "ยกเลิกการเช่า"
+    },
+    "customer": {
+      "title": "ลูกค้า",
+      "none": "ยังไม่มีลูกค้า",
+      "noneHelp": "ต้องมีลูกค้าจึงจะจองได้",
+      "phone": "โทรศัพท์",
+      "email": "อีเมล",
+      "country": "ประเทศ",
+      "earlierOrders": "{count, plural, =0 {ออเดอร์แรก} other {เคยสั่ง # ครั้ง}}",
+      "depositWaived": "ยกเว้นเงินมัดจำ"
+    },
+    "lines": {
+      "title": "รายการ",
+      "colDates": "รับและคืนรถ",
+      "colVehicle": "รถ",
+      "colActions": "การทำงาน",
+      "colTotal": "รวม",
+      "days": "{count, plural, other {# วัน}}",
+      "out": "ออก {time}",
+      "back": "คืน {time}",
+      "noUnit": "ยังไม่ได้ระบุรถ",
+      "overdue": "เกินกำหนดคืน",
+      "atRisk": "มีความเสี่ยง",
+      "shortage": "รถไม่พอ",
+      "period": "ค่าเช่า",
+      "month": "เดือนที่ {n}",
+      "list": "ราคาปกติ <strike>{amount}</strike>",
+      "closed": "ปิดเมื่อ {time}",
+      "marketplaceFee": "ค่าธรรมเนียม Moto Mangos ชำระออนไลน์แล้ว",
+      "quantity": "× {count}",
+      "applyToAll": "ใช้วันที่นี้กับทุกคัน",
+      "pickupField": "รับรถ {name}",
+      "returnField": "คืนรถ {name}",
+      "other": "รายการอื่น"
+    },
+    "chargeName": {
+      "booking": "การจอง",
+      "month": "เดือนที่ {n}",
+      "swap": "เปลี่ยนรถ {date}",
+      "extension": "ต่อเวลา",
+      "addition": "เพิ่มเติม",
+      "early_return": "คืนก่อนกำหนด",
+      "late_return": "คืนช้า",
+      "difference": "ส่วนต่าง",
+      "cancellation_fee": "ค่ายกเลิก"
+    },
+    "chargeStatus": {
+      "paid": "ชำระแล้ว {date}",
+      "paidNoDate": "ชำระแล้ว",
+      "paidFromCredit": "ชำระจากเครดิต",
+      "dueToday": "ครบกำหนดวันนี้",
+      "dueSince": "ค้างชำระตั้งแต่ {date}",
+      "dueOn": "ครบกำหนด {date}",
+      "left": "{status} (เหลือ {amount})",
+      "credit": "เครดิต",
+      "nothing": "ไม่มียอดต้องชำระ",
+      "void": "ยกเลิกแล้ว"
+    },
+    "totals": {
+      "title": "ยอดรวม",
+      "subtotal": "ยอดรวมย่อย (ราคาปกติ)",
+      "priceChanges": "การปรับราคา",
+      "coupon": "คูปอง",
+      "credits": "เครดิตจากการเปลี่ยนรถและคืนรถ",
+      "total": "รวมทั้งสิ้น",
+      "net": "ยอดก่อนภาษี",
+      "vatIncluded": "VAT {rate} (รวมในราคาแล้ว)",
+      "vatAdded": "VAT {rate}",
+      "deposit": "เงินมัดจำ ไม่รวมในยอดรวมหรือยอดที่ต้องชำระ"
+    },
+    "payments": {
+      "title": "การชำระเงิน",
+      "dueNow": "ต้องชำระตอนนี้",
+      "dueLater": "ชำระภายหลัง",
+      "credit": "เครดิต",
+      "paid": "ชำระแล้ว",
+      "take": "รับชำระเงิน",
+      "refund": "คืนเงิน",
+      "none": "ยังไม่มีการชำระเงิน",
+      "vat": "VAT {amount}",
+      "kind": {
+        "payment": "ชำระเงิน",
+        "refund": "คืนเงิน",
+        "withholding": "ภาษีหัก ณ ที่จ่าย",
+        "reversal": "กลับรายการ",
+        "chargeback": "การปฏิเสธการชำระ (chargeback)",
+        "credit_write_off": "ตัดเครดิตทิ้ง"
+      },
+      "method": {
+        "cash": "เงินสด",
+        "transfer": "โอนเงิน",
+        "card": "บัตร",
+        "promptpay": "พร้อมเพย์",
+        "deposit": "หักจากเงินมัดจำ",
+        "other": "อื่น ๆ"
+      }
+    },
+    "charges": {
+      "title": "รายการเรียกเก็บ"
+    },
+    "deposit": {
+      "title": "เงินมัดจำ",
+      "none": "ออเดอร์นี้ไม่มีเงินมัดจำ",
+      "status": {
+        "notNeeded": "ไม่ต้องวางมัดจำ",
+        "requiredAtPickup": "ต้องวางตอนรับรถ ยังไม่ได้รับ",
+        "notTaken": "ไม่ได้รับตอนรับรถ",
+        "held": "กันวงเงินบัตร {date}",
+        "released": "ปลดวงเงินแล้ว {date}",
+        "expired": "การกันวงเงินหมดอายุ {date}",
+        "charged": "รับเงินแล้ว {date}",
+        "refunded": "คืนเงินแล้ว {date}",
+        "kept": "ร้านเก็บไว้ {date}",
+        "keptPart": "ร้านเก็บไว้ {kept} คืนเงิน {refunded}"
+      },
+      "event": {
+        "held": "กันวงเงิน {date}",
+        "released": "ปลดวงเงิน {date}",
+        "expired": "หมดอายุ {date}",
+        "charged": "รับเงิน {date}",
+        "refunded": "คืนเงิน {date}",
+        "kept": "ร้านเก็บไว้ {date}"
+      },
+      "withAmount": "{event} · {amount}",
+      "hold": "กันวงเงินบัตร",
+      "charge": "เก็บเป็นเงิน",
+      "takenOnce": "เก็บครั้งเดียวสำหรับการเช่านี้ เดือนถัดไปและการต่อเวลาจะไม่เก็บซ้ำ",
+      "topUp": "เงินมัดจำของรถคันใหม่สูงกว่าเดิม {amount} พนักงานเก็บส่วนต่างเอง ระบบไม่เรียกเก็บอัตโนมัติ",
+      "take": "รับเงินมัดจำ",
+      "takeTopUp": "รับส่วนต่าง {amount}",
+      "apart": "ไม่นับรวมในยอดรวมหรือยอดที่ต้องชำระ"
+    },
+    "cancel": {
+      "titleOrder": "ยกเลิกออเดอร์ #{number}",
+      "titleRental": "ยกเลิก {name}",
+      "introOrder": "การเช่าทุกรายการในออเดอร์จะถูกยกเลิก และรถจะว่างให้จองได้",
+      "introRental": "ยกเลิกเฉพาะการเช่านี้ ส่วนอื่นของออเดอร์ยังอยู่",
+      "reason": "เหตุผล",
+      "by": "ผู้ยกเลิก",
+      "reasons": {
+        "customer_request": "ลูกค้าขอยกเลิก",
+        "shop_request": "ร้านขอยกเลิก",
+        "no_show": "ลูกค้าไม่มา",
+        "other": "อื่น ๆ"
+      },
+      "noShowAnyTime": "ลูกค้าจะไม่มาหรือไม่ได้มา เลือกได้ทุกเวลา รวมถึงก่อนเวลารับรถ",
+      "noShowFrom": "ออเดอร์จาก Moto Mangos เลือก “ลูกค้าไม่มา” ได้ตั้งแต่ {time}: เวลารับรถบวกเวลาผ่อนผัน {minutes} นาที",
+      "noShowNow": "เลยเวลารับรถและเวลาผ่อนผันแล้ว",
+      "note": "เกิดอะไรขึ้น",
+      "byChoice": {
+        "customer": "ลูกค้า",
+        "shop": "ร้าน"
+      },
+      "credit": "ยอด {amount} ที่ชำระแล้วจะเป็นเครดิตในออเดอร์ คืนเงินได้ที่การชำระเงิน",
+      "holdReleased": "การกันวงเงินบัตรจะถูกปลด",
+      "confirmOrder": "ยกเลิกออเดอร์",
+      "confirmRental": "ยกเลิกการเช่า",
+      "back": "กลับ"
+    },
+    "canceled": {
+      "banner": "ยกเลิกเมื่อ {time} โดย{who}: {reason}",
+      "who": {
+        "customer": "ลูกค้า",
+        "shop": "ร้าน",
+        "system": "ระบบ"
+      },
+      "reason": {
+        "expired": "หมดเวลากันรถ",
+        "customer_request": "ลูกค้าขอยกเลิก",
+        "shop_request": "ร้านขอยกเลิก",
+        "no_show": "ลูกค้าไม่มา",
+        "other": "อื่น ๆ"
+      },
+      "recordedBy": "บันทึกโดย {name}",
+      "credit": "ยอด {amount} ที่ชำระแล้วเป็นเครดิตในออเดอร์"
+    },
+    "otherOrders": {
+      "trigger": "การจองอื่น",
+      "title": "การจองอื่นของ {name}",
+      "none": "ไม่มีการจองอื่นในช่วงวันที่นี้",
+      "loading": "กำลังโหลด…",
+      "number": "#{number}",
+      "unnumbered": "ออเดอร์ใหม่",
+      "noCustomer": "ไม่มีลูกค้า"
+    },
+    "picker": {
+      "date": "วันที่",
+      "time": "เวลา"
+    },
+    "notes": {
+      "title": "บันทึก"
     }
   }
 }
