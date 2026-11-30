@@ -12,8 +12,12 @@ import {
   getFleetRenewals,
   getReminderSettings,
 } from "@/lib/fleet-data";
-import { hasLeftFleet } from "@/lib/fleet";
-import { parseIsoDate, renewalsToShow } from "@/lib/renewals";
+import {
+  parseIsoDate,
+  renewalsOnDashboard,
+  renewalsToShow,
+  renewalWindowEnd,
+} from "@/lib/renewals";
 import {
   buildBoard,
   dashboardTabs,
@@ -74,7 +78,7 @@ export default async function DashboardPage({
   const bikes = new Map(
     fleet.flatMap((model) =>
       model.units
-        .filter((unit) => !hasLeftFleet(unit.status))
+        .filter((unit) => renewalsOnDashboard(unit.status))
         .map((unit) => [unit.id, unit] as const),
     ),
   );
@@ -99,6 +103,9 @@ export default async function DashboardPage({
       month: "short",
     }).format(new Date(Date.UTC(date.year, date.month - 1, date.day)));
   const range = upcomingRange(today);
+  // Renewals are listed from the shop's first reminder day, further out than
+  // the 7 days above, so their card says how far it reaches.
+  const renewalEnd = renewalWindowEnd(today, reminders.renewal_reminder_days);
   const when: Record<DashboardTab, string> = {
     today: formatCalendarDate(today, locale),
     tomorrow: formatCalendarDate(addCalendarDays(today, 1), locale),
@@ -131,8 +138,12 @@ export default async function DashboardPage({
               const title = t(`sections.${section}`);
               // Renewals are built (Phase 1a follow-up): an empty list is
               // good news, not "arrives later". Overdue services join the
-              // same Late section in Phase 1b.
-              if (list.length === 0 && section === "renewalsDue")
+              // same Late section in Phase 1b, so that card says "Nothing
+              // due." for renewals and keeps a line for services.
+              if (
+                list.length === 0 &&
+                (section === "renewalsDue" || section === "overdueMaintenance")
+              )
                 return (
                   <section
                     key={section}
@@ -143,6 +154,11 @@ export default async function DashboardPage({
                     <p className="mt-2 text-sm text-muted-foreground">
                       {t("noRenewals")}
                     </p>
+                    {section === "overdueMaintenance" && (
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {t("overdueServicesLater")}
+                      </p>
+                    )}
                   </section>
                 );
               return list.length === 0 ? (
@@ -160,6 +176,13 @@ export default async function DashboardPage({
                   <h3 className="font-medium">
                     {title} · {list.length}
                   </h3>
+                  {key === "upcoming" &&
+                    section === "renewalsDue" &&
+                    renewalEnd && (
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {t("renewalsRange", { to: shortDate(renewalEnd) })}
+                      </p>
+                    )}
                   <ul className="mt-2 divide-y">
                     {list.map((item) => (
                       <li key={item.id}>

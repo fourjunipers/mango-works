@@ -22,7 +22,7 @@ Owners, managers, staff and mechanics. Drivers don't have the Maintenance tab: t
 3. Press **Search** (on a narrow phone screen, only the magnifying-glass icon shows).
 4. Tap the vehicle in the list to open its page.
 
-The results include every vehicle in the shop, with its status on the right, including sold and retired ones. The list shows the first 50 matches: if yours isn't there, type more of the number.
+The results include every vehicle in the shop, with its status on the right, including sold and retired ones. The list shows the first 50 matches. When there are more, a line above it says "Showing the first 50. Refine your search.": type more of the number.
 
 To go back to the list of vehicles in maintenance, clear the box and press **Search**.
 

@@ -11,6 +11,9 @@ import { requireTab } from "@/lib/access";
 import { getFleet } from "@/lib/fleet-data";
 import { cn } from "@/lib/utils";
 
+/** Matches listed before the page asks for a narrower search. */
+const maintenanceLimit = 50;
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Nav");
   return { title: t("maintenance") };
@@ -83,9 +86,12 @@ export default async function MaintenancePage({
               {t("noMatch", { query: plate })}
             </p>
           )}
+          {shown.length > maintenanceLimit && (
+            <p className="text-sm text-muted-foreground">{t("showingFirst", { count: maintenanceLimit })}</p>
+          )}
           {shown.length > 0 && (
             <ul className="divide-y overflow-hidden rounded-lg border bg-card">
-              {shown.slice(0, 50).map(({ unit, modelName }) => (
+              {shown.slice(0, maintenanceLimit).map(({ unit, modelName }) => (
                 <UnitRow
                   key={unit.id}
                   unit={unit}
