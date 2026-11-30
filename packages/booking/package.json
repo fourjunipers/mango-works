@@ -9,6 +9,7 @@
     "./booking-inputs": "./src/booking-inputs.ts",
     "./charges": "./src/charges.ts",
     "./coupons": "./src/coupons.ts",
+    "./order-edits": "./src/order-edits.ts",
     "./order-lines": "./src/order-lines.ts",
     "./pricing-inputs": "./src/pricing-inputs.ts",
     "./try-again": "./src/try-again.ts"

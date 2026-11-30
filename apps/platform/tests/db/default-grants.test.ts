@@ -1168,6 +1168,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // voided or un-voided.
       "order_charges order_charges_credit_after_insert platform_private.order_charges_apply_credit",
       "order_charges order_charges_credit_after_update platform_private.order_charges_apply_credit",
+      // Stage 5 (20261202000100): amounts never change after insert; a
+      // refunded credit charge is never voided; when a charge was voided.
+      "order_charges order_charges_guard platform_private.order_charges_guard",
       "order_charges order_charges_set_updated_at platform_private.set_updated_at",
       "order_lines order_lines_audit platform_private.audit_row",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
@@ -1176,6 +1179,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "orders orders_require_number platform_private.orders_require_number",
       "orders orders_set_updated_at platform_private.set_updated_at",
       "rentals rentals_audit platform_private.audit_row",
+      // Stage 5: when a rental was canceled (restore_order()).
+      "rentals rentals_canceled_at platform_private.rentals_canceled_at",
       "rentals rentals_set_updated_at platform_private.set_updated_at",
       "tenants_add_order_counter platform_private.tenants_add_order_counter",
     ]);

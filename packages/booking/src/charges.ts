@@ -71,13 +71,17 @@ const whole = (value: Json | undefined, what: string): number => {
  * The booking charge of a new order, from the stored snapshot of its quote.
  *
  * `rentalOf` says which of the order's lines a quote line bills: the index
- * of its rental in create_order()'s `lines`. A quote line for N bikes is
- * sent as N rentals (a vehicle rental is one bike); its one period line
- * then names the first of them.
+ * of its rental in create_order()'s `lines`, or for a quote line of N bikes
+ * the indexes of its N rentals (a vehicle rental is one bike). Such a line
+ * is split into N lines of one bike, each naming its own rental, so one
+ * rental can be cancelled on its own (cancel_rental(), stage 5; §14): every
+ * amount is shared out in whole minor units, the first lines taking one
+ * more each until the remainder is gone, so the lines still add up to the
+ * charge exactly. Any other line names the first rental it is given.
  */
 export function bookingChargeOf(
   snapshot: StoredSnapshot,
-  rentalOf: (lineId: string) => number,
+  rentalOf: (lineId: string) => number | readonly number[],
 ): ChargeRequest {
   const totals = record(snapshot.totals, "totals");
   const deposit = record(snapshot.deposit, "deposit");
@@ -91,11 +95,15 @@ export function bookingChargeOf(
     deposit: text(deposit.amount, "deposit"),
     rate_groups: snapshot.tax_groups ?? [],
     snapshot,
-    lines: lines.map((stored) => {
+    lines: lines.flatMap((stored) => {
       const line = record(stored, "line");
       const id = text(line.id, "line id");
-      return {
-        rental: rentalOf(id),
+      const rentals = rentalOf(id);
+      const rentalIndexes = typeof rentals === "number" ? [rentals] : rentals;
+      if (rentalIndexes.length === 0)
+        throw new RangeError(`Line ${id} names no rental`);
+      const billed: ChargeLineRequest = {
+        rental: rentalIndexes[0],
         kind: line.parent_line_id === null ? "period" : "extra",
         product_id: text(line.product_id, "product"),
         product_type: text(line.product_type, "product type"),
@@ -122,6 +130,45 @@ export function bookingChargeOf(
         deposit: typeof line.deposit === "string" ? line.deposit : "0",
         snapshot: line,
       };
+      const quantity = billed.quantity;
+      if (
+        rentalIndexes.length === 1 ||
+        billed.product_type !== "vehicle" ||
+        billed.kind !== "period" ||
+        quantity !== rentalIndexes.length
+      )
+        return [billed];
+      return rentalIndexes.map((rental, part) => ({
+        ...billed,
+        rental,
+        quantity: 1,
+        included_quantity: share(billed.included_quantity, quantity, part),
+        charged_quantity: share(billed.charged_quantity, quantity, part),
+        list_price: shareText(billed.list_price, quantity, part),
+        season_total: shareText(billed.season_total, quantity, part),
+        discount_total: shareText(billed.discount_total, quantity, part),
+        amount: shareText(billed.amount, quantity, part),
+        tax_amount: shareText(billed.tax_amount, quantity, part),
+        deposit: shareText(billed.deposit, quantity, part),
+      }));
     }),
   };
 }
+
+/**
+ * Part `part` of `whole` shared over `count`: the first `whole mod count`
+ * parts take one more. Parts add up to the whole, for a negative whole too.
+ */
+export function shareOf(whole: bigint, count: number, part: number): bigint {
+  const n = BigInt(count);
+  const base = whole / n;
+  const left = whole - base * n;
+  const step = left < BigInt(0) ? BigInt(-1) : BigInt(1);
+  const extra = left < BigInt(0) ? -left : left;
+  return base + (BigInt(part) < extra ? step : BigInt(0));
+}
+
+const share = (whole: number, count: number, part: number) =>
+  Number(shareOf(BigInt(whole), count, part));
+const shareText = (whole: string, count: number, part: number) =>
+  shareOf(BigInt(whole), count, part).toString();
