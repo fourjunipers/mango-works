@@ -1,0 +1,459 @@
+/**
+ * The order page's components, rendered to HTML for each fixture
+ * (lib/order-view-fixtures.ts). apps/platform has no DOM test setup
+ * (vitest runs in Node), so these use react-dom/server, already a
+ * dependency, and read the markup: no new test framework.
+ */
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it } from "vitest";
+import en from "../../messages/en.json";
+import th from "../../messages/th.json";
+import type { OrderView } from "@/lib/order-view";
+import {
+  FIXTURE_NOW,
+  canceledOrder,
+  clickOtherOrders,
+  longRentalOrder,
+  motoMangosOrder,
+  orderFixtures,
+  reservedOrder,
+  returnedOrder,
+} from "@/lib/order-view-fixtures";
+import { CancelForm, type CancelFormProps } from "./cancel-dialog";
+import { DateTimePicker } from "./date-time-picker";
+import { DepositCard } from "./deposit-card";
+import { orderFormat } from "./format";
+import { OrderLines } from "./order-lines";
+import { OrderPageView } from "./order-page-view";
+import { OtherOrdersList } from "./other-orders";
+import { ChargesCard, PaymentsCard } from "./payments-card";
+
+function render(node: ReactNode, locale: "en" | "th" = "en") {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={locale}
+      messages={locale === "en" ? en : th}
+      timeZone="UTC"
+      onError={(error) => {
+        throw error;
+      }}
+    >
+      {node}
+    </NextIntlClientProvider>,
+  );
+}
+
+/** The visible text, tags dropped and entities decoded enough for these checks. */
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, " ");
+
+const count = (haystack: string, needle: string) =>
+  haystack.split(needle).length - 1;
+
+const fmt = (o: OrderView) => orderFormat("en", o.currency, o.timeZone);
+
+/** One element's markup, found by a data-testid. */
+function part(html: string, testId: string): string {
+  const start = html.indexOf(`data-testid="${testId}"`);
+  expect(start, testId).toBeGreaterThan(-1);
+  const open = html.lastIndexOf("<", start);
+  const tag = /^<(\w+)/.exec(html.slice(open))![1];
+  let depth = 0;
+  const re = new RegExp(`<${tag}[\\s>]|</${tag}>`, "g");
+  re.lastIndex = open;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    depth += m[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) return html.slice(open, m.index + m[0].length);
+  }
+  throw new Error(`unclosed ${testId}`);
+}
+
+describe("every fixture renders the whole page", () => {
+  for (const [name, order] of Object.entries(orderFixtures)) {
+    it(`${name}, in English and Thai, with every string translated`, () => {
+      for (const locale of ["en", "th"] as const) {
+        const html = render(
+          <OrderPageView order={order} now={FIXTURE_NOW} />,
+          locale,
+        );
+        expect(html).toContain(`#${order.number}`);
+        expect(text(html)).not.toMatch(/OrderPage\./);
+      }
+    });
+  }
+});
+
+describe("the header", () => {
+  it("shows pickup and return largest, and location, creator and channel in one quiet line", () => {
+    const html = render(
+      <OrderPageView order={reservedOrder} now={FIXTURE_NOW} />,
+    );
+    const f = fmt(reservedOrder);
+    const t = text(html);
+    expect(t).toContain(`Pickup ${f.when(reservedOrder.firstPickupAt)}`);
+    expect(t).toContain(`Return ${f.when(reservedOrder.lastReturnAt)}`);
+    const meta = text(part(html, "order-meta"));
+    expect(meta).toContain("Shop 1 · Old Town");
+    expect(meta).toContain("by Ploy");
+    expect(meta).toContain("Counter");
+    expect(text(part(html, "order-status"))).toContain("Reserved");
+  });
+
+  it("a Moto Mangos order: the channel badge, booked online, no creator", () => {
+    const html = render(
+      <OrderPageView order={motoMangosOrder} now={FIXTURE_NOW} />,
+    );
+    expect(text(part(html, "order-channel")).trim()).toBe("Moto Mangos");
+    expect(text(part(html, "order-meta"))).toContain("Booked online");
+    // The fee the renter paid online is its own negative line.
+    expect(text(html)).toContain("Moto Mangos fee, paid online");
+    expect(text(html)).toContain("-THB 80.00");
+  });
+
+  it("several vehicles: the first pickup and the last return", () => {
+    const html = render(
+      <OrderPageView order={returnedOrder} now={FIXTURE_NOW} />,
+    );
+    const f = fmt(returnedOrder);
+    const t = text(html);
+    expect(t).toContain(`First pickup ${f.when(returnedOrder.firstPickupAt)}`);
+    expect(t).toContain(`Last return ${f.when(returnedOrder.lastReturnAt)}`);
+  });
+
+  it("a main action naming the vehicle when there are several", () => {
+    const order: OrderView = {
+      ...reservedOrder,
+      main: {
+        action: "pick_up",
+        rentalId: "x",
+        productName: "Yamaha NMAX 155",
+      },
+    };
+    expect(
+      text(render(<OrderPageView order={order} now={FIXTURE_NOW} />)),
+    ).toContain("Pick up Yamaha NMAX 155");
+  });
+});
+
+describe("paid and due, once", () => {
+  it("Payments shows due now, due later and paid; the totals show total, net and VAT only", () => {
+    const html = render(
+      <OrderPageView order={longRentalOrder} now={FIXTURE_NOW} />,
+    );
+    const t = text(html);
+    expect(count(t, "Due now")).toBe(1);
+    expect(count(t, "Due later")).toBe(1);
+    expect(text(part(html, "due-now")).trim()).toBe("THB 3,800.00");
+    expect(t).toContain("VAT 7% (included)");
+    expect(t).toContain("THB 11,400.00"); // total, as given
+  });
+
+  it("shows the read's numbers as given: nothing is added up on the page", () => {
+    const odd: OrderView = {
+      ...reservedOrder,
+      totals: {
+        ...reservedOrder.totals,
+        total: 123456,
+        net: 1,
+        vat: [{ rateBp: 700, amount: 2 }],
+      },
+      payments: { ...reservedOrder.payments, dueNow: 4242 },
+    };
+    const t = text(render(<OrderPageView order={odd} now={FIXTURE_NOW} />));
+    expect(t).toContain("THB 1,234.56");
+    expect(t).toContain("THB 0.01");
+    expect(t).toContain("THB 42.42");
+  });
+
+  it("a canceled order: why, by whom, and the credit left", () => {
+    const html = render(
+      <OrderPageView order={canceledOrder} now={FIXTURE_NOW} />,
+    );
+    const t = text(html);
+    expect(t).toContain("by the customer: customer request");
+    expect(t).toContain("Recorded by Ploy.");
+    expect(t).toContain("THB 600.00 paid stays on the order as credit.");
+    expect(text(part(html, "order-status"))).toContain("Canceled");
+    expect(text(part(html, "payments-summary"))).toContain("Credit THB 600.00");
+    expect(t).toContain("Restore as draft");
+  });
+});
+
+describe("the deposit card", () => {
+  const card = (o: OrderView) =>
+    render(
+      <DepositCard
+        deposits={o.deposits}
+        currency={o.currency}
+        timeZone={o.timeZone}
+      />,
+    );
+
+  it("released and expired holds are never owed; a part kept says kept and refunded", () => {
+    const html = card(returnedOrder);
+    const f = fmt(returnedOrder);
+    expect(part(html, "deposit-ren-1038-1")).toContain('data-owed="false"');
+    expect(text(part(html, "deposit-ren-1038-1"))).toContain(
+      `Released ${f.date(returnedOrder.deposits[0].events[1].at)}`,
+    );
+    expect(part(html, "deposit-ren-1038-3")).toContain('data-status="expired"');
+    expect(part(html, "deposit-ren-1038-3")).toContain('data-owed="false"');
+    expect(text(part(html, "deposit-ren-1038-2"))).toContain(
+      "Kept THB 800.00, refunded THB 1,200.00",
+    );
+    expect(text(html)).not.toMatch(/Required|not yet taken/);
+  });
+
+  it("before pickup, the only due: required, not yet taken", () => {
+    const html = card(reservedOrder);
+    expect(part(html, "deposit-ren-1050-1")).toContain('data-owed="true"');
+    expect(text(html)).toContain("Required at pickup, not yet taken");
+  });
+
+  it("the three-month rental asks for its deposit once", () => {
+    const html = card(longRentalOrder);
+    expect(count(html, 'data-testid="deposit-')).toBe(1);
+    expect(count(text(html), "THB 5,000.00")).toBe(1);
+    expect(text(html)).toContain("Taken once for this rental");
+    expect(part(html, "deposit-ren-1031-1")).toContain('data-owed="false"');
+    // No charge carries the deposit, and it never reaches what is due.
+    const charges = text(
+      render(
+        <ChargesCard
+          charges={longRentalOrder.charges}
+          currency="THB"
+          timeZone={longRentalOrder.timeZone}
+        />,
+      ),
+    );
+    expect(charges).not.toContain("5,000");
+    expect(charges).toContain("Month 1");
+    expect(charges).toContain("Month 2");
+    expect(charges).toContain("Month 3");
+    expect(charges).toContain("Due today");
+    const payments = text(
+      render(
+        <PaymentsCard
+          payments={longRentalOrder.payments}
+          currency="THB"
+          timeZone={longRentalOrder.timeZone}
+        />,
+      ),
+    );
+    expect(payments).not.toContain("5,000");
+  });
+
+  it("the totals show the deposit as one quiet line apart from the total", () => {
+    const html = render(
+      <OrderPageView order={longRentalOrder} now={FIXTURE_NOW} />,
+    );
+    expect(text(part(html, "totals-deposit"))).toContain(
+      "Security deposit, not in the total or what is due THB 5,000.00",
+    );
+  });
+});
+
+describe("the cancel dialog", () => {
+  const form = (change: Partial<CancelFormProps>) =>
+    render(
+      <CancelForm
+        target={{ kind: "order", number: 1 }}
+        channel="walk_in"
+        pickupAt={reservedOrder.firstPickupAt}
+        graceMinutes={60}
+        now={FIXTURE_NOW}
+        currency="THB"
+        timeZone="Asia/Bangkok"
+        paidStaysAsCredit={0}
+        releasesHold={false}
+        onConfirm={() => {}}
+        onBack={() => {}}
+        {...change}
+      />,
+    );
+  const reasons = (html: string) =>
+    [...html.matchAll(/data-reason="(\w+)" data-available="(\w+)"/g)].map(
+      (m) => [m[1], m[2] === "true"],
+    );
+
+  it("offers customer or shop, never the system; never 'expired'", () => {
+    const html = form({});
+    expect([...html.matchAll(/data-by="(\w+)"/g)].map((m) => m[1])).toEqual([
+      "customer",
+      "shop",
+    ]);
+    expect(html).not.toContain('data-by="system"');
+    expect(html).not.toContain('data-reason="expired"');
+  });
+
+  for (const channel of ["walk_in", "phone", "booking_page", "api"] as const) {
+    it(`${channel}: no-show at any time, also two days before pickup`, () => {
+      const html = form({ channel });
+      expect(reasons(html)).toEqual([
+        ["customer_request", true],
+        ["shop_request", true],
+        ["no_show", true],
+        ["other", true],
+      ]);
+      expect(text(html)).toContain("Can be marked at any time");
+    });
+  }
+
+  it("Moto Mangos: no-show greyed out until pickup plus grace, then offered", () => {
+    const before = form({
+      channel: "marketplace",
+      pickupAt: motoMangosOrder.firstPickupAt,
+    });
+    expect(reasons(before)).toEqual([
+      ["customer_request", true],
+      ["shop_request", true],
+      ["no_show", false],
+      ["other", true],
+    ]);
+    expect(text(before)).toContain("10:30");
+    expect(text(before)).toContain("60 minutes' grace");
+    const after = form({
+      channel: "marketplace",
+      pickupAt: motoMangosOrder.firstPickupAt,
+      now: new Date("2026-11-26T03:30:00Z"),
+    });
+    expect(reasons(after)).toContainEqual(["no_show", true]);
+  });
+
+  it("says what paid money becomes and that a card hold is released", () => {
+    const t = text(form({ paidStaysAsCredit: 130000, releasesHold: true }));
+    expect(t).toContain(
+      "THB 1,300.00 already paid stays on the order as credit",
+    );
+    expect(t).toContain("The card hold is released.");
+  });
+
+  it("renders in Thai", () => {
+    const html = render(
+      <CancelForm
+        target={{ kind: "rental", name: "Honda Click 125i" }}
+        channel="marketplace"
+        pickupAt={motoMangosOrder.firstPickupAt}
+        graceMinutes={60}
+        now={FIXTURE_NOW}
+        currency="THB"
+        timeZone="Asia/Bangkok"
+        paidStaysAsCredit={0}
+        releasesHold={false}
+        onConfirm={() => {}}
+        onBack={() => {}}
+      />,
+      "th",
+    );
+    expect(text(html)).toContain("ลูกค้าไม่มา");
+  });
+});
+
+describe("dates on the lines", () => {
+  const two: OrderView = {
+    ...reservedOrder,
+    rentals: [
+      reservedOrder.rentals[0],
+      { ...reservedOrder.rentals[0], id: "ren-1050-2", plate: null },
+    ],
+  };
+  const edit = { onChange: () => {}, onApplyToAll: () => {} };
+
+  it("read-only by default: pickup and return as text, and the product's other-orders slot", () => {
+    const html = render(
+      <OrderLines
+        order={reservedOrder}
+        productAside={() => <i data-testid="aside">x</i>}
+      />,
+    );
+    expect(html).not.toContain("<select");
+    expect(html).toContain('data-testid="aside"');
+  });
+
+  it("editing: a picker per line stepped by the shop's step, and 'apply to all' on the first line only", () => {
+    const html = render(
+      <OrderLines order={two} dateEdit={{ ...edit, stepMinutes: 30 }} />,
+    );
+    expect(count(html, 'data-step="30"')).toBe(4);
+    expect(count(text(html), "Apply these dates to all")).toBe(1);
+  });
+
+  it("no 'apply to all' with one line, and no pickers on a vehicle that is out", () => {
+    expect(
+      text(render(<OrderLines order={reservedOrder} dateEdit={edit} />)),
+    ).not.toContain("Apply these dates to all");
+    expect(
+      render(<OrderLines order={longRentalOrder} dateEdit={edit} />),
+    ).not.toContain("<select");
+  });
+
+  it("the picker: 15 minutes by default, a 1-minute step uses a time field, an off-step time is kept", () => {
+    const picker = (step?: number, value = "2026-11-28T02:00:00.000Z") =>
+      render(
+        <DateTimePicker
+          id="p"
+          label="Pickup"
+          value={value}
+          timeZone="Asia/Bangkok"
+          stepMinutes={step}
+        />,
+      );
+    const def = picker();
+    expect(def).toContain('data-step="15"');
+    expect(count(def, "<option")).toBe(96);
+    expect(def).toContain('value="2026-11-28"');
+    expect(picker(60)).toContain('data-step="60"');
+    expect(count(picker(60), "<option")).toBe(24);
+    expect(picker(1)).toContain('type="time"');
+    const off = picker(15, "2026-11-28T02:07:00.000Z"); // 09:07 Bangkok
+    expect(count(off, "<option")).toBe(97);
+    expect(off).toContain('value="09:07"');
+  });
+});
+
+describe("the product's other orders", () => {
+  const list = (orders: Parameters<typeof OtherOrdersList>[0]["orders"]) =>
+    text(
+      render(
+        <OtherOrdersList
+          orders={orders}
+          currency="THB"
+          timeZone="Asia/Bangkok"
+          orderHref={(id) => `/shop/orders/${id}`}
+        />,
+      ),
+    );
+
+  it("lists each order with its customer, plate, stage and dates", () => {
+    const t = list(clickOtherOrders);
+    expect(t).toContain("#1049");
+    expect(t).toContain("Anna Kowalski");
+    expect(t).toContain("1กข 4821");
+    expect(t).toContain("Reserved");
+    expect(t).toContain("New order");
+    expect(t).toContain("No customer");
+  });
+
+  it("says when it is loading and when there are none", () => {
+    expect(list(undefined)).toContain("Loading");
+    expect(list([])).toContain("No other bookings over these dates.");
+  });
+
+  it("the hover card's trigger sits beside each vehicle when the page passes the reads", () => {
+    const html = render(
+      <OrderPageView
+        order={reservedOrder}
+        now={FIXTURE_NOW}
+        otherOrders={{ "ren-1050-1": clickOtherOrders }}
+      />,
+    );
+    expect(text(html)).toContain("Other bookings");
+  });
+});

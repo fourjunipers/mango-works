@@ -1359,3 +1359,223 @@ New and changed Thai lines on the branch `platform/ui-polish-help-audit`. The En
 | `FormErrors.categoryFirst` | Choose a category for this product on the Details tab, save, and then you can send it to Moto Mangos. | เลือกหมวดหมู่ของสินค้านี้ที่แท็บรายละเอียด บันทึก แล้วจึงส่งให้ Moto Mangos ได้ |
 | `Settings.coupons.added` | Coupon saved. | บันทึกคูปองแล้ว |
 | `Pricing.basis.monthsCapped` (new) | {months} months and {days} days: the extra days held to one more month at {monthly} | {months, plural, other {#}} เดือน และ {days, plural, other {#}} วัน: วันที่เกินคิดไม่เกินอีก 1 เดือน ราคา {monthly} |
+
+## Phase 3, stage 9 prep: order page components, no data (30 Nov 2026)
+
+New Thai lines on the branch `platform/order-page-components`, all under `OrderPage` in `th.json`. The English is final. **The Thai is Claude's provisional line; please check.** Words chosen: ออเดอร์ (order, as elsewhere), รับรถ / คืนรถ (pickup / return), เงินมัดจำ (security deposit), กันวงเงินบัตร (a hold on a card), ปลดวงเงิน (a hold released), ร้านเก็บไว้ (a deposit kept by the shop), เครดิต (credit on an order), ลูกค้าไม่มา (no-show), เวลาผ่อนผัน (grace), หน้าร้าน (the counter channel). `{count, plural, other {...}}` is used where Thai has no plural.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.status.held` | Held | กันไว้ชั่วคราว |
+| `OrderPage.status.draft` | Draft | ฉบับร่าง |
+| `OrderPage.status.requested` | Requested | รอร้านยืนยัน |
+| `OrderPage.status.reserved` | Reserved | จองแล้ว |
+| `OrderPage.status.picked_up` | Picked up | รับรถแล้ว |
+| `OrderPage.status.returned` | Returned | คืนรถแล้ว |
+| `OrderPage.status.mixed` | Mixed: {parts} | หลายสถานะ: {parts} |
+| `OrderPage.status.mixedOut` | {count} out | ออกไป {count} |
+| `OrderPage.status.mixedReserved` | {count} reserved | จองไว้ {count} |
+| `OrderPage.status.mixedReturned` | {count} returned | คืนแล้ว {count} |
+| `OrderPage.status.archived` | Archived | เก็บเข้าคลังแล้ว |
+| `OrderPage.status.canceled` | Canceled | ยกเลิกแล้ว |
+| `OrderPage.stage.held` | Held | กันไว้ชั่วคราว |
+| `OrderPage.stage.draft` | Draft | ฉบับร่าง |
+| `OrderPage.stage.reserved` | Reserved | จองแล้ว |
+| `OrderPage.stage.out` | Out | ออกไปแล้ว |
+| `OrderPage.stage.returned` | Returned | คืนแล้ว |
+| `OrderPage.stage.canceled` | Canceled | ยกเลิกแล้ว |
+| `OrderPage.channel.walk_in` | Counter | หน้าร้าน |
+| `OrderPage.channel.phone` | Phone | โทรศัพท์ |
+| `OrderPage.channel.booking_page` | Booking page | หน้าจองของร้าน |
+| `OrderPage.channel.marketplace` | Moto Mangos | Moto Mangos |
+| `OrderPage.channel.api` | API | API |
+| `OrderPage.header.orders` | Orders | ออเดอร์ |
+| `OrderPage.header.title` | Order #{number} | ออเดอร์ #{number} |
+| `OrderPage.header.unnumbered` | New order | ออเดอร์ใหม่ |
+| `OrderPage.header.code` | Code {code} | รหัส {code} |
+| `OrderPage.header.pickup` | Pickup | รับรถ |
+| `OrderPage.header.return` | Return | คืนรถ |
+| `OrderPage.header.firstPickup` | First pickup | รับรถคันแรก |
+| `OrderPage.header.lastReturn` | Last return | คืนรถคันสุดท้าย |
+| `OrderPage.header.madeBy` | Made {when} by {name} | สร้างเมื่อ {when} โดย {name} |
+| `OrderPage.header.madeOnline` | Booked online {when} | จองออนไลน์เมื่อ {when} |
+| `OrderPage.header.returnTo` | Return to {place} | คืนที่ {place} |
+| `OrderPage.header.channelHelp` | Where the order came from. It can't be changed. | ช่องทางที่ออเดอร์เข้ามา เปลี่ยนไม่ได้ |
+| `OrderPage.header.heldUntil` | Held until {time} | กันไว้ถึง {time} |
+| `OrderPage.header.more` | More actions | การทำงานอื่น |
+| `OrderPage.main.pick_up` | Pick up | รับรถ |
+| `OrderPage.main.pick_upNamed` | Pick up {name} | รับรถ {name} |
+| `OrderPage.main.return` | Return | คืนรถ |
+| `OrderPage.main.returnNamed` | Return {name} | คืนรถ {name} |
+| `OrderPage.main.reserve` | Reserve | จอง |
+| `OrderPage.main.confirm` | Confirm | ยืนยัน |
+| `OrderPage.main.archive` | Archive | เก็บเข้าคลัง |
+| `OrderPage.main.restore` | Restore as draft | กู้คืนเป็นฉบับร่าง |
+| `OrderPage.more.take_payment` | Take payment | รับชำระเงิน |
+| `OrderPage.more.refund` | Refund credit | คืนเงินเครดิต |
+| `OrderPage.more.write_off` | Write off credit | ตัดเครดิตทิ้ง |
+| `OrderPage.more.add_products` | Add products | เพิ่มสินค้า |
+| `OrderPage.more.unreserve` | Back to draft | กลับเป็นฉบับร่าง |
+| `OrderPage.more.revert` | Undo the last step | ย้อนขั้นตอนล่าสุด |
+| `OrderPage.more.archive` | Archive | เก็บเข้าคลัง |
+| `OrderPage.more.cancel_order` | Cancel order | ยกเลิกออเดอร์ |
+| `OrderPage.why.vehicle_out` | A vehicle is out: return it first | มีรถออกไปอยู่: คืนรถก่อน |
+| `OrderPage.why.no_credit` | No credit on this order | ออเดอร์นี้ไม่มีเครดิต |
+| `OrderPage.why.overdue` | Overdue: return it first | เกินกำหนดคืน: คืนรถก่อน |
+| `OrderPage.rentalAction.pick_up` | Pick up | รับรถ |
+| `OrderPage.rentalAction.return` | Return | คืนรถ |
+| `OrderPage.rentalAction.extend` | Extend rental | ต่อเวลาเช่า |
+| `OrderPage.rentalAction.swap` | Swap vehicle | เปลี่ยนรถ |
+| `OrderPage.rentalAction.change_dates` | Change dates | เปลี่ยนวันที่ |
+| `OrderPage.rentalAction.edit_return_time` | Edit return time | แก้เวลาคืนรถ |
+| `OrderPage.rentalAction.return_early` | Return early | คืนรถก่อนกำหนด |
+| `OrderPage.rentalAction.cancel_rental` | Cancel rental | ยกเลิกการเช่า |
+| `OrderPage.customer.title` | Customer | ลูกค้า |
+| `OrderPage.customer.none` | No customer yet. | ยังไม่มีลูกค้า |
+| `OrderPage.customer.noneHelp` | A customer is needed to reserve. | ต้องมีลูกค้าจึงจะจองได้ |
+| `OrderPage.customer.phone` | Phone | โทรศัพท์ |
+| `OrderPage.customer.email` | Email | อีเมล |
+| `OrderPage.customer.country` | Country | ประเทศ |
+| `OrderPage.customer.earlierOrders` | {count, plural, =0 {First order} one {# earlier order} other {# earlier orders}} | {count, plural, =0 {ออเดอร์แรก} other {เคยสั่ง # ครั้ง}} |
+| `OrderPage.customer.depositWaived` | Deposit waived | ยกเว้นเงินมัดจำ |
+| `OrderPage.lines.title` | Lines | รายการ |
+| `OrderPage.lines.colDates` | Pickup and return | รับและคืนรถ |
+| `OrderPage.lines.colVehicle` | Vehicle | รถ |
+| `OrderPage.lines.colActions` | Actions | การทำงาน |
+| `OrderPage.lines.colTotal` | Total | รวม |
+| `OrderPage.lines.days` | {count, plural, one {# day} other {# days}} | {count, plural, other {# วัน}} |
+| `OrderPage.lines.out` | out {time} | ออก {time} |
+| `OrderPage.lines.back` | back {time} | คืน {time} |
+| `OrderPage.lines.noUnit` | No vehicle assigned yet | ยังไม่ได้ระบุรถ |
+| `OrderPage.lines.overdue` | Overdue | เกินกำหนดคืน |
+| `OrderPage.lines.atRisk` | At risk | มีความเสี่ยง |
+| `OrderPage.lines.shortage` | Short | รถไม่พอ |
+| `OrderPage.lines.period` | Rental | ค่าเช่า |
+| `OrderPage.lines.month` | Month {n} | เดือนที่ {n} |
+| `OrderPage.lines.list` | List &lt;strike>{amount}&lt;/strike> | ราคาปกติ &lt;strike>{amount}&lt;/strike> |
+| `OrderPage.lines.closed` | Closed {time} | ปิดเมื่อ {time} |
+| `OrderPage.lines.marketplaceFee` | Moto Mangos fee, paid online | ค่าธรรมเนียม Moto Mangos ชำระออนไลน์แล้ว |
+| `OrderPage.lines.quantity` | × {count} | × {count} |
+| `OrderPage.lines.applyToAll` | Apply these dates to all | ใช้วันที่นี้กับทุกคัน |
+| `OrderPage.lines.pickupField` | Pickup of {name} | รับรถ {name} |
+| `OrderPage.lines.returnField` | Return of {name} | คืนรถ {name} |
+| `OrderPage.lines.other` | Other lines | รายการอื่น |
+| `OrderPage.chargeName.booking` | Booking | การจอง |
+| `OrderPage.chargeName.month` | Month {n} | เดือนที่ {n} |
+| `OrderPage.chargeName.swap` | Swap {date} | เปลี่ยนรถ {date} |
+| `OrderPage.chargeName.extension` | Extension | ต่อเวลา |
+| `OrderPage.chargeName.addition` | Added | เพิ่มเติม |
+| `OrderPage.chargeName.early_return` | Early return | คืนก่อนกำหนด |
+| `OrderPage.chargeName.late_return` | Late return | คืนช้า |
+| `OrderPage.chargeName.difference` | Difference | ส่วนต่าง |
+| `OrderPage.chargeName.cancellation_fee` | Cancellation fee | ค่ายกเลิก |
+| `OrderPage.chargeStatus.paid` | Paid {date} | ชำระแล้ว {date} |
+| `OrderPage.chargeStatus.paidNoDate` | Paid | ชำระแล้ว |
+| `OrderPage.chargeStatus.paidFromCredit` | Paid from credit | ชำระจากเครดิต |
+| `OrderPage.chargeStatus.dueToday` | Due today | ครบกำหนดวันนี้ |
+| `OrderPage.chargeStatus.dueSince` | Due since {date} | ค้างชำระตั้งแต่ {date} |
+| `OrderPage.chargeStatus.dueOn` | Due {date} | ครบกำหนด {date} |
+| `OrderPage.chargeStatus.left` | {status} ({amount} left) | {status} (เหลือ {amount}) |
+| `OrderPage.chargeStatus.credit` | Credit | เครดิต |
+| `OrderPage.chargeStatus.nothing` | Nothing to pay | ไม่มียอดต้องชำระ |
+| `OrderPage.chargeStatus.void` | Canceled | ยกเลิกแล้ว |
+| `OrderPage.totals.title` | Totals | ยอดรวม |
+| `OrderPage.totals.subtotal` | Subtotal (list prices) | ยอดรวมย่อย (ราคาปกติ) |
+| `OrderPage.totals.priceChanges` | Price changes | การปรับราคา |
+| `OrderPage.totals.coupon` | Coupon | คูปอง |
+| `OrderPage.totals.credits` | Credits from swaps and returns | เครดิตจากการเปลี่ยนรถและคืนรถ |
+| `OrderPage.totals.total` | Total | รวมทั้งสิ้น |
+| `OrderPage.totals.net` | Net | ยอดก่อนภาษี |
+| `OrderPage.totals.vatIncluded` | VAT {rate} (included) | VAT {rate} (รวมในราคาแล้ว) |
+| `OrderPage.totals.vatAdded` | VAT {rate} | VAT {rate} |
+| `OrderPage.totals.deposit` | Security deposit, not in the total or what is due | เงินมัดจำ ไม่รวมในยอดรวมหรือยอดที่ต้องชำระ |
+| `OrderPage.payments.title` | Payments | การชำระเงิน |
+| `OrderPage.payments.dueNow` | Due now | ต้องชำระตอนนี้ |
+| `OrderPage.payments.dueLater` | Due later | ชำระภายหลัง |
+| `OrderPage.payments.credit` | Credit | เครดิต |
+| `OrderPage.payments.paid` | Paid | ชำระแล้ว |
+| `OrderPage.payments.take` | Take payment | รับชำระเงิน |
+| `OrderPage.payments.refund` | Refund | คืนเงิน |
+| `OrderPage.payments.none` | No payments yet. | ยังไม่มีการชำระเงิน |
+| `OrderPage.payments.vat` | VAT {amount} | VAT {amount} |
+| `OrderPage.payments.kind.payment` | Payment | ชำระเงิน |
+| `OrderPage.payments.kind.refund` | Refund | คืนเงิน |
+| `OrderPage.payments.kind.withholding` | Withholding tax | ภาษีหัก ณ ที่จ่าย |
+| `OrderPage.payments.kind.reversal` | Reversal | กลับรายการ |
+| `OrderPage.payments.kind.chargeback` | Chargeback | การปฏิเสธการชำระ (chargeback) |
+| `OrderPage.payments.kind.credit_write_off` | Credit written off | ตัดเครดิตทิ้ง |
+| `OrderPage.payments.method.cash` | Cash | เงินสด |
+| `OrderPage.payments.method.transfer` | Transfer | โอนเงิน |
+| `OrderPage.payments.method.card` | Card | บัตร |
+| `OrderPage.payments.method.promptpay` | PromptPay | พร้อมเพย์ |
+| `OrderPage.payments.method.deposit` | From the deposit | หักจากเงินมัดจำ |
+| `OrderPage.payments.method.other` | Other | อื่น ๆ |
+| `OrderPage.charges.title` | Charges | รายการเรียกเก็บ |
+| `OrderPage.deposit.title` | Security deposit | เงินมัดจำ |
+| `OrderPage.deposit.none` | No deposit on this order. | ออเดอร์นี้ไม่มีเงินมัดจำ |
+| `OrderPage.deposit.status.notNeeded` | Not needed | ไม่ต้องวางมัดจำ |
+| `OrderPage.deposit.status.requiredAtPickup` | Required at pickup, not yet taken | ต้องวางตอนรับรถ ยังไม่ได้รับ |
+| `OrderPage.deposit.status.notTaken` | Not taken at pickup | ไม่ได้รับตอนรับรถ |
+| `OrderPage.deposit.status.held` | Held on card {date} | กันวงเงินบัตร {date} |
+| `OrderPage.deposit.status.released` | Released {date} | ปลดวงเงินแล้ว {date} |
+| `OrderPage.deposit.status.expired` | Hold expired {date} | การกันวงเงินหมดอายุ {date} |
+| `OrderPage.deposit.status.charged` | Charged {date} | รับเงินแล้ว {date} |
+| `OrderPage.deposit.status.refunded` | Refunded {date} | คืนเงินแล้ว {date} |
+| `OrderPage.deposit.status.kept` | Kept {date} | ร้านเก็บไว้ {date} |
+| `OrderPage.deposit.status.keptPart` | Kept {kept}, refunded {refunded} | ร้านเก็บไว้ {kept} คืนเงิน {refunded} |
+| `OrderPage.deposit.event.held` | Held {date} | กันวงเงิน {date} |
+| `OrderPage.deposit.event.released` | Released {date} | ปลดวงเงิน {date} |
+| `OrderPage.deposit.event.expired` | Expired {date} | หมดอายุ {date} |
+| `OrderPage.deposit.event.charged` | Charged {date} | รับเงิน {date} |
+| `OrderPage.deposit.event.refunded` | Refunded {date} | คืนเงิน {date} |
+| `OrderPage.deposit.event.kept` | Kept {date} | ร้านเก็บไว้ {date} |
+| `OrderPage.deposit.withAmount` | {event} · {amount} | {event} · {amount} |
+| `OrderPage.deposit.hold` | Card hold | กันวงเงินบัตร |
+| `OrderPage.deposit.charge` | Taken as money | เก็บเป็นเงิน |
+| `OrderPage.deposit.takenOnce` | Taken once for this rental. Later months and extensions don't ask for it again. | เก็บครั้งเดียวสำหรับการเช่านี้ เดือนถัดไปและการต่อเวลาจะไม่เก็บซ้ำ |
+| `OrderPage.deposit.topUp` | The new vehicle's deposit is {amount} higher. Staff take the difference; it is never charged on its own. | เงินมัดจำของรถคันใหม่สูงกว่าเดิม {amount} พนักงานเก็บส่วนต่างเอง ระบบไม่เรียกเก็บอัตโนมัติ |
+| `OrderPage.deposit.take` | Take deposit | รับเงินมัดจำ |
+| `OrderPage.deposit.takeTopUp` | Take top-up {amount} | รับส่วนต่าง {amount} |
+| `OrderPage.deposit.apart` | Never part of the total or what is due. | ไม่นับรวมในยอดรวมหรือยอดที่ต้องชำระ |
+| `OrderPage.cancel.titleOrder` | Cancel order #{number} | ยกเลิกออเดอร์ #{number} |
+| `OrderPage.cancel.titleRental` | Cancel {name} | ยกเลิก {name} |
+| `OrderPage.cancel.introOrder` | Every rental on the order is canceled and its vehicles are released. | การเช่าทุกรายการในออเดอร์จะถูกยกเลิก และรถจะว่างให้จองได้ |
+| `OrderPage.cancel.introRental` | Only this rental is canceled; the rest of the order stays. | ยกเลิกเฉพาะการเช่านี้ ส่วนอื่นของออเดอร์ยังอยู่ |
+| `OrderPage.cancel.reason` | Reason | เหตุผล |
+| `OrderPage.cancel.by` | Cancelled by | ผู้ยกเลิก |
+| `OrderPage.cancel.reasons.customer_request` | Customer request | ลูกค้าขอยกเลิก |
+| `OrderPage.cancel.reasons.shop_request` | Shop request | ร้านขอยกเลิก |
+| `OrderPage.cancel.reasons.no_show` | No-show | ลูกค้าไม่มา |
+| `OrderPage.cancel.reasons.other` | Other | อื่น ๆ |
+| `OrderPage.cancel.noShowAnyTime` | The customer isn't coming or didn't come. Can be marked at any time, also before the pickup time. | ลูกค้าจะไม่มาหรือไม่ได้มา เลือกได้ทุกเวลา รวมถึงก่อนเวลารับรถ |
+| `OrderPage.cancel.noShowFrom` | On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' grace. | ออเดอร์จาก Moto Mangos เลือก “ลูกค้าไม่มา” ได้ตั้งแต่ {time}: เวลารับรถบวกเวลาผ่อนผัน {minutes} นาที |
+| `OrderPage.cancel.noShowNow` | The pickup time and its grace have passed. | เลยเวลารับรถและเวลาผ่อนผันแล้ว |
+| `OrderPage.cancel.note` | What happened | เกิดอะไรขึ้น |
+| `OrderPage.cancel.byChoice.customer` | Customer | ลูกค้า |
+| `OrderPage.cancel.byChoice.shop` | Shop | ร้าน |
+| `OrderPage.cancel.credit` | {amount} already paid stays on the order as credit. Refund it from Payments. | ยอด {amount} ที่ชำระแล้วจะเป็นเครดิตในออเดอร์ คืนเงินได้ที่การชำระเงิน |
+| `OrderPage.cancel.holdReleased` | The card hold is released. | การกันวงเงินบัตรจะถูกปลด |
+| `OrderPage.cancel.confirmOrder` | Cancel order | ยกเลิกออเดอร์ |
+| `OrderPage.cancel.confirmRental` | Cancel rental | ยกเลิกการเช่า |
+| `OrderPage.cancel.back` | Back | กลับ |
+| `OrderPage.canceled.banner` | Canceled {time} by {who}: {reason}. | ยกเลิกเมื่อ {time} โดย{who}: {reason} |
+| `OrderPage.canceled.who.customer` | the customer | ลูกค้า |
+| `OrderPage.canceled.who.shop` | the shop | ร้าน |
+| `OrderPage.canceled.who.system` | the system | ระบบ |
+| `OrderPage.canceled.reason.expired` | the hold ran out | หมดเวลากันรถ |
+| `OrderPage.canceled.reason.customer_request` | customer request | ลูกค้าขอยกเลิก |
+| `OrderPage.canceled.reason.shop_request` | shop request | ร้านขอยกเลิก |
+| `OrderPage.canceled.reason.no_show` | no-show | ลูกค้าไม่มา |
+| `OrderPage.canceled.reason.other` | other | อื่น ๆ |
+| `OrderPage.canceled.recordedBy` | Recorded by {name}. | บันทึกโดย {name} |
+| `OrderPage.canceled.credit` | {amount} paid stays on the order as credit. | ยอด {amount} ที่ชำระแล้วเป็นเครดิตในออเดอร์ |
+| `OrderPage.otherOrders.trigger` | Other bookings | การจองอื่น |
+| `OrderPage.otherOrders.title` | Other bookings of {name} | การจองอื่นของ {name} |
+| `OrderPage.otherOrders.none` | No other bookings over these dates. | ไม่มีการจองอื่นในช่วงวันที่นี้ |
+| `OrderPage.otherOrders.loading` | Loading… | กำลังโหลด… |
+| `OrderPage.otherOrders.number` | #{number} | #{number} |
+| `OrderPage.otherOrders.unnumbered` | New order | ออเดอร์ใหม่ |
+| `OrderPage.otherOrders.noCustomer` | No customer | ไม่มีลูกค้า |
+| `OrderPage.picker.date` | Date | วันที่ |
+| `OrderPage.picker.time` | Time | เวลา |
+| `OrderPage.notes.title` | Notes | บันทึก |

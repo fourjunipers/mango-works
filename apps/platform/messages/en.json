@@ -1767,5 +1767,278 @@
         "wrongChannelMarketplace": "Not applied: this coupon can’t be used on Moto Mangos."
       }
     }
+  },
+  "OrderPage": {
+    "status": {
+      "held": "Held",
+      "draft": "Draft",
+      "requested": "Requested",
+      "reserved": "Reserved",
+      "picked_up": "Picked up",
+      "returned": "Returned",
+      "mixed": "Mixed: {parts}",
+      "mixedOut": "{count} out",
+      "mixedReserved": "{count} reserved",
+      "mixedReturned": "{count} returned",
+      "archived": "Archived",
+      "canceled": "Canceled"
+    },
+    "stage": {
+      "held": "Held",
+      "draft": "Draft",
+      "reserved": "Reserved",
+      "out": "Out",
+      "returned": "Returned",
+      "canceled": "Canceled"
+    },
+    "channel": {
+      "walk_in": "Counter",
+      "phone": "Phone",
+      "booking_page": "Booking page",
+      "marketplace": "Moto Mangos",
+      "api": "API"
+    },
+    "header": {
+      "orders": "Orders",
+      "title": "Order #{number}",
+      "unnumbered": "New order",
+      "code": "Code {code}",
+      "pickup": "Pickup",
+      "return": "Return",
+      "firstPickup": "First pickup",
+      "lastReturn": "Last return",
+      "madeBy": "Made {when} by {name}",
+      "madeOnline": "Booked online {when}",
+      "returnTo": "Return to {place}",
+      "channelHelp": "Where the order came from. It can't be changed.",
+      "heldUntil": "Held until {time}",
+      "more": "More actions"
+    },
+    "main": {
+      "pick_up": "Pick up",
+      "pick_upNamed": "Pick up {name}",
+      "return": "Return",
+      "returnNamed": "Return {name}",
+      "reserve": "Reserve",
+      "confirm": "Confirm",
+      "archive": "Archive",
+      "restore": "Restore as draft"
+    },
+    "more": {
+      "take_payment": "Take payment",
+      "refund": "Refund credit",
+      "write_off": "Write off credit",
+      "add_products": "Add products",
+      "unreserve": "Back to draft",
+      "revert": "Undo the last step",
+      "archive": "Archive",
+      "cancel_order": "Cancel order"
+    },
+    "why": {
+      "vehicle_out": "A vehicle is out: return it first",
+      "no_credit": "No credit on this order",
+      "overdue": "Overdue: return it first"
+    },
+    "rentalAction": {
+      "pick_up": "Pick up",
+      "return": "Return",
+      "extend": "Extend rental",
+      "swap": "Swap vehicle",
+      "change_dates": "Change dates",
+      "edit_return_time": "Edit return time",
+      "return_early": "Return early",
+      "cancel_rental": "Cancel rental"
+    },
+    "customer": {
+      "title": "Customer",
+      "none": "No customer yet.",
+      "noneHelp": "A customer is needed to reserve.",
+      "phone": "Phone",
+      "email": "Email",
+      "country": "Country",
+      "earlierOrders": "{count, plural, =0 {First order} one {# earlier order} other {# earlier orders}}",
+      "depositWaived": "Deposit waived"
+    },
+    "lines": {
+      "title": "Lines",
+      "colDates": "Pickup and return",
+      "colVehicle": "Vehicle",
+      "colActions": "Actions",
+      "colTotal": "Total",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "out": "out {time}",
+      "back": "back {time}",
+      "noUnit": "No vehicle assigned yet",
+      "overdue": "Overdue",
+      "atRisk": "At risk",
+      "shortage": "Short",
+      "period": "Rental",
+      "month": "Month {n}",
+      "list": "List <strike>{amount}</strike>",
+      "closed": "Closed {time}",
+      "marketplaceFee": "Moto Mangos fee, paid online",
+      "quantity": "× {count}",
+      "applyToAll": "Apply these dates to all",
+      "pickupField": "Pickup of {name}",
+      "returnField": "Return of {name}",
+      "other": "Other lines"
+    },
+    "chargeName": {
+      "booking": "Booking",
+      "month": "Month {n}",
+      "swap": "Swap {date}",
+      "extension": "Extension",
+      "addition": "Added",
+      "early_return": "Early return",
+      "late_return": "Late return",
+      "difference": "Difference",
+      "cancellation_fee": "Cancellation fee"
+    },
+    "chargeStatus": {
+      "paid": "Paid {date}",
+      "paidNoDate": "Paid",
+      "paidFromCredit": "Paid from credit",
+      "dueToday": "Due today",
+      "dueSince": "Due since {date}",
+      "dueOn": "Due {date}",
+      "left": "{status} ({amount} left)",
+      "credit": "Credit",
+      "nothing": "Nothing to pay",
+      "void": "Canceled"
+    },
+    "totals": {
+      "title": "Totals",
+      "subtotal": "Subtotal (list prices)",
+      "priceChanges": "Price changes",
+      "coupon": "Coupon",
+      "credits": "Credits from swaps and returns",
+      "total": "Total",
+      "net": "Net",
+      "vatIncluded": "VAT {rate} (included)",
+      "vatAdded": "VAT {rate}",
+      "deposit": "Security deposit, not in the total or what is due"
+    },
+    "payments": {
+      "title": "Payments",
+      "dueNow": "Due now",
+      "dueLater": "Due later",
+      "credit": "Credit",
+      "paid": "Paid",
+      "take": "Take payment",
+      "refund": "Refund",
+      "none": "No payments yet.",
+      "vat": "VAT {amount}",
+      "kind": {
+        "payment": "Payment",
+        "refund": "Refund",
+        "withholding": "Withholding tax",
+        "reversal": "Reversal",
+        "chargeback": "Chargeback",
+        "credit_write_off": "Credit written off"
+      },
+      "method": {
+        "cash": "Cash",
+        "transfer": "Transfer",
+        "card": "Card",
+        "promptpay": "PromptPay",
+        "deposit": "From the deposit",
+        "other": "Other"
+      }
+    },
+    "charges": {
+      "title": "Charges"
+    },
+    "deposit": {
+      "title": "Security deposit",
+      "none": "No deposit on this order.",
+      "status": {
+        "notNeeded": "Not needed",
+        "requiredAtPickup": "Required at pickup, not yet taken",
+        "notTaken": "Not taken at pickup",
+        "held": "Held on card {date}",
+        "released": "Released {date}",
+        "expired": "Hold expired {date}",
+        "charged": "Charged {date}",
+        "refunded": "Refunded {date}",
+        "kept": "Kept {date}",
+        "keptPart": "Kept {kept}, refunded {refunded}"
+      },
+      "event": {
+        "held": "Held {date}",
+        "released": "Released {date}",
+        "expired": "Expired {date}",
+        "charged": "Charged {date}",
+        "refunded": "Refunded {date}",
+        "kept": "Kept {date}"
+      },
+      "withAmount": "{event} · {amount}",
+      "hold": "Card hold",
+      "charge": "Taken as money",
+      "takenOnce": "Taken once for this rental. Later months and extensions don't ask for it again.",
+      "topUp": "The new vehicle's deposit is {amount} higher. Staff take the difference; it is never charged on its own.",
+      "take": "Take deposit",
+      "takeTopUp": "Take top-up {amount}",
+      "apart": "Never part of the total or what is due."
+    },
+    "cancel": {
+      "titleOrder": "Cancel order #{number}",
+      "titleRental": "Cancel {name}",
+      "introOrder": "Every rental on the order is canceled and its vehicles are released.",
+      "introRental": "Only this rental is canceled; the rest of the order stays.",
+      "reason": "Reason",
+      "by": "Cancelled by",
+      "reasons": {
+        "customer_request": "Customer request",
+        "shop_request": "Shop request",
+        "no_show": "No-show",
+        "other": "Other"
+      },
+      "noShowAnyTime": "The customer isn't coming or didn't come. Can be marked at any time, also before the pickup time.",
+      "noShowFrom": "On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' grace.",
+      "noShowNow": "The pickup time and its grace have passed.",
+      "note": "What happened",
+      "byChoice": {
+        "customer": "Customer",
+        "shop": "Shop"
+      },
+      "credit": "{amount} already paid stays on the order as credit. Refund it from Payments.",
+      "holdReleased": "The card hold is released.",
+      "confirmOrder": "Cancel order",
+      "confirmRental": "Cancel rental",
+      "back": "Back"
+    },
+    "canceled": {
+      "banner": "Canceled {time} by {who}: {reason}.",
+      "who": {
+        "customer": "the customer",
+        "shop": "the shop",
+        "system": "the system"
+      },
+      "reason": {
+        "expired": "the hold ran out",
+        "customer_request": "customer request",
+        "shop_request": "shop request",
+        "no_show": "no-show",
+        "other": "other"
+      },
+      "recordedBy": "Recorded by {name}.",
+      "credit": "{amount} paid stays on the order as credit."
+    },
+    "otherOrders": {
+      "trigger": "Other bookings",
+      "title": "Other bookings of {name}",
+      "none": "No other bookings over these dates.",
+      "loading": "Loading…",
+      "number": "#{number}",
+      "unnumbered": "New order",
+      "noCustomer": "No customer"
+    },
+    "picker": {
+      "date": "Date",
+      "time": "Time"
+    },
+    "notes": {
+      "title": "Notes"
+    }
   }
 }
