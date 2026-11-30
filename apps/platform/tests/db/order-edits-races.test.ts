@@ -1,0 +1,604 @@
+/**
+ * Phase 3, stage 5: the order edits' races, with true concurrency
+ * (docs/phase-3-plan.md §8 row 5, §10 items 3, 5 and 9; §5.2). Each round
+ * releases the calls at the same instant from a gate, in Bangkok (THB), New
+ * York (USD, daylight saving) and Saigon (VND). Every round: an outcome the
+ * rules allow, nothing half-written, the deadlock count unchanged, and the
+ * ledger's invariants holding.
+ *
+ *   1. The gate test (M3): save_order adding a rental against pick_up of
+ *      the same order: one waits, the other try_again, or both clean.
+ *   2. change_rental_dates against pick_up, return_rental, the hold sweep
+ *      and a payment.
+ *   3. cancel_rental against pick_up, return_rental, the hold sweep and a
+ *      payment.
+ *   4. Coupon swaps (§5.2): A → B against B → A; A → B against a booking
+ *      taking B's last use.
+ *   5. cancel_order's no-show against a date change (§14, stage 4): never a
+ *      no-show recorded on a pickup moved into the future.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  closedGate,
+  createTenant,
+  deleteTenant,
+  GATE_TIMEOUTS,
+  orderSql,
+  orderWithRental,
+  sql,
+  sqlBackground,
+  type TestTenant,
+  until,
+} from "./helpers";
+import { brokenInvariants, serverPays } from "./ledger";
+import { asSeen, chargesOf, rentalStatus } from "./order-edits";
+import {
+  answer,
+  type Answer,
+  customer,
+  deadlocks,
+  minutes,
+  name,
+  order,
+  pickUp,
+  reservationStates,
+  runOut,
+  statusOf,
+  vehicle,
+} from "./order-status";
+
+vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 600_000 });
+
+const ROUNDS = 3;
+let shops: TestTenant[] = [];
+let deadlocksBefore: number;
+
+beforeAll(async () => {
+  deadlocksBefore = deadlocks();
+  shops = [
+    await createTenant("edit-races-bkk", {
+      country: "TH",
+      currency: "THB",
+      locale: "th-TH",
+      timezone: "Asia/Bangkok",
+    }),
+    await createTenant("edit-races-nyc", {
+      country: "US",
+      currency: "USD",
+      locale: "en-US",
+      timezone: "America/New_York",
+    }),
+    await createTenant("edit-races-sgn"),
+  ];
+});
+
+afterAll(async () => {
+  for (const shop of shops) expect(brokenInvariants(shop)).toEqual([]);
+  expect(deadlocks()).toBe(deadlocksBefore);
+  for (const shop of shops) await deleteTenant(shop);
+});
+
+type Call = { as: string | "service_role" | "none"; call: string };
+
+const claims = (as: Call["as"]) =>
+  as === "service_role"
+    ? '{"role":"service_role"}'
+    : as === "none"
+      ? null
+      : JSON.stringify({ sub: as, role: "authenticated" });
+
+/** The calls, each in its own session, released together from a gate. */
+async function race(calls: Call[]) {
+  const gate = await closedGate();
+  const marker = `edit-race-${randomUUID().slice(0, 8)}`;
+  const sessions = calls.map(({ as, call }) => {
+    const c = claims(as);
+    return sqlBackground(`
+      begin;
+      ${c ? `select set_config('request.jwt.claims', '${c}', true);` : ""}
+      ${gate.wait(marker)}
+      select ${call}::text;
+      commit;`);
+  });
+  await until(
+    `select case when count(*) = ${calls.length} then 'all' else '' end
+     from pg_stat_activity
+     where state = 'active' and query like '%${marker}%' and pid <> pg_backend_pid();`,
+    120_000,
+  );
+  await gate.open();
+  return (await Promise.all(sessions)).map(({ out, failed }) => {
+    const line = out
+      .split("\n")
+      .reverse()
+      .find((l) => l.startsWith("{"));
+    return { answer: line ? (JSON.parse(line) as Answer) : null, failed };
+  });
+}
+
+const json = (value: unknown) => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
+
+const line = (shop: TestTenant, product: string, from: Date, to: Date) => ({
+  product_id: product,
+  location_id: shop.locationId,
+  starts_at: from.toISOString(),
+  ends_at: to.toISOString(),
+  quantity: 1,
+});
+
+/** The ways a loser may answer: cleanly, with nothing written. */
+const CLEAN = new Set([
+  "try_again",
+  "not_booked",
+  "not_editable",
+  "not_cancellable",
+  "nothing_to_pick_up",
+  "not_out",
+  "charges_changed",
+  "hold_expired",
+  "coupon_used_up",
+]);
+
+function settled(raced: { answer: Answer | null; failed: string }[]) {
+  for (const r of raced) {
+    expect(r.failed).toBe("");
+    expect(r.answer, JSON.stringify(raced)).not.toBeNull();
+    if (!r.answer!.ok) expect(CLEAN.has(r.answer!.reason!), JSON.stringify(raced)).toBe(true);
+  }
+}
+
+describe("the gate test (M3, §10 item 5): save_order adding a rental against pick_up of the same order", () => {
+  it("one waits; the other answers try_again, or both are taken; never a rental half added or half out", async () => {
+    let both = 0;
+    let retried = 0;
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS * 2; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(shop, [
+          { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[0] },
+        ]);
+        const calls: Call[] = [
+          {
+            as: shop.members.staff.id,
+            call: `platform.save_order('${shop.id}', '${b.orderId}', ${json({
+              lines: [line(shop, bike.id, minutes(-20), minutes(600))],
+            })})`,
+          },
+          {
+            as: shop.members.manager.id,
+            call: `platform.pick_up('${shop.id}', '${b.orderId}')`,
+          },
+        ];
+        const ordered = round % 2 === 0 ? calls : [...calls].reverse();
+        const raced = await race(ordered);
+        settled(raced);
+        const [saved, picked] = round % 2 === 0 ? raced : [...raced].reverse();
+        // The addition never loses: it only waits for the pickup.
+        expect(saved.answer!.ok, JSON.stringify(raced)).toBe(true);
+        const states = reservationStates(b.orderId).split(",").sort().join(",");
+        if (picked.answer!.ok) {
+          both++;
+          // The pickup took what was there when it held the order's row:
+          // the first bike only, or both bikes.
+          expect(["out,reserved", "out,out"]).toContain(states);
+        } else {
+          retried++;
+          expect(picked.answer!.reason).toBe("try_again");
+          expect(states).toBe("reserved,reserved");
+          // Sent again, it takes both.
+          expect(await answer(pickUp(shop.members.manager.db, shop, b.orderId))).toMatchObject({ ok: true });
+          expect(reservationStates(b.orderId)).toBe("out,out");
+        }
+      }
+    }
+    // Which interleaving a round got is not steered; both are checked above.
+    expect(both + retried).toBe(shops.length * ROUNDS * 2);
+  });
+});
+
+describe("change_rental_dates against the status machine, the sweep and a payment", () => {
+  it("against pick_up of the same rental: the date change or the pickup, never a moved rental that is out", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(shop, [
+          { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[0] },
+        ]);
+        const raced = await race([
+          {
+            as: shop.members.staff.id,
+            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              rentals: [{ rental_id: b.rentalIds[0], starts_at: minutes(-30).toISOString(), ends_at: minutes(900).toISOString() }],
+            })})`,
+          },
+          { as: shop.members.manager.id, call: `platform.pick_up('${shop.id}', '${b.orderId}')` },
+        ]);
+        settled(raced);
+        const [changed, picked] = raced;
+        expect(picked.answer!.ok, JSON.stringify(raced)).toBe(true);
+        expect(reservationStates(b.orderId)).toBe("out");
+        if (!changed.answer!.ok) expect(["not_editable", "try_again"]).toContain(changed.answer!.reason);
+        // The block is the reservation's, whichever won.
+        expect(
+          sql(`select count(*) from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id where r.booking_id = '${b.orderId}' and b.period <> r.block_period and upper(b.period) <> upper(r.block_period);`).out,
+        ).toBe("0");
+      }
+    }
+  });
+
+  it("against return_rental of another rental of the order: both taken, or the date change sent again", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(shop, [
+          { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[0] },
+          { product: bike.id, from: minutes(300), to: minutes(900), unit: bike.units[1] },
+        ]);
+        await answer(pickUp(shop.members.staff.db, shop, b.orderId, { rental_ids: [b.rentalIds[0]] }));
+        const raced = await race([
+          {
+            as: shop.members.staff.id,
+            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              rentals: [{ rental_id: b.rentalIds[1], starts_at: minutes(400).toISOString(), ends_at: minutes(1000).toISOString() }],
+            })})`,
+          },
+          { as: shop.members.manager.id, call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')` },
+        ]);
+        settled(raced);
+        expect(raced[1].answer!.ok, JSON.stringify(raced)).toBe(true);
+        if (!raced[0].answer!.ok) expect(raced[0].answer!.reason).toBe("try_again");
+        expect(reservationStates(b.orderId).split(",").sort().join(",")).toBe("reserved,returned");
+      }
+    }
+  });
+
+  it("against the hold sweep at the expiry instant: settled once; the change answers hold_expired or lands before", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(shop, [{ product: bike.id, from: minutes(2000), to: minutes(2600) }], {
+          action: "hold",
+        });
+        runOut(b.orderId);
+        const raced = await race([
+          {
+            as: shop.members.staff.id,
+            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              rentals: [{ rental_id: b.rentalIds[0], starts_at: minutes(2000).toISOString(), ends_at: minutes(3000).toISOString() }],
+            })})`,
+          },
+          { as: "none", call: `(select platform.release_expired_holds())` },
+        ]);
+        expect(raced.map((r) => r.failed)).toEqual(["", ""]);
+        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({ ok: false, reason: "hold_expired" });
+        expect(statusOf(b.orderId)).toBe("draft");
+        expect(reservationStates(b.orderId)).toBe("expired");
+        expect(sql(`select count(*) from platform.audit_events where entity = 'bookings' and entity_id = '${b.orderId}' and action = 'hold_expired';`).out).toBe("1");
+      }
+    }
+  });
+
+  it("against a payment on the charge it re-prices: charges_changed, or the payment lands on the new charge; never a paid charge voided", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop);
+        const from = minutes(3000);
+        const b = await order(shop, [{ product: bike.id, from, to: minutes(3600) }], { charge: 1000 });
+        const [seen] = chargesOf(b.orderId);
+        const raced = await race([
+          {
+            as: shop.members.staff.id,
+            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              rentals: [{ rental_id: b.rentalIds[0], starts_at: from.toISOString(), ends_at: minutes(4200).toISOString() }],
+              replace: [asSeen(seen)],
+              charges: [
+                {
+                  kind: "booking",
+                  priced_at: new Date().toISOString(),
+                  total: 1500,
+                  tax_total: 0,
+                  rate_groups: [],
+                  snapshot: { non_taxable: 1500 },
+                  lines: [{ rental: 0, kind: "period", product_id: bike.id, product_type: "vehicle", amount: 1500 }],
+                },
+              ],
+            })})`,
+          },
+          {
+            as: "service_role",
+            call: `platform.record_payment('${shop.id}', ${json({
+              order_id: b.orderId, amount: 600, method: "transfer", source: "system",
+              received_at: new Date().toISOString(),
+            })})`,
+          },
+        ]);
+        settled(raced);
+        expect(raced[1].answer!.ok, JSON.stringify(raced)).toBe(true);
+        const charges = chargesOf(b.orderId);
+        // No void charge holds money; the money is on an open charge.
+        for (const c of charges) if (c.status === "void") expect(c.allocated).toBe(0);
+        expect(charges.filter((c) => c.status === "open").reduce((s, c) => s + c.allocated, 0)).toBe(600);
+        if (raced[0].answer!.ok) {
+          expect(charges.map((c) => [c.status, c.total])).toEqual([["void", 1000], ["open", 1500]]);
+        } else {
+          expect(raced[0].answer!.reason).toBe("charges_changed");
+          expect(charges.map((c) => [c.status, c.total])).toEqual([["open", 1000]]);
+        }
+        expect(brokenInvariants(shop)).toEqual([]);
+      }
+    }
+  });
+});
+
+describe("cancel_rental against the status machine, the sweep and a payment", () => {
+  it("against pick_up: the rental is cancelled or out, never both; the other bike goes out either way", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(shop, [
+          { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[0] },
+          { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[1] },
+        ]);
+        const raced = await race([
+          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}')` },
+          { as: shop.members.manager.id, call: `platform.pick_up('${shop.id}', '${b.orderId}')` },
+        ]);
+        settled(raced);
+        const [cancelled, picked] = raced;
+        if (!picked.answer!.ok) {
+          expect(picked.answer!.reason).toBe("try_again");
+          await answer(pickUp(shop.members.manager.db, shop, b.orderId));
+        }
+        const second = reservationStates(b.orderId);
+        if (cancelled.answer!.ok) {
+          expect(rentalStatus(b.rentalIds[1])).toBe("canceled");
+          expect(second.split(",").sort().join(",")).toBe("cancelled,out");
+          // Its block had started: clipped at the cancel, as cancel_order does.
+          expect(
+            sql(`select bool_and(upper(period) <= now()) from platform.unit_blocks where reservation_id = '${b.reservationIds[1]}';`).out,
+          ).toBe("t");
+        } else {
+          expect(cancelled.answer!.reason).toBe("not_cancellable");
+          expect(second).toBe("out,out");
+        }
+      }
+    }
+  });
+
+  it("against return_rental of the other bike: both taken, or the cancel sent again", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(shop, [
+          { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[0] },
+          { product: bike.id, from: minutes(300), to: minutes(900), unit: bike.units[1] },
+        ]);
+        await answer(pickUp(shop.members.staff.db, shop, b.orderId, { rental_ids: [b.rentalIds[0]] }));
+        const raced = await race([
+          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}')` },
+          { as: shop.members.manager.id, call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')` },
+        ]);
+        settled(raced);
+        expect(raced[1].answer!.ok).toBe(true);
+        if (!raced[0].answer!.ok) expect(raced[0].answer!.reason).toBe("try_again");
+        else
+          expect(reservationStates(b.orderId).split(",").sort().join(",")).toBe(
+            "cancelled,returned",
+          );
+      }
+    }
+  });
+
+  it("against the hold sweep at the expiry instant: settled once, and the cancel carries on from the draft", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(
+          shop,
+          [
+            { product: bike.id, from: minutes(2000), to: minutes(2600) },
+            { product: bike.id, from: minutes(2000), to: minutes(2600) },
+          ],
+          { action: "hold" },
+        );
+        runOut(b.orderId);
+        const raced = await race([
+          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}')` },
+          { as: "none", call: `(select platform.release_expired_holds())` },
+        ]);
+        expect(raced.map((r) => r.failed)).toEqual(["", ""]);
+        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({ ok: true });
+        expect(statusOf(b.orderId)).toBe("draft");
+        expect(rentalStatus(b.rentalIds[1])).toBe("canceled");
+        expect(rentalStatus(b.rentalIds[0])).toBe("draft");
+        expect(sql(`select count(*) from platform.audit_events where entity = 'bookings' and entity_id = '${b.orderId}' and action = 'hold_expired';`).out).toBe("1");
+      }
+    }
+  });
+
+  it("against a payment: the credit it leaves is applied, or charges_changed; the invariants hold", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop, 2);
+        const b = await order(
+          shop,
+          [
+            { product: bike.id, from: minutes(3000), to: minutes(3600) },
+            { product: bike.id, from: minutes(3000), to: minutes(3600) },
+          ],
+          { charge: 500 },
+        );
+        await serverPays(shop, b.orderId, 1000);
+        const [seen] = chargesOf(b.orderId);
+        const raced = await race([
+          {
+            as: shop.members.staff.id,
+            call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}', ${json({
+              replace: [asSeen(seen)],
+              charges: [
+                {
+                  kind: "difference",
+                  priced_at: new Date().toISOString(),
+                  total: -500,
+                  tax_total: 0,
+                  rate_groups: [],
+                  snapshot: { non_taxable: -500 },
+                  lines: [{ rental: 1, kind: "credit", product_id: bike.id, product_type: "vehicle", amount: -500 }],
+                },
+              ],
+            })})`,
+          },
+          {
+            as: "service_role",
+            call: `platform.record_refund('${shop.id}', ${json({
+              order_id: b.orderId, amount: 200, method: "transfer", source: "system",
+              received_at: new Date().toISOString(),
+            })})`,
+          },
+        ]);
+        expect(raced.map((r) => r.failed)).toEqual(["", ""]);
+        const [cancelled] = raced;
+        if (!cancelled.answer!.ok) expect(cancelled.answer!.reason).toBe("charges_changed");
+        expect(brokenInvariants(shop)).toEqual([]);
+      }
+    }
+  });
+});
+
+describe("coupon swaps (§5.2)", () => {
+  async function coupon(shop: TestTenant, over: Record<string, unknown> = {}) {
+    await shop.members.owner.db.rpc("save_pricing_settings", {
+      p_tenant_id: shop.id,
+      p_settings: { coupons_enabled: true } as never,
+    });
+    const { data, error } = await shop.members.owner.db.rpc("save_coupon", {
+      p_tenant_id: shop.id,
+      p_coupon: {
+        code: name("SW").replace(/[^A-Za-z0-9]/g, "").toUpperCase(),
+        kind: "percent",
+        percent_bp: 1000,
+        channels: ["staff", "booking_page", "marketplace"],
+        ...over,
+      },
+    } as never);
+    if (error) throw new Error(error.message);
+    return (data as unknown as { id: string }).id;
+  }
+
+  async function held(shop: TestTenant, couponId: string) {
+    const bike = await vehicle(shop);
+    const { data, error } = await shop.members.staff.db.rpc("create_order", {
+      p_tenant_id: shop.id,
+      p_order: {
+        channel: "walk_in",
+        mode: "staff",
+        action: "hold",
+        customer_id: await customer(shop),
+        coupon: { coupon_id: couponId, amount: 10 },
+        lines: [line(shop, bike.id, minutes(5000), minutes(5600))],
+      } as never,
+    });
+    if (error) throw new Error(error.message);
+    return (data as unknown as { order_id: string }).order_id;
+  }
+
+  const live = (couponId: string) =>
+    Number(sql(`select count(*) from platform.coupon_redemptions where coupon_id = '${couponId}' and released_at is null;`).out);
+
+  it("A → B against B → A (each coupon one use): 0 deadlocks, never two uses of one coupon", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const a = await coupon(shop, { max_uses: 1 });
+        const bc = await coupon(shop, { max_uses: 1 });
+        const first = await held(shop, a);
+        const second = await held(shop, bc);
+        const raced = await race([
+          { as: shop.members.staff.id, call: `platform.swap_order_coupon('${shop.id}', '${first}', ${json({ coupon: { coupon_id: bc, amount: 10 } })})` },
+          { as: shop.members.manager.id, call: `platform.swap_order_coupon('${shop.id}', '${second}', ${json({ coupon: { coupon_id: a, amount: 10 } })})` },
+        ]);
+        settled(raced);
+        expect(live(a)).toBe(1);
+        expect(live(bc)).toBe(1);
+      }
+    }
+  });
+
+  it("A → B against a booking taking B's last use: one of them gets it", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const a = await coupon(shop);
+        const bc = await coupon(shop, { max_uses: 1 });
+        const swapping = await held(shop, a);
+        const bike = await vehicle(shop);
+        const raced = await race([
+          { as: shop.members.staff.id, call: `platform.swap_order_coupon('${shop.id}', '${swapping}', ${json({ coupon: { coupon_id: bc, amount: 10 } })})` },
+          {
+            as: shop.members.manager.id,
+            call: orderSql(shop.id, {
+              channel: "walk_in",
+              mode: "staff",
+              customer_id: await customer(shop),
+              lines: [line(shop, bike.id, minutes(5000), minutes(5600))],
+              coupon: { coupon_id: bc, amount: 10 },
+            } as never),
+          },
+        ]);
+        for (const r of raced) expect(r.failed).toBe("");
+        expect(raced.filter((r) => r.answer?.ok).length, JSON.stringify(raced)).toBe(1);
+        expect(live(bc)).toBe(1);
+        // The loser's old state: the swap kept A's use when it lost.
+        if (!raced[0].answer!.ok) expect(live(a)).toBe(1);
+        else expect(live(a)).toBe(0);
+      }
+    }
+  });
+});
+
+describe("cancel_order's no-show against a date change (§14, stage 4)", () => {
+  it("never a no-show recorded on a Moto Mangos order whose pickup moved into the future", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const bike = await vehicle(shop);
+        const made = await orderWithRental(
+          shop.id,
+          {
+            product_id: bike.id,
+            location_id: shop.locationId,
+            starts_at: minutes(-90).toISOString(),
+            ends_at: minutes(600).toISOString(),
+          },
+          { channel: "marketplace", mode: "instant" },
+        );
+        const raced = await race([
+          {
+            as: "service_role",
+            call: `platform.cancel_order('${shop.id}', '${made.orderId}', 'customer', 'no_show')`,
+          },
+          {
+            as: "service_role",
+            call: `platform.change_rental_dates('${shop.id}', '${made.orderId}', ${json({
+              rentals: [{ rental_id: made.rentalId, starts_at: minutes(240).toISOString(), ends_at: minutes(900).toISOString() }],
+            })})`,
+          },
+        ]);
+        expect(raced.map((r) => r.failed)).toEqual(["", ""]);
+        const [cancelled, changed] = raced;
+        const status = statusOf(made.orderId);
+        if (cancelled.answer!.ok) {
+          // The cancel held the order's row first: the date change found it
+          // cancelled, and the pickup is where the no-show was judged.
+          expect(status).toBe("canceled");
+          expect(changed.answer!.ok).toBe(false);
+          expect(
+            sql(`select starts_at < now() from platform.rentals where id = '${made.rentalId}';`).out,
+          ).toBe("t");
+        } else {
+          expect(["too_early_for_no_show", "try_again"]).toContain(cancelled.answer!.reason);
+          expect(changed.answer!.ok).toBe(true);
+          expect(status).toBe("booked");
+        }
+      }
+    }
+  });
+});
