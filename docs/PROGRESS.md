@@ -32,7 +32,29 @@ The order page's presentational parts, built ahead of stage 9 from `docs/design/
 
 ## Phase 3, stage 3: the payments ledger (branch `platform/phase-3-stage-3-ledger`, 29 Nov 2026)
 
-The fourth build stage of Phase 3 (`docs/phase-3-plan.md` §6.4, §8 row 3, §14). From `main` at `7a13f62` (PR 87 merged; 72 migrations). **One migration, `20261130000100_platform_payments_ledger.sql`. Local only: not on staging, not on live.** It deletes nothing and re-creates no existing function.
+The fourth build stage of Phase 3 (`docs/phase-3-plan.md` §6.4, §8 row 3, §14). From `main` at `7a13f62` (PR 87 merged; 72 migrations). **One migration, `20261130000100_platform_payments_ledger.sql`.** **Migration on staging since 30 Nov 2026, 73/73** (see "On staging" below); **not on live.** It deletes nothing and re-creates no existing function; on staging the checks showed both.
+
+**On staging since 30 Nov 2026; not on live.** Migration 20261130000100 pushed to staging, 73/73. It was pushed to staging (`mango-works-staging`, `qafhmdxsodeqkeznafaq`) at 06:06 UTC on 30 Nov 2026 (13:06 in Bangkok), on the owner's word ("push to staging", this migration only), from `main` at `0431a98` (PR 88 squash-merged as `5875ef3`; PR 91 after it), with `supabase db push --db-url` (CLI 2.121.0; never `--linked`); the connection string was checked to name the staging project, and not live's, before each use, and was never printed. Live (`mfaqydyoweerlqsgwnay`) was not touched. The demo seed was not re-run; no test suite was run; no local stack was started, stopped or reset.
+
+- **Checks before** (`docs/runbook/pr88-staging-checks.sql`, read-only session, 06:05 UTC), every value as expected:
+  1. 72 migrations on record, newest `20261125000100`, this one not among them.
+  2. None of the migration's 36 function names taken. The baseline: 146 other functions in `platform` (51) and `platform_private` (95), one md5 over their oids, signatures and body md5s `8cd2bef1…`.
+  3. Nothing in the way: no other session held a lock on `tenants`, `orders`, `order_charges` or `audit_events`; no advisory lock; no other session in a transaction.
+  4. Reservations 0; unit blocks 21, all downtime (BSR 20, big-fleet 1); no charge the new deposit check would refuse (0).
+  5. Baseline: tenants 3; members 10; locations 4; products 34; units 215; coupons 2; coupon redemptions 0; customers, orders, rentals, order charges and order lines 0; order counters 3; **audit events 3,463**, highest id 3976, newest 25 Nov.
+  6. Neither ledger table, neither new column, the deposit check nor the two `order_charges` statement triggers existed; `order_charges` had 2 triggers and 11 constraints.
+  7. RLS on for all 36 tables in `platform`.
+- **Dry run:** exactly one migration to push, `20261130000100_platform_payments_ledger.sql`.
+- **Push** (06:06:38 to 06:06:55 UTC): applied at the first attempt. No lock timeout, no error.
+- **Checks after** (the same file with `-v post=1`, 06:07 UTC): the before-and-after diff held only the file's expected differences.
+  1. 73 on record, newest `20261130000100`.
+  2. **No existing function re-created:** the 146 others have the same count and the same aggregate md5 (`8cd2bef1…`), so the same oids and bodies; the per-function list gained the 36 new rows only (29 in `platform_private`, 7 in `platform`).
+  3. **Nothing deleted:** every count of the baseline unchanged, reservations 0, 21 downtime blocks; **audit events still 3,463, highest id still 3976**.
+  4. `payments` and `payment_allocations` exist, empty, with their keys, checks and 14 indexes, among them `payments_provider_key` unique on `(tenant_id, provider, provider_ref, kind) where provider is not null`; the append-only (row, before update or delete) and no-truncate (statement) triggers on both, and `payments_audit`; their two read policies (select, `authenticated`, by `my_tenant_ids(pricing_roles('read'))`). `order_charges` gained `order_charges_credit_after_insert` and `order_charges_credit_after_update` (statement level, transition tables) and `order_charges_deposit_kind_check`, nothing else. `tenants.deposit_vat_mode` is NOT NULL, default `'none'`, and all 3 shops read `none`; `orders.payment_after_archive_at` is nullable timestamptz.
+  5. The seven functions in `platform`: `security definer`, empty search path, `lock_timeout = 6s` on all but `order_money()`; execute for `authenticated` on `record_payment`, `record_refund`, `record_deposit`, `write_off_credit` and `order_money`, **`record_chargeback` and `record_reversal` for `service_role` only**; none for `anon` or `PUBLIC`. The 29 in `platform_private`: empty search path on every one (25 security definer; `payment_vat`, `negate_groups`, `ledger_request` and `ledger_staff_request` are not, as written), `lock_timeout = 6s` on `apply_order_credit` and the six cores, and no execute for `authenticated`, `anon` or `PUBLIC`. None reads `auth.uid()` or `auth.role()` directly.
+  6. Table privileges on both ledger tables: `service_role` and `authenticated` SELECT only (no insert, update, delete, truncate, references or trigger); `anon` nothing; nothing granted to `PUBLIC`.
+  7. RLS on for all 38 tables in `platform`.
+- **Not checked here:** nothing in a browser against staging; no ledger function was called (each would write). Staging has no order, so the ledger has nothing to record yet.
 
 **The design came first** (Step A, commit `3234fe8`, the owner's go on 29 Nov 2026): **credit on an order is applied to its next open charges, oldest due first, without staff action** (§9.2 ⚑ 4; decision 14 changed). Refund and write-off stay for credit that no charge is open against. The owner's answers: charges not yet due are paid from credit too; a provider overpayment's rest is taxed at the default tax profile's rate for now; K11 to K13 stay open questions for Korn (§11.2), none blocking.
 
@@ -149,7 +171,7 @@ The fourth build stage of Phase 3 (`docs/phase-3-plan.md` §6.4, §8 row 3, §14
 - **No screen calls the ledger yet** (stage 9). No new Thai-facing string in this stage: `docs/platform/thai-review-products.md` is unchanged.
 - **For Korn, not blocking:** K11 (the VAT rate of money received before its charge exists), K12 (above), K13 (written-off credit in the books).
 
-**Before this goes to staging** (the owner's word): staging must be at 72 of 72. The migration deletes nothing: it adds two tables, two columns, a check on `order_charges` (which fails, with nothing changed, if a charge that is not a booking or an addition carries a deposit: count them first, expect 0), functions and two triggers.
+**Before this went to staging** (done 30 Nov 2026, see "On staging" above): staging must be at 72 of 72. The migration deletes nothing: it adds two tables, two columns, a check on `order_charges` (which fails, with nothing changed, if a charge that is not a booking or an addition carries a deposit: count them first, expect 0), functions and two triggers.
 
 **Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-3`) has its own stack, `Bike_Booking_phase3_s3`, on ports 634xx (API 63421, database 63422, shadow 63420, Studio 63423, mail 63424, analytics 63427, pooler 63429, inspector 63483), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. `Bike_Booking_phase3_s2b` (638xx) and another project's stack on the default ports were left alone.
 
