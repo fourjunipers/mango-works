@@ -255,7 +255,7 @@ The core idea: renters book a **model** (e.g. Honda PCX 160). Staff assign a spe
 
 | Table | Key fields | Notes |
 | --- | --- | --- |
-| tenants | name, slug, country, currency, timezone, vat\_rate, vat\_inclusive, locale, plan, stripe\_account\_id, line\_channel, charge\_before\_days, overdue\_alert\_days, document\_retention\_months, track\_maintenance\_costs, allow\_overbooking, closures, min\_notice\_hours, booking\_cutoff\_minutes, min\_days\_advance, min\_days\_walkin, request\_reply\_hours, inclusions\_default, marketplace\_listed, marketplace\_approved, google\_place\_id, deposit\_methods | One per shop |
+| tenants | name, slug, country, currency, timezone, vat\_rate, vat\_inclusive, locale, plan, stripe\_account\_id, line\_channel, charge\_before\_days, overdue\_alert\_days, document\_retention\_months, track\_maintenance\_costs, allow\_overbooking, closures, min\_notice\_hours, booking\_cutoff\_minutes, min\_days\_advance, min\_days\_walkin, request\_reply\_hours, inclusions\_default, marketplace\_listed, marketplace\_approved, google\_place\_id, deposit\_methods, show\_powered\_by (default true; only the owner can turn it off, and only on a plan above the cheapest) | One per shop |
 | memberships | tenant\_id, user\_id, role (owner, manager, staff, mechanic, driver) | Users can belong to several tenants |
 | locations | name, address, geo, opening\_hours, is\_default | Multi-location later; one by default |
 | vehicle\_types | name, spec\_schema (JSON schema). Platform-wide vehicle\_catalog table (no tenant\_id): make, model, year\_from, year\_to, cc, type, transmission, abs, underseat\_storage, usb\_charger, key\_type, stock photo, approved | Motorbike, car; drives spec fields |
@@ -320,6 +320,8 @@ A simple installable app for front-desk staff and mechanics, separate from the f
 4. **Maintenance: bike lookup.** Search by plate or scan the bike's QR. The bike card shows key numbers, GPS tracker, tax and insurance status and the service tasks due. Actions: update odometer, log a service job, record a renewal, mark the bike in or out of maintenance. Below the search: a list of every task due or overdue across the fleet.
 
 The full admin (settings, pricing, reports, fleet setup) stays in the desktop web app. Both use the same data, so anything done in one shows in the other at once.
+
+**"Powered by" line.** The management app shows the platform's "Powered by <product name>" line, linked to our website, in its footer (the sidebar foot on narrow screens). Same rule as everywhere else: Team, settings and platform › "Powered by" line.
 
 **Desktop works for everything.** Every staff-app task also works fully in the desktop web app: check-out and check-in, damage marking, photos (webcam or file upload), signatures by mouse or trackpad, odometer and maintenance. A phone is optional, never required.
 
@@ -436,6 +438,7 @@ This is general information, not legal advice. Have a Thai lawyer review the pri
 - **Signing:** with a finger on a phone or tablet, a stylus, or a mouse/trackpad on a laptop, on the same signature pad. Staff countersign. The customer can also sign remotely through a pre-arrival link.
 - **Signed record:** the signed agreement is kept as data (its text, the signature strokes, the time, signer name, device and a tamper-check fingerprint). Its PDF is always generated from that data and stored in the shop's Drive when one is connected; staff send it to the customer with "Send agreement" (email) only when they choose to, never automatically (decided 21 Nov 2026). Extensions and unit swaps produce a signed addendum.
 - Invoice, tax invoice/receipt and credit note, numbered per tenant (e.g. INV-2026-00042). Templates per tenant: logo, colours, terms, custom fields. Each document's data is frozen at issue and kept 5 years on the platform; its PDF is regenerated identically on request, with a copy in the shop's Drive when one is connected (decided 20 Nov 2026).
+- **"Powered by" line in emails.** Every email sent to a shop's customers ends with the "Powered by <product name>" line, linked to our website, under the shop's own footer (the line's rules: Team, settings and platform › "Powered by" line). It is never on a tax invoice, receipt, credit note or rental agreement: not in the document's data, not in its PDF, and not on the page those open in. Email attachments are those documents, so the line sits in the email's footer only.
 - Automated messages by event: booking received, confirmed, payment taken or failed, pickup reminder (24h), rental period ended, overdue (shop's schedule), deposit released, renewal due. Each event can go by email, LINE or both; templates are editable.
 
 ### Payments
@@ -457,6 +460,7 @@ This is general information, not legal advice. Have a Thai lawyer review the pri
 - Checkout: extras, delivery address + fee, coupon, documents upload, terms, pay now / pay later (charged before pickup) / pay at pickup. Confirmation email with QR.
 - **Delivery fee by distance (optional per shop, table delivery\_bands).** The shop sets distance bands, each an upper limit in km with a price, and switches each band on or off. Distance is straight-line (no paid map service) from the pickup location to the delivery address, rounded up to 0.1 km. The fee is the price of the first enabled band that covers the distance; the last band can be open-ended ("over 5 km"). Past the last enabled band, delivery isn't offered for that address. Examples: up to 1 km ฿100, up to 3 km ฿200, up to 5 km ฿300, over 5 km ฿400; or a single band, up to 2 km ฿200. Used by the booking page, Moto Mangos and New order in the staff app.
 - Instant confirmation or request-to-book per model.
+- **"Powered by" line.** The footer of the hosted booking page, the embeddable widget's frame and every shop website template shows "Powered by <product name>" linked to our website, unless the shop has turned it off (Team, settings and platform › "Powered by" line). The footer is part of each template and checkout page, not a section the shop can remove or edit.
 - SEO basics, GA4 and Google Ads conversion events.
 
 ### Long-term rentals
@@ -488,6 +492,11 @@ This is general information, not legal advice. Have a Thai lawyer review the pri
 - Enforced 2FA option; session list; audit log viewer.
 - CSV import for models, units and customers. A Booqable importer migrates BSR's data.
 - Platform admin: tenants, plans, usage, impersonate-with-consent for support, feature flags.
+- **"Powered by" line (decided 30 Nov 2026).** A "Powered by <product name>" line with a link to our website, so other rental shops can find the platform.
+  - **Where:** the footer of the shop's customer-facing pages (hosted booking page, widget frame, website templates), the footer of emails sent to the shop's customers, and the footer of the management app. **Never** on tax invoices, receipts, credit notes or rental agreements.
+  - **Tiers:** always shown on the cheapest subscription tier. On any higher tier, Settings › Branding has a "Show Powered by" switch for the owner (default on). A shop that moves down to the cheapest tier has it switched back on.
+  - **One platform-level setting** holds the product name and the link (two values, edited by Mango Works staff in platform admin). Every footer reads them there, so the name can be settled and changed in one place; until the official name is chosen the working name stays a placeholder. No screen, template or email hard-codes either value.
+  - Each shop's own switch is `tenants.show_powered_by`; the plan decides whether the switch can be off, never the page that draws the line.
 - SaaS billing: plans and trials on Mango Works' own invoices and ledger, with Stripe only to collect (decided 19 Nov 2026; docs/platform/payments-design.md §7); limits per plan (vehicles, seats, locations).
 
 ## Review decisions (10 Nov 2026)
@@ -685,17 +694,17 @@ Read the phases left to right, band by band. Nothing reaches other shops until B
    - Accept: pickup blocked when licence expired; document image views appear in the audit log.
 5. **Check-out / check-in.** The phone and desktop flow (phone optional): QR scan, odometer, fuel, guided photos, damage diagram, extras, rental agreement template + signature pad (finger, stylus, mouse/trackpad) with signed PDF record, comparison at return, damage charges.
    - Accept: whole check-out in under 3 minutes on a mid-range Android; works on poor signal (photos queue and upload); the same check-out and check-in complete in a desktop browser.
-6. **Documents + messages.** PDF templates (contract, invoice, tax invoice/receipt, credit note), numbering, email (Resend) and LINE, event-based automations, template editor.
+6. **Documents + messages.** PDF templates (contract, invoice, tax invoice/receipt, credit note), numbering, email (Resend) and LINE, event-based automations, template editor. The "Powered by" line in the footer of customer emails (never on the tax documents or the agreement).
    - Accept: signed contract PDF arrives by email and LINE within 1 minute of signing.
 7. **Payments.** Stripe Connect onboarding, card + PromptPay, saved cards charged automatically N days before pickup, payment links, down payments, deposits (hold or charge), refunds, offline payments, payment status on orders, webhooks.
    - Accept: Stripe test-mode suite covering pay, scheduled charge (incl. 3-D Secure failure), hold, partial capture, refund; webhook replay is safe (idempotent).
-8. **Online booking.** Hosted page, embed widget, custom domain, checkout with extras, delivery, coupons and documents, instant vs request booking, confirmation with QR, GA4 + Ads events.
+8. **Online booking.** Hosted page, embed widget, custom domain, checkout with extras, delivery, coupons and documents, instant vs request booking, confirmation with QR, GA4 + Ads events. The "Powered by" line in the footer of the booking page and widget (shown unless the shop turned it off).
    - Accept: a renter books and pays on a phone in under 2 minutes; Lighthouse mobile score 90+.
 9. **Long-term rentals.** Monthly tiers, recurring schedule, auto-charge, proration, one-tap extension, renewal reminders. Traffic fine lookup and charging.
    - Accept: a 3-month rental auto-charges each month in test clock; a failed charge alerts staff.
 10. **Sales history, reports + import.** Dashboard KPIs, sales history page (periods, compare, filters, saved views, drill-down), revenue basis switch, cash paid out + daily cash close + evening LINE summary, other reports, CSV/Excel export, Booqable importer (products, stock items, customers, future orders).
     - Accept: import of BSR's Booqable export reconciles counts exactly. **Gate A:** BSR runs in parallel for 2 weeks.
-11. **SaaS layer.** Marketing site with pricing page; self-serve signup, payment and automatic shop setup (country sets currency, timezone, language and tax; no manual step by Mango Works) + onboarding wizard, 5 shop website templates, plans and trials (own invoices; Stripe only to collect), plan limits, multi-location, platform admin, enforced 2FA (built after the Neon move, on Better Auth; decided 19 Nov 2026), public API + webhooks.
+11. **SaaS layer.** Marketing site with pricing page; self-serve signup, payment and automatic shop setup (country sets currency, timezone, language and tax; no manual step by Mango Works) + onboarding wizard, 5 shop website templates (each with the "Powered by" footer), plans and trials (own invoices; Stripe only to collect), plan limits, the "Powered by" rule by tier (always on the cheapest tier; owner's switch above it; the product name and link in one platform-level setting; also the footer of the management app), multi-location, platform admin, enforced 2FA (built after the Neon move, on Better Auth; decided 19 Nov 2026), public API + webhooks.
     - Accept: a new shop goes from signup to first online booking in under 30 minutes without help.
 12. **BSR cutover + hardening.** Fix pilot issues, Stripe Tap to Pay in the staff app, backups and restore drill, load test, security review, terms/privacy pages, help docs.
     - Accept: restore from backup works; no open P1 bugs for 2 weeks. **Gate B:** cancel Booqable, open signups.
@@ -763,6 +772,7 @@ This log tracks your additions and removals. Each one is already worked into the
 
 | # | Request | Type | Where in the spec | Phase |
 | --- | --- | --- | --- | --- |
+| 53 | "Powered by <product name>" line linking to our website: in the footer of customer-facing pages, customer emails and the management app, never on tax documents or the agreement; always on the cheapest tier, owner's switch above it (default on); name and link in one platform-level setting (Mark, 30 Nov 2026) | Add | Staff app; Documents and messages; Online booking; Team, settings and platform; Data model (tenants.show\_powered\_by); Build plan | 6, 8, 11 |
 | 52 | File storage design decided: private files in the shop's Drive through one module, each file naming its owner; owner connects (openid email and drive.file); uploads straight to Drive, checked by the server; viewing through the server with an access log and locked-down headers; one contact sheet per inspection; 10 MB cap; check-out without a Drive completes without photos, with a warning; the signed agreement PDF always generated, sent only when staff choose, stored only with a Drive; tax documents kept as data with the PDF regenerated; a customer upload link for documents before arrival; Mango Works never opens shop files | Decision | Tech stack; Data model; Check-out; Customers › Document storage; Documents; Build order | Before 4 |
 | 51 | Move the database from Supabase to Neon after Phase 3 (before 3M and BSR's go-live), spike first, live always on; Better Auth for sign-in | Decision | Tech stack; Review decisions › Build order, Hosting and data; docs/platform/neon-move-plan.md | After 3 |
 | 50 | Phase 1b decisions: expired renewals never block a pickup (reminders and a check-out warning only); a lower odometer reading is confirmed and audited; no registration renewal kind | Change | Fleet › Vehicle record; Data model (unit\_renewals) | 1b |
