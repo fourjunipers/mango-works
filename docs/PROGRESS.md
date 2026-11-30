@@ -13,6 +13,23 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 9 prep: order page components, no data (branch `platform/order-page-components`, 30 Nov 2026)
+
+The order page's presentational parts, built ahead of stage 9 from `docs/design/order-screen-prototype.html` and `docs/phase-3-plan.md` §9.1, §9.2 and §6.4 › The deposit on an order. **No data, no route, no server action, no migration**: stage 9 connects them to stage 7's reads.
+
+- **View model:** `apps/platform/lib/order-view.ts`: `OrderView`, exactly what the page shows (number and code, status, channel, location, who made it, customer, rentals with their own dates and lines, charges, totals, payments, deposits, cancel), every amount in minor units as a read gives it. Pure display rules beside it: `depositStatus()` (decision 37), `cancelReasonOptions()` / `noShowFrom()` (§9.2 answer 9; the Moto Mangos no-show rule, 3m-open-points point 3), `datesEditable()`, `timeOptions()` (the shop's time step, default 15). Fixtures in `lib/order-view-fixtures.ts`: reserved; a picked-up three-month rental; a returned order with a hold released, a deposit partly kept and a hold expired; a canceled order with credit; a Moto Mangos order.
+- **Components** (`apps/platform/components/order/`): `OrderHeader`, `CustomerCard`, `OrderLines` (per-line pickup and return, pickers with "apply to all" when editing), `TotalsCard`, `PaymentsCard` and `ChargesCard`, `DepositCard`, `CancelForm` / `CancelDialog`, `OtherOrdersList` / `OtherOrdersHoverCard`, `DateTimePicker` (time step as a prop), and `OrderPageView`, which lays them out (one column below 56 rem of the page's width). They format only; nothing is added up.
+- **Tests:** `lib/order-view.test.ts` (the rules) and `components/order/order-page.test.tsx` (every fixture rendered in English and Thai). The platform has no DOM test setup, so the component tests render with `react-dom/server` (already a dependency) in Vitest; no new framework.
+- **Strings:** 213 new keys under `OrderPage`, English and Thai; the Thai is on the review list (`docs/platform/thai-review-products.md`).
+
+**Decisions made here (for stage 9 to confirm):**
+
+- A deposit never taken once the vehicle has gone out shows "Not taken at pickup" with a Take deposit button, **not as owed**: the plan says the only due a deposit shows is "required, not yet taken" before pickup. The prototype showed it in red as "Required, not taken".
+- On a Moto Mangos order before pickup plus grace, No-show is shown greyed out with the time it opens, rather than hidden.
+- "Cancelled by" offers customer and shop on every channel, as the brief says. 3m-open-points point 3's proposal (b), a shop's cancel of a Moto Mangos order always recorded as the shop's, is not decided; if it is, the dialog needs a channel rule for "Cancelled by" too.
+- Not built: History (`order_history`'s shape comes with stage 7), editable Notes, the "Search to add products" bar and the dialogs other than Cancel (Pick up, Return, Extend, Swap, Take payment, Refund).
+- The dialog sheet copies the one in Products › Stock (`gear-stock.tsx`, local there); the two could share one component later.
+
 ## Phase 3, stage 2b: the order core and the test port (branch `platform/phase-3-stage-2b-core`, 25 Nov 2026)
 
 The third build stage of Phase 3 (`docs/phase-3-plan.md` §2, §3.3, §3.8 row 3, §4.2, §5.1, §8 row 2b). From `main` at `e2cf33d` (PR 77 merged; 71 migrations). **One migration, `20261125000100_platform_order_core.sql`.** **Migration on staging since 29 Nov 2026, 72/72** (see "On staging" below); **not on live.** It can delete rows (item 1); on staging it deleted none.
