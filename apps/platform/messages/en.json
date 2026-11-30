@@ -570,6 +570,7 @@
     "blockOverlap": "This vehicle is already blocked for part of that time. Pick other times, or end the other block first.",
     "unit_has_future_blocks": "This vehicle still has a block that ends in the future. End or remove it first.",
     "unit_not_in_fleet": "This vehicle has been sold or retired, so it can't be blocked.",
+    "unit_is_out": "This vehicle is out on a rental. Return it first, or mark it lost if it's missing.",
     "unit_busy": "Someone is saving a booking or a block on this one right now. Please try again.",
     "unit_has_bookings": "This vehicle has upcoming bookings. Change its product or location on its Details form, which moves the bookings with it.",
     "one_unit_status_change": "Only one vehicle or unit can be sold, retired or marked lost at a time. Please do them one at a time.",

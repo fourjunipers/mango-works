@@ -1582,3 +1582,4 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `Maintenance.showingFirst` | Showing the first {count}. Refine your search. | แสดง {count} รายการแรก โปรดค้นหาให้เจาะจงขึ้น |
 | `Dashboard.overdueServicesLater` | Overdue services come in a later update. | เซอร์วิสที่เกินกำหนดจะมาในการอัปเดตครั้งต่อไป |
 | `Dashboard.renewalsRange` | Renewals listed up to {to}, your first reminder day. | แสดงการต่ออายุถึงวันที่ {to} ซึ่งเป็นวันเตือนแรกของร้าน |
+| `FormErrors.unit_is_out` | This vehicle is out on a rental. Return it first, or mark it lost if it's missing. | รถคันนี้กำลังถูกเช่าอยู่ ต้องรับคืนก่อน หรือทำเครื่องหมายว่าสูญหายหากรถหายไป |
