@@ -77,6 +77,34 @@ The fifth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §2.6, §3.4, §
 - **Platform database suite, once, on its own, on a fresh `supabase db reset` (74 migrations): 957 of 957 passed, 34 files, 32 minutes; the database's deadlock counter 0 after.** No other database suite was running on the machine. 45 tests are new, in two new files.
 - A first full run stalled: the race test called the cron's `release_expired_holds()`, which sweeps every shop with no lock timeout and waited behind other files' gates. The race now sweeps its own shop (the same code). That run also showed `payments.test.ts`'s static list needing `order_money_core` in place of `order_money` (the sums moved there).
 
+**After the independent review of PR 94 (30 Nov 2026): MERGE AFTER FIXES.** The migration was still local only, so it was edited in place (no new migration).
+
+| Fix | Test | The mutation that turns it red |
+| --- | --- | --- |
+| 1. **Items for sale can't be faked as handed over.** Only `pick_up` and `revert_pickup` name an order line on a stock movement: the members' insert policy gains `order_line_id is null`, a table check allows a line only on `sold` and `returned`, and every sum by line (in `order_state`, `pick_up`, `revert_pickup`) counts only those two kinds | An owner's and a manager's movement naming a line refused (42501), the server's refused by the check (23514); the pickup still hands the line over | The policy without `order_line_id is null`; separately, the check dropped. (The sums' kind filter is behind both and has no test of its own: nothing can write another kind on a line now) |
+| 2. **`pick_up` works out the sale place again under the order's row** when the call did not name it, `try_again` if it moved | `move_unit` against `pick_up` on an order with an item for sale, 4 rounds × 3 shops: the item leaves from where the reservation was when the pickup held its locks (judged by the audit events' order) | The re-read removed, with a 3-second pause after the unlocked reads (as the review reproduced it). With the same pause and the fix kept, it stays green |
+| 3. **No sale or retirement while a unit is out** (Mark, 30 Nov 2026): `units_guard` re-created, `unit_is_out`; lost stays allowed | Sold and retired refused while out, even past the end; allowed after the return; lost allowed while out and the late return works (replaces the test that pinned "sold while overdue") | The `unit_is_out` refusal removed |
+| 4. **`pick_up`'s re-read under the order's row now has tests** | `pick_up` against `pick_up` with an item for sale (one ok, the item leaves stock once); "pick up everything" against `revert_pickup` of one rental (an ok pickup after the revert leaves nothing reserved) | The re-read removed: both red (the second also with no pause) |
+| 5. **The archive rule's open card hold now has a test** | A card hold open: `deposit_held`; released: archived | `holds_open` dropped from the rule |
+| 6. Plan §4.3's archive row says its class 1 locks (from live reservations, to settle a run-out hold); root `CLAUDE.md` has a line on the six status functions | (docs) | — |
+| 7. The race test's always-true `seen.size > 0` removed; the comment says what each round proves | (test) | — |
+| 8. `revert_return` reads the rental's status again under the order's row (before stage 5's `cancel_rental`) | No test until something can cancel a rental under that row (stage 5) | — |
+
+**9 mutations, all red as they must be** (30 Nov 2026), each put back and its MD5 checked; plus one control that must stay green (the pause alone).
+
+**Results after the fixes** (this worktree's stack, reset first): `order-status` 42, `order-status-races` 9, and `order-core`, `fleet`, `fleet-rework`, `gear-stock-rework`, `products-stage-b`, `unit-lock-rules`, `default-grants`, `caller-functions`, `charge-writers` (261 together), all passing. Typecheck and lint clean. The full database suite was not run again locally (CI runs it).
+
+**Recorded by that review, not fixed** (plan §14)
+
+- **With `staff_can_change_price` (stage 5):** a late charge of 1 minor unit sidesteps `staff_can_waive_late_charge`, for staff and the server: the same class as caller-supplied prices; handle the two together.
+- **Stage 6 (`edit_return_time`):** credit goes straight onto a new late charge, after which the return can't be reverted (`charge_has_money`): a mistaken late return on an order with credit has no way out until then.
+- **`revert_return` answers `not_returned` before any lock**, so it does not settle a run-out hold on a rental that was never returned (the next call that takes the order's row does).
+- **The lost-unit marker's clear is belt and braces:** a failure between setting and clearing it is undone with the inner block's subtransaction.
+- **No test catches a swapped lock order in `revert_return`:** its lock order rests on review.
+- **Stage 8:** the 7-day job must call `archive_core()` without taking the order's row itself first (a `skip locked` row lock and then `archive_core()` would ask for product locks after the row; it would answer `try_again`).
+- **3M:** staff may pick up and return a Moto Mangos order, and the server any order: wider than plan §3.9's last bullet; settle at 3M.
+- **The server is not held by the members' insert policy** on `stock_movements`: the table check (a line only on `sold` or `returned`) is what holds it.
+
 **Decided in this stage, for the owner to see** (the plan did not settle these)
 
 - **Archiving is refused while a cash deposit is held or a card hold is open** (`deposit_held`). Decision 37 keeps deposits out of the balance, so the plan's rule (credit, open balance, open chargeback) would archive an order whose deposit the shop still holds. Say if it should archive anyway.
@@ -103,7 +131,7 @@ The fifth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §2.6, §3.4, §
 
 **Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-4`) has its own stack, `Bike_Booking_phase3_s4`, on ports 635xx (API 63521, database 63522, shadow 63520, Studio 63523, mail 63524, analytics 63527, pooler 63529, inspector 63583), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stacks on 634xx (stage 3), 637xx (review of PR 88) and another project's on the default ports were left alone.
 
-**Next:** the Fable review of this PR; then stage 5 (order edits, migration 6).
+**Next:** the Fable re-check of the fixes; then stage 5 (order edits, migration 6).
 
 ## Phase 3, stage 9 prep: order page components, no data (branch `platform/order-page-components`, 30 Nov 2026)
 
