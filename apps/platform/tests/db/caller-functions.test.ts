@@ -22,9 +22,11 @@ import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 
 /** `kind name: auth.uid() uses, auth.role() uses`. */
 const PINNED = [
-  // Functions (16). Phase 3 stage 2b (20261125000100) dropped
+  // Functions (15). Phase 3 stage 2b (20261125000100) dropped
   // platform.reserve(), confirm_hold() and cancel_reservation(), three
   // lines here; what replaced them reads the caller through app_role().
+  // Stage 4 (20261201000100) re-created unit_blocks_guard() with
+  // app_uid(): one line fewer.
   "function platform.availability(p_tenant_id uuid, p_items jsonb): uid 0, role 1",
   "function platform.booking_inputs(p_tenant_id uuid, p_location_id uuid, p_product_ids uuid[]): uid 0, role 1",
   "function platform_private.assert_can_change(p_membership platform.memberships, p_new_role platform.platform_role): uid 1, role 0",
@@ -39,7 +41,6 @@ const PINNED = [
   "function platform_private.platform_admins_audit(): uid 1, role 0",
   "function platform_private.product_listings_switch_event(): uid 1, role 0",
   "function platform_private.stock_movements_guard(): uid 1, role 0",
-  "function platform_private.unit_blocks_guard(): uid 1, role 0",
   "function platform_private.unit_renewals_set_recorded_by(): uid 2, role 0",
   // Column defaults (4)
   "default platform.reservations.created_by: uid 1, role 0",
@@ -95,13 +96,13 @@ describe("direct auth.uid() and auth.role() uses are pinned; the count only goes
     expect(PINNED.filter((line) => !now.has(line))).toEqual([]);
   });
 
-  it("the list is 21 lines: 16 functions, 4 column defaults, 1 policy", () => {
-    expect(PINNED).toHaveLength(21);
-    expect(new Set(PINNED).size).toBe(21);
+  it("the list is 20 lines: 15 functions, 4 column defaults, 1 policy", () => {
+    expect(PINNED).toHaveLength(20);
+    expect(new Set(PINNED).size).toBe(20);
     const count = (kind: string) =>
       PINNED.filter((line) => line.startsWith(`${kind} `)).length;
     expect([count("function"), count("default"), count("policy")]).toEqual([
-      16, 4, 1,
+      15, 4, 1,
     ]);
   });
 
