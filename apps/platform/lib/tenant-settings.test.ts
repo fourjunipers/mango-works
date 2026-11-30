@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   canonicalLocale,
+  CURRENCY_KEYS,
   isCountry,
+  isCurrencyLocked,
   isTimeZone,
   settingsOptions,
   tenantSettingsSchema,
@@ -92,5 +94,50 @@ describe("helpers", () => {
     expect(options.countries.some((c) => c.code === "ZZ")).toBe(false);
     expect(options.currencies.some((c) => c.code === "VND")).toBe(true);
     expect(options.timeZones).toContain("Asia/Tokyo");
+  });
+});
+
+describe('isCurrencyLocked: what the Settings action reads as "the currency is fixed"', () => {
+  const refusal = (key: string, table: string) => ({
+    code: "23503",
+    message: `update or delete on table "tenants" violates foreign key constraint "${key}" on table "${table}"`,
+  });
+
+  it("the shop's own trigger, and each named currency key", () => {
+    expect(
+      isCurrencyLocked({ code: "P0001", message: "currency_locked" }),
+    ).toBe(true);
+    for (const key of CURRENCY_KEYS) {
+      expect(isCurrencyLocked(refusal(key, "x")), key).toBe(true);
+    }
+    expect(CURRENCY_KEYS).toContain("payments_currency_fkey");
+    expect(CURRENCY_KEYS).toContain("orders_currency_fkey");
+  });
+
+  it("not any constraint that merely ends in _currency_fkey, and not another kind of error", () => {
+    expect(
+      isCurrencyLocked(
+        refusal("exchange_rates_currency_fkey", "exchange_rates"),
+      ),
+    ).toBe(false);
+    expect(
+      isCurrencyLocked(refusal("xpayments_currency_fkey", "xpayments")),
+    ).toBe(false);
+    expect(
+      isCurrencyLocked(refusal("locations_tenant_id_fkey", "locations")),
+    ).toBe(false);
+    // The right name with another error code, or only mentioned in passing.
+    expect(
+      isCurrencyLocked({
+        code: "23505",
+        message: refusal("payments_currency_fkey", "payments").message,
+      }),
+    ).toBe(false);
+    expect(
+      isCurrencyLocked({ code: "23503", message: "payments_currency_fkey" }),
+    ).toBe(false);
+    expect(isCurrencyLocked(null)).toBe(false);
+    expect(isCurrencyLocked(undefined)).toBe(false);
+    expect(isCurrencyLocked({})).toBe(false);
   });
 });

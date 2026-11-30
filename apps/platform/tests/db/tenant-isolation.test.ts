@@ -35,6 +35,8 @@ type Fixture = TestTenant & {
   modelId: string;
   unitId: string;
   renewalId: string;
+  /** A payment on the order, for the payments ledger. */
+  paymentId: string;
   /** An item for sale, for the stock ledger. */
   itemId: string;
   /** Pricing (stage D4): a shared price list, a tax profile and a season. */
@@ -428,6 +430,22 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
       position: 0,
     }),
   );
+  // The ledger (Phase 3, stage 3) is written only by its functions: a
+  // payment, placed on the charge above, is a payments row and an
+  // allocation.
+  const paid = await service.rpc("record_payment", {
+    p_tenant_id: tenant.id,
+    p_payment: {
+      order_id: order.id,
+      amount: 500,
+      method: "cash",
+      source: "system",
+      received_at: "2027-04-01T04:00:00Z",
+    },
+  });
+  if (paid.error) throw new Error(paid.error.message);
+  const payment = paid.data as { ok: boolean; payment_id: string };
+  if (!payment.ok) throw new Error(JSON.stringify(payment));
   // audit_events: written by the triggers on the rows above.
   return {
     ...tenant,
@@ -444,6 +462,7 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
     orderId: order.id,
     rentalId: rental.id,
     chargeId: charge.id,
+    paymentId: payment.payment_id,
   };
 }
 
@@ -658,6 +677,25 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     currency: t.currency,
     position: 1,
   }),
+  payments: (t) => ({
+    tenant_id: t.id,
+    order_id: t.orderId,
+    kind: "payment",
+    method: "cash",
+    amount: 100,
+    currency: t.currency,
+    source: "system",
+    received_at: "2027-04-02T03:00:00Z",
+  }),
+  payment_allocations: (t) => ({
+    tenant_id: t.id,
+    order_id: t.orderId,
+    payment_id: t.paymentId,
+    charge_id: t.chargeId,
+    amount: 100,
+    reason: "receipt",
+    rate_groups: [],
+  }),
   order_counters: (t) => ({ tenant_id: t.id, next_number: 99 }),
   audit_events: (t) => ({
     tenant_id: t.id,
@@ -692,6 +730,8 @@ const changes: Record<string, Row> = {
   product_pricing: { deposit: 0 },
   price_rules: { adjust_bp: -9999 },
   price_rule_products: { rule_id: "00000000-0000-4000-8000-000000000000" },
+  payments: { amount: 1 },
+  payment_allocations: { amount: 1 },
   product_extras: { included_quantity: 99 },
   coupons: { percent_bp: 10000 },
   coupon_products: { coupon_id: "00000000-0000-4000-8000-000000000000" },
@@ -766,6 +806,8 @@ describe("every tenant table", () => {
       "order_counters",
       "order_lines",
       "orders",
+      "payment_allocations",
+      "payments",
       "price_rule_products",
       "price_rules",
       "price_template_days",
@@ -905,6 +947,8 @@ describe("reading", () => {
       "rentals",
       "order_charges",
       "order_lines",
+      "payments",
+      "payment_allocations",
     ]) {
       // Rows of this tenant only (products has two fixture rows since the
       // stock ledger needed an item for sale).

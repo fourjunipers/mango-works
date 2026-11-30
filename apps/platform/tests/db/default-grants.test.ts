@@ -1164,6 +1164,10 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "customers customers_audit platform_private.customers_audit",
       "customers customers_set_updated_at platform_private.set_updated_at",
       "order_charges order_charges_audit platform_private.audit_row",
+      // Stage 3 (20261130000100): credit is applied when a charge is added,
+      // voided or un-voided.
+      "order_charges order_charges_credit_after_insert platform_private.order_charges_apply_credit",
+      "order_charges order_charges_credit_after_update platform_private.order_charges_apply_credit",
       "order_charges order_charges_set_updated_at platform_private.set_updated_at",
       "order_lines order_lines_audit platform_private.audit_row",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
