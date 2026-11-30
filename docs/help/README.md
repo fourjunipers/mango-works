@@ -10,6 +10,18 @@ English only for now (`en/`). Thai (`th/`, same paths) comes after Korn's review
 
 - [Typing amounts, percentages and other numbers](en/general/typing-numbers.md)
 
+### Dashboard (`en/dashboard`)
+
+- [Read the dashboard](en/dashboard/read-the-dashboard.md): Today, Tomorrow, Upcoming, Late, Refresh
+- [What each dashboard section means](en/dashboard/dashboard-sections.md): tax and insurance renewals, sections still to come
+- [See Moto Mangos review news on the dashboard](en/dashboard/moto-mangos-reviews.md) (owners and managers)
+
+### Maintenance (`en/maintenance`)
+
+- [Use the Maintenance tab](en/maintenance/use-the-maintenance-tab.md): vehicles in maintenance now
+- [Find a vehicle from the Maintenance tab](en/maintenance/find-a-vehicle-in-maintenance.md): search or scan
+- [Take a vehicle in for repair and bring it back](en/maintenance/repair-a-vehicle.md)
+
 ### Signing in and your device (`en/account`)
 
 - [Sign in to your shop](en/account/sign-in.md)
@@ -112,7 +124,7 @@ English only for now (`en/`). Thai (`th/`, same paths) comes after Korn's review
 
 ### Not covered yet
 
-Screens that are still placeholders (Dashboard items beyond tax and insurance, Orders, Maintenance's due list) get articles when their phase builds them. The New order screen arrives in Phase 3 (stage 9); until then its tab is the Price check.
+Screens that are still placeholders (Dashboard sections other than tax and insurance renewals, Orders, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. The New order screen arrives in Phase 3 (stage 9); until then its tab is the Price check.
 
 ## Article format
 
