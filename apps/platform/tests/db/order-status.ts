@@ -19,7 +19,11 @@ export type Answer = Record<string, unknown> & {
   state?: string;
   charge_id?: string | null;
   clipped_unit_ids?: string[];
-  blockers?: { rental_id: string | null; unit_id: string | null; reason: string }[];
+  blockers?: {
+    rental_id: string | null;
+    unit_id: string | null;
+    reason: string;
+  }[];
 };
 
 /** A vehicle product with `count` units at the shop's place. */
@@ -173,19 +177,20 @@ export async function order(
       : undefined;
   const customerId =
     options.customer === undefined ? await customer(tenant) : options.customer;
-  const { data, error } = await (
-    options.client ?? tenant.members.staff.db
-  ).rpc("create_order", {
-    p_tenant_id: tenant.id,
-    p_order: {
-      channel: "walk_in",
-      mode: "staff",
-      action: options.action ?? "reserve",
-      ...(customerId ? { customer_id: customerId } : {}),
-      lines,
-      ...(charges ? { charges } : {}),
-    } as never,
-  });
+  const { data, error } = await (options.client ?? tenant.members.staff.db).rpc(
+    "create_order",
+    {
+      p_tenant_id: tenant.id,
+      p_order: {
+        channel: "walk_in",
+        mode: "staff",
+        action: options.action ?? "reserve",
+        ...(customerId ? { customer_id: customerId } : {}),
+        lines,
+        ...(charges ? { charges } : {}),
+      } as never,
+    },
+  );
   if (error) throw new Error(error.message);
   const answer = data as unknown as {
     ok: boolean;
@@ -299,9 +304,7 @@ export const cancel = (
 
 /** The order's derived state (platform_private.order_state). */
 export const stateOf = (tenant: TestTenant, orderId: string) =>
-  sql(
-    `select platform_private.order_state('${tenant.id}', '${orderId}');`,
-  ).out;
+  sql(`select platform_private.order_state('${tenant.id}', '${orderId}');`).out;
 
 export const statusOf = (orderId: string) =>
   sql(`select status from platform.orders where id = '${orderId}';`).out;
@@ -317,7 +320,8 @@ export const blockOf = (reservationId: string) =>
     `select string_agg(to_char(lower(period) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') || '|' || to_char(upper(period) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), ',') from platform.unit_blocks where reservation_id = '${reservationId}';`,
   ).out;
 
-export const iso = (d: Date) => d.toISOString().replace(/\.(\d{3})Z$/, ".$1000Z");
+export const iso = (d: Date) =>
+  d.toISOString().replace(/\.(\d{3})Z$/, ".$1000Z");
 
 /** A late charge in store_charges()'s shape, `amount` not taxable. */
 export function lateCharge(
@@ -333,7 +337,8 @@ export function lateCharge(
     product_type: i === 0 ? "vehicle" : "gear",
     period_start: r.endsAt.toISOString(),
     period_end: returnedAt.toISOString(),
-    amount: i === rentals.length - 1 ? amount - each * (rentals.length - 1) : each,
+    amount:
+      i === rentals.length - 1 ? amount - each * (rentals.length - 1) : each,
   }));
   return {
     kind: "late_return",

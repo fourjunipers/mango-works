@@ -125,10 +125,18 @@ describe("pick_up against cancel_order", () => {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
         const b = await order(shop, [
-          { product: bike.id, from: minutes(-30), to: minutes(300), unit: bike.units[0] },
+          {
+            product: bike.id,
+            from: minutes(-30),
+            to: minutes(300),
+            unit: bike.units[0],
+          },
         ]);
         const calls: Call[] = [
-          { as: shop.members.staff.id, call: `platform.pick_up('${shop.id}', '${b.orderId}')` },
+          {
+            as: shop.members.staff.id,
+            call: `platform.pick_up('${shop.id}', '${b.orderId}')`,
+          },
           {
             as: shop.members.manager.id,
             call: `platform.cancel_order('${shop.id}', '${b.orderId}', 'customer', 'customer_request')`,
@@ -138,7 +146,8 @@ describe("pick_up against cancel_order", () => {
         const raced = await race(ordered);
         for (const r of raced) expect(r.failed).toBe("");
         expect(okCount(raced), JSON.stringify(raced)).toBe(1);
-        const [picked, cancelled] = round % 2 === 0 ? raced : [...raced].reverse();
+        const [picked, cancelled] =
+          round % 2 === 0 ? raced : [...raced].reverse();
         if (picked.answer!.ok) {
           seen.add("pick_up");
           expect(cancelled.answer!.reason).toBe("not_cancellable");
@@ -163,7 +172,12 @@ describe("return_rental against revert_pickup", () => {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
         const b = await order(shop, [
-          { product: bike.id, from: minutes(-30), to: minutes(300), unit: bike.units[0] },
+          {
+            product: bike.id,
+            from: minutes(-30),
+            to: minutes(300),
+            unit: bike.units[0],
+          },
         ]);
         await answer(pickUp(shop.members.staff.db, shop, b.orderId));
         const raced = await race([
@@ -186,16 +200,22 @@ describe("return_rental against revert_pickup", () => {
           expect(["not_out", "try_again"]).toContain(reverted.answer!.reason);
           expect(reservationStates(b.orderId)).toBe("returned");
           expect(
-            sql(`select picked_up_at is not null from platform.rentals where id = '${b.rentalIds[0]}';`).out,
+            sql(
+              `select picked_up_at is not null from platform.rentals where id = '${b.rentalIds[0]}';`,
+            ).out,
           ).toBe("t");
         } else {
           expect(["not_out", "try_again"]).toContain(back.answer!.reason);
           expect(
-            sql(`select returned_at is null and return_id is null from platform.rentals where id = '${b.rentalIds[0]}';`).out,
+            sql(
+              `select returned_at is null and return_id is null from platform.rentals where id = '${b.rentalIds[0]}';`,
+            ).out,
           ).toBe("t");
           expect(reservationStates(b.orderId)).toBe("reserved");
           expect(
-            sql(`select picked_up_at is null from platform.rentals where id = '${b.rentalIds[0]}';`).out,
+            sql(
+              `select picked_up_at is null from platform.rentals where id = '${b.rentalIds[0]}';`,
+            ).out,
           ).toBe("t");
         }
       }
@@ -209,10 +229,17 @@ describe("revert_return against a new booking of the time the return freed", () 
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
         const b = await order(shop, [
-          { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[0] },
+          {
+            product: bike.id,
+            from: minutes(-30),
+            to: minutes(600),
+            unit: bike.units[0],
+          },
         ]);
         await answer(pickUp(shop.members.staff.db, shop, b.orderId));
-        await answer(returnRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0]));
+        await answer(
+          returnRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0]),
+        );
         const booking = JSON.stringify({
           channel: "walk_in",
           mode: "staff",
@@ -262,7 +289,14 @@ describe("the hold sweep at the expiry instant (settled once)", () => {
           const bike = await vehicle(shop);
           const held = await order(
             shop,
-            [{ product: bike.id, from: minutes(-30), to: minutes(300), unit: bike.units[0] }],
+            [
+              {
+                product: bike.id,
+                from: minutes(-30),
+                to: minutes(300),
+                unit: bike.units[0],
+              },
+            ],
             { action: "hold" },
           );
           runOut(held.orderId);
@@ -276,7 +310,9 @@ describe("the hold sweep at the expiry instant (settled once)", () => {
           for (const r of raced) expect(r.failed).toBe("");
           const call = raced[1].answer!;
           expect(call.ok).toBe(false);
-          expect(call.reason).toBe(fn === "confirm_order" ? "hold_expired" : "not_booked");
+          expect(call.reason).toBe(
+            fn === "confirm_order" ? "hold_expired" : "not_booked",
+          );
           expect(statusOf(held.orderId)).toBe("draft");
           expect(reservationStates(held.orderId)).toBe("expired");
           expect(blockOf(held.reservationIds[0])).toBe("");
@@ -298,10 +334,18 @@ describe("pick_up against assign_order_units", () => {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop, 2);
         const b = await order(shop, [
-          { product: bike.id, from: minutes(-30), to: minutes(300), unit: bike.units[0] },
+          {
+            product: bike.id,
+            from: minutes(-30),
+            to: minutes(300),
+            unit: bike.units[0],
+          },
         ]);
         const raced = await race([
-          { as: shop.members.staff.id, call: `platform.pick_up('${shop.id}', '${b.orderId}')` },
+          {
+            as: shop.members.staff.id,
+            call: `platform.pick_up('${shop.id}', '${b.orderId}')`,
+          },
           {
             as: shop.members.manager.id,
             call: `platform.assign_order_units('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', array['${bike.units[1]}']::uuid[])`,
