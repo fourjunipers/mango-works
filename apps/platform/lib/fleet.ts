@@ -407,6 +407,9 @@ export function dbErrorKey(
   for (const known of [
     "unit_has_future_blocks",
     "unit_not_in_fleet",
+    // Sold or retired while a reservation on it is out (picked up, not
+    // returned): refused since Phase 3 stage 4.
+    "unit_is_out",
     // A unit can't be deleted at the very moment a booking or a block is
     // being written on it (20261116000200): nothing is wrong, send it again.
     "unit_busy",

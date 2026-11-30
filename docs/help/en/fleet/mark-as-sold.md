@@ -4,7 +4,7 @@ summary: Record that you sold a vehicle, with the sale date, price and buyer, an
 roles: [owner, manager]
 keywords: [sell, sold, sale, sale price, buyer, dispose, purchase price, bought from, ขายแล้ว, ขายรถ, ราคาขาย, ผู้ซื้อ, การซื้อและการขาย]
 screens: [/[tenant]/fleet/units/[id]]
-updated: 2026-11-26
+updated: 2026-11-30
 ---
 
 # Mark a vehicle as sold
@@ -28,6 +28,7 @@ If a vehicle has sale details but isn't marked Sold, the section says "This vehi
 ## Common problems
 
 - **"This vehicle still has a block that ends in the future. End or remove it first."** A vehicle with future downtime or bookings can't be sold. End or remove its future downtime under **Downtime**. Bookings are changed from orders, which come in a later update.
+- **"This vehicle is out on a rental. Return it first, or mark it lost if it's missing."** A vehicle that has been picked up and not yet returned can't be sold or retired. Return it from its order first, or mark it **Lost** if it's missing.
 - **"Enter an amount such as 200 or 1,234.50. Use a dot for decimals; a comma only between thousands (1,000). No spaces, and no more decimal places than the currency has."** Type the price with a dot for decimals (12.50, not 12,50) and no spaces.
 - **"Enter a real date."** Check the date.
 - **"Couldn't save. Please try again."** Reload the page and try again.

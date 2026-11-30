@@ -245,6 +245,9 @@ describe("form rules", () => {
     expect(
       dbErrorKey({ code: "P0001", message: "unit_has_future_blocks" }),
     ).toBe("unit_has_future_blocks");
+    expect(dbErrorKey({ code: "P0001", message: "unit_is_out" })).toBe(
+      "unit_is_out",
+    );
     // Stage 10: the two functions' own refusals have their own words.
     expect(dbErrorKey({ code: "22023", message: "invalid_renewal" })).toBe(
       "invalid_renewal",
