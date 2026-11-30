@@ -35,7 +35,40 @@ The fifth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §2.6, §3.4, §
 
 **Found by the races and fixed before the PR:** `return_rental`, `pick_up` and `revert_pickup` chose their rentals before taking any lock and did not read that list again under the order's row: a `return_rental` racing a `revert_pickup` answered ok and stamped a return on a rental that was back to reserved. Each now reads its rentals again under the order's row (`try_again` if they changed).
 
-MUTATION_TABLE_PLACEHOLDER
+**Each key test fails with its fix removed** (30 Nov 2026, this worktree's stack). 30 fixes were removed one at a time in the local database, the test that must catch each was run, and the fix put back (its MD5 checked); **all 30 went red**. Two first went green and their tests were strengthened: the late charge's end (a wrong-end case added) and two `it.each` cases a filter could not select (now named tests).
+
+| # | Fix removed | Test that fails |
+| --- | --- | --- |
+| 1 | `return_rental` does not read its rentals again under the order's row | races: `return_rental` against `revert_pickup` (the bug the race found) |
+| 2 | `pick_up` does not settle a run-out hold first | `pick_up` settles it first |
+| 3 | `archive_core` does not settle a run-out hold first | `archive_order` settles it first |
+| 4 | `pick_up` does not ask the pickup blockers | pickup blockers (each kind) |
+| 5 | `pickup_blockers` without `unit_out` | each blocks (a unit still out) |
+| 6 | `pickup_blockers` without `no_customer` | each blocks (no customer) |
+| 7 | `pick_up` does not check `before_pickup_time` | a pickup before the block has started |
+| 8 | the late rule ignores the grace | within the grace: no charge, `not_late` |
+| 9 | a late return taken with no charge | past the grace: `late_charge_needed` |
+| 10 | a waiver without `staff_can_waive_late_charge` | waived: refused with the setting off |
+| 11 | the late return not clipped at the next block | clipped at the start of the unit's next block |
+| 12 | the late charge's period end not checked | a late charge not from the end to the return time (case added after this mutation first went green) |
+| 13 | `unit_blocks_guard` without the return-path exception | a lost vehicle found and brought back late |
+| 14 | `unit_blocks_guard` without the marker check | any other lengthening on a lost unit (a direct lengthening while out added for it) |
+| 15 | `revert_return` ignores money on the charge | `charge_has_money` |
+| 16 | `revert_return` does not void the charge | revert_return voids the late charge |
+| 17 | `revert_return` does not put the block back | `unit_taken` when the freed time was booked since |
+| 18 | a revert without `staff_can_revert` | reverts by role and setting |
+| 19 | archive: credit not checked | the archive rule |
+| 20 | archive: an open chargeback not checked | the archive rule |
+| 21 | archive: a deposit held not checked | the archive rule |
+| 22 | archive: the state not checked | the archive rule |
+| 23 | `cancel_order`: no-show any time on Moto Mangos | Moto Mangos: a no-show from pickup plus grace |
+| 24 | `pick_up` does not take items for sale out of stock | handed over with the pickup |
+| 25 | `revert_pickup` does not put them back | handed over with the pickup |
+| 26 | `order_state` counts a handed-over item as reserved | items for sale and the derived state |
+| 27 | `queue_renewal_notifications` without `lost` | a lost unit gets no renewal reminder |
+| 28 | the who-and-why table checks dropped | staff pick customer or shop; the table ties them |
+| 29 | `pick_up` without its lock timeout | grants and lock timeouts |
+| 30 | order-core: the one-row cancel core locks only its own product (the flaky test) | order-core › the one-row cancel core waits for the other product's lock |
 
 **Decided in this stage, for the owner to see** (the plan did not settle these)
 

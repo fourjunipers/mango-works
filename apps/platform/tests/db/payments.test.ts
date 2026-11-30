@@ -2487,10 +2487,11 @@ describe("after the review of PR 88 (30 Nov 2026)", () => {
         and p.prosrc ~ 'order by m\\.due'
       order by 1;`);
     // open_charges() is the order money is placed in; order_money() only
-    // lists an order's charges for a screen.
+    // lists an order's charges for a screen (its sums live in
+    // order_money_core() since stage 4, 20261201000100).
     expect(out.split(/\r?\n/)).toEqual([
-      "platform.order_money",
       "platform_private.open_charges",
+      "platform_private.order_money_core",
     ]);
     const readers = sql(`
       select p.proname

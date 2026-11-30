@@ -777,7 +777,13 @@ describe("a late return: clipped, never refused; the late charge after the grace
       at,
       0,
     );
-    for (const late_charge of [wrongStart, wrongKind, zero]) {
+    // Priced to a minute before the return time sent with it.
+    const wrongEnd = lateCharge(
+      [{ index: 0, productId: s.bike.id, endsAt: s.endsAt }],
+      new Date(at.getTime() - 60_000),
+      500,
+    );
+    for (const late_charge of [wrongStart, wrongEnd, wrongKind, zero]) {
       const refused = await returnRental(
         staff(bangkok),
         bangkok,

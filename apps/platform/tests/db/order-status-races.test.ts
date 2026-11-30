@@ -301,7 +301,13 @@ describe("the hold sweep at the expiry instant (settled once)", () => {
           );
           runOut(held.orderId);
           const raced = await race([
-            { as: "none", call: "platform.release_expired_holds()" },
+            // The sweep's own code, for this shop only: the cron's
+            // platform.release_expired_holds() sweeps every shop and, with no
+            // lock timeout, would wait behind other test files' gates.
+            {
+              as: "none",
+              call: `platform_private.release_expired_holds(now(), '${shop.id}')`,
+            },
             {
               as: shop.members.staff.id,
               call: `platform.${fn}('${shop.id}', '${held.orderId}')`,
