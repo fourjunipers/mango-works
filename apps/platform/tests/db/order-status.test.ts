@@ -1026,25 +1026,115 @@ describe("a vehicle marked lost while out (§6.3, decisions 7 and 19)", () => {
       insert into platform.unit_blocks (tenant_id, unit_id, kind, period)
       values ('${saigon.id}', '${s.bike.units[0]}', 'downtime', tstzrange(now() + interval '1 day', now() + interval '2 days', '[)'));`);
     expect(downtime.failed).toMatch(/unit_not_in_fleet/);
-    // A sold unit's out block is never lengthened, even by the return path.
-    const sold = await outScene(saigon, -24 * 60);
-    sql(
-      `update platform.units set status = 'sold' where id = '${sold.bike.units[0]}';`,
-    );
+  });
+});
+
+describe("sold or retired: not while the unit is out (Mark, 30 Nov 2026; review of PR 94)", () => {
+  it("refused unit_is_out while a reservation on it is out, even past its end; allowed once it is returned; lost still allowed while out", async () => {
+    for (const status of ["sold", "retired"]) {
+      const s = await outScene(saigon, -24 * 60);
+      const refused = sql(
+        `update platform.units set status = '${status}' where id = '${s.bike.units[0]}';`,
+      );
+      expect(refused.failed, status).toMatch(/unit_is_out/);
+      expect(
+        sql(
+          `select status from platform.units where id = '${s.bike.units[0]}';`,
+        ).out,
+      ).toBe("active");
+      // The late return never fails.
+      const back = await answer(
+        returnRental(owner(saigon), saigon, s.orderId, s.rentalIds[0], {
+          waive_reason: "Late",
+        }),
+      );
+      expect(back.ok, JSON.stringify(back)).toBe(true);
+      // Returned: the unit's blocks are behind it, so it may go.
+      const now = sql(
+        `update platform.units set status = '${status}' where id = '${s.bike.units[0]}';`,
+      );
+      expect(now.failed, status).toBe("");
+    }
+    // Lost while out: allowed, and the return still works.
+    const lost = await outScene(saigon, -24 * 60);
+    expect(
+      sql(
+        `update platform.units set status = 'lost' where id = '${lost.bike.units[0]}';`,
+      ).failed,
+    ).toBe("");
     expect(
       (
         await answer(
-          returnRental(owner(saigon), saigon, sold.orderId, sold.rentalIds[0], {
-            waive_reason: "x",
+          returnRental(owner(saigon), saigon, lost.orderId, lost.rentalIds[0], {
+            waive_reason: "Found",
           }),
         )
-      ).reason,
-    ).toBe("unit_not_in_fleet");
-    expect(reservationStates(sold.orderId)).toBe("out");
+      ).ok,
+    ).toBe(true);
   });
 });
 
 describe("items for sale: stock out at pickup, back on revert (§3.4)", () => {
+  it("nobody but pick_up and revert_pickup names an order line: an owner's or manager's own movement naming one is refused, the server's too, and the line is still handed over at pickup (review of PR 94)", async () => {
+    const bike = await vehicle(bangkok);
+    const oil = await saleItem(bangkok, 5);
+    const b = await order(
+      bangkok,
+      [
+        {
+          product: bike.id,
+          from: minutes(-30),
+          to: minutes(120),
+          unit: bike.units[0],
+        },
+      ],
+      { charge: 500, sale: { product: oil, quantity: 2, amount: 200 } },
+    );
+    const line = sql(
+      `select id from platform.order_lines where order_id = '${b.orderId}' and kind = 'sale_item';`,
+    ).out;
+    for (const role of ["owner", "manager"] as const) {
+      const faked = await bangkok.members[role].db
+        .from("stock_movements")
+        .insert({
+          tenant_id: bangkok.id,
+          product_id: oil,
+          location_id: bangkok.locationId,
+          kind: "adjusted",
+          quantity: -1,
+          order_line_id: line,
+        } as never);
+      expect(faked.error?.code, role).toBe("42501");
+    }
+    // Without a line, an owner's adjustment is as before.
+    const plain = await owner(bangkok)
+      .from("stock_movements")
+      .insert({
+        tenant_id: bangkok.id,
+        product_id: oil,
+        location_id: bangkok.locationId,
+        kind: "adjusted",
+        quantity: -1,
+      } as never);
+    expect(plain.error).toBeNull();
+    // The server, past RLS: the table's own check.
+    const server = await service.from("stock_movements").insert({
+      tenant_id: bangkok.id,
+      product_id: oil,
+      location_id: bangkok.locationId,
+      kind: "adjusted",
+      quantity: -1,
+      order_line_id: line,
+    } as never);
+    expect(server.error?.code).toBe("23514");
+    expect(stateOf(bangkok, b.orderId)).toBe("reserved");
+    // The pickup still hands the line over.
+    expect(
+      (await answer(pickUp(staff(bangkok), bangkok, b.orderId))).sale_line_ids,
+    ).toEqual([line]);
+    expect(stockOf(oil)).toBe(2);
+  });
+
   it("handed over with the pickup ('sold', naming the line), put back by revert_pickup; stock_below_zero refused with nothing written", async () => {
     setStaff(bangkok, "staff_can_revert", true);
     const bike = await vehicle(bangkok);
@@ -1284,6 +1374,41 @@ describe("revert_return and its charge; cancel_order and a paid charge (S5, re-c
 });
 
 describe("the archive rule reads order_money (§6.4; decisions 12, 35, 37)", () => {
+  it("an open card hold blocks archiving too (deposit_held); released, the order archives (review of PR 94)", async () => {
+    const s = await outScene(bangkok, 60, { charge: 100 });
+    await answer(
+      returnRental(staff(bangkok), bangkok, s.orderId, s.rentalIds[0]),
+    );
+    await serverPays(bangkok, s.orderId, 100);
+    const hold = taken(
+      await ledger(service, "record_deposit", bangkok, {
+        order_id: s.orderId,
+        kind: "deposit_hold",
+        amount: 3000,
+        method: "card",
+        source: "system",
+        received_at: RECEIVED,
+      }),
+    );
+    expect((await money(bangkok, s.orderId)).holds_open).toBe(3000);
+    expect(
+      (await answer(archiveOrder(owner(bangkok), bangkok, s.orderId))).reason,
+    ).toBe("deposit_held");
+    taken(
+      await ledger(service, "record_deposit", bangkok, {
+        order_id: s.orderId,
+        kind: "deposit_release",
+        amount: 3000,
+        source: "system",
+        received_at: RECEIVED,
+        deposit_source_id: hold.payment_id,
+      }),
+    );
+    expect(
+      (await answer(archiveOrder(owner(bangkok), bangkok, s.orderId))).ok,
+    ).toBe(true);
+  });
+
   it("not returned, an open balance, credit, an open chargeback, a deposit held: each refused; settled: archived", async () => {
     // Not returned.
     const out = await outScene(bangkok, 60, { charge: 100 });
