@@ -17,8 +17,9 @@
  * Mangos customer can't execute it at all (tests/db/reservations.test.ts
  * and booking-rules.test.ts).
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, relative, sep } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -1286,26 +1287,48 @@ const SKIPPED = new Set([
   "messages",
 ]);
 
+/**
+ * The source files of both apps and every package, as Git sees them: what is
+ * tracked plus what is new and not ignored, so a scratch file that breaks the
+ * rule is caught before it is added. Asking Git, not walking the disk, makes
+ * the list the same on every run: sorted, and blind to whatever the disk holds
+ * that is not source (build output, node_modules, tool temp files, sync
+ * placeholders). A file listed but gone by the time it is read (a delete in
+ * the middle of a run) is not a source file any more and is left out.
+ */
 function sourceFiles(): Map<string, string> {
+  const listed = execFileSync(
+    "git",
+    [
+      "ls-files",
+      "-z",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      "apps",
+      "packages",
+    ],
+    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  )
+    .split("\0")
+    .filter(Boolean);
   const files = new Map<string, string>();
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir)) {
-      if (SKIPPED.has(entry)) continue;
-      const full = join(dir, entry);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (
-        /\.(ts|tsx|mts|mjs|js|jsx)$/.test(entry) &&
-        !/\.test\.|\.d\.ts$/.test(entry)
-      ) {
-        files.set(
-          relative(root, full).split(sep).join("/"),
-          readFileSync(full, "utf8"),
-        );
-      }
+  for (const path of [...new Set(listed)].sort()) {
+    if (path.split("/").some((part) => SKIPPED.has(part))) continue;
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (
+      !/\.(ts|tsx|mts|mjs|js|jsx)$/.test(name) ||
+      /\.test\.|\.d\.ts$/.test(name)
+    ) {
+      continue;
     }
-  };
-  walk(join(root, "apps"));
-  walk(join(root, "packages"));
+    try {
+      files.set(path, readFileSync(join(root, path), "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
   return files;
 }
 
@@ -1437,44 +1460,48 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     ).toEqual([]);
   });
 
-  it("in both apps today: nothing but lib/book-online.ts", () => {
-    const files = sourceFiles();
-    // The walk found the apps: hundreds of files, the entry point among them.
-    expect(files.size).toBeGreaterThan(200);
-    expect(files.has(ENTRY)).toBe(true);
-    for (const part of [
-      "apps/marketplace/",
-      "apps/platform/",
-      "packages/booking/",
-      "packages/core/",
-      "packages/db/",
-      "packages/config/",
-    ]) {
+  it(
+    "in both apps today: nothing but lib/book-online.ts",
+    { timeout: 30_000 },
+    () => {
+      const files = sourceFiles();
+      // The walk found the apps: hundreds of files, the entry point among them.
+      expect(files.size).toBeGreaterThan(200);
+      expect(files.has(ENTRY)).toBe(true);
+      for (const part of [
+        "apps/marketplace/",
+        "apps/platform/",
+        "packages/booking/",
+        "packages/core/",
+        "packages/db/",
+        "packages/config/",
+      ]) {
+        expect(
+          [...files.keys()].some((path) => path.startsWith(part)),
+          part,
+        ).toBe(true);
+      }
+      // The service role's client is made in a shared package, which is why
+      // the walk goes there.
+      expect(files.has("packages/db/src/admin.ts")).toBe(true);
+      expect(pathsRoundBookOnline(files)).toEqual([]);
+      // And today two files call create_order() at all: the entry point, and
+      // the staff path, which calls it through a wrapper (`call(db,
+      // "create_order", …)`) as the signed-in member, on a counter or phone
+      // channel only. Anything else that starts to must be looked at here.
       expect(
-        [...files.keys()].some((path) => path.startsWith(part)),
-        part,
-      ).toBe(true);
-    }
-    // The service role's client is made in a shared package, which is why
-    // the walk goes there.
-    expect(files.has("packages/db/src/admin.ts")).toBe(true);
-    expect(pathsRoundBookOnline(files)).toEqual([]);
-    // And today two files call create_order() at all: the entry point, and
-    // the staff path, which calls it through a wrapper (`call(db,
-    // "create_order", …)`) as the signed-in member, on a counter or phone
-    // channel only. Anything else that starts to must be looked at here.
-    expect(
-      [...files]
-        .filter(
-          ([path, source]) =>
-            path !== GENERATED_TYPES && CALLS_RESERVE.test(source),
-        )
-        .map(([p]) => p)
-        .sort(),
-    ).toEqual(["apps/platform/lib/staff-booking.ts", ENTRY]);
-    // The staff path has no service role and names no online channel.
-    const staffPath = files.get("apps/platform/lib/staff-booking.ts")!;
-    expect(SERVICE_ROLE.test(staffPath)).toBe(false);
-    expect(ONLINE_CHANNEL.test(staffPath)).toBe(false);
-  });
+        [...files]
+          .filter(
+            ([path, source]) =>
+              path !== GENERATED_TYPES && CALLS_RESERVE.test(source),
+          )
+          .map(([p]) => p)
+          .sort(),
+      ).toEqual(["apps/platform/lib/staff-booking.ts", ENTRY]);
+      // The staff path has no service role and names no online channel.
+      const staffPath = files.get("apps/platform/lib/staff-booking.ts")!;
+      expect(SERVICE_ROLE.test(staffPath)).toBe(false);
+      expect(ONLINE_CHANNEL.test(staffPath)).toBe(false);
+    },
+  );
 });
