@@ -801,14 +801,14 @@ isOneToOne: false
                   ]
                 },"rentals": {
                   Row: {
-                    "created_at": string,"ends_at": string,"id": string,"location_id": string,"order_id": string,"parent_rental_id": string | null,"picked_up_at": string | null,"picked_up_by": string | null,"position": number,"product_id": string,"product_type": string,"quantity": number,"returned_at": string | null,"returned_by": string | null,"starts_at": string,"status": string,"tenant_id": string,"updated_at": string
+                    "created_at": string,"ends_at": string,"id": string,"location_id": string,"order_id": string,"parent_rental_id": string | null,"picked_up_at": string | null,"picked_up_by": string | null,"position": number,"product_id": string,"product_type": string,"quantity": number,"return_charge_id": string | null,"return_id": string | null,"returned_at": string | null,"returned_by": string | null,"starts_at": string,"status": string,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"ends_at": string,"id"?: string,"location_id": string,"order_id": string,"parent_rental_id"?: string | null,"picked_up_at"?: string | null,"picked_up_by"?: string | null,"position": number,"product_id": string,"product_type": string,"quantity": number,"returned_at"?: string | null,"returned_by"?: string | null,"starts_at": string,"status": string,"tenant_id": string,"updated_at"?: string
+                    "created_at"?: string,"ends_at": string,"id"?: string,"location_id": string,"order_id": string,"parent_rental_id"?: string | null,"picked_up_at"?: string | null,"picked_up_by"?: string | null,"position": number,"product_id": string,"product_type": string,"quantity": number,"return_charge_id"?: string | null,"return_id"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"starts_at": string,"status": string,"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"ends_at"?: string,"id"?: string,"location_id"?: string,"order_id"?: string,"parent_rental_id"?: string | null,"picked_up_at"?: string | null,"picked_up_by"?: string | null,"position"?: number,"product_id"?: string,"product_type"?: string,"quantity"?: number,"returned_at"?: string | null,"returned_by"?: string | null,"starts_at"?: string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
+                    "created_at"?: string,"ends_at"?: string,"id"?: string,"location_id"?: string,"order_id"?: string,"parent_rental_id"?: string | null,"picked_up_at"?: string | null,"picked_up_by"?: string | null,"position"?: number,"product_id"?: string,"product_type"?: string,"quantity"?: number,"return_charge_id"?: string | null,"return_id"?: string | null,"returned_at"?: string | null,"returned_by"?: string | null,"starts_at"?: string,"status"?: string,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -835,6 +835,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["tenant_id","id","type"]
+    },{
+      foreignKeyName: "rentals_return_charge_fkey"
+      columns: ["tenant_id","order_id","return_charge_id"]
+isOneToOne: false
+      referencedRelation: "order_charges"
+      referencedColumns: ["tenant_id","order_id","id"]
     },{
       foreignKeyName: "rentals_tenant_id_fkey"
       columns: ["tenant_id"]
@@ -895,17 +901,23 @@ isOneToOne: false
                   ]
                 },"stock_movements": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"id": string,"kind": string,"location_id": string,"note": string | null,"product_id": string,"product_type": string,"quantity": number,"tenant_id": string
+                    "created_at": string,"created_by": string | null,"id": string,"kind": string,"location_id": string,"note": string | null,"order_line_id": string | null,"product_id": string,"product_type": string,"quantity": number,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"kind": string,"location_id": string,"note"?: string | null,"product_id": string,"product_type"?: string,"quantity": number,"tenant_id": string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"kind": string,"location_id": string,"note"?: string | null,"order_line_id"?: string | null,"product_id": string,"product_type"?: string,"quantity": number,"tenant_id": string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"location_id"?: string,"note"?: string | null,"product_id"?: string,"product_type"?: string,"quantity"?: number,"tenant_id"?: string
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"kind"?: string,"location_id"?: string,"note"?: string | null,"order_line_id"?: string | null,"product_id"?: string,"product_type"?: string,"quantity"?: number,"tenant_id"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "stock_movements_order_line_fkey"
+      columns: ["tenant_id","order_line_id"]
+isOneToOne: false
+      referencedRelation: "order_lines"
+      referencedColumns: ["tenant_id","id"]
+    },{
       foreignKeyName: "stock_movements_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
@@ -947,14 +959,14 @@ isOneToOne: false
                   ]
                 },"tenants": {
                   Row: {
-                    "allow_overbooking": boolean,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"country": string,"created_at": string,"currency": string,"deposit_vat_mode": string,"distance_unit": string,"hold_minutes": number,"id": string,"locale": string,"name": string,"renewal_digest_day": number | null,"renewal_reminder_days": (number)[],"slug": string,"staff_can_change_price": boolean,"staff_can_edit_return_time": boolean,"staff_can_refund": boolean,"staff_can_revert": boolean,"staff_can_waive_late_charge": boolean,"staff_can_write_off_credit": boolean,"time_step_minutes": number,"updated_at": string
+                    "allow_overbooking": boolean,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"country": string,"created_at": string,"currency": string,"deposit_vat_mode": string,"distance_unit": string,"hold_minutes": number,"id": string,"late_return_grace_minutes": number,"locale": string,"name": string,"renewal_digest_day": number | null,"renewal_reminder_days": (number)[],"slug": string,"staff_can_change_price": boolean,"staff_can_edit_return_time": boolean,"staff_can_refund": boolean,"staff_can_revert": boolean,"staff_can_waive_late_charge": boolean,"staff_can_write_off_credit": boolean,"time_step_minutes": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "allow_overbooking"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country": string,"created_at"?: string,"currency": string,"deposit_vat_mode"?: string,"distance_unit"?: string,"hold_minutes"?: number,"id"?: string,"locale": string,"name": string,"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"slug": string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"updated_at"?: string
+                    "allow_overbooking"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country": string,"created_at"?: string,"currency": string,"deposit_vat_mode"?: string,"distance_unit"?: string,"hold_minutes"?: number,"id"?: string,"late_return_grace_minutes"?: number,"locale": string,"name": string,"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"slug": string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "allow_overbooking"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country"?: string,"created_at"?: string,"currency"?: string,"deposit_vat_mode"?: string,"distance_unit"?: string,"hold_minutes"?: number,"id"?: string,"locale"?: string,"name"?: string,"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"slug"?: string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"updated_at"?: string
+                    "allow_overbooking"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country"?: string,"created_at"?: string,"currency"?: string,"deposit_vat_mode"?: string,"distance_unit"?: string,"hold_minutes"?: number,"id"?: string,"late_return_grace_minutes"?: number,"locale"?: string,"name"?: string,"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"slug"?: string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -1119,7 +1131,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "assign_order_units":
+            "archive_order":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"assign_order_units":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
 "availability":
@@ -1180,6 +1195,12 @@ isOneToOne: false
                            },
 "order_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"pick_up":
+{ Args: { "p_order_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"pickup_blockers":
+{ Args: { "p_order_id": string,"p_rental_ids"?: (string)[],"p_tenant_id": string }; Returns: Json
                            },
 "platform_exposure_report":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -1248,6 +1269,15 @@ isOneToOne: false
 "resolve_unit_problem":
 { Args: { "p_action": string,"p_unit_id": string }; Returns: Json
                            },
+"return_rental":
+{ Args: { "p_order_id": string,"p_rental_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"revert_pickup":
+{ Args: { "p_order_id": string,"p_rental_ids"?: (string)[],"p_tenant_id": string }; Returns: Json
+                           },
+"revert_return":
+{ Args: { "p_order_id": string,"p_rental_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "review_catalog_request":
 { Args: { "p_approve": boolean,"p_catalog_id": string,"p_merge_into"?: string,"p_notes"?: string,"p_year_from"?: number,"p_year_to"?: number }; Returns: Json
                            },
@@ -1300,6 +1330,9 @@ isOneToOne: false
 { Args: { "p_tenant_id": string }; Returns: {
               "created_at": string,"email": string,"membership_id": string,"name": string,"role": Database["platform"]['Enums']["platform_role"],"user_id": string
             }[]
+                           },
+"unarchive_order":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "update_unit_problem":
 { Args: { "p_expected_back"?: string,"p_happened_on": string,"p_notes"?: string,"p_unit_id": string }; Returns: Json
