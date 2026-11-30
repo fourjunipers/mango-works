@@ -5,7 +5,7 @@ import type { FormState } from "@/components/action-form";
 import { reminderSettingsSchema } from "@/lib/renewals";
 import { canSeeArea } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
-import { tenantSettingsSchema } from "@/lib/tenant-settings";
+import { isCurrencyLocked, tenantSettingsSchema } from "@/lib/tenant-settings";
 import { createClient } from "@mango/db/platform-server";
 
 export type SettingsErrorKey =
@@ -49,13 +49,10 @@ export async function saveSettings(
     .update(parsed.data)
     .eq("id", membership.tenant.id)
     .select("id");
-  // The trigger's own refusal, or, for a shop with an order, the key that
-  // holds the order's currency to the shop's (orders_currency_fkey and its
-  // siblings on charges and lines: 23503). The same answer for both.
-  if (
-    error?.message === "currency_locked" ||
-    (error?.code === "23503" && /_currency_fkey"/.test(error.message))
-  )
+  // The trigger's own refusal, or one of the keys that hold a row's
+  // currency to the shop's (an order, a charge, a payment: 23503). The
+  // same answer for both.
+  if (isCurrencyLocked(error))
     return { errors: { currency: "currencyLocked" } };
   if (error || data.length !== 1) return { errors: { form: "saveFailed" } };
 

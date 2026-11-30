@@ -13,6 +13,131 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 3: the payments ledger (branch `platform/phase-3-stage-3-ledger`, 29 Nov 2026)
+
+The fourth build stage of Phase 3 (`docs/phase-3-plan.md` §6.4, §8 row 3, §14). From `main` at `7a13f62` (PR 87 merged; 72 migrations). **One migration, `20261130000100_platform_payments_ledger.sql`. Local only: not on staging, not on live.** It deletes nothing and re-creates no existing function.
+
+**The design came first** (Step A, commit `3234fe8`, the owner's go on 29 Nov 2026): **credit on an order is applied to its next open charges, oldest due first, without staff action** (§9.2 ⚑ 4; decision 14 changed). Refund and write-off stay for credit that no charge is open against. The owner's answers: charges not yet due are paid from credit too; a provider overpayment's rest is taxed at the default tax profile's rate for now; K11 to K13 stay open questions for Korn (§11.2), none blocking.
+
+**What the migration adds**
+
+1. **`platform.payments` and `platform.payment_allocations`**, append-only for every role: update, delete and truncate are refused by triggers (the tables' owner too), and nobody writes either table directly, the service role included (`select` only; the schema's default grants are taken back). Read like prices, by owners, managers and staff. A whole shop can still be deleted. Currency keys with no cascade (`payments_currency_fkey`). An allocation is keyed to a payment and a charge **of one order**.
+2. **Credit, applied automatically.** `platform_private.apply_order_credit(tenant, order)`: a void charge gives back what it holds in rows; credit charges (a negative total) are set against open charges through a `credit_applied` row that is not money; unplaced money is allocated from the payment it came from (`reason = credit`), with no new payment row, no VAT and no document. Oldest due first (`due_at`, else when the charge was made; then `created_at`, kind, id), due or not. **An order never has credit and an open charge at the same time.** It runs at the end of every ledger function and from **two statement triggers on `order_charges`** (insert; a change of status), once per order a statement touches.
+3. **The ledger functions**, each `security definer`, empty search path, `lock_timeout = '6s'`: `platform.record_payment`, `record_refund`, `record_deposit`, `write_off_credit` (the server goes straight to the core; a signed-in owner, manager or staff member through the staff rules: cash, transfer or other, never more than is open, `staff_can_refund`, `staff_can_write_off_credit`), and `platform.record_chargeback` and `record_reversal` (the server's only). Idempotency keys; provider rows unique per shop on `(tenant_id, provider, provider_ref, kind)`; a staff payment, refund or deposit needs an idempotency key; a provider row's `received_at` is the time passed in.
+4. **VAT once per payment** (decision 27): `payments.rate_groups` is written once, on the row's total, per rate group, half up. `paymentVat` and `splitOverGroups` in `@mango/core` (`packages/core/src/payment-vat.ts`) are the same sums as the database's `payment_vat()` and `charge_split()`; a parity test holds them equal.
+5. **Deposits and holds** (decisions 36, 37, 42): never in the balance; a kept deposit is a `deposit_capture` plus a `payment` (method `deposit`); a hold's captures and releases never exceed it; `tenants.deposit_vat_mode` (default `none`; no screen, no writer) and `platform_private.deposit_needs_tax_invoice(tenant, kind)`; only a `booking` or an `addition` charge can carry a deposit (`order_charges_deposit_kind_check`).
+6. **`platform.order_money(tenant, order)`**: balance, open, credit, paid, the deposit required and held, holds open, an open chargeback, each charge with what it holds. No cached balance anywhere.
+7. **`orders.payment_after_archive_at`**: an archived order that a provider payment arrives for is unarchived and flagged.
+
+**Lock order.** Every ledger function takes one lock that can wait, the order's row (`for no key update`), then writes payments and allocations. No new lock class. **A function that writes `order_charges` holds the order's row first** (root `CLAUDE.md`, plan §4.3): the routine takes the row itself, so a writer that skipped it would wait there under the routine's 6-second lock timeout, holding only a key-share lock on the order's row, and can't deadlock.
+
+**Also in this stage** (plan §14, re-check of PR 79): the Settings action no longer matches any constraint ending `_currency_fkey`. `isCurrencyLocked()` and `CURRENCY_KEYS` in `apps/platform/lib/tenant-settings.ts` name the ten keys to the shop's currency, and a database test holds the list equal to the keys there are.
+
+**As built, where it differs from the plan** (plan §6.4 "As built"): one entry point per action for both callers; the split over a charge's rate groups is in proportion to what each group has open; `deposit_needs_tax_invoice` takes the shop and the kind; `deposit_vat_mode` can be read by members with the rest of the shop's row (no member can change it); a refund with no payment named is given one; one chargeback per payment; a reversal returns the money unplaced and it is applied again.
+
+**The sums are done in SQL**, not in `@mango/core` before the transaction: credit is applied inside the database, with no app code in between. The caller sends an amount, never a split or a VAT figure.
+
+**Tests**
+- **`payments.test.ts`** (new, 54 tests: 47, and 7 after the review), three shops (Bangkok THB, New York USD, Saigon VND): the two tables and who may do what; VAT once per payment (included, on top, no decimals; three month charges, one figure); a charge's allocations adding up group by group; idempotent payment and refund; overpayment refused for staff only; a provider payment on an archived and on a canceled order; `received_at`; refunds, reversals, chargebacks; deposits, holds and `deposit_needs_tax_invoice()` in both modes; a three-month rental's deposit; and every credit case of the design (a charge added with no call, oldest due first with each tie-break, never across orders, cancel, part void and un-void, the accountant's ฿1,800 / ฿1,500 / ฿300 with ฿19.63 of VAT both ways, a credit charge, a provider overpayment, refund of credit, `refund_credit_first`, chargeback after credit and its reversal, write-off, deposits never involved, what archiving will ask). The invariants of §6.4 "Credit" are checked over every order of each shop at the end.
+- **`payments-races.test.ts`** (new, 11 tests): **20 parallel payments, a refund and a cancel on one order**, released at the same instant from a gate (22 sessions, each shop) and five rounds a shop through the API; **the 20-payment race with a charge added mid-way**; **a new charge, a payment and a refund at once**, ten rounds; **a provider row recorded twice at once gives one row** (on a gate, five rounds a shop, and three callers through the API, ten rounds). Every round: exact amounts, the invariants, the deadlock count unchanged. **The statement triggers:** one statement inserting or voiding several charges of one order applies credit once (counted with `pg_stat_xact_user_functions`) and correctly; a statement touching two orders applies each alone and moves nothing across.
+- **`payments-parity.test.ts`** (new, 2 tests): the database's split and VAT equal `@mango/core`'s on **1,000 generated payments** (THB, USD, VND; VAT included and on top; part payments, payments across charges, exact settlements, overpayments). The set rounds up in hundreds of groups and hits exact halves.
+- **`charge-writers.test.ts`** (new, 9 tests): the reviewed list of functions that write `order_charges` (`cancel_reservation`, `settle_order_hold`, `store_charges`), each holding the order's row first; the ledger's own functions take that row before any ledger row, nothing else, with the lock timeout. **A rogue writer** (a definer function made by the test, in `platform_private`, and dropped) is found by the static check; a direct insert by the owner is refused; with nobody holding the order's row the credit is still applied; while another session holds it the rogue waits and then goes on; against a payment in flight it waits and never deadlocks; past 6 seconds it gives up (`55P03`) with nothing written.
+- `packages/core`: `payment-vat.test.ts` (new, 16 tests). `apps/platform/lib/tenant-settings.test.ts`: `isCurrencyLocked` (2 new).
+- `tenant-isolation.test.ts` (the two tables, with a payment in each shop's fixture), `default-grants.test.ts` (the two triggers on `order_charges`), `order-core.test.ts` (the currency refusal read through `isCurrencyLocked`).
+- **`caller-functions.test.ts`: the pin stays at 21.** Nothing new reads `auth.uid()` or `auth.role()`.
+
+**Each key test fails with its fix removed** (29 Nov 2026, this worktree's stack). 32 fixes were removed one at a time, in the local database or in the source file, the test run (42 runs), and the fix put back; **all 42 failed as they must**:
+
+| Fix removed | Test that fails |
+| --- | --- |
+| The append-only triggers | the tables' own owner is refused |
+| The revoke of the service role's default grants | nobody, and not the service role, writes directly |
+| SQL VAT rounds down | parity; three month charges, one figure |
+| Core VAT rounds down | parity; core's unit tests |
+| SQL split ignores the largest remainders | parity |
+| Core split not in proportion to what is open | parity |
+| Unplaced money never applied | a charge added is paid from credit; part void |
+| The two credit triggers | a charge added is paid from credit; cancel with payments |
+| Charges taken by id, not by due time | oldest due first; several charges in one statement |
+| The kind tie-break | oldest due first |
+| The keys that tie an allocation to one order | never across orders |
+| The staff overpayment refusal | an overpayment is refused for staff |
+| A void charge keeps its money | part void; cancel with payments |
+| `apply_order_credit` takes no order row | the rogue waits; the static check |
+| `apply_order_credit` has no lock timeout | the rogue gives up after 6 seconds; the static check |
+| `record_payment` takes no order row itself | the static check |
+| A provider row not looked up first | twice at once gives one row |
+| The idempotency key not looked up | idempotent payment; idempotent refund |
+| The trigger calls once per row | several charges in one statement apply once |
+| A refund may exceed its payment | a refund never exceeds its payment |
+| `refund_credit_first` | refund the credit first |
+| `staff_can_refund` not asked | refund per setting |
+| `staff_can_write_off_credit` not asked | write-off per setting |
+| A deposit counted in the balance | a deposit never changes the balance |
+| Captures and releases may exceed a hold | any sequence of captures and releases |
+| A provider row without `received_at` dated now | `received_at` is the time passed in |
+| A reversal does not apply the money again | reversal of a refund; a reversed refund applied again |
+| A month's charge may carry a deposit | a three-month rental's deposit |
+| `deposit_needs_tax_invoice()` ignores the mode | both modes |
+| A credit charge never set against a charge | the accountant's swap with a credit charge |
+| An archived order not unarchived | a provider payment for an archived order |
+| The Settings action matches a suffix again | `isCurrencyLocked` |
+
+**Results** (29 Nov 2026, this worktree's stack)
+
+- `npm run typecheck`, `npm run lint`: clean in every workspace.
+- `npm test`: marketplace 370, platform 698, `@mango/booking` 39, `@mango/core` 734, `@mango/db` 11.
+- **Platform database suite, once, on its own, on a fresh `supabase db reset` (73 migrations): 905 of 905 passed, 32 files, 21 minutes; the database's deadlock counter 0 before and 0 after.** No other database suite was running on the machine. 69 of them are new, in four new files.
+- The demo seed runs on the migrated database (`npm run seed`).
+
+**After the independent review of PR 88 (30 Nov 2026): MERGE AFTER FIXES.** The migration was still local only, so it was edited in place (no new migration). Seven fixes, each with a test shown red with the fix removed:
+
+| Fix | Test | The mutation that turns it red |
+| --- | --- | --- |
+| 1. **"Oldest due first" where credit is applied.** The order of charges is written once, in `platform_private.open_charges()`, read by `record_payment`'s placement and by `apply_order_credit` (each had its own copy, so the routine's could lose `m.due` unseen) | Unplaced money and three charges whose due order is the reverse of `created_at` and of kind rank, applied by the insert trigger and by an un-void; a static check that the order is written in one function | `m.due` removed from `open_charges()` |
+| 2. **Half up on a negative tie, both sides.** Neither was wrong: −105 at 100% is −53 in SQL and in core | `payment-vat.test.ts` (core); a direct `payment_vat()` check | SQL: negative ties rounded towards +∞ (−52). Core: `vatOfGross` truncating a negative size (−52). Each alone |
+| 3. **A chargeback or a reversal on an archived order** unarchives and flags it, as a provider payment does | A chargeback on an archived paid order; a reversed refund on an archived order | The unarchive call removed from `record_chargeback`; from `record_reversal` |
+| 4. **Provider rows unique per shop:** `(tenant_id, provider, provider_ref, kind)` | The same provider, reference and kind in two shops records both; the one-shop duplicate tests stand | The index put back across shops |
+| 5. **Staff payments, refunds and deposits require an idempotency key** (`idempotency_key_required`). Provider and system rows are unchanged | A call without a key refused (payment, refund, deposit; staff, owner, manager); two calls at once and a retry with one key give one row | The key check removed from each of the three entry points, one at a time |
+| 6. **Root `CLAUDE.md`:** the key-share backstop is safe only for a writer that holds nothing else | (wording) | — |
+| 7. **A wider parity set:** the same rate stored twice, negative groups, up to eight groups; core's `splitOverGroups` takes a negative group as the database does. The reversing split has no twin in core (noted in the test) | `payments-parity.test.ts`, 1,000 payments | `charge_parts()` merging a rate at its last entry; core giving a negative group a share; SQL giving a negative group a share. Each alone |
+
+**12 mutations, 13 test runs, all 13 red as they must be** (30 Nov 2026), each put back afterwards. With `m.due` removed from `open_charges()` the stage's first "oldest due first" test goes red too, which it did not while the routine had its own copy. The 32 mutations of 29 Nov were not run again.
+
+**Results after the fixes** (30 Nov 2026, this worktree's stack, reset first): `payments` 54, `payments-races` 11, `payments-parity` 2, `charge-writers` 9, `order-core` 38, all passing; `packages/core` 736. Typecheck and lint clean. The full database suite was not run again locally (CI runs it). `order-core`'s 200-line order took 7.2 s against its 6-second bound once, in the run of four files together, and passed three times out of three alone: the machine, not the change (a new order's one charge insert runs the credit trigger, which finds no payment and returns).
+
+**Recorded by the review, not fixed**
+
+- **Stage 5.** Voiding a refunded (or written-off) credit charge on its own breaks two of the invariants of §6.4 "Credit": it needs a guard that refuses the void, not just a rule. A direct update of a charge's `total` fires no credit run: totals must never change after insert, or a guard must refuse the update.
+- **Phase 7.** One chargeback per payment holds even after the first is reversed (`already_charged_back`), so a second dispute on the same payment can't be recorded. A lost dispute is never reversed, so `open_chargeback` never clears and the order can never be archived: stage 4 or Phase 7 must say what closes a lost dispute.
+- **Korn (K3, plan §11.2).** In `on_receipt` mode a kept deposit is taxed twice (the `deposit_in`'s tax invoice, and the payment its capture becomes), and a `deposit_out` is taxed at today's default rate, not its `deposit_in`'s. **`deposit_vat_mode` stays `none` until Korn answers.**
+- **Korn / Phase 6.** Staff can backdate a payment to any past time, and that time dates the tax invoice. Decide a limit then.
+- **Neon move.** `isCurrencyLocked()` reads the constraint's name out of the error's message text.
+- **Harmless.** `coupons_currency_fkey` is in `CURRENCY_KEYS` but cascades on update, so it never refuses a currency change.
+
+**Decided in this stage, for the owner to see**
+
+- **Staff return a deposit without `staff_can_refund`** (a deposit return is not a refund of a payment; the plan names the setting for refunds only). Say so if it should need the setting.
+- **Staff record cash, transfer or other.** A shop with its own card terminal can't record "card" by hand until Phase 7; "other" with a note is the way until then.
+- **`deposit_vat_mode` can be read by members** with the rest of the shop's row; hiding it would mean column grants on `platform.tenants`, which every `select *` there would then fail on.
+- **An "open chargeback" is a chargeback with no reversal.** A dispute the shop lost stays open by that reading, so stage 4 must say what closes it (the customer pays again, or the amount is written off) before the archive rule uses it.
+
+**Known issues and follow-ups**
+
+- **A credit charge that was refunded or written off should not be voided** (stage 5): the void gives the write-off's or refund's allocation back, and the balance rises by it.
+- **A credit charge's `rate_groups`** (stage 5) must be negative per group and, with what is not taxable, add up to its total; a charge with groups of both signs is split in proportion on its own side only until it is settled, when each group takes its rest.
+- **Money taxed at one rate and applied to a charge at another** is applied all the same; `platform_private.payment_free_parts()` shows the difference per payment (K12, Phase 6).
+- **Every new writer of `order_charges`** (stages 4 to 6, Phase 7) joins the reviewed list in `charge-writers.test.ts` and holds the order's row first.
+- **The `credit` line inside a charge** is still stage 6's (`store_charges` refuses a charge that carries credits).
+- **No screen calls the ledger yet** (stage 9). No new Thai-facing string in this stage: `docs/platform/thai-review-products.md` is unchanged.
+- **For Korn, not blocking:** K11 (the VAT rate of money received before its charge exists), K12 (above), K13 (written-off credit in the books).
+
+**Before this goes to staging** (the owner's word): staging must be at 72 of 72. The migration deletes nothing: it adds two tables, two columns, a check on `order_charges` (which fails, with nothing changed, if a charge that is not a booking or an addition carries a deposit: count them first, expect 0), functions and two triggers.
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-3`) has its own stack, `Bike_Booking_phase3_s3`, on ports 634xx (API 63421, database 63422, shadow 63420, Studio 63423, mail 63424, analytics 63427, pooler 63429, inspector 63483), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. `Bike_Booking_phase3_s2b` (638xx) and another project's stack on the default ports were left alone.
+
+**Next:** stage 4, the status machine (migration 5).
+
 ## Phase 3, stage 2b: the order core and the test port (branch `platform/phase-3-stage-2b-core`, 25 Nov 2026)
 
 The third build stage of Phase 3 (`docs/phase-3-plan.md` §2, §3.3, §3.8 row 3, §4.2, §5.1, §8 row 2b). From `main` at `e2cf33d` (PR 77 merged; 71 migrations). **One migration, `20261125000100_platform_order_core.sql`.** **Migration on staging since 29 Nov 2026, 72/72** (see "On staging" below); **not on live.** It can delete rows (item 1); on staging it deleted none.
