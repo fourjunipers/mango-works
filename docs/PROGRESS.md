@@ -70,6 +70,13 @@ The fifth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §2.6, §3.4, §
 | 29 | `pick_up` without its lock timeout | grants and lock timeouts |
 | 30 | order-core: the one-row cancel core locks only its own product (the flaky test) | order-core › the one-row cancel core waits for the other product's lock |
 
+**Results** (30 Nov 2026, this worktree's stack)
+
+- `npm run typecheck`, `npm run lint`: clean in every workspace.
+- `npm test`: marketplace 370, platform 698, `@mango/booking` 39, `@mango/core` 736, `@mango/db` 11.
+- **Platform database suite, once, on its own, on a fresh `supabase db reset` (74 migrations): 957 of 957 passed, 34 files, 32 minutes; the database's deadlock counter 0 after.** No other database suite was running on the machine. 45 tests are new, in two new files.
+- A first full run stalled: the race test called the cron's `release_expired_holds()`, which sweeps every shop with no lock timeout and waited behind other files' gates. The race now sweeps its own shop (the same code). That run also showed `payments.test.ts`'s static list needing `order_money_core` in place of `order_money` (the sums moved there).
+
 **Decided in this stage, for the owner to see** (the plan did not settle these)
 
 - **Archiving is refused while a cash deposit is held or a card hold is open** (`deposit_held`). Decision 37 keeps deposits out of the balance, so the plan's rule (credit, open balance, open chargeback) would archive an order whose deposit the shop still holds. Say if it should archive anyway.
