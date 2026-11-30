@@ -1,7 +1,12 @@
 import { z } from "zod";
-import { typedWhole, wholeNumber, type RenewalKind } from "./fleet";
+import {
+  hasLeftFleet,
+  typedWhole,
+  wholeNumber,
+  type RenewalKind,
+} from "./fleet";
 import { parseWholeInRange } from "./number-input";
-import type { CalendarDate } from "./shop-time";
+import { addCalendarDays, type CalendarDate } from "./shop-time";
 
 /**
  * Tax and insurance renewals (SPEC › Fleet › Tax and insurance log, Renewal
@@ -92,6 +97,30 @@ export function renewalsToShow<T extends Renewal>(
     (a, b) =>
       a.expires_at.localeCompare(b.expires_at) || a.id.localeCompare(b.id),
   );
+}
+
+/**
+ * Whether a unit's renewals belong on the dashboard. Sold and retired
+ * vehicles have left the fleet; a lost one is not coming back to be renewed
+ * either (owner, 30 Nov 2026). Only the dashboard read uses this: the
+ * vehicle's own page still shows its renewals.
+ */
+export function renewalsOnDashboard(status: string): boolean {
+  return !hasLeftFleet(status) && status !== "lost";
+}
+
+/**
+ * The last day a renewal can be listed ahead of its expiry: today plus the
+ * largest reminder day. Null when the shop has no reminder days (a renewal
+ * then shows only once it has expired).
+ */
+export function renewalWindowEnd(
+  today: CalendarDate,
+  reminderDays: readonly number[],
+): CalendarDate | null {
+  return reminderDays.length > 0
+    ? addCalendarDays(today, Math.max(...reminderDays))
+    : null;
 }
 
 export { isoDate };

@@ -1579,3 +1579,6 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `OrderPage.picker.date` | Date | วันที่ |
 | `OrderPage.picker.time` | Time | เวลา |
 | `OrderPage.notes.title` | Notes | บันทึก |
+| `Maintenance.showingFirst` | Showing the first {count}. Refine your search. | แสดง {count} รายการแรก โปรดค้นหาให้เจาะจงขึ้น |
+| `Dashboard.overdueServicesLater` | Overdue services come in a later update. | เซอร์วิสที่เกินกำหนดจะมาในการอัปเดตครั้งต่อไป |
+| `Dashboard.renewalsRange` | Renewals listed up to {to}, your first reminder day. | แสดงการต่ออายุถึงวันที่ {to} ซึ่งเป็นวันเตือนแรกของร้าน |
