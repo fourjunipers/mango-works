@@ -13,6 +13,126 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 4: the status machine (branch `platform/phase-3-stage-4-status`, 30 Nov 2026)
+
+The fifth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §2.6, §3.4, §3.5, §6.3, §6.4, §8 row 4, §9.2 ⚑ 9, §14; `docs/platform/3m-open-points.md` point 3). From `origin/platform/phase-3-stage-3-ledger` at `299c7d6` (PR 88, in its final re-check, not merged yet). **One migration, `20261201000100_platform_order_status.sql`. Local only: not on staging, not on live.** **Built on Opus** (Mark, 30 Nov 2026: stages 4, 5, 6 and stage 8's job SQL are Opus builds with an independent Fable review and re-check before merge; plan §8 and §14 say so).
+
+**What the migration adds**
+
+1. **The transitions**, each `security definer`, empty search path, `lock_timeout = '6s'`, answers returned (never raised): `platform.pick_up` (reserved → out; pickup blockers; items for sale handed over), `revert_pickup` (out → reserved; items for sale back when nothing of the order is out or returned), `return_rental` (out → returned; late charge after the grace, waivable; never refused for being late; clipped at the unit's next block), `revert_return` (returned → out; voids the return's late charge, refused `charge_has_money` with money on it, `unit_taken` if the freed time was booked since), `archive_order` (with `platform_private.archive_core` for the 7-day job) and `unarchive_order`.
+2. **Who may:** pick up and return, the server and any owner, manager or staff member (Moto Mangos orders too: it happens at the counter); reverts, owners and managers, and staff with `staff_can_revert`, never the server; archive and unarchive, the server, owners and managers; waiving a late charge, owners and managers, and staff with `staff_can_waive_late_charge`, never the server.
+3. **Reads:** `platform_private.order_state()` (reserved, picked_up, returned, mixed for a booked order; the stored status otherwise), `platform_private.pickup_blockers()` and `platform.pickup_blockers()` for the order page (no customer, no unit, a shortage, a unit not active, a unit still out on another rental). `platform.order_money()` gains `state`; its sums now come from `platform_private.order_money_core()`, which the archive rule reads.
+4. **The archive rule:** returned, and no credit, nothing open, no open chargeback, **and no deposit held or card hold open** (decided here; see below).
+5. **A lost vehicle brought back late is returned** (§6.3): `unit_blocks_guard` re-created (now reading the caller through `app_uid()`): `return_rental` sets a transaction-local marker naming the reservation and may lengthen that reservation's out allocation on a **lost** unit. Every other lengthening on a sold, retired or lost unit is refused as before.
+6. **`cancel_order` re-created: the no-show rule by channel.** On a Moto Mangos order a no-show only from the first rental's start plus the shop's grace (`too_early_for_no_show` before); any time on every other channel. Table checks tie `cancelled_by = 'system'` to `cancel_reason = 'expired'` and `no_show` to the reason.
+7. **Columns:** `tenants.late_return_grace_minutes` (default 60; no writer until migration 9), `rentals.return_id` and `return_charge_id` (what a return wrote), `stock_movements.order_line_id`.
+8. **`store_charges` re-created** with the kinds it accepts (a `late_return` charge).
+9. **Renewal reminders leave lost vehicles out** (Mark, 30 Nov 2026): `platform_private.queue_renewal_notifications()` re-created with `lost` beside `sold` and `retired` (so also out of the "expired" message and the digest). Back to active, the unit is in the list again from the next run. The dashboard's renewal list is fixed to match in a separate PR.
+
+**Lock order.** Each transition: the product-and-location advisory locks of the order's live reservations (and those it makes live again, and the places of items for sale it moves), sorted once and read again; the unit locks of the blocks it changes; then the order's row `for no key update`, units `for key share`, rentals, reservations, blocks, charges, lines, stock movements. Then it settles a run-out hold with every lock held, and reads its rentals and reservations again under the order's row (`try_again` if anything moved). `return_rental` and `revert_return` write `order_charges` and hold the order's row first (on the reviewed list of `charge-writers.test.ts`).
+
+**Also in this PR:** the flaky stage 2b gate test (order-core › "the one-row cancel core: while someone holds the OTHER product's lock it waits…", PR 91's CI run 46351646159) now waits until the call's own statement is running before giving it the 5-second window to be seen in its lock wait, and reads the order while it waits through the file's open session (well inside the 6-second lock timeout). Red with the cancel core taking only its own product's lock; green 10 runs in a row on this stack. Root `CLAUDE.md`: the ledger sentence from PR 88 ends with a full stop.
+
+**Found by the races and fixed before the PR:** `return_rental`, `pick_up` and `revert_pickup` chose their rentals before taking any lock and did not read that list again under the order's row: a `return_rental` racing a `revert_pickup` answered ok and stamped a return on a rental that was back to reserved. Each now reads its rentals again under the order's row (`try_again` if they changed).
+
+**Each key test fails with its fix removed** (30 Nov 2026, this worktree's stack). 30 fixes were removed one at a time in the local database, the test that must catch each was run, and the fix put back (its MD5 checked); **all 30 went red**. Two first went green and their tests were strengthened: the late charge's end (a wrong-end case added) and two `it.each` cases a filter could not select (now named tests).
+
+| # | Fix removed | Test that fails |
+| --- | --- | --- |
+| 1 | `return_rental` does not read its rentals again under the order's row | races: `return_rental` against `revert_pickup` (the bug the race found) |
+| 2 | `pick_up` does not settle a run-out hold first | `pick_up` settles it first |
+| 3 | `archive_core` does not settle a run-out hold first | `archive_order` settles it first |
+| 4 | `pick_up` does not ask the pickup blockers | pickup blockers (each kind) |
+| 5 | `pickup_blockers` without `unit_out` | each blocks (a unit still out) |
+| 6 | `pickup_blockers` without `no_customer` | each blocks (no customer) |
+| 7 | `pick_up` does not check `before_pickup_time` | a pickup before the block has started |
+| 8 | the late rule ignores the grace | within the grace: no charge, `not_late` |
+| 9 | a late return taken with no charge | past the grace: `late_charge_needed` |
+| 10 | a waiver without `staff_can_waive_late_charge` | waived: refused with the setting off |
+| 11 | the late return not clipped at the next block | clipped at the start of the unit's next block |
+| 12 | the late charge's period end not checked | a late charge not from the end to the return time (case added after this mutation first went green) |
+| 13 | `unit_blocks_guard` without the return-path exception | a lost vehicle found and brought back late |
+| 14 | `unit_blocks_guard` without the marker check | any other lengthening on a lost unit (a direct lengthening while out added for it) |
+| 15 | `revert_return` ignores money on the charge | `charge_has_money` |
+| 16 | `revert_return` does not void the charge | revert_return voids the late charge |
+| 17 | `revert_return` does not put the block back | `unit_taken` when the freed time was booked since |
+| 18 | a revert without `staff_can_revert` | reverts by role and setting |
+| 19 | archive: credit not checked | the archive rule |
+| 20 | archive: an open chargeback not checked | the archive rule |
+| 21 | archive: a deposit held not checked | the archive rule |
+| 22 | archive: the state not checked | the archive rule |
+| 23 | `cancel_order`: no-show any time on Moto Mangos | Moto Mangos: a no-show from pickup plus grace |
+| 24 | `pick_up` does not take items for sale out of stock | handed over with the pickup |
+| 25 | `revert_pickup` does not put them back | handed over with the pickup |
+| 26 | `order_state` counts a handed-over item as reserved | items for sale and the derived state |
+| 27 | `queue_renewal_notifications` without `lost` | a lost unit gets no renewal reminder |
+| 28 | the who-and-why table checks dropped | staff pick customer or shop; the table ties them |
+| 29 | `pick_up` without its lock timeout | grants and lock timeouts |
+| 30 | order-core: the one-row cancel core locks only its own product (the flaky test) | order-core › the one-row cancel core waits for the other product's lock |
+
+**Results** (30 Nov 2026, this worktree's stack)
+
+- `npm run typecheck`, `npm run lint`: clean in every workspace.
+- `npm test`: marketplace 370, platform 698, `@mango/booking` 39, `@mango/core` 736, `@mango/db` 11.
+- **Platform database suite, once, on its own, on a fresh `supabase db reset` (74 migrations): 957 of 957 passed, 34 files, 32 minutes; the database's deadlock counter 0 after.** No other database suite was running on the machine. 45 tests are new, in two new files.
+- A first full run stalled: the race test called the cron's `release_expired_holds()`, which sweeps every shop with no lock timeout and waited behind other files' gates. The race now sweeps its own shop (the same code). That run also showed `payments.test.ts`'s static list needing `order_money_core` in place of `order_money` (the sums moved there).
+
+**After the independent review of PR 94 (30 Nov 2026): MERGE AFTER FIXES.** The migration was still local only, so it was edited in place (no new migration).
+
+| Fix | Test | The mutation that turns it red |
+| --- | --- | --- |
+| 1. **Items for sale can't be faked as handed over.** Only `pick_up` and `revert_pickup` name an order line on a stock movement: the members' insert policy gains `order_line_id is null`, a table check allows a line only on `sold` and `returned`, and every sum by line (in `order_state`, `pick_up`, `revert_pickup`) counts only those two kinds | An owner's and a manager's movement naming a line refused (42501), the server's refused by the check (23514); the pickup still hands the line over | The policy without `order_line_id is null`; separately, the check dropped. (The sums' kind filter is behind both and has no test of its own: nothing can write another kind on a line now) |
+| 2. **`pick_up` works out the sale place again under the order's row** when the call did not name it, `try_again` if it moved | `move_unit` against `pick_up` on an order with an item for sale, 4 rounds × 3 shops: the item leaves from where the reservation was when the pickup held its locks (judged by the audit events' order) | The re-read removed, with a 3-second pause after the unlocked reads (as the review reproduced it). With the same pause and the fix kept, it stays green |
+| 3. **No sale or retirement while a unit is out** (Mark, 30 Nov 2026): `units_guard` re-created, `unit_is_out`; lost stays allowed | Sold and retired refused while out, even past the end; allowed after the return; lost allowed while out and the late return works (replaces the test that pinned "sold while overdue") | The `unit_is_out` refusal removed |
+| 4. **`pick_up`'s re-read under the order's row now has tests** | `pick_up` against `pick_up` with an item for sale (one ok, the item leaves stock once); "pick up everything" against `revert_pickup` of one rental (an ok pickup after the revert leaves nothing reserved) | The re-read removed: both red (the second also with no pause) |
+| 5. **The archive rule's open card hold now has a test** | A card hold open: `deposit_held`; released: archived | `holds_open` dropped from the rule |
+| 6. Plan §4.3's archive row says its class 1 locks (from live reservations, to settle a run-out hold); root `CLAUDE.md` has a line on the six status functions | (docs) | — |
+| 7. The race test's always-true `seen.size > 0` removed; the comment says what each round proves | (test) | — |
+| 8. `revert_return` reads the rental's status again under the order's row (before stage 5's `cancel_rental`) | No test until something can cancel a rental under that row (stage 5) | — |
+
+**9 mutations, all red as they must be** (30 Nov 2026), each put back and its MD5 checked; plus one control that must stay green (the pause alone).
+
+**Results after the fixes** (this worktree's stack, reset first): `order-status` 42, `order-status-races` 9, and `order-core`, `fleet`, `fleet-rework`, `gear-stock-rework`, `products-stage-b`, `unit-lock-rules`, `default-grants`, `caller-functions`, `charge-writers` (261 together), all passing. Typecheck and lint clean. The full database suite was not run again locally (CI runs it).
+
+**Recorded by that review, not fixed** (plan §14)
+
+- **With `staff_can_change_price` (stage 5):** a late charge of 1 minor unit sidesteps `staff_can_waive_late_charge`, for staff and the server: the same class as caller-supplied prices; handle the two together.
+- **Stage 6 (`edit_return_time`):** credit goes straight onto a new late charge, after which the return can't be reverted (`charge_has_money`): a mistaken late return on an order with credit has no way out until then.
+- **`revert_return` answers `not_returned` before any lock**, so it does not settle a run-out hold on a rental that was never returned (the next call that takes the order's row does).
+- **The lost-unit marker's clear is belt and braces:** a failure between setting and clearing it is undone with the inner block's subtransaction.
+- **No test catches a swapped lock order in `revert_return`:** its lock order rests on review.
+- **Stage 8:** the 7-day job must call `archive_core()` without taking the order's row itself first (a `skip locked` row lock and then `archive_core()` would ask for product locks after the row; it would answer `try_again`).
+- **3M:** staff may pick up and return a Moto Mangos order, and the server any order: wider than plan §3.9's last bullet; settle at 3M.
+- **The server is not held by the members' insert policy** on `stock_movements`: the table check (a line only on `sold` or `returned`) is what holds it.
+
+**Decided in this stage, for the owner to see** (the plan did not settle these)
+
+- **Archiving is refused while a cash deposit is held or a card hold is open** (`deposit_held`). Decision 37 keeps deposits out of the balance, so the plan's rule (credit, open balance, open chargeback) would archive an order whose deposit the shop still holds. Say if it should archive anyway.
+- **A return before the booked end frees the unit from the return time plus its buffer, and moves no money.** Crediting or refunding the unused part is `return_early` (stage 6).
+- **A pickup before the booking's block has started (its before-buffer included) is refused, `before_pickup_time`.** Handing a bike out earlier would leave it out with no block, open to another booking; change the dates first (stage 5).
+- **A late charge** is priced by `@mango/core` and sent with the recorded return time; the database checks it is a `late_return` charge above 0 whose lines run from each returned rental's end to that time, and that it adds up (`store_charges`). **A waiver** is a `late_return` charge of 0 with the reason in its snapshot. **The server can't waive** (a person's decision, with the setting).
+- **A vehicle's extras that are out go back with it** (and are picked up with it); a gear rental is returned whole.
+- **Items for sale** are handed over with the order's first pickup, from the one place of its live reservations (else `location_needed`, or `location_id` in the call), and come back with `revert_pickup` only when nothing of the order is out or returned. An order whose only booked thing is items for sale, handed over, reads `returned`.
+- **Reverts are never the server's** (a person correcting a mistake): `revert_pickup` and `revert_return` have no grant to the service role.
+- **`late_return_grace_minutes` is added in this migration** (the plan put the order settings in migration 9): stage 4 needs it for the late charge and the no-show rule. Its writer stays in migration 9.
+- **`cancel_order` keeps its defaults** (`shop` / `shop_request` for a member, `customer` / `customer_request` for the server) when nothing is sent; the database refuses `system` and `expired` from anyone. Stage 9's Cancel dialog makes staff pick both (§9.2 ⚑ 9).
+- **`order_money()` now answers `state` too.**
+
+**Recorded for later stages** (plan §14)
+
+- **Phase 7:** what closes a lost dispute. Stage 4 refuses archiving while a chargeback is not reversed, so an order with a lost dispute stays unarchivable until Phase 7 decides how a lost dispute ends (paid again, or written off).
+- **Stage 5:** `restore_order` clears `cancelled_by`, `cancel_reason` and `no_show` together (the new table checks). `cancel_order` reads the pickup time for the no-show rule before its locks; only stage 5's date changes move it.
+- **Stage 6:** `revert_return` puts each block back to `upper(block_period)` (the booked end), so `extend_rental` must keep `block_period` in step; a swap's old reservation (left `returned`) must not be reverted with the new one (today `revert_return` reverts every `returned` reservation of the rentals that one return wrote).
+- **Stage 7:** the at-risk read shows a clipped turnaround (`return_rental` answers `clipped_unit_ids`; the clip is in the blocks).
+- **Stage 8:** the 7-day job calls `platform_private.archive_core()`; `late_return_grace_minutes` gets its writer.
+- **No new Thai-facing string** in this stage (database only): `docs/platform/thai-review-products.md` is unchanged.
+
+**Before this goes to staging** (the owner's word): staging must have stage 3's migration first. The migration deletes nothing; it adds three columns, two checks on `orders` (which fail, with nothing changed, if a canceled order has `cancelled_by = 'system'` without `expired`, or `no_show` out of step with its reason: count them first, expect 0), functions, and re-creates five functions behind an MD5 guard.
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-4`) has its own stack, `Bike_Booking_phase3_s4`, on ports 635xx (API 63521, database 63522, shadow 63520, Studio 63523, mail 63524, analytics 63527, pooler 63529, inspector 63583), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stacks on 634xx (stage 3), 637xx (review of PR 88) and another project's on the default ports were left alone.
+
+**Next:** the Fable re-check of the fixes; then stage 5 (order edits, migration 6).
+
 ## Phase 3, stage 9 prep: order page components, no data (branch `platform/order-page-components`, 30 Nov 2026)
 
 The order page's presentational parts, built ahead of stage 9 from `docs/design/order-screen-prototype.html` and `docs/phase-3-plan.md` §9.1, §9.2 and §6.4 › The deposit on an order. **No data, no route, no server action, no migration**: stage 9 connects them to stage 7's reads.

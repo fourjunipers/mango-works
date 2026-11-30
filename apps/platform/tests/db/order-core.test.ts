@@ -39,6 +39,7 @@ import {
   sqlBackground,
   type TestTenant,
   type TestUser,
+  watch,
 } from "./helpers";
 
 vi.setConfig(GATE_TIMEOUTS);
@@ -2372,10 +2373,25 @@ describe("a run-out hold over two products is settled under both products' locks
           ${callOf(tenant, scene).replace("select platform", `select /* ${waiter} */ platform`)}
           commit;`);
         // It waits for that lock, and nothing of the order is settled yet.
+        // First its own statement must be running: on a slow machine the
+        // session's start (a docker exec) can take seconds, and that time is
+        // not the call's (PR 91's CI run 46351646159 gave up there). Only
+        // then is it given WAIT_SEEN_WITHIN to be seen in its lock wait. A
+        // call that does not wait for the other product's lock ends at once
+        // and fails here, either way.
+        await holding(waiter, call);
         await seenWaitingForLock(waiter);
-        expect((await orderRow(id)).status, tenant.slug).toBe("new");
-        expect(await statesOf(id), tenant.slug).toEqual(["held", "held"]);
-        expect(blocksOf(id), tenant.slug).toBe("2");
+        // Looked at through the file's open session, so the call is still
+        // well inside its 6-second lock timeout when the gate opens.
+        const seen = await watch(`
+          select o.status || ' ' ||
+            (select string_agg(r.state, ',' order by r.created_at, r.id)
+              from platform.reservations r where r.booking_id = o.id) || ' ' ||
+            (select count(*) from platform.unit_blocks b
+              join platform.reservations r on r.id = b.reservation_id where r.booking_id = o.id)
+          from platform.orders o where o.id = '${id}';`);
+        expect(seen.failed, tenant.slug).toBe("");
+        expect(seen.out, tenant.slug).toBe("new held,held 2");
         await gate.open();
         const [held, done] = await Promise.all([holder, call]);
         expect(held.failed, tenant.slug).toBe("");

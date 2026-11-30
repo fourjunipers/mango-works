@@ -199,6 +199,8 @@ export type Money = {
   deposit_held: number;
   holds_open: number;
   open_chargeback: boolean;
+  /** The order's derived state (order_state(), stage 4). */
+  state?: string;
   charges: {
     charge_id: string;
     kind: string;

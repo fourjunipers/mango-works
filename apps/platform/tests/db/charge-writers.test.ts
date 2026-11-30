@@ -68,22 +68,33 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform_private.settle_order_hold": {
     how: "held",
     callers: [
+      "platform.pick_up",
+      "platform.return_rental",
+      "platform.revert_pickup",
+      "platform.revert_return",
+      "platform.unarchive_order",
+      "platform_private.archive_core",
       "platform_private.assign_units",
       "platform_private.cancel_reservation",
       "platform_private.confirm_hold",
       "platform_private.reserve_core",
     ],
     reason:
-      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its four callers takes just before.",
+      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its callers takes just before (stage 4 added the six status functions, 20261201000100).",
+  },
+  "platform.revert_return": {
+    how: "takes",
+    reason:
+      "Stage 4 (20261201000100): voids the return's late charge (only one with no money on it) after taking the order's row `for no key update`, first of the rows.",
   },
   "platform_private.store_charges": {
     how: "held",
-    callers: ["platform_private.reserve_core"],
+    callers: ["platform.return_rental", "platform_private.reserve_core"],
     // reserve_core() first calls it with p_store false, before any lock: it
     // checks the charges and writes nothing.
     notACall: /platform_private\.store_charges\([^;]*?, false\)/g,
     reason:
-      "Inserts a new order's charges. Its one caller, reserve_core(), stores them after it has inserted the order (a row no other transaction can see or wait for).",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for); return_rental() stores a late charge under the order's row, which it took first.",
   },
 };
 
