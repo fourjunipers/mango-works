@@ -13,6 +13,100 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 5: order edits, add to order, coupon swap (branch `platform/phase-3-stage-5-edits`, 1 Dec 2026)
+
+The sixth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §3.3, §5.2, §5.3, §6.3, §6.4 "Credit", §8 row 5, §14). From `origin/main` at `859e79a` (74 migrations). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261202000100_platform_order_edits`, local only** (no staging, no live).
+
+**What the migration adds**
+
+- **Guard** (MD5) that `reserve_core`, `cancel_order` and `store_charges` are as stage 4 left them.
+- **`rentals.canceled_at` and `order_charges.voided_at`**, written by triggers in the transaction's own time (`now()`), so everything one `cancel_order()` took carries the order's `canceled_at`: `restore_order()` brings back exactly that.
+- **`order_charges_guard`** (§14, review of PR 88): a charge's amounts, kind, dates and snapshot never change after insert, for any role (`charge_fixed`); a credit charge (total below 0) that a refund or write-off settled can't be voided (`credit_refunded`).
+- **`store_charges` re-created**: kinds `addition` and `difference`; a difference may be below 0 (a credit) and then every rate group, its VAT, net and what is not taxable are 0 or below and add up to its total (§14); `credit` lines (0 or below) only in a difference; a difference carries no deposit (decision 37).
+- **`replace_charges()`**: the charges an edit re-prices, each sent with the money the caller saw on it, checked again under the order's row (`charges_changed`); the ones with no money are voided, the ones with money stay and the caller sends a difference beside them (S5).
+- **`reserve_core` re-created with a fourth action, `add`**: lines added to an order there is (draft, held or booked, picked up or not) through the same pick, locks and checks; a held order's new lines run out with the order; the order is read again under its row (`try_again`); **200 lines per order** at most (`too_many_lines`); the pick ranks the free units once per product, place and window in an attempt, and the under-lock re-check asks only of the picked units (see "the 200-line test").
+- **Order functions:** `save_order` (lines added, or customer, notes and re-priced charges), `add_to_order` (booked orders only; `addition` or `difference` charges), `change_rental_dates` (keeps each unit when free, else another unit of the same product and place, chosen before the locks and checked under them), `cancel_rental` (one rental with its extras; the coupon re-decided on what is left), `unreserve_order` (booked → draft), `restore_order` (canceled → draft, un-voiding what the cancel voided), `swap_order_coupon` (§5.2: both coupon rows in id order; the old use given back first). Each with `lock_timeout = '6s'`, the order's row before any charge write, and a run-out hold settled and kept.
+- **`cancel_order` re-created**: the no-show rule's pickup time is read again under the order's row; a date change between the unlocked read and the cancel answers `try_again` (§14, stage 4).
+
+**Outside the migration**
+
+- **`chargeDifference(old, next)`** in `@mango/core` (`charge-difference.ts`): per rate group, new less old, in whole minor units; one difference when every rate moved the same way, two (up, then down) when not, each all of one sign.
+- **`editCharges()`** in `@mango/booking` (`order-edits.ts`, server-only): what an edit sends (`replace` and `charges`) from the stored charges and the server's new quote.
+- **A line for N bikes is billed one line per bike** (`bookingChargeOf`, §14): each names its own rental; amounts shared out in whole minor units, the first lines taking the remainder. `bookAsStaff` and `bookOnline` pass each line's N rentals.
+- `charge-writers.test.ts` reviews the new writers (`replace_charges`, `restore_order`, and the new callers of `store_charges` and `settle_order_hold`); `default-grants.test.ts` lists the two new triggers.
+
+**Decisions the plan did not settle (for the Fable review and Mark)**
+
+1. **Where the price check lives.** The database cannot price (quote() is TypeScript), so the check lives in the server: `bookAsStaff`, `bookOnline` and the edit helpers price with `@mango/core` from the database's own inputs, and no amount comes from the browser. **What stays open:** a staff member who calls PostgREST directly with their own sign-in can still send any price, and a late charge of 1 minor unit still sidesteps `staff_can_waive_late_charge` (§14, review of PR 94). Closing that needs a trusted signer between the server and the database: the platform app holding the service role (today "the app never uses it", and it is never set on Netlify), or a key the database can check (no secrets in the database: Vault is barred). **Not built; for Mark.** `staff_can_change_price` is therefore not enforced by the database in this stage.
+2. **save_order's shape.** Lines are added through `reserve_core` (draft, held or booked); the customer, the notes and re-priced charges in a second form; dates through `change_rental_dates`, rentals through `cancel_rental`, the coupon through `swap_order_coupon`. A customer change and added lines are never in one call.
+3. **A paid charge is kept; an unpaid one voided** (`replace_charges`), including an unpaid credit charge from an earlier edit (it is re-priced away).
+4. **The 200-line cap is per order**, however many calls made it (`too_many_lines`).
+5. **An addition takes no coupon** and changes no coupon use; the caller re-prices.
+6. **`change_rental_dates` on rentals not picked up only** (`not_editable` when out or returned: an extension is stage 6's). Extras whose dates were their vehicle's move with it unless named. Buffers stay what they were. A replacement unit is the free one with the lowest lock key (no best fit).
+7. **`cancel_rental`**: refuses the order's last rental (`last_rental`: cancel the order); a block that has started is clipped at now, as `cancel_order` does; `coupon_amount` null gives the use back.
+8. **`unreserve_order`**: members only, counter and phone orders only (an online order is never a draft); charges kept.
+9. **`restore_order`**: not for an online hold that ran out (`not_restorable`); the server may restore as it may cancel.
+10. **`swap_order_coupon` on a draft** changes only the coupon recorded on the order (a draft holds no use); on a held order it gives the old use back and takes the new one under both rows.
+
+**Tests** (local stack `Bike_Booking_phase3_s5`)
+
+- **`tests/db/order-edits.test.ts`** (26): `store_charges`' signs on a credit (a group against the sign, parts pulling apart, what is not taxable, a deposit, a difference of nothing, a credit line outside a difference); the two guards on `order_charges`; `add_to_order` on a reserved and a picked-up order, its refusals and the 200-line cap; `save_order` (a held order's new lines run out with it, `hold_expired` settled and kept, a draft, a customer change against the coupon's per-customer limit); `change_rental_dates` (its unit kept, another taken, `unavailable`, an out rental refused, a paid and an unpaid charge re-priced, `charges_changed`, a draft); `cancel_rental` (its credit pays an addition, `last_rental`, the coupon's amount re-decided, `revert_return` beside it); `unreserve_order`; `restore_order`; `swap_order_coupon` (A → B, the same coupon, none, a used-up coupon, a hold running out); a repeated hold then confirm.
+- **`tests/db/order-edits-races.test.ts`** (14), each call in its own session released from a gate, the deadlock count and `brokenInvariants()` checked after: the gate test (`save_order` adding a rental against `pick_up`, 6 rounds a shop, 3 shops); `change_rental_dates` and `cancel_rental` each against `pick_up`, `return_rental`, the hold sweep and a payment or refund; coupon swaps A → B against B → A and against a booking taking B's last use; the no-show against a date change. **Two ordered tests** hold the window a race leaves to chance: the first call commits while the second, having read the order unlocked, waits for its locks (a cancel under an addition; a date change into the future under a no-show), so the re-read under the order's row is what answers `try_again`.
+- **`@mango/core`**: `charge-difference.test.ts` (9, one of them 500 generated rounds). **`@mango/booking`**: `order-edits.test.ts` (5) and the N-bike split in `charges.test.ts`.
+- The reviewed lists: `charge-writers.test.ts` and `default-grants.test.ts`.
+- On a fresh `supabase db reset`: the two new files with order-core, order-status, coupons, payments, caller-functions, lock-strength and the reviewed lists, 302 of 302. Before it, a run of order-core, reservations, availability, coupons, product-extras, order-status and order-edits: 348 of 348. CI runs the whole suite.
+
+**Mutation checks** (each rule removed in the database, the tests that should catch it run, the function put back)
+
+**29 of 29 killed.**
+
+| # | Function | Rule removed | Result |
+| --- | --- | --- | --- |
+| 1 | `replace_charges` | money on a replaced charge not compared | killed |
+| 2 | `replace_charges` | a paid charge voided too | killed |
+| 3 | `order_charges_guard` | a charge's total may change | killed |
+| 4 | `order_charges_guard` | a refunded credit charge may be voided | killed |
+| 5 | `store_charges` | a rate group against the credit's sign | killed |
+| 6 | `store_charges` | a credit line on any charge | killed |
+| 7 | `store_charges` | a deposit on a difference | killed |
+| 8 | `reserve_core` add | a run-out hold carried on | killed |
+| 9 | `reserve_core` add | no 200-line cap per order | killed |
+| 10 | `reserve_core` add | a held order's new lines get an expiry of their own | killed |
+| 11 | `reserve_core` add | the status not read again under the order's row | killed |
+| 12 | `add_to_order` | a draft taken | killed |
+| 13 | `change_rental_dates` | its own unit never kept | killed |
+| 14 | `change_rental_dates` | an out rental moved | killed |
+| 15 | `change_rental_dates` | a run-out hold carried on | killed |
+| 16 | `change_rental_dates` | replaced charges not checked under the row | killed |
+| 17 | `cancel_rental` | the order's last rental cancelled | killed |
+| 18 | `cancel_rental` | an out or returned rental cancelled | killed |
+| 19 | `cancel_rental` | the coupon's use keeps its old amount | killed |
+| 20 | `restore_order` | every cancelled rental restored, not only this cancel's | killed |
+| 21 | `restore_order` | the charges left void | killed |
+| 22 | `swap_order_coupon` | the old use kept | killed |
+| 23 | `swap_order_coupon` | uses not counted | killed |
+| 24 | `swap_order_coupon` | a run-out hold carried on | killed |
+| 25 | `save_order` | a new customer past the coupon's per-customer limit | killed |
+| 26 | `unreserve_order` | the coupon's use kept | killed |
+| 27 | `cancel_order` | the no-show's pickup not read again under the row | killed |
+| 28 | `rentals_canceled_at` | the clock instead of the transaction's time | killed |
+| 29 | `reserve_core` pick | picked units not checked against the other picks | killed |
+
+Three survived the first pass and were answered with tests, not by loosening anything: **5** (every bad credit the test sent was also refused by the VAT's sign or the sums; two cases now reach only the group's own check), **11** and **27** (the race seldom hit the window; the ordered tests above hold it open). Mutation 15's first run hung: not the mutation, but the harness's test-name filter, whose `;` Windows' `cmd.exe` split; its filter has none now.
+
+**Recorded for later stages**
+
+- **Mark:** the price check (decision 1 above).
+- **Stage 6:** `extend_rental` and a swap must keep `rentals.canceled_at` / `voided_at` meaningful (they are written by trigger, so nothing to do unless a function sets status outside a cancel); `change_rental_dates` on an out rental is `extend_rental`'s.
+- **Stage 9:** the order page calls `editCharges()` with the stored charges (`order_money()`'s `allocated`) and the server's new quote, and answers `charges_changed` by pricing again.
+- **Extras for an existing vehicle** (`parent` naming a rental already on the order) are not taken by `add_to_order` yet: a new extra goes with a new vehicle line only.
+- **`revert_return`'s status re-read** (stage 4 fix 8) is not reachable through `cancel_rental`, which refuses a returned rental; the test shows the two in sequence.
+- The pick's ranking is kept per product, place and window: an order of 200 different products gains nothing from it (each line still lists its own product's free units).
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-5`) has its own stack, `Bike_Booking_phase3_s5`, on ports 634xx (API 63421, database 63422, shadow 63420, Studio 63423, mail 63424, analytics 63427, pooler 63429, inspector 63483), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stacks on 635xx (stage 4), 637xx (review of PR 94) and another project's on the default ports were left alone.
+
+**Next:** the Fable review and re-check of this PR; then stage 6 (rental changes and long rentals, migration 7).
+
 ## Phase 3, stage 4: the status machine (branch `platform/phase-3-stage-4-status`, 30 Nov 2026)
 
 The fifth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §2.6, §3.4, §3.5, §6.3, §6.4, §8 row 4, §9.2 ⚑ 9, §14; `docs/platform/3m-open-points.md` point 3). From `origin/platform/phase-3-stage-3-ledger` at `299c7d6` (PR 88, in its final re-check, not merged yet). **One migration, `20261201000100_platform_order_status.sql`.** **Migration on staging since 30 Nov 2026, 74/74** (see "On staging" below); **not on live.** It deletes nothing and re-creates only the six functions its guards name; on staging the checks showed both. **Built on Opus** (Mark, 30 Nov 2026: stages 4, 5, 6 and stage 8's job SQL are Opus builds with an independent Fable review and re-check before merge; plan §8 and §14 say so).
