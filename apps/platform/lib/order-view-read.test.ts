@@ -317,6 +317,44 @@ describe("orderViewFrom", () => {
     expect(view.rentals[0].lines.map((l) => l.period?.n)).toEqual([1, 2, 2, 3]);
   });
 
+  it("two long rentals picked up on different days: each numbers its own months", () => {
+    const charge = (id: string, kind: "booking" | "period", due: string) => ({
+      id,
+      kind,
+      status: "open" as const,
+      due_at: due,
+      priced_at: "2026-10-01T03:00:00Z",
+      created_at: "2026-10-01T03:00:00Z",
+      total: 100000,
+      rate_groups: [],
+    });
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1"), rental("r2", { product_name: "Honda PCX" })],
+        charges: [
+          charge("c0", "booking", "2026-10-01T03:00:00Z"),
+          charge("a2", "period", "2026-11-01T03:00:00Z"),
+          charge("b2", "period", "2026-11-15T03:00:00Z"),
+          charge("a3", "period", "2026-12-01T03:00:00Z"),
+          charge("b3", "period", "2026-12-15T03:00:00Z"),
+        ],
+        lines: [
+          line("l0a", "c0", "r1"),
+          line("l0b", "c0", "r2"),
+          line("la2", "a2", "r1"),
+          line("lb2", "b2", "r2"),
+          line("la3", "a3", "r1"),
+          line("lb3", "b3", "r2"),
+        ],
+        money: { ...read().money, charges: [] },
+      }),
+      NOW,
+    );
+    expect(
+      view.charges.map((c) => `${c.id} ${c.name.kind === "month" ? c.name.n : "-"}`),
+    ).toEqual(["c0 1", "a2 2", "b2 2", "a3 3", "b3 3"]);
+  });
+
   it("the deposit: its own events, never owed once taken, never in due now or later", () => {
     const view = orderViewFrom(
       read({

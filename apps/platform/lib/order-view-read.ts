@@ -256,20 +256,35 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
   const isMonth = (c: OrderViewRead["charges"][number]) =>
     monthly &&
     (c.kind === "booking" || c.kind === "period" || c.kind === "extension");
-  const monthDues = [
-    ...new Set(
-      read.charges
-        .filter(isMonth)
-        .map((c) => Date.parse(c.due_at ?? c.created_at)),
-    ),
-  ].sort((a, b) => a - b);
+  // Each long rental's months run from its own pickup (PR 102), so a month
+  // is numbered among the month charges of the rental its period lines
+  // name (the first, for a charge over several rentals that start
+  // together), by distinct due date. A charge with no period line (an
+  // extension) is numbered among all of the order's month charges.
+  const dueOf = (c: OrderViewRead["charges"][number]) =>
+    Date.parse(c.due_at ?? c.created_at);
+  const monthCharges = read.charges.filter(isMonth);
+  const rentalOfCharge = new Map<string, string>();
+  for (const l of read.lines)
+    if (l.kind === "period" && l.rental_id && !rentalOfCharge.has(l.charge_id))
+      rentalOfCharge.set(l.charge_id, l.rental_id);
+  const ranked = (charges: typeof monthCharges) =>
+    [...new Set(charges.map(dueOf))].sort((a, b) => a - b);
+  const allDues = ranked(monthCharges);
   const monthOf = new Map(
-    read.charges
-      .filter(isMonth)
-      .map((c) => [
-        c.id,
-        monthDues.indexOf(Date.parse(c.due_at ?? c.created_at)) + 1,
-      ]),
+    monthCharges.map((c) => {
+      const rental = rentalOfCharge.get(c.id);
+      const dues = rental
+        ? ranked(
+            monthCharges.filter((x) =>
+              read.lines.some(
+                (l) => l.charge_id === x.id && l.kind === "period" && l.rental_id === rental,
+              ),
+            ),
+          )
+        : allDues;
+      return [c.id, dues.indexOf(dueOf(c)) + 1] as const;
+    }),
   );
   const charges: ChargeView[] = read.charges.map((c) => {
     let name: ChargeName;

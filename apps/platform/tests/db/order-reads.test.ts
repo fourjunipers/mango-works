@@ -34,7 +34,15 @@ import {
   service,
   vehicle,
 } from "./order-status";
-import { editReturnTime } from "./rental-changes";
+import {
+  charge,
+  editReturnTime,
+  longRental,
+  periodOf,
+  swapCharge,
+  swapUnit,
+} from "./rental-changes";
+import { chargesOf } from "./order-edits";
 import {
   atRisk,
   bookWithDeposit,
@@ -1302,5 +1310,120 @@ describe("timeline", () => {
       overdue: true,
     });
     expect(t.unassigned).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------------ PR 102's long-rental swap
+
+describe("the reads after a swap re-issues a long rental's later months (PR 102)", () => {
+  let shop: TestTenant;
+  beforeAll(async () => {
+    shop = await createTenant("reads-reissue");
+  });
+  afterAll(async () => {
+    await deleteTenant(shop);
+  });
+
+  it("order_view: voided months and their re-issues keep their numbers, the swap's period has none; timeline: both bikes", async () => {
+    const span = 30 * 24 * 60 * 60_000;
+    const old = await vehicle(shop);
+    const dear = await vehicle(shop);
+    const start = new Date(Date.now() - 10 * 86_400_000);
+    const bounds = [0, 1, 2, 3].map(
+      (i) => new Date(start.getTime() + i * span),
+    );
+    const r = await longRental(
+      shop,
+      old.id,
+      old.units[0],
+      bounds,
+      [3000, 3000, 3000],
+    );
+    const [, m2, m3] = r.chargeIds;
+    const at = new Date(Date.now() - 1000);
+    const seen = chargesOf(r.orderId)
+      .filter((c) => [m2, m3].includes(c.id))
+      .map((c) => ({ charge_id: c.id, allocated: c.allocated }));
+    const period = (from: Date, to: Date) =>
+      charge("period", [periodOf(0, dear.id, from, to, 6000)], {
+        due_at: from.toISOString(),
+      });
+    const done = await answer(
+      swapUnit(staff(shop), shop, r.orderId, r.rentalId, {
+        unit_id: dear.units[0],
+        was_unit_id: old.units[0],
+        at: at.toISOString(),
+        charge: swapCharge(dear.id, old.id, at, bounds[1], 4000, 2000),
+        replace: seen,
+        charges: [period(bounds[1], bounds[2]), period(bounds[2], bounds[3])],
+      }),
+    );
+    expect(done.ok, JSON.stringify(done)).toBe(true);
+
+    const view = orderViewFrom(
+      (await orderView(staff(shop), shop, r.orderId)) as never,
+      new Date(),
+    );
+    const names = view.charges.map(
+      (c) =>
+        `${c.kind} ${c.status.kind} ${c.name.kind === "month" ? c.name.n : c.name.kind}`,
+    );
+    expect(names.sort()).toEqual(
+      [
+        "booking due 1",
+        "period void 2",
+        "period void 3",
+        "period due 2",
+        "period due 3",
+        "swap due swap",
+      ].sort(),
+    );
+    const periods = view.rentals[0].lines
+      .filter((l) => l.kind === "period")
+      .map(
+        (l) =>
+          `${l.period?.n ?? "-"} ${l.void ? "void" : "live"} ${l.otherVehicle ? "other" : "own"}`,
+      );
+    expect(periods.sort()).toEqual(
+      [
+        "1 live own",
+        "2 void own",
+        "3 void own",
+        "2 live other",
+        "3 live other",
+        "- live other",
+      ].sort(),
+    );
+    // Totals leave the voided months out; the plate is the new bike's.
+    expect(view.totals.total).toBe(3000 + 2000 + 6000 + 6000);
+    expect(view.rentals[0].plate).toBe(
+      sql(`select plate from platform.units where id = '${dear.units[0]}';`)
+        .out,
+    );
+
+    // The timeline: the old bike's block ends at the swap (plus its
+    // buffer), the new bike's runs on; both name the order.
+    const tl = (await timeline(
+      staff(shop),
+      shop,
+      minutes(-60 * 24 * 12),
+      minutes(60 * 24 * 80),
+    )) as unknown as {
+      units: {
+        unit_id: string;
+        blocks: { order_id: string; state: string; ends_at: string }[];
+      }[];
+    };
+    const blocksOf = (unit: string) =>
+      tl.units.find((u) => u.unit_id === unit)!.blocks;
+    expect(blocksOf(old.units[0]).map((b) => [b.order_id, b.state])).toEqual([
+      [r.orderId, "returned"],
+    ]);
+    expect(Date.parse(blocksOf(old.units[0])[0].ends_at)).toBeLessThan(
+      Date.now() + 86_400_000,
+    );
+    expect(blocksOf(dear.units[0]).map((b) => [b.order_id, b.state])).toEqual([
+      [r.orderId, "out"],
+    ]);
   });
 });
