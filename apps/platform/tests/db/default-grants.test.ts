@@ -616,6 +616,9 @@ describe("availability: the stage 2 functions and the shop's two settings", () =
       // Behind platform.queue_renewal_notifications(), since Phase 1a.
       "platform_private.queue_renewal_notifications(timestamp with time zone)",
       "platform_private.shortage_demand(uuid,uuid,tstzrange)",
+      // In two checks on tenants (Phase 3 stage 8), so every writer of a
+      // shop's row evaluates it.
+      "platform_private.valid_day_list(integer[])",
     ]);
     expect(
       lines(`
