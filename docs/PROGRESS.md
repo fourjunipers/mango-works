@@ -15,7 +15,29 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 ## Phase 3, stage 6: rental changes and long rentals (branch `platform/phase-3-stage-6-rentals`, 1 Dec 2026)
 
-The seventh build stage of Phase 3 (`docs/phase-3-plan.md` §6.1 to §6.4, §8 row 6, §9.2 ⚑ 1, §5.3, §14; `docs/products-redesign.md` §9.19). From `origin/main` at `3576a0f` (75 migrations). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261203000100_platform_rental_changes`, local only** (no staging, no live).
+The seventh build stage of Phase 3 (`docs/phase-3-plan.md` §6.1 to §6.4, §8 row 6, §9.2 ⚑ 1, §5.3, §14; `docs/products-redesign.md` §9.19). From `origin/main` at `3576a0f` (75 migrations). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261203000100_platform_rental_changes`.** **Migration on staging since 1 Dec 2026, 76/76** (see "On staging" below); **not on live.** It deletes nothing and re-creates only the seven functions its guard names; on staging the checks showed both.
+
+**On staging since 1 Dec 2026; not on live.** Migration 20261203000100 pushed to staging, 76/76. It was pushed to staging (`mango-works-staging`, `qafhmdxsodeqkeznafaq`) at 13:25 UTC on 1 Dec 2026 (20:25 in Bangkok), on the owner's word ("push to staging", this migration only), from `main` at `9cb6687` (PR 102 squash-merged), with `supabase db push --db-url` (CLI 2.121.0; never `--linked`); the connection string was checked to name the staging project, and not live's, before each use, and was never printed. Live (`mfaqydyoweerlqsgwnay`) was not touched. The demo seed was not re-run; no test suite was run; no local stack was started, stopped or reset.
+
+- **Checks before** (`docs/runbook/pr102-staging-checks.sql`, read-only session, 13:24 UTC), every value as expected:
+  1. 75 migrations on record, newest `20261202000100`, this one not among them.
+  2. **All seven guarded bodies matched the guard ("ok")**: `settle_order_hold`, `cancel_reservation`, `order_balance`, `store_charges` (8 arguments), `order_money_core`, `order_charges_guard` (in `platform_private`) and `revert_return` (in `platform`).
+  3. None of the 8 new function names taken. The baseline: 204 other functions in `platform` (71) and `platform_private` (133), one md5 over their oids, signatures and body md5s `e706b957…` and one over their settings and ACLs `93264489…`; 211 in all.
+  4. Nothing in the way: no other session held a lock on `pricing_settings`, `reservations`, `rentals`, `order_charges`, `orders`, `units` or `unit_blocks`; no advisory lock; no other session in a transaction.
+  5. Reservations 0; unit blocks 21, all downtime (BSR 20, big-fleet 1); no rental and no order charge.
+  6. Baseline: tenants 3; members 10; pricing settings 1 (BSR); locations 4; products 34; units 215 (195 active, 14 maintenance, 5 retired, 1 lost); coupons 2; coupon redemptions 0; customers, orders, rentals, order charges, order lines, payments and payment allocations 0; order counters 3; stock movements 1 (received, 50); **audit events 3,463**, highest id 3976, newest 25 Nov; notification outbox 9 rows, highest id 1487.
+  7. None of the seven new columns or three new checks existed; `pricing_settings` 14 columns, `rentals` 21, `reservations` 20; 7 triggers and 48 constraints on the three; RLS on for all 38 tables in `platform`; `authenticated` reads the three tables and writes none.
+- **Dry run:** exactly one migration to push, `20261203000100_platform_rental_changes.sql`.
+- **Push** (13:25:29 to 13:25:36 UTC): applied at the first attempt. No guard failure, no lock timeout, no error.
+- **Checks after** (the same file with `-v post=1`, 13:25 UTC): the before-and-after diff held only the file's expected differences.
+  1. 76 on record, newest `20261203000100`.
+  2. **The seven guarded functions re-created as on `main`:** each guard now "differs" and each body's md5 equals the one worked out from the migration file. All seven kept their oids, settings (`lock_timeout = 6s` still on `cancel_reservation` and `revert_return`) and ACLs.
+  3. **No other function re-created:** the 204 others have the same count and the same two aggregate md5s; the per-function list changed only in the seven guarded bodies and gained the 8 new ones (219 in all).
+  4. **Nothing deleted:** every count of the baseline unchanged, reservations 0, 21 downtime blocks, stock movements 1, pricing settings 1; **audit events still 3,463, highest id still 3976**; the outbox still 9 rows, highest id 1487.
+  5. `pricing_settings` gained `swap_options` (default remainder, prorated, no_charge, manual), `swap_default` (`remainder`), `swap_keep_discount` (true), `leftover_options` (credit, refund, no_charge) and `leftover_default` (`credit`), all not null, with their two checks; its one row is at the defaults. `reservations.swapped_at` (timestamptz, nullable, with `reservations_swapped_at_check`: only with `returned`) and `rentals.late_charged` (bigint, nullable), nothing written to either. Columns 14 → 19, 20 → 21, 21 → 22; triggers as before (7); constraints 48 → 51.
+  6. The 4 new functions in `platform` (`extend_rental`, `swap_rental_unit`, `return_early`, `edit_return_time`): `security definer`, empty search path, `lock_timeout = 6s` on all; execute for `authenticated` on all and for `service_role` on all but **`edit_return_time`, which the service role cannot run**; none for `anon` or `PUBLIC`. The 4 new in `platform_private` (`void_order_charges`, `keep_written_off_credit`, `block_end_at`, `rental_change_allowed`): `security definer` and empty search path on every one, no lock timeout, and no execute for `authenticated`, `anon` or `PUBLIC`. All 15 new or re-created bodies match `main`; none reads `auth.uid()` or `auth.role()` directly.
+  7. `authenticated` may read the five new `pricing_settings` columns and insert or update none; `anon` neither. RLS on for all 38 tables in `platform`; grants on the three altered tables as before.
+- **Not checked here:** nothing in a browser against staging; no rental-change function was called (each would write). Staging has no order, so there is nothing to extend, swap or return yet.
 
 **What the migration adds**
 
@@ -222,7 +244,7 @@ The sixth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §3.3, §5.2, §
 
 **What the migration adds**
 
-- **Guard** (MD5) that `reserve_core`, `cancel_order` and `store_charges` are as stage 4 left them.
+- **Guard** (MD5) that the five functions it re-creates are as stage 4 left them: `reserve_core`, `cancel_order` and `store_charges`, and (since the review of PR 100) `settle_order_hold` and `cancel_reservation`.
 - **`rentals.canceled_at` and `order_charges.voided_at`**, written by triggers in the transaction's own time (`now()`), so everything one `cancel_order()` took carries the order's `canceled_at`: `restore_order()` brings back exactly that.
 - **`order_charges_guard`** (§14, review of PR 88): a charge's amounts, kind, dates and snapshot never change after insert, for any role (`charge_fixed`); a credit charge (total below 0) that a refund or write-off settled can't be voided (`credit_refunded`).
 - **`store_charges` re-created**: kinds `addition` and `difference`; a difference may be below 0 (a credit) and then every rate group, its VAT, net and what is not taxable are 0 or below and add up to its total (§14); `credit` lines (0 or below) only in a difference; a difference carries no deposit (decision 37).
