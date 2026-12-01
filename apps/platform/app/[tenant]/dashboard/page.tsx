@@ -12,6 +12,8 @@ import {
   getFleetRenewals,
   getReminderSettings,
 } from "@/lib/fleet-data";
+import { getOverdueAlerts } from "@/lib/overdue-alerts-data";
+import { overdueItems } from "@/lib/overdue-alerts";
 import {
   parseIsoDate,
   renewalsOnDashboard,
@@ -52,14 +54,16 @@ export default async function DashboardPage({
   const [{ tenant: slug }, query] = await Promise.all([params, searchParams]);
   const { membership } = await requireTab(slug, "dashboard");
   const { tenant } = membership;
-  const [t, tFleet, locale, fleet, renewals, reminders] = await Promise.all([
-    getTranslations("Dashboard"),
-    getTranslations("Fleet"),
-    getLocale(),
-    getFleet(tenant.id),
-    getFleetRenewals(tenant.id),
-    getReminderSettings(tenant.id),
-  ]);
+  const [t, tFleet, locale, fleet, renewals, reminders, overdue] =
+    await Promise.all([
+      getTranslations("Dashboard"),
+      getTranslations("Fleet"),
+      getLocale(),
+      getFleet(tenant.id),
+      getFleetRenewals(tenant.id),
+      getReminderSettings(tenant.id),
+      getOverdueAlerts(tenant.id),
+    ]);
 
   // Rendered on the server only, in the shop's zone, so it can't mismatch.
   const now = new Date();
@@ -82,7 +86,7 @@ export default async function DashboardPage({
         .map((unit) => [unit.id, unit] as const),
     ),
   );
-  const items: DashboardItem[] = renewalsToShow(
+  const renewalItems: DashboardItem[] = renewalsToShow(
     renewals.filter((r) => bikes.has(r.unit_id)),
     today,
     reminders.renewal_reminder_days,
@@ -93,7 +97,11 @@ export default async function DashboardPage({
     title: `${bikes.get(renewal.unit_id)?.plate ?? tFleet("noPlate")} · ${tFleet(`renewals.kind.${renewal.kind}`)}`,
     href: `/${slug}/fleet/units/${renewal.unit_id}`,
   }));
-  const board = buildBoard(items, today);
+  // Late rentals (Phase 3 stage 8): out past their end plus the shop's grace.
+  const lateItems = overdueItems(overdue, slug, (alert, item) =>
+    t("overdue", { item, number: alert.order_number, days: alert.days_late }),
+  );
+  const board = buildBoard([...lateItems, ...renewalItems], today);
 
   const shortDate = (date: CalendarDate) =>
     new Intl.DateTimeFormat(locale, {
