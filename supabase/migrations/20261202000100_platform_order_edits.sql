@@ -62,7 +62,9 @@ declare
     'platform_private.reserve_core(uuid,jsonb,jsonb,jsonb)', 'a37a2299609be7fa7e186b5f5a2a7ba2',
     'platform.cancel_order(uuid,uuid,text,text)', '54680b77c7714ff22e9fce6cd399d9d1',
     'platform_private.store_charges(uuid,uuid,text,jsonb,uuid[],integer,boolean,text[])',
-      '628b7309b9f957554451ecbc2d6514f3'
+      '628b7309b9f957554451ecbc2d6514f3',
+    'platform_private.settle_order_hold(uuid,uuid,timestamptz)', '9e342a6a770b669be29c87b49121f1e0',
+    'platform_private.cancel_reservation(uuid,uuid,uuid,text,text)', '6da9aa9b8044065219fff8f1158e1dd1'
   );
   v_name text;
   v_md5 text;
@@ -132,9 +134,19 @@ begin
     raise exception 'charge_fixed' using errcode = 'P0001';
   end if;
   if new.status = 'void' and old.status <> 'void' then
-    if old.total < 0 and exists (
-      select 1 from platform.payment_allocations a
-      where a.charge_id = old.id and a.reason in ('refund', 'write_off')
+    -- A refunded one: on its own, never; with the whole order's charges (a
+    -- cancel, or a run-out online hold settled), yes: the marker those two
+    -- set names the order (review of PR 100, fix 2). A written-off one:
+    -- never (the whole-order void leaves it).
+    if old.total < 0 and (
+      exists (
+        select 1 from platform.payment_allocations a
+        where a.charge_id = old.id and a.reason = 'write_off')
+      or (
+        exists (
+          select 1 from platform.payment_allocations a
+          where a.charge_id = old.id and a.reason = 'refund')
+        and coalesce(current_setting('platform.voiding_order', true), '') <> old.order_id::text)
     ) then
       raise exception 'credit_refunded' using errcode = 'P0001';
     end if;
@@ -150,6 +162,318 @@ revoke all on function platform_private.order_charges_guard() from public, anon,
 create trigger order_charges_guard
 before update on platform.order_charges
 for each row execute function platform_private.order_charges_guard();
+
+-- The two statements that void a whole order's charges, re-created from
+-- 20261125000100 (guard above) with only the marker around that statement:
+-- the run-out settlement of an online hold, and the cancel core.
+
+create or replace function platform_private.settle_order_hold(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_now timestamptz
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_order record;
+  v_held uuid[];
+  v_online boolean;
+begin
+  select o.status, o.hold_expires_at, o.channel into v_order
+  from platform.orders o
+  where o.id = p_order_id and o.tenant_id = p_tenant_id;
+  if not found or v_order.status <> 'new' or v_order.hold_expires_at > p_now then
+    return false;
+  end if;
+
+  perform 1 from platform.reservations r
+  where r.tenant_id = p_tenant_id and r.booking_id = p_order_id and r.state = 'held'
+  order by r.id
+  for update;
+  select coalesce(array_agg(r.id order by r.id), '{}') into v_held
+  from platform.reservations r
+  where r.tenant_id = p_tenant_id and r.booking_id = p_order_id and r.state = 'held';
+
+  if cardinality(v_held) > 0 then
+    perform platform_private.audit(
+      p_tenant_id, 'bookings', p_order_id::text, 'expire', null,
+      jsonb_build_object(
+        'reservation_ids', to_jsonb(v_held),
+        'lines', (
+          select jsonb_agg(
+            jsonb_build_object(
+              'reservation_id', i.id,
+              'unit_ids', coalesce((
+                select jsonb_agg(b.unit_id order by hashtext(b.unit_id::text), b.unit_id)
+                from platform.unit_blocks b
+                where b.reservation_id = i.id
+              ), '[]'::jsonb))
+            order by i.id)
+          from unnest(v_held) i(id)
+        )));
+    delete from platform.unit_blocks b where b.reservation_id = any (v_held);
+    update platform.reservations r set state = 'expired' where r.id = any (v_held);
+  end if;
+  perform platform_private.release_coupon_use(p_tenant_id, p_order_id);
+
+  v_online := v_order.channel in ('booking_page', 'marketplace', 'api');
+  if v_online then
+    update platform.rentals n set status = 'canceled'
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status <> 'canceled';
+    -- The whole order's charges go: a credit charge a refund settled goes
+    -- with them (review of PR 100, fix 2), which order_charges_guard allows
+    -- only under this marker; the order's credit is then what was paid less
+    -- what was refunded. A credit charge a write-off settled stays: its
+    -- write-off names no payment, so voiding it would leave money out of
+    -- the order on no payment and no charge (the ledger's credit could not
+    -- see it). It holds nothing either way (total and write-off cancel out).
+    perform set_config('platform.voiding_order', p_order_id::text, true);
+    update platform.order_charges c set status = 'void'
+    where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.status = 'open'
+      and not (c.total < 0 and exists (
+        select 1 from platform.payment_allocations a
+        where a.charge_id = c.id and a.reason = 'write_off'));
+    perform set_config('platform.voiding_order', '', true);
+    update platform.orders o
+    set status = 'canceled', hold_expires_at = null, cancelled_by = 'system',
+      cancel_reason = 'expired', canceled_at = p_now
+    where o.id = p_order_id;
+  else
+    update platform.rentals n set status = 'draft'
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked';
+    update platform.orders o
+    set status = 'draft', hold_expires_at = null
+    where o.id = p_order_id;
+  end if;
+
+  perform platform_private.audit(
+    p_tenant_id, 'bookings', p_order_id::text, 'hold_expired', null,
+    jsonb_build_object(
+      'status', case when v_online then 'canceled' else 'draft' end,
+      'hold_expires_at', v_order.hold_expires_at));
+  return true;
+end;
+$function$;
+revoke all on function platform_private.settle_order_hold(uuid, uuid, timestamptz)
+  from public, anon, authenticated;
+
+create or replace function platform_private.cancel_reservation(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_reservation_id uuid,
+  p_cancelled_by text,
+  p_cancel_reason text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_whole boolean := p_reservation_id is null;
+  v_status text;
+  v_ids uuid[];
+  v_product_ids uuid[];
+  v_location_ids uuid[];
+  v_cancelled uuid[];
+  v_lines jsonb;
+  v_lock_ids uuid[];
+  v_lock_products uuid[];
+  v_lock_locations uuid[];
+begin
+  if p_order_id is null
+    or p_cancelled_by is null or p_cancelled_by not in ('customer', 'shop', 'system')
+    or p_cancel_reason is null
+    or p_cancel_reason not in ('expired', 'customer_request', 'shop_request', 'no_show', 'other')
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  -- Not found, or another shop's: the same answer.
+  if not exists (
+    select 1 from platform.orders o where o.id = p_order_id and o.tenant_id = p_tenant_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  select coalesce(array_agg(r.id), '{}'), coalesce(array_agg(r.product_id), '{}'),
+    coalesce(array_agg(r.location_id), '{}')
+  into v_ids, v_product_ids, v_location_ids
+  from platform.reservations r
+  where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+    and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id);
+  if not v_whole and cardinality(v_ids) = 0 then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  -- Product locks, then unit locks, then rows. For one row too, the locks
+  -- of every live reservation of the order: a hold that has run out is
+  -- settled below for the whole order, each reservation under its own
+  -- product's lock.
+  if not v_whole then
+    select v_ids || coalesce(array_agg(r.id), '{}'),
+      v_product_ids || coalesce(array_agg(r.product_id), '{}'),
+      v_location_ids || coalesce(array_agg(r.location_id), '{}')
+    into v_lock_ids, v_lock_products, v_lock_locations
+    from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and r.state in ('held', 'reserved', 'out') and r.id <> all (v_ids);
+  else
+    v_lock_ids := v_ids;
+    v_lock_products := v_product_ids;
+    v_lock_locations := v_location_ids;
+  end if;
+  perform platform_private.lock_products_stock(v_lock_products, v_lock_locations);
+  -- The locks were chosen from what the rows named a moment ago. If a unit
+  -- was moved meanwhile (move_unit) a row names another product or place
+  -- now, or the order has a new row: these are not the right locks.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id
+        or r.state in ('held', 'reserved', 'out'))
+      and not exists (
+        select 1 from unnest(v_lock_ids, v_lock_products, v_lock_locations)
+          t(id, product_id, location_id)
+        where t.id = r.id and t.product_id = r.product_id and t.location_id = r.location_id
+      )
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  perform platform_private.lock_units(array(
+    select b.unit_id from platform.unit_blocks b where b.reservation_id = any (v_ids)
+  ));
+
+  -- The order's row, first of the rows.
+  perform 1 from platform.orders o where o.id = p_order_id for no key update;
+  -- The coupon's row, before the reservations: the use is given back
+  -- under it.
+  perform 1 from platform.coupons c
+  where c.id in (
+    select x.coupon_id from platform.coupon_redemptions x
+    where x.tenant_id = p_tenant_id and x.booking_id = p_order_id
+      and x.released_at is null
+  )
+  order by c.id
+  for update;
+  perform 1 from platform.reservations r
+  where r.id = any (v_ids)
+  order by r.id
+  for update;
+
+  -- A hold that has run out is settled first; the cancel carries on.
+  perform platform_private.settle_order_hold(p_tenant_id, p_order_id, clock_timestamp());
+
+  select o.status into v_status from platform.orders o where o.id = p_order_id;
+  if v_status = 'archived' then
+    return jsonb_build_object('ok', false, 'reason', 'not_cancellable');
+  end if;
+  if v_whole and v_status = 'canceled' then
+    return jsonb_build_object('ok', true, 'order_id', p_order_id, 'reservation_ids', '[]'::jsonb);
+  end if;
+  -- Read again, under the order's row.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id)
+      and r.id <> all (v_ids)
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  if exists (
+    select 1 from platform.reservations r
+    where r.id = any (v_ids) and r.state in ('out', 'returned')
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_cancellable');
+  end if;
+
+  select coalesce(array_agg(r.id order by r.id), '{}') into v_cancelled
+  from platform.reservations r
+  where r.id = any (v_ids) and r.state in ('held', 'reserved');
+
+  if cardinality(v_cancelled) > 0 then
+    -- The units each row held, before its blocks go.
+    select jsonb_agg(
+      jsonb_build_object(
+        'reservation_id', i.id,
+        'unit_ids', coalesce((
+          select jsonb_agg(b.unit_id order by hashtext(b.unit_id::text), b.unit_id)
+          from platform.unit_blocks b
+          where b.reservation_id = i.id
+        ), '[]'::jsonb))
+      order by i.id)
+    into v_lines
+    from unnest(v_cancelled) i(id);
+
+    delete from platform.unit_blocks b
+    where b.reservation_id = any (v_cancelled) and lower(b.period) >= now();
+    update platform.unit_blocks b
+    set period = tstzrange(lower(b.period), now(), '[)')
+    where b.reservation_id = any (v_cancelled)
+      and (upper_inf(b.period) or upper(b.period) > now());
+    update platform.reservations r
+    set state = 'cancelled', hold_expires_at = null
+    where r.id = any (v_cancelled);
+    -- The coupon's use is given back once nothing of the booking is left.
+    perform platform_private.release_coupon_use(p_tenant_id, p_order_id);
+  end if;
+
+  if v_whole then
+    update platform.rentals n set status = 'canceled'
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status <> 'canceled';
+    -- The whole order's charges go: a credit charge a refund settled goes
+    -- with them (review of PR 100, fix 2), which order_charges_guard allows
+    -- only under this marker; the order's credit is then what was paid less
+    -- what was refunded. A credit charge a write-off settled stays: its
+    -- write-off names no payment, so voiding it would leave money out of
+    -- the order on no payment and no charge (the ledger's credit could not
+    -- see it). It holds nothing either way (total and write-off cancel out).
+    perform set_config('platform.voiding_order', p_order_id::text, true);
+    update platform.order_charges c set status = 'void'
+    where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.status = 'open'
+      and not (c.total < 0 and exists (
+        select 1 from platform.payment_allocations a
+        where a.charge_id = c.id and a.reason = 'write_off'));
+    perform set_config('platform.voiding_order', '', true);
+    update platform.orders o
+    set status = 'canceled', hold_expires_at = null, cancelled_by = p_cancelled_by,
+      cancel_reason = p_cancel_reason, no_show = (p_cancel_reason = 'no_show'),
+      canceled_at = now()
+    where o.id = p_order_id;
+  else
+    -- A rental with nothing live left.
+    update platform.rentals n set status = 'canceled'
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id
+      and n.id in (select r.rental_id from platform.reservations r where r.id = any (v_cancelled))
+      and not exists (
+        select 1 from platform.reservations r
+        where r.rental_id = n.id and r.state in ('held', 'reserved', 'out')
+      );
+  end if;
+
+  if v_whole or cardinality(v_cancelled) > 0 then
+    perform platform_private.audit(
+      p_tenant_id, 'bookings', p_order_id::text, 'cancel', null,
+      jsonb_build_object('reservation_ids', to_jsonb(v_cancelled), 'lines', v_lines)
+      || case when v_whole then jsonb_build_object(
+        'cancelled_by', p_cancelled_by, 'cancel_reason', p_cancel_reason)
+        else '{}'::jsonb end);
+  end if;
+
+  return jsonb_build_object(
+    'ok', true, 'order_id', p_order_id, 'reservation_ids', to_jsonb(v_cancelled));
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
+revoke all on function platform_private.cancel_reservation(uuid, uuid, uuid, text, text)
+  from public, anon, authenticated;
+alter function platform_private.cancel_reservation(uuid, uuid, uuid, text, text)
+  set lock_timeout = '6s';
 
 -- 3. store_charges --------------------------------------------------------------------------------
 -- As stage 4 left it (guard above), with 'difference' charges (a total that
@@ -524,9 +848,14 @@ begin
   end loop;
 
   if p_write then
+    -- One rule with editCharges(): a charge whose allocations add up to 0
+    -- (never paid, or paid and refunded in full) holds no money and is
+    -- voided; the caller sent its whole new price (review of PR 100, fix 3).
     update platform.order_charges c set status = 'void'
     where c.id = any (v_ids)
-      and not exists (select 1 from platform.payment_allocations a where a.charge_id = c.id);
+      and coalesce((
+        select sum(a.amount) from platform.payment_allocations a where a.charge_id = c.id
+      ), 0) = 0;
   end if;
   return null;
 end;
@@ -573,6 +902,36 @@ as $function$
     );
 $function$;
 revoke all on function platform_private.unit_free_except(uuid, tstzrange, uuid[])
+  from public, anon, authenticated;
+
+-- Whether a unit is on the order already, on a live reservation (other than
+-- those in p_except) whose rental time overlaps or touches p_time (Mark, 25
+-- Nov 2026: a unit is on an order only once at overlapping or touching
+-- times; create_order's unit_twice). p_time is a rental time, both ends in.
+create function platform_private.unit_on_order(
+  p_order_id uuid,
+  p_unit_id uuid,
+  p_time tstzrange,
+  p_except uuid[]
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from platform.reservations r
+    join platform.unit_blocks b on b.reservation_id = r.id
+    where r.booking_id = p_order_id and r.state in ('held', 'reserved', 'out')
+      and not (r.state = 'held' and r.hold_expires_at <= now())
+      and r.id <> all (p_except) and b.unit_id = p_unit_id
+      and tstzrange(r.starts_at, r.ends_at, '[]') && p_time
+  );
+$function$;
+
+revoke all on function platform_private.unit_on_order(uuid, uuid, tstzrange, uuid[])
   from public, anon, authenticated;
 
 -- The order's rentals by position: what a charge line's "rental" index names.
@@ -702,6 +1061,11 @@ declare
   v_live_ids uuid[] := '{}';
   v_live_products uuid[] := '{}';
   v_live_locations uuid[] := '{}';
+  -- The units the order has on its live reservations, each with its rental
+  -- time (both ends in): an addition never takes one for a time that
+  -- overlaps or touches it (Mark, 25 Nov 2026; review of PR 100, fix 4).
+  v_own_unit uuid[] := '{}';
+  v_own_time tstzrange[] := '{}';
   -- The named units of every line, flat: v_named_unit[k] is named by line
   -- v_named_line[k].
   v_named_line integer[] := '{}';
@@ -1112,6 +1476,16 @@ begin
         and r.state in ('held', 'reserved', 'out');
       v_lock_products := v_lock_products || v_live_products;
       v_lock_locations := v_lock_locations || v_live_locations;
+      if v_add then
+        select coalesce(array_agg(b.unit_id), '{}'),
+          coalesce(array_agg(tstzrange(r.starts_at, r.ends_at, '[]')), '{}')
+        into v_own_unit, v_own_time
+        from platform.reservations r
+        join platform.unit_blocks b on b.reservation_id = r.id
+        where r.tenant_id = p_tenant_id and r.booking_id = v_order_id
+          and r.state in ('held', 'reserved', 'out')
+          and not (r.state = 'held' and r.hold_expires_at <= now());
+      end if;
     end if;
     perform platform_private.lock_products_stock(v_lock_products, v_lock_locations);
 
@@ -1168,6 +1542,15 @@ begin
         from unnest(v_named_unit, v_named_line) n(u, line)
         where n.line = v_i;
         continue when cardinality(v_units) = 0;
+        -- On the order already for a time that overlaps or touches this
+        -- line's: as create_order answers two such lines.
+        if exists (
+          select 1 from unnest(v_own_unit, v_own_time) o(u, t)
+          where o.u = any (v_units) and o.t && tstzrange(v_starts[v_i], v_ends[v_i], '[]')
+        ) then
+          v_refusal := jsonb_build_object('ok', false, 'reason', 'unit_twice', 'line', v_i - 1);
+          raise exception 'refused' using errcode = 'RSV03';
+        end if;
         if exists (
           select 1 from unnest(v_units) n
           where n = any (v_exclude)
@@ -1241,6 +1624,10 @@ begin
                 t.period && v_periods[v_i]
                 or tstzrange(v_starts[t.line], v_ends[t.line], '[]')
                   && tstzrange(v_starts[v_i], v_ends[v_i], '[]'))
+            ) else true end
+            and case when f.id = any (v_own_unit) then not exists (
+              select 1 from unnest(v_own_unit, v_own_time) o(u, t)
+              where o.u = f.id and o.t && tstzrange(v_starts[v_i], v_ends[v_i], '[]')
             ) else true end;
           v_take := least(v_quantities[v_i], greatest(v_free - v_demand, 0));
         else
@@ -1285,6 +1672,10 @@ begin
                 or tstzrange(v_starts[t.line], v_ends[t.line], '[]')
                   && tstzrange(v_starts[v_i], v_ends[v_i], '[]'))
             ) else true end
+            and case when r.id = any (v_own_unit) then not exists (
+              select 1 from unnest(v_own_unit, v_own_time) o(u, t)
+              where o.u = r.id and o.t && tstzrange(v_starts[v_i], v_ends[v_i], '[]')
+            ) else true end
           order by r.ord
           limit v_take
         ) x;
@@ -1327,6 +1718,16 @@ begin
               and r.state in ('held', 'reserved', 'out') and r.id <> all (v_live_ids)
           )
         then
+          v_refusal := jsonb_build_object('ok', false, 'reason', 'try_again', 'line', null);
+          raise exception 'refused' using errcode = 'RSV03';
+        end if;
+        -- The order's own units, read again under its row: none of this
+        -- call's picks is on it for a time that overlaps or touches (fix 4).
+        if v_add and exists (
+          select 1 from unnest(v_pick_unit, v_pick_line) t(u, line)
+          where platform_private.unit_on_order(
+            v_order_id, t.u, tstzrange(v_starts[t.line], v_ends[t.line], '[]'), '{}')
+        ) then
           v_refusal := jsonb_build_object('ok', false, 'reason', 'try_again', 'line', null);
           raise exception 'refused' using errcode = 'RSV03';
         end if;
@@ -2035,12 +2436,19 @@ alter function platform.save_order(uuid, uuid, jsonb) set lock_timeout = '6s';
 -- when it was taken meanwhile); none free: unavailable. An extra whose dates
 -- were its vehicle's moves with it unless it is named itself. A
 -- reservation's buffers stay what they were. A paid charge stays and the
--- caller sends a difference (replace_charges()).
+-- caller sends a difference (replace_charges()). The coupon is re-decided
+-- on the new dates, as cancel_rental does (review of PR 100, fix 7): an
+-- order with a coupon sends "coupon_amount", its new amount, checked and
+-- written under the coupon's row; a coupon that no longer applies (null, or
+-- switched off, archived, of another currency, or a fixed coupon below the
+-- amount) refuses the change with nothing written: take the coupon off first
+-- (swap_order_coupon).
 -- p_request: { "rentals": [ { "rental_id", "starts_at", "ends_at" } ],
---              "charges", "replace" }
+--              "charges", "replace", "coupon_amount" }
 -- Reasons added: not_editable (a rental out or returned: an extension is
 -- stage 6's), unavailable (with "rental_id"), unit_taken (the exclusion
--- constraint had the last word), not_found (a rental not on the order).
+-- constraint had the last word), not_found (a rental not on the order),
+-- coupon_not_valid.
 create function platform.change_rental_dates(p_tenant_id uuid, p_order_id uuid, p_request jsonb)
 returns jsonb
 language plpgsql
@@ -2074,6 +2482,12 @@ declare
   v_old_periods tstzrange[] := '{}';
   v_new_units uuid[] := '{}';
   v_new_periods tstzrange[] := '{}';
+  -- Each block's new rental time (both ends in), and the product and place
+  -- its reservation named when the unit was chosen.
+  v_new_times tstzrange[] := '{}';
+  v_block_products uuid[] := '{}';
+  v_block_locations uuid[] := '{}';
+  v_time tstzrange;
   v_products uuid[] := '{}';
   v_locations uuid[] := '{}';
   v_period tstzrange;
@@ -2081,6 +2495,12 @@ declare
   v_locked uuid[];
   v_reason text;
   v_i integer;
+  -- The coupon, re-decided on the new dates.
+  v_amount_sent boolean;
+  v_coupon_amount bigint;
+  v_coupon_id uuid;
+  v_coupon_seen uuid;
+  v_coupon record;
 begin
   if v_caller <> 'ok' then
     return jsonb_build_object('ok', false, 'reason', v_caller);
@@ -2089,10 +2509,15 @@ begin
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   for v_key in select jsonb_object_keys(p_request) loop
-    if v_key not in ('rentals', 'charges', 'replace') then
+    if v_key not in ('rentals', 'charges', 'replace', 'coupon_amount') then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
   end loop;
+  v_amount_sent := p_request ? 'coupon_amount';
+  v_coupon_amount := platform_private.json_whole(p_request, 'coupon_amount', 'invalid_request');
+  if v_amount_sent and v_coupon_amount is not null and v_coupon_amount < 1 then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
   if jsonb_typeof(p_request -> 'rentals') is distinct from 'array'
     or jsonb_array_length(p_request -> 'rentals') not between 1 and 200
   then
@@ -2121,9 +2546,13 @@ begin
     p_tenant_id, p_order_id, p_request, array['booking', 'period', 'addition', 'difference']);
 
   -- 1. Unlocked: the order, the rentals named, and the extras that follow.
-  select o.status into v_status from platform.orders o where o.id = p_order_id;
+  select o.status, o.coupon_id into v_status, v_coupon_seen from platform.orders o where o.id = p_order_id;
   if v_status not in ('draft', 'new', 'booked') then
     return jsonb_build_object('ok', false, 'reason', 'not_editable');
+  end if;
+  -- The coupon's amount: sent exactly when the order has a coupon.
+  if v_amount_sent is distinct from (v_coupon_seen is not null) then
+    raise exception 'invalid_request' using errcode = '22023';
   end if;
   if exists (
     select 1 from unnest(v_ids) t(id)
@@ -2178,18 +2607,23 @@ begin
     end loop;
     for v_row in
       select b.id, b.unit_id, b.kind, b.period, b.reservation_id, r.product_id, r.location_id,
-        t.period as new_period
+        t.period as new_period, tstzrange(w.starts_at, w.ends_at, '[]') as new_time
       from platform.unit_blocks b
       join platform.reservations r on r.id = b.reservation_id
       join unnest(v_res, v_res_periods) t(id, period) on t.id = r.id
+      join unnest(v_ids, v_starts, v_ends) w(id, starts_at, ends_at) on w.id = r.rental_id
       order by hashtext(b.unit_id::text), b.unit_id, b.id
     loop
       v_unit := null;
-      -- Its own unit, unless another moving block already took it then.
+      v_time := v_row.new_time;
+      -- Its own unit, unless another moving block already took it then, or
+      -- the order has it at a time that overlaps or touches the new one
+      -- (review of PR 100: a unit is on an order only once at such times).
       if platform_private.unit_free_except(v_row.unit_id, v_row.new_period, v_res)
+        and not platform_private.unit_on_order(p_order_id, v_row.unit_id, v_time, v_res)
         and not exists (
-          select 1 from unnest(v_new_units, v_new_periods) c(u, p)
-          where c.u = v_row.unit_id and c.p && v_row.new_period
+          select 1 from unnest(v_new_units, v_new_periods, v_new_times) c(u, p, t)
+          where c.u = v_row.unit_id and (c.p && v_row.new_period or c.t && v_time)
         )
       then
         v_unit := v_row.unit_id;
@@ -2197,9 +2631,10 @@ begin
         select f.id into v_unit
         from platform_private.free_units(v_row.product_id, v_row.location_id, v_row.new_period) f(id)
         where not exists (
-          select 1 from unnest(v_new_units, v_new_periods) c(u, p)
-          where c.u = f.id and c.p && v_row.new_period
+          select 1 from unnest(v_new_units, v_new_periods, v_new_times) c(u, p, t)
+          where c.u = f.id and (c.p && v_row.new_period or c.t && v_time)
         )
+          and not platform_private.unit_on_order(p_order_id, f.id, v_time, v_res)
         order by hashtext(f.id::text), f.id
         limit 1;
       end if;
@@ -2215,6 +2650,9 @@ begin
       v_old_periods := v_old_periods || v_row.period;
       v_new_units := v_new_units || v_unit;
       v_new_periods := v_new_periods || v_row.new_period;
+      v_new_times := v_new_times || v_time;
+      v_block_products := v_block_products || v_row.product_id;
+      v_block_locations := v_block_locations || v_row.location_id;
     end loop;
   end if;
 
@@ -2232,7 +2670,8 @@ begin
   end if;
 
   -- 5. Read again: everything chosen before the locks.
-  select o.status, o.currency into v_reason, v_currency from platform.orders o where o.id = p_order_id;
+  select o.status, o.currency, o.coupon_id into v_reason, v_currency, v_coupon_id
+  from platform.orders o where o.id = p_order_id;
   if v_reason is distinct from v_status or exists (
     select 1 from platform.reservations r
     where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
@@ -2258,10 +2697,26 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
   -- Under the unit locks: each new place is still free (a booking of
-  -- another order may have taken it before the locks).
+  -- another order may have taken it before the locks); each unit is still
+  -- the product and place its reservation names, as when it was chosen (a
+  -- move_unit() needs the unit's lock: review of PR 100, fix 1); and the
+  -- order still has it at no overlapping or touching time (fix 4).
   if exists (
     select 1 from unnest(v_new_units, v_new_periods) t(u, p)
     where not platform_private.unit_free_except(t.u, t.p, v_res)
+  ) or exists (
+    select 1
+    from unnest(v_new_units, v_block_res, v_block_products, v_block_locations)
+      t(u, r, product_id, location_id)
+    join platform.reservations x on x.id = t.r
+    where x.product_id <> t.product_id or x.location_id <> t.location_id
+      or not exists (
+        select 1 from platform.units u
+        where u.id = t.u and u.product_id = t.product_id and u.location_id = t.location_id
+      )
+  ) or exists (
+    select 1 from unnest(v_new_units, v_new_times) t(u, tm)
+    where platform_private.unit_on_order(p_order_id, t.u, tm, v_res)
   ) then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
@@ -2269,11 +2724,32 @@ begin
   if v_reason is not null then
     return jsonb_build_object('ok', false, 'reason', v_reason);
   end if;
+  -- The coupon as read before the locks (its amount was decided for it).
+  if v_coupon_id is distinct from v_coupon_seen then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
 
   perform 1 from platform.units u
   where u.id = any (v_old_units || v_new_units)
   order by u.id
   for key share;
+
+  -- The coupon's row (class 3.5, after the unit rows), and under it whether
+  -- the coupon still applies at the amount sent.
+  if v_coupon_id is not null then
+    select c.active, c.archived_at, c.currency, c.kind, c.amount into v_coupon
+    from platform.coupons c where c.id = v_coupon_id
+    for update;
+    if v_coupon_amount is null or not v_coupon.active or v_coupon.archived_at is not null
+      or v_coupon.currency is distinct from v_currency
+      or (v_coupon.kind = 'fixed' and v_coupon_amount > v_coupon.amount)
+      or not coalesce((
+        select s.coupons_enabled from platform.pricing_settings s where s.tenant_id = p_tenant_id
+      ), false)
+    then
+      return jsonb_build_object('ok', false, 'reason', 'coupon_not_valid');
+    end if;
+  end if;
 
   -- 6. Write: rentals, reservations, blocks, then the charges.
   begin
@@ -2298,6 +2774,11 @@ begin
       from unnest(v_new_units, v_new_periods, v_block_kind, v_block_res) t(u, p, kind, r)
       order by hashtext(t.u::text), t.u;
     end if;
+    if v_coupon_id is not null then
+      update platform.coupon_redemptions x set amount = v_coupon_amount
+      where x.tenant_id = p_tenant_id and x.booking_id = p_order_id and x.released_at is null;
+      update platform.orders o set coupon_amount = v_coupon_amount where o.id = p_order_id;
+    end if;
     perform platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', true, true);
     perform platform_private.store_charges(
       p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
@@ -2307,6 +2788,7 @@ begin
     perform platform_private.audit(
       p_tenant_id, 'bookings', p_order_id::text, 'change_dates', null,
       jsonb_build_object(
+        'coupon_amount', case when v_coupon_id is not null then to_jsonb(v_coupon_amount::text) end,
         'rentals', (
           select jsonb_agg(jsonb_build_object(
             'rental_id', t.id, 'starts_at', t.starts_at, 'ends_at', t.ends_at,
@@ -2424,8 +2906,10 @@ begin
   from platform.unit_blocks b where b.reservation_id = any (v_target);
   perform platform_private.lock_units(v_units);
 
-  -- 3. The order's row; then the coupon's row, before the reservations.
+  -- 3. The order's row; the unit rows (class 3.2); then the coupon's row
+  -- (3.5), before the reservations (review of PR 100, fix 5: §4.2).
   perform 1 from platform.orders o where o.id = p_order_id for no key update;
+  perform 1 from platform.units u where u.id = any (v_units) order by u.id for key share;
   perform 1 from platform.coupons c
   where c.id in (
     select x.coupon_id from platform.coupon_redemptions x
@@ -2457,9 +2941,11 @@ begin
     select 1 from platform.reservations r
     where r.rental_id = any (v_rentals) and r.state in ('held', 'reserved', 'out', 'returned')
       and r.id <> all (v_target)
-  ) or v_units is distinct from (
-    select coalesce(array_agg(distinct b.unit_id), '{}')
-    from platform.unit_blocks b where b.reservation_id = any (v_target)
+  ) or exists (
+    -- A block on a unit not locked above. Fewer blocks than read (a hold
+    -- that ran out, released by the sweep meanwhile) need no lock.
+    select 1 from platform.unit_blocks b
+    where b.reservation_id = any (v_target) and b.unit_id <> all (v_units)
   ) then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
@@ -2483,8 +2969,14 @@ begin
   if v_amount_sent and v_amount is not null and v_order.coupon_id is null then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
-
-  perform 1 from platform.units u where u.id = any (v_units) order by u.id for key share;
+  -- Under the coupon's row: a fixed coupon never takes more than its amount,
+  -- as reserve_core and the swap check (review of PR 100, fix 8).
+  if v_amount_sent and v_amount is not null and exists (
+    select 1 from platform.coupons c
+    where c.id = v_order.coupon_id and c.kind = 'fixed' and v_amount > c.amount
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'coupon_not_valid');
+  end if;
 
   -- 5. Write: rentals, reservations, blocks, the coupon's use, charges.
   begin
@@ -2588,7 +3080,10 @@ begin
   from platform.unit_blocks b where b.reservation_id = any (v_target);
   perform platform_private.lock_units(v_units);
 
+  -- The order's row, the unit rows, then the coupon's row (§4.2; review of
+  -- PR 100, fix 5).
   perform 1 from platform.orders o where o.id = p_order_id for no key update;
+  perform 1 from platform.units u where u.id = any (v_units) order by u.id for key share;
   perform 1 from platform.coupons c
   where c.id in (
     select x.coupon_id from platform.coupon_redemptions x
@@ -2606,9 +3101,11 @@ begin
     select 1 from platform.reservations r
     where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
       and r.state in ('held', 'reserved', 'out') and r.id <> all (v_locked)
-  ) or v_units is distinct from (
-    select coalesce(array_agg(distinct b.unit_id), '{}')
-    from platform.unit_blocks b where b.reservation_id = any (v_target)
+  ) or exists (
+    -- A block on a unit not locked above. Fewer blocks than read (a hold
+    -- that ran out, released by the sweep meanwhile) need no lock.
+    select 1 from platform.unit_blocks b
+    where b.reservation_id = any (v_target) and b.unit_id <> all (v_units)
   ) then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
@@ -2625,7 +3122,6 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'picked_up');
   end if;
 
-  perform 1 from platform.units u where u.id = any (v_units) order by u.id for key share;
   perform 1 from platform.rentals n
   where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
   order by n.id
@@ -2667,7 +3163,7 @@ alter function platform.unreserve_order(uuid, uuid) set lock_timeout = '6s';
 -- no_show are cleared together (the table checks of stage 4). Nothing is
 -- reserved: hold_order or reserve_order do that. Who may: as cancel_order.
 -- Reasons added: not_canceled, not_restorable (an online hold that ran out:
--- the server's, never a draft).
+-- the server's, never a draft); not_allowed (an online order, for a member).
 create function platform.restore_order(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language plpgsql
@@ -2683,6 +3179,15 @@ declare
 begin
   if v_caller <> 'ok' then
     return jsonb_build_object('ok', false, 'reason', v_caller);
+  end if;
+  -- An online order restored by a member would be a draft nobody can use:
+  -- reserve_order answers not_allowed for an online channel. As
+  -- unreserve_order (Mark, 1 Dec 2026; review of PR 100, fix 6).
+  if platform_private.app_role() is distinct from 'service_role' and exists (
+    select 1 from platform.orders o
+    where o.id = p_order_id and o.channel in ('booking_page', 'marketplace', 'api')
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
   v_locked := platform_private.lock_order_stock(p_tenant_id, p_order_id, '{}', '{}', '{}');
   if v_locked is null then
