@@ -1411,7 +1411,8 @@ alter function platform.extend_rental(uuid, uuid, uuid, jsonb) set lock_timeout 
 -- unit_not_active, unit_taken, unit_twice, not_allowed (an option or leftover
 -- the shop does not allow), unit_busy (the old bike's row is busy),
 -- charges_changed (the later periods are not what was priced),
--- later_periods_needed, try_again.
+-- later_periods_needed, no_later_periods (charges with nothing to replace),
+-- try_again.
 create function platform.swap_rental_unit(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -1694,6 +1695,13 @@ begin
   then
     return jsonb_build_object('ok', false, 'reason', 'later_periods_needed');
   end if;
+  -- Nothing to re-issue, nothing to charge: "charges" come only with the
+  -- later periods they replace (re-check of PR 102).
+  if cardinality(v_later) = 0
+    and jsonb_array_length(coalesce(p_request -> 'charges', '[]'::jsonb)) > 0
+  then
+    return jsonb_build_object('ok', false, 'reason', 'no_later_periods');
+  end if;
   v_reason := platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', true);
   if v_reason is not null then
     return jsonb_build_object('ok', false, 'reason', v_reason);
@@ -1787,6 +1795,15 @@ begin
       where u.id = v_was_unit and u.status = 'active';
     end if;
 
+    -- The later periods with no money go first (re-check of PR 102): the
+    -- swap charge's credit is applied as soon as it is stored, oldest due
+    -- first, and must never land on a charge about to be replaced. Checked
+    -- again as it writes; any refusal is raised, so the whole swap is undone.
+    v_reason := platform_private.replace_charges(
+      p_tenant_id, p_order_id, p_request -> 'replace', true, true);
+    if v_reason is not null then
+      raise exception '%', v_reason using errcode = 'P0001';
+    end if;
     select coalesce(array_agg(c.id), '{}') into v_before
     from platform.order_charges c where c.tenant_id = p_tenant_id and c.order_id = p_order_id;
     perform platform_private.store_charges(
@@ -1798,10 +1815,9 @@ begin
     update platform.order_lines l set closed_at = v_at
     where l.id = v_period.id
     returning array[l.id] into v_closed;
-    -- The later periods: the ones with no money voided, the new bike's
-    -- charges (and a difference beside each one with money) stored; the old
-    -- bike's later lines that stay (with money) are closed at the swap.
-    perform platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', true, true);
+    -- The later periods: the new bike's charges (and a difference beside
+    -- each one with money) stored; the old bike's later lines that stay
+    -- (with money) are closed at the swap.
     perform platform_private.store_charges(
       p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
       platform_private.order_rental_ids(p_tenant_id, p_order_id),
