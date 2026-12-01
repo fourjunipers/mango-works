@@ -47,8 +47,11 @@ import {
   vehicle,
 } from "./order-status";
 import {
+  charge,
   earlyCharge,
   extension,
+  longRental,
+  periodOf,
   rentalReservations,
   stockInStep,
   swapCharge,
@@ -130,6 +133,8 @@ async function race(calls: Call[]) {
 /**
  * The first call commits while the second, having read without a lock,
  * waits for the first one's locks (as order-edits-races.test.ts' behind()).
+ * The marker comes first in the statement: pg_stat_activity keeps only the
+ * first 1,024 characters of a query, and a swap's request is longer.
  */
 async function behind(first: Call, second: Call) {
   const gate = await closedGate();
@@ -140,7 +145,7 @@ async function behind(first: Call, second: Call) {
     return sqlBackground(`
       begin;
       ${c ? `select set_config('request.jwt.claims', '${c}', true);` : ""}
-      select ${call}::text /* ${marker} */;
+      select /* ${marker} */ ${call}::text;
       ${wait ? gate.wait(held) : ""}
       commit;`);
   };
@@ -160,7 +165,8 @@ async function behind(first: Call, second: Call) {
   return (await Promise.all([firstDone, secondDone])).map(parsed);
 }
 
-const json = (value: unknown) => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
+const json = (value: unknown) =>
+  `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
 
 /** The ways a loser may answer: cleanly, with nothing written. */
 const CLEAN = new Set([
@@ -181,14 +187,27 @@ function settled(raced: { answer: Answer | null; failed: string }[]) {
   for (const r of raced) {
     expect(r.failed, JSON.stringify(raced)).toBe("");
     expect(r.answer, JSON.stringify(raced)).not.toBeNull();
-    if (!r.answer!.ok) expect(CLEAN.has(r.answer!.reason!), JSON.stringify(raced)).toBe(true);
+    if (!r.answer!.ok)
+      expect(CLEAN.has(r.answer!.reason!), JSON.stringify(raced)).toBe(true);
   }
 }
 
 /** A rental out now on unit `unit`, from `from` to `to` minutes from now. */
-async function out(shop: TestTenant, product: string, unit: string, from: number, to: number) {
-  const b = await order(shop, [{ product, from: minutes(from), to: minutes(to), unit }], { charge: 3000 });
-  expect((await answer(pickUp(shop.members.staff.db, shop, b.orderId))).ok).toBe(true);
+async function out(
+  shop: TestTenant,
+  product: string,
+  unit: string,
+  from: number,
+  to: number,
+) {
+  const b = await order(
+    shop,
+    [{ product, from: minutes(from), to: minutes(to), unit }],
+    { charge: 3000 },
+  );
+  expect(
+    (await answer(pickUp(shop.members.staff.db, shop, b.orderId))).ok,
+  ).toBe(true);
   const ends = sql(`
     update platform.rentals set picked_up_at = starts_at where order_id = '${b.orderId}';
     select to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
@@ -202,11 +221,13 @@ const extendCall = (
   product: string,
   to: Date,
 ) =>
-  `platform.extend_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-    ends_at: t(to),
-    was_ends_at: t(b.endsAt),
-    charges: extension(product, b.endsAt, to, 500),
-  })})`;
+  `platform.extend_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+    {
+      ends_at: t(to),
+      was_ends_at: t(b.endsAt),
+      charges: extension(product, b.endsAt, to, 500),
+    },
+  )})`;
 
 const swapCall = (
   shop: TestTenant,
@@ -215,15 +236,21 @@ const swapCall = (
   to: { product: string; unit: string },
   at: Date,
 ) =>
-  `platform.swap_rental_unit('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-    unit_id: to.unit,
-    was_unit_id: from.unit,
-    at: t(at),
-    charge: swapCharge(to.product, from.product, at, b.endsAt, 1800, 1500),
-  })})`;
+  `platform.swap_rental_unit('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+    {
+      unit_id: to.unit,
+      was_unit_id: from.unit,
+      at: t(at),
+      charge: swapCharge(to.product, from.product, at, b.endsAt, 1800, 1500),
+    },
+  )})`;
 
 const endOf = (rentalId: string) =>
-  new Date(sql(`select to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from platform.rentals where id = '${rentalId}';`).out);
+  new Date(
+    sql(
+      `select to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from platform.rentals where id = '${rentalId}';`,
+    ).out,
+  );
 
 describe("the gate test (M3, §10 item 4): extend_rental against move_unit() of its unit", () => {
   it("one waits; the extension answers try_again or is taken; never a half move", async () => {
@@ -245,13 +272,16 @@ describe("the gate test (M3, §10 item 4): extend_rental against move_unit() of 
         const ordered = round % 2 === 0 ? calls : [...calls].reverse();
         const raced = await race(ordered);
         settled(raced);
-        const [extended, moved] = round % 2 === 0 ? raced : [...raced].reverse();
+        const [extended, moved] =
+          round % 2 === 0 ? raced : [...raced].reverse();
         expect(moved.answer!.ok, JSON.stringify(raced)).toBe(true);
         // Never a half move: the reservation names the unit's product, and
         // its block ends where its booked block period does.
         expect(stockInStep(b.orderId), JSON.stringify(raced)).toBe(true);
         expect(
-          sql(`select r.product_id::text from platform.reservations r where r.id = '${b.reservationIds[0]}';`).out,
+          sql(
+            `select r.product_id::text from platform.reservations r where r.id = '${b.reservationIds[0]}';`,
+          ).out,
         ).toBe(elsewhere.id);
         const charges = chargesOf(b.orderId);
         if (extended.answer!.ok) {
@@ -260,7 +290,9 @@ describe("the gate test (M3, §10 item 4): extend_rental against move_unit() of 
           expect(charges).toHaveLength(2);
         } else {
           retried++;
-          expect(extended.answer!.reason, JSON.stringify(raced)).toBe("try_again");
+          expect(extended.answer!.reason, JSON.stringify(raced)).toBe(
+            "try_again",
+          );
           expect(endOf(b.rentalIds[0]).getTime()).toBe(b.endsAt.getTime());
           expect(charges).toHaveLength(1);
         }
@@ -280,14 +312,36 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
         const two = await out(shop, old.id, old.units[1], -120, 3 * 24 * 60);
         const at = new Date(Date.now() - 1000);
         const raced = await race([
-          { as: shop.members.staff.id, call: swapCall(shop, one, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
-          { as: shop.members.manager.id, call: swapCall(shop, two, { product: old.id, unit: old.units[1] }, { product: target.id, unit: target.units[0] }, at) },
+          {
+            as: shop.members.staff.id,
+            call: swapCall(
+              shop,
+              one,
+              { product: old.id, unit: old.units[0] },
+              { product: target.id, unit: target.units[0] },
+              at,
+            ),
+          },
+          {
+            as: shop.members.manager.id,
+            call: swapCall(
+              shop,
+              two,
+              { product: old.id, unit: old.units[1] },
+              { product: target.id, unit: target.units[0] },
+              at,
+            ),
+          },
         ]);
         settled(raced);
         expect(raced.filter((r) => r.answer!.ok)).toHaveLength(1);
         const [won, lost] = raced[0].answer!.ok ? [one, two] : [two, one];
         const lostUnit = lost === one ? old.units[0] : old.units[1];
-        expect(rentalReservations(won.rentalIds[0]).endsWith(`out:${target.units[0]}`)).toBe(true);
+        expect(
+          rentalReservations(won.rentalIds[0]).endsWith(
+            `out:${target.units[0]}`,
+          ),
+        ).toBe(true);
         expect(rentalReservations(lost.rentalIds[0])).toBe(`out:${lostUnit}`);
         expect(stockInStep(one.orderId) && stockInStep(two.orderId)).toBe(true);
       }
@@ -302,10 +356,26 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
         const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
         const at = new Date(Date.now() - 1000);
         const lines = [
-          { product_id: target.id, location_id: shop.locationId, starts_at: t(day(1)), ends_at: t(day(2)), quantity: 1, unit_ids: [target.units[0]] },
+          {
+            product_id: target.id,
+            location_id: shop.locationId,
+            starts_at: t(day(1)),
+            ends_at: t(day(2)),
+            quantity: 1,
+            unit_ids: [target.units[0]],
+          },
         ];
         const raced = await race([
-          { as: shop.members.staff.id, call: swapCall(shop, b, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
+          {
+            as: shop.members.staff.id,
+            call: swapCall(
+              shop,
+              b,
+              { product: old.id, unit: old.units[0] },
+              { product: target.id, unit: target.units[0] },
+              at,
+            ),
+          },
           {
             as: shop.members.manager.id,
             call: `platform.create_order('${shop.id}', ${json({ channel: "walk_in", mode: "staff", action: "reserve", lines })})`,
@@ -315,7 +385,10 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
         const swapped = raced[0].answer!.ok;
         const booked = raced[1].answer!.ok;
         expect(swapped !== booked, JSON.stringify(raced)).toBe(true);
-        if (!swapped) expect(["unit_taken", "try_again"]).toContain(raced[0].answer!.reason);
+        if (!swapped)
+          expect(["unit_taken", "try_again"]).toContain(
+            raced[0].answer!.reason,
+          );
         expect(stockInStep(b.orderId)).toBe(true);
       }
     }
@@ -329,13 +402,32 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
         const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
         const at = new Date(Date.now() - 1000);
         const raced = await race([
-          { as: shop.members.staff.id, call: swapCall(shop, b, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
-          { as: shop.members.manager.id, call: extendCall(shop, b, old.id, day(4)) },
+          {
+            as: shop.members.staff.id,
+            call: swapCall(
+              shop,
+              b,
+              { product: old.id, unit: old.units[0] },
+              { product: target.id, unit: target.units[0] },
+              at,
+            ),
+          },
+          {
+            as: shop.members.manager.id,
+            call: extendCall(shop, b, old.id, day(4)),
+          },
         ]);
         settled(raced);
-        expect(raced.some((r) => r.answer!.ok), JSON.stringify(raced)).toBe(true);
+        expect(
+          raced.some((r) => r.answer!.ok),
+          JSON.stringify(raced),
+        ).toBe(true);
         // One rental, one live reservation, in step whatever won.
-        expect(reservationStates(b.orderId).split(",").filter((s) => s === "out")).toHaveLength(1);
+        expect(
+          reservationStates(b.orderId)
+            .split(",")
+            .filter((s) => s === "out"),
+        ).toHaveLength(1);
         expect(stockInStep(b.orderId)).toBe(true);
       }
     }
@@ -352,13 +444,23 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
         const raced = await race([
           {
             as: shop.members.staff.id,
-            call: `platform.swap_rental_unit('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-              unit_id: target.units[0],
-              was_unit_id: old.units[0],
-              at: t(at),
-              repair: true,
-              charge: swapCharge(target.id, old.id, at, b.endsAt, 1500, 1500, { option: "no_charge" }),
-            })})`,
+            call: `platform.swap_rental_unit('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+              {
+                unit_id: target.units[0],
+                was_unit_id: old.units[0],
+                at: t(at),
+                repair: true,
+                charge: swapCharge(
+                  target.id,
+                  old.id,
+                  at,
+                  b.endsAt,
+                  1500,
+                  1500,
+                  { option: "no_charge" },
+                ),
+              },
+            )})`,
           },
           {
             as: shop.members.owner.id,
@@ -367,13 +469,21 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
         ]);
         settled(raced);
         const swapped = raced[0].answer!.ok;
-        const status = sql(`select status from platform.units where id = '${old.units[0]}';`).out;
+        const status = sql(
+          `select status from platform.units where id = '${old.units[0]}';`,
+        ).out;
         if (swapped) {
           expect(status).toBe("maintenance");
-          expect(rentalReservations(b.rentalIds[0]).endsWith(`out:${target.units[0]}`)).toBe(true);
+          expect(
+            rentalReservations(b.rentalIds[0]).endsWith(
+              `out:${target.units[0]}`,
+            ),
+          ).toBe(true);
         } else {
           expect(status).toBe("active");
-          expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
+          expect(rentalReservations(b.rentalIds[0])).toBe(
+            `out:${old.units[0]}`,
+          );
         }
         expect(stockInStep(b.orderId), JSON.stringify(raced)).toBe(true);
       }
@@ -388,16 +498,32 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
         const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
         const at = new Date(Date.now() - 1000);
         const raced = await race([
-          { as: shop.members.staff.id, call: swapCall(shop, b, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
-          { as: shop.members.manager.id, call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')` },
+          {
+            as: shop.members.staff.id,
+            call: swapCall(
+              shop,
+              b,
+              { product: old.id, unit: old.units[0] },
+              { product: target.id, unit: target.units[0] },
+              at,
+            ),
+          },
+          {
+            as: shop.members.manager.id,
+            call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')`,
+          },
         ]);
         settled(raced);
         expect(raced[1].answer!.ok, JSON.stringify(raced)).toBe(true);
         expect(reservationStates(b.orderId).includes("out")).toBe(false);
         if (raced[0].answer!.ok) {
-          expect(rentalReservations(b.rentalIds[0])).toBe(`returned:${old.units[0]},returned:${target.units[0]}`);
+          expect(rentalReservations(b.rentalIds[0])).toBe(
+            `returned:${old.units[0]},returned:${target.units[0]}`,
+          );
         } else {
-          expect(rentalReservations(b.rentalIds[0])).toBe(`returned:${old.units[0]}`);
+          expect(rentalReservations(b.rentalIds[0])).toBe(
+            `returned:${old.units[0]}`,
+          );
         }
       }
     }
@@ -409,11 +535,33 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
     for (const shop of shops) {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
-        const b = await order(shop, [{ product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[0] }], { charge: 1000 });
+        const b = await order(
+          shop,
+          [
+            {
+              product: bike.id,
+              from: minutes(-30),
+              to: minutes(600),
+              unit: bike.units[0],
+            },
+          ],
+          { charge: 1000 },
+        );
         const ends = endOf(b.rentalIds[0]);
         const raced = await race([
-          { as: shop.members.staff.id, call: extendCall(shop, { ...b, endsAt: ends }, bike.id, minutes(900)) },
-          { as: shop.members.manager.id, call: `platform.pick_up('${shop.id}', '${b.orderId}')` },
+          {
+            as: shop.members.staff.id,
+            call: extendCall(
+              shop,
+              { ...b, endsAt: ends },
+              bike.id,
+              minutes(900),
+            ),
+          },
+          {
+            as: shop.members.manager.id,
+            call: `platform.pick_up('${shop.id}', '${b.orderId}')`,
+          },
         ]);
         settled(raced);
         expect(raced[1].answer!.ok, JSON.stringify(raced)).toBe(true);
@@ -427,25 +575,46 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
     for (const shop of shops) {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
-        const b = await out(shop, bike.id, bike.units[0], -24 * 60, 10 * 24 * 60);
+        const b = await out(
+          shop,
+          bike.id,
+          bike.units[0],
+          -24 * 60,
+          10 * 24 * 60,
+        );
         const at = new Date(Date.now() - 1000);
         const lines = [
-          { product_id: bike.id, location_id: shop.locationId, starts_at: t(day(2)), ends_at: t(day(3)), quantity: 1, unit_ids: [bike.units[0]] },
+          {
+            product_id: bike.id,
+            location_id: shop.locationId,
+            starts_at: t(day(2)),
+            ends_at: t(day(3)),
+            quantity: 1,
+            unit_ids: [bike.units[0]],
+          },
         ];
         const raced = await race([
           {
             as: shop.members.staff.id,
-            call: `platform.return_early('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-              returned_at: t(at),
-              charge: earlyCharge(bike.id, at, b.endsAt, 2000),
-            })})`,
+            call: `platform.return_early('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+              {
+                returned_at: t(at),
+                charge: earlyCharge(bike.id, at, b.endsAt, 2000),
+              },
+            )})`,
           },
-          { as: shop.members.manager.id, call: `platform.create_order('${shop.id}', ${json({ channel: "walk_in", mode: "staff", action: "reserve", lines })})` },
+          {
+            as: shop.members.manager.id,
+            call: `platform.create_order('${shop.id}', ${json({ channel: "walk_in", mode: "staff", action: "reserve", lines })})`,
+          },
         ]);
         expect(raced.map((r) => r.failed)).toEqual(["", ""]);
         expect(raced[0].answer!.ok, JSON.stringify(raced)).toBe(true);
         // The booking waited for the return, or came first and was refused.
-        if (!raced[1].answer!.ok) expect(["unavailable", "unit_taken", "try_again"]).toContain(raced[1].answer!.reason);
+        if (!raced[1].answer!.ok)
+          expect(["unavailable", "unit_taken", "try_again"]).toContain(
+            raced[1].answer!.reason,
+          );
         expect(reservationStates(b.orderId)).toBe("returned");
       }
     }
@@ -455,15 +624,23 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
     for (const shop of shops) {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
-        const b = await out(shop, bike.id, bike.units[0], -24 * 60, 10 * 24 * 60);
+        const b = await out(
+          shop,
+          bike.id,
+          bike.units[0],
+          -24 * 60,
+          10 * 24 * 60,
+        );
         const at = new Date(Date.now() - 1000);
         const raced = await race([
           {
             as: shop.members.staff.id,
-            call: `platform.return_early('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-              returned_at: t(at),
-              charge: earlyCharge(bike.id, at, b.endsAt, 2000),
-            })})`,
+            call: `platform.return_early('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+              {
+                returned_at: t(at),
+                charge: earlyCharge(bike.id, at, b.endsAt, 2000),
+              },
+            )})`,
           },
           {
             as: "service_role",
@@ -471,7 +648,10 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
           },
         ]);
         settled(raced);
-        expect(raced.every((r) => r.answer!.ok), JSON.stringify(raced)).toBe(true);
+        expect(
+          raced.every((r) => r.answer!.ok),
+          JSON.stringify(raced),
+        ).toBe(true);
         expect(brokenInvariants(shop)).toEqual([]);
       }
     }
@@ -487,7 +667,11 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
         const back = await answer(
           returnRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], {
             returned_at: t(at),
-            late_charge: lateCharge([{ index: 0, productId: bike.id, endsAt: b.endsAt }], at, 500),
+            late_charge: lateCharge(
+              [{ index: 0, productId: bike.id, endsAt: b.endsAt }],
+              at,
+              500,
+            ),
           }),
         );
         expect(back.ok).toBe(true);
@@ -495,11 +679,13 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
         const raced = await race([
           {
             as: shop.members.staff.id,
-            call: `platform.edit_return_time('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-              returned_at: t(onTime),
-              was_returned_at: t(at),
-              reason: "Typed wrong",
-            })})`,
+            call: `platform.edit_return_time('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+              {
+                returned_at: t(onTime),
+                was_returned_at: t(at),
+                reason: "Typed wrong",
+              },
+            )})`,
           },
           {
             as: "service_role",
@@ -508,8 +694,10 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
         ]);
         settled(raced);
         expect(raced[1].answer!.ok, JSON.stringify(raced)).toBe(true);
-        for (const c of chargesOf(b.orderId)) if (c.status === "void") expect(c.allocated).toBe(0);
-        if (!raced[0].answer!.ok) expect(raced[0].answer!.reason).toBe("difference_needed");
+        for (const c of chargesOf(b.orderId))
+          if (c.status === "void") expect(c.allocated).toBe(0);
+        if (!raced[0].answer!.ok)
+          expect(raced[0].answer!.reason).toBe("difference_needed");
         expect(brokenInvariants(shop)).toEqual([]);
       }
     }
@@ -520,14 +708,23 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
         const b = await out(shop, bike.id, bike.units[0], -120, 2 * 24 * 60);
-        const held = await order(shop, [{ product: bike.id, from: day(3), to: day(4), unit: bike.units[0] }], { action: "hold" });
+        const held = await order(
+          shop,
+          [{ product: bike.id, from: day(3), to: day(4), unit: bike.units[0] }],
+          { action: "hold" },
+        );
         runOut(held.orderId);
         const raced = await race([
-          { as: shop.members.staff.id, call: extendCall(shop, b, bike.id, day(5)) },
+          {
+            as: shop.members.staff.id,
+            call: extendCall(shop, b, bike.id, day(5)),
+          },
           { as: "none", call: `(select platform.release_expired_holds())` },
         ]);
         expect(raced.map((r) => r.failed)).toEqual(["", ""]);
-        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({ ok: true });
+        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({
+          ok: true,
+        });
         expect(stockInStep(b.orderId)).toBe(true);
       }
     }
@@ -538,15 +735,39 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
       for (let round = 0; round < ROUNDS; round++) {
         const old = await vehicle(shop, 2);
         const target = await vehicle(shop);
-        const b = await order(shop, [
-          { product: old.id, from: minutes(-120), to: day(3), unit: old.units[0] },
-          { product: old.id, from: day(5), to: day(6), unit: old.units[1] },
-        ], { charge: 1000 });
-        await answer(pickUp(shop.members.staff.db, shop, b.orderId, { rental_ids: [b.rentalIds[0]] }));
-        sql(`update platform.rentals set picked_up_at = starts_at where id = '${b.rentalIds[0]}';`);
+        const b = await order(
+          shop,
+          [
+            {
+              product: old.id,
+              from: minutes(-120),
+              to: day(3),
+              unit: old.units[0],
+            },
+            { product: old.id, from: day(5), to: day(6), unit: old.units[1] },
+          ],
+          { charge: 1000 },
+        );
+        await answer(
+          pickUp(shop.members.staff.db, shop, b.orderId, {
+            rental_ids: [b.rentalIds[0]],
+          }),
+        );
+        sql(
+          `update platform.rentals set picked_up_at = starts_at where id = '${b.rentalIds[0]}';`,
+        );
         const at = new Date(Date.now() - 1000);
         const raced = await race([
-          { as: shop.members.staff.id, call: swapCall(shop, { ...b, endsAt: endOf(b.rentalIds[0]) }, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
+          {
+            as: shop.members.staff.id,
+            call: swapCall(
+              shop,
+              { ...b, endsAt: endOf(b.rentalIds[0]) },
+              { product: old.id, unit: old.units[0] },
+              { product: target.id, unit: target.units[0] },
+              at,
+            ),
+          },
           {
             as: shop.members.manager.id,
             call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({ rentals: [{ rental_id: b.rentalIds[1], starts_at: t(day(7)), ends_at: t(day(8)) }] })})`,
@@ -567,12 +788,21 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
       const elsewhere = await vehicle(shop, 0);
       const b = await out(shop, bike.id, bike.units[0], -120, 3 * 24 * 60);
       const [moved, extended] = await behind(
-        { as: shop.members.owner.id, call: `platform.move_unit('${shop.id}', '${bike.units[0]}', '${elsewhere.id}', '${shop.locationId}')` },
-        { as: shop.members.staff.id, call: extendCall(shop, b, bike.id, day(5)) },
+        {
+          as: shop.members.owner.id,
+          call: `platform.move_unit('${shop.id}', '${bike.units[0]}', '${elsewhere.id}', '${shop.locationId}')`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: extendCall(shop, b, bike.id, day(5)),
+        },
       );
       expect([moved.failed, extended.failed]).toEqual(["", ""]);
       expect(moved.answer, JSON.stringify(moved)).toMatchObject({ ok: true });
-      expect(extended.answer, JSON.stringify(extended)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(extended.answer, JSON.stringify(extended)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
       expect(endOf(b.rentalIds[0]).getTime()).toBe(b.endsAt.getTime());
       expect(stockInStep(b.orderId)).toBe(true);
     }
@@ -583,11 +813,20 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
       const bike = await vehicle(shop);
       const b = await out(shop, bike.id, bike.units[0], -120, 3 * 24 * 60);
       const [returned, extended] = await behind(
-        { as: shop.members.manager.id, call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')` },
-        { as: shop.members.staff.id, call: extendCall(shop, b, bike.id, day(5)) },
+        {
+          as: shop.members.manager.id,
+          call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: extendCall(shop, b, bike.id, day(5)),
+        },
       );
       expect(returned.answer!.ok).toBe(true);
-      expect(extended.answer, JSON.stringify(extended)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(extended.answer, JSON.stringify(extended)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
       expect(chargesOf(b.orderId)).toHaveLength(1);
     }
   });
@@ -600,11 +839,26 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
       const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
       const at = new Date(Date.now() - 1000);
       const [moved, swapped] = await behind(
-        { as: shop.members.owner.id, call: `platform.move_unit('${shop.id}', '${target.units[0]}', '${elsewhere.id}', '${shop.locationId}')` },
-        { as: shop.members.staff.id, call: swapCall(shop, b, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
+        {
+          as: shop.members.owner.id,
+          call: `platform.move_unit('${shop.id}', '${target.units[0]}', '${elsewhere.id}', '${shop.locationId}')`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: swapCall(
+            shop,
+            b,
+            { product: old.id, unit: old.units[0] },
+            { product: target.id, unit: target.units[0] },
+            at,
+          ),
+        },
       );
       expect(moved.answer, JSON.stringify(moved)).toMatchObject({ ok: true });
-      expect(swapped.answer, JSON.stringify(swapped)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(swapped.answer, JSON.stringify(swapped)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
       expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
     }
   });
@@ -616,14 +870,36 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
       const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
       const at = new Date(Date.now() - 1000);
       const lines = [
-        { product_id: target.id, location_id: shop.locationId, starts_at: t(day(1)), ends_at: t(day(2)), quantity: 1, unit_ids: [target.units[0]] },
+        {
+          product_id: target.id,
+          location_id: shop.locationId,
+          starts_at: t(day(1)),
+          ends_at: t(day(2)),
+          quantity: 1,
+          unit_ids: [target.units[0]],
+        },
       ];
       const [booked, swapped] = await behind(
-        { as: shop.members.manager.id, call: `platform.create_order('${shop.id}', ${json({ channel: "walk_in", mode: "staff", action: "reserve", lines })})` },
-        { as: shop.members.staff.id, call: swapCall(shop, b, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
+        {
+          as: shop.members.manager.id,
+          call: `platform.create_order('${shop.id}', ${json({ channel: "walk_in", mode: "staff", action: "reserve", lines })})`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: swapCall(
+            shop,
+            b,
+            { product: old.id, unit: old.units[0] },
+            { product: target.id, unit: target.units[0] },
+            at,
+          ),
+        },
       );
       expect(booked.answer!.ok, JSON.stringify(booked)).toBe(true);
-      expect(swapped.answer, JSON.stringify(swapped)).toMatchObject({ ok: false, reason: "unit_taken" });
+      expect(swapped.answer, JSON.stringify(swapped)).toMatchObject({
+        ok: false,
+        reason: "unit_taken",
+      });
       expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
       expect(chargesOf(b.orderId)).toHaveLength(1);
     }
@@ -636,11 +912,26 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
       const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
       const at = new Date(Date.now() - 1000);
       const [extended, swapped] = await behind(
-        { as: shop.members.manager.id, call: extendCall(shop, b, old.id, day(4)) },
-        { as: shop.members.staff.id, call: swapCall(shop, b, { product: old.id, unit: old.units[0] }, { product: target.id, unit: target.units[0] }, at) },
+        {
+          as: shop.members.manager.id,
+          call: extendCall(shop, b, old.id, day(4)),
+        },
+        {
+          as: shop.members.staff.id,
+          call: swapCall(
+            shop,
+            b,
+            { product: old.id, unit: old.units[0] },
+            { product: target.id, unit: target.units[0] },
+            at,
+          ),
+        },
       );
       expect(extended.answer!.ok, JSON.stringify(extended)).toBe(true);
-      expect(swapped.answer, JSON.stringify(swapped)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(swapped.answer, JSON.stringify(swapped)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
       expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
     }
   });
@@ -651,17 +942,25 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
       const b = await out(shop, bike.id, bike.units[0], -24 * 60, 10 * 24 * 60);
       const at = new Date(Date.now() - 1000);
       const [returned, early] = await behind(
-        { as: shop.members.manager.id, call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')` },
+        {
+          as: shop.members.manager.id,
+          call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')`,
+        },
         {
           as: shop.members.staff.id,
-          call: `platform.return_early('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-            returned_at: t(at),
-            charge: earlyCharge(bike.id, at, b.endsAt, 2000),
-          })})`,
+          call: `platform.return_early('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+            {
+              returned_at: t(at),
+              charge: earlyCharge(bike.id, at, b.endsAt, 2000),
+            },
+          )})`,
         },
       );
       expect(returned.answer!.ok).toBe(true);
-      expect(early.answer, JSON.stringify(early)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(early.answer, JSON.stringify(early)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
       expect(chargesOf(b.orderId)).toHaveLength(1);
     }
   });
@@ -674,25 +973,98 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
       await answer(
         returnRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], {
           returned_at: t(at),
-          late_charge: lateCharge([{ index: 0, productId: bike.id, endsAt: b.endsAt }], at, 500),
+          late_charge: lateCharge(
+            [{ index: 0, productId: bike.id, endsAt: b.endsAt }],
+            at,
+            500,
+          ),
         }),
       );
       const edit = (to: Date, reason: string) =>
-        `platform.edit_return_time('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
-          returned_at: t(to),
-          was_returned_at: t(at),
-          reason,
-        })})`;
+        `platform.edit_return_time('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json(
+          {
+            returned_at: t(to),
+            was_returned_at: t(at),
+            reason,
+          },
+        )})`;
       const first = new Date(b.endsAt.getTime() + 10 * 60_000);
       const [one, two] = await behind(
         { as: shop.members.manager.id, call: edit(first, "first") },
-        { as: shop.members.staff.id, call: edit(new Date(b.endsAt.getTime() + 20 * 60_000), "second") },
+        {
+          as: shop.members.staff.id,
+          call: edit(new Date(b.endsAt.getTime() + 20 * 60_000), "second"),
+        },
       );
       expect(one.answer, JSON.stringify(one)).toMatchObject({ ok: true });
-      expect(two.answer, JSON.stringify(two)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(two.answer, JSON.stringify(two)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
       expect(
-        sql(`select (returned_at = '${t(first)}'::timestamptz)::text from platform.rentals where id = '${b.rentalIds[0]}';`).out,
+        sql(
+          `select (returned_at = '${t(first)}'::timestamptz)::text from platform.rentals where id = '${b.rentalIds[0]}';`,
+        ).out,
       ).toBe("true");
+    }
+  });
+
+  it("swap_rental_unit read the later periods' money; a payment onto them lands first: charges_changed, nothing swapped or voided (re-check of PR 102)", async () => {
+    for (const shop of shops) {
+      const old = await vehicle(shop);
+      const other = await vehicle(shop);
+      const span = 30 * 24 * 60 * 60_000;
+      const start = new Date(Date.now() - 10 * 86_400_000);
+      const bounds = [0, 1, 2, 3].map(
+        (i) => new Date(start.getTime() + i * span),
+      );
+      const r = await longRental(
+        shop,
+        old.id,
+        old.units[0],
+        bounds,
+        [3000, 3000, 3000],
+      );
+      const [, m2, m3] = r.chargeIds;
+      const seen = [m2, m3].map((id) => ({ charge_id: id, allocated: 0 }));
+      const at = new Date(Date.now() - 1000);
+      const month = (from: Date, to: Date) =>
+        charge("period", [periodOf(0, other.id, from, to, 6000)], {
+          due_at: t(from),
+        });
+      const [paid, swapped] = await behind(
+        {
+          as: "service_role",
+          call: `platform.record_payment('${shop.id}', ${json({ order_id: r.orderId, amount: 6000, method: "transfer", source: "system", received_at: new Date().toISOString() })})`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: `platform.swap_rental_unit('${shop.id}', '${r.orderId}', '${r.rentalId}', ${json(
+            {
+              unit_id: other.units[0],
+              was_unit_id: old.units[0],
+              at: t(at),
+              charge: swapCharge(other.id, old.id, at, bounds[1], 4000, 2000),
+              replace: seen,
+              charges: [
+                month(bounds[1], bounds[2]),
+                month(bounds[2], bounds[3]),
+              ],
+            },
+          )})`,
+        },
+      );
+      expect(paid.answer, JSON.stringify(paid)).toMatchObject({ ok: true });
+      expect(swapped.answer, JSON.stringify(swapped)).toMatchObject({
+        ok: false,
+        reason: "charges_changed",
+      });
+      expect(rentalReservations(r.rentalId)).toBe(`out:${old.units[0]}`);
+      expect(
+        sql(
+          `select string_agg(status, ',' order by id) from platform.order_charges where order_id = '${r.orderId}';`,
+        ).out,
+      ).toBe("open,open,open");
     }
   });
 });

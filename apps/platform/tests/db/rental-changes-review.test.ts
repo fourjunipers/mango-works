@@ -651,3 +651,184 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
     expect(brokenInvariants(shop)).toEqual([]);
   });
 });
+
+describe("re-check of PR 102: a swap on a long rental bills each month once", () => {
+  const span = 30 * 24 * 60 * 60_000;
+  async function three(paid: number) {
+    const old = await vehicle(shop);
+    const other = await vehicle(shop);
+    const start = new Date(Date.now() - 10 * 86_400_000);
+    const bounds = [0, 1, 2, 3].map(
+      (i) => new Date(start.getTime() + i * span),
+    );
+    const r = await longRental(
+      shop,
+      old.id,
+      old.units[0],
+      bounds,
+      [3000, 3000, 3000],
+    );
+    if (paid) await serverPays(shop, r.orderId, paid);
+    return { old, other, bounds, ...r };
+  }
+  const seen = (orderId: string, ids: string[]) =>
+    chargesOf(orderId)
+      .filter((c) => ids.includes(c.id))
+      .map((c) => ({ charge_id: c.id, allocated: c.allocated }));
+  const month = (productId: string, from: Date, to: Date, amount: number) =>
+    charge("period", [periodOf(0, productId, from, to, amount)], {
+      due_at: t(from),
+    });
+  const swapIn = (
+    s: Awaited<ReturnType<typeof three>>,
+    newAmount: number,
+    credit: number,
+    later: number,
+    more: Record<string, unknown> = {},
+    leftover?: string,
+  ) => {
+    const at = new Date(Date.now() - 1000);
+    const [, m2, m3] = s.chargeIds;
+    return swapUnit(staff(), shop, s.orderId, s.rentalId, {
+      unit_id: s.other.units[0],
+      was_unit_id: s.old.units[0],
+      at: t(at),
+      charge: swapCharge(
+        s.other.id,
+        s.old.id,
+        at,
+        s.bounds[1],
+        newAmount,
+        credit,
+        leftover ? { option: "remainder", leftover } : { option: "remainder" },
+      ),
+      replace: seen(s.orderId, [m2, m3]),
+      charges: [
+        month(s.other.id, s.bounds[1], s.bounds[2], later),
+        month(s.other.id, s.bounds[2], s.bounds[3], later),
+      ],
+      ...more,
+    });
+  };
+  const owed = async (orderId: string) => {
+    const m = await money(shop, orderId);
+    return m.balance;
+  };
+
+  for (const [what, paid, leftover, expected] of [
+    ["a cheaper bike, month 1 paid: owes ฿3,500", 3000, "credit", 3500],
+    [
+      "a cheaper bike, month 1 paid, the rest refunded: owes ฿3,500",
+      3000,
+      "refund",
+      3500,
+    ],
+    ["a cheaper bike, nothing paid: owes ฿6,500", 0, "credit", 6500],
+  ] as const) {
+    it(what, async () => {
+      const s = await three(paid);
+      const done = await answer(swapIn(s, 1000, 1500, 2000, {}, leftover));
+      expect(done, JSON.stringify(done)).toMatchObject({ ok: true });
+      expect(await owed(s.orderId)).toBe(expected);
+      // The old months 2 and 3 are void; only the new ones bill them.
+      expect(
+        chargesOf(s.orderId)
+          .filter((c) => c.kind === "period" && c.status === "open")
+          .map((c) => c.total),
+      ).toEqual([2000, 2000]);
+      expect(brokenInvariants(shop)).toEqual([]);
+    });
+  }
+
+  it("a dearer bike, month 1 paid: owes ฿14,000 (3,000 + 2,000 + 6,000 + 6,000 less 3,000)", async () => {
+    const s = await three(3000);
+    expect(await answer(swapIn(s, 4000, 2000, 6000))).toMatchObject({
+      ok: true,
+    });
+    expect(await owed(s.orderId)).toBe(14000);
+    expect(brokenInvariants(shop)).toEqual([]);
+  });
+
+  it("replace is held to the money on each charge: read, a payment lands, then the swap: charges_changed, nothing changed", async () => {
+    const s = await three(0);
+    const [, m2, m3] = s.chargeIds;
+    const stale = seen(s.orderId, [m2, m3]);
+    await serverPays(shop, s.orderId, 6000);
+    const refused = await answer(
+      swapIn(s, 4000, 2000, 6000, { replace: stale }),
+    );
+    expect(refused).toMatchObject({ ok: false, reason: "charges_changed" });
+    expect(rentalReservations(s.rentalId)).toBe(`out:${s.old.units[0]}`);
+    expect(chargesOf(s.orderId).map((c) => c.status)).toEqual([
+      "open",
+      "open",
+      "open",
+    ]);
+  });
+
+  it("a new period charge not due at its start is refused", async () => {
+    const s = await three(0);
+    const late = {
+      ...month(s.other.id, s.bounds[1], s.bounds[2], 6000),
+      due_at: t(new Date(s.bounds[1].getTime() + 86_400_000)),
+    };
+    const bad = await swapIn(s, 4000, 2000, 6000, {
+      charges: [late, month(s.other.id, s.bounds[2], s.bounds[3], 6000)],
+    });
+    expect(bad.error?.message).toBe("invalid_charge");
+    expect(rentalReservations(s.rentalId)).toBe(`out:${s.old.units[0]}`);
+  });
+
+  it("charges with no later period to replace are refused (a short rental)", async () => {
+    const a = await vehicle(shop);
+    const b = await vehicle(shop);
+    const start = new Date(Date.now() - 86_400_000);
+    const bounds = [start, new Date(start.getTime() + 10 * 86_400_000)];
+    const r = await longRental(shop, a.id, a.units[0], bounds, [3000]);
+    const at = new Date(Date.now() - 1000);
+    const extraFrom = new Date(bounds[1].getTime() + 86_400_000);
+    const refused = await answer(
+      swapUnit(staff(), shop, r.orderId, r.rentalId, {
+        unit_id: b.units[0],
+        was_unit_id: a.units[0],
+        at: t(at),
+        charge: swapCharge(b.id, a.id, at, bounds[1], 1800, 1500),
+        replace: [],
+        charges: [
+          month(
+            b.id,
+            extraFrom,
+            new Date(extraFrom.getTime() + 86_400_000),
+            9999,
+          ),
+        ],
+      }),
+    );
+    expect(refused).toMatchObject({ ok: false, reason: "no_later_periods" });
+    expect(chargesOf(r.orderId)).toHaveLength(1);
+  });
+
+  it("a credit line above 0 is refused by store_charges (a swap whose other checks pass)", async () => {
+    const a = await vehicle(shop);
+    const b = await vehicle(shop);
+    const r = await outRental(-24 * 60, 10 * 24 * 60, a);
+    const at = new Date(Date.now() - 1000);
+    const lines = [
+      periodOf(0, b.id, at, r.endsAt, 1800),
+      { ...creditOf(0, a.id, at, r.endsAt, 100), amount: 100 },
+    ];
+    const bad = await swapUnit(staff(), shop, r.orderId, r.rentalIds[0], {
+      unit_id: b.units[0],
+      was_unit_id: a.units[0],
+      at: t(at),
+      charge: charge(
+        "swap",
+        lines,
+        {},
+        { rental_change: { option: "remainder" } },
+      ),
+    });
+    expect(bad.error?.message).toBe("invalid_charge");
+    expect(rentalReservations(r.rentalIds[0])).toBe(`out:${a.units[0]}`);
+  });
+});
