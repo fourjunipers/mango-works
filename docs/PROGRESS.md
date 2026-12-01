@@ -120,7 +120,29 @@ The harness replaces one snippet of `pg_get_functiondef()` (so the function's se
 
 ## Phase 3, stage 5: order edits, add to order, coupon swap (branch `platform/phase-3-stage-5-edits`, 1 Dec 2026)
 
-The sixth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §3.3, §5.2, §5.3, §6.3, §6.4 "Credit", §8 row 5, §14). From `origin/main` at `859e79a` (74 migrations), rebased on `226691e` (no new migration). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261202000100_platform_order_edits`, local only** (no staging, no live).
+The sixth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §3.3, §5.2, §5.3, §6.3, §6.4 "Credit", §8 row 5, §14). From `origin/main` at `859e79a` (74 migrations), rebased on `226691e` (no new migration). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261202000100_platform_order_edits`.** **Migration on staging since 1 Dec 2026, 75/75** (see "On staging" below); **not on live.** It deletes nothing and re-creates only the five functions its guard names; on staging the checks showed both.
+
+**On staging since 1 Dec 2026; not on live.** Migration 20261202000100 pushed to staging, 75/75. It was pushed to staging (`mango-works-staging`, `qafhmdxsodeqkeznafaq`) at 07:12 UTC on 1 Dec 2026 (14:12 in Bangkok), on the owner's word ("push to staging", this migration only), from `main` at `3576a0f` (PR 100 squash-merged), with `supabase db push --db-url` (CLI 2.121.0; never `--linked`); the connection string was checked to name the staging project, and not live's, before each use, and was never printed. Live (`mfaqydyoweerlqsgwnay`) was not touched. The demo seed was not re-run; no test suite was run; no local stack was started, stopped or reset.
+
+- **Checks before** (`docs/runbook/pr100-staging-checks.sql`, read-only session, just before the push), every value as expected:
+  1. 74 migrations on record, newest `20261201000100`, this one not among them.
+  2. **All five guarded bodies matched the guard ("ok")**: `reserve_core`, `cancel_order`, `store_charges` (8 arguments), `settle_order_hold`, `cancel_reservation`.
+  3. None of the 15 new function names taken. The baseline: 191 other functions in `platform` (64) and `platform_private` (127), one md5 over their oids, signatures and body md5s `c549a235…` and one over their settings and ACLs `051c66d1…`; 196 in all.
+  4. Nothing in the way: no other session held a lock on `rentals`, `order_charges`, `orders`, `reservations`, `units` or `unit_blocks`; no advisory lock; no other session in a transaction.
+  5. Reservations 0; unit blocks 21, all downtime (BSR 20, big-fleet 1); no rental and no order charge.
+  6. Baseline: tenants 3; members 10; locations 4; products 34; units 215 (195 active, 14 maintenance, 5 retired, 1 lost); coupons 2; coupon redemptions 0; customers, orders, rentals, order charges, order lines, payments and payment allocations 0; order counters 3; stock movements 1 (received, 50); **audit events 3,463**, highest id 3976, newest 25 Nov; notification outbox 9 rows, highest id 1487.
+  7. Neither new column nor either new trigger existed; `rentals` and `order_charges` had 6 triggers and 29 constraints; RLS on for all 38 tables in `platform`.
+- **Dry run:** exactly one migration to push, `20261202000100_platform_order_edits.sql`.
+- **Push** (07:12:44 to 07:12:51 UTC): applied at the first attempt. No guard failure, no lock timeout, no error.
+- **Checks after** (the same file with `-v post=1`, 07:13 UTC): the before-and-after diff held only the file's expected differences.
+  1. 75 on record, newest `20261202000100`.
+  2. **The five guarded functions re-created as on `main`:** each guard now "differs" and each body's md5 equals the one worked out from the migration file. All five kept their oids, settings (`lock_timeout = 6s` still on `reserve_core`, `cancel_reservation` and `cancel_order`) and ACLs.
+  3. **No other function re-created:** the 191 others have the same count and the same two aggregate md5s; the per-function list changed only in the five guarded bodies and gained the 15 new ones (211 in all).
+  4. **Nothing deleted:** every count of the baseline unchanged, reservations 0, 21 downtime blocks, stock movements 1; **audit events still 3,463, highest id still 3976**; the outbox still 9 rows, highest id 1487.
+  5. `rentals.canceled_at` and `order_charges.voided_at` (timestamptz, nullable, no default), nothing written to either; the triggers `rentals_canceled_at` (before insert or update of status) and `order_charges_guard` (before update), each for each row (6 → 8 triggers); constraints as before (29).
+  6. The 7 new functions in `platform` (`save_order`, `add_to_order`, `change_rental_dates`, `cancel_rental`, `unreserve_order`, `restore_order`, `swap_order_coupon`): `security definer`, empty search path, `lock_timeout = 6s` on all; execute for `authenticated` on all and for `service_role` on all but **`unreserve_order`, which the service role cannot run**; none for `anon` or `PUBLIC`. The 8 new in `platform_private` (`rentals_canceled_at`, `order_charges_guard`, `replace_charges`, `unit_free_except`, `unit_on_order`, `order_rental_ids`, `edit_answer`, `edit_charges`): `security definer` and empty search path on every one, no lock timeout, and no execute for `authenticated`, `anon` or `PUBLIC`. All 20 new or re-created bodies match `main`; none reads `auth.uid()` or `auth.role()` directly.
+  7. RLS on for all 38 tables in `platform`; grants on `rentals` and `order_charges` as before.
+- **Not checked here:** nothing in a browser against staging; no edit function was called (each would write). Staging has no order, so there is nothing to edit, cancel or restore yet.
 
 **What the migration adds**
 
