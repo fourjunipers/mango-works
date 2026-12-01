@@ -953,7 +953,7 @@ describe("review of PR 100", () => {
     expect(brokenInvariants(shop)).toEqual([]);
   });
 
-  it("fix 2: so is one with a written-off credit charge, which the cancel leaves; voided on its own, it is still refused", async () => {
+  it("fix 2 (stage 6, Mark 1 Dec 2026): a written-off credit is kept by the shop when the order is cancelled: credit 700; voided on its own, still refused", async () => {
     const { b, creditId } = await withCredit(203);
     await writeOffCredit(b.orderId);
     // Item 9: the written-off credit charge, voided alone.
@@ -965,20 +965,59 @@ describe("review of PR 100", () => {
     );
     expect(cancelled, JSON.stringify(cancelled)).toMatchObject({ ok: true });
     expect(statusOf(b.orderId)).toBe("canceled");
-    // The written-off credit charge is left as it was (its write-off names
-    // no payment): the 1000 paid is unplaced, and the books agree. Whether
-    // the shop keeps the 300 it wrote off is open (for Mark, PROGRESS).
+    // Both charges go; the write-off is kept on the payment whose money it
+    // kept: paid 1000, 300 written off, the customer's credit is 700.
     expect(chargesOf(b.orderId).map((c) => [c.status, c.total])).toEqual([
       ["void", 1000],
-      ["open", -300],
+      ["void", -300],
     ]);
-    expect((await money(shop, b.orderId)).credit).toBe(1000);
+    const m0 = await money(shop, b.orderId);
+    expect([m0.balance, m0.open, m0.credit, m0.paid]).toEqual([-700, 0, 700, 700]);
     expect(brokenInvariants(shop)).toEqual([]);
     expect(await answer(restoreOrder(shop.members.staff.db, shop, b.orderId))).toMatchObject({
       ok: true,
     });
     const m = await money(shop, b.orderId);
     expect([m.balance, m.open, m.credit]).toEqual([0, 0, 0]);
+    expect(brokenInvariants(shop)).toEqual([]);
+  });
+
+  it("stage 6: after the cancel, refunds are capped at the 700 left and paid never goes below 0", async () => {
+    const { b, paid } = await withCredit(204);
+    await writeOffCredit(b.orderId);
+    await answer(cancel(shop.members.staff.db, shop, b.orderId, "customer", "customer_request"));
+    const refund = (amount: number) =>
+      service.rpc("record_refund", {
+        p_tenant_id: shop.id,
+        p_refund: {
+          order_id: b.orderId,
+          amount,
+          method: "transfer",
+          source: "system",
+          payment_id: paid.payment_id,
+          received_at: new Date().toISOString(),
+        },
+      } as never);
+    // The whole 1000 can no longer be refunded.
+    expect((await refund(1000)).data).toMatchObject({ ok: false, reason: "refund_exceeds_payment" });
+    expect((await refund(700)).data).toMatchObject({ ok: true });
+    const m = await money(shop, b.orderId);
+    expect([m.balance, m.open, m.credit, m.paid]).toEqual([0, 0, 0, 0]);
+    expect(brokenInvariants(shop)).toEqual([]);
+  });
+
+  it("stage 6: after the cancel, a second write-off takes the 700 left, not 1000", async () => {
+    const { b } = await withCredit(205);
+    await writeOffCredit(b.orderId);
+    await answer(cancel(shop.members.staff.db, shop, b.orderId, "customer", "customer_request"));
+    const again = await service.rpc("write_off_credit", {
+      p_tenant_id: shop.id,
+      p_order_id: b.orderId,
+      p_note: "kept again",
+    } as never);
+    expect(again.data).toMatchObject({ ok: true, amount: 700 });
+    const m = await money(shop, b.orderId);
+    expect([m.balance, m.open, m.credit, m.paid]).toEqual([0, 0, 0, 0]);
     expect(brokenInvariants(shop)).toEqual([]);
   });
 

@@ -60,33 +60,15 @@ type Reviewed =
 
 /** Reviewed writers of platform.order_charges. Add one only after a review. */
 const REVIEWED: Record<string, Reviewed> = {
-  "platform_private.cancel_reservation": {
+  "platform_private.void_order_charges": {
     how: "takes",
     reason:
-      "Voids the order's open charges on a whole-order cancel, after taking the order's row `for no key update` (first of the rows).",
+      "Stage 6 (20261203000100): the whole-order void, moved out of cancel_reservation() (a cancel) and settle_order_hold() (a run-out online hold), which both hold the order's row before they call it; it takes the row again (no wait) before it voids, then keeps a written-off credit on the order's payments (keep_written_off_credit(), a ledger writer that takes the row too).",
   },
-  "platform_private.settle_order_hold": {
-    how: "held",
-    callers: [
-      "platform.cancel_rental",
-      "platform.change_rental_dates",
-      "platform.pick_up",
-      "platform.restore_order",
-      "platform.return_rental",
-      "platform.revert_pickup",
-      "platform.revert_return",
-      "platform.save_order",
-      "platform.swap_order_coupon",
-      "platform.unarchive_order",
-      "platform.unreserve_order",
-      "platform_private.archive_core",
-      "platform_private.assign_units",
-      "platform_private.cancel_reservation",
-      "platform_private.confirm_hold",
-      "platform_private.reserve_core",
-    ],
+  "platform.edit_return_time": {
+    how: "takes",
     reason:
-      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its callers takes just before (stage 4 added the six status functions, 20261201000100; stage 5 the seven edits, 20261202000100).",
+      "Stage 6 (20261203000100): takes no advisory lock (it moves no block, §4.3); the order's row `for no key update` first, then voids the return's late charge (only one with no money on it) or stores a late or difference charge.",
   },
   "platform.revert_return": {
     how: "takes",
@@ -98,14 +80,20 @@ const REVIEWED: Record<string, Reviewed> = {
     callers: [
       "platform.cancel_rental",
       "platform.change_rental_dates",
+      "platform.edit_return_time",
+      "platform.extend_rental",
+      "platform.return_early",
       "platform.return_rental",
       "platform.save_order",
       "platform.swap_order_coupon",
+      "platform.swap_rental_unit",
       "platform_private.reserve_core",
     ],
-    // reserve_core() and edit_charges() (stage 5) call it with p_store
+    // reserve_core() and edit_charges() (stage 5) and the stage 6 functions
+    // call it with p_store
     // false, before any lock: it checks the charges and writes nothing.
-    notACall: /platform_private\.store_charges\([^;]*?, false(, [a-z_]+)?\)/g,
+    notACall:
+      /platform_private\.store_charges\([^;]*?, false(, [a-z_]+|, array\['[a-z_]+'\])?\)/g,
     reason:
       "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first.",
   },
@@ -312,6 +300,7 @@ describe("the writers of platform.order_charges (static)", () => {
       .filter((f) => ledgerWrite.test(f.body));
     expect(writers.map((f) => f.name).sort()).toEqual([
       "platform_private.apply_order_credit",
+      "platform_private.keep_written_off_credit",
       "platform_private.record_chargeback",
       "platform_private.record_deposit",
       "platform_private.record_payment",
