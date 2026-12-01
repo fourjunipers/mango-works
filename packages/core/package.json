@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     "./availability": "./src/availability.ts",
+    "./booked-charges": "./src/booked-charges.ts",
     "./charge-difference": "./src/charge-difference.ts",
     "./booking-rules": "./src/booking-rules.ts",
     "./closures": "./src/closures.ts",
