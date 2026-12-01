@@ -105,7 +105,54 @@ Three survived the first pass and were answered with tests, not by loosening any
 
 **Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-5`) has its own stack, `Bike_Booking_phase3_s5`, on ports 634xx (API 63421, database 63422, shadow 63420, Studio 63423, mail 63424, analytics 63427, pooler 63429, inspector 63483), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stacks on 635xx (stage 4), 637xx (review of PR 94) and another project's on the default ports were left alone.
 
-**Next:** the Fable review and re-check of this PR; then stage 6 (rental changes and long rentals, migration 7).
+**Review of PR 100 (Fable, 1 Dec 2026: merge after fixes).** Migration 6 edited in place (still local only).
+
+- **Fix 1.** `change_rental_dates` checks under the unit locks that each chosen unit is still the product and place its reservation named when the unit was chosen (`try_again`).
+- **Fix 2.** `settle_order_hold()` and `cancel_reservation()` re-created (MD5 guard extended) with a transaction-local marker, `platform.voiding_order`, around their one whole-order void; `order_charges_guard` lets a **refunded** credit charge go under it (paid 1000, refunded 300: credit 700 after the cancel; `restore_order` brings the balance to 0, invariants hold). A void on its own is still refused. **A written-off credit charge is not voided by the whole-order void, and never can be.** The review asked to cover it too, and voiding it breaks the ledger: `write_off_credit()` writes off a credit charge with a write-off that names no payment, so once the charge is void that money is out of the order on no payment and no charge. The balance counts it (-700, right) but `order_money()`'s credit cannot see it (1000), and the invariant "the balance is open less credit" breaks (seen in a trace; `record_refund` would also see 1000 free). So the cancel leaves that charge open: the cancel goes through, the books agree, and the customer's credit is the whole payment (1000). **Decision for Mark** below.
+- **Fix 3.** `replace_charges()` voids a charge whose allocations add up to 0, the rule `editCharges()` already had.
+- **Fix 4.** `platform_private.unit_on_order()` (a unit on another live reservation of the order at an overlapping or touching rental time; a hold that has run out holds nothing). The add path's pick passes over the order's own units, a named one is `unit_twice`, and the picks are checked again under the order's row (`try_again`); `change_rental_dates` keeps or takes no such unit.
+- **Fix 5.** `cancel_rental` and `unreserve_order` take the unit rows before the coupon's row. No test can show the order red short of a deadlock; it is read from the function.
+- **Fix 6.** `restore_order` of an online order by a member: `not_allowed` (Mark, 1 Dec 2026); the server may.
+- **Fix 7.** `change_rental_dates` takes `coupon_amount` (required when the order has a coupon, refused when it has none: `invalid_request`, before any lock). Under the coupon's row, taken after the unit rows, a coupon that no longer applies (null, switched off, archived, another currency, a fixed coupon below the amount, coupons off) answers `coupon_not_valid` with nothing written; otherwise the use and the order carry the new amount. A coupon changed between the read and the order's row: `try_again`.
+- **Fix 8.** `cancel_rental` refuses a coupon amount above a fixed coupon's (`coupon_not_valid`).
+- **Fix 10.** The 200-line test is bounded at 3 s, and its comments say so.
+- **Also.** `cancel_rental` and `unreserve_order` answered `try_again` when the hold sweep had released a run-out hold's blocks between their read and their locks; now only a block on a unit they did not lock does (the sweep race of `cancel_rental` failed on it once).
+- **Tests.** `order-edits.test.ts` 36 (10 new), `order-edits-races.test.ts` 17 (3 new, ordered: the first call commits while the second waits for its locks). The review's probe files were not committed; their cases are in these files. After a fresh reset: order-edits, the stage 5 races, order-status, order-core, payments, payments-races, charge-writers, coupons and default-grants, 314 of 314; `@mango/core` and `@mango/booking` 745 and 44, all passing.
+- **Mutations: 45 of 45 killed** (the 29 above, run again on the new migration, and these 16):
+
+| Fix | Function | Rule removed | Test that turns red |
+| --- | --- | --- | --- |
+| 1 | `change_rental_dates` | the chosen unit's product and place not checked under the locks | fix 1: a `move_unit()` of it to another product lands first |
+| 2 | `order_charges_guard` | the whole-order marker ignored | fix 2: a refunded credit charge is cancelled |
+| 2 | cancel core | a written-off credit charge voided with the order | fix 2: the written-off case |
+| 3 | `replace_charges` | voids only a charge with no allocation rows | fix 3: paid and refunded in full |
+| 4 | `reserve_core` add | the pick takes the order's own unit | fix 4: add_to_order, picked |
+| 4 | `reserve_core` add | a named unit the order has | fix 4: add_to_order, named |
+| 4 | `change_rental_dates` | keeps a unit the order has at a touching time | fix 4: change_rental_dates |
+| 6 | `restore_order` | an online order restored by a member | fix 6 |
+| 7 | `change_rental_dates` | the use keeps its old amount | fix 7 |
+| 7 | `change_rental_dates` | a coupon that no longer applies kept | fix 7 |
+| 8 | `cancel_rental` | a fixed coupon above its amount | fix 8 |
+| 9 | `change_rental_dates` | the new unit's freedom not checked under the locks | item 9: another order books it first (answered `unit_taken` by the constraint instead of `try_again`) |
+| 9 | `restore_order` | charges of any void restored | item 9: not one voided by an earlier edit |
+| 9 | `order_charges_guard` | a written-off credit charge voided alone | fix 2: the written-off case |
+| 9 | `store_charges` | a credit's untaxed part against its sign | item 9: the untaxed part of the other sign |
+| 9 | `reserve_core` add | the picked unit's product and place not checked under the locks | item 9: the unit moved to another place first |
+
+**Recorded, not fixed (review of PR 100)**
+
+- **Mark:** whether the shop keeps a written-off credit when the order is then cancelled (see fix 2). Keeping it needs the ledger to count a write-off that names no payment (`order_money()`, `payment_money()`, `record_refund()`'s free money).
+- `add_to_order` accepts a booked order whose rentals are all returned (it then reads mixed).
+- A date change ignores units owed to short reservations, the Moto Mangos cap and listing rows (3M), and takes no product row (§4.3 lists one).
+- `cancel_rental` raises `invalid_request` after settling a run-out hold when a coupon amount is sent for an order whose coupon the settlement just removed (the raise undoes the settlement).
+- `swap_order_coupon` judges the hold's expiry before waiting for the coupon rows (harmless).
+- `restore_order` matches on a timestamp: two transactions of one order in the same microsecond would collide.
+- `chargeDifference()` throws when VAT rounding moves against gross by a minor unit across several kept charges.
+- The service role can write `voided_at` and `canceled_at` directly.
+- A reversed refund still blocks voiding its credit charge (Phase 7).
+- **The Neon move:** the price-trust item is now in `docs/platform/neon-move-plan.md` §8 itself.
+
+**Next:** the Fable re-check of this PR; then stage 6 (rental changes and long rentals, migration 7).
 
 ## Phase 3, stage 4: the status machine (branch `platform/phase-3-stage-4-status`, 30 Nov 2026)
 

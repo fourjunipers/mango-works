@@ -434,6 +434,12 @@ Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to 
 
 Also to replace in the move: `public.shop_numbers_readable()` calls `auth.role()` directly (added by PR 57, `20261120000100_marketplace_security_audit.sql`), a Supabase-only dependency.
 
+**Also to do in the move: where a price is trusted** (Mark, 1 Dec 2026; Phase 3 stage 5, PR 100; `docs/phase-3-plan.md` §14). Until the move it is a known limit: the server prices every charge from the database's own inputs and no screen sends an amount, but a staff member who calls the API directly with their own sign-in can still send any price (and a late charge of 1 minor unit, which sidesteps `staff_can_waive_late_charge`), because the database cannot price. At the move:
+
+- **The functions that write prices are callable only through a server-only database login**, never by a signed-in user directly: the order functions that take charges (`create_order`, `hold_order`, `reserve_order` with charges), `save_order`, `add_to_order`, `change_rental_dates`, `cancel_rental`, and the return's late charge. Signed-in users keep the functions that write no amount. This fits §8a point 7 (the service path): the server's login is how those calls reach the database.
+- **The screens never send a price**: they send what was chosen, and the server prices it (`@mango/core`'s `quote()`).
+- **Every charge records who wrote it**: a `created_by` on `platform.order_charges`, the platform's own caller id (today only the call's `audit_events.actor` says who made each change).
+
 ## 8a. Open points: options and recommendations (prep for Fable design review)
 
 **Written 25 Nov 2026, from `main` at `25a82df` (PR 80 merged; 71 migrations). Docs only: nothing was run, built or tested, and no Neon, Supabase, Netlify or provider console was opened.** Its purpose is to give the Fable design review one place with each open decision, what we already know, and a recommendation. **Nothing here is decided.** §8 and the decisions under the Summary stand as written. Each point below is a proposal for Mark.
