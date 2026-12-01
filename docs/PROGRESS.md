@@ -42,7 +42,7 @@ The seventh build stage of Phase 3 (`docs/phase-3-plan.md` §6.1 to §6.4, §8 r
 2. **The swap's new period runs to the end of the billed period the swap falls in** (§9.19's "same end"), not the rental's end; a long rental's later months keep their frozen price (decision 4). The new reservation (the stock) runs to the rental's end.
 3. **A swap or early return moves no money.** "Refund" as the leftover choice leaves a credit charge; the refund is a separate `record_refund()` by whoever may refund (§3.10: staff without `staff_can_refund` leave it for a manager). `return_early` answers `refund_due`.
 4. **The staff's choice sits under the charge snapshot's `rental_change` key**, because `readSnapshot()` refuses unknown keys; readers take it off with `quoteOf()`.
-5. **The swap and leftover settings have no writer** until migration 9's order settings (as the grace minutes).
+5. **The swap and leftover settings have no writer** until migration 9's order settings (as the grace minutes). **Mark confirmed (1 Dec 2026): the early-return leftover default stays `credit`** (`leftover_default`, as the migration sets it).
 6. **`extend_rental` works on reserved and out rentals** (overdue too: the late time becomes an extension) and never picks another unit. It takes no product row (as `change_rental_dates`; §4.3 lists one): its unit's status is guarded by the unit lock (sold, retired, lost) and a unit going into repair may stay booked (decision 9).
 7. **The new bike must be at the same place** (`wrong_location`; transfers are Phase 11) and named by staff (no automatic pick).
 8. **`edit_return_time` refuses an early return's time** (`early_return`): its credit was priced from that time; revert and return again.
