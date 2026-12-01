@@ -12,6 +12,7 @@
     "./order-edits": "./src/order-edits.ts",
     "./order-lines": "./src/order-lines.ts",
     "./pricing-inputs": "./src/pricing-inputs.ts",
+    "./rental-changes": "./src/rental-changes.ts",
     "./try-again": "./src/try-again.ts"
   },
   "scripts": {
