@@ -107,6 +107,11 @@ as $function$
 $function$;
 
 revoke all on function platform_private.valid_day_list(integer[]) from public, anon;
+-- A check constraint runs as whoever writes the row: owners and managers
+-- update their shop's row directly (its name, renewal settings, currency),
+-- and the server writes it too, so both must be able to run the check. It
+-- reads nothing and writes nothing.
+grant execute on function platform_private.valid_day_list(integer[]) to authenticated, service_role;
 
 -- §3.6. Staff alerts repeat on these days after a rental became overdue
 -- (SPEC: "e.g. 1, 3, 15 and 30 days"); customer reminders are a separate,

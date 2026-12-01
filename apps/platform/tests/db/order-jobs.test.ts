@@ -93,6 +93,25 @@ const auditCount = (tenant: TestTenant, entity: string) =>
   );
 
 describe("save_order_settings: Settings › Orders (§3.6, §9.1, products-redesign §9.19)", () => {
+  it("the new checks on the shop's row run as whoever writes it: an owner's own update of the row still works, and a bad day list is still refused", async () => {
+    // The day lists' check calls platform_private.valid_day_list(); a check
+    // runs with the writer's rights, so a member must be able to run it.
+    const owner = bangkok.members.owner.db;
+    const { error } = await owner
+      .from("tenants")
+      .update({ renewal_digest_day: 3 })
+      .eq("id", bangkok.id);
+    expect(error).toBeNull();
+    await owner
+      .from("tenants")
+      .update({ renewal_digest_day: null })
+      .eq("id", bangkok.id);
+    const refused = sql(
+      `update platform.tenants set overdue_alert_days = '{3,1}' where id = '${bangkok.id}';`,
+    );
+    expect(refused.failed).toContain("tenants_overdue_alert_days_check");
+  });
+
   it("the defaults: 15-minute step, 60 minutes' grace, alerts on days 1, 3, 15, 30, no customer reminders, end-of-rental email on, archive after 7 days", () => {
     expect(settingsOf(bangkok)).toEqual({
       time_step_minutes: 15,
