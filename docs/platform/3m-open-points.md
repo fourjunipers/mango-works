@@ -4,6 +4,8 @@
 
 **Updated 26 Nov 2026 with Mark's answers on PR 85:** points 3 (the no-show rule), 5 and 11 are **decided by Mark**, each marked so where it stands. Everything else is still a proposal.
 
+**Updated 1 Dec 2026 with Mark's decision on point 10 (rate parity): decided by Mark.** A shop listed on Moto Mangos may price its bikes differently on Moto Mangos. Point 10 below has the rule; points 9 and 12 and the 3M accept test (point 16) read it accordingly.
+
 **Read for this:** `docs/phase-3-plan.md` §1.2 (its 3M row; §8 has no 3M row, because 3M gets its own plan, §7), §2.3, §3.2, §7 and §11; `docs/platform/SPEC.md` (Product scope item 4, Built for any country › Moto Mangos, ranking and vendor billing, Data model › orders, Online booking, Review decisions › 3M and "When the renter pays"); `docs/platform/payments-design.md` §4 and §11.1; `docs/INTEGRATION.md`; `docs/marketplace/SPEC.md` (booking modes, payments and cancellation, vendor terms, referral program); `docs/platform/MAPPING.md`; `docs/platform/neon-move-plan.md` §7 and §8a; `apps/marketplace` (`lib/data/*`, `lib/fees.ts`, `lib/fee-lifecycle.ts`, `lib/flags.ts`, `lib/hidden-areas.ts`, the customer, account and admin routes); every migration that names `marketplace`, `product_listings`, `request` or the legacy `public` tables; PR 79's description and its migration `20261125000100_platform_order_core.sql`.
 
 **Facts and inferences.** A statement with a file reference is documented fact. **Anything marked *(inference)* is my reading** and has not been checked. "PR 79" means the open stage 2b branch: its behaviour is not on `main` yet.
@@ -23,7 +25,7 @@
 | 7 | How Moto Mangos orders show in the shop's order list | (b) Channel badge, Requests tab with a countdown, fee status pushed to the order | Medium |
 | 8 **[added]** | The status the renter sees (`get_booking`) | (a) One SQL mapping function, tested against every row of INTEGRATION §5 | High |
 | 9 **[added]** | Shop edits to a Moto Mangos order after booking | (a) Allowed, fee untouched; date changes and price overrides upward refused before pickup | Low |
-| 10 | Rate parity | (a) One price for every channel, by construction; upward overrides on Moto Mangos orders refused | Medium |
+| 10 | Rate parity | **Decided by Mark, 1 Dec 2026:** the shop's own prices by default; per model it may switch to its own Moto Mangos price table (higher, equal or lower); the renter pays the price Moto Mangos showed, also at the counter; `quote()` takes the channel as an input; upward overrides at the counter on an existing Moto Mangos order stay refused | Decided |
 | 11 | The per-shop booking link | **Decided by Mark, 18 and 26 Nov 2026:** each shop gets a stable link to its own Moto Mangos shop page, for its Google Business Profile "make a booking" button; every Moto Mangos booking pays the fee, through that link too | Decided |
 | 12 | Featured placement and ranking hooks | (a) Hooks only: signals from orders, a marketplace-owned boost table; billing later | High |
 | 13 | Referral: Thailand only, per-country switch | (a) A switch on `markets`, passed down; attribution kept on the fee record, not on the order | Medium |
@@ -249,11 +251,27 @@
 | (b) | A **Moto Mangos price list** per shop (a mark-up to cover the fee) | Shops recover the fee; Moto Mangos looks dearer than the shop's own page, which hurts conversion and the brand |
 | (c) | (a), plus **no coupon may be limited to `booking_page` alone** for a listed shop (Moto Mangos never dearer than direct) | Strongest parity; limits the shop's own marketing |
 
-**Recommendation: (a).** Strict "never dearer than direct" (c) is a commercial choice for Mark.
+**Recommendation (26 Nov 2026): (a).** Strict "never dearer than direct" (c) is a commercial choice for Mark.
+
+### Decided by Mark, 1 Dec 2026
+
+Mark chose none of (a), (b) or (c) as written. The rule is:
+
+- **Default: Moto Mangos uses the shop's own prices.** No setup.
+- **Per bike model, the shop can switch to "own Moto Mangos prices"** and enter a separate price table with the same structure as its store pricing (tiers, seasons). The Moto Mangos price may be higher, the same or lower than the store price.
+- **Which price a booking gets.** A booking made through Moto Mangos, including one made through a shop's own Moto Mangos link (point 11), is priced with the Moto Mangos price. A walk-in booking and a booking on the shop's own booking page use the store price.
+- **The renter pays the price Moto Mangos showed at booking, also at the counter.** Vendor term 2 stands. The 10% booking fee's base is the Moto Mangos price.
+- **`quote()` stays the only pricer, with the channel as an input.** There is no second pricing function and no marketplace-side copy.
+
+**What no longer applies.** Option (a)'s "one price for every channel, by construction" does not hold for Moto Mangos prices the shop set on purpose. Its "upward overrides refused" no longer covers the difference between a Moto Mangos price and the store price, since that difference is the shop's own choice.
+
+**What stays.** At the counter, on an existing Moto Mangos order, a staff override **upward** from the price the renter was shown is still refused (point 9); downward is allowed with a reason. Channel-limited coupons are unchanged.
 
 **Neon.** No change.
 
-**Prove before deciding.** `get_quote` and the booking page's quote for the same product, dates and extras give the same total; a staff override upward on a Moto Mangos order refused, downward allowed with a reason.
+**Open for 3M's design (not decided here).** The data shape for the Moto Mangos price table (a price list tied to the Moto Mangos channel, or a separate table per model), how the order's quote snapshot records the channel, and how search shows a model's price (from the Moto Mangos price) are for the 3M design review. The SPEC's change list (request 54) and the 3M build-plan line point here. **Ranking question for the review:** should ranking, or a "best deal" sort, favour shops whose Moto Mangos price is not above their store price?
+
+**Prove before building.** `quote()` for one product, dates and extras gives the store price for the walk-in and booking-page channels and the Moto Mangos price for the Moto Mangos channel; a model with no Moto Mangos table gives the same total on both; the fee base equals the Moto Mangos total; a staff override upward on a Moto Mangos order refused, downward allowed with a reason.
 
 ## 11. The per-shop booking link
 
