@@ -277,6 +277,46 @@ describe("orderViewFrom", () => {
     expect(view.payments).toMatchObject({ dueNow: 380000, dueLater: 380000 });
   });
 
+  it("a month voided and issued again keeps its number; period lines take their charge's month", () => {
+    const charge = (
+      id: string,
+      kind: "booking" | "period",
+      due: string,
+      status: "open" | "void" = "open",
+    ) => ({
+      id,
+      kind,
+      status,
+      due_at: due,
+      priced_at: "2026-10-26T03:00:00Z",
+      created_at: "2026-10-26T03:00:00Z",
+      total: 380000,
+      rate_groups: [],
+    });
+    const view = orderViewFrom(
+      read({
+        charges: [
+          charge("c1", "booking", "2026-10-26T03:00:00Z"),
+          charge("c2", "period", "2026-11-26T03:00:00Z", "void"),
+          charge("c2b", "period", "2026-11-26T03:00:00Z"),
+          charge("c3", "period", "2026-12-26T03:00:00Z"),
+        ],
+        lines: [
+          line("l1", "c1", "r1"),
+          line("l2", "c2", "r1", { void: true }),
+          line("l2b", "c2b", "r1"),
+          line("l3", "c3", "r1"),
+        ],
+        money: { ...read().money, charges: [] },
+      }),
+      NOW,
+    );
+    expect(
+      view.charges.map((c) => (c.name.kind === "month" ? c.name.n : null)),
+    ).toEqual([1, 2, 2, 3]);
+    expect(view.rentals[0].lines.map((l) => l.period?.n)).toEqual([1, 2, 2, 3]);
+  });
+
   it("the deposit: its own events, never owed once taken, never in due now or later", () => {
     const view = orderViewFrom(
       read({
@@ -299,7 +339,9 @@ describe("orderViewFrom", () => {
     );
     expect(view.totals.deposit).toBe(500000);
     expect(view.totals.total).toBe(90000);
-    expect(view.totals.net + view.totals.vat.reduce((s, g) => s + g.amount, 0)).toBe(90000);
+    expect(
+      view.totals.net + view.totals.vat.reduce((s, g) => s + g.amount, 0),
+    ).toBe(90000);
     expect(view.payments.dueNow + view.payments.dueLater).toBe(90000);
     expect(view.deposits).toHaveLength(1);
     expect(depositStatus(view.deposits[0])).toEqual({

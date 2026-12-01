@@ -251,14 +251,33 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
   // Charges: names, in due order.
   const moneyOf = new Map(read.money.charges.map((m) => [m.charge_id, m]));
   const monthly = read.charges.some((c) => c.kind === "period");
-  let month = 1;
+  // A long rental's months, numbered by their distinct due dates: a month
+  // voided and issued again (a swap's re-priced months) keeps its number.
+  const isMonth = (c: OrderViewRead["charges"][number]) =>
+    monthly &&
+    (c.kind === "booking" || c.kind === "period" || c.kind === "extension");
+  const monthDues = [
+    ...new Set(
+      read.charges
+        .filter(isMonth)
+        .map((c) => Date.parse(c.due_at ?? c.created_at)),
+    ),
+  ].sort((a, b) => a - b);
+  const monthOf = new Map(
+    read.charges
+      .filter(isMonth)
+      .map((c) => [
+        c.id,
+        monthDues.indexOf(Date.parse(c.due_at ?? c.created_at)) + 1,
+      ]),
+  );
   const charges: ChargeView[] = read.charges.map((c) => {
     let name: ChargeName;
-    if (c.kind === "booking")
-      name = monthly ? { kind: "month", n: 1 } : { kind: "booking" };
-    else if (c.kind === "period" || (c.kind === "extension" && monthly))
-      name = { kind: "month", n: ++month };
+    if (monthOf.has(c.id)) name = { kind: "month", n: monthOf.get(c.id)! };
+    else if (c.kind === "booking") name = { kind: "booking" };
     else if (c.kind === "swap") name = { kind: "swap", at: c.priced_at };
+    // A period charge is always a month (isMonth above); never reached.
+    else if (c.kind === "period") name = { kind: "month", n: 0 };
     else name = { kind: c.kind };
     const m = moneyOf.get(c.id);
     const dueAt = c.due_at ?? c.created_at;
@@ -290,17 +309,14 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
   });
 
   // Lines: on their vehicle's row, or loose.
-  const periodIndex = new Map<string, number>();
-  const periodsOf = (rentalId: string) =>
-    read.lines.filter((l) => l.rental_id === rentalId && l.kind === "period");
   const lineView = (l: OrderViewRead["lines"][number]): LineView => {
     const rental = l.rental_id ? byId.get(l.rental_id) : undefined;
     let period: LineView["period"] = null;
     if (l.kind === "period" && l.period_start && l.period_end && rental) {
-      const all = periodsOf(rental.id);
-      if (!periodIndex.has(l.id)) periodIndex.set(l.id, all.indexOf(l) + 1);
+      // A long rental's period line is its charge's month; any other
+      // period (a short rental, a swap's new bike) has no number.
       period = {
-        n: all.length > 1 ? periodIndex.get(l.id)! : null,
+        n: monthOf.get(l.charge_id) ?? null,
         startsAt: l.period_start,
         endsAt: l.period_end,
       };
