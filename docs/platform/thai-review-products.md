@@ -1583,3 +1583,33 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `Dashboard.overdueServicesLater` | Overdue services come in a later update. | เซอร์วิสที่เกินกำหนดจะมาในการอัปเดตครั้งต่อไป |
 | `Dashboard.renewalsRange` | Renewals listed up to {to}, your first reminder day. | แสดงการต่ออายุถึงวันที่ {to} ซึ่งเป็นวันเตือนแรกของร้าน |
 | `FormErrors.unit_is_out` | This vehicle is out on a rental. Return it first, or mark it lost if it's missing. | รถคันนี้กำลังถูกเช่าอยู่ ต้องรับคืนก่อน หรือทำเครื่องหมายว่าสูญหายหากรถหายไป |
+
+## Phase 3, stage 8: emails and late rentals on the Dashboard (1 Dec 2026)
+
+New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `th.json`, sent only once Phase 6 switches sending on) and the Dashboard's late item (`Dashboard.overdue`). The English is final. **The Thai is Claude's provisional line; please check.** Words chosen as on the order page: ออเดอร์ (order), เวลาผ่อนผัน (grace), เกินกำหนดคืน (overdue); สวัสดี (hello, with no polite particle, since the reader may be anyone); the renewal kinds are Fleet's (`Fleet.renewals.kind.*`, already reviewed). `{days, plural, other {...}}` where Thai has no plural.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Emails.item` | {product} ({plate}) | {product} ({plate}) |
+| `Emails.order` | Order #{number} | ออเดอร์ #{number} |
+| `Emails.greeting` | Hello, | สวัสดี |
+| `Emails.footer` | Sent on behalf of {shop}. | ส่งในนามของ {shop} |
+| `Emails.endOfRental.subject` | Your rental from {shop} has ended | การเช่ากับ {shop} ของคุณสิ้นสุดแล้ว |
+| `Emails.endOfRental.ended` | Your rental of {item} ended at {endsAt}. | การเช่า {item} ของคุณสิ้นสุดเมื่อ {endsAt} |
+| `Emails.endOfRental.returnIt` | Please bring it back to {shop}. To keep it longer, reply to this email or contact the shop to extend your rental. | กรุณานำมาคืนที่ {shop} หากต้องการเช่าต่อ ตอบกลับอีเมลนี้หรือติดต่อร้านเพื่อขยายเวลาเช่า |
+| `Emails.overdueCustomer.subject` | Your rental from {shop} is overdue | การเช่ากับ {shop} ของคุณเกินกำหนดคืนแล้ว |
+| `Emails.overdueCustomer.late` | Your rental of {item} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late. | {item} ที่คุณเช่าครบกำหนดคืนเมื่อ {endsAt} และตอนนี้เกินกำหนดมา {days, plural, other {# วัน}} |
+| `Emails.overdueCustomer.returnIt` | Please bring it back to {shop} as soon as you can, or contact the shop to extend. A late return may be charged. | กรุณานำมาคืนที่ {shop} โดยเร็วที่สุด หรือติดต่อร้านเพื่อขยายเวลาเช่า การคืนล่าช้าอาจมีค่าใช้จ่าย |
+| `Emails.overdueStaff.subject` | Overdue: {item}, order #{number}, {days, plural, one {# day} other {# days}} late | เกินกำหนดคืน: {item} ออเดอร์ #{number} เกินมา {days, plural, other {# วัน}} |
+| `Emails.overdueStaff.late` | {item} on order #{number} was due back at {endsAt} and is still out. | {item} ในออเดอร์ #{number} ครบกำหนดคืนเมื่อ {endsAt} และยังไม่ได้คืน |
+| `Emails.overdueStaff.since` | Late since {overdueAt} (the end plus your grace time): {days, plural, one {# day} other {# days}}. | เกินกำหนดตั้งแต่ {overdueAt} (เวลาสิ้นสุดบวกเวลาผ่อนผันของร้าน): {days, plural, other {# วัน}} |
+| `Emails.overdueStaff.action` | Open the order to call or message the customer. | เปิดออเดอร์เพื่อโทรหรือส่งข้อความถึงลูกค้า |
+| `Emails.renewalReminder.subject` | {plate}: {kind} expires on {date} | {plate}: {kind} หมดอายุวันที่ {date} |
+| `Emails.renewalReminder.body` | The {kind} of {plate} expires on {date}. Record the renewal in Fleet once it is done. | {kind} ของ {plate} หมดอายุวันที่ {date} บันทึกการต่ออายุในหน้ารถทั้งหมดเมื่อดำเนินการแล้ว |
+| `Emails.renewalExpired.subject` | {plate}: {kind} expired on {date} | {plate}: {kind} หมดอายุแล้วเมื่อวันที่ {date} |
+| `Emails.renewalExpired.body` | The {kind} of {plate} expired on {date}. Renew it before the vehicle goes out again. | {kind} ของ {plate} หมดอายุแล้วเมื่อวันที่ {date} กรุณาต่ออายุก่อนนำรถออกให้เช่าอีกครั้ง |
+| `Emails.renewalDigest.subject` | Tax and insurance due in {month} | ภาษีและประกันที่ครบกำหนดใน {month} |
+| `Emails.renewalDigest.intro` | These records expire in {month}: | รายการเหล่านี้หมดอายุใน {month}: |
+| `Emails.renewalDigest.line` | {plate}: {kind}, {date} | {plate}: {kind}, {date} |
+| `Emails.noPlate` | no plate | ไม่มีทะเบียน |
+| `Dashboard.overdue` | {item} · order #{number} · {days, plural, =0 {late today} one {# day late} other {# days late}} | {item} · ออเดอร์ #{number} · {days, plural, =0 {เกินกำหนดวันนี้} other {เกินกำหนด # วัน}} |
