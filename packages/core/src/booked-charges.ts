@@ -1,22 +1,30 @@
 /**
  * The charges of a booking made at once (docs/phase-3-plan.md §3.2, §6.3;
- * decisions 3, 4, 17, 30, 37; M8).
+ * decisions 3, 4, 17, 30, 37; M8; Mark's decisions of 1 Dec 2026).
  *
  * A rental over 30 days is split at booking into date-to-date month periods
- * from its pickup (`addWallMonths`, on the location's clock), each its own
- * charge with `due_at` at its start: the first is the `booking` charge, the
- * rest are `period` charges. A later period of a line is a continuation of
- * it (`rentalStart`), so the periods add up to the whole rental's price to
- * the minor unit (today's prices at both ends, frozen at booking).
+ * **from its own pickup** (`addWallMonths`, on the location's clock): a bike
+ * picked up on 11 Nov bills 11 Nov to 11 Dec, whatever else the order holds
+ * (Mark, 1 Dec 2026). Its extras follow its months. The first month of every
+ * rental, its whole length when it is not long, and every flat-fee line are
+ * on the `booking` charge; each later month of each long rental is a
+ * `period` charge of its own, due at its start. A later month of a line is a
+ * continuation of it (`rentalStart`), so the months add up to the whole
+ * rental's price to the minor unit (today's prices at both ends, frozen at
+ * booking).
  *
  * **Discounts are decided once, on the whole booked rental** (`decideDiscounts`
  * runs once): minimum spend, minimum days and the coupon's dates are judged
  * on what was booked, never on one month. Then they are placed:
  *  - a percentage discount (a percentage coupon, the returning-customer
  *    discount, a staff percentage) applies to every period of the booked
- *    length, on each charge's part of its lines (decision 17);
- *  - a fixed amount (a fixed coupon, a staff amount) goes on the first charge
- *    that holds its lines (decision 17: the first);
+ *    length, on each charge's part of its lines (decision 17), rounded per
+ *    charge;
+ *  - **a fixed amount (a fixed coupon, a staff amount) is spread** (Mark, 1
+ *    Dec 2026): on the first charge that holds its lines, as much as that
+ *    charge can take, and what is left on the following charges in turn,
+ *    until the amount is used or the charges run out; never below 0 on a
+ *    charge, and never on the deposit;
  *  - flat-fee lines (a fixed price) and the deposit go on the first charge
  *    only (decisions 30 and 37: the deposit is asked once per rental, never
  *    per month); time-priced extras follow each month's charge;
@@ -47,13 +55,18 @@ const ZERO = BigInt(0);
 export const LONG_RENTAL_DAYS = 30;
 
 export type PlannedCharge = {
-  /** The first is the booking charge; each later month period is its own. */
+  /** The first is the booking charge; each later month of a long rental is its own. */
   kind: "booking" | "period";
-  /** The month period it bills: its own start and end. */
+  /**
+   * The period it bills: for a `period` charge its rental's month; for the
+   * booking charge, from the first pickup to the end of the last line on it.
+   */
   start: Date;
   end: Date;
   /** When it is due: the start of its period (decision 3). */
   dueAt: Date;
+  /** For a `period` charge: the long rental's line (its vehicle, or a line standing alone). */
+  rentalLineId: string | null;
   /** What to price it from: `quote()` on this gives the charge. */
   quote: QuoteInput;
 };
@@ -63,6 +76,7 @@ export type BookedPlan =
       outcome: "planned";
       /** decideDiscounts' answer on the whole booking. */
       decision: Extract<DiscountDecision, { outcome: "decided" }>;
+      /** The booking charge first, then the period charges by due time. */
       charges: PlannedCharge[];
       /**
        * What the coupon took over every charge: its redemption's amount.
@@ -78,21 +92,40 @@ const flat = (line: QuoteLineInput) =>
   (line.pricing.method === "fixed" || line.pricing.method === "free");
 
 const isLong = (line: QuoteLineInput) =>
+  !flat(line) &&
   rentalDays(line.span.start, line.span.end, {
     timeZone: line.span.timeZone,
     rules: line.span.rules,
   }) > LONG_RENTAL_DAYS;
 
-/** The month boundaries from `origin` up to and past `last`, on the clock of `timeZone`. */
-function boundaries(origin: Date, last: Date, timeZone: string): Date[] {
-  const wall = toWallClock(origin, timeZone);
-  const out = [origin];
-  for (let month = 1; out[out.length - 1].getTime() < last.getTime(); month++) {
+/** The month boundaries of a rental, date to date from its own pickup. */
+function months(line: QuoteLineInput): Date[] {
+  const { start, end, timeZone } = line.span;
+  const wall = toWallClock(start, timeZone);
+  const out = [start];
+  for (let month = 1; out[out.length - 1].getTime() < end.getTime(); month++) {
     if (month > 1200) throw new RangeError("A booking of more than 100 years");
     const next = fromWallClock(addWallMonths(wall, month), timeZone);
-    out.push(next.getTime() < last.getTime() ? next : last);
+    out.push(next.getTime() < end.getTime() ? next : end);
   }
   return out;
+}
+
+/** The part of `line` inside [from, to), a continuation when it starts later. */
+function piece(
+  line: QuoteLineInput,
+  from: Date,
+  to: Date,
+): QuoteLineInput | null {
+  const start = Math.max(line.span.start.getTime(), from.getTime());
+  const end = Math.min(line.span.end.getTime(), to.getTime());
+  if (start >= end) return null;
+  return {
+    ...line,
+    span: { ...line.span, start: new Date(start), end: new Date(end) },
+    rentalStart:
+      start > line.span.start.getTime() ? line.span.start : line.rentalStart,
+  };
 }
 
 /** What `quote()` took for one discount over a priced invoice. */
@@ -118,133 +151,137 @@ export function planBookedCharges(request: DiscountRequest): BookedPlan {
   const base = request.quote;
   const couponId =
     decision.coupon?.applied === true ? decision.coupon.discountId : null;
+  const byId = new Map(base.lines.map((line) => [line.id, line]));
 
-  const single = (): BookedPlan => {
-    const only: QuoteInput = { ...base, discounts: decision.discounts };
-    const starts = base.lines.map((line) => line.span.start.getTime());
-    const ends = base.lines.map((line) => line.span.end.getTime());
-    const start = new Date(Math.min(...starts));
-    return {
-      outcome: "planned",
-      decision,
-      charges: [
-        {
-          kind: "booking",
-          start,
-          end: new Date(Math.max(...ends)),
-          dueAt: start,
-          quote: only,
-        },
-      ],
-      couponAmount: couponId ? takenBy(only, couponId) : ZERO,
-    };
-  };
-  if (base.lines.length === 0 || !base.lines.some(isLong)) return single();
+  // Each line's rental: its vehicle when it is an extra of one here, else itself.
+  const anchorOf = (line: QuoteLineInput) =>
+    line.extraOf && byId.has(line.extraOf.lineId)
+      ? byId.get(line.extraOf.lineId)!
+      : line;
+  const long = base.lines.filter(
+    (line) => anchorOf(line) === line && isLong(line),
+  );
 
   // The whole booking priced once: the deposit asked on the first charge.
   const whole = quote({ ...base, discounts: decision.discounts });
   if (!whole.ok) throw new RangeError("A decided booking can't be priced");
   const deposit = whole.deposit.amount;
 
-  const origin = new Date(
-    Math.min(...base.lines.map((line) => line.span.start.getTime())),
-  );
-  const last = new Date(
-    Math.max(...base.lines.map((line) => line.span.end.getTime())),
-  );
-  const timeZone = base.lines[0].span.timeZone;
-  const cuts = boundaries(origin, last, timeZone);
-
-  const pieces: QuoteLineInput[][] = [];
-  for (let index = 0; index + 1 < cuts.length; index++) {
-    const from = cuts[index];
-    const to = cuts[index + 1];
-    const lines: QuoteLineInput[] = [];
-    for (const line of base.lines) {
-      if (flat(line) || !isLong(line)) {
-        // A flat fee, or a line that is not long: whole, on the first charge
-        // that its pickup falls in (the first, for a booking made at once).
-        const home =
-          line.span.start.getTime() >= from.getTime() &&
-          (line.span.start.getTime() < to.getTime() ||
-            index === cuts.length - 2);
-        if (home) lines.push(line);
-        continue;
-      }
-      const start = Math.max(line.span.start.getTime(), from.getTime());
-      const end = Math.min(line.span.end.getTime(), to.getTime());
-      if (start >= end) continue;
-      lines.push({
-        ...line,
-        span: { ...line.span, start: new Date(start), end: new Date(end) },
-        rentalStart:
-          start > line.span.start.getTime()
-            ? line.span.start
-            : line.rentalStart,
+  type Draft = Omit<PlannedCharge, "quote"> & { lines: QuoteLineInput[] };
+  const cuts = new Map(long.map((line) => [line.id, months(line)]));
+  const first: QuoteLineInput[] = [];
+  const later: Draft[] = [];
+  for (const line of base.lines) {
+    const anchor = anchorOf(line);
+    const bounds = cuts.get(anchor.id);
+    if (!bounds || flat(line)) {
+      first.push(line);
+      continue;
+    }
+    const head = piece(line, bounds[0], bounds[1]);
+    if (head) first.push(head);
+  }
+  for (const anchor of long) {
+    const bounds = cuts.get(anchor.id)!;
+    for (let month = 1; month + 1 < bounds.length; month++) {
+      const lines = base.lines
+        .filter((line) => anchorOf(line) === anchor && !flat(line))
+        .map((line) => piece(line, bounds[month], bounds[month + 1]))
+        .filter((line): line is QuoteLineInput => line !== null);
+      if (lines.length === 0) continue;
+      later.push({
+        kind: "period",
+        start: bounds[month],
+        end: bounds[month + 1],
+        dueAt: bounds[month],
+        rentalLineId: anchor.id,
+        lines,
       });
     }
-    // An extra whose vehicle is not on this charge stands alone on it.
-    const ids = new Set(lines.map((line) => line.id));
-    pieces.push(
-      lines.map((line) =>
-        line.extraOf && !ids.has(line.extraOf.lineId)
-          ? { ...line, extraOf: null }
-          : line,
-      ),
-    );
+  }
+  later.sort(
+    (a, b) =>
+      a.start.getTime() - b.start.getTime() ||
+      base.lines.indexOf(byId.get(a.rentalLineId!)!) -
+        base.lines.indexOf(byId.get(b.rentalLineId!)!),
+  );
+  const firstStart = new Date(
+    Math.min(...first.map((l) => l.span.start.getTime())),
+  );
+  const drafts: Draft[] = [
+    {
+      kind: "booking",
+      start: firstStart,
+      end: new Date(Math.max(...first.map((l) => l.span.end.getTime()))),
+      dueAt: firstStart,
+      rentalLineId: null,
+      lines: first,
+    },
+    ...later,
+  ];
+
+  const inputs: QuoteInput[] = drafts.map((draft, index) => ({
+    ...base,
+    lines: draft.lines,
+    discounts: [],
+    credits: index === 0 ? base.credits : [],
+    deposit:
+      index === 0
+        ? {
+            shop: base.deposit.shop,
+            customer: null,
+            order:
+              deposit > ZERO
+                ? { mode: "fixed_per_order", amount: deposit }
+                : { mode: "none" },
+          }
+        : { shop: { mode: "none" }, customer: null, order: { mode: "none" } },
+  }));
+
+  // The discounts in the order decided: a percentage on each charge holding
+  // its lines; a fixed amount spread over the charges in turn.
+  for (const discount of decision.discounts) {
+    const on = (input: QuoteInput) => {
+      const present = new Set(input.lines.map((line) => line.id));
+      return discount.lines === "all"
+        ? ("all" as const)
+        : discount.lines.filter((id) => present.has(id));
+    };
+    if (discount.percentBp !== undefined) {
+      for (const input of inputs) {
+        const lines = on(input);
+        if (lines !== "all" && lines.length === 0) continue;
+        input.discounts = [...(input.discounts ?? []), { ...discount, lines }];
+      }
+      continue;
+    }
+    let left = discount.amount;
+    for (const input of inputs) {
+      if (left <= ZERO) break;
+      const lines = on(input);
+      if (lines !== "all" && lines.length === 0) continue;
+      const placed: Discount = { ...discount, lines, amount: left };
+      const taken = takenBy(
+        { ...input, discounts: [...(input.discounts ?? []), placed] },
+        discount.id,
+      );
+      if (taken === ZERO) continue;
+      input.discounts = [
+        ...(input.discounts ?? []),
+        { ...placed, amount: taken },
+      ];
+      left -= taken;
+    }
   }
 
-  /** The discount as it applies to one charge, or null when it doesn't. */
-  const placed = (
-    discount: Discount,
-    index: number,
-    lines: QuoteLineInput[],
-  ): Discount | null => {
-    const present = new Set(lines.map((line) => line.id));
-    const on =
-      discount.lines === "all"
-        ? "all"
-        : discount.lines.filter((id) => present.has(id));
-    if (on !== "all" && on.length === 0) return null;
-    if (discount.percentBp !== undefined) return { ...discount, lines: on };
-    // A fixed amount: the first charge holding any of its lines.
-    const first = pieces.findIndex((each) =>
-      each.some(
-        (line) => discount.lines === "all" || discount.lines.includes(line.id),
-      ),
-    );
-    return first === index ? { ...discount, lines: on } : null;
-  };
-
-  const charges: PlannedCharge[] = pieces.map((lines, index) => {
-    const first = index === 0;
-    const discounts = decision.discounts
-      .map((discount) => placed(discount, index, lines))
-      .filter((discount): discount is Discount => discount !== null);
-    return {
-      kind: first ? "booking" : "period",
-      start: cuts[index],
-      end: cuts[index + 1],
-      dueAt: cuts[index],
-      quote: {
-        ...base,
-        lines,
-        discounts,
-        credits: first ? base.credits : [],
-        deposit: first
-          ? {
-              shop: base.deposit.shop,
-              customer: null,
-              order:
-                deposit > ZERO
-                  ? { mode: "fixed_per_order", amount: deposit }
-                  : { mode: "none" },
-            }
-          : { shop: { mode: "none" }, customer: null, order: { mode: "none" } },
-      },
-    };
-  });
-
+  const charges: PlannedCharge[] = drafts.map((draft, index) => ({
+    kind: draft.kind,
+    start: draft.start,
+    end: draft.end,
+    dueAt: draft.dueAt,
+    rentalLineId: draft.rentalLineId,
+    quote: inputs[index],
+  }));
   return {
     outcome: "planned",
     decision,
