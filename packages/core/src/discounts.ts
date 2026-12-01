@@ -31,6 +31,7 @@ import {
 import type { SnapshotProductType } from "./quote-snapshot";
 import { rentalDays } from "./rental-days";
 import { zonedDateString } from "./zoned";
+import { divideHalfUp } from "./price-list";
 
 const ZERO = BigInt(0);
 
@@ -169,6 +170,13 @@ export type CouponOutcome =
       discountId: string;
       /** The lines it is taken on. */
       lineIds: string[];
+      /**
+       * Set when credits carried to the invoice leave the coupon less room
+       * than it would take (docs/phase-3-plan.md §5.3, stage 6): the coupon
+       * is then a fixed amount, this one, on the same lines, so the credits
+       * still fit. Null: the coupon is taken as it is.
+       */
+      cappedTo: bigint | null;
     }
   /**
    * The code is good and nothing is used up: no redemption is written.
@@ -179,7 +187,8 @@ export type CouponOutcome =
    * it would leave).
    *
    * "takes_nothing": its lines already come to nothing, so it would take 0
-   * (Mark, 18 Nov 2026). It is not in the discounts.
+   * (Mark, 18 Nov 2026), or credits carried to the invoice leave it nothing
+   * to take (§5.3). It is not in the discounts.
    */
   | {
       applied: false;
@@ -601,13 +610,23 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
   const applied = (
     discounts: Discount[],
     withReturning: boolean,
-  ): DiscountDecision => ({
-    outcome: "decided",
-    discounts: unique(discounts),
-    returningCustomer: withReturning,
-    coupon: { applied: true, couponId: coupon.id, code, discountId, lineIds },
-    coupons: { [discountId]: { couponId: coupon.id, code } },
-  });
+  ): DiscountDecision => {
+    const placed = discounts.find((discount) => discount.id === discountId);
+    return {
+      outcome: "decided",
+      discounts: unique(discounts),
+      returningCustomer: withReturning,
+      coupon: {
+        applied: true,
+        couponId: coupon.id,
+        code,
+        discountId,
+        lineIds,
+        cappedTo: placed && placed !== couponDiscount ? placed.amount! : null,
+      },
+      coupons: { [discountId]: { couponId: coupon.id, code } },
+    };
+  };
   /** The code is good and is not used: the coupon is not in `discounts`. */
   const notApplied = (
     because: Extract<CouponOutcome, { applied: false }>["because"],
@@ -637,12 +656,74 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
     return priced;
   };
 
+  /**
+   * The coupon as it can be taken beside the credits carried to this invoice
+   * (docs/phase-3-plan.md §5.3, stage 6): `quote()` refuses a credit larger
+   * than what is left in its rate group (credit_exceeds_base), so a coupon
+   * that would leave less than the credits is capped at what they leave: a
+   * fixed amount on the same lines, the largest that still lets every credit
+   * fit. Null when nothing is left for it. With no credits, or room enough,
+   * the coupon as it is. Credits that don't fit even without the coupon are
+   * the caller's error, as `quote()` says it.
+   */
+  const credits = base.credits ?? [];
+  const fits = (discounts: Discount[]) => {
+    const priced = quote({ ...base, discounts, credits: [] });
+    if (!priced.ok)
+      throw new RangeError("An invoice that was priced can't be priced");
+    const bases = new Map<string, bigint>();
+    for (const line of priced.lines) {
+      const key = line.taxRateBp === null ? "none" : String(line.taxRateBp);
+      bases.set(key, (bases.get(key) ?? ZERO) + line.amount);
+    }
+    const owed = new Map<string, bigint>();
+    for (const credit of credits) {
+      const key = credit.taxRateBp === null ? "none" : String(credit.taxRateBp);
+      owed.set(key, (owed.get(key) ?? ZERO) + credit.amount);
+    }
+    return [...owed].every(
+      ([key, amount]) => amount <= (bases.get(key) ?? ZERO),
+    );
+  };
+  const fitted = (before: Discount[], after: Discount[]): Discount | null => {
+    if (credits.length === 0) return couponDiscount;
+    const around = (discount: Discount) => [...before, discount, ...after];
+    if (fits(around(couponDiscount))) return couponDiscount;
+    if (!fits([...before, ...after])) return couponDiscount; // quote() says why
+    // What the coupon takes as it is: the most a capped one may take.
+    const whole = quote({
+      ...base,
+      discounts: around(couponDiscount),
+      credits: [],
+    });
+    if (!whole.ok)
+      throw new RangeError("An invoice that was priced can't be priced");
+    let high = taken(whole);
+    let low = ZERO;
+    const capped = (amount: bigint): Discount => ({
+      id: discountId,
+      source: "coupon",
+      lines: lineIds,
+      amount,
+    });
+    // The largest amount that fits: more coupon never leaves more room.
+    while (low < high) {
+      const middle = divideHalfUp(low + high, BigInt(2));
+      if (fits(around(capped(middle)))) low = middle;
+      else high = middle - BigInt(1);
+    }
+    return low === ZERO ? null : capped(low);
+  };
+
   if (!returning || coupon.withReturningDiscount) {
-    const withCoupon = returning
-      ? [returning, couponDiscount, ...given]
-      : [couponDiscount, ...given];
+    const before = returning ? [returning] : [];
+    const placed = fitted(before, given);
     // A coupon that takes 0 is not applied and uses no use (Mark, 18 Nov
-    // 2026): its lines are free, or the returning discount took them all.
+    // 2026): its lines are free, or the returning discount took them all,
+    // or the credits carried here leave it nothing (§5.3).
+    if (!placed)
+      return notApplied("takes_nothing", without, returning !== null);
+    const withCoupon = [...before, placed, ...given];
     return taken(price(withCoupon)) === ZERO
       ? notApplied("takes_nothing", without, returning !== null)
       : applied(withCoupon, returning !== null);
@@ -666,9 +747,15 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
       throw error;
     }
   };
-  const withCoupon = [couponDiscount, ...given];
+  const placed = fitted([], given);
+  const withCoupon = placed ? [placed, ...given] : given;
   const byReturning = option(without);
-  const byCoupon = option(withCoupon);
+  const byCoupon = placed
+    ? option(withCoupon)
+    : {
+        priced: null,
+        error: new QuoteError("credit_exceeds_base", "No room for the coupon"),
+      };
   if (!byCoupon.priced) {
     if (!byReturning.priced) throw byCoupon.error;
     return notApplied("returning_discount_is_better", without, true);

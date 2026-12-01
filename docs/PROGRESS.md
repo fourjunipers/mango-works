@@ -13,6 +13,187 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 6: rental changes and long rentals (branch `platform/phase-3-stage-6-rentals`, 1 Dec 2026)
+
+The seventh build stage of Phase 3 (`docs/phase-3-plan.md` §6.1 to §6.4, §8 row 6, §9.2 ⚑ 1, §5.3, §14; `docs/products-redesign.md` §9.19). From `origin/main` at `3576a0f` (75 migrations). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261203000100_platform_rental_changes`, local only** (no staging, no live).
+
+**What the migration adds**
+
+- **Guard** (MD5) that the seven functions it re-creates are as stage 5 left them.
+- **Settings** on `pricing_settings` (§3.7, §9.19): `swap_options` (remainder, prorated, no_charge, manual) and `swap_default`, `swap_keep_discount`, `leftover_options` (credit, refund, no_charge) and `leftover_default`. No writer yet: it comes with migration 9's order settings, as `late_return_grace_minutes` did. A shop with no row has the defaults.
+- **`reservations.swapped_at`** (a reservation a swap closed; only with `returned`) and **`rentals.late_charged`** (what a return's late charges come to once `edit_return_time` moved money).
+- **`extend_rental(tenant, order, rental, {ends_at, was_ends_at, charges})`**: a booked rental, reserved or out, overdue or not, with the extras that end with it, on the **same units**: each block lengthened in place and its reservation's `block_period` with it (§14: `revert_return` then puts it back to the extended end). One `extension` charge per month period of the added time, following one another from the old end, each due at its start (decisions 3, 17; §9.2 answer 2); no coupon, no deposit. Refused `unit_taken` with the `order_id` and `order_number` of the booking in the way (or `downtime`); a run-out hold in the way is released first.
+- **`swap_rental_unit(tenant, order, rental, {unit_id, was_unit_id, at, repair, charge})`**: a vehicle rental that is out and **not overdue** (`rental_overdue`); the old reservation returned with `swapped_at`, its block ended at the swap time plus its after-buffer (clipped); a new reservation of the same rental, out on the new bike to the rental's end plus the same buffer; the extras' reservations re-parented to it; the billed period the swap falls in closed (`closed_at`). One `swap` charge: the new bike's period line to the end of that period and the old period's unused part as a `credit` line (⚑ 1). The new bike: same place, in the fleet, active, free, not on the order at a touching time (`unit_twice`). **`repair: true`** puts the old bike into repair in the same step. The pricing option and what happens to a cheaper bike's rest are checked against the shop's settings (`not_allowed`); a manual amount needs its reason. The deposit is never moved (a swap charge with a deposit is refused).
+- **`return_early(tenant, order, rental, {returned_at, charge})`**: as `return_rental` for the stock (blocks ended at the return, reservations returned, `return_id` and `return_charge_id` written, so `revert_return` undoes it); every billed period it leaves is closed at the return time; one `early_return` charge of `credit` lines, 0 or below; `not_early` after the booked end; the answer's `refund_due` when the shop's choice was refund.
+- **`edit_return_time(tenant, order, rental, {returned_at, was_returned_at, reason, late_charge, waive_reason, difference})`**: a signed-in person's only (`staff_can_edit_return_time`; the server has no grant), until archived, never in the future; no advisory lock (it moves no block). No money on the return's late charge: voided and replaced (or none). Money on it: kept, and the change is a `difference` beside it, whose total must be exactly the change (`difference_needed` with the amount); `late_charged` then records what the return comes to. **This is the way out of stage 4's trap** (credit applied to a mistaken late charge, §14).
+- **`store_charges` re-created**: `swap` and `early_return` charges are signed like a difference (a total below 0 is a credit charge, its rate groups negative) and take `credit` lines, so a charge's lines add up to its total with the unused part inside it (re-check of PR 79). Credit lines anywhere else are still refused.
+- **`revert_return` re-created**: a swapped reservation stays returned; an early return's closed periods open again; a return edited with money is refused `charge_has_money`; and **a `credit_applied` row on the return's charge is not money** (the void undoes it): an early return's own credit, set against an unpaid booking, no longer blocks its revert.
+- **A written-off credit is kept when the order is cancelled** (Mark, 1 Dec 2026): `void_order_charges()` is the whole-order void of `cancel_reservation()` and `settle_order_hold()`; it voids a written-off credit charge with the rest, and `keep_written_off_credit()` moves the write-off onto the payments whose money it kept (a `credit_write_off` naming each, oldest first, then a `reversal` of the old row). `order_balance()` counts the reversal of a write-off; `order_money_core()`'s `paid` leaves out a moved one. Paid 1000, 300 written off, cancelled: credit 700 (was 1000), a refund of 1000 refused and 700 taken, a second write-off takes 700, paid never below 0, "balance = open less credit" holds. `order_charges_guard` lets a written-off credit charge go only under the whole-order marker. **The one case left as stage 5 had it:** write-offs larger than all the order's money (credits above its charges, which no price gives) stay on their open credit charge.
+
+**Outside the migration**
+
+- **`@mango/core`**: `rental-period`'s `paidRemainder` is now **`unusedCharged`** (⚑ 1: charged × unused share, paid or not); `earlyReturn` the same. **`decideDiscounts` caps a coupon at what carried credits leave** (a fixed amount on its lines, `cappedTo` in the outcome), not applied when nothing is left (`takes_nothing`): no `credit_exceeds_base` from a stacked coupon (§5.3). **`planBookedCharges(request)`** (`booked-charges.ts`): `decideDiscounts` once on the whole booked rental, month periods date to date from the pickup, percentage discounts on every period, fixed amounts on the first charge holding their lines, flat-fee lines and the deposit on the first, the coupon's redemption the sum of its amounts over the charges (decision 17, M8).
+- **`@mango/booking`** (server-only): `rental-changes.ts` builds the charges: `extensionChargesOf`, `swapChargeOf` (a cheaper bike's rest as one more credit line), `earlyReturnChargeOf` (VAT once per rate group), `quoteOf` (a stored snapshot without its `rental_change` key, for `readSnapshot()`).
+- Root `CLAUDE.md`: the rental changes' lock order and the whole-order void. `docs/phase-3-plan.md` §6.2 (⚑ 1 as built), §3.8 row 7, §14; `docs/products-redesign.md` §9.19 (⚑ 1).
+
+**Decisions the plan did not settle (for the Fable review and Mark)**
+
+1. **Early return credits like ⚑ 1** (the brief's question): the unused part is the amount *charged* × the unused share, whether or not it was paid. Why: an early return is a swap to nothing (decision 26), and with credit applied automatically (⚑ 4) an unpaid customer then owes only the time used, the same net as a paid one; crediting only money received would bill an unpaid customer for days the bike stood in the shop.
+2. **The swap's new period runs to the end of the billed period the swap falls in** (§9.19's "same end"), not the rental's end; a long rental's later months keep their frozen price (decision 4). The new reservation (the stock) runs to the rental's end.
+3. **A swap or early return moves no money.** "Refund" as the leftover choice leaves a credit charge; the refund is a separate `record_refund()` by whoever may refund (§3.10: staff without `staff_can_refund` leave it for a manager). `return_early` answers `refund_due`.
+4. **The staff's choice sits under the charge snapshot's `rental_change` key**, because `readSnapshot()` refuses unknown keys; readers take it off with `quoteOf()`.
+5. **The swap and leftover settings have no writer** until migration 9's order settings (as the grace minutes). **Mark confirmed (1 Dec 2026): the early-return leftover default stays `credit`** (`leftover_default`, as the migration sets it).
+6. **`extend_rental` works on reserved and out rentals** (overdue too: the late time becomes an extension) and never picks another unit. It takes no product row (as `change_rental_dates`; §4.3 lists one): its unit's status is guarded by the unit lock (sold, retired, lost) and a unit going into repair may stay booked (decision 9).
+7. **The new bike must be at the same place** (`wrong_location`; transfers are Phase 11) and named by staff (no automatic pick).
+8. **`edit_return_time` refuses an early return's time** (`early_return`): its credit was priced from that time; revert and return again.
+9. **`revert_return` no longer counts a `credit_applied` row as money** on the return's charge (the void undoes it, the credit is back); money from a payment (unplaced money applied as credit included) still blocks it.
+
+**Tests** (local stack `Bike_Booking_phase3_s6`)
+
+- **`tests/db/rental-changes.test.ts`** (23): extend (block and `block_period` in step, then a return and revert to the extended end; `unit_taken` naming the next booking, nothing changed; month periods telescope, a gap and a late line start refused; `not_later`, a stale end, a returned rental, a mechanic; a lost unit `unit_not_in_fleet`); swap (old returned and new out, lines adding up; ⚑ 1 unpaid against paid; overdue and not out; taken, same unit, not allowed, manual reason; `unit_twice`; repair; deposit; revert after a swap leaves the swapped reservation; derived state); early return (unpaid and paid, the freed time booked at once, `refund_due`, no charge, `not_early`, the shop's leftover setting, revert); edit return time (no money: voided; later: replaced; the mistaken late return with credit: revert refused, the edit gives the credit back as a difference, a wrong difference refused, a second edit measured from it; who and when); the credit line refused outside its three kinds.
+- **`tests/db/rental-changes-races.test.ts`** (18), each call in its own session released from a gate, 3 shops (THB, USD with daylight saving, VND), the deadlock count and the ledger's invariants checked: **the gate test** (`extend_rental` against `move_unit()` of its unit, 6 rounds a shop: `try_again` or both, never a half move); two swaps onto the last bike; a swap against a new booking of that bike, against an extension of the same rental, against `return_rental`; extend against `pick_up`; `return_early` against a booking of the freed time and against a payment; `edit_return_time` against a payment onto the late charge; extend against the hold sweep releasing a hold in its way; a swap against stage 5's `change_rental_dates`. **Seven forcing tests** (the first call commits while the second, having read without a lock, waits for its locks): extend under `move_unit()` and under `return_rental`; swap under a `move_unit()` of the new bike, under a booking of it, under an extension; `return_early` under `return_rental`; `edit_return_time` under another edit.
+- **Stage 5's tests updated** for the kept write-off (`order-edits.test.ts`: the cancel now leaves credit 700; two new: refund after, write-off again).
+- **`@mango/core`**: `booked-charges.test.ts` (8), the ⚑ 1 tests in `rental-period.test.ts` (2), the credit cap in `discounts.test.ts` (2 rewritten). **`@mango/booking`**: `rental-changes.test.ts` (9).
+- The reviewed lists: `charge-writers.test.ts` (`void_order_charges`, `edit_return_time`, the new callers of `store_charges`, `keep_written_off_credit` among the ledger writers), `lock-strength.test.ts` (`swap_rental_unit` arrived).
+- On a fresh `supabase db reset`: the two new files, 41 of 41; then order-core, order-status, order-edits, payments, reservations, the stage 4, 5 and ledger races, caller-functions, charge-writers, lock-strength and default-grants, 342 of 342. Unit suites: `@mango/core` 756, `@mango/booking` 53, `@mango/db` 11, platform 746, marketplace 370, all passing; typecheck and lint clean. CI runs the whole database suite.
+
+**Mutation checks** (each rule removed in the database, or in `@mango/core`, the test that should catch it run, the function put back)
+
+**31 of 34 killed; the 3 survivors are one half of a double check** (the same condition read before the locks and again under them, each catching the case alone).
+
+| # | Function | Rule removed | Result |
+| --- | --- | --- | --- |
+| 1 | `extend_rental` | no `try_again` when the advisory locks were the wrong ones | killed (forcing test) |
+| 2 | `extend_rental` | the booked block period not kept in step | killed |
+| 3 | `extend_rental` | the booking in the way not named | killed |
+| 4 | `extend_rental` | the stale end refused before the locks | survived: the same check under the locks answers `try_again` |
+| 5 | `extend_rental` | charges need not follow one another | killed (once a test of a late line start behind a right due time was added) |
+| 6 | `extend_rental` | the reservations not read again under the locks | survived: the blocks' re-read catches the return that changed them |
+| 7 | `swap_rental_unit` | overdue not refused | killed |
+| 8 | `swap_rental_unit` | the new bike's product not checked under its lock | killed (forcing test) |
+| 9 | `swap_rental_unit` | the old reservation not marked swapped | killed |
+| 10 | `swap_rental_unit` | a unit on the order twice | killed |
+| 11 | `swap_rental_unit` | breakdown not into repair | killed |
+| 12 | `swap_rental_unit` | the period not closed | killed |
+| 13 | `swap_rental_unit` | the shop's setting not checked | killed |
+| 14 | `swap_rental_unit` | the rental's end not read again under the row | survived: the reservation's own end, read again, catches the extension |
+| 15 | `return_early` | a return after the end taken as early | killed |
+| 16 | `return_early` | periods not closed | killed |
+| 17 | `return_early` | not read again under the locks | killed (forcing test) |
+| 18 | `return_early` | the leftover setting not checked | killed |
+| 19 | `edit_return_time` | money on the late charge ignored | killed |
+| 20 | `edit_return_time` | a stale return time | killed (forcing test) |
+| 21 | `edit_return_time` | the setting not checked | killed |
+| 22 | `edit_return_time` | the difference's amount not checked | killed (once a test of a wrong amount was added) |
+| 23 | `revert_return` | a swapped reservation reverted with the return | killed |
+| 24 | `revert_return` | an early return's periods left closed | killed |
+| 25 | `revert_return` | a `credit_applied` row counted as money | killed |
+| 26 | `void_order_charges` | the write-off not kept | killed |
+| 27 | `keep_written_off_credit` | the old row not reversed | killed |
+| 28 | `order_balance` | a reversed write-off not counted | killed |
+| 29 | `order_money_core` | a moved write-off counted twice in `paid` | killed |
+| 30 | `store_charges` | a credit line in any charge | killed |
+| 31 | `store_charges` | a swap may not be a credit | killed |
+| 32 | `planBookedCharges` | a fixed coupon on every charge | killed |
+| 33 | `planBookedCharges` | the deposit on every charge | killed |
+| 34 | `decideDiscounts` | a coupon not capped beside a credit | killed |
+
+The harness replaces one snippet of `pg_get_functiondef()` (so the function's settings stay), runs the one test by name, and restores the function. Its first pass had a Windows quoting fault (a test name with parentheses matched nothing) and was run again; mutations 9 to 13 were run a second time because a helper file changed while they ran. All results above are from the clean runs.
+
+**Recorded for later stages**
+
+- **Migration 9:** the writer of the swap and leftover settings, with the other order settings.
+- **Stage 9:** the order page builds the three charges with `@mango/booking/rental-changes`, reads a swap's snapshot through `quoteOf()`, shows a swap's deposit difference (never moved) and offers `refund_due` to whoever may refund; `bookAsStaff` and `bookOnline` to use `planBookedCharges` for a rental over 30 days.
+- **Later:** `revert_pickup` after a swap reverts only the new bike's reservation (the swapped one stays returned); an extra is not swapped with its vehicle (re-parented, on its own units); `edit_return_time` counts a `credit_applied` row on the late charge as money where `revert_return` no longer does; the write-offs larger than all the order's money (above).
+
+**Where I am least sure (for the Fable review)**
+
+- **The swap's product rows**: two strengths in one loop (sorted ids, each row once). With the same product for both bikes and repair, the one row is taken `for no key update`; the counts trigger of the repair update takes it again in the same strength.
+- **`void_order_charges()`'s decision** (`v_written <= v_money`) is taken before the void, on what is left of each payment; the move after it reads unplaced money once the void's credit run has released it. If those ever disagree, `write_off_not_kept` is raised and the whole cancel undone (not reached in any test).
+- **The reversal of a write-off** is a new meaning of `reversal`: `order_balance()` counts it, `payment_money()` needs nothing (the old row names no payment). `record_reversal()` (Phase 7) does not accept a write-off; any other reader of `reversal` rows should be checked.
+- **`edit_return_time`'s `late_charged`**: once money moved, later edits are measured from it, and `revert_return` refuses the return. If the money is later refunded off the late charge, the return stays unrevertable.
+- **`extend_rental` takes no product row**, and names the booking in the way from a read before the write (the exclusion constraint has the last word, answering `unit_taken` without the order's name).
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-6`) has its own stack, `Bike_Booking_phase3_s6`, on ports 636xx (API 63621, database 63622, shadow 63620, Studio 63623, mail 63624, analytics 63627, pooler 63629, inspector 63683), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stacks on 634xx (stage 5), 635xx (stage 4), 637xx (review of PR 94) and faregoblin's were left alone. **No new Thai-facing strings** in this stage (no screen): `thai-review-products.md` is unchanged; stage 9's screens bring the rental changes' words.
+
+**Review of PR 102 (Fable, 1 Dec 2026: merge after fixes) and Mark's money rules of the same day.** Migration 7 edited in place (still local only).
+
+- **MUST 1. A swap to a cheaper bike can be stored.** `swapChargeOf()` left the snapshot's `totals` at the quote's (0) while the charge was below 0, and `store_charges()` refused it in both tax styles. A quote snapshot can't hold a negative total (`readSnapshot()`'s amounts are never below 0), so a swap's snapshot is now `{ non_taxable, totals, rental_change, quote }`: the charge's own figures at the top (checked by `store_charges()`) and the quote inside, untouched; an early return's is `{ non_taxable, totals, rental_change }`. Readers branch on the kind: `quoteOf(kind, snapshot)`. **`rental-changes-money.test.ts`** stores every builder's output through `platform_private.store_charges()` (swap dearer and cheaper, credit and refund; extension in two periods; a later period re-issued; early return credit, refund and no charge; a late charge and its difference up and down), in both tax styles, taxed and not taxable. New builders for `edit_return_time` and the swap's later periods: `lateChargeOf`, `lateDifferenceOf`, `periodChargeOf`, `laterPeriodsOf`.
+- **MUST 2.** `extend_rental` takes only extras that still have a reserved or out reservation, in both reads: an extra returned on its own stays as it is and the vehicle is extended (was `not_extendable`).
+- **MUST 3.** Once a difference was stored beside the late charge (`late_charged` set), every later `edit_return_time` takes the difference path. The reviewer's sequence (late 500 paid, edited later +150, the 500 refunded off the late charge, edited to on time) now asks for a difference of −650 and ends with nothing owed; the return then can't be reverted (`charge_has_money`).
+- **MUST 4.** "No charge" as the leftover means a charge of 0, for `return_early` and `swap_rental_unit`; a charge below 0 must be credit or refund (`invalid_charge`).
+- **Mark 5. A swap on a long rental re-prices the rest of it.** `swap_rental_unit` takes `replace` (every charge holding one of the rental's period lines from the end of the swapped period on, as the caller saw it) and `charges` (the new bike's `period` charges, each due at its start, and the differences beside charges with money). Under the order's row: `charges_changed` when the later charges are not the ones named, `later_periods_needed` when none are sent; then `replace_charges()` voids the ones without money, the new charges are stored, and the old bike's later lines kept (with money) are closed at the swap. products-redesign §9.19 and plan §6.2 say so.
+- **Mark 6. A fixed coupon is spread over the booking.** `planBookedCharges` places a fixed amount on the first charge holding its lines and carries what does not fit to the following charges in turn, until it is used or the charges run out; never below 0 on a charge, never on the deposit; the redemption is the sum placed. ฿5,000 on a 75-day ฿7,400 rental: ฿3,000, ฿2,000, ฿0. The percentage coupon stays per charge.
+- **Mark 7. Each long rental's months run from its own pickup**, with its extras, also beside another long rental on the order. The booking charge holds every rental's first month; each later month of each rental is a `period` charge of its own (`rentalLineId` says whose). No SQL derives period boundaries (the database checks only that an extension's charges follow one another).
+- **SHOULD 8.** `edit_return_time` counts money on the late charge as `revert_return` does: a `credit_applied` row is not money. A late charge paid only by a credit charge is voided by an edit, and the return can still be reverted.
+- **SHOULD 9.** `swap_rental_unit` answers `refund_due` when the leftover is refund.
+- **SHOULD 10.** `charge-writers.test.ts` lists `void_order_charges` as held with its two callers (`cancel_reservation`, `settle_order_hold`) and keeps `settle_order_hold`'s caller list (with `extend_rental`, `swap_rental_unit`, `return_early`); a reviewed function that writes only through a held one is now followed to its call.
+- **SHOULD 11.** Tests for an extra through extend, a swap's re-parenting and an early return closing its lines; revert after an edit that moved money; an early-return credit line from before the return and a credit line above 0; write-offs larger than the order's money (the cancel leaves that credit charge open, credit = money paid); a breakdown swap raced against `move_unit()` of the old bike. The shared `order()` helper writes an extra's charge line as `extra` with its product's type.
+- **SHOULD 12.** products-redesign §9.19's early return reads "the amount charged × the unused share".
+
+**Tests after a fresh reset:** rental-changes (23), rental-changes-races (19, the swap with repair new), rental-changes-money (18, new), rental-changes-review (13, new), order-edits, order-status, order-core, payments, charge-writers and coupons: **317 of 317**. `@mango/core` 759 and `@mango/booking` 53, all passing; typecheck and lint clean. CI runs the whole suite.
+
+**Mutations, one per fix** (the function changed in the database, or the source in `@mango/core` / `@mango/booking`; the test named turned red; the function or file put back):
+
+| Fix | Mutation | Test that turns red |
+| --- | --- | --- |
+| MUST 1 | `swapChargeOf()`'s snapshot back to the quote with `rental_change` beside it | `rental-changes-money`: a swap to a dearer bike and to a cheaper one (both tax styles, taxed) |
+| MUST 2 | `extend_rental` takes an extra whatever its reservations | `rental-changes-review`: MUST 2 |
+| MUST 3 | `v_money` ignores `late_charged` | `rental-changes-review`: MUST 3 |
+| MUST 4 | `return_early` accepts no charge with a credit | `rental-changes-review`: an early return labelled no charge |
+| MUST 4 | `swap_rental_unit` accepts no charge with a credit | `rental-changes-review`: a cheaper bike labelled no charge |
+| Mark 5 | the later charges not checked against `replace` | `rental-changes-review`: day 10 of month 1 |
+| Mark 5 | the later charges not voided | `rental-changes-review`: day 10 of month 1 |
+| Mark 5 | the old bike's later lines kept with money not closed | `rental-changes-review`: with money paid on month 3 |
+| Mark 6 | a fixed amount not carried past the first charge | `booked-charges`: spread over the next ones; larger than the whole booking |
+| Mark 7 | every long rental's months from the order's first pickup | `booked-charges`: each long rental's months from its own pickup |
+| SHOULD 8 | `edit_return_time` counts a `credit_applied` row as money | `rental-changes-review`: SHOULD 8 |
+| SHOULD 9 | `swap_rental_unit` answers no `refund_due` | `rental-changes-review`: a cheaper bike labelled no charge |
+| SHOULD 10 | `cancel_reservation` voids before it takes the order's row | `charge-writers`: every writer is on the reviewed list |
+
+**13 of 13 red.** The first run of the database ten read vitest's "Failed Tests" banner as the summary and reported them green; with the summary line read, all ten are red. The swap's no-charge rule first survived (a credit labelled no charge is also caught by "below 0 needs credit or refund"); a dearer swap labelled no charge (a charge above 0) is now tested, and only that rule catches it.
+
+**Recorded, not fixed (review of PR 102)**
+
+- `extend_rental` takes no product row (§4.3 lists one), and ignores the Moto Mangos cap and units owed to short reservations.
+- A swap has no undo; swapping back to the first bike inside its after-buffer answers `unit_taken`.
+- The new bike's block uses the old product's after-buffer.
+- The percentage coupon is rounded per month.
+- After a cancel the payments list shows three rows for one kept write-off (the old write-off, its reversal, the write-off naming the payment): stage 9's wording.
+- `write_off_not_kept` inside a hold settlement would wedge the order (unreachable today: `void_order_charges()` moves write-offs only when the money covers them).
+- **Stage 9:** an early-return snapshot is not a quote, and a swap's quote is under `quote`: readers branch on the charge's kind before `readSnapshot()` (`quoteOf(kind, snapshot)`).
+
+**Re-check of PR 102 (Fable, 1 Dec 2026: fix first).** Migration 7 edited in place (still local only).
+
+- **MUST 1. A swap to a cheaper bike on a long rental billed the later months twice.** 3 months at ฿3,000, month 1 paid, swapped on day 10 for a −฿500 swap charge with months 2 and 3 re-issued at ฿2,000: the order owed ฿9,500, not ฿3,500. The swap charge was stored first and its credit went at once onto the oldest open charge (the old month 2); the later write of `replace_charges()` then saw money the caller hadn't, answered `charges_changed`, and the answer was dropped (`perform`), so nothing was voided. Now `swap_rental_unit` voids the later charges **before** it stores the swap charge, and raises that call's answer, so the whole swap is undone. No other call in the migration drops an answer: `settle_order_hold()` answers "settled or not" (every caller reads the order's status after it), and the rest return nothing or raise. Tests: a cheaper bike with month 1 paid (owes ฿3,500), the same with the rest refunded (฿3,500), with nothing paid (฿6,500), and a dearer bike (฿14,000).
+- **MUST 2. Three tests that had no teeth.** (a) A credit line above 0 in a swap whose other checks pass: only `store_charges()`'s own sign rule refuses it. (b) `replace` held to the money on each charge: a plain test (read, pay, swap: `charges_changed`, nothing changed) and a forcing race (the payment commits while the swap waits for the order's row). (c) A new period charge not due at its start is refused.
+- **SHOULD 3.** `swap_rental_unit` refuses `charges` when there is no later period to replace (`no_later_periods`).
+- **Found on the way:** the race file's `behind()` put its marker at the end of the statement, and `pg_stat_activity` keeps only the first 1,024 characters of a query: a swap's request is longer, so the forcing test could never see it waiting. The marker now comes first.
+
+**Tests after a fresh reset:** rental-changes, rental-changes-races, rental-changes-money, rental-changes-review, order-edits, order-status, payments, charge-writers and coupons: 287 of 288 in one run, the one the forcing race (its marker, above); with the marker first, the eight forcing tests pass. **288 of 288.** `@mango/core` 759 and `@mango/booking` 53; typecheck and lint clean.
+
+**Mutations, one per fix:**
+
+| Fix | Mutation | Test that turns red |
+| --- | --- | --- |
+| MUST 1 | the later charges voided after the swap charge is stored, the answer dropped (as at `da274bb`) | `rental-changes-review`: a swap on a long rental bills each month once |
+| MUST 2a | `store_charges()` takes a credit line above 0 | `rental-changes-review`: a credit line above 0 is refused by store_charges |
+| MUST 2b | `replace_charges()` does not compare the money on each charge | `rental-changes-review`: replace is held to the money; `rental-changes-races`: a payment onto them lands first |
+| MUST 2c | a new period charge need not be due at its start | `rental-changes-review`: a new period charge not due at its start |
+| SHOULD 3 | charges taken with nothing to replace | `rental-changes-review`: charges with no later period to replace |
+
+**6 of 6 red.** MUST 1's mutation turns two of the four long-rental tests red (month 1 paid, with credit and with refund: the swap charge's credit lands on the old month 2); with nothing paid it lands on month 1, which is not replaced, so those two cases stay right either way.
+
+**Recorded, not fixed (re-check of PR 102)**
+
+- Credits carried to a long booking that exceed the first month's charge can't be planned (`planBookedCharges` throws); true before this round.
+- A re-issued period charge must carry the extras' lines too; the database doesn't check it (stage 9).
+- In one swap request, `charge` counts rentals from 0 for the swapped rental while `charges` use the order's rental positions.
+- An extra that runs longer than its vehicle looks clipped to the vehicle's months (read from the code; unproven).
+
+**Next:** the Fable re-check of this PR; stage 7 (PR 103) merges this head.
+
+
 ## Phase 3, stage 5: order edits, add to order, coupon swap (branch `platform/phase-3-stage-5-edits`, 1 Dec 2026)
 
 The sixth build stage of Phase 3 (`docs/phase-3-plan.md` §2.3, §3.3, §5.2, §5.3, §6.3, §6.4 "Credit", §8 row 5, §14). From `origin/main` at `859e79a` (74 migrations), rebased on `226691e` (no new migration). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261202000100_platform_order_edits`.** **Migration on staging since 1 Dec 2026, 75/75** (see "On staging" below); **not on live.** It deletes nothing and re-creates only the five functions its guard names; on staging the checks showed both.

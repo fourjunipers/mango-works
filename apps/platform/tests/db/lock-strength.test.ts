@@ -27,13 +27,12 @@ type Reviewed = {
 
 /** Reviewed exceptions. Add one only with its reason, after a review. */
 const REVIEWED: Record<string, Reviewed> = {
-  // The plan's first entry (§4.1, re-check 15). The function arrives in
-  // stage 6 (migration 7); the entry is kept here so that stage finds it.
+  // The plan's first entry (§4.1, re-check 15). Arrived in stage 6
+  // (20261203000100), as planned.
   "platform.swap_rental_unit": {
     strengths: ["share", "no key update"],
     reason:
-      "The old product's row `for no key update` when the old vehicle goes into repair, the new product's `for share`: two rows in two strengths by design, both taken at once in id order and never raised.",
-    arrives: "Phase 3 stage 6",
+      "The old product's row `for no key update` when the old vehicle goes into repair, the new product's `for share`: two rows in two strengths by design, both taken at once in id order (one loop over the sorted ids, each row once) and never raised. Without repair both are `for share`.",
   },
   // Found by this test on main (Phase 2 stage 5). Reviewed with stage 1.
   "platform.save_product_extras": {

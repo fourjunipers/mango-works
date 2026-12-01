@@ -294,7 +294,7 @@ export function pinnedQuotes(): Pinned[] {
     }),
     bikeA(),
   );
-  const settled = settleSwap(down.newRemainder, down.paidRemainder, "credit");
+  const settled = settleSwap(down.newRemainder, down.unusedCharged, "credit");
   const jan1 = bkk("2027-01-01");
 
   // Phase 2: a dong shop (no decimals) and a New York shop (daylight saving).
@@ -724,7 +724,7 @@ export function pinnedQuotes(): Pinned[] {
       "a swap with a credit: ฿300 extra at the two-week point",
       {
         lines: [continuationLine(bikeB(), jan1, up.span.start, up.span.end)],
-        credits: [{ id: "from-a", amount: up.paidRemainder, taxRateBp: VAT_7 }],
+        credits: [{ id: "from-a", amount: up.unusedCharged, taxRateBp: VAT_7 }],
       },
       { total: thb("300"), credit: thb("1500"), vat: thb("19.63") },
     ),
@@ -745,7 +745,7 @@ export function pinnedQuotes(): Pinned[] {
           },
         ],
         credits: [
-          { id: "from-a", amount: upKept.paidRemainder, taxRateBp: VAT_7 },
+          { id: "from-a", amount: upKept.unusedCharged, taxRateBp: VAT_7 },
         ],
       },
       { total: thb("250"), vat: thb("16.36"), credit: thb("1250") },
@@ -783,7 +783,7 @@ export function pinnedQuotes(): Pinned[] {
             deposit: thb("5000"),
           }),
         ],
-        credits: [{ id: "from-a", amount: up.paidRemainder, taxRateBp: VAT_7 }],
+        credits: [{ id: "from-a", amount: up.unusedCharged, taxRateBp: VAT_7 }],
         deposit: { shop: { mode: "per_product" } },
       },
       { total: thb("300"), vat: thb("19.63"), deposit: thb("5000") },

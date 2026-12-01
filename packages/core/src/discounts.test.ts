@@ -809,6 +809,7 @@ describe("the order: seasons, returning customer, coupon, staff", () => {
       code: "SAVE200",
       discountId: COUPON_ID,
       lineIds: ["scooter"],
+      cappedTo: null,
     });
     expect(decision.coupons).toEqual({
       [COUPON_ID]: { couponId: "c1", code: "SAVE200" },
@@ -955,7 +956,7 @@ describe("the larger of the two, when they don't stack", () => {
     expect(included.q.totals.total).toBe(thb("1758"));
   });
 
-  it("a way the pricer refuses is not on offer: a credit larger than what it would leave", () => {
+  it("a coupon beside a credit is capped at what the credit leaves (§5.3, stage 6)", () => {
     // A ฿1,400 week with ฿1,200 carried over from a swap.
     const credit = { id: "swap", amount: thb("1200"), taxRateBp: VAT_7 };
     const ask = (c: CouponSettings, returningBp: number) => ({
@@ -966,35 +967,84 @@ describe("the larger of the two, when they don't stack", () => {
       quote: { credits: [credit] },
     });
 
-    // The ฿400 coupon would leave ฿1,000, less than the credit: the pricer
-    // refuses it. The returning 10% leaves ฿1,260, so the customer gets that.
-    const returningOnly = priced(ask(coupon({ amount: thb("400") }), 1000));
-    expect(ids(returningOnly.decision.discounts)).toEqual([
-      RETURNING_DISCOUNT_ID,
-    ]);
-    expect(returningOnly.decision.coupon).toEqual({
-      applied: false,
-      because: "returning_discount_is_better",
-      couponId: "c1",
-      code: "SAVE200",
+    // The ฿400 coupon would leave ฿1,000, less than the credit: it is capped
+    // at ฿200, which leaves exactly the credit and nothing to pay. The
+    // returning 10% leaves ฿60 to pay, so the capped coupon is the better.
+    const capped = priced(ask(coupon({ amount: thb("400") }), 1000));
+    expect(ids(capped.decision.discounts)).toEqual([COUPON_ID]);
+    expect(capped.decision.coupon).toMatchObject({
+      applied: true,
+      cappedTo: thb("200"),
     });
-    expect(returningOnly.q.totals.total).toBe(thb("60"));
+    expect(capped.q.totals.total).toBe(thb("0"));
 
     // The other way round: 20% would leave ฿1,120, a ฿100 coupon ฿1,300.
     const couponOnly = priced(ask(coupon({ amount: thb("100") }), 2000));
     expect(ids(couponOnly.decision.discounts)).toEqual([COUPON_ID]);
     expect(couponOnly.decision.returningCustomer).toBe(false);
+    expect(couponOnly.decision.coupon).toMatchObject({ cappedTo: null });
     expect(couponOnly.q.totals.total).toBe(thb("100"));
 
-    // Neither can be priced: the pricer's own error, not a guess.
+    // Neither as it is: the coupon capped at ฿200 is still on offer.
+    const both = priced(ask(coupon({ amount: thb("400") }), 2000));
+    expect(both.decision.coupon).toMatchObject({ cappedTo: thb("200") });
+    expect(both.q.totals.total).toBe(thb("0"));
+
+    // A credit that doesn't fit even with no discount: the pricer's own error.
     let thrown: unknown;
     try {
-      decideDiscounts(request(ask(coupon({ amount: thb("400") }), 2000)));
+      decideDiscounts(
+        request({
+          ...ask(coupon({ amount: thb("400") }), 1000),
+          quote: { credits: [{ ...credit, amount: thb("1500") }] },
+        }),
+      );
     } catch (error) {
       thrown = error;
     }
     expect(thrown).toBeInstanceOf(QuoteError);
     expect((thrown as QuoteError).code).toBe("credit_exceeds_base");
+  });
+
+  it("stacking with a credit: capped, never credit_exceeds_base; not applied when nothing is left", () => {
+    const credit = (amount: string) => ({
+      id: "swap",
+      amount: thb(amount),
+      taxRateBp: VAT_7,
+    });
+    const ask = (c: CouponSettings, carried: string) => ({
+      lines: [scooter()],
+      coupon: c,
+      quote: { credits: [credit(carried)] },
+    });
+    // ฿1,400 less ฿1,000 carried leaves ฿400: a ฿500 coupon takes ฿400.
+    const fixedCapped = priced(ask(coupon({ amount: thb("500") }), "1000"));
+    expect(fixedCapped.decision.coupon).toMatchObject({
+      applied: true,
+      cappedTo: thb("400"),
+    });
+    expect(fixedCapped.q.totals.total).toBe(thb("0"));
+    // A 50% coupon (฿700) is capped the same way, as a fixed ฿400.
+    const percentCapped = priced(ask(percent(5000), "1000"));
+    expect(percentCapped.decision.coupon).toMatchObject({
+      cappedTo: thb("400"),
+    });
+    const placed = percentCapped.decision.discounts.find(
+      (d) => d.id === COUPON_ID,
+    )!;
+    expect([placed.amount, placed.percentBp]).toEqual([thb("400"), undefined]);
+    // Room enough: untouched.
+    const room = priced(ask(coupon({ amount: thb("300") }), "1000"));
+    expect(room.decision.coupon).toMatchObject({ cappedTo: null });
+    expect(room.q.totals.total).toBe(thb("100"));
+    // The credit takes everything: the coupon is not applied, no use taken.
+    const none = decideDiscounts(
+      request(ask(coupon({ amount: thb("300") }), "1400")),
+    );
+    expect(none).toMatchObject({
+      outcome: "decided",
+      coupon: { applied: false, because: "takes_nothing" },
+    });
   });
 
   it("a refused code never costs the customer the returning discount", () => {

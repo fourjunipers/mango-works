@@ -1,0 +1,400 @@
+import "server-only";
+import { splitProportionally, vatFor } from "@mango/core/quote";
+import type { Json, StoredSnapshot } from "@mango/core/quote-snapshot";
+import { bookingChargeOf, type ChargeLineRequest } from "./charges";
+import { editCharges, type SentCharge, type StoredCharge } from "./order-edits";
+
+/**
+ * The charges the rental changes send (docs/phase-3-plan.md §6.1 to §6.3;
+ * migration 20261203000100): extend_rental, swap_rental_unit and
+ * return_early take them in store_charges()'s shape.
+ *
+ * Nothing is priced here and nothing comes from the browser: the amounts are
+ * @mango/core's (extensionPrice, swapAmounts and settleSwap, earlyReturn)
+ * and, where a quote() call made the invoice, its stored snapshot
+ * (snapshotQuote()). The database checks that the lines add up to the
+ * totals and that each line bills the right time.
+ *
+ * **The snapshots by kind** (readers branch on the charge's kind before
+ * readSnapshot(), which reads a quote and nothing else; `quoteOf()` below):
+ *  - `extension`, `period`, `late_return`: the quote's own snapshot;
+ *  - `swap`: `{ non_taxable, totals: { total, vat }, rental_change, quote }`,
+ *    the charge's own figures at the top (store_charges() checks them) and
+ *    the quote inside, untouched. A cheaper bike's charge is below 0, which
+ *    no quote snapshot can hold (review of PR 102);
+ *  - `early_return`: `{ non_taxable, totals, rental_change }`: no quote()
+ *    call made it.
+ * `rental_change` is the staff's choice (the swap's pricing option, what
+ * happens to an unused part left over) and the inputs it came from.
+ */
+
+export type RentalChange = {
+  /** A swap's pricing option, as the shop allows (products-redesign §9.19). */
+  option?: "remainder" | "prorated" | "no_charge" | "manual";
+  /** With a manual amount: why, kept in the History. */
+  manual_reason?: string;
+  /** What happens to an unused part left over: credit, refund or no charge. */
+  leftover?: "credit" | "refund" | "no_charge";
+  /** The inputs it was worked out from (§5.3: stored, never recomputed). */
+  inputs?: Json;
+};
+
+/** Where a credit line's money came from: the period it takes back. */
+export type CreditSource = {
+  rental: number;
+  product_id: string;
+  product_type: string;
+  period_start: string;
+  period_end: string;
+};
+
+export type CreditLineRequest = CreditSource & {
+  kind: "credit";
+  amount: string;
+  tax_rate_bp: number | null;
+  tax_inclusive: boolean;
+  tax_amount: string;
+};
+
+type Group = {
+  rate_bp: number;
+  base: string;
+  net: string;
+  vat: string;
+  gross: string;
+};
+
+export type RentalChargeRequest = {
+  kind: "extension" | "swap" | "early_return" | "period" | "late_return";
+  priced_at: string;
+  due_at?: string;
+  total: string;
+  tax_total: string;
+  deposit: "0";
+  rate_groups: Json;
+  snapshot: Json;
+  lines: Array<ChargeLineRequest | CreditLineRequest>;
+};
+
+const record = (value: Json | undefined): { [key: string]: Json } => {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new RangeError("Not an object");
+  return value;
+};
+
+/** The quote snapshot a stored charge holds, by its kind; null for an early return. */
+export function quoteOf(kind: string, snapshot: Json): Json | null {
+  if (kind === "early_return") return null;
+  if (kind === "swap") return record(snapshot).quote ?? null;
+  return snapshot;
+}
+
+function noDeposit(snapshot: StoredSnapshot) {
+  const deposit = record(snapshot.deposit);
+  if (deposit.amount !== "0")
+    throw new RangeError(
+      "A rental change carries no deposit (decision 37): price it with none",
+    );
+}
+
+/**
+ * The extension charges: one quote per month period of the added time,
+ * each due at its start (decision 17; §9.2 answer 2), its snapshot from a
+ * quote() of continuation lines (extensionPrice).
+ */
+export function extensionChargesOf(
+  periods: Array<{ snapshot: StoredSnapshot; dueAt: string }>,
+  rentalOf: (lineId: string) => number | readonly number[],
+): RentalChargeRequest[] {
+  return periods.map(({ snapshot, dueAt }) => {
+    noDeposit(snapshot);
+    const charge = bookingChargeOf(snapshot, rentalOf);
+    return { ...charge, kind: "extension", due_at: dueAt, deposit: "0" };
+  });
+}
+
+/** One credit line per rate group, VAT worked out once per group, the lines' shares in proportion. */
+function creditLines(
+  credits: Array<CreditSource & { amount: bigint; taxRateBp: number | null }>,
+  taxInclusive: boolean,
+): {
+  lines: CreditLineRequest[];
+  groups: Group[];
+  gross: bigint;
+  nonTaxable: bigint;
+} {
+  const byRate = new Map<number | null, typeof credits>();
+  for (const credit of credits) {
+    if (credit.amount < BigInt(0))
+      throw new RangeError("A credit is given as its size");
+    byRate.set(credit.taxRateBp, [
+      ...(byRate.get(credit.taxRateBp) ?? []),
+      credit,
+    ]);
+  }
+  const lines: CreditLineRequest[] = [];
+  const groups: Group[] = [];
+  let gross = BigInt(0);
+  let nonTaxable = BigInt(0);
+  for (const [rate, members] of byRate) {
+    const amounts = members.map((m) => m.amount);
+    const base = amounts.reduce((a, b) => a + b, BigInt(0));
+    const vat =
+      rate === null ? BigInt(0) : vatFor(base, rate, taxInclusive).vat;
+    const shares = splitProportionally(vat, amounts);
+    members.forEach((m, i) =>
+      lines.push({
+        rental: m.rental,
+        kind: "credit",
+        product_id: m.product_id,
+        product_type: m.product_type,
+        period_start: m.period_start,
+        period_end: m.period_end,
+        amount: (-m.amount).toString(),
+        tax_rate_bp: rate,
+        tax_inclusive: taxInclusive,
+        tax_amount: (-shares[i]).toString(),
+      }),
+    );
+    if (rate === null) {
+      nonTaxable += base;
+      gross += base;
+    } else {
+      const group = vatFor(base, rate, taxInclusive);
+      groups.push({
+        rate_bp: rate,
+        base: (-group.base).toString(),
+        net: (-group.net).toString(),
+        vat: (-group.vat).toString(),
+        gross: (-group.gross).toString(),
+      });
+      gross += group.gross;
+    }
+  }
+  return { lines, groups, gross, nonTaxable };
+}
+
+/**
+ * The swap charge: the new bike's period, from the swap time to the end of
+ * the period it falls in, priced by quote() with the old bike's unused part
+ * applied as a credit (`settleSwap`'s creditApplied, in the snapshot's
+ * credits), each credit a credit line beside it so the lines add up to the
+ * total. What is left over for a cheaper bike (creditKept or refund) is one
+ * more credit line, and the charge is then below 0: a credit charge.
+ * "No charge" leaves nothing over (forgone): pass `rest` 0.
+ */
+export function swapChargeOf(
+  snapshot: StoredSnapshot,
+  rentalOf: (lineId: string) => number | readonly number[],
+  from: CreditSource,
+  change: RentalChange & { option: NonNullable<RentalChange["option"]> },
+  rest: { amount: bigint; taxRateBp: number | null } = {
+    amount: BigInt(0),
+    taxRateBp: null,
+  },
+): RentalChargeRequest {
+  noDeposit(snapshot);
+  const charge = bookingChargeOf(snapshot, rentalOf);
+  const taxInclusive = snapshot.tax_inclusive === true;
+  const applied = (Array.isArray(snapshot.credits) ? snapshot.credits : []).map(
+    (stored) => {
+      const credit = record(stored);
+      return {
+        ...from,
+        kind: "credit" as const,
+        amount: `-${String(credit.amount)}`,
+        tax_rate_bp:
+          typeof credit.tax_rate_bp === "number" ? credit.tax_rate_bp : null,
+        tax_inclusive: taxInclusive,
+        tax_amount: "0",
+      };
+    },
+  );
+  let lines: RentalChargeRequest["lines"] = [...charge.lines, ...applied];
+  let total = BigInt(charge.total);
+  let tax = BigInt(charge.tax_total);
+  let groups = charge.rate_groups;
+  let nonTaxable = BigInt(String(snapshot.non_taxable ?? "0"));
+  if (rest.amount > BigInt(0)) {
+    if (total !== BigInt(0))
+      throw new RangeError(
+        "A rest is left over only when the credit covers the new period",
+      );
+    if (change.leftover === undefined || change.leftover === "no_charge")
+      throw new RangeError("A rest left over is kept as credit or refunded");
+    const left = creditLines([{ ...from, ...rest }], taxInclusive);
+    lines = [...lines, ...left.lines];
+    total -= left.gross;
+    tax -= left.groups.reduce((s, g) => s + -BigInt(g.vat), BigInt(0));
+    groups = left.groups as unknown as Json;
+    nonTaxable -= left.nonTaxable;
+  }
+  return {
+    ...charge,
+    kind: "swap",
+    deposit: "0",
+    total: total.toString(),
+    tax_total: tax.toString(),
+    rate_groups: groups,
+    snapshot: {
+      non_taxable: nonTaxable.toString(),
+      totals: { total: total.toString(), vat: tax.toString() },
+      rental_change: change,
+      quote: snapshot,
+    },
+    lines,
+  };
+}
+
+/**
+ * A long rental's later periods after a swap (Mark, 1 Dec 2026): each
+ * period not yet started is re-issued for the new bike at its price. For
+ * each old period charge (as order_money() and its lines have it) and the
+ * new bike's quote of the same period (`next`, a `period` charge due at its
+ * start): the call's `replace` and `charges`, as an edit sends them
+ * (editCharges(): one without money voided and re-issued, one with money
+ * kept with a difference beside it).
+ */
+export function laterPeriodsOf(
+  periods: Array<{ old: StoredCharge; next: RentalChargeRequest }>,
+  rentalIndex: (rentalId: string) => number,
+  pricedAt: string,
+): {
+  replace: { charge_id: string; allocated: string }[];
+  charges: SentCharge[];
+} {
+  const replace: { charge_id: string; allocated: string }[] = [];
+  const charges: SentCharge[] = [];
+  for (const { old, next } of periods) {
+    if (next.kind !== "period" || next.due_at === undefined)
+      throw new RangeError(
+        "A later period is a period charge due at its start",
+      );
+    const edit = editCharges(
+      [old],
+      next as unknown as SentCharge,
+      rentalIndex,
+      pricedAt,
+    );
+    replace.push(...edit.replace);
+    charges.push(...edit.charges);
+  }
+  return { replace, charges };
+}
+
+/** A later period's charge for the new bike, from its quote: kind period, due at its start. */
+export function periodChargeOf(
+  snapshot: StoredSnapshot,
+  rentalOf: (lineId: string) => number | readonly number[],
+  dueAt: string,
+): RentalChargeRequest {
+  noDeposit(snapshot);
+  return {
+    ...bookingChargeOf(snapshot, rentalOf),
+    kind: "period",
+    due_at: dueAt,
+    deposit: "0",
+  };
+}
+
+/**
+ * The late charge of a return (or of edit_return_time's new time), from its
+ * quote (extensionPrice from the rental's end to the return): kind
+ * late_return, no deposit.
+ */
+export function lateChargeOf(
+  snapshot: StoredSnapshot,
+  rentalOf: (lineId: string) => number | readonly number[],
+): RentalChargeRequest {
+  noDeposit(snapshot);
+  return {
+    ...bookingChargeOf(snapshot, rentalOf),
+    kind: "late_return",
+    deposit: "0",
+  };
+}
+
+/**
+ * edit_return_time's difference when the late charge holds money: the new
+ * late charge (null: not late any more) less what the return comes to now
+ * (`current`: the late charge and the differences beside it, as stored), as
+ * one difference charge (a late charge has one rate). Null when nothing
+ * changes.
+ */
+export function lateDifferenceOf(
+  current: readonly StoredCharge[],
+  next: RentalChargeRequest | null,
+  rentalIndex: (rentalId: string) => number,
+  pricedAt: string,
+): SentCharge | null {
+  // Every charge of the return counts, money on it or not: editCharges()
+  // works a difference from the charges it keeps, so each is passed as kept.
+  const paid = current.map((c) => ({ ...c, allocated: "1" }));
+  const edit = editCharges(
+    paid,
+    next as unknown as SentCharge | null,
+    rentalIndex,
+    pricedAt,
+  );
+  if (edit.charges.length > 1)
+    throw new RangeError("A late charge's difference is one charge");
+  return edit.charges[0] ?? null;
+}
+
+/**
+ * The early-return charge: each unused part (earlyReturn(), in the line's
+ * own terms: gross where prices include VAT, net where it is added) as a
+ * credit line, VAT worked out once per rate group, so the charge is the
+ * negative of what the customer was charged for the time not used. Under
+ * "no charge" the shop keeps it: a charge of 0 with no lines.
+ */
+export function earlyReturnChargeOf(input: {
+  pricedAt: string;
+  taxInclusive: boolean;
+  leftover: NonNullable<RentalChange["leftover"]>;
+  credits: Array<CreditSource & { amount: bigint; taxRateBp: number | null }>;
+  inputs?: Json;
+}): RentalChargeRequest {
+  const change: RentalChange = {
+    leftover: input.leftover,
+    inputs: input.inputs ?? null,
+  };
+  if (input.leftover === "no_charge") {
+    return {
+      kind: "early_return",
+      priced_at: input.pricedAt,
+      total: "0",
+      tax_total: "0",
+      deposit: "0",
+      rate_groups: [],
+      snapshot: {
+        non_taxable: "0",
+        totals: { total: "0", vat: "0" },
+        rental_change: change,
+      },
+      lines: [],
+    };
+  }
+  const made = creditLines(input.credits, input.taxInclusive);
+  return {
+    kind: "early_return",
+    priced_at: input.pricedAt,
+    total: (-made.gross).toString(),
+    tax_total: made.groups
+      .reduce((s, g) => s + BigInt(g.vat), BigInt(0))
+      .toString(),
+    deposit: "0",
+    rate_groups: made.groups as unknown as Json,
+    snapshot: {
+      non_taxable: (-made.nonTaxable).toString(),
+      totals: {
+        total: (-made.gross).toString(),
+        vat: made.groups
+          .reduce((s, g) => s + BigInt(g.vat), BigInt(0))
+          .toString(),
+      },
+      rental_change: change,
+    },
+    lines: made.lines,
+  };
+}

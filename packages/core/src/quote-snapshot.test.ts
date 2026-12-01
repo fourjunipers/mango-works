@@ -923,7 +923,7 @@ describe("a swap and an early return take their shares from the snapshot", () =>
       periodList: thb("3000"),
       usedList: thb("1500"),
       unusedList: thb("1500"),
-      paidRemainder: thb("1500"),
+      unusedCharged: thb("1500"),
       settlement: {
         toPay: 0n,
         creditKept: thb("1500"),
@@ -979,7 +979,7 @@ describe("a swap and an early return take their shares from the snapshot", () =>
           swap.span.end,
         ),
       ],
-      credits: [{ id: "from-a", amount: swap.paidRemainder, taxRateBp: VAT_7 }],
+      credits: [{ id: "from-a", amount: swap.unusedCharged, taxRateBp: VAT_7 }],
     });
     const { read } = roundTrip(swapInput, contextFor(swapInput));
     expect(read.totals).toMatchObject({
@@ -1001,7 +1001,7 @@ describe("a swap and an early return take their shares from the snapshot", () =>
     const down = swapAmounts(period, bikeA());
     expect(down.remainder.fullPrice.extra).toBe(thb("-300"));
     expect(
-      settleSwap(down.newRemainder, down.paidRemainder, "refund"),
+      settleSwap(down.newRemainder, down.unusedCharged, "refund"),
     ).toMatchObject({
       toPay: 0n,
       creditApplied: thb("1500"),

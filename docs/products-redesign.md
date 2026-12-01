@@ -1352,7 +1352,7 @@ Both at **today's prices** for the bike (decision 26), with the rental's clock r
 
 | Option | Amount |
 | --- | --- |
-| **Remainder of the period** (default for an upgrade) | The new bike's remainder − the money paid toward the remainder on the old bike |
+| **Remainder of the period** (default for an upgrade) | The new bike's remainder − the unused part of the old bike's period (charged × unused share, paid or not: ⚑ 1) |
 | **Prorated difference** | (The new bike's list price for the period − the old bike's) × the period's remaining charged days ÷ its charged days. Nothing is scaled: "keep the customer's discount" does not apply to it (decision 28). ฿3,500 against ฿3,000 with 17 of January's 31 days left is ฿274.19 |
 | **No charge** | 0 |
 | **Manual amount** | What staff type, with a reason that is kept in History |
@@ -1362,8 +1362,8 @@ Remainder of the period, with A the old bike and B the new, `period` its full le
 ```text
 B's remainder     = B's price for the period − B's price for the time used
 unused share of A = (A's list price for the period − A's list price for the time used) ÷ A's list price for the period
-paid remainder    = the amount actually paid for the period × unused share of A
-extra to pay      = B's remainder − paid remainder
+unused part       = the amount charged for the period × unused share of A   (⚑ 1: paid or not)
+extra to pay      = B's remainder − unused part
 ```
 
 - **Mark's example, pinned by a test.** A: ฿1,500 for two weeks, ฿3,000 a month. B: ฿1,700 and ฿3,500. Swap at two weeks, ฿3,000 paid. B's remainder = 3,500 − 1,700 = ฿1,800. Paid remainder = 3,000 × (1,500 ÷ 3,000) = ฿1,500. Extra = **฿300**.
@@ -1373,7 +1373,11 @@ extra to pay      = B's remainder − paid remainder
 - **Documents and VAT** (decision 27). The swap extra is a new payment, so it is a new tax invoice: the new period's line, the credit beside it, and VAT on what is paid now (§9.7). The first invoice is not touched. **A swap credit stays a credit: no credit note.** When the shop's choice for a cheaper bike is a **refund**, money leaves the company, and **the refund creates a credit note**; the VAT on it is worked out the same way, once, on the amount refunded.
 - Every division rounds once, half up to one minor unit, as elsewhere.
 
-**Early return** (decision 26) is a swap to nothing. The period closes at the return time and the bike is released then; no new period opens. The unused part is the paid remainder of the swap formula (the amount paid × the unused share of the bike's list price for the period), and what happens to it follows the same shop settings as a swap to a cheaper bike: credit, refund or no charge. It runs through the same atomic step, with no new bike to block. For documents it follows the same rule as a swap: an unused part kept as a credit needs no credit note; one paid back as a refund creates a credit note; "no charge" creates neither.
+**⚑ 1 (Mark, 26 Nov 2026; built in Phase 3 stage 6).** The unused part is credited whether or not the period was paid: the amount *charged* × the unused share, not the money received. "Paid remainder" in the examples above reads as "unused part" (`unusedCharged` in `@mango/core`); with the period paid, the two are the same.
+
+**A swap on a long rental (Mark, 1 Dec 2026; built in Phase 3 stage 6).** The swap re-prices the rest of the rental: the period it falls in is split per ⚑ 1 (the time used on the old bike, the new bike's remainder to that period's end), and every later period not yet started is re-issued for the new bike at its price. A later period's charge with no money on it is voided and issued again; one with money stays, and a difference charge stands beside it (as any edit of a paid charge). Example: a 3-month rental, a ฿3,000 scooter swapped for a ฿6,000 bike on day 10 of month 1: month 1 split per ⚑ 1, months 2 and 3 at ฿6,000.
+
+**Early return** (decision 26) is a swap to nothing. The period closes at the return time and the bike is released then; no new period opens. The unused part is the unused part of the swap formula (the amount charged × the unused share of the bike's list price for the period, whether or not it was paid: ⚑ 1, built in Phase 3 stage 6), and what happens to it follows the same shop settings as a swap to a cheaper bike: credit, refund or no charge. It runs through the same atomic step, with no new bike to block. For documents it follows the same rule as a swap: an unused part kept as a credit needs no credit note; one paid back as a refund creates a credit note; "no charge" creates neither.
 
 **The deposit on a swap** (decision 28). When the two bikes' deposits are equal, the deposit stays as it is. When they differ, the difference is **shown to staff as a deposit top-up or a deposit release**; it is never charged or returned silently. The deposit is never part of the swap's VAT base. The swap pricing functions know nothing about deposits: they take none and return none, and a test holds that.
 

@@ -148,10 +148,14 @@ export type UnusedPart = {
   /** periodList − usedList. */
   unusedList: bigint;
   /**
-   * The money paid toward the unused part: the amount actually charged ×
-   * the unused share of the old bike's list price. One rounding, half up.
+   * The unused part, credited: the amount charged for the period × the
+   * unused share of the old bike's list price, whether or not it was paid
+   * (Mark's rule, ⚑ 1 of docs/phase-3-plan.md §9.2: the customer then owes
+   * the time used on the old bike plus the new bike's remainder, the same
+   * total as if they had paid first). One rounding, half up. Early return
+   * credits the same amount (stage 6).
    */
-  paidRemainder: bigint;
+  unusedCharged: bigint;
 };
 
 function assertOpen(period: OpenPeriod): void {
@@ -181,8 +185,8 @@ function priceTo(pricing: Pricing, period: OpenPeriod, end: Date): bigint {
 /**
  * The unused part of a period when its bike leaves early, by swap or by
  * return. Shares are taken on the old bike's **list** prices, so a discount
- * is spread evenly over the period: ฿3,000 paid, half the list price unused,
- * ฿1,500 carried; ฿2,500 paid, ฿1,250 carried.
+ * is spread evenly over the period: ฿3,000 charged, half the list price
+ * unused, ฿1,500 credited; ฿2,500 charged, ฿1,250 credited. Paid or not.
  */
 export function unusedPart(period: OpenPeriod): UnusedPart {
   assertOpen(period);
@@ -194,7 +198,7 @@ export function unusedPart(period: OpenPeriod): UnusedPart {
     periodList,
     usedList,
     unusedList,
-    paidRemainder:
+    unusedCharged:
       periodList === ZERO
         ? ZERO
         : divideHalfUp(period.charged * unusedList, periodList),
@@ -213,8 +217,8 @@ export type SwapAmounts = UnusedPart & {
    * "Remainder of the period", the default for an upgrade. Both amounts are
    * shown to staff before they confirm.
    *  - keepDiscount: the new remainder at the customer's discount ratio,
-   *    less the paid remainder.
-   *  - fullPrice: the new remainder as it is, less the paid remainder.
+   *    less the unused part credited.
+   *  - fullPrice: the new remainder as it is, less the unused part credited.
    * Negative when the new bike is cheaper: see `settleSwap`.
    */
   remainder: {
@@ -285,10 +289,10 @@ export function swapAmounts(
     span,
     newRemainder,
     remainder: {
-      keepDiscount: { newCharged: kept, extra: kept - unused.paidRemainder },
+      keepDiscount: { newCharged: kept, extra: kept - unused.unusedCharged },
       fullPrice: {
         newCharged: newRemainder,
-        extra: newRemainder - unused.paidRemainder,
+        extra: newRemainder - unused.unusedCharged,
       },
     },
     proratedDifference: {
@@ -318,20 +322,20 @@ export type Settlement = {
 };
 
 /**
- * Settles a swap: the new period's charge against the money carried from the
- * old bike. When the carried money covers it and more (a cheaper bike), the
+ * Settles a swap: the new period's charge against the unused part credited
+ * from the old bike (charged, paid or not: ⚑ 1). When the carried money covers it and more (a cheaper bike), the
  * rest follows the shop's choice: kept as credit, refunded, or no charge.
  */
 export function settleSwap(
   newCharged: bigint,
-  paidRemainder: bigint,
+  unusedCharged: bigint,
   leftover: LeftoverChoice,
 ): Settlement {
-  if (newCharged < ZERO || paidRemainder < ZERO) {
+  if (newCharged < ZERO || unusedCharged < ZERO) {
     throw new RangeError("Amounts to settle can't be negative");
   }
-  const creditApplied = paidRemainder < newCharged ? paidRemainder : newCharged;
-  const rest = paidRemainder - creditApplied;
+  const creditApplied = unusedCharged < newCharged ? unusedCharged : newCharged;
+  const rest = unusedCharged - creditApplied;
   return {
     toPay: newCharged - creditApplied,
     creditApplied,
@@ -343,8 +347,13 @@ export function settleSwap(
 
 /**
  * Early return: a swap to nothing (owner decision, 15 Nov 2026). The period
- * closes at the return time and no new period opens, so all of the money
- * paid toward the unused part is left over, under the same three choices.
+ * closes at the return time and no new period opens, so all of the unused
+ * part is left over, under the same three choices. **The same rule as a
+ * swap (⚑ 1, decided in stage 6):** the unused part is the amount charged ×
+ * the unused share, credited whether or not it was paid. With credit applied
+ * automatically (⚑ 4) an unpaid period then leaves the customer owing only
+ * the time used, and a paid one the same net: crediting only money received
+ * would bill an unpaid customer for days the bike stood in the shop.
  */
 export function earlyReturn(
   period: OpenPeriod,
@@ -353,6 +362,6 @@ export function earlyReturn(
   const unused = unusedPart(period);
   return {
     ...unused,
-    settlement: settleSwap(ZERO, unused.paidRemainder, leftover),
+    settlement: settleSwap(ZERO, unused.unusedCharged, leftover),
   };
 }
