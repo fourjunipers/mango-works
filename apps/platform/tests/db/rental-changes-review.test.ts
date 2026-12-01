@@ -67,8 +67,19 @@ async function withExtra(from: number, to: number, charged = 3000) {
   const b = await order(
     shop,
     [
-      { product: bike.id, from: minutes(from), to: minutes(to), unit: bike.units[0] },
-      { product: helmet, from: minutes(from), to: minutes(to), parent: 0, type: "gear" },
+      {
+        product: bike.id,
+        from: minutes(from),
+        to: minutes(to),
+        unit: bike.units[0],
+      },
+      {
+        product: helmet,
+        from: minutes(from),
+        to: minutes(to),
+        parent: 0,
+        type: "gear",
+      },
     ],
     { charge: charged },
   );
@@ -81,15 +92,31 @@ async function withExtra(from: number, to: number, charged = 3000) {
     .out.split("\n")
     .pop()!
     .split(",");
-  return { bike, helmet, orderId: b.orderId, main: ids[0], extra: ids[1], endsAt: new Date(ids[2]) };
+  return {
+    bike,
+    helmet,
+    orderId: b.orderId,
+    main: ids[0],
+    extra: ids[1],
+    endsAt: new Date(ids[2]),
+  };
 }
 
 /** An out rental picked up when it began. */
-async function outRental(from: number, to: number, bike?: { id: string; units: string[] }, charged = 3000) {
+async function outRental(
+  from: number,
+  to: number,
+  bike?: { id: string; units: string[] },
+  charged = 3000,
+) {
   const v = bike ?? (await vehicle(shop));
-  const b = await order(shop, [{ product: v.id, from: minutes(from), to: minutes(to), unit: v.units[0] }], {
-    charge: charged,
-  });
+  const b = await order(
+    shop,
+    [{ product: v.id, from: minutes(from), to: minutes(to), unit: v.units[0] }],
+    {
+      charge: charged,
+    },
+  );
   await answer(pickUp(staff(), shop, b.orderId));
   const ends = sql(`
     update platform.rentals set picked_up_at = starts_at where order_id = '${b.orderId}';
@@ -98,12 +125,16 @@ async function outRental(from: number, to: number, bike?: { id: string; units: s
 }
 
 const endOf = (rentalId: string) =>
-  sql(`select to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from platform.rentals where id = '${rentalId}';`).out;
+  sql(
+    `select to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from platform.rentals where id = '${rentalId}';`,
+  ).out;
 
 describe("extras (MUST 2, SHOULD 11)", () => {
   it("MUST 2: an extra returned on its own stays as it is; the vehicle is extended", async () => {
     const s = await withExtra(-120, 3 * 24 * 60);
-    expect((await answer(returnRental(staff(), shop, s.orderId, s.extra))).ok).toBe(true);
+    expect(
+      (await answer(returnRental(staff(), shop, s.orderId, s.extra))).ok,
+    ).toBe(true);
     const to = day(5);
     const done = await answer(
       extendRental(staff(), shop, s.orderId, s.main, {
@@ -112,7 +143,10 @@ describe("extras (MUST 2, SHOULD 11)", () => {
         charges: extension(s.bike.id, s.endsAt, to, 500),
       }),
     );
-    expect(done, JSON.stringify(done)).toMatchObject({ ok: true, rental_ids: [s.main] });
+    expect(done, JSON.stringify(done)).toMatchObject({
+      ok: true,
+      rental_ids: [s.main],
+    });
     expect(endOf(s.main)).toBe(t(to));
     expect(endOf(s.extra)).toBe(t(s.endsAt));
   });
@@ -130,7 +164,9 @@ describe("extras (MUST 2, SHOULD 11)", () => {
     expect(done).toMatchObject({ ok: true, rental_ids: [s.main, s.extra] });
     expect(endOf(s.extra)).toBe(t(to));
     expect(
-      sql(`select count(*) from platform.reservations r where r.rental_id = '${s.extra}' and r.state = 'out' and r.ends_at = '${t(to)}'::timestamptz;`).out,
+      sql(
+        `select count(*) from platform.reservations r where r.rental_id = '${s.extra}' and r.state = 'out' and r.ends_at = '${t(to)}'::timestamptz;`,
+      ).out,
     ).toBe("1");
   });
 
@@ -143,12 +179,16 @@ describe("extras (MUST 2, SHOULD 11)", () => {
         unit_id: b.units[0],
         was_unit_id: s.bike.units[0],
         at: t(at),
-        charge: swapCharge(b.id, s.bike.id, at, s.endsAt, 1500, 1500, { option: "no_charge" }),
+        charge: swapCharge(b.id, s.bike.id, at, s.endsAt, 1500, 1500, {
+          option: "no_charge",
+        }),
       }),
     );
     expect(done.ok, JSON.stringify(done)).toBe(true);
     expect(
-      sql(`select (r.parent_id = '${done.reservation_id}')::text from platform.reservations r where r.rental_id = '${s.extra}' and r.state = 'out';`).out,
+      sql(
+        `select (r.parent_id = '${done.reservation_id}')::text from platform.reservations r where r.rental_id = '${s.extra}' and r.state = 'out';`,
+      ).out,
     ).toBe("true");
   });
 
@@ -164,7 +204,9 @@ describe("extras (MUST 2, SHOULD 11)", () => {
       ),
     ).toMatchObject({ ok: true });
     expect(
-      sql(`select string_agg((closed_at = '${t(at)}'::timestamptz)::text, ',') from platform.order_lines where order_id = '${s.orderId}' and kind in ('period', 'extra');`).out,
+      sql(
+        `select string_agg((closed_at = '${t(at)}'::timestamptz)::text, ',') from platform.order_lines where order_id = '${s.orderId}' and kind in ('period', 'extra');`,
+      ).out,
     ).toBe("true,true");
   });
 });
@@ -173,8 +215,20 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
   const difference = (productId: string, amount: number) =>
     charge("difference", [
       amount > 0
-        ? { rental: 0, kind: "period", product_id: productId, product_type: "vehicle", amount }
-        : { rental: 0, kind: "credit", product_id: productId, product_type: "vehicle", amount },
+        ? {
+            rental: 0,
+            kind: "period",
+            product_id: productId,
+            product_type: "vehicle",
+            amount,
+          }
+        : {
+            rental: 0,
+            kind: "credit",
+            product_id: productId,
+            product_type: "vehicle",
+            amount,
+          },
     ]);
 
   it("MUST 3: late 500 paid, edited later (+150), the 500 refunded off the late charge, edited to on time: nothing owed for lateness", async () => {
@@ -184,7 +238,11 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
     const back = await answer(
       returnRental(staff(), shop, r.orderId, r.rentalIds[0], {
         returned_at: t(at),
-        late_charge: lateCharge([{ index: 0, productId: r.bike.id, endsAt: r.endsAt }], at, 500),
+        late_charge: lateCharge(
+          [{ index: 0, productId: r.bike.id, endsAt: r.endsAt }],
+          at,
+          500,
+        ),
       }),
     );
     const late = await serverPays(shop, r.orderId, 500);
@@ -195,7 +253,11 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
           returned_at: t(later),
           was_returned_at: t(at),
           reason: "later",
-          late_charge: lateCharge([{ index: 0, productId: r.bike.id, endsAt: r.endsAt }], later, 650),
+          late_charge: lateCharge(
+            [{ index: 0, productId: r.bike.id, endsAt: r.endsAt }],
+            later,
+            650,
+          ),
           difference: difference(r.bike.id, 150),
         }),
       ),
@@ -211,7 +273,10 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
         idempotency_key: crypto.randomUUID(),
       },
     } as never);
-    expect((refund.data as unknown as { ok: boolean }).ok, JSON.stringify(refund)).toBe(true);
+    expect(
+      (refund.data as unknown as { ok: boolean }).ok,
+      JSON.stringify(refund),
+    ).toBe(true);
     const onTime = new Date(r.endsAt.getTime() + 30 * 60_000);
     const ask = (diff?: unknown) =>
       editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {
@@ -221,13 +286,22 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
         ...(diff ? { difference: diff } : {}),
       });
     // The difference path, whatever the late charge holds now.
-    expect(await answer(ask())).toMatchObject({ ok: false, reason: "difference_needed", amount: -650 });
-    expect(await answer(ask(difference(r.bike.id, -650)))).toMatchObject({ ok: true, with_money: true });
+    expect(await answer(ask())).toMatchObject({
+      ok: false,
+      reason: "difference_needed",
+      amount: -650,
+    });
+    expect(await answer(ask(difference(r.bike.id, -650)))).toMatchObject({
+      ok: true,
+      with_money: true,
+    });
     const m = await money(shop, r.orderId);
     expect([m.balance, m.open, m.credit]).toEqual([0, 0, 0]);
     // SHOULD 11: a return edited with money moved can't be reverted.
     setStaff(shop, "staff_can_revert", true);
-    expect(await answer(revertReturn(staff(), shop, r.orderId, r.rentalIds[0]))).toMatchObject({
+    expect(
+      await answer(revertReturn(staff(), shop, r.orderId, r.rentalIds[0])),
+    ).toMatchObject({
       ok: false,
       reason: "charge_has_money",
     });
@@ -243,7 +317,9 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
       (
         await answer(
           saveOrder(staff(), shop, r.orderId, {
-            charges: [plainCharge("difference", [creditLine(0, r.bike.id, 500)])],
+            charges: [
+              plainCharge("difference", [creditLine(0, r.bike.id, 500)]),
+            ],
           }),
         )
       ).ok,
@@ -252,7 +328,11 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
     await answer(
       returnRental(staff(), shop, r.orderId, r.rentalIds[0], {
         returned_at: t(at),
-        late_charge: lateCharge([{ index: 0, productId: r.bike.id, endsAt: r.endsAt }], at, 500),
+        late_charge: lateCharge(
+          [{ index: 0, productId: r.bike.id, endsAt: r.endsAt }],
+          at,
+          500,
+        ),
       }),
     );
     expect((await money(shop, r.orderId)).credit).toBe(0);
@@ -268,7 +348,9 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
     ).toMatchObject({ ok: true, with_money: false });
     expect((await money(shop, r.orderId)).credit).toBe(500);
     setStaff(shop, "staff_can_revert", true);
-    expect(await answer(revertReturn(staff(), shop, r.orderId, r.rentalIds[0]))).toMatchObject({ ok: true });
+    expect(
+      await answer(revertReturn(staff(), shop, r.orderId, r.rentalIds[0])),
+    ).toMatchObject({ ok: true });
     setStaff(shop, "staff_can_revert", false);
     expect(brokenInvariants(shop)).toEqual([]);
   });
@@ -297,28 +379,77 @@ describe("no charge is 0 (MUST 4), refund_due (SHOULD 9), credit lines (SHOULD 1
         unit_id: b.units[0],
         was_unit_id: a.units[0],
         at: t(at),
-        charge: swapCharge(b.id, a.id, at, s.endsAt, 1000, 1500, { option: "remainder", leftover }),
+        charge: swapCharge(b.id, a.id, at, s.endsAt, 1000, 1500, {
+          option: "remainder",
+          leftover,
+        }),
       });
     expect((await ask("no_charge")).error?.message).toBe("invalid_charge");
+    // No charge on a dearer bike (a charge above 0) is refused too: no
+    // charge means 0.
+    expect(
+      (
+        await swapUnit(staff(), shop, s.orderId, s.rentalIds[0], {
+          unit_id: b.units[0],
+          was_unit_id: a.units[0],
+          at: t(at),
+          charge: swapCharge(b.id, a.id, at, s.endsAt, 1800, 1500, {
+            option: "remainder",
+            leftover: "no_charge",
+          }),
+        })
+      ).error?.message,
+    ).toBe("invalid_charge");
     // SHOULD 9: a refund leaves refund_due, as an early return does.
-    expect(await answer(ask("refund"))).toMatchObject({ ok: true, refund_due: 500 });
+    expect(await answer(ask("refund"))).toMatchObject({
+      ok: true,
+      refund_due: 500,
+    });
     expect((await money(shop, s.orderId)).credit).toBe(500);
   });
 
   it("an early-return credit line from before the return, and a credit line above 0, are refused", async () => {
     const r = await outRental(-24 * 60, 10 * 24 * 60);
     const at = new Date(Date.now() - 1000);
-    const early = charge("early_return", [creditOf(0, r.bike.id, new Date(at.getTime() - 3_600_000), r.endsAt, 100)], {}, {
-      rental_change: { leftover: "credit" },
-    });
+    const early = charge(
+      "early_return",
+      [
+        creditOf(
+          0,
+          r.bike.id,
+          new Date(at.getTime() - 3_600_000),
+          r.endsAt,
+          100,
+        ),
+      ],
+      {},
+      {
+        rental_change: { leftover: "credit" },
+      },
+    );
     expect(
-      (await returnEarly(staff(), shop, r.orderId, r.rentalIds[0], { returned_at: t(at), charge: early })).error?.message,
+      (
+        await returnEarly(staff(), shop, r.orderId, r.rentalIds[0], {
+          returned_at: t(at),
+          charge: early,
+        })
+      ).error?.message,
     ).toBe("invalid_charge");
-    const above = charge("early_return", [{ ...creditOf(0, r.bike.id, at, r.endsAt, 100), amount: 100 }], {}, {
-      rental_change: { leftover: "credit" },
-    });
+    const above = charge(
+      "early_return",
+      [{ ...creditOf(0, r.bike.id, at, r.endsAt, 100), amount: 100 }],
+      {},
+      {
+        rental_change: { leftover: "credit" },
+      },
+    );
     expect(
-      (await returnEarly(staff(), shop, r.orderId, r.rentalIds[0], { returned_at: t(at), charge: above })).error?.message,
+      (
+        await returnEarly(staff(), shop, r.orderId, r.rentalIds[0], {
+          returned_at: t(at),
+          charge: above,
+        })
+      ).error?.message,
     ).toBe("invalid_charge");
     expect(rentalReservations(r.rentalIds[0])).toBe(`out:${r.bike.units[0]}`);
   });
@@ -327,7 +458,11 @@ describe("no charge is 0 (MUST 4), refund_due (SHOULD 9), credit lines (SHOULD 1
 describe("a write-off larger than the order's money (SHOULD 11)", () => {
   it("the cancel leaves that credit charge open, the books agree, and the customer's credit is the money paid", async () => {
     const bike = await vehicle(shop);
-    const b = await order(shop, [{ product: bike.id, from: day(300), to: day(301) }], { charge: 1000 });
+    const b = await order(
+      shop,
+      [{ product: bike.id, from: day(300), to: day(301) }],
+      { charge: 1000 },
+    );
     await serverPays(shop, b.orderId, 1000);
     await answer(
       saveOrder(staff(), shop, b.orderId, {
@@ -339,8 +474,17 @@ describe("a write-off larger than the order's money (SHOULD 11)", () => {
       p_order_id: b.orderId,
       p_note: "kept",
     } as never);
-    expect((written.data as unknown as { ok: boolean }).ok, JSON.stringify(written)).toBe(true);
-    expect((await answer(cancel(staff(), shop, b.orderId, "customer", "customer_request"))).ok).toBe(true);
+    expect(
+      (written.data as unknown as { ok: boolean }).ok,
+      JSON.stringify(written),
+    ).toBe(true);
+    expect(
+      (
+        await answer(
+          cancel(staff(), shop, b.orderId, "customer", "customer_request"),
+        )
+      ).ok,
+    ).toBe(true);
     expect(chargesOf(b.orderId).map((c) => [c.status, c.total])).toEqual([
       ["void", 1000],
       ["open", -1500],
@@ -358,8 +502,16 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
     const old = await vehicle(shop);
     const dear = await vehicle(shop);
     const start = new Date(Date.now() - daysIn * 86_400_000);
-    const bounds = [0, 1, 2, 3].map((i) => new Date(start.getTime() + i * span));
-    const r = await longRental(shop, old.id, old.units[0], bounds, [3000, 3000, 3000]);
+    const bounds = [0, 1, 2, 3].map(
+      (i) => new Date(start.getTime() + i * span),
+    );
+    const r = await longRental(
+      shop,
+      old.id,
+      old.units[0],
+      bounds,
+      [3000, 3000, 3000],
+    );
     return { old, dear, bounds, ...r };
   }
   const swap = (
@@ -377,7 +529,9 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
     });
   };
   const newPeriod = (productId: string, from: Date, to: Date, amount: number) =>
-    charge("period", [periodOf(0, productId, from, to, amount)], { due_at: t(from) });
+    charge("period", [periodOf(0, productId, from, to, amount)], {
+      due_at: t(from),
+    });
   const seen = (orderId: string, ids: string[]) =>
     chargesOf(orderId)
       .filter((c) => ids.includes(c.id))
@@ -387,10 +541,16 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
     const s = await threeMonths(10);
     const [, m2, m3] = s.chargeIds;
     // Named wrongly, or not re-issued: refused, nothing changed.
-    expect(await answer(swap(s, s.bounds[1], { replace: seen(s.orderId, [m2]) }))).toMatchObject({
+    expect(
+      await answer(swap(s, s.bounds[1], { replace: seen(s.orderId, [m2]) })),
+    ).toMatchObject({
       reason: "charges_changed",
     });
-    expect(await answer(swap(s, s.bounds[1], { replace: seen(s.orderId, [m2, m3]) }))).toMatchObject({
+    expect(
+      await answer(
+        swap(s, s.bounds[1], { replace: seen(s.orderId, [m2, m3]) }),
+      ),
+    ).toMatchObject({
       reason: "later_periods_needed",
     });
     const done = await answer(
@@ -418,7 +578,9 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
       ].sort(),
     );
     expect(
-      sql(`select string_agg(product_id::text, ',' order by due_at) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${s.orderId}' and c.kind = 'period' and c.status = 'open';`).out,
+      sql(
+        `select string_agg(product_id::text, ',' order by due_at) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${s.orderId}' and c.kind = 'period' and c.status = 'open';`,
+      ).out,
     ).toBe(`${s.dear.id},${s.dear.id}`);
     expect(brokenInvariants(shop)).toEqual([]);
   });
@@ -434,12 +596,21 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
     );
     expect(done, JSON.stringify(done)).toMatchObject({ ok: true });
     expect(linesOf(s.orderId).split(",").sort()).toEqual(
-      ["period 3000", "period 3000 closed", "period 3000", "period 4000", "credit -2000", "period 6000"].sort(),
+      [
+        "period 3000",
+        "period 3000 closed",
+        "period 3000",
+        "period 4000",
+        "credit -2000",
+        "period 6000",
+      ].sort(),
     );
     expect(
       sql(`select status from platform.order_charges where id = '${m3}';`).out,
     ).toBe("void");
-    expect(chargesOf(s.orderId).filter((c) => c.status === "void")).toHaveLength(1);
+    expect(
+      chargesOf(s.orderId).filter((c) => c.status === "void"),
+    ).toHaveLength(1);
   });
 
   it("with money paid on month 3: the paid charge is kept (its line closed) and a difference stands beside it", async () => {
@@ -450,20 +621,32 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
       swap(s, s.bounds[1], {
         replace: seen(s.orderId, [m2, m3]),
         charges: [
-          charge("difference", [periodOf(0, s.dear.id, s.bounds[1], s.bounds[2], 3000)]),
-          charge("difference", [periodOf(0, s.dear.id, s.bounds[2], s.bounds[3], 3000)]),
+          charge("difference", [
+            periodOf(0, s.dear.id, s.bounds[1], s.bounds[2], 3000),
+          ]),
+          charge("difference", [
+            periodOf(0, s.dear.id, s.bounds[2], s.bounds[3], 3000),
+          ]),
         ],
       }),
     );
     expect(done, JSON.stringify(done)).toMatchObject({ ok: true });
     const charges = chargesOf(s.orderId);
-    expect(charges.filter((c) => c.kind === "period").map((c) => [c.status, c.allocated])).toEqual([
+    expect(
+      charges
+        .filter((c) => c.kind === "period")
+        .map((c) => [c.status, c.allocated]),
+    ).toEqual([
       ["open", 3000],
       ["open", 3000],
     ]);
-    expect(charges.filter((c) => c.kind === "difference").map((c) => c.total)).toEqual([3000, 3000]);
     expect(
-      sql(`select count(*) from platform.order_lines l where l.charge_id in ('${m2}', '${m3}') and l.closed_at is not null;`).out,
+      charges.filter((c) => c.kind === "difference").map((c) => c.total),
+    ).toEqual([3000, 3000]);
+    expect(
+      sql(
+        `select count(*) from platform.order_lines l where l.charge_id in ('${m2}', '${m3}') and l.closed_at is not null;`,
+      ).out,
     ).toBe("2");
     expect(brokenInvariants(shop)).toEqual([]);
   });
