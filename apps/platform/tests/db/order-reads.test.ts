@@ -659,6 +659,42 @@ describe("order_list: filters, search, paging, per role", () => {
         charge: 1_000,
       })
     ).orderId;
+    // mixed: one vehicle out, one still reserved
+    ids.mixed = (
+      await order(
+        shop,
+        [
+          {
+            product: single.id,
+            from: at(-1),
+            to: at(20),
+            unit: single.units[0],
+          },
+          {
+            product: bikes.id,
+            from: at(600),
+            to: at(620),
+            unit: bikes.units[0],
+          },
+        ],
+        { charge: 2_000 },
+      )
+    ).orderId;
+    const mixedRentals = sql(
+      `select string_agg(id::text, ',' order by position) from platform.rentals where order_id = '${ids.mixed}';`,
+    ).out.split(",");
+    await answer(
+      pickUp(staff(shop), shop, ids.mixed, { rental_ids: [mixedRentals[0]] }),
+    );
+    // A deposit taken on the paid order: never in its balance or badge.
+    taken(
+      await asStaff(staff(shop), "record_deposit", shop, {
+        order_id: ids.out,
+        kind: "deposit_in",
+        amount: 50_000,
+        method: "cash",
+      }),
+    );
     // A Moto Mangos order, by hand, for the channel filter.
     ids.marketplace = (
       await order(shop, [
@@ -693,6 +729,7 @@ describe("order_list: filters, search, paging, per role", () => {
     expect(await listed(shop, { statuses: ["canceled"] })).toEqual([
       ids.canceled,
     ]);
+    expect(await listed(shop, { statuses: ["mixed"] })).toEqual([ids.mixed]);
     expect(await listed(shop, { statuses: ["draft"] })).toEqual([ids.draft]);
     expect(await listed(shop, { statuses: ["held"] })).toEqual([ids.held]);
     const reserved = await listed(shop, { statuses: ["reserved"] });
@@ -733,7 +770,7 @@ describe("order_list: filters, search, paging, per role", () => {
       from: minutes(60 * 190).toISOString(),
       to: minutes(60 * 330).toISOString(),
     });
-    expect(found.sort()).toEqual([ids.canceled, ids.draft].sort());
+    expect(found.sort()).toEqual([ids.canceled, ids.draft, ids.mixed].sort());
   });
 
   it("search by order number, code, customer name, phone and plate", async () => {

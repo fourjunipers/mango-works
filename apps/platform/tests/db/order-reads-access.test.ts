@@ -251,11 +251,16 @@ describe("cross-tenant, per read: A's people never see B's rows", () => {
       const text = JSON.stringify(got);
       for (const id of bIds()) expect(text, `${fn}: ${id}`).not.toContain(id);
     }
-    // And A's own are there.
-    const list = JSON.stringify(
-      await read(owner(), "order_list", argsFor("order_list", a)),
+    // And A's own are there, only they, counted right.
+    const list = await read<{
+      ok: boolean;
+      total: number;
+      rows: { id: string }[];
+    }>(owner(), "order_list", argsFor("order_list", a));
+    expect(list.rows.map((r) => r.id).sort()).toEqual(
+      [a.orderId, a.riskOrderId].sort(),
     );
-    expect(list).toContain(a.orderId);
+    expect(list.total).toBe(2);
     const risk = JSON.stringify(
       await read(owner(), "bookings_at_risk", argsFor("bookings_at_risk", a)),
     );

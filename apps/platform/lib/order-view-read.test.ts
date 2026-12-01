@@ -298,6 +298,8 @@ describe("orderViewFrom", () => {
       NOW,
     );
     expect(view.totals.deposit).toBe(500000);
+    expect(view.totals.total).toBe(90000);
+    expect(view.totals.net + view.totals.vat.reduce((s, g) => s + g.amount, 0)).toBe(90000);
     expect(view.payments.dueNow + view.payments.dueLater).toBe(90000);
     expect(view.deposits).toHaveLength(1);
     expect(depositStatus(view.deposits[0])).toEqual({
