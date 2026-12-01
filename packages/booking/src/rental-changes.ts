@@ -2,6 +2,7 @@ import "server-only";
 import { splitProportionally, vatFor } from "@mango/core/quote";
 import type { Json, StoredSnapshot } from "@mango/core/quote-snapshot";
 import { bookingChargeOf, type ChargeLineRequest } from "./charges";
+import { editCharges, type SentCharge, type StoredCharge } from "./order-edits";
 
 /**
  * The charges the rental changes send (docs/phase-3-plan.md §6.1 to §6.3;
@@ -14,10 +15,17 @@ import { bookingChargeOf, type ChargeLineRequest } from "./charges";
  * (snapshotQuote()). The database checks that the lines add up to the
  * totals and that each line bills the right time.
  *
- * **The staff's choice is kept under the snapshot's `rental_change` key**
- * (the swap's pricing option and what happens to an unused part left
- * over): a quote snapshot is read strictly by readSnapshot(), so a reader
- * takes that key off first (`quoteOf()` below).
+ * **The snapshots by kind** (readers branch on the charge's kind before
+ * readSnapshot(), which reads a quote and nothing else; `quoteOf()` below):
+ *  - `extension`, `period`, `late_return`: the quote's own snapshot;
+ *  - `swap`: `{ non_taxable, totals: { total, vat }, rental_change, quote }`,
+ *    the charge's own figures at the top (store_charges() checks them) and
+ *    the quote inside, untouched. A cheaper bike's charge is below 0, which
+ *    no quote snapshot can hold (review of PR 102);
+ *  - `early_return`: `{ non_taxable, totals, rental_change }`: no quote()
+ *    call made it.
+ * `rental_change` is the staff's choice (the swap's pricing option, what
+ * happens to an unused part left over) and the inputs it came from.
  */
 
 export type RentalChange = {
@@ -57,7 +65,7 @@ type Group = {
 };
 
 export type RentalChargeRequest = {
-  kind: "extension" | "swap" | "early_return";
+  kind: "extension" | "swap" | "early_return" | "period" | "late_return";
   priced_at: string;
   due_at?: string;
   total: string;
@@ -74,11 +82,11 @@ const record = (value: Json | undefined): { [key: string]: Json } => {
   return value;
 };
 
-/** A stored rental-change snapshot without its `rental_change` key: the quote. */
-export function quoteOf(snapshot: Json): Json {
-  const quote = { ...record(snapshot) };
-  delete quote.rental_change;
-  return quote;
+/** The quote snapshot a stored charge holds, by its kind; null for an early return. */
+export function quoteOf(kind: string, snapshot: Json): Json | null {
+  if (kind === "early_return") return null;
+  if (kind === "swap") return record(snapshot).quote ?? null;
+  return snapshot;
 }
 
 function noDeposit(snapshot: StoredSnapshot) {
@@ -229,12 +237,108 @@ export function swapChargeOf(
     tax_total: tax.toString(),
     rate_groups: groups,
     snapshot: {
-      ...snapshot,
       non_taxable: nonTaxable.toString(),
+      totals: { total: total.toString(), vat: tax.toString() },
       rental_change: change,
+      quote: snapshot,
     },
     lines,
   };
+}
+
+/**
+ * A long rental's later periods after a swap (Mark, 1 Dec 2026): each
+ * period not yet started is re-issued for the new bike at its price. For
+ * each old period charge (as order_money() and its lines have it) and the
+ * new bike's quote of the same period (`next`, a `period` charge due at its
+ * start): the call's `replace` and `charges`, as an edit sends them
+ * (editCharges(): one without money voided and re-issued, one with money
+ * kept with a difference beside it).
+ */
+export function laterPeriodsOf(
+  periods: Array<{ old: StoredCharge; next: RentalChargeRequest }>,
+  rentalIndex: (rentalId: string) => number,
+  pricedAt: string,
+): {
+  replace: { charge_id: string; allocated: string }[];
+  charges: SentCharge[];
+} {
+  const replace: { charge_id: string; allocated: string }[] = [];
+  const charges: SentCharge[] = [];
+  for (const { old, next } of periods) {
+    if (next.kind !== "period" || next.due_at === undefined)
+      throw new RangeError(
+        "A later period is a period charge due at its start",
+      );
+    const edit = editCharges(
+      [old],
+      next as unknown as SentCharge,
+      rentalIndex,
+      pricedAt,
+    );
+    replace.push(...edit.replace);
+    charges.push(...edit.charges);
+  }
+  return { replace, charges };
+}
+
+/** A later period's charge for the new bike, from its quote: kind period, due at its start. */
+export function periodChargeOf(
+  snapshot: StoredSnapshot,
+  rentalOf: (lineId: string) => number | readonly number[],
+  dueAt: string,
+): RentalChargeRequest {
+  noDeposit(snapshot);
+  return {
+    ...bookingChargeOf(snapshot, rentalOf),
+    kind: "period",
+    due_at: dueAt,
+    deposit: "0",
+  };
+}
+
+/**
+ * The late charge of a return (or of edit_return_time's new time), from its
+ * quote (extensionPrice from the rental's end to the return): kind
+ * late_return, no deposit.
+ */
+export function lateChargeOf(
+  snapshot: StoredSnapshot,
+  rentalOf: (lineId: string) => number | readonly number[],
+): RentalChargeRequest {
+  noDeposit(snapshot);
+  return {
+    ...bookingChargeOf(snapshot, rentalOf),
+    kind: "late_return",
+    deposit: "0",
+  };
+}
+
+/**
+ * edit_return_time's difference when the late charge holds money: the new
+ * late charge (null: not late any more) less what the return comes to now
+ * (`current`: the late charge and the differences beside it, as stored), as
+ * one difference charge (a late charge has one rate). Null when nothing
+ * changes.
+ */
+export function lateDifferenceOf(
+  current: readonly StoredCharge[],
+  next: RentalChargeRequest | null,
+  rentalIndex: (rentalId: string) => number,
+  pricedAt: string,
+): SentCharge | null {
+  // Every charge of the return counts, money on it or not: editCharges()
+  // works a difference from the charges it keeps, so each is passed as kept.
+  const paid = current.map((c) => ({ ...c, allocated: "1" }));
+  const edit = editCharges(
+    paid,
+    next as unknown as SentCharge | null,
+    rentalIndex,
+    pricedAt,
+  );
+  if (edit.charges.length > 1)
+    throw new RangeError("A late charge's difference is one charge");
+  return edit.charges[0] ?? null;
 }
 
 /**
@@ -263,7 +367,11 @@ export function earlyReturnChargeOf(input: {
       tax_total: "0",
       deposit: "0",
       rate_groups: [],
-      snapshot: { non_taxable: "0", rental_change: change },
+      snapshot: {
+        non_taxable: "0",
+        totals: { total: "0", vat: "0" },
+        rental_change: change,
+      },
       lines: [],
     };
   }
@@ -279,6 +387,12 @@ export function earlyReturnChargeOf(input: {
     rate_groups: made.groups as unknown as Json,
     snapshot: {
       non_taxable: (-made.nonTaxable).toString(),
+      totals: {
+        total: (-made.gross).toString(),
+        vat: made.groups
+          .reduce((s, g) => s + BigInt(g.vat), BigInt(0))
+          .toString(),
+      },
       rental_change: change,
     },
     lines: made.lines,
