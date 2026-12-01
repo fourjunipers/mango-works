@@ -163,6 +163,34 @@ The harness replaces one snippet of `pg_get_functiondef()` (so the function's se
 - `write_off_not_kept` inside a hold settlement would wedge the order (unreachable today: `void_order_charges()` moves write-offs only when the money covers them).
 - **Stage 9:** an early-return snapshot is not a quote, and a swap's quote is under `quote`: readers branch on the charge's kind before `readSnapshot()` (`quoteOf(kind, snapshot)`).
 
+**Re-check of PR 102 (Fable, 1 Dec 2026: fix first).** Migration 7 edited in place (still local only).
+
+- **MUST 1. A swap to a cheaper bike on a long rental billed the later months twice.** 3 months at ฿3,000, month 1 paid, swapped on day 10 for a −฿500 swap charge with months 2 and 3 re-issued at ฿2,000: the order owed ฿9,500, not ฿3,500. The swap charge was stored first and its credit went at once onto the oldest open charge (the old month 2); the later write of `replace_charges()` then saw money the caller hadn't, answered `charges_changed`, and the answer was dropped (`perform`), so nothing was voided. Now `swap_rental_unit` voids the later charges **before** it stores the swap charge, and raises that call's answer, so the whole swap is undone. No other call in the migration drops an answer: `settle_order_hold()` answers "settled or not" (every caller reads the order's status after it), and the rest return nothing or raise. Tests: a cheaper bike with month 1 paid (owes ฿3,500), the same with the rest refunded (฿3,500), with nothing paid (฿6,500), and a dearer bike (฿14,000).
+- **MUST 2. Three tests that had no teeth.** (a) A credit line above 0 in a swap whose other checks pass: only `store_charges()`'s own sign rule refuses it. (b) `replace` held to the money on each charge: a plain test (read, pay, swap: `charges_changed`, nothing changed) and a forcing race (the payment commits while the swap waits for the order's row). (c) A new period charge not due at its start is refused.
+- **SHOULD 3.** `swap_rental_unit` refuses `charges` when there is no later period to replace (`no_later_periods`).
+- **Found on the way:** the race file's `behind()` put its marker at the end of the statement, and `pg_stat_activity` keeps only the first 1,024 characters of a query: a swap's request is longer, so the forcing test could never see it waiting. The marker now comes first.
+
+**Tests after a fresh reset:** rental-changes, rental-changes-races, rental-changes-money, rental-changes-review, order-edits, order-status, payments, charge-writers and coupons: 287 of 288 in one run, the one the forcing race (its marker, above); with the marker first, the eight forcing tests pass. **288 of 288.** `@mango/core` 759 and `@mango/booking` 53; typecheck and lint clean.
+
+**Mutations, one per fix:**
+
+| Fix | Mutation | Test that turns red |
+| --- | --- | --- |
+| MUST 1 | the later charges voided after the swap charge is stored, the answer dropped (as at `da274bb`) | `rental-changes-review`: a swap on a long rental bills each month once |
+| MUST 2a | `store_charges()` takes a credit line above 0 | `rental-changes-review`: a credit line above 0 is refused by store_charges |
+| MUST 2b | `replace_charges()` does not compare the money on each charge | `rental-changes-review`: replace is held to the money; `rental-changes-races`: a payment onto them lands first |
+| MUST 2c | a new period charge need not be due at its start | `rental-changes-review`: a new period charge not due at its start |
+| SHOULD 3 | charges taken with nothing to replace | `rental-changes-review`: charges with no later period to replace |
+
+**6 of 6 red.** MUST 1's mutation turns two of the four long-rental tests red (month 1 paid, with credit and with refund: the swap charge's credit lands on the old month 2); with nothing paid it lands on month 1, which is not replaced, so those two cases stay right either way.
+
+**Recorded, not fixed (re-check of PR 102)**
+
+- Credits carried to a long booking that exceed the first month's charge can't be planned (`planBookedCharges` throws); true before this round.
+- A re-issued period charge must carry the extras' lines too; the database doesn't check it (stage 9).
+- In one swap request, `charge` counts rentals from 0 for the swapped rental while `charges` use the order's rental positions.
+- An extra that runs longer than its vehicle looks clipped to the vehicle's months (read from the code; unproven).
+
 **Next:** the Fable re-check of this PR; stage 7 (PR 103) merges this head.
 
 
