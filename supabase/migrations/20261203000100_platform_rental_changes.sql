@@ -1196,7 +1196,12 @@ begin
   into v_rentals
   from platform.rentals n
   where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
-    and (n.id = p_rental_id or (n.parent_rental_id = p_rental_id and n.ends_at = v_was_end));
+    and (n.id = p_rental_id or (n.parent_rental_id = p_rental_id and n.ends_at = v_was_end
+      -- An extra still reserved or out: one returned on its own stays as it is
+      -- (review of PR 102).
+      and exists (
+        select 1 from platform.reservations x
+        where x.rental_id = n.id and x.state in ('reserved', 'out'))));
   if p_rental_id <> all (v_rentals) then
     return jsonb_build_object('ok', false, 'reason', 'not_extendable');
   end if;
@@ -1262,7 +1267,10 @@ begin
     select coalesce(array_agg(n.id order by (n.id <> p_rental_id), n.position, n.id), '{}')
     from platform.rentals n
     where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
-      and (n.id = p_rental_id or (n.parent_rental_id = p_rental_id and n.ends_at = v_was_end))
+      and (n.id = p_rental_id or (n.parent_rental_id = p_rental_id and n.ends_at = v_was_end
+        and exists (
+          select 1 from platform.reservations x
+          where x.rental_id = n.id and x.state in ('reserved', 'out'))))
   ) or exists (
     select 1 from platform.rentals n where n.id = any (v_rentals) and n.ends_at <> v_was_end
   ) or v_res is distinct from (
@@ -1387,12 +1395,23 @@ alter function platform.extend_rental(uuid, uuid, uuid, jsonb) set lock_timeout 
 -- recorded with record_refund(), by whoever may refund). The deposit is never moved
 -- (decision 37): a difference between the bikes' deposits is shown, not
 -- charged.
+-- A long rental's later periods not yet started are re-priced for the new
+-- bike (Mark, 1 Dec 2026): "replace" names every charge holding one of this
+-- rental's period lines from the end of the swapped period on, as the
+-- caller saw it (replace_charges(): one without money voided, one with money
+-- kept with a difference beside it), and "charges" are the new bike's
+-- period charges (each due at its start) and those differences. The old
+-- bike's later lines kept (with money) are closed at the swap.
+-- "No charge" as the leftover means a charge of 0; a charge below 0 is kept
+-- as credit or refunded (review of PR 102); "refund_due" in the answer.
 -- p_request: { "unit_id", "was_unit_id", "at" (optional, now), "repair"
---              (optional), "charge" }
+--              (optional), "charge", "replace", "charges" }
 -- Reasons: not_found, not_booked, not_out, rental_overdue (return it first),
 -- in_the_future, before_pickup, same_unit, unit_not_found, wrong_location,
 -- unit_not_active, unit_taken, unit_twice, not_allowed (an option or leftover
--- the shop does not allow), unit_busy (the old bike's row is busy), try_again.
+-- the shop does not allow), unit_busy (the old bike's row is busy),
+-- charges_changed (the later periods are not what was priced),
+-- later_periods_needed, try_again.
 create function platform.swap_rental_unit(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -1435,6 +1454,10 @@ declare
   v_closed uuid[];
   v_extras uuid[];
   v_periods integer := 0;
+  v_total bigint;
+  v_later uuid[];
+  v_reason text;
+  v_credit bigint;
 begin
   if v_caller <> 'ok' then
     return jsonb_build_object('ok', false, 'reason', v_caller);
@@ -1443,7 +1466,7 @@ begin
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   for v_key in select jsonb_object_keys(p_request) loop
-    if v_key not in ('unit_id', 'was_unit_id', 'at', 'repair', 'charge') then
+    if v_key not in ('unit_id', 'was_unit_id', 'at', 'repair', 'charge', 'charges', 'replace') then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
   end loop;
@@ -1467,11 +1490,30 @@ begin
     array['swap']);
   v_option := v_charge -> 'snapshot' -> 'rental_change' ->> 'option';
   v_leftover := v_charge -> 'snapshot' -> 'rental_change' ->> 'leftover';
+  v_total := platform_private.json_int(v_charge, 'total', 'invalid_charge');
+  -- What a cheaper bike leaves over (review of PR 102): "no charge" keeps it,
+  -- so the charge is 0; a credit below 0 is kept as credit or refunded.
   if v_option is null
     or (v_option = 'manual' and length(btrim(coalesce(
       v_charge -> 'snapshot' -> 'rental_change' ->> 'manual_reason', ''))) not between 1 and 500)
-    or (platform_private.json_int(v_charge, 'total', 'invalid_charge') < 0 and v_leftover is null)
+    or (v_leftover = 'no_charge' and v_total <> 0)
+    or (v_total < 0 and v_leftover is distinct from 'credit' and v_leftover is distinct from 'refund')
+    or (v_leftover is not null and v_leftover not in ('credit', 'refund', 'no_charge'))
   then
+    raise exception 'invalid_charge' using errcode = '22023';
+  end if;
+  -- The later periods re-issued for the new bike (Mark, 1 Dec 2026): their
+  -- shape as store_charges() and replace_charges() take them; each new
+  -- period charge due at its period's start.
+  perform platform_private.edit_charges(p_tenant_id, p_order_id, p_request, array['period', 'difference']);
+  if exists (
+    select 1 from jsonb_array_elements(coalesce(p_request -> 'charges', '[]'::jsonb)) c
+    where c.value ->> 'kind' = 'period' and (
+      platform_private.json_time(c.value, 'due_at', 'invalid_charge') is null
+      or platform_private.json_time(c.value, 'due_at', 'invalid_charge') is distinct from (
+        select min((e.value ->> 'period_start')::timestamptz)
+        from jsonb_array_elements(c.value -> 'lines') e))
+  ) then
     raise exception 'invalid_charge' using errcode = '22023';
   end if;
   if not platform_private.rental_change_allowed(p_tenant_id, 'swap', v_option)
@@ -1628,6 +1670,34 @@ begin
   if v_rental.ends_at <= clock_timestamp() then
     return jsonb_build_object('ok', false, 'reason', 'rental_overdue');
   end if;
+  -- A long rental's later periods, not yet started, are re-priced for the
+  -- new bike (Mark, 1 Dec 2026): the call names every charge that holds one
+  -- of this rental's period lines starting at or after the end of the period
+  -- the swap falls in, each as the caller saw it ("replace"; one with money
+  -- stays beside a difference, one without is voided), and sends their new
+  -- charges ("charges"). Checked under the order's row: charges_changed
+  -- when the order's charges are not what the caller priced from.
+  select coalesce(array_agg(distinct c.id order by c.id), '{}') into v_later
+  from platform.order_charges c
+  join platform.order_lines l on l.charge_id = c.id
+  where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.status <> 'void'
+    and l.rental_id = p_rental_id and l.kind = 'period' and l.closed_at is null
+    and l.period_start >= coalesce(v_period.period_end, v_rental.ends_at);
+  if v_later is distinct from (
+    select coalesce(array_agg(distinct (e.value ->> 'charge_id')::uuid order by (e.value ->> 'charge_id')::uuid), '{}')
+    from jsonb_array_elements(coalesce(p_request -> 'replace', '[]'::jsonb)) e
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'charges_changed');
+  end if;
+  if cardinality(v_later) > 0
+    and jsonb_array_length(coalesce(p_request -> 'charges', '[]'::jsonb)) = 0
+  then
+    return jsonb_build_object('ok', false, 'reason', 'later_periods_needed');
+  end if;
+  v_reason := platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', true);
+  if v_reason is not null then
+    return jsonb_build_object('ok', false, 'reason', v_reason);
+  end if;
 
   -- The unit rows, in id order: the old bike's for no key update without
   -- waiting when it goes into repair (§4.3), else key share.
@@ -1728,6 +1798,19 @@ begin
     update platform.order_lines l set closed_at = v_at
     where l.id = v_period.id
     returning array[l.id] into v_closed;
+    -- The later periods: the ones with no money voided, the new bike's
+    -- charges (and a difference beside each one with money) stored; the old
+    -- bike's later lines that stay (with money) are closed at the swap.
+    perform platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', true, true);
+    perform platform_private.store_charges(
+      p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
+      platform_private.order_rental_ids(p_tenant_id, p_order_id),
+      cardinality(platform_private.order_rental_ids(p_tenant_id, p_order_id)), true,
+      array['period', 'difference']);
+    update platform.order_lines l set closed_at = v_at
+    from platform.order_charges c
+    where c.id = l.charge_id and c.status <> 'void' and c.id = any (v_later)
+      and l.rental_id = p_rental_id and l.kind = 'period' and l.closed_at is null;
 
     perform platform_private.audit(
       p_tenant_id, 'bookings', p_order_id::text, 'swap', null,
@@ -1748,7 +1831,15 @@ begin
     'state', platform_private.order_state(p_tenant_id, p_order_id),
     'rental_id', p_rental_id, 'reservation_id', v_new_res, 'unit_id', v_new_unit,
     'charge_id', v_charge_id, 'at', v_at,
-    'clipped', v_end < v_at + v_buffer);
+    'clipped', v_end < v_at + v_buffer,
+    'later_charge_ids', to_jsonb(v_later),
+    -- As return_early() answers it: what is left to refund when the shop's
+    -- choice was refund (review of PR 102).
+    'refund_due', case when v_leftover = 'refund'
+      then least(
+        ((platform_private.order_money_core(p_tenant_id, p_order_id)) ->> 'credit')::bigint,
+        greatest(-v_total, 0))
+      else 0 end);
 exception
   when deadlock_detected then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
@@ -1845,7 +1936,11 @@ begin
     array['early_return']);
   v_leftover := v_charge -> 'snapshot' -> 'rental_change' ->> 'leftover';
   if v_leftover is null
+    or v_leftover not in ('credit', 'refund', 'no_charge')
     or platform_private.json_int(v_charge, 'total', 'invalid_charge') > 0
+    -- "No charge": the shop keeps the unused part, so the charge is 0
+    -- (review of PR 102).
+    or (v_leftover = 'no_charge' and platform_private.json_int(v_charge, 'total', 'invalid_charge') <> 0)
     or exists (
       select 1 from jsonb_array_elements(coalesce(v_charge -> 'lines', '[]'::jsonb)) e
       where e.value ->> 'kind' <> 'credit')
@@ -2185,8 +2280,13 @@ begin
   from platform.rentals n
   where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.return_id = v_main.return_id;
   select c.id, c.kind, c.status, c.total,
-    coalesce((select sum(a.amount) from platform.payment_allocations a where a.charge_id = c.id), 0)
-      as held
+    -- Money on it, as revert_return() counts it: a credit charge set against
+    -- it (a credit_applied row) is not money (review of PR 102).
+    coalesce((
+      select sum(a.amount)
+      from platform.payment_allocations a
+      join platform.payments f on f.id = a.payment_id and f.kind <> 'credit_applied'
+      where a.charge_id = c.id), 0) as held
   into v_old
   from platform.order_charges c where c.id = v_main.return_charge_id;
   if v_old.kind = 'early_return' then
@@ -2242,7 +2342,12 @@ begin
   end if;
 
   -- What the return's late charges come to now, and with the new time.
-  v_money := v_old.id is not null and v_old.status <> 'void' and v_old.held <> 0;
+  -- Once a difference was stored beside the late charge (late_charged set),
+  -- every later edit is a difference too, whatever the charge holds now: a
+  -- refund off the late charge must not leave the difference behind when the
+  -- charge is voided (review of PR 102).
+  v_money := v_main.late_charged is not null
+    or (v_old.id is not null and v_old.status <> 'void' and v_old.held <> 0);
   v_old_amount := coalesce(
     v_main.late_charged, case when v_old.id is not null and v_old.status <> 'void' then v_old.total end, 0);
   v_new_amount := coalesce(platform_private.json_int(v_charge, 'total', 'invalid_charge'), 0);

@@ -100,6 +100,8 @@ export type Rental = {
   unit?: string;
   quantity?: number;
   parent?: number;
+  /** The product's type when it is not a vehicle (a charge line names it). */
+  type?: "gear" | "service";
 };
 
 export type Booked = {
@@ -141,9 +143,9 @@ export async function order(
     rentals.forEach((r, index) => {
       chargeLines.push({
         rental: index,
-        kind: "period",
+        kind: r.parent !== undefined ? "extra" : "period",
         product_id: r.product,
-        product_type: "vehicle",
+        product_type: r.type ?? "vehicle",
         period_start: r.from.toISOString(),
         period_end: r.to.toISOString(),
         amount: options.charge,

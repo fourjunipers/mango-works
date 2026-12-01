@@ -60,10 +60,45 @@ type Reviewed =
 
 /** Reviewed writers of platform.order_charges. Add one only after a review. */
 const REVIEWED: Record<string, Reviewed> = {
-  "platform_private.void_order_charges": {
+  "platform_private.cancel_reservation": {
     how: "takes",
     reason:
-      "Stage 6 (20261203000100): the whole-order void, moved out of cancel_reservation() (a cancel) and settle_order_hold() (a run-out online hold), which both hold the order's row before they call it; it takes the row again (no wait) before it voids, then keeps a written-off credit on the order's payments (keep_written_off_credit(), a ledger writer that takes the row too).",
+      "Voids the order's open charges on a whole-order cancel (through void_order_charges(), stage 6), after taking the order's row `for no key update` (first of the rows).",
+  },
+  "platform_private.settle_order_hold": {
+    how: "held",
+    callers: [
+      "platform.cancel_rental",
+      "platform.change_rental_dates",
+      "platform.extend_rental",
+      "platform.pick_up",
+      "platform.restore_order",
+      "platform.return_early",
+      "platform.return_rental",
+      "platform.revert_pickup",
+      "platform.revert_return",
+      "platform.save_order",
+      "platform.swap_order_coupon",
+      "platform.swap_rental_unit",
+      "platform.unarchive_order",
+      "platform.unreserve_order",
+      "platform_private.archive_core",
+      "platform_private.assign_units",
+      "platform_private.cancel_reservation",
+      "platform_private.confirm_hold",
+      "platform_private.reserve_core",
+    ],
+    reason:
+      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its callers takes just before (stage 4 added the six status functions, 20261201000100; stage 5 the seven edits, 20261202000100).",
+  },
+  "platform_private.void_order_charges": {
+    how: "held",
+    callers: [
+      "platform_private.cancel_reservation",
+      "platform_private.settle_order_hold",
+    ],
+    reason:
+      "Stage 6 (20261203000100, review of PR 102): the whole-order void of a cancel (cancel_reservation(), which takes the order's row first) and of a run-out online hold (settle_order_hold(), held by its own callers). It takes the row again itself (no wait), then keeps a written-off credit on the order's payments (keep_written_off_credit(), a ledger writer). A new caller fails this list until it is reviewed.",
   },
   "platform.edit_return_time": {
     how: "takes",
@@ -104,6 +139,7 @@ const REVIEWED: Record<string, Reviewed> = {
       "platform.change_rental_dates",
       "platform.save_order",
       "platform.swap_order_coupon",
+      "platform.swap_rental_unit",
       "platform_private.reserve_core",
     ],
     // A shape check before any lock (p_under_row false) reads nothing and
@@ -150,8 +186,38 @@ function chargeWriterProblems(
     const owns = at(bodies.get(name)!, OWNS_ORDER);
     return owns >= 0 && owns < index;
   };
-  const writers = [...bodies].filter(([, body]) => WRITES.test(body));
-  for (const [name, body] of writers) {
+  // Where each writer writes: its own statement or, for a function on the
+  // reviewed list, its first call of a writer listed as "held" (that one
+  // writes for it). So a reviewed function that writes only through another
+  // (settle_order_hold() and cancel_reservation() through
+  // void_order_charges(), stage 6) keeps its entry and its callers' check.
+  // Found to a fixed point, so a chain of held writers is followed.
+  const writesAt = new Map<string, number>();
+  for (const [name, body] of bodies) {
+    if (WRITES.test(body)) writesAt.set(name, at(body, WRITES));
+  }
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const [held, entry] of Object.entries(reviewed)) {
+      if (entry.how !== "held" || !writesAt.has(held)) continue;
+      const call = `${held.toLowerCase()}(`;
+      for (const [caller, text] of bodies) {
+        if (caller === held || !reviewed[caller]) continue;
+        const counted = entry.notACall
+          ? text.replace(entry.notACall, (m) => " ".repeat(m.length))
+          : text;
+        const index = counted.indexOf(call);
+        if (index < 0) continue;
+        const before = writesAt.get(caller);
+        if (before === undefined || index < before) {
+          writesAt.set(caller, index);
+          grown = true;
+        }
+      }
+    }
+  }
+  const writers = [...writesAt.keys()].map((name) => [name, bodies.get(name)!] as const);
+  for (const [name] of writers) {
     const entry = reviewed[name];
     if (!entry) {
       problems.push(
@@ -160,7 +226,7 @@ function chargeWriterProblems(
       continue;
     }
     if (entry.how === "takes") {
-      if (!ownsBefore(name, at(body, WRITES)))
+      if (!ownsBefore(name, writesAt.get(name)!))
         problems.push(
           `${name} writes platform.order_charges before it takes the order's row`,
         );

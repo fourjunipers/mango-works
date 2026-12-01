@@ -198,7 +198,7 @@ describe.each([
     expect(
       (charge.snapshot as { rental_change: unknown }).rental_change,
     ).toEqual({ option: "remainder" });
-    expect(() => readSnapshot(quoteOf(charge.snapshot))).not.toThrow();
+    expect(() => readSnapshot(quoteOf("swap", charge.snapshot))).not.toThrow();
   });
 
   it("a swap to a cheaper bike: the rest kept as credit makes a credit charge, every part below 0", () => {

@@ -224,6 +224,92 @@ describe("planBookedCharges (decision 17, M8)", () => {
     ]);
   });
 
+  it("a fixed coupon larger than the first charge is spread over the next ones (Mark, 1 Dec 2026): ฿5,000 on ฿7,400 takes ฿5,000", () => {
+    const plan = planned(
+      planBookedCharges(
+        request(75, { coupon: coupon({ amount: thb("5000") }) }),
+      ),
+    );
+    const id = "coupon:c1";
+    const each = plan.charges.map((c) => took(c.quote, id));
+    expect(each).toEqual([thb("3000"), thb("2000"), 0n]);
+    expect(plan.couponAmount).toBe(thb("5000"));
+    expect(plan.charges.map((c) => priced(c.quote).totals.total)).toEqual([
+      0n,
+      thb("1000"),
+      thb("1400"),
+    ]);
+  });
+
+  it("a fixed coupon larger than the whole booking takes what there is; no charge goes below 0, the deposit untouched", () => {
+    const plan = planned(
+      planBookedCharges(
+        request(75, {
+          coupon: coupon({ amount: thb("9000") }),
+          deposit: { shop: { mode: "fixed_per_order", amount: thb("2000") } },
+        }),
+      ),
+    );
+    const id = "coupon:c1";
+    expect(plan.couponAmount).toBe(thb("7400"));
+    expect(plan.charges.map((c) => priced(c.quote).totals.total)).toEqual([
+      0n,
+      0n,
+      0n,
+    ]);
+    expect(
+      plan.charges.map((c) => took(c.quote, id)).reduce((a, b) => a + b, 0n),
+    ).toBe(plan.couponAmount);
+    expect(priced(plan.charges[0].quote).deposit.amount).toBe(thb("2000"));
+  });
+
+  it("each long rental's months run from its own pickup, also beside another long rental (Mark, 1 Dec 2026)", () => {
+    const second = {
+      ...line("second", bike300(), { days: 40 }),
+      span: {
+        start: bkk("2027-11-11"),
+        end: new Date(bkk("2027-11-11").getTime() + 40 * 86_400_000),
+        timeZone: BANGKOK,
+      },
+    };
+    const plan = planned(planBookedCharges(request(75, { lines: [second] })));
+    const row = (c: (typeof plan.charges)[number]) => [
+      c.kind,
+      c.rentalLineId,
+      c.quote.lines
+        .map(
+          (l) =>
+            `${l.id} ${l.span.start.toISOString()} ${l.span.end.toISOString()}`,
+        )
+        .join(" | "),
+    ];
+    expect(plan.charges.map(row)).toEqual([
+      [
+        "booking",
+        null,
+        `scooter ${bkk("2027-11-01").toISOString()} ${bkk("2027-12-01").toISOString()} | second ${bkk("2027-11-11").toISOString()} ${bkk("2027-12-11").toISOString()}`,
+      ],
+      [
+        "period",
+        "scooter",
+        `scooter ${bkk("2027-12-01").toISOString()} ${bkk("2028-01-01").toISOString()}`,
+      ],
+      [
+        "period",
+        "second",
+        `second ${bkk("2027-12-11").toISOString()} ${bkk("2027-12-21").toISOString()}`,
+      ],
+      [
+        "period",
+        "scooter",
+        `scooter ${bkk("2028-01-01").toISOString()} ${bkk("2028-01-15").toISOString()}`,
+      ],
+    ]);
+    expect(plan.charges.map((c) => c.dueAt.getTime())).toEqual(
+      plan.charges.map((c) => c.start.getTime()),
+    );
+  });
+
   it("a refused coupon is answered as decideDiscounts answers it", () => {
     expect(
       planBookedCharges(request(75, { coupon: coupon({ active: false }) })),
