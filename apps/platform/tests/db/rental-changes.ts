@@ -210,3 +210,94 @@ export const linesOf = (orderId: string) =>
   sql(
     `select string_agg(l.kind || ' ' || l.amount || case when l.closed_at is null then '' else ' closed' end, ',' order by c.created_at, l.position) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${orderId}';`,
   ).out;
+
+/** A gear product (no units tracked) with `stock` at the shop's place. */
+export async function gear(tenant: TestTenant, stock = 5) {
+  const made = await tenant.members.owner.db.rpc("create_general_product", {
+    p_tenant_id: tenant.id,
+    p_type: "gear",
+    p_name: `Helmet ${Math.random().toString(36).slice(2, 8)}`,
+    p_track_units: false,
+    p_quantities: [{ location_id: tenant.locationId, quantity: stock }],
+  } as never);
+  if (made.error) throw new Error(made.error.message);
+  return made.data as unknown as string;
+}
+
+/**
+ * A long rental made by staff: one vehicle on `unit` from bounds[0] to the
+ * last bound, billed one charge per period (the first `booking`, the rest
+ * `period`, each due at its start), `amounts[i]` each; picked up when it
+ * began. Answers the order, its rental and the charges by period.
+ */
+export async function longRental(
+  tenant: TestTenant,
+  productId: string,
+  unit: string,
+  bounds: Date[],
+  amounts: number[],
+) {
+  const charges = amounts.map((amount, i) => ({
+    kind: i === 0 ? "booking" : "period",
+    priced_at: new Date().toISOString(),
+    ...(i === 0 ? {} : { due_at: bounds[i].toISOString() }),
+    total: amount,
+    tax_total: 0,
+    rate_groups: [],
+    snapshot: { non_taxable: amount },
+    lines: [periodOf(0, productId, bounds[i], bounds[i + 1], amount)],
+  }));
+  const { data, error } = await tenant.members.staff.db.rpc("create_order" as never, {
+    p_tenant_id: tenant.id,
+    p_order: {
+      channel: "walk_in",
+      mode: "staff",
+      action: "reserve",
+      customer_id: await newCustomer(tenant),
+      lines: [
+        {
+          product_id: productId,
+          location_id: tenant.locationId,
+          starts_at: bounds[0].toISOString(),
+          ends_at: bounds[bounds.length - 1].toISOString(),
+          quantity: 1,
+          unit_ids: [unit],
+        },
+      ],
+      charges,
+    },
+  } as never);
+  if (error) throw new Error(error.message);
+  const answer = data as unknown as {
+    ok: boolean;
+    order_id: string;
+    lines: { rental_id: string; reservation_id: string }[];
+  };
+  if (!answer.ok) throw new Error(JSON.stringify(answer));
+  const picked = await tenant.members.staff.db.rpc("pick_up" as never, {
+    p_tenant_id: tenant.id,
+    p_order_id: answer.order_id,
+    p_request: null,
+  } as never);
+  if (picked.error || !(picked.data as unknown as { ok: boolean }).ok)
+    throw new Error(JSON.stringify(picked.data ?? picked.error));
+  sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${answer.order_id}';`);
+  const ids = sql(
+    `select string_agg(id::text, ',' order by coalesce(due_at, created_at), id) from platform.order_charges where order_id = '${answer.order_id}';`,
+  ).out.split(",");
+  return {
+    orderId: answer.order_id,
+    rentalId: answer.lines[0].rental_id,
+    reservationId: answer.lines[0].reservation_id,
+    chargeIds: ids,
+  };
+}
+
+async function newCustomer(tenant: TestTenant) {
+  const { data, error } = await tenant.members.staff.db.rpc("save_customer" as never, {
+    p_tenant_id: tenant.id,
+    p_customer: { full_name: `Long ${Math.random().toString(36).slice(2, 8)}` },
+  } as never);
+  if (error) throw new Error(error.message);
+  return (data as unknown as { id: string }).id;
+}

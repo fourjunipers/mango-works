@@ -341,6 +341,45 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
     }
   });
 
+  it("a breakdown swap into repair against a move_unit() of the old bike: one waits; never a half swap, never a lost repair (review of PR 102)", async () => {
+    for (const shop of shops) {
+      for (let round = 0; round < ROUNDS; round++) {
+        const old = await vehicle(shop);
+        const target = await vehicle(shop);
+        const elsewhere = await vehicle(shop, 0);
+        const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
+        const at = new Date(Date.now() - 1000);
+        const raced = await race([
+          {
+            as: shop.members.staff.id,
+            call: `platform.swap_rental_unit('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}', ${json({
+              unit_id: target.units[0],
+              was_unit_id: old.units[0],
+              at: t(at),
+              repair: true,
+              charge: swapCharge(target.id, old.id, at, b.endsAt, 1500, 1500, { option: "no_charge" }),
+            })})`,
+          },
+          {
+            as: shop.members.owner.id,
+            call: `platform.move_unit('${shop.id}', '${old.units[0]}', '${elsewhere.id}', '${shop.locationId}')`,
+          },
+        ]);
+        settled(raced);
+        const swapped = raced[0].answer!.ok;
+        const status = sql(`select status from platform.units where id = '${old.units[0]}';`).out;
+        if (swapped) {
+          expect(status).toBe("maintenance");
+          expect(rentalReservations(b.rentalIds[0]).endsWith(`out:${target.units[0]}`)).toBe(true);
+        } else {
+          expect(status).toBe("active");
+          expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
+        }
+        expect(stockInStep(b.orderId), JSON.stringify(raced)).toBe(true);
+      }
+    }
+  });
+
   it("a swap against return_rental of the same rental: never two bikes out, never a swap onto a returned rental", async () => {
     for (const shop of shops) {
       for (let round = 0; round < ROUNDS; round++) {
