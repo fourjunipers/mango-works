@@ -586,13 +586,16 @@ describe("bookAsStaff(): a counter booking with a coupon", () => {
       { product_id: HELMET, ...span, quantity: 2, parent: 0 },
       { product_id: SCOOTER, ...span, quantity: 1 },
     ]);
-    // One charge; each billed line names its line's first rental.
+    // One charge. A vehicle line for N bikes is billed one line per bike,
+    // each naming its own rental (§14, stage 5); the helmets stay one line,
+    // on their line's first rental.
     expect(sent.charges).toEqual([
       expect.objectContaining({
         kind: "booking",
         total: "200000",
         lines: [
-          expect.objectContaining({ rental: 0, quantity: 2, amount: "120000" }),
+          expect.objectContaining({ rental: 0, quantity: 1, amount: "60000" }),
+          expect.objectContaining({ rental: 1, quantity: 1, amount: "60000" }),
           expect.objectContaining({ rental: 2, quantity: 2, amount: "20000" }),
           expect.objectContaining({ rental: 3, quantity: 1, amount: "60000" }),
         ],
