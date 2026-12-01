@@ -670,9 +670,10 @@ describe("the line cap", () => {
     const before = await written();
     // Run in the database as the staff member, without the API's 8-second
     // statement limit, so the time is the function's own and the test does
-    // not depend on how busy the machine is. The time is recorded, not
-    // bounded: see docs/PROGRESS.md (stage 2b, known issues) for what it
-    // was, and what it means for a 200-line order through the API.
+    // not depend on how busy the machine is. The time is recorded and
+    // bounded (below); docs/PROGRESS.md (stage 2b, known issues; stage 5)
+    // has what it was, and what it means for a 200-line order through the
+    // API.
     const run = sqlAs(
       shop.members.staff.id,
       `select clock_timestamp() as t0 \\gset
@@ -695,9 +696,11 @@ describe("the line cap", () => {
     });
     console.log(`create_order, 200 lines: ${took} ms`);
     expect(took).toBeGreaterThan(0);
-    // A loose bound, so a regression shows before stage 5 revisits the cap:
-    // about 2.7 s on an idle machine, inside the database (no API limit).
-    expect(took).toBeLessThan(6_000);
+    // About 0.6 to 0.9 s since stage 5's faster pick (was 2.7 s), inside
+    // the database (no API limit): 3 s leaves room for a busy machine and
+    // still shows a pick that went back to listing every free unit for
+    // every line (review of PR 100).
+    expect(took).toBeLessThan(3_000);
     const tooMany = await order(staff(), shop, walkIn(lines(201)));
     expect(tooMany.error?.message).toBe("invalid_request");
     expect((await written()).orders).toBe(before.orders + 1);

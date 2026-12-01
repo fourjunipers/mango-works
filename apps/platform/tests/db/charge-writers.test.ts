@@ -68,11 +68,17 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform_private.settle_order_hold": {
     how: "held",
     callers: [
+      "platform.cancel_rental",
+      "platform.change_rental_dates",
       "platform.pick_up",
+      "platform.restore_order",
       "platform.return_rental",
       "platform.revert_pickup",
       "platform.revert_return",
+      "platform.save_order",
+      "platform.swap_order_coupon",
       "platform.unarchive_order",
+      "platform.unreserve_order",
       "platform_private.archive_core",
       "platform_private.assign_units",
       "platform_private.cancel_reservation",
@@ -80,7 +86,7 @@ const REVIEWED: Record<string, Reviewed> = {
       "platform_private.reserve_core",
     ],
     reason:
-      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its callers takes just before (stage 4 added the six status functions, 20261201000100).",
+      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its callers takes just before (stage 4 added the six status functions, 20261201000100; stage 5 the seven edits, 20261202000100).",
   },
   "platform.revert_return": {
     how: "takes",
@@ -89,12 +95,39 @@ const REVIEWED: Record<string, Reviewed> = {
   },
   "platform_private.store_charges": {
     how: "held",
-    callers: ["platform.return_rental", "platform_private.reserve_core"],
-    // reserve_core() first calls it with p_store false, before any lock: it
-    // checks the charges and writes nothing.
-    notACall: /platform_private\.store_charges\([^;]*?, false\)/g,
+    callers: [
+      "platform.cancel_rental",
+      "platform.change_rental_dates",
+      "platform.return_rental",
+      "platform.save_order",
+      "platform.swap_order_coupon",
+      "platform_private.reserve_core",
+    ],
+    // reserve_core() and edit_charges() (stage 5) call it with p_store
+    // false, before any lock: it checks the charges and writes nothing.
+    notACall: /platform_private\.store_charges\([^;]*?, false(, [a-z_]+)?\)/g,
     reason:
-      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for); return_rental() stores a late charge under the order's row, which it took first.",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first.",
+  },
+  "platform_private.replace_charges": {
+    how: "held",
+    callers: [
+      "platform.cancel_rental",
+      "platform.change_rental_dates",
+      "platform.save_order",
+      "platform.swap_order_coupon",
+      "platform_private.reserve_core",
+    ],
+    // A shape check before any lock (p_under_row false) reads nothing and
+    // writes nothing.
+    notACall: /platform_private\.replace_charges\([^;]*?, false\)/g,
+    reason:
+      "Stage 5 (20261202000100): voids the charges an edit re-prices that hold no money, and checks the rest under the order's row. Every caller takes the order's row (in reserve_core, inside the attempt for an addition) before its first counted call.",
+  },
+  "platform.restore_order": {
+    how: "takes",
+    reason:
+      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows.",
   },
 };
 
