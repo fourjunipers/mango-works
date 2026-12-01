@@ -1,0 +1,624 @@
+/**
+ * platform.order_view()'s answer (migration 20261204000100, Phase 3 stage 7)
+ * mapped onto the order page's view model (lib/order-view.ts), so stage 9
+ * connects the components PR 91 built to real data without redesigning
+ * them. The read gives facts; the few rules of what the page offers are
+ * here, as pure functions of those facts:
+ *
+ *   - the badge: the stored intent, a booked order's derived state in its
+ *     place, `new` as held;
+ *   - extras are rentals in the database (parent_rental_id) and lines on
+ *     their vehicle's row on the page;
+ *   - a charge's name and where it stands (paid, due past/today/future,
+ *     credit, nothing, void), from order_money's per-charge sums;
+ *   - due now / due later: open charges due by now, and the rest; deposits
+ *     are never in either (decision 37);
+ *   - the deposit: one entry per rental asking for one, with the order's
+ *     deposit rows as its events. The ledger's deposit rows name no rental,
+ *     so with several rentals asking for a deposit their events can't be
+ *     told apart: they are shown as one deposit for those rentals together
+ *     (never as owed once anything was taken);
+ *   - the actions, each only when the database would take it (the `may`
+ *     flags come from staff_may() and the roles).
+ *
+ * Fields the read cannot supply are named in docs/PROGRESS.md (stage 7):
+ * CustomerView.depositWaived (no such column: always false), DepositView.topUp
+ * (a swap's deposit difference is not stored: always null), MoreAction and
+ * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
+ * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
+ */
+import type {
+  ChargeKind,
+  ChargeName,
+  ChargeStatus,
+  ChargeView,
+  DepositEvent,
+  DepositEventType,
+  DepositView,
+  LineKind,
+  LineView,
+  MainAction,
+  MoreAction,
+  OrderChannel,
+  OrderStatus,
+  OrderView,
+  PaymentEntry,
+  PaymentKind,
+  PaymentMethod,
+  RentalAction,
+  RentalStage,
+  RentalView,
+} from "./order-view";
+
+// ------------------------------------------------------------ the read's answer
+
+type Units = {
+  unit_id: string;
+  plate: string | null;
+  label: string | null;
+  status: string;
+}[];
+
+export type OrderViewRead = {
+  ok: true;
+  order: {
+    id: string;
+    number: number | null;
+    code: string;
+    status: string;
+    state: string;
+    channel: OrderChannel;
+    currency: string;
+    time_zone: string | null;
+    location_name: string | null;
+    created_at: string;
+    created_by_name: string | null;
+    hold_expires_at: string | null;
+    notes: string | null;
+    coupon_amount: number | null;
+    canceled_at: string | null;
+    cancelled_by: "customer" | "shop" | "system" | null;
+    cancel_reason:
+      | "expired"
+      | "customer_request"
+      | "shop_request"
+      | "no_show"
+      | "other"
+      | null;
+    cancel_recorded_by_name: string | null;
+  };
+  customer: {
+    id: string;
+    name: string;
+    phone: string | null;
+    email: string | null;
+    nationality: string | null;
+    notes: string | null;
+    completed_rentals: number;
+  } | null;
+  rentals: {
+    id: string;
+    parent_rental_id: string | null;
+    product_id: string;
+    product_name: string;
+    product_type: string;
+    status: string;
+    stage: RentalStage;
+    starts_at: string;
+    ends_at: string;
+    picked_up_at: string | null;
+    returned_at: string | null;
+    units: Units;
+    shortage: boolean;
+    overdue: boolean;
+    at_risk: { reason: string }[];
+  }[];
+  lines: {
+    id: string;
+    charge_id: string;
+    rental_id: string | null;
+    kind: LineKind;
+    product_id: string | null;
+    product_name: string | null;
+    period_start: string | null;
+    period_end: string | null;
+    closed_at: string | null;
+    quantity: number;
+    list_price: number | null;
+    amount: number;
+    tax_inclusive: boolean | null;
+    override_reason: string | null;
+    note: string | null;
+    periods: { unit?: string; count?: number } | null;
+    void: boolean;
+  }[];
+  charges: {
+    id: string;
+    kind: ChargeKind;
+    status: "open" | "void";
+    due_at: string | null;
+    priced_at: string;
+    created_at: string;
+    total: number;
+    rate_groups: { rate_bp?: number | null; vat?: number | string }[];
+  }[];
+  money: {
+    balance: number;
+    open: number;
+    credit: number;
+    paid: number;
+    charges: {
+      charge_id: string;
+      status: string;
+      total: number;
+      allocated: number;
+      open: number;
+      settled: boolean;
+      due: string;
+      from_credit: number;
+    }[];
+  };
+  payments: {
+    id: string;
+    kind: PaymentKind;
+    method: PaymentMethod | null;
+    amount: number;
+    received_at: string;
+    recorded_by_name: string | null;
+    vat: number | null;
+  }[];
+  deposits: {
+    required: { rental_id: string; amount: number }[];
+    order_required: number;
+    required_total: number;
+    taken: {
+      mode: "hold" | "charge";
+      events: { type: DepositEventType; at: string; amount: number }[];
+    }[];
+  };
+  settings: { late_return_grace_minutes: number; time_step_minutes: number };
+  may: {
+    change_price: boolean;
+    waive_late_charge: boolean;
+    edit_return_time: boolean;
+    revert: boolean;
+    refund: boolean;
+    write_off_credit: boolean;
+    archive: boolean;
+  };
+};
+
+// ------------------------------------------------------------ helpers
+
+const num = (v: number | string | null | undefined) =>
+  v === null || v === undefined ? 0 : Number(v);
+
+/** The calendar day of an instant in a time zone, "YYYY-MM-DD". */
+function dayIn(iso: string | Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(typeof iso === "string" ? new Date(iso) : iso);
+}
+
+/** Where a due date stands against the shop's today. */
+function when(dueAt: string, now: Date, timeZone: string) {
+  const due = dayIn(dueAt, timeZone);
+  const today = dayIn(now, timeZone);
+  return due < today ? "past" : due === today ? "today" : "future";
+}
+
+export function displayStatus(status: string, state: string): OrderStatus {
+  if (status === "new") return "held";
+  if (status === "booked") return state as OrderStatus;
+  return status as OrderStatus;
+}
+
+/** Rental days as priced: the period line's own count of days, else whole days. */
+function rentalDays(
+  r: OrderViewRead["rentals"][number],
+  lines: OrderViewRead["lines"],
+): number {
+  const period = lines.find(
+    (l) => l.rental_id === r.id && l.kind === "period" && !l.void,
+  );
+  if (period?.periods?.unit === "day" && period.periods.count)
+    return period.periods.count;
+  return Math.max(
+    1,
+    Math.ceil((Date.parse(r.ends_at) - Date.parse(r.starts_at)) / 86_400_000),
+  );
+}
+
+// ------------------------------------------------------------ the mapping
+
+export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
+  const o = read.order;
+  const timeZone = o.time_zone ?? "UTC";
+  const status = displayStatus(o.status, o.state);
+  const top = read.rentals.filter((r) => r.parent_rental_id === null);
+  const byId = new Map(read.rentals.map((r) => [r.id, r]));
+  const topOf = (rentalId: string | null): string | null => {
+    let r = rentalId ? byId.get(rentalId) : undefined;
+    while (r?.parent_rental_id) r = byId.get(r.parent_rental_id);
+    return r?.id ?? null;
+  };
+  const vehicles = top.filter((r) => r.product_type === "vehicle");
+  const live = top.filter((r) => r.stage !== "canceled");
+
+  // Charges: names, in due order.
+  const moneyOf = new Map(read.money.charges.map((m) => [m.charge_id, m]));
+  const monthly = read.charges.some((c) => c.kind === "period");
+  let month = 1;
+  const charges: ChargeView[] = read.charges.map((c) => {
+    let name: ChargeName;
+    if (c.kind === "booking")
+      name = monthly ? { kind: "month", n: 1 } : { kind: "booking" };
+    else if (c.kind === "period" || (c.kind === "extension" && monthly))
+      name = { kind: "month", n: ++month };
+    else if (c.kind === "swap") name = { kind: "swap", at: c.priced_at };
+    else name = { kind: c.kind };
+    const m = moneyOf.get(c.id);
+    const dueAt = c.due_at ?? c.created_at;
+    let chargeStatus: ChargeStatus;
+    if (c.status === "void") chargeStatus = { kind: "void" };
+    else if (c.total < 0) chargeStatus = { kind: "credit" };
+    else if (c.total === 0) chargeStatus = { kind: "nothing" };
+    else if (m?.settled)
+      chargeStatus = {
+        kind: "paid",
+        at: null,
+        fromCredit: m.from_credit >= c.total,
+      };
+    else
+      chargeStatus = {
+        kind: "due",
+        dueAt,
+        when: when(dueAt, now, timeZone),
+        left: m && m.allocated > 0 ? m.open : null,
+      };
+    return {
+      id: c.id,
+      kind: c.kind,
+      name,
+      dueAt,
+      total: c.total,
+      status: chargeStatus,
+    };
+  });
+
+  // Lines: on their vehicle's row, or loose.
+  const periodIndex = new Map<string, number>();
+  const periodsOf = (rentalId: string) =>
+    read.lines.filter((l) => l.rental_id === rentalId && l.kind === "period");
+  const lineView = (l: OrderViewRead["lines"][number]): LineView => {
+    const rental = l.rental_id ? byId.get(l.rental_id) : undefined;
+    let period: LineView["period"] = null;
+    if (l.kind === "period" && l.period_start && l.period_end && rental) {
+      const all = periodsOf(rental.id);
+      if (!periodIndex.has(l.id)) periodIndex.set(l.id, all.indexOf(l) + 1);
+      period = {
+        n: all.length > 1 ? periodIndex.get(l.id)! : null,
+        startsAt: l.period_start,
+        endsAt: l.period_end,
+      };
+    }
+    const otherVehicle =
+      l.kind === "period" &&
+      rental &&
+      l.product_id &&
+      l.product_id !== rental.product_id
+        ? { productName: l.product_name ?? "", plate: null }
+        : null;
+    return {
+      id: l.id,
+      chargeId: l.charge_id,
+      kind: l.kind,
+      name: l.kind === "period" ? null : (l.product_name ?? l.note),
+      period,
+      otherVehicle,
+      quantity: l.quantity,
+      amount: l.amount,
+      listPrice:
+        l.list_price !== null && l.list_price !== l.amount
+          ? l.list_price
+          : null,
+      overrideReason: l.override_reason,
+      void: l.void,
+      closedAt: l.closed_at,
+    };
+  };
+
+  const openOrder = [
+    "held",
+    "draft",
+    "reserved",
+    "picked_up",
+    "mixed",
+  ].includes(status);
+  const anyOut = live.some((r) => r.stage === "out");
+
+  const rentals: RentalView[] = top.map((r) => {
+    const lines = read.lines
+      .filter((l) => topOf(l.rental_id) === r.id)
+      .map(lineView);
+    const actions: RentalAction[] = [];
+    if (status !== "archived" && status !== "canceled") {
+      if (r.stage === "reserved") actions.push({ action: "pick_up" });
+      if (r.stage === "out") {
+        actions.push({ action: "return" }, { action: "extend" });
+        if (r.product_type === "vehicle")
+          actions.push(
+            r.overdue
+              ? { action: "swap", disabledReason: "overdue" }
+              : { action: "swap" },
+          );
+        actions.push({ action: "return_early" });
+      }
+      if (r.stage === "held" || r.stage === "draft" || r.stage === "reserved")
+        actions.push({ action: "change_dates" }, { action: "cancel_rental" });
+      if (r.stage === "returned" && read.may.edit_return_time)
+        actions.push({ action: "edit_return_time" });
+    }
+    return {
+      id: r.id,
+      productId: r.product_id,
+      productName: r.product_name,
+      plate: r.units[0]?.plate ?? r.units[0]?.label ?? null,
+      stage: r.stage,
+      overdue: r.overdue,
+      atRisk: r.at_risk.length > 0,
+      shortage: r.shortage,
+      pickupAt: r.starts_at,
+      returnAt: r.ends_at,
+      pickedUpAt: r.picked_up_at,
+      returnedAt: r.returned_at,
+      days: rentalDays(r, read.lines),
+      lines,
+      total: lines.filter((l) => !l.void).reduce((sum, l) => sum + l.amount, 0),
+      actions,
+    };
+  });
+
+  // Totals: the non-void charges; VAT once per rate group.
+  const kept = read.charges.filter((c) => c.status !== "void");
+  const total = kept.reduce((sum, c) => sum + c.total, 0);
+  const vatByRate = new Map<number, number>();
+  for (const c of kept)
+    for (const g of c.rate_groups)
+      if (g.rate_bp !== null && g.rate_bp !== undefined)
+        vatByRate.set(g.rate_bp, (vatByRate.get(g.rate_bp) ?? 0) + num(g.vat));
+  const vat = [...vatByRate]
+    .filter(([, amount]) => amount !== 0)
+    .sort(([a], [b]) => a - b)
+    .map(([rateBp, amount]) => ({ rateBp, amount }));
+  const keptLines = read.lines.filter((l) => !l.void);
+  const changed = keptLines.filter(
+    (l) => l.override_reason !== null && l.list_price !== null,
+  );
+  const priceChanges = changed.length
+    ? changed.reduce((sum, l) => sum + l.amount - num(l.list_price), 0)
+    : null;
+  const creditLines = keptLines.filter((l) => l.kind === "credit");
+  const credits = creditLines.length
+    ? creditLines.reduce((sum, l) => sum + l.amount, 0)
+    : null;
+  const coupon = o.coupon_amount;
+  const listTotal =
+    priceChanges !== null || coupon !== null || credits !== null
+      ? total - (priceChanges ?? 0) + (coupon ?? 0) - (credits ?? 0)
+      : null;
+
+  // Payments: due now and later from the open charges; never a deposit.
+  let dueNow = 0;
+  let dueLater = 0;
+  for (const m of read.money.charges)
+    if (m.status !== "void" && m.total > 0 && m.open > 0) {
+      if (Date.parse(m.due) <= now.getTime()) dueNow += m.open;
+      else dueLater += m.open;
+    }
+  const entries: PaymentEntry[] = read.payments.map((p) => ({
+    id: p.id,
+    kind: p.kind,
+    method: p.method ?? "other",
+    amount: p.amount,
+    receivedAt: p.received_at,
+    recordedBy: p.recorded_by_name,
+    vat: p.vat,
+  }));
+
+  // Deposits: per rental asking for one; the order's rows as its events.
+  const events: DepositEvent[] = read.deposits.taken
+    .flatMap((t) => t.events)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const mode = read.deposits.taken[0]?.mode ?? null;
+  const asking = read.deposits.required.filter(
+    (d) => topOf(d.rental_id) !== null,
+  );
+  const rentalOf = (id: string) => byId.get(topOf(id) ?? id)!;
+  let deposits: DepositView[];
+  if (asking.length <= 1 || events.length === 0) {
+    deposits = asking.map((d) => {
+      const r = rentalOf(d.rental_id);
+      return {
+        rentalId: r.id,
+        productName: r.product_name,
+        plate: r.units[0]?.plate ?? null,
+        rentalStage: r.stage,
+        amount: d.amount,
+        mode,
+        events: asking.length === 1 ? events : [],
+        topUp: null,
+        longRental: monthly,
+      };
+    });
+  } else {
+    const first = rentalOf(asking[0].rental_id);
+    deposits = [
+      {
+        rentalId: first.id,
+        productName: asking
+          .map((d) => rentalOf(d.rental_id).product_name)
+          .join(", "),
+        plate: null,
+        rentalStage: first.stage,
+        amount: asking.reduce((sum, d) => sum + d.amount, 0),
+        mode,
+        events,
+        topUp: null,
+        longRental: monthly,
+      },
+    ];
+  }
+  if (read.deposits.order_required > 0 && top[0])
+    deposits.push({
+      rentalId: top[0].id,
+      productName: top[0].product_name,
+      plate: null,
+      rentalStage: top[0].stage,
+      amount: read.deposits.order_required,
+      mode,
+      events: deposits.length === 0 ? events : [],
+      topUp: null,
+      longRental: monthly,
+    });
+
+  // Actions (§9 "actions by status", §9.2 answer 10).
+  const name = (r: (typeof top)[number] | undefined) =>
+    vehicles.length > 1 && r ? r.product_name : null;
+  let main: MainAction | null = null;
+  const reserved = live.find((r) => r.stage === "reserved");
+  const out = live.find((r) => r.stage === "out");
+  if (status === "held")
+    main = { action: "confirm", rentalId: null, productName: null };
+  else if (status === "draft")
+    main = { action: "reserve", rentalId: null, productName: null };
+  else if (status === "canceled")
+    main = { action: "restore", rentalId: null, productName: null };
+  else if (reserved && openOrder)
+    main = {
+      action: "pick_up",
+      rentalId: name(reserved) ? reserved.id : null,
+      productName: name(reserved),
+    };
+  else if (out && openOrder)
+    main = {
+      action: "return",
+      rentalId: name(out) ? out.id : null,
+      productName: name(out),
+    };
+  else if (status === "returned" && read.may.archive)
+    main = { action: "archive", rentalId: null, productName: null };
+
+  const more: MoreAction[] = [];
+  if (status !== "canceled" && status !== "archived" && status !== "draft")
+    more.push({ action: "take_payment" });
+  if (read.may.refund && read.money.paid > 0) more.push({ action: "refund" });
+  if (read.may.write_off_credit)
+    more.push(
+      read.money.credit > 0
+        ? { action: "write_off" }
+        : { action: "write_off", disabledReason: "no_credit" },
+    );
+  if (openOrder) more.push({ action: "add_products" });
+  if (status === "reserved") more.push({ action: "unreserve" });
+  if (
+    read.may.revert &&
+    live.some((r) => r.stage === "out" || r.stage === "returned")
+  )
+    more.push({ action: "revert" });
+  if (read.may.archive && status === "returned" && main?.action !== "archive")
+    more.push({ action: "archive" });
+  if (openOrder)
+    more.push(
+      anyOut
+        ? { action: "cancel_order", disabledReason: "vehicle_out" }
+        : { action: "cancel_order" },
+    );
+
+  const dates = (live.length ? live : top).map((r) => [r.starts_at, r.ends_at]);
+  const first = dates.map(([s]) => s).sort()[0] ?? o.created_at;
+  const last =
+    dates
+      .map(([, e]) => e)
+      .sort()
+      .at(-1) ?? o.created_at;
+
+  return {
+    id: o.id,
+    number: o.number,
+    code: o.code,
+    status,
+    stageCounts: {
+      out: top.filter((r) => r.stage === "out").length,
+      reserved: top.filter((r) => r.stage === "reserved" || r.stage === "held")
+        .length,
+      returned: top.filter((r) => r.stage === "returned").length,
+    },
+    channel: o.channel,
+    currency: o.currency,
+    timeZone,
+    locationName: o.location_name ?? "",
+    returnLocationName: null,
+    createdAt: o.created_at,
+    createdBy:
+      o.channel === "walk_in" || o.channel === "phone"
+        ? o.created_by_name
+        : null,
+    firstPickupAt: first,
+    lastReturnAt: last,
+    holdExpiresAt: o.hold_expires_at,
+    customer: read.customer && {
+      id: read.customer.id,
+      name: read.customer.name,
+      phone: read.customer.phone,
+      email: read.customer.email,
+      countryCode: read.customer.nationality,
+      earlierOrders: read.customer.completed_rentals,
+      note: read.customer.notes,
+      depositWaived: false,
+    },
+    rentals,
+    looseLines: read.lines.filter((l) => l.rental_id === null).map(lineView),
+    charges,
+    totals: {
+      listTotal,
+      priceChanges,
+      coupon,
+      credits,
+      total,
+      net: total - vat.reduce((sum, g) => sum + g.amount, 0),
+      vat,
+      taxInclusive: !read.lines.some((l) => l.tax_inclusive === false),
+      deposit: read.deposits.required_total,
+    },
+    payments: {
+      paid: read.money.paid,
+      dueNow,
+      dueLater,
+      credit: read.money.credit,
+      entries,
+    },
+    deposits,
+    cancel:
+      o.status === "canceled" &&
+      o.canceled_at &&
+      o.cancelled_by &&
+      o.cancel_reason
+        ? {
+            at: o.canceled_at,
+            by: o.cancelled_by,
+            reason: o.cancel_reason,
+            note: null,
+            recordedBy: o.cancel_recorded_by_name,
+            credit: read.money.credit,
+          }
+        : null,
+    graceMinutes: read.settings.late_return_grace_minutes,
+    main,
+    more,
+    notes: o.notes,
+  };
+}

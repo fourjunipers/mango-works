@@ -1,0 +1,434 @@
+import { describe, expect, it } from "vitest";
+import { depositOwed, depositStatus } from "./order-view";
+import {
+  displayStatus,
+  orderViewFrom,
+  type OrderViewRead,
+} from "./order-view-read";
+
+const NOW = new Date("2026-11-26T03:00:00Z");
+
+const units = (plate: string) => [
+  { unit_id: `u-${plate}`, plate, label: null, status: "active" },
+];
+
+function rental(
+  id: string,
+  more: Partial<OrderViewRead["rentals"][number]> = {},
+): OrderViewRead["rentals"][number] {
+  return {
+    id,
+    parent_rental_id: null,
+    product_id: "p-nmax",
+    product_name: "Yamaha NMAX 155",
+    product_type: "vehicle",
+    status: "booked",
+    stage: "reserved",
+    starts_at: "2026-11-27T03:00:00Z",
+    ends_at: "2026-11-30T03:00:00Z",
+    picked_up_at: null,
+    returned_at: null,
+    units: units(`1กข ${id}`),
+    shortage: false,
+    overdue: false,
+    at_risk: [],
+    ...more,
+  };
+}
+
+function line(
+  id: string,
+  chargeId: string,
+  rentalId: string | null,
+  more: Partial<OrderViewRead["lines"][number]> = {},
+): OrderViewRead["lines"][number] {
+  return {
+    id,
+    charge_id: chargeId,
+    rental_id: rentalId,
+    kind: "period",
+    product_id: "p-nmax",
+    product_name: "Yamaha NMAX 155",
+    period_start: "2026-11-27T03:00:00Z",
+    period_end: "2026-11-30T03:00:00Z",
+    closed_at: null,
+    quantity: 1,
+    list_price: null,
+    amount: 90000,
+    tax_inclusive: true,
+    override_reason: null,
+    note: null,
+    periods: { unit: "day", count: 3 },
+    void: false,
+    ...more,
+  };
+}
+
+function read(more: Partial<OrderViewRead> = {}): OrderViewRead {
+  return {
+    ok: true,
+    order: {
+      id: "ord-1",
+      number: 1042,
+      code: "K7PX2M",
+      status: "booked",
+      state: "reserved",
+      channel: "walk_in",
+      currency: "THB",
+      time_zone: "Asia/Bangkok",
+      location_name: "Old Town",
+      created_at: "2026-11-25T03:00:00Z",
+      created_by_name: "Nok",
+      hold_expires_at: null,
+      notes: null,
+      coupon_amount: null,
+      canceled_at: null,
+      cancelled_by: null,
+      cancel_reason: null,
+      cancel_recorded_by_name: null,
+    },
+    customer: {
+      id: "cus-1",
+      name: "Lukas Weber",
+      phone: "+49 151 2345 6789",
+      email: null,
+      nationality: "DE",
+      notes: null,
+      completed_rentals: 3,
+    },
+    rentals: [rental("r1")],
+    lines: [line("l1", "c1", "r1")],
+    charges: [
+      {
+        id: "c1",
+        kind: "booking",
+        status: "open",
+        due_at: null,
+        priced_at: "2026-11-25T03:00:00Z",
+        created_at: "2026-11-25T03:00:00Z",
+        total: 90000,
+        rate_groups: [{ rate_bp: 700, vat: "5888" }],
+      },
+    ],
+    money: {
+      balance: 90000,
+      open: 90000,
+      credit: 0,
+      paid: 0,
+      charges: [
+        {
+          charge_id: "c1",
+          status: "open",
+          total: 90000,
+          allocated: 0,
+          open: 90000,
+          settled: false,
+          due: "2026-11-25T03:00:00Z",
+          from_credit: 0,
+        },
+      ],
+    },
+    payments: [],
+    deposits: { required: [], order_required: 0, required_total: 0, taken: [] },
+    settings: { late_return_grace_minutes: 60, time_step_minutes: 15 },
+    may: {
+      change_price: true,
+      waive_late_charge: true,
+      edit_return_time: true,
+      revert: false,
+      refund: false,
+      write_off_credit: false,
+      archive: false,
+    },
+    ...more,
+  };
+}
+
+describe("displayStatus", () => {
+  it("new is held; a booked order shows its derived state; anything else as stored", () => {
+    expect(displayStatus("new", "new")).toBe("held");
+    expect(displayStatus("booked", "mixed")).toBe("mixed");
+    expect(displayStatus("canceled", "canceled")).toBe("canceled");
+  });
+});
+
+describe("orderViewFrom", () => {
+  it("a reserved order: header, rental, VAT once, due today, Pick up first", () => {
+    const view = orderViewFrom(read(), NOW);
+    expect(view.status).toBe("reserved");
+    expect(view.rentals[0]).toMatchObject({
+      plate: "1กข r1",
+      days: 3,
+      total: 90000,
+    });
+    expect(view.totals).toMatchObject({
+      total: 90000,
+      net: 84112,
+      vat: [{ rateBp: 700, amount: 5888 }],
+    });
+    expect(view.charges[0].status).toMatchObject({
+      kind: "due",
+      when: "past",
+      left: null,
+    });
+    expect(view.payments).toMatchObject({
+      dueNow: 90000,
+      dueLater: 0,
+      paid: 0,
+    });
+    expect(view.main).toEqual({
+      action: "pick_up",
+      rentalId: null,
+      productName: null,
+    });
+    expect(view.customer).toMatchObject({
+      countryCode: "DE",
+      earlierOrders: 3,
+      depositWaived: false,
+    });
+    expect(view.createdBy).toBe("Nok");
+  });
+
+  it("an extra's lines sit on its vehicle's row, not as a rental of their own", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1"),
+          rental("r2", {
+            parent_rental_id: "r1",
+            product_type: "gear",
+            product_name: "Helmet",
+            units: [],
+          }),
+        ],
+        lines: [
+          line("l1", "c1", "r1"),
+          line("l2", "c1", "r2", {
+            kind: "extra",
+            product_name: "Helmet",
+            product_id: "p-helmet",
+            amount: 6000,
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(view.rentals.map((r) => r.id)).toEqual(["r1"]);
+    expect(view.rentals[0].lines.map((l) => [l.kind, l.name])).toEqual([
+      ["period", null],
+      ["extra", "Helmet"],
+    ]);
+  });
+
+  it("a long rental: the booking charge is Month 1, then Month 2 and 3; a future one is due later", () => {
+    const charge = (id: string, kind: "booking" | "period", due: string) => ({
+      id,
+      kind,
+      status: "open" as const,
+      due_at: due,
+      priced_at: "2026-10-26T03:00:00Z",
+      created_at: "2026-10-26T03:00:00Z",
+      total: 380000,
+      rate_groups: [],
+    });
+    const money = (id: string, due: string, open: number) => ({
+      charge_id: id,
+      status: "open",
+      total: 380000,
+      allocated: 380000 - open,
+      open,
+      settled: open === 0,
+      due,
+      from_credit: 0,
+    });
+    const view = orderViewFrom(
+      read({
+        charges: [
+          charge("c1", "booking", "2026-10-26T03:00:00Z"),
+          charge("c2", "period", "2026-11-26T03:00:00Z"),
+          charge("c3", "period", "2026-12-26T03:00:00Z"),
+        ],
+        money: {
+          balance: 760000,
+          open: 760000,
+          credit: 0,
+          paid: 380000,
+          charges: [
+            money("c1", "2026-10-26T03:00:00Z", 0),
+            money("c2", "2026-11-26T03:00:00Z", 380000),
+            money("c3", "2026-12-26T03:00:00Z", 380000),
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.charges.map((c) => c.name)).toEqual([
+      { kind: "month", n: 1 },
+      { kind: "month", n: 2 },
+      { kind: "month", n: 3 },
+    ]);
+    expect(view.charges.map((c) => c.status.kind)).toEqual([
+      "paid",
+      "due",
+      "due",
+    ]);
+    expect(view.charges[1].status).toMatchObject({ when: "today" });
+    expect(view.charges[2].status).toMatchObject({ when: "future" });
+    expect(view.payments).toMatchObject({ dueNow: 380000, dueLater: 380000 });
+  });
+
+  it("the deposit: its own events, never owed once taken, never in due now or later", () => {
+    const view = orderViewFrom(
+      read({
+        deposits: {
+          required: [{ rental_id: "r1", amount: 500000 }],
+          order_required: 0,
+          required_total: 500000,
+          taken: [
+            {
+              mode: "hold",
+              events: [
+                { type: "held", at: "2026-11-27T03:00:00Z", amount: 500000 },
+                { type: "expired", at: "2026-12-04T03:00:00Z", amount: 500000 },
+              ],
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.totals.deposit).toBe(500000);
+    expect(view.payments.dueNow + view.payments.dueLater).toBe(90000);
+    expect(view.deposits).toHaveLength(1);
+    expect(depositStatus(view.deposits[0])).toEqual({
+      key: "expired",
+      owed: false,
+      at: "2026-12-04T03:00:00Z",
+    });
+    expect(depositOwed(view.deposits)).toBe(false);
+  });
+
+  it("two rentals each asking for a deposit, with rows taken: shown as one deposit (the rows name no rental), never owed", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1"), rental("r2", { product_name: "Honda PCX" })],
+        deposits: {
+          required: [
+            { rental_id: "r1", amount: 300000 },
+            { rental_id: "r2", amount: 200000 },
+          ],
+          order_required: 0,
+          required_total: 500000,
+          taken: [
+            {
+              mode: "charge",
+              events: [
+                { type: "charged", at: "2026-11-27T03:00:00Z", amount: 300000 },
+              ],
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      amount: 500000,
+      productName: "Yamaha NMAX 155, Honda PCX",
+    });
+    expect(depositOwed(view.deposits)).toBe(false);
+    // Nothing taken yet: one per rental, each required at pickup.
+    const before = orderViewFrom(
+      read({
+        rentals: [rental("r1"), rental("r2", { product_name: "Honda PCX" })],
+        deposits: {
+          required: [
+            { rental_id: "r1", amount: 300000 },
+            { rental_id: "r2", amount: 200000 },
+          ],
+          order_required: 0,
+          required_total: 500000,
+          taken: [],
+        },
+      }),
+      NOW,
+    );
+    expect(before.deposits.map((d) => d.amount)).toEqual([300000, 200000]);
+    expect(depositOwed(before.deposits)).toBe(true);
+  });
+
+  it("actions follow the `may` flags and the state", () => {
+    const out = read({
+      order: { ...read().order, state: "mixed" },
+      rentals: [
+        rental("r1", { stage: "out", overdue: true }),
+        rental("r2", { product_name: "Honda PCX" }),
+      ],
+      money: { ...read().money, paid: 1000, credit: 0 },
+    });
+    const staff = orderViewFrom(out, NOW);
+    expect(staff.main).toEqual({
+      action: "pick_up",
+      rentalId: "r2",
+      productName: "Honda PCX",
+    });
+    expect(staff.rentals[0].actions).toContainEqual({
+      action: "swap",
+      disabledReason: "overdue",
+    });
+    expect(staff.more).toContainEqual({
+      action: "cancel_order",
+      disabledReason: "vehicle_out",
+    });
+    expect(staff.more.map((m) => m.action)).not.toContain("refund");
+    expect(staff.more.map((m) => m.action)).not.toContain("revert");
+    const manager = orderViewFrom(
+      {
+        ...out,
+        may: {
+          ...out.may,
+          refund: true,
+          revert: true,
+          write_off_credit: true,
+          archive: true,
+        },
+      },
+      NOW,
+    );
+    expect(manager.more.map((m) => m.action)).toEqual(
+      expect.arrayContaining(["refund", "revert", "write_off"]),
+    );
+    expect(manager.more).toContainEqual({
+      action: "write_off",
+      disabledReason: "no_credit",
+    });
+  });
+
+  it("a canceled order: the cancel facts and the credit; Restore", () => {
+    const view = orderViewFrom(
+      read({
+        order: {
+          ...read().order,
+          status: "canceled",
+          state: "canceled",
+          canceled_at: "2026-11-26T02:00:00Z",
+          cancelled_by: "customer",
+          cancel_reason: "customer_request",
+          cancel_recorded_by_name: "Nok",
+        },
+        money: { ...read().money, balance: -20000, credit: 20000, open: 0 },
+      }),
+      NOW,
+    );
+    expect(view.status).toBe("canceled");
+    expect(view.cancel).toEqual({
+      at: "2026-11-26T02:00:00Z",
+      by: "customer",
+      reason: "customer_request",
+      note: null,
+      recordedBy: "Nok",
+      credit: 20000,
+    });
+    expect(view.main?.action).toBe("restore");
+  });
+});
