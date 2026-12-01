@@ -13,6 +13,111 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 8: jobs, the outbox and the email sender (branch `phase-3-stage-8`, 1 Dec 2026)
+
+The ninth build stage of Phase 3 (`docs/phase-3-plan.md` §3.6, §3.8 row 9, §4.2 to §4.4, §6.3, §8 row 8, §14; decisions 12, 16, 21, 28, 43). From `origin/main` at `c770371` (76 migrations). The job SQL is built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge** (the sender: Opus + Fable check). **One migration, `20261205000100_platform_order_jobs`**, named to sort after stage 7's `20261204000100_platform_order_reads` (PR 103, still open), and using nothing of it. **Local only: not on staging, not on live.** It re-creates one function behind the MD5 guard (`queue_renewal_notifications`, as stage 4 left it) and deletes nothing.
+
+**What the migration adds**
+
+- **Shop settings** on `tenants` (§3.6): `overdue_alert_days` (default `{1,3,15,30}`), `overdue_customer_days` (default empty: off), `end_of_rental_email` (on), `archive_after_days` (7, decision 12). Each day list is whole days 1 to 365, at most 10, sorted, no repeats (a table check, `valid_day_list()`).
+- **`notification_outbox`**: the kinds `end_of_rental`, `overdue_staff`, `overdue_customer` beside the renewal kinds; `channel` (`email`; `line` allowed for Phase 6), `recipient` (`shop` or `customer`, with `customer_id` for a customer: **no address is copied**, it is read when the message is sent); `due_at` and `stale_after`; `held_reason` (`sending_off`, the default while Phase 3 sends nothing: decision 28); the sender's `attempts`, `next_attempt_at`, `claimed_until`, `last_error`, `failed_at`, `expired_at`; the status `expired`. Rows hold facts, never words. The renewal rows already queued were given their due and stale times and the held reason by the migration.
+- **`queue_renewal_notifications` re-created** (guarded): the same rows (lost, sold and retired vehicles still left out), now with `due_at`, `stale_after` and the place's time zone in the facts.
+- **`platform.save_order_settings(tenant, settings)`**: the one writer of the shop's order settings: `time_step_minutes` (the owner's 24 Nov decision: its writer here, before stage 10), `late_return_grace_minutes`, the four above, and stage 6's `swap_options`, `swap_default`, `swap_keep_discount`, `leftover_options`, `leftover_default` (a shop with no `pricing_settings` row gets one in its currency). Owner and manager only (`booking_roles('order_settings')`; raises `42501` otherwise; staff never, whatever their permissions; the server has no grant). Every value is checked; a bad one answers `invalid_setting` with the setting's name and nothing is written; a list and its default are checked together. Each change is audited by the tables' own triggers (who, before, after); a call that changes nothing writes nothing.
+- **`queue_due_messages(p_now, p_tenant)`**: outbox inserts only, one runner (its own job lock, class `1a10`, asked for without waiting: a second runner answers `running`). End of rental to the customer when the booked end passes and the rental is out (the shop's switch on, an address on file, not once a day old); overdue alerts to the shop on `overdue_alert_days` and to the customer on `overdue_customer_days`, counted from the end plus `late_return_grace_minutes` (§6.3) **in the place's own calendar days** (23 or 25 hours across a daylight-saving change); a run that finds several days reached queues only the latest; an extension starts a new series. Each message once (its dedupe key).
+- **`close_expired_holds_on_orders(limit, p_tenant)`**: only `new` orders whose hold has run out by the clock and that hold no `held` reservation (the sweep has expired them); per order the row `for no key update skip locked` (a busy order is skipped, never waited on), checked again under it, then **`settle_order_hold()`** (Mark, 1 Dec 2026): a staff order becomes a draft, an online order is canceled (`system`, `expired`) with its charges voided. No advisory lock, no reservation, no block.
+- **`archive_settled_orders(p_now, limit, p_tenant)`**: decision 12 through stage 4's `archive_core()`: booked orders whose last return (rentals' recorded returns; items for sale's hand-over) is `archive_after_days` of the shop's calendar behind; the row `skip locked` first, then under it no live reservation and still due, then `archive_core()`, whose refusals (open balance, credit, deposit or card hold held, open chargeback, not returned) are counted in the answer.
+- **By-hand wrappers** for the server only: `platform.queue_due_messages`, `close_expired_holds_on_orders`, `archive_settled_orders`.
+- **`platform.overdue_alerts(tenant, p_now)`**: the Dashboard's read of late rentals (out past their end plus the grace), with whole days late in the place's calendar, the latest alert day reached and whether its alert is queued; for every member (no customer, no money); another shop's caller is refused.
+- **The sender's two calls** (service role only): `claim_outbox_messages(limit, now, lease, tenant)` marks stale messages `expired` first (past `stale_after`, or about a rental no longer out), then claims due messages `for update skip locked` with a lease, answering the addresses (customer's email; the shop's place email, else its owners' and managers'), the language and the reply-to read now; `finish_outbox_message(id, attempt, outcome, retry_at, error)` records sent, retry or failed, only for the claim that holds the message.
+- **The schedules in one place**: `order_job_schedules()` (queue every 5 minutes; close every 5 minutes, 2 past; archive hourly at :37) and `schedule_order_jobs()`, called by the migration where pg_cron is available (as the two older jobs).
+
+**Outside the migration**
+
+- **The sender** (`apps/platform/lib/outbox`): `sendDueMessages()` with an `OutboxStore` (the database's two calls, service-role client) and an `EmailTransport` (`resendTransport()`; `FakeTransport` for tests). The words are next-intl messages (`Emails.*`, English and Thai), in the customer's language or the shop's locale, times in the place's zone. Retries after 1, 5, 30 and 120 minutes; the fifth failure is final; no address fails at once. **The switch is `EMAIL_SENDING=on`, read from server config, unset (off) everywhere**: off, the sender returns before it reads the outbox. Run by `netlify/functions/send-messages.mts` (every 5 minutes; off, it calls nothing) through `/api/outbox/send` (a shared secret; the proxy lets that one path through), because the service-role client is server-only. **No Resend key anywhere**; `.env.example` lists `EMAIL_SENDING`, `EMAIL_FROM`, `RESEND_API_KEY`, `OUTBOX_SEND_SECRET`. Nothing deployed, Netlify untouched.
+- **The Dashboard**: late rentals in Late › Overdue vehicles (`lib/overdue-alerts.ts`, `overdue-alerts-data.ts`), opening the Orders tab searched by the order number until stage 9's order page.
+- Root `CLAUDE.md` (the jobs' lock order), plan §3.8 row 9, §4.3, §14, `docs/platform/pg-cron-go-live-checklist.md` (three more jobs), types regenerated.
+
+**Decisions (for the Fable review and Mark)**
+
+1. **The close job settles through `settle_order_hold()`** and so voids an online order's charges (Mark, 1 Dec 2026, asked before building). It is on `charge-writers.test.ts`'s reviewed list as a caller of `settle_order_hold()` that holds the order's row first.
+2. **The archive job's lock order** (the review of PR 94's note): **the order's row `skip locked` first; `archive_core()` only when no reservation is live under that row.** A reservation becomes live only through a function holding that row, so with the row held and none live, `archive_core()`'s product locks are none and its row lock is ours: no advisory lock ever follows an order's row, and `archive_core()` is not re-created. Rejected: calling `archive_core()` first (it would wait up to 6 seconds on a busy order rather than skip it) and a second variant of `archive_core()` (one more body to keep in step).
+3. **The time step** governs the pickers only; nothing stored is held to it, so a change leaves every booking as it is (tested). No refusal was needed; the plan settled it (§9.1).
+4. **Overdue counting**: from the booked end plus the grace; day *d* at the same wall-clock time *d* calendar days later in the rental's place; only the latest of several days reached at once.
+5. **No contact detail in the outbox**; addresses are read at send time.
+6. **`held_reason = sending_off` is the column's default** (the database cannot read the app's switch); the sender clears it when it claims. Phase 6 changes the default with the switch.
+7. **"Expired unless still due" is a stale moment per row** (end of rental and overdue: a day after due; renewal reminder: the expiry; expired: 7 days; digest: month's end) plus "the rental is no longer out".
+8. **The archive job runs hourly** (the plan's "nightly", for shops in many time zones; each shop's days in its own zone).
+9. **The jobs take an optional shop** (the schedule passes none): the tests, and a by-hand run for one shop.
+
+**Tests** (local stack `Bike_Booking_phase3_s8`)
+
+- **`tests/db/order-jobs.test.ts`** (19): an owner's own update of the shop's row still works under the new checks (a check runs with the writer's rights: the full suite found every member update refused until `valid_day_list()` was granted to `authenticated` and `service_role`); settings defaults; roles (owner, manager; not staff with every permission on, a mechanic, a driver, another shop's owner, the server) and a one-key call keeping the rest; 23 bad values each named, nothing written; days sorted and deduplicated, a list with its default, a pricing row made; audit (who, before, after; a no-op writes nothing, `updated_at` unchanged); the time step (bookings untouched, an off-step time still booked); end of rental (facts, no address in them, due and stale, held "sending off", twice written once; not queued: switch off, no address, no customer, a day old; an extension's new end); overdue in Europe/London across 25 March and 28 October 2035 (23 and 25 hours), in Asia/Bangkok (24 hours), days 1, 3, 30 with 15 skipped when reached together, the grace at 120 minutes, customer reminders, a returned rental; the Dashboard read (in the grace not listed, days late across the change, alert queued, every role, another shop refused, anon no grant); four runs write once.
+- **`tests/db/order-jobs-holds.test.ts`** (8): a staff order becomes a draft with its reservations and blocks untouched by the job; a hold not yet swept left as it is; untouched orders; run twice writes once; **an online order with a payment taken during its hold settled by the job and an identical one by `confirm_order()`: the same ledger** (status, charges, payments, allocations, balance, credit, audit); a locked order skipped at once and closed next run; **the job racing `confirm_order()` both ways round** (job first: confirm waits, then sees it settled; confirm first: the job skips; one settlement, one void, credit kept, 0 deadlocks).
+- **`tests/db/order-jobs-archive.test.ts`** (11): archived once after the shop's days and not before, once only; `archive_after_days` 3; not returned; open balance; credit; a cash deposit held; a card hold open then released; an open chargeback; one vehicle back and one out (never given to `archive_core()`, no `1a02` lock taken); a locked order skipped at once and archived next run; no `1a01` or `1a02` lock taken at all.
+- **`tests/db/order-jobs-sender.test.ts`** (10): sending off (the outbox not read, nothing to the transport, rows still queued "sending off"); end of rental in English and Thai, from the neutral sender, replying to the shop, sent once; a renewal reminder to the shop in its language; fail once then sent after the backoff; failing five times over the backoff then failed; sending turned on late (stale expired, the due one sent); a returned rental's message expired; no address failed at once; two claims at once never share a message, and only the holding claim records it; the two calls are the server's only.
+- **`tests/db/order-jobs-races.test.ts`** (4): a second queue run while the first holds the job lock answers `running` at once; eight runs released together write each message once; four close runs over six orders settle each once; three archive runs over four orders archive each once; 0 deadlocks.
+- **`tests/db/lock-takers.test.ts`** (2, new, plan §4.4): every function in `platform` and `platform_private` that takes an advisory or row lock is on a reviewed list with where its lock order is written; a new one fails until reviewed, a stale line fails too (78 listed).
+- **Reviewed lists**: `charge-writers.test.ts` (`close_expired_holds_on_orders` among `settle_order_hold()`'s callers). The caller pin stays at 20 (nothing here reads `auth.uid()` or `auth.role()`).
+- **Unit**: `lib/outbox/sender.test.ts` (13: the switch, sending, retry and failure, no address, backoff, wording in English and Thai for every kind, escaping), `lib/overdue-alerts.test.ts` (1).
+- **Full database suite on a fresh `supabase db reset`** (after checking no other suite was running): **1,153 of 1,154**, 46 files; the one failure was `default-grants.test.ts`'s exact list of what the service role may run in `platform_private`, which now names `valid_day_list()` (granted on purpose, above); that file re-run: 44 of 44. A first full run had found every member update of a shop's row refused (the grant missing); fixed and re-run from a fresh reset. Unit suites: `@mango/core` 759, `@mango/booking` 53, `@mango/db` 11, platform 760, marketplace 370, all passing; typecheck and lint clean. CI runs the whole suite.
+
+**Mutation checks** (each rule broken in the database, or in the sender's source, the named test run, the function or file put back; the harness compares each function's definition after restoring)
+
+**36 of 40 killed. The 4 survivors are each one half of a double (or triple) check; removing both halves is killed** (9b, 11b). Three tests were tightened on the way, after a first run let a mutation through: the not-yet-swept hold is now held by its reservation's own expiry (so pg_cron's sweep can't settle it mid-test), the live-reservation archive test uses an order with one vehicle back and one out (so only the job's own checks keep it from `archive_core()`), and the no-op settings call checks `updated_at` (the audit trigger alone hid a needless write).
+
+| # | Rule broken | Test | Result |
+| --- | --- | --- | --- |
+| 1 | queue_due_messages: no one-runner lock | races: a run holding the job lock | killed |
+| 2 | overdue counted from the end, the grace ignored | the grace is respected | killed |
+| 3a | days as 24 hours, not the place's calendar days (March) | the March change | killed |
+| 3b | the same (October) | the October change | killed |
+| 4 | every alert day reached queued, not the latest | Asia/Bangkok | killed |
+| 5 | end_of_rental_email ignored | not queued | killed |
+| 6 | end of rental without an address | not queued | killed |
+| 7 | end of rental queued when already a day old | not queued | killed |
+| 8 | the end left out of the end-of-rental key | an extension moves the end | killed |
+| 9a | close: held reservations not left out of the candidates (one half of a double check) | holds: not expired yet | survived: the same check under the row catches it (9b, both removed: killed) |
+| 9b | close: held reservations not checked at all (both halves) | holds: not expired yet | killed |
+| 10 | close: waits for a locked order (no skip locked) | holds: the job answers at once | killed |
+| 11 | archive: archive_core() called with a live reservation under the row | archive: one vehicle back | survived: archive_due() reads the state and catches it (11b, both removed: killed) |
+| 11b | archive: neither the live check under the row nor the state in archive_due() (both halves) | archive: one vehicle back | killed |
+| 12 | archive: waits for a locked order (no skip locked) | archive: the job skips it at once | killed |
+| 13a | archive: no waiting days | archive: settled and back | killed |
+| 13b | archive: 7 days whatever the setting | archive: archive_after_days is the count | killed |
+| 14a | archive: archive_due() does not read the state (one half) | archive: one vehicle back | survived: the live check under the row catches it (11b: killed) |
+| 14b | archive: not returned checked nowhere (archive_due and archive_core) | archive: not returned | survived: the live check under the row and a null return time each keep the order out (triple check) |
+| 15 | archive_core: an open balance archived | archive: an open balance | killed |
+| 16 | archive_core: credit archived | archive: credit left | killed |
+| 17a | archive_core: a cash deposit held archived | archive: a cash deposit held | killed |
+| 17b | archive_core: an open card hold archived | archive: a card hold open | killed |
+| 18 | archive_core: an open chargeback archived | archive: a chargeback not reversed | killed |
+| 19 | settings: no role check | owner and manager may | killed |
+| 20 | settings: a key not sent read as an empty list | owner and manager may | killed |
+| 21 | settings: days not sorted or deduplicated | days are kept sorted | killed |
+| 22 | settings: a call that changes nothing still writes (and audits) | each change is audited | killed |
+| 23 | settings: a swap default outside its list | every value is checked | killed |
+| 24 | claim: stale messages not expired | sender: sending turned on late | killed |
+| 25 | claim: the lease ignored | sender: two runs at once | killed |
+| 26 | claim: the backoff ignored | sender: fails once | killed |
+| 27 | finish: any claim may record an outcome | sender: two runs at once | killed |
+| 28 | outbox_stale: a rental returned still sent | sender: a rental returned before sending | killed |
+| 29 | overdue_alerts: no role check | listed once late | killed |
+| 30 | sender: the switch not read | sender: the outbox is not even read | killed |
+| 31 | sender: retried at once (no backoff) | sender: fails once | killed |
+| 32 | sender: always English | sender: end of rental in the customer's language | killed |
+| 33 | sender: gives up after one failure | sender: keeps failing | killed |
+| 34 | settings: members cannot run the day lists' check (no grant) | the new checks on the shop's row run as whoever writes it | killed |
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-8`) has its own stack, `Bike_Booking_phase3_s8`, on ports 639xx (API 63921, database 63922, shadow 63920, Studio 63923, mail 63924, analytics 63927, pooler 63929, inspector 63983), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stacks on 635xx (stage 7), 636xx (stage 6), 637xx (review of PR 102), the review of PR 103's and faregoblin's were left alone. Only this stage's test files ran during the build; the full suite ran once, after checking that no other suite was running. **New Thai-facing strings**: 22 email texts and the Dashboard's late item, in `docs/platform/thai-review-products.md` under "Phase 3, stage 8".
+
+**Left open**
+
+- Staff alert emails don't yet list the customer's phone, LINE or GPS tracker id (SPEC › overdue alerts): only the order. The end-of-rental email has no extend link (no customer page yet). Both Phase 6, with the templates.
+- The local stack runs the three jobs on pg_cron every few minutes, as it runs the sweep; the tests use 2035 dates or check the order rather than the job's counts so a scheduled run can't change an outcome.
+- Stage 10 builds Settings › Orders on `save_order_settings()`.
+
+**Next:** the Fable review of this PR; whichever of this PR and PR 103 merges second merges `main` in.
+
 ## Phase 3, stage 6: rental changes and long rentals (branch `platform/phase-3-stage-6-rentals`, 1 Dec 2026)
 
 The seventh build stage of Phase 3 (`docs/phase-3-plan.md` §6.1 to §6.4, §8 row 6, §9.2 ⚑ 1, §5.3, §14; `docs/products-redesign.md` §9.19). From `origin/main` at `3576a0f` (75 migrations). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261203000100_platform_rental_changes`.** **Migration on staging since 1 Dec 2026, 76/76** (see "On staging" below); **not on live.** It deletes nothing and re-creates only the seven functions its guard names; on staging the checks showed both.
