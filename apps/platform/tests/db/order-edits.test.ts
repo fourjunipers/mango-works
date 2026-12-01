@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createTenant,
   deleteTenant,
+  orderWithRental,
   sql,
   type TestTenant,
 } from "./helpers";
@@ -884,5 +885,417 @@ describe("a draft held again and confirmed (repeat hold, then confirm)", () => {
     expect(statusOf(b.orderId)).toBe("booked");
     expect(reservationStates(b.orderId)).toBe("expired,reserved");
     expect(liveReservation(b.rentalIds[0])).not.toBe("");
+  });
+});
+
+describe("review of PR 100", () => {
+  /** A paid order with a credit charge of 300 beside its booking charge of 1000. */
+  async function withCredit(from: number) {
+    const bike = await vehicle(shop);
+    const b = await order(shop, [{ product: bike.id, from: day(from), to: day(from + 1) }], {
+      charge: 1000,
+    });
+    const paid = await serverPays(shop, b.orderId, 1000);
+    await answer(
+      saveOrder(shop.members.staff.db, shop, b.orderId, {
+        charges: [plainCharge("difference", [creditLine(0, bike.id, 300)])],
+      }),
+    );
+    const creditId = chargesOf(b.orderId).find((c) => c.total < 0)!.id;
+    return { bike, b, paid, creditId };
+  }
+
+  const refundCredit = async (orderId: string, paymentId: string, chargeId: string) => {
+    const refund = await service.rpc("record_refund", {
+      p_tenant_id: shop.id,
+      p_refund: {
+        order_id: orderId,
+        amount: 300,
+        method: "transfer",
+        source: "system",
+        payment_id: paymentId,
+        charge_id: chargeId,
+        received_at: new Date().toISOString(),
+      },
+    } as never);
+    expect(refund.error).toBeNull();
+    expect((refund.data as unknown as { ok: boolean }).ok).toBe(true);
+  };
+
+  const writeOffCredit = async (orderId: string) => {
+    const written = await service.rpc("write_off_credit", {
+      p_tenant_id: shop.id,
+      p_order_id: orderId,
+      p_note: "kept",
+    } as never);
+    expect(written.error).toBeNull();
+    expect((written.data as unknown as { ok: boolean }).ok, JSON.stringify(written.data)).toBe(
+      true,
+    );
+  };
+
+  it("fix 2: an order with a refunded credit charge is cancelled (credit 700) and restored (balance 0)", async () => {
+    const { b, paid, creditId } = await withCredit(200);
+    await refundCredit(b.orderId, paid.payment_id, creditId);
+    const cancelled = await answer(
+      cancel(shop.members.staff.db, shop, b.orderId, "customer", "customer_request"),
+    );
+    expect(cancelled, JSON.stringify(cancelled)).toMatchObject({ ok: true });
+    expect(statusOf(b.orderId)).toBe("canceled");
+    // Paid 1000, refunded 300: the customer's credit is 700.
+    expect((await money(shop, b.orderId)).credit).toBe(700);
+    expect(brokenInvariants(shop)).toEqual([]);
+    expect(await answer(restoreOrder(shop.members.staff.db, shop, b.orderId))).toMatchObject({
+      ok: true,
+    });
+    const m = await money(shop, b.orderId);
+    expect([m.balance, m.open, m.credit]).toEqual([0, 0, 0]);
+    expect(brokenInvariants(shop)).toEqual([]);
+  });
+
+  it("fix 2: so is one with a written-off credit charge, which the cancel leaves; voided on its own, it is still refused", async () => {
+    const { b, creditId } = await withCredit(203);
+    await writeOffCredit(b.orderId);
+    // Item 9: the written-off credit charge, voided alone.
+    expect(
+      sql(`update platform.order_charges set status = 'void' where id = '${creditId}';`).failed,
+    ).toContain("credit_refunded");
+    const cancelled = await answer(
+      cancel(shop.members.staff.db, shop, b.orderId, "customer", "customer_request"),
+    );
+    expect(cancelled, JSON.stringify(cancelled)).toMatchObject({ ok: true });
+    expect(statusOf(b.orderId)).toBe("canceled");
+    // The written-off credit charge is left as it was (its write-off names
+    // no payment): the 1000 paid is unplaced, and the books agree. Whether
+    // the shop keeps the 300 it wrote off is open (for Mark, PROGRESS).
+    expect(chargesOf(b.orderId).map((c) => [c.status, c.total])).toEqual([
+      ["void", 1000],
+      ["open", -300],
+    ]);
+    expect((await money(shop, b.orderId)).credit).toBe(1000);
+    expect(brokenInvariants(shop)).toEqual([]);
+    expect(await answer(restoreOrder(shop.members.staff.db, shop, b.orderId))).toMatchObject({
+      ok: true,
+    });
+    const m = await money(shop, b.orderId);
+    expect([m.balance, m.open, m.credit]).toEqual([0, 0, 0]);
+    expect(brokenInvariants(shop)).toEqual([]);
+  });
+
+  it("fix 3: a charge paid and refunded in full is voided by a re-price, not billed again (1200 open, not 2200)", async () => {
+    const bike = await vehicle(shop);
+    const b = await order(shop, [{ product: bike.id, from: day(206), to: day(207) }], {
+      charge: 1000,
+    });
+    const paid = await serverPays(shop, b.orderId, 1000);
+    const refund = await service.rpc("record_refund", {
+      p_tenant_id: shop.id,
+      p_refund: {
+        order_id: b.orderId,
+        amount: 1000,
+        method: "transfer",
+        source: "system",
+        payment_id: paid.payment_id,
+        charge_id: b.chargeId,
+        received_at: new Date().toISOString(),
+      },
+    } as never);
+    expect(refund.error).toBeNull();
+    const [before] = chargesOf(b.orderId);
+    expect(before.allocated).toBe(0);
+    expect(
+      await answer(
+        changeDates(shop.members.staff.db, shop, b.orderId, {
+          rentals: [
+            {
+              rental_id: b.rentalIds[0],
+              starts_at: day(206).toISOString(),
+              ends_at: day(208).toISOString(),
+            },
+          ],
+          replace: [asSeen(before)],
+          charges: [plainCharge("booking", [periodLine(0, bike.id, day(206), day(208), 1200)])],
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+    expect(chargesOf(b.orderId).map((c) => [c.status, c.total])).toEqual([
+      ["void", 1000],
+      ["open", 1200],
+    ]);
+    expect((await money(shop, b.orderId)).open).toBe(1200);
+  });
+
+  it("fix 4: add_to_order never gives the order's own unit to a rental that touches its time, picked or named", async () => {
+    const base = day(0).getTime();
+    const at = (n: number) => new Date(base + n * 24 * 60 * 60 * 1000);
+    const bike = await vehicle(shop, 2, { before: 0, after: 0 });
+    const touching = (from: number) => ({
+      product_id: bike.id,
+      location_id: shop.locationId,
+      starts_at: at(from).toISOString(),
+      ends_at: at(from + 1).toISOString(),
+      quantity: 1,
+    });
+    const b = await order(shop, [
+      { product: bike.id, from: at(210), to: at(211), unit: bike.units[0] },
+    ]);
+    const picked = await answer(
+      addToOrder(shop.members.staff.db, shop, b.orderId, { lines: [touching(211)] }),
+    );
+    expect(picked, JSON.stringify(picked)).toMatchObject({ ok: true });
+    // The answer lists the whole order: the new rental is the second.
+    const added = (picked as unknown as { lines: { rental_id: string; unit_ids: string[] }[] }).lines.find(
+      (l) => l.rental_id !== b.rentalIds[0],
+    )!;
+    expect(added.unit_ids).toEqual([bike.units[1]]);
+    const c = await order(shop, [
+      { product: bike.id, from: at(214), to: at(215), unit: bike.units[0] },
+    ]);
+    expect(
+      await answer(
+        addToOrder(shop.members.staff.db, shop, c.orderId, {
+          lines: [{ ...touching(215), unit_ids: [bike.units[0]] }],
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "unit_twice", line: 0 });
+    // A time apart from it: the same unit is fine.
+    expect(
+      await answer(
+        addToOrder(shop.members.staff.db, shop, c.orderId, {
+          lines: [{ ...touching(217), unit_ids: [bike.units[0]] }],
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("fix 4: change_rental_dates never keeps or takes a unit the order has at a touching time", async () => {
+    const base = day(0).getTime();
+    const at = (n: number) => new Date(base + n * 24 * 60 * 60 * 1000);
+    const bike = await vehicle(shop, 2, { before: 0, after: 0 });
+    // One unit, twice on the order, two days apart.
+    const b = await order(shop, [
+      { product: bike.id, from: at(220), to: at(221), unit: bike.units[0] },
+      { product: bike.id, from: at(223), to: at(224), unit: bike.units[0] },
+    ]);
+    // The second rental moved to touch the first: its own unit is free
+    // there, but on the order at a touching time, so it takes the other.
+    const changed = await answer(
+      changeDates(shop.members.staff.db, shop, b.orderId, {
+        rentals: [
+          {
+            rental_id: b.rentalIds[1],
+            starts_at: at(221).toISOString(),
+            ends_at: at(222).toISOString(),
+          },
+        ],
+      }),
+    );
+    expect(changed, JSON.stringify(changed)).toMatchObject({ ok: true, units_changed: 1 });
+    expect(unitsOf(b.reservationIds[1])).toBe(bike.units[1]);
+    // With the other unit booked there too: unavailable, nothing moved.
+    const c = await order(shop, [
+      { product: bike.id, from: at(230), to: at(231), unit: bike.units[0] },
+      { product: bike.id, from: at(233), to: at(234), unit: bike.units[0] },
+    ]);
+    await order(shop, [{ product: bike.id, from: at(231), to: at(232), unit: bike.units[1] }]);
+    expect(
+      await answer(
+        changeDates(shop.members.staff.db, shop, c.orderId, {
+          rentals: [
+            {
+              rental_id: c.rentalIds[1],
+              starts_at: at(231).toISOString(),
+              ends_at: at(232).toISOString(),
+            },
+          ],
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(unitsOf(c.reservationIds[1])).toBe(bike.units[0]);
+  });
+
+  it("fix 6: restore_order of an online order by a member is not_allowed; the server may", async () => {
+    const bike = await vehicle(shop);
+    const made = await orderWithRental(
+      shop.id,
+      {
+        product_id: bike.id,
+        location_id: shop.locationId,
+        starts_at: day(240).toISOString(),
+        ends_at: day(241).toISOString(),
+      },
+      { channel: "booking_page", mode: "instant" },
+    );
+    expect(
+      await answer(cancel(shop.members.staff.db, shop, made.orderId, "shop", "shop_request")),
+    ).toMatchObject({ ok: true });
+    for (const member of [shop.members.staff, shop.members.owner]) {
+      expect(await answer(restoreOrder(member.db, shop, made.orderId))).toMatchObject({
+        ok: false,
+        reason: "not_allowed",
+      });
+    }
+    expect(statusOf(made.orderId)).toBe("canceled");
+    expect(await answer(restoreOrder(service, shop, made.orderId))).toMatchObject({ ok: true });
+  });
+
+  it("fix 7: a date change re-decides the coupon: the use and the order carry the coupon's amount on the new charges", async () => {
+    const c = await coupon({ kind: "percent", percent_bp: 1000 });
+    const bike = await vehicle(shop);
+    const { data, error } = await shop.members.staff.db.rpc("create_order", {
+      p_tenant_id: shop.id,
+      p_order: {
+        channel: "walk_in",
+        mode: "staff",
+        action: "reserve",
+        customer_id: await customer(shop),
+        coupon: { coupon_id: c, amount: 100 },
+        lines: [
+          {
+            product_id: bike.id,
+            location_id: shop.locationId,
+            starts_at: day(244).toISOString(),
+            ends_at: day(245).toISOString(),
+            quantity: 1,
+          },
+        ],
+        // One day at 1000, less the coupon's 10%.
+        charges: [plainCharge("booking", [periodLine(0, bike.id, day(244), day(245), 900)])],
+      } as never,
+    });
+    expect(error).toBeNull();
+    const made = data as unknown as { order_id: string; lines: { rental_id: string }[] };
+    const rental = made.lines[0].rental_id;
+    const [seen] = chargesOf(made.order_id);
+    const longer = {
+      rentals: [
+        { rental_id: rental, starts_at: day(244).toISOString(), ends_at: day(246).toISOString() },
+      ],
+      replace: [asSeen(seen)],
+      // Two days at 1000 a day, less the coupon's 10%.
+      charges: [plainCharge("booking", [periodLine(0, bike.id, day(244), day(246), 1800)])],
+    };
+    // An order with a coupon sends its amount; one it no longer applies to
+    // (null) is refused, with nothing written.
+    const { error: missing } = await changeDates(
+      shop.members.staff.db,
+      shop,
+      made.order_id,
+      longer,
+    );
+    expect(missing?.message).toBe("invalid_request");
+    expect(
+      await answer(
+        changeDates(shop.members.staff.db, shop, made.order_id, { ...longer, coupon_amount: null }),
+      ),
+    ).toMatchObject({ ok: false, reason: "coupon_not_valid" });
+    expect(chargesOf(made.order_id).map((x) => [x.status, x.total])).toEqual([["open", 900]]);
+    expect(
+      await answer(
+        changeDates(shop.members.staff.db, shop, made.order_id, { ...longer, coupon_amount: 200 }),
+      ),
+    ).toMatchObject({ ok: true });
+    // 10% of the 2000 the two days cost before it.
+    expect(
+      chargesOf(made.order_id)
+        .filter((x) => x.status === "open")
+        .map((x) => x.total),
+    ).toEqual([1800]);
+    expect(
+      sql(
+        `select amount from platform.coupon_redemptions where booking_id = '${made.order_id}' and released_at is null;`,
+      ).out,
+    ).toBe("200");
+    expect(
+      sql(`select coupon_amount from platform.orders where id = '${made.order_id}';`).out,
+    ).toBe("200");
+    expect(liveUses(c)).toBe("1");
+  });
+
+  it("fix 8: cancel_rental never gives a fixed coupon more than its amount", async () => {
+    const c = await coupon({ kind: "fixed", amount: 50, percent_bp: undefined });
+    const bike = await vehicle(shop, 2);
+    const lines = [0, 1].map(() => ({
+      product_id: bike.id,
+      location_id: shop.locationId,
+      starts_at: day(250).toISOString(),
+      ends_at: day(251).toISOString(),
+      quantity: 1,
+    }));
+    const { data } = await shop.members.staff.db.rpc("create_order", {
+      p_tenant_id: shop.id,
+      p_order: {
+        channel: "walk_in",
+        mode: "staff",
+        action: "reserve",
+        customer_id: await customer(shop),
+        coupon: { coupon_id: c, amount: 50 },
+        lines,
+      } as never,
+    });
+    const made = data as unknown as { order_id: string; lines: { rental_id: string }[] };
+    expect(
+      await answer(
+        cancelRental(shop.members.staff.db, shop, made.order_id, made.lines[1].rental_id, {
+          coupon_amount: 60,
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "coupon_not_valid" });
+    expect(rentalStatus(made.lines[1].rental_id)).toBe("booked");
+    expect(
+      await answer(
+        cancelRental(shop.members.staff.db, shop, made.order_id, made.lines[1].rental_id, {
+          coupon_amount: 50,
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("item 9: restore_order brings back only the cancel's charges, not one voided by an earlier edit", async () => {
+    const bike = await vehicle(shop);
+    const b = await order(shop, [{ product: bike.id, from: day(254), to: day(255) }], {
+      charge: 1000,
+    });
+    const [first] = chargesOf(b.orderId);
+    // Re-priced while unpaid: the first charge is voided by the edit.
+    await answer(
+      changeDates(shop.members.staff.db, shop, b.orderId, {
+        rentals: [
+          {
+            rental_id: b.rentalIds[0],
+            starts_at: day(254).toISOString(),
+            ends_at: day(256).toISOString(),
+          },
+        ],
+        replace: [asSeen(first)],
+        charges: [plainCharge("booking", [periodLine(0, bike.id, day(254), day(256), 1500)])],
+      }),
+    );
+    await answer(cancel(shop.members.staff.db, shop, b.orderId, "customer", "customer_request"));
+    expect(await answer(restoreOrder(shop.members.staff.db, shop, b.orderId))).toMatchObject({
+      ok: true,
+    });
+    expect(chargesOf(b.orderId).map((c) => [c.status, c.total])).toEqual([
+      ["void", 1000],
+      ["open", 1500],
+    ]);
+  });
+
+  it("item 9: a credit's part that is not taxable, of the other sign, is refused when everything else adds up", async () => {
+    const bike = await vehicle(shop);
+    const b = await order(shop, [{ product: bike.id, from: day(258), to: day(259) }], {
+      charge: 1000,
+    });
+    const bad = {
+      kind: "difference",
+      priced_at: new Date().toISOString(),
+      total: -535,
+      tax_total: -7,
+      rate_groups: [{ rate_bp: 700, gross: -963, net: -956, vat: -7 }],
+      snapshot: { non_taxable: 428 },
+      lines: [{ ...creditLine(0, bike.id, 535), tax_amount: -7 }],
+    };
+    const { error } = await saveOrder(shop.members.staff.db, shop, b.orderId, { charges: [bad] });
+    expect(error?.message).toBe("invalid_charge");
   });
 });

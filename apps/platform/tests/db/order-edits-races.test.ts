@@ -32,7 +32,7 @@ import {
   until,
 } from "./helpers";
 import { brokenInvariants, serverPays } from "./ledger";
-import { asSeen, chargesOf, rentalStatus } from "./order-edits";
+import { asSeen, blockWith, chargesOf, rentalStatus } from "./order-edits";
 import {
   answer,
   type Answer,
@@ -79,7 +79,8 @@ afterAll(async () => {
   for (const shop of shops) await deleteTenant(shop);
 });
 
-type Call = { as: string | "service_role" | "none"; call: string };
+/** A call; `statement` runs in its place when given (a plain SQL statement). */
+type Call = { as: string | "service_role" | "none"; call: string; statement?: string };
 
 const claims = (as: Call["as"]) =>
   as === "service_role"
@@ -613,12 +614,12 @@ async function behind(first: Call, second: Call) {
   const gate = await closedGate();
   const held = `edit-held-${randomUUID().slice(0, 8)}`;
   const waiting = `edit-waiting-${randomUUID().slice(0, 8)}`;
-  const run = ({ as, call }: Call, marker: string, wait: boolean) => {
+  const run = ({ as, call, statement }: Call, marker: string, wait: boolean) => {
     const c = claims(as);
     return sqlBackground(`
       begin;
       ${c ? `select set_config('request.jwt.claims', '${c}', true);` : ""}
-      select ${call}::text /* ${marker} */;
+      ${statement ?? `select ${call}::text`} /* ${marker} */;
       ${wait ? gate.wait(held) : ""}
       commit;`);
   };
@@ -702,6 +703,159 @@ describe("the re-reads under the order's row, with the order changed while the c
       expect(cancelled.answer, JSON.stringify(cancelled)).toMatchObject({ ok: false, reason: "try_again" });
       expect(statusOf(made.orderId)).toBe("booked");
       expect(sql(`select no_show from platform.orders where id = '${made.orderId}';`).out).toBe("f");
+    }
+  });
+});
+
+describe("review of PR 100: the under-lock re-checks, with the unit changed while the call waits", () => {
+  const day = (base: number, n: number) => new Date(base + n * 24 * 60 * 60 * 1000);
+  const units = (reservationId: string) =>
+    sql(
+      `select coalesce(string_agg(unit_id::text, ','), '') from platform.unit_blocks where reservation_id = '${reservationId}';`,
+    ).out;
+
+  it("fix 1: change_rental_dates chose a replacement unit; a move_unit() of it to another product lands first: try_again, the booking where it was", async () => {
+    for (const shop of shops) {
+      const base = minutes(0).getTime();
+      const bike = await vehicle(shop, 2);
+      const elsewhere = await vehicle(shop, 0);
+      const [mine, other] = bike.units;
+      const b = await order(shop, [
+        { product: bike.id, from: day(base, 40), to: day(base, 41), unit: mine },
+      ]);
+      // Its own unit is booked at the new time: the replacement is the other.
+      await blockWith(shop, bike.id, mine, day(base, 42), day(base, 43));
+      const [moved, changed] = await behind(
+        {
+          as: shop.members.owner.id,
+          call: `platform.move_unit('${shop.id}', '${other}', '${elsewhere.id}', '${shop.locationId}')`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+            rentals: [
+              {
+                rental_id: b.rentalIds[0],
+                starts_at: day(base, 42).toISOString(),
+                ends_at: day(base, 43).toISOString(),
+              },
+            ],
+          })})`,
+        },
+      );
+      expect([moved.failed, changed.failed]).toEqual(["", ""]);
+      expect(moved.answer, JSON.stringify(moved)).toMatchObject({ ok: true });
+      expect(changed.answer, JSON.stringify(changed)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
+      // A reservation that holds a unit names that unit's product.
+      expect(units(b.reservationIds[0])).toBe(mine);
+      expect(
+        sql(
+          `select (r.product_id = u.product_id)::text from platform.reservations r join platform.unit_blocks k on k.reservation_id = r.id join platform.units u on u.id = k.unit_id where r.id = '${b.reservationIds[0]}';`,
+        ).out,
+      ).toBe("true");
+    }
+  });
+
+  it("item 9: change_rental_dates chose a replacement unit; another order books it first: try_again, not the constraint's unit_taken", async () => {
+    for (const shop of shops) {
+      const base = minutes(0).getTime();
+      const bike = await vehicle(shop, 2);
+      const [mine, other] = bike.units;
+      const b = await order(shop, [
+        { product: bike.id, from: day(base, 50), to: day(base, 51), unit: mine },
+      ]);
+      await blockWith(shop, bike.id, mine, day(base, 52), day(base, 53));
+      const booking = {
+        channel: "walk_in",
+        mode: "staff",
+        action: "reserve",
+        lines: [
+          {
+            product_id: bike.id,
+            location_id: shop.locationId,
+            starts_at: day(base, 52).toISOString(),
+            ends_at: day(base, 53).toISOString(),
+            quantity: 1,
+            unit_ids: [other],
+          },
+        ],
+      };
+      const [booked, changed] = await behind(
+        {
+          as: shop.members.staff.id,
+          call: `platform.create_order('${shop.id}', ${json(booking)})`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+            rentals: [
+              {
+                rental_id: b.rentalIds[0],
+                starts_at: day(base, 52).toISOString(),
+                ends_at: day(base, 53).toISOString(),
+              },
+            ],
+          })})`,
+        },
+      );
+      expect([booked.failed, changed.failed]).toEqual(["", ""]);
+      expect(booked.answer, JSON.stringify(booked)).toMatchObject({ ok: true });
+      expect(changed.answer, JSON.stringify(changed)).toMatchObject({
+        ok: false,
+        reason: "try_again",
+      });
+      expect(units(b.reservationIds[0])).toBe(mine);
+    }
+  });
+
+  it("item 9: add_to_order picked a unit; the unit is moved to another place first: not booked there", async () => {
+    for (const shop of shops) {
+      const base = minutes(0).getTime();
+      const branch = sql(
+        `with made as (insert into platform.locations (tenant_id, name, timezone) values ('${shop.id}', '${name("Branch")}', 'Asia/Bangkok') returning id) select id from made;`,
+      ).out;
+      const bike = await vehicle(shop, 2);
+      const [mine, other] = bike.units;
+      const b = await order(shop, [
+        { product: bike.id, from: day(base, 60), to: day(base, 61), unit: mine },
+      ]);
+      // Its own unit is booked at the added time: the pick is the other.
+      await blockWith(shop, bike.id, mine, day(base, 63), day(base, 64));
+      const [moved, added] = await behind(
+        {
+          as: "none",
+          call: "",
+          statement: `update platform.units set location_id = '${branch}' where id = '${other}' returning 'moved'`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: `platform.add_to_order('${shop.id}', '${b.orderId}', ${json({
+            lines: [
+              {
+                product_id: bike.id,
+                location_id: shop.locationId,
+                starts_at: day(base, 63).toISOString(),
+                ends_at: day(base, 64).toISOString(),
+                quantity: 1,
+              },
+            ],
+          })})`,
+        },
+      );
+      expect([moved.failed, added.failed]).toEqual(["", ""]);
+      expect(added.answer, JSON.stringify(added)).toMatchObject({
+        ok: false,
+        reason: "unavailable",
+      });
+      // Nothing of the order sits on a unit at another place.
+      expect(
+        sql(
+          `select count(*) from platform.reservations r join platform.unit_blocks k on k.reservation_id = r.id join platform.units u on u.id = k.unit_id where r.booking_id = '${b.orderId}' and u.location_id <> r.location_id;`,
+        ).out,
+      ).toBe("0");
     }
   });
 });
