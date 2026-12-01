@@ -459,7 +459,12 @@ export async function bookOnline(
             : undefined,
       }),
     ),
-    (lineId) => sent.first[Number(lineId)],
+    // A line of N bikes is billed one line per bike, each on its rental.
+    (lineId) =>
+      Array.from(
+        { length: sent.count[Number(lineId)] },
+        (_, n) => sent.first[Number(lineId)] + n,
+      ),
   );
 
   const { data, error } = await db.rpc("create_order", {

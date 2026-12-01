@@ -383,7 +383,12 @@ export async function bookAsStaff(
             : undefined,
       }),
     ),
-    (lineId) => sent.first[Number(lineId)],
+    // A line of N bikes is billed one line per bike, each on its rental.
+    (lineId) =>
+      Array.from(
+        { length: sent.count[Number(lineId)] },
+        (_, n) => sent.first[Number(lineId)] + n,
+      ),
   );
 
   const answer = await call<Extract<OrderAnswer, { ok: true }>>(

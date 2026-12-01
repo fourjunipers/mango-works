@@ -594,10 +594,12 @@ describe("the statement triggers on order_charges", () => {
       due_at: "2036-03-01T00:00:00Z",
     });
     await serverPays(shop, order, 700);
-    // Not a status change: no call, and nothing moves.
+    // Not a status change: no call, and nothing moves. (A charge's other
+    // columns can't change at all since stage 5's charge_fixed guard, so the
+    // update names the status and leaves it as it is.)
     expect(
       calls(
-        `update platform.order_charges set due_at = due_at + interval '1 day'
+        `update platform.order_charges set status = status
          where order_id = '${order}'`,
       ),
     ).toBe(0);
