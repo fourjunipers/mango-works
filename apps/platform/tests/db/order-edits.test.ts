@@ -116,6 +116,24 @@ describe("store_charges (§14): difference charges and credits", () => {
       { ...good, rate_groups: [{ rate_bp: 700, gross: 107, net: 100, vat: 7 }], tax_total: 7 },
       // A part with the other sign inside a group.
       { ...good, rate_groups: [{ rate_bp: 700, gross: -107, net: -114, vat: 7 }], tax_total: 7 },
+      // A group against the credit's sign, balanced by another so the sums and
+      // the VAT's sign still hold: only the group's own check refuses it.
+      {
+        ...good,
+        rate_groups: [
+          { rate_bp: 700, gross: -214, net: -200, vat: -14 },
+          { rate_bp: 1000, gross: 107, net: 100, vat: 7 },
+        ],
+      },
+      // A group whose parts pull apart while every sum still holds.
+      {
+        ...good,
+        rate_groups: [
+          { rate_bp: 700, gross: -107, net: -114, vat: 7 },
+          { rate_bp: 1000, gross: -14, net: 0, vat: -14 },
+        ],
+        snapshot: { non_taxable: -414 },
+      },
       // What is not taxable of the other sign.
       { ...good, total: 321, snapshot: { non_taxable: 428 } },
       // A deposit on a difference.

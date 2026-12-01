@@ -751,6 +751,11 @@ declare
   v_base integer := 0;
   v_kinds text[] := array['booking', 'period'];
   v_reason text;
+  -- The best-fit order of one product, place and window, kept for the
+  -- lines that share them.
+  v_rank_key text;
+  v_rank_now text;
+  v_ranked uuid[];
 begin
   -- 1. The caller, then the request -------------------------------------
   v_staff := platform_private.has_role(p_tenant_id, platform_private.booking_roles('reserve'));
@@ -1154,6 +1159,7 @@ begin
     v_pick_period := '{}';
     v_stale := '{}';
     v_short := array_fill(0, array[v_count]);
+    v_rank_key := null;
     begin
       -- Named units first, so no other line's pick takes one of them.
       for v_i in 1..v_count loop
@@ -1226,20 +1232,33 @@ begin
           from platform_private.free_units(
             v_product_ids[v_i], v_location_ids[v_i], v_periods[v_i]) f(id)
           where f.id <> all (v_exclude)
-            and not exists (
+            -- Only a unit this call picked already is looked for among the
+            -- picks (stage 5: a 200-line order looked through every pick for
+            -- every free unit of every line).
+            and case when f.id = any (v_pick_unit) then not exists (
               select 1 from unnest(v_pick_unit, v_pick_period, v_pick_line) t(u, period, line)
               where t.u = f.id and (
                 t.period && v_periods[v_i]
                 or tstzrange(v_starts[t.line], v_ends[t.line], '[]')
                   && tstzrange(v_starts[v_i], v_ends[v_i], '[]'))
-            );
+            ) else true end;
           v_take := least(v_quantities[v_i], greatest(v_free - v_demand, 0));
         else
           v_take := v_quantities[v_i];
         end if;
-        select coalesce(array_agg(x.id), '{}') into v_units
-        from (
-          select f.id
+        -- The free units in best-fit order, worked out once per product,
+        -- place and window in an attempt (stage 5): a group booking's lines
+        -- share them, and nothing this pick does changes them (the blocks
+        -- are written after it). Each line then takes the first ones no
+        -- earlier line of this call has taken for a time that overlaps or
+        -- touches its own.
+        v_rank_now := v_product_ids[v_i]::text || '|' || v_location_ids[v_i]::text || '|'
+          || v_periods[v_i]::text;
+        if v_rank_key is distinct from v_rank_now then
+          select coalesce(array_agg(f.id
+            order by before.ends desc nulls last, after.starts asc nulls last,
+              hashtext(f.id::text), f.id), '{}')
+          into v_ranked
           from platform_private.free_units(
             v_product_ids[v_i], v_location_ids[v_i], v_periods[v_i]) f(id)
           left join lateral (
@@ -1252,16 +1271,21 @@ begin
             from platform.unit_blocks b
             where b.unit_id = f.id and lower(b.period) >= upper(v_periods[v_i])
           ) after on true
-          where f.id <> all (v_exclude)
-            and not exists (
+          where f.id <> all (v_exclude);
+          v_rank_key := v_rank_now;
+        end if;
+        select coalesce(array_agg(x.id order by x.ord), '{}') into v_units
+        from (
+          select r.id, r.ord
+          from unnest(v_ranked) with ordinality r(id, ord)
+          where case when r.id = any (v_pick_unit) then not exists (
               select 1 from unnest(v_pick_unit, v_pick_period, v_pick_line) t(u, period, line)
-              where t.u = f.id and (
+              where t.u = r.id and (
                 t.period && v_periods[v_i]
                 or tstzrange(v_starts[t.line], v_ends[t.line], '[]')
                   && tstzrange(v_starts[v_i], v_ends[v_i], '[]'))
-            )
-          order by before.ends desc nulls last, after.starts asc nulls last,
-            hashtext(f.id::text), f.id
+            ) else true end
+          order by r.ord
           limit v_take
         ) x;
         if cardinality(v_units) < v_quantities[v_i] then
@@ -1383,12 +1407,20 @@ begin
 
       -- Under the locks: is each one still free?
       for v_i in 1..v_count loop
+        -- free_units()' rule asked of each picked unit alone (stage 5: it
+        -- listed every free unit of the product for every line, which was
+        -- most of a 200-line order's time). The unit is still this
+        -- product's at this place: a move_unit() needs its lock.
         select coalesce(array_agg(t.u), '{}') into v_units
         from unnest(v_pick_unit, v_pick_line) t(u, line)
         where t.line = v_i
-          and t.u not in (
-            select platform_private.free_units(
-              v_product_ids[v_i], v_location_ids[v_i], v_periods[v_i])
+          and not (
+            platform_private.unit_free_except(t.u, v_periods[v_i], '{}')
+            and exists (
+              select 1 from platform.units u
+              where u.id = t.u and u.product_id = v_product_ids[v_i]
+                and u.location_id = v_location_ids[v_i]
+            )
           );
         continue when cardinality(v_units) = 0;
         if v_i = any (v_named_line) then

@@ -602,3 +602,106 @@ describe("cancel_order's no-show against a date change (§14, stage 4)", () => {
     }
   });
 });
+
+/**
+ * One call commits while the other, having read the order without a lock,
+ * waits for the first one's locks: the order it read is gone by the time it
+ * holds the order's row. A race leaves that window to chance; this holds it
+ * open, so the re-read under the row is what decides.
+ */
+async function behind(first: Call, second: Call) {
+  const gate = await closedGate();
+  const held = `edit-held-${randomUUID().slice(0, 8)}`;
+  const waiting = `edit-waiting-${randomUUID().slice(0, 8)}`;
+  const run = ({ as, call }: Call, marker: string, wait: boolean) => {
+    const c = claims(as);
+    return sqlBackground(`
+      begin;
+      ${c ? `select set_config('request.jwt.claims', '${c}', true);` : ""}
+      select ${call}::text /* ${marker} */;
+      ${wait ? gate.wait(held) : ""}
+      commit;`);
+  };
+  const firstDone = run(first, held, true);
+  // The first call is done and waits at the gate, its locks held.
+  await until(
+    `select 'at gate' from pg_stat_activity
+     where state = 'active' and query like '%pg_advisory_xact_lock_shared%${held}%' and pid <> pg_backend_pid();`,
+    120_000,
+  );
+  const secondDone = run(second, waiting, false);
+  // The second has read the order and waits for the first one's locks.
+  await until(
+    `select 'waiting' from pg_stat_activity
+     where wait_event_type = 'Lock' and query like '%${waiting}%' and pid <> pg_backend_pid();`,
+    120_000,
+  );
+  await gate.open();
+  return (await Promise.all([firstDone, secondDone])).map(({ out, failed }) => {
+    const line = out
+      .split("\n")
+      .reverse()
+      .find((l) => l.startsWith("{"));
+    return { answer: line ? (JSON.parse(line) as Answer) : null, failed };
+  });
+}
+
+describe("the re-reads under the order's row, with the order changed while the call waits", () => {
+  it("save_order adding a rental read the order booked; a cancel lands first: try_again, nothing added to the cancelled order", async () => {
+    for (const shop of shops) {
+      const bike = await vehicle(shop, 2);
+      const b = await order(shop, [{ product: bike.id, from: minutes(600), to: minutes(1200), unit: bike.units[0] }]);
+      const [cancelled, saved] = await behind(
+        {
+          as: shop.members.manager.id,
+          call: `platform.cancel_order('${shop.id}', '${b.orderId}', 'customer', 'customer_request')`,
+        },
+        {
+          as: shop.members.staff.id,
+          call: `platform.save_order('${shop.id}', '${b.orderId}', ${json({
+            lines: [line(shop, bike.id, minutes(600), minutes(1200))],
+          })})`,
+        },
+      );
+      expect([cancelled.failed, saved.failed]).toEqual(["", ""]);
+      expect(cancelled.answer!.ok, JSON.stringify(cancelled)).toBe(true);
+      expect(saved.answer, JSON.stringify(saved)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(statusOf(b.orderId)).toBe("canceled");
+      expect(sql(`select count(*) from platform.rentals where order_id = '${b.orderId}';`).out).toBe("1");
+      expect(reservationStates(b.orderId)).toBe("cancelled");
+    }
+  });
+
+  it("cancel_order judged a no-show on the old pickup; a date change into the future lands first: try_again, no no-show", async () => {
+    for (const shop of shops) {
+      const bike = await vehicle(shop);
+      const made = await orderWithRental(
+        shop.id,
+        {
+          product_id: bike.id,
+          location_id: shop.locationId,
+          starts_at: minutes(-90).toISOString(),
+          ends_at: minutes(600).toISOString(),
+        },
+        { channel: "marketplace", mode: "instant" },
+      );
+      const [changed, cancelled] = await behind(
+        {
+          as: "service_role",
+          call: `platform.change_rental_dates('${shop.id}', '${made.orderId}', ${json({
+            rentals: [{ rental_id: made.rentalId, starts_at: minutes(240).toISOString(), ends_at: minutes(900).toISOString() }],
+          })})`,
+        },
+        {
+          as: "service_role",
+          call: `platform.cancel_order('${shop.id}', '${made.orderId}', 'customer', 'no_show')`,
+        },
+      );
+      expect([changed.failed, cancelled.failed]).toEqual(["", ""]);
+      expect(changed.answer!.ok, JSON.stringify(changed)).toBe(true);
+      expect(cancelled.answer, JSON.stringify(cancelled)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(statusOf(made.orderId)).toBe("booked");
+      expect(sql(`select no_show from platform.orders where id = '${made.orderId}';`).out).toBe("f");
+    }
+  });
+});
