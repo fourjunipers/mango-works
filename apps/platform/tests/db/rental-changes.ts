@@ -34,13 +34,26 @@ export const editReturnTime = call("edit_return_time");
 
 const t = (d: Date) => d.toISOString();
 
+/** A charge as the functions take it (store_charges()'s shape). */
+export type ChargeShape = {
+  kind: string;
+  priced_at: string;
+  total: number;
+  tax_total: number;
+  rate_groups: unknown[];
+  snapshot: Record<string, unknown>;
+  lines: Record<string, unknown>[];
+  due_at?: string;
+  deposit?: number;
+};
+
 /** A charge of `kind` with these lines, its total their sum. */
 export function charge(
   kind: string,
   lines: Record<string, unknown>[],
   more: Record<string, unknown> = {},
   snapshot: Record<string, unknown> = {},
-) {
+): ChargeShape {
   const total = lines.reduce((s, l) => s + Number(l.amount), 0);
   return {
     kind,

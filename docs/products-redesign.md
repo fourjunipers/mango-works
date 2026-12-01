@@ -1362,8 +1362,8 @@ Remainder of the period, with A the old bike and B the new, `period` its full le
 ```text
 B's remainder     = B's price for the period − B's price for the time used
 unused share of A = (A's list price for the period − A's list price for the time used) ÷ A's list price for the period
-paid remainder    = the amount actually paid for the period × unused share of A
-extra to pay      = B's remainder − paid remainder
+unused part       = the amount charged for the period × unused share of A   (⚑ 1: paid or not)
+extra to pay      = B's remainder − unused part
 ```
 
 - **Mark's example, pinned by a test.** A: ฿1,500 for two weeks, ฿3,000 a month. B: ฿1,700 and ฿3,500. Swap at two weeks, ฿3,000 paid. B's remainder = 3,500 − 1,700 = ฿1,800. Paid remainder = 3,000 × (1,500 ÷ 3,000) = ฿1,500. Extra = **฿300**.
@@ -1372,6 +1372,8 @@ extra to pay      = B's remainder − paid remainder
 - **How it is recorded.** The new period's list price is B's remainder and its charged price is the same, or the scaled amount when the discount is kept. The paid remainder is a separate credit line beside it ("Credit from Honda Click 125i, 14 unused days: −฿1,500"). The closed period keeps the amounts it was billed; only its end date changes. Each bike's revenue is then its own.
 - **Documents and VAT** (decision 27). The swap extra is a new payment, so it is a new tax invoice: the new period's line, the credit beside it, and VAT on what is paid now (§9.7). The first invoice is not touched. **A swap credit stays a credit: no credit note.** When the shop's choice for a cheaper bike is a **refund**, money leaves the company, and **the refund creates a credit note**; the VAT on it is worked out the same way, once, on the amount refunded.
 - Every division rounds once, half up to one minor unit, as elsewhere.
+
+**⚑ 1 (Mark, 26 Nov 2026; built in Phase 3 stage 6).** The unused part is credited whether or not the period was paid: the amount *charged* × the unused share, not the money received. "Paid remainder" in the examples above reads as "unused part" (`unusedCharged` in `@mango/core`); with the period paid, the two are the same.
 
 **Early return** (decision 26) is a swap to nothing. The period closes at the return time and the bike is released then; no new period opens. The unused part is the paid remainder of the swap formula (the amount paid × the unused share of the bike's list price for the period), and what happens to it follows the same shop settings as a swap to a cheaper bike: credit, refund or no charge. It runs through the same atomic step, with no new bike to block. For documents it follows the same rule as a swap: an unused part kept as a credit needs no credit note; one paid back as a refund creates a credit note; "no charge" creates neither.
 

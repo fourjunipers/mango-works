@@ -166,7 +166,8 @@ export function planBookedCharges(request: DiscountRequest): BookedPlan {
         // that its pickup falls in (the first, for a booking made at once).
         const home =
           line.span.start.getTime() >= from.getTime() &&
-          (line.span.start.getTime() < to.getTime() || index === cuts.length - 2);
+          (line.span.start.getTime() < to.getTime() ||
+            index === cuts.length - 2);
         if (home) lines.push(line);
         continue;
       }
@@ -177,7 +178,9 @@ export function planBookedCharges(request: DiscountRequest): BookedPlan {
         ...line,
         span: { ...line.span, start: new Date(start), end: new Date(end) },
         rentalStart:
-          start > line.span.start.getTime() ? line.span.start : line.rentalStart,
+          start > line.span.start.getTime()
+            ? line.span.start
+            : line.rentalStart,
       });
     }
     // An extra whose vehicle is not on this charge stands alone on it.

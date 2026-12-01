@@ -48,7 +48,13 @@ export type CreditLineRequest = CreditSource & {
   tax_amount: string;
 };
 
-type Group = { rate_bp: number; base: string; net: string; vat: string; gross: string };
+type Group = {
+  rate_bp: number;
+  base: string;
+  net: string;
+  vat: string;
+  gross: string;
+};
 
 export type RentalChargeRequest = {
   kind: "extension" | "swap" | "early_return";
@@ -70,14 +76,17 @@ const record = (value: Json | undefined): { [key: string]: Json } => {
 
 /** A stored rental-change snapshot without its `rental_change` key: the quote. */
 export function quoteOf(snapshot: Json): Json {
-  const { rental_change: _change, ...quote } = record(snapshot);
+  const quote = { ...record(snapshot) };
+  delete quote.rental_change;
   return quote;
 }
 
 function noDeposit(snapshot: StoredSnapshot) {
   const deposit = record(snapshot.deposit);
   if (deposit.amount !== "0")
-    throw new RangeError("A rental change carries no deposit (decision 37): price it with none");
+    throw new RangeError(
+      "A rental change carries no deposit (decision 37): price it with none",
+    );
 }
 
 /**
@@ -100,11 +109,20 @@ export function extensionChargesOf(
 function creditLines(
   credits: Array<CreditSource & { amount: bigint; taxRateBp: number | null }>,
   taxInclusive: boolean,
-): { lines: CreditLineRequest[]; groups: Group[]; gross: bigint; nonTaxable: bigint } {
+): {
+  lines: CreditLineRequest[];
+  groups: Group[];
+  gross: bigint;
+  nonTaxable: bigint;
+} {
   const byRate = new Map<number | null, typeof credits>();
   for (const credit of credits) {
-    if (credit.amount < BigInt(0)) throw new RangeError("A credit is given as its size");
-    byRate.set(credit.taxRateBp, [...(byRate.get(credit.taxRateBp) ?? []), credit]);
+    if (credit.amount < BigInt(0))
+      throw new RangeError("A credit is given as its size");
+    byRate.set(credit.taxRateBp, [
+      ...(byRate.get(credit.taxRateBp) ?? []),
+      credit,
+    ]);
   }
   const lines: CreditLineRequest[] = [];
   const groups: Group[] = [];
@@ -113,7 +131,8 @@ function creditLines(
   for (const [rate, members] of byRate) {
     const amounts = members.map((m) => m.amount);
     const base = amounts.reduce((a, b) => a + b, BigInt(0));
-    const vat = rate === null ? BigInt(0) : vatFor(base, rate, taxInclusive).vat;
+    const vat =
+      rate === null ? BigInt(0) : vatFor(base, rate, taxInclusive).vat;
     const shares = splitProportionally(vat, amounts);
     members.forEach((m, i) =>
       lines.push({
@@ -161,22 +180,28 @@ export function swapChargeOf(
   rentalOf: (lineId: string) => number | readonly number[],
   from: CreditSource,
   change: RentalChange & { option: NonNullable<RentalChange["option"]> },
-  rest: { amount: bigint; taxRateBp: number | null } = { amount: BigInt(0), taxRateBp: null },
+  rest: { amount: bigint; taxRateBp: number | null } = {
+    amount: BigInt(0),
+    taxRateBp: null,
+  },
 ): RentalChargeRequest {
   noDeposit(snapshot);
   const charge = bookingChargeOf(snapshot, rentalOf);
   const taxInclusive = snapshot.tax_inclusive === true;
-  const applied = (Array.isArray(snapshot.credits) ? snapshot.credits : []).map((stored) => {
-    const credit = record(stored);
-    return {
-      ...from,
-      kind: "credit" as const,
-      amount: `-${String(credit.amount)}`,
-      tax_rate_bp: typeof credit.tax_rate_bp === "number" ? credit.tax_rate_bp : null,
-      tax_inclusive: taxInclusive,
-      tax_amount: "0",
-    };
-  });
+  const applied = (Array.isArray(snapshot.credits) ? snapshot.credits : []).map(
+    (stored) => {
+      const credit = record(stored);
+      return {
+        ...from,
+        kind: "credit" as const,
+        amount: `-${String(credit.amount)}`,
+        tax_rate_bp:
+          typeof credit.tax_rate_bp === "number" ? credit.tax_rate_bp : null,
+        tax_inclusive: taxInclusive,
+        tax_amount: "0",
+      };
+    },
+  );
   let lines: RentalChargeRequest["lines"] = [...charge.lines, ...applied];
   let total = BigInt(charge.total);
   let tax = BigInt(charge.tax_total);
@@ -184,7 +209,9 @@ export function swapChargeOf(
   let nonTaxable = BigInt(String(snapshot.non_taxable ?? "0"));
   if (rest.amount > BigInt(0)) {
     if (total !== BigInt(0))
-      throw new RangeError("A rest is left over only when the credit covers the new period");
+      throw new RangeError(
+        "A rest is left over only when the credit covers the new period",
+      );
     if (change.leftover === undefined || change.leftover === "no_charge")
       throw new RangeError("A rest left over is kept as credit or refunded");
     const left = creditLines([{ ...from, ...rest }], taxInclusive);
@@ -201,7 +228,11 @@ export function swapChargeOf(
     total: total.toString(),
     tax_total: tax.toString(),
     rate_groups: groups,
-    snapshot: { ...snapshot, non_taxable: nonTaxable.toString(), rental_change: change },
+    snapshot: {
+      ...snapshot,
+      non_taxable: nonTaxable.toString(),
+      rental_change: change,
+    },
     lines,
   };
 }
@@ -220,7 +251,10 @@ export function earlyReturnChargeOf(input: {
   credits: Array<CreditSource & { amount: bigint; taxRateBp: number | null }>;
   inputs?: Json;
 }): RentalChargeRequest {
-  const change: RentalChange = { leftover: input.leftover, inputs: input.inputs ?? null };
+  const change: RentalChange = {
+    leftover: input.leftover,
+    inputs: input.inputs ?? null,
+  };
   if (input.leftover === "no_charge") {
     return {
       kind: "early_return",
@@ -238,10 +272,15 @@ export function earlyReturnChargeOf(input: {
     kind: "early_return",
     priced_at: input.pricedAt,
     total: (-made.gross).toString(),
-    tax_total: made.groups.reduce((s, g) => s + BigInt(g.vat), BigInt(0)).toString(),
+    tax_total: made.groups
+      .reduce((s, g) => s + BigInt(g.vat), BigInt(0))
+      .toString(),
     deposit: "0",
     rate_groups: made.groups as unknown as Json,
-    snapshot: { non_taxable: (-made.nonTaxable).toString(), rental_change: change },
+    snapshot: {
+      non_taxable: (-made.nonTaxable).toString(),
+      rental_change: change,
+    },
     lines: made.lines,
   };
 }

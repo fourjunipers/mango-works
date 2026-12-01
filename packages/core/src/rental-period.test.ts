@@ -516,9 +516,9 @@ describe("⚑ 1: the unused part is credited whether or not it was paid (Mark)",
       swapAmounts(period, BIKE_B).unusedCharged,
     );
     // Unpaid, the credit leaves the customer owing only the time used.
-    expect(thb("2500") - earlyReturn(period, "credit").settlement.creditKept).toBe(
-      thb("1250"),
-    );
+    expect(
+      thb("2500") - earlyReturn(period, "credit").settlement.creditKept,
+    ).toBe(thb("1250"));
   });
 });
 

@@ -43,7 +43,9 @@ const context = (input: QuoteInput) => ({
   ),
 });
 
-const invoice = (more: Partial<QuoteInput> & Pick<QuoteInput, "lines">): QuoteInput => ({
+const invoice = (
+  more: Partial<QuoteInput> & Pick<QuoteInput, "lines">,
+): QuoteInput => ({
   taxInclusive: true,
   couponsEnabled: false,
   deposit: { shop: { mode: "none" } },
@@ -53,14 +55,22 @@ const invoice = (more: Partial<QuoteInput> & Pick<QuoteInput, "lines">): QuoteIn
 /** What store_charges() adds up: each line's amount, plus its VAT when on top. */
 function linesAddUp(charge: RentalChargeRequest) {
   const gross = charge.lines.reduce(
-    (sum, l) => sum + BigInt(l.amount) + (l.tax_inclusive === false ? BigInt(l.tax_amount) : BigInt(0)),
+    (sum, l) =>
+      sum +
+      BigInt(l.amount) +
+      (l.tax_inclusive === false ? BigInt(l.tax_amount) : BigInt(0)),
     BigInt(0),
   );
-  const tax = charge.lines.reduce((sum, l) => sum + BigInt(l.tax_amount), BigInt(0));
+  const tax = charge.lines.reduce(
+    (sum, l) => sum + BigInt(l.tax_amount),
+    BigInt(0),
+  );
   const groups = charge.rate_groups as Array<{ gross: string; vat: string }>;
   expect(gross).toBe(BigInt(charge.total));
   expect(tax).toBe(BigInt(charge.tax_total));
-  expect(groups.reduce((s, g) => s + BigInt(g.vat), BigInt(0))).toBe(BigInt(charge.tax_total));
+  expect(groups.reduce((s, g) => s + BigInt(g.vat), BigInt(0))).toBe(
+    BigInt(charge.tax_total),
+  );
   expect(charge.deposit).toBe("0");
 }
 
@@ -86,12 +96,42 @@ describe.each([
       vehicle: true,
       rentalStart: at("2027-01-01"),
     };
-    const one = invoice({ taxInclusive, lines: [{ ...line, span: { start: at("2027-02-01"), end: at("2027-03-01"), timeZone: BANGKOK } }] });
-    const two = invoice({ taxInclusive, lines: [{ ...line, span: { start: at("2027-03-01"), end: at("2027-03-10"), timeZone: BANGKOK } }] });
+    const one = invoice({
+      taxInclusive,
+      lines: [
+        {
+          ...line,
+          span: {
+            start: at("2027-02-01"),
+            end: at("2027-03-01"),
+            timeZone: BANGKOK,
+          },
+        },
+      ],
+    });
+    const two = invoice({
+      taxInclusive,
+      lines: [
+        {
+          ...line,
+          span: {
+            start: at("2027-03-01"),
+            end: at("2027-03-10"),
+            timeZone: BANGKOK,
+          },
+        },
+      ],
+    });
     const charges = extensionChargesOf(
       [
-        { snapshot: snapshotQuote(one, context(one)), dueAt: at("2027-02-01").toISOString() },
-        { snapshot: snapshotQuote(two, context(two)), dueAt: at("2027-03-01").toISOString() },
+        {
+          snapshot: snapshotQuote(one, context(one)),
+          dueAt: at("2027-02-01").toISOString(),
+        },
+        {
+          snapshot: snapshotQuote(two, context(two)),
+          dueAt: at("2027-03-01").toISOString(),
+        },
       ],
       () => 0,
     );
@@ -113,15 +153,41 @@ describe.each([
       priceBeforeDiscount: thb(3100),
       charged: thb(3100),
     };
-    const dearer = { method: "per_period" as const, amount: thb(150), period: "day" as const };
+    const dearer = {
+      method: "per_period" as const,
+      amount: thb(150),
+      period: "day" as const,
+    };
     const swap = swapAmounts(period, dearer);
-    const settled = settleSwap(swap.remainder.fullPrice.newCharged, swap.unusedCharged, "credit");
+    const settled = settleSwap(
+      swap.remainder.fullPrice.newCharged,
+      swap.unusedCharged,
+      "credit",
+    );
     const input = invoice({
       taxInclusive,
-      lines: [{ id: "b", productId: "b", pricing: dearer, quantity: 1, taxRateBp: 700, vehicle: true, rentalStart: period.start, span: swap.span }],
-      credits: [{ id: "from-a", amount: settled.creditApplied, taxRateBp: 700 }],
+      lines: [
+        {
+          id: "b",
+          productId: "b",
+          pricing: dearer,
+          quantity: 1,
+          taxRateBp: 700,
+          vehicle: true,
+          rentalStart: period.start,
+          span: swap.span,
+        },
+      ],
+      credits: [
+        { id: "from-a", amount: settled.creditApplied, taxRateBp: 700 },
+      ],
     });
-    const charge = swapChargeOf(snapshotQuote(input, context(input)), () => 0, from, { option: "remainder" });
+    const charge = swapChargeOf(
+      snapshotQuote(input, context(input)),
+      () => 0,
+      from,
+      { option: "remainder" },
+    );
     linesAddUp(charge);
     const priced = quote(input);
     if (!priced.ok) throw new Error("unpriced");
@@ -129,7 +195,9 @@ describe.each([
     expect(charge.lines.map((l) => l.kind)).toEqual(["period", "credit"]);
     expect(BigInt(charge.lines[1].amount)).toBe(-settled.creditApplied);
     // The choice is kept beside the quote; the quote still reads.
-    expect((charge.snapshot as { rental_change: unknown }).rental_change).toEqual({ option: "remainder" });
+    expect(
+      (charge.snapshot as { rental_change: unknown }).rental_change,
+    ).toEqual({ option: "remainder" });
     expect(() => readSnapshot(quoteOf(charge.snapshot))).not.toThrow();
   });
 
@@ -144,14 +212,35 @@ describe.each([
       priceBeforeDiscount: thb(3100),
       charged: thb(3100),
     };
-    const cheaper = { method: "per_period" as const, amount: thb(50), period: "day" as const };
+    const cheaper = {
+      method: "per_period" as const,
+      amount: thb(50),
+      period: "day" as const,
+    };
     const swap = swapAmounts(period, cheaper);
-    const settled = settleSwap(swap.remainder.fullPrice.newCharged, swap.unusedCharged, "credit");
+    const settled = settleSwap(
+      swap.remainder.fullPrice.newCharged,
+      swap.unusedCharged,
+      "credit",
+    );
     expect(settled.creditKept > BigInt(0)).toBe(true);
     const input = invoice({
       taxInclusive,
-      lines: [{ id: "b", productId: "b", pricing: cheaper, quantity: 1, taxRateBp: 700, vehicle: true, rentalStart: period.start, span: swap.span }],
-      credits: [{ id: "from-a", amount: settled.creditApplied, taxRateBp: 700 }],
+      lines: [
+        {
+          id: "b",
+          productId: "b",
+          pricing: cheaper,
+          quantity: 1,
+          taxRateBp: 700,
+          vehicle: true,
+          rentalStart: period.start,
+          span: swap.span,
+        },
+      ],
+      credits: [
+        { id: "from-a", amount: settled.creditApplied, taxRateBp: 700 },
+      ],
     });
     const charge = swapChargeOf(
       snapshotQuote(input, context(input)),
@@ -162,16 +251,36 @@ describe.each([
     );
     linesAddUp(charge);
     expect(BigInt(charge.total) < BigInt(0)).toBe(true);
-    for (const g of charge.rate_groups as Array<{ gross: string; vat: string; net: string }>) {
-      expect(BigInt(g.gross) <= BigInt(0) && BigInt(g.vat) <= BigInt(0)).toBe(true);
+    for (const g of charge.rate_groups as Array<{
+      gross: string;
+      vat: string;
+      net: string;
+    }>) {
+      expect(BigInt(g.gross) <= BigInt(0) && BigInt(g.vat) <= BigInt(0)).toBe(
+        true,
+      );
     }
   });
 
   it("an early return: the unused part as credit lines, VAT once per rate group; no charge is a charge of 0", () => {
     const credits = [
       { ...from, amount: thb(1700), taxRateBp: 700 },
-      { ...from, rental: 1, product_id: "helmet", product_type: "gear", amount: thb(170), taxRateBp: 700 },
-      { ...from, rental: 1, product_id: "lock", product_type: "gear", amount: thb(30), taxRateBp: null },
+      {
+        ...from,
+        rental: 1,
+        product_id: "helmet",
+        product_type: "gear",
+        amount: thb(170),
+        taxRateBp: 700,
+      },
+      {
+        ...from,
+        rental: 1,
+        product_id: "lock",
+        product_type: "gear",
+        amount: thb(30),
+        taxRateBp: null,
+      },
     ];
     const charge = earlyReturnChargeOf({
       pricedAt: "2027-01-15T03:00:00.000Z",
@@ -180,9 +289,20 @@ describe.each([
       credits,
     });
     linesAddUp(charge);
-    expect(charge.lines.every((l) => l.kind === "credit" && BigInt(l.amount) <= BigInt(0))).toBe(true);
-    expect((charge.snapshot as { non_taxable: string }).non_taxable).toBe((-thb(30)).toString());
-    const none = earlyReturnChargeOf({ pricedAt: charge.priced_at, taxInclusive, leftover: "no_charge", credits });
+    expect(
+      charge.lines.every(
+        (l) => l.kind === "credit" && BigInt(l.amount) <= BigInt(0),
+      ),
+    ).toBe(true);
+    expect((charge.snapshot as { non_taxable: string }).non_taxable).toBe(
+      (-thb(30)).toString(),
+    );
+    const none = earlyReturnChargeOf({
+      pricedAt: charge.priced_at,
+      taxInclusive,
+      leftover: "no_charge",
+      credits,
+    });
     expect([none.total, none.lines.length]).toEqual(["0", 0]);
   });
 });
@@ -190,9 +310,26 @@ describe.each([
 it("a rental change never carries a deposit", () => {
   const input = invoice({
     deposit: { shop: { mode: "fixed_per_order", amount: thb(500) } },
-    lines: [{ id: "a", productId: "a", pricing: bikeA, quantity: 1, taxRateBp: null, vehicle: true, span: { start: at("2027-02-01"), end: at("2027-02-03"), timeZone: BANGKOK } }],
+    lines: [
+      {
+        id: "a",
+        productId: "a",
+        pricing: bikeA,
+        quantity: 1,
+        taxRateBp: null,
+        vehicle: true,
+        span: {
+          start: at("2027-02-01"),
+          end: at("2027-02-03"),
+          timeZone: BANGKOK,
+        },
+      },
+    ],
   });
   expect(() =>
-    extensionChargesOf([{ snapshot: snapshotQuote(input, context(input)), dueAt: "x" }], () => 0),
+    extensionChargesOf(
+      [{ snapshot: snapshotQuote(input, context(input)), dueAt: "x" }],
+      () => 0,
+    ),
   ).toThrow(/no deposit/);
 });

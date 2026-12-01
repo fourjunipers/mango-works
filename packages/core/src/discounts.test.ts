@@ -1026,15 +1026,21 @@ describe("the larger of the two, when they don't stack", () => {
     expect(fixedCapped.q.totals.total).toBe(thb("0"));
     // A 50% coupon (฿700) is capped the same way, as a fixed ฿400.
     const percentCapped = priced(ask(percent(5000), "1000"));
-    expect(percentCapped.decision.coupon).toMatchObject({ cappedTo: thb("400") });
-    const placed = percentCapped.decision.discounts.find((d) => d.id === COUPON_ID)!;
+    expect(percentCapped.decision.coupon).toMatchObject({
+      cappedTo: thb("400"),
+    });
+    const placed = percentCapped.decision.discounts.find(
+      (d) => d.id === COUPON_ID,
+    )!;
     expect([placed.amount, placed.percentBp]).toEqual([thb("400"), undefined]);
     // Room enough: untouched.
     const room = priced(ask(coupon({ amount: thb("300") }), "1000"));
     expect(room.decision.coupon).toMatchObject({ cappedTo: null });
     expect(room.q.totals.total).toBe(thb("100"));
     // The credit takes everything: the coupon is not applied, no use taken.
-    const none = decideDiscounts(request(ask(coupon({ amount: thb("300") }), "1400")));
+    const none = decideDiscounts(
+      request(ask(coupon({ amount: thb("300") }), "1400")),
+    );
     expect(none).toMatchObject({
       outcome: "decided",
       coupon: { applied: false, because: "takes_nothing" },

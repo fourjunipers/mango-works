@@ -669,7 +669,8 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
   const credits = base.credits ?? [];
   const fits = (discounts: Discount[]) => {
     const priced = quote({ ...base, discounts, credits: [] });
-    if (!priced.ok) throw new RangeError("An invoice that was priced can't be priced");
+    if (!priced.ok)
+      throw new RangeError("An invoice that was priced can't be priced");
     const bases = new Map<string, bigint>();
     for (const line of priced.lines) {
       const key = line.taxRateBp === null ? "none" : String(line.taxRateBp);
@@ -680,7 +681,9 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
       const key = credit.taxRateBp === null ? "none" : String(credit.taxRateBp);
       owed.set(key, (owed.get(key) ?? ZERO) + credit.amount);
     }
-    return [...owed].every(([key, amount]) => amount <= (bases.get(key) ?? ZERO));
+    return [...owed].every(
+      ([key, amount]) => amount <= (bases.get(key) ?? ZERO),
+    );
   };
   const fitted = (before: Discount[], after: Discount[]): Discount | null => {
     if (credits.length === 0) return couponDiscount;
@@ -688,8 +691,13 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
     if (fits(around(couponDiscount))) return couponDiscount;
     if (!fits([...before, ...after])) return couponDiscount; // quote() says why
     // What the coupon takes as it is: the most a capped one may take.
-    const whole = quote({ ...base, discounts: around(couponDiscount), credits: [] });
-    if (!whole.ok) throw new RangeError("An invoice that was priced can't be priced");
+    const whole = quote({
+      ...base,
+      discounts: around(couponDiscount),
+      credits: [],
+    });
+    if (!whole.ok)
+      throw new RangeError("An invoice that was priced can't be priced");
     let high = taken(whole);
     let low = ZERO;
     const capped = (amount: bigint): Discount => ({
@@ -713,7 +721,8 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
     // A coupon that takes 0 is not applied and uses no use (Mark, 18 Nov
     // 2026): its lines are free, or the returning discount took them all,
     // or the credits carried here leave it nothing (§5.3).
-    if (!placed) return notApplied("takes_nothing", without, returning !== null);
+    if (!placed)
+      return notApplied("takes_nothing", without, returning !== null);
     const withCoupon = [...before, placed, ...given];
     return taken(price(withCoupon)) === ZERO
       ? notApplied("takes_nothing", without, returning !== null)
@@ -743,7 +752,10 @@ export function decideDiscounts(request: DiscountRequest): DiscountDecision {
   const byReturning = option(without);
   const byCoupon = placed
     ? option(withCoupon)
-    : { priced: null, error: new QuoteError("credit_exceeds_base", "No room for the coupon") };
+    : {
+        priced: null,
+        error: new QuoteError("credit_exceeds_base", "No room for the coupon"),
+      };
   if (!byCoupon.priced) {
     if (!byReturning.priced) throw byCoupon.error;
     return notApplied("returning_discount_is_better", without, true);

@@ -104,10 +104,28 @@ describe("planBookedCharges (decision 17, M8)", () => {
 
   it("a 75-day rental is three month periods, date to date, each due at its start, adding up to the whole", () => {
     const plan = planned(planBookedCharges(request(75)));
-    expect(plan.charges.map((c) => [c.kind, c.start.toISOString(), c.end.toISOString()])).toEqual([
-      ["booking", bkk("2027-11-01").toISOString(), bkk("2027-12-01").toISOString()],
-      ["period", bkk("2027-12-01").toISOString(), bkk("2028-01-01").toISOString()],
-      ["period", bkk("2028-01-01").toISOString(), bkk("2028-01-15").toISOString()],
+    expect(
+      plan.charges.map((c) => [
+        c.kind,
+        c.start.toISOString(),
+        c.end.toISOString(),
+      ]),
+    ).toEqual([
+      [
+        "booking",
+        bkk("2027-11-01").toISOString(),
+        bkk("2027-12-01").toISOString(),
+      ],
+      [
+        "period",
+        bkk("2027-12-01").toISOString(),
+        bkk("2028-01-01").toISOString(),
+      ],
+      [
+        "period",
+        bkk("2028-01-01").toISOString(),
+        bkk("2028-01-15").toISOString(),
+      ],
     ]);
     expect(plan.charges.map((c) => c.dueAt.getTime())).toEqual(
       plan.charges.map((c) => c.start.getTime()),
@@ -122,12 +140,18 @@ describe("planBookedCharges (decision 17, M8)", () => {
     }).amount;
     expect(totals.reduce((a, b) => a + b, 0n)).toBe(whole);
     // A later period is a continuation of the rental.
-    expect(plan.charges[1].quote.lines[0].rentalStart).toEqual(bkk("2027-11-01"));
+    expect(plan.charges[1].quote.lines[0].rentalStart).toEqual(
+      bkk("2027-11-01"),
+    );
   });
 
   it("a percentage coupon applies to every booked period; its redemption is the sum of its amounts", () => {
     const plan = planned(
-      planBookedCharges(request(75, { coupon: coupon({ kind: "percent", percentBp: 1000, amount: null }) })),
+      planBookedCharges(
+        request(75, {
+          coupon: coupon({ kind: "percent", percentBp: 1000, amount: null }),
+        }),
+      ),
     );
     const id = "coupon:c1";
     const each = plan.charges.map((c) => took(c.quote, id));
@@ -147,12 +171,18 @@ describe("planBookedCharges (decision 17, M8)", () => {
   it("minimum spend is judged on the whole booked rental, not one month", () => {
     // ฿7,400 booked; each month is ฿3,000 or less.
     const plan = planned(
-      planBookedCharges(request(75, { coupon: coupon({ minSpend: thb("5000") }) })),
+      planBookedCharges(
+        request(75, { coupon: coupon({ minSpend: thb("5000") }) }),
+      ),
     );
     expect(plan.decision.coupon).toMatchObject({ applied: true });
     expect(plan.couponAmount).toBe(thb("500"));
     // A month alone would be refused.
-    expect(planBookedCharges(request(30, { coupon: coupon({ minSpend: thb("5000") }) }))).toMatchObject({
+    expect(
+      planBookedCharges(
+        request(30, { coupon: coupon({ minSpend: thb("5000") }) }),
+      ),
+    ).toMatchObject({
       outcome: "refused",
       reason: "below_minimum",
     });
@@ -161,10 +191,16 @@ describe("planBookedCharges (decision 17, M8)", () => {
   it("the deposit is asked once, on the first charge", () => {
     const plan = planned(
       planBookedCharges(
-        request(75, { deposit: { shop: { mode: "fixed_per_order", amount: thb("2000") } } }),
+        request(75, {
+          deposit: { shop: { mode: "fixed_per_order", amount: thb("2000") } },
+        }),
       ),
     );
-    expect(plan.charges.map((c) => priced(c.quote).deposit.amount)).toEqual([thb("2000"), 0n, 0n]);
+    expect(plan.charges.map((c) => priced(c.quote).deposit.amount)).toEqual([
+      thb("2000"),
+      0n,
+      0n,
+    ]);
   });
 
   it("flat-fee extras go on the first charge; time-priced extras follow each month", () => {
@@ -178,7 +214,9 @@ describe("planBookedCharges (decision 17, M8)", () => {
       vehicle: false,
       extraOf: { lineId: "scooter", includedQuantity: 0 },
     });
-    const plan = planned(planBookedCharges(request(75, { lines: [helmet, phone] })));
+    const plan = planned(
+      planBookedCharges(request(75, { lines: [helmet, phone] })),
+    );
     expect(plan.charges.map((c) => c.quote.lines.map((l) => l.id))).toEqual([
       ["scooter", "helmet", "phone"],
       ["scooter", "phone"],
@@ -187,7 +225,9 @@ describe("planBookedCharges (decision 17, M8)", () => {
   });
 
   it("a refused coupon is answered as decideDiscounts answers it", () => {
-    expect(planBookedCharges(request(75, { coupon: coupon({ active: false }) }))).toMatchObject({
+    expect(
+      planBookedCharges(request(75, { coupon: coupon({ active: false }) })),
+    ).toMatchObject({
       outcome: "refused",
       reason: "not_active",
     });
