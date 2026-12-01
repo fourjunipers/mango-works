@@ -1378,12 +1378,13 @@ alter function platform.extend_rental(uuid, uuid, uuid, jsonb) set lock_timeout 
 -- charge: the new bike's period line from the swap time to the end of the
 -- period it falls in (the same end, §9.19), and the old period's unused
 -- part as a 'credit' line beside it, charged × unused share, credited
--- whether or not it was paid (⚑ 1). Its snapshot says the pricing option
--- ("option": remainder, prorated, no_charge or manual, as the shop allows;
--- "manual_reason" with a manual amount) and, for a total below 0 (a
--- cheaper bike), what happens to the rest ("leftover": credit, refund or
--- no_charge, as the shop allows; a refund is then recorded with
--- record_refund(), by whoever may refund). The deposit is never moved
+-- whether or not it was paid (⚑ 1). Its snapshot (the quote's) carries the
+-- staff's choice under "rental_change", a key readers take off before
+-- readSnapshot(), which knows a quote's keys only: "option" (remainder,
+-- prorated, no_charge or manual, as the shop allows; "manual_reason" with a
+-- manual amount) and, for a total below 0 (a cheaper bike), "leftover"
+-- (credit, refund or no_charge, as the shop allows; a refund is then
+-- recorded with record_refund(), by whoever may refund). The deposit is never moved
 -- (decision 37): a difference between the bikes' deposits is shown, not
 -- charged.
 -- p_request: { "unit_id", "was_unit_id", "at" (optional, now), "repair"
@@ -1464,11 +1465,11 @@ begin
   perform platform_private.store_charges(
     p_tenant_id, p_order_id, v_currency, jsonb_build_array(v_charge), null, 200, false,
     array['swap']);
-  v_option := v_charge -> 'snapshot' ->> 'option';
-  v_leftover := v_charge -> 'snapshot' ->> 'leftover';
+  v_option := v_charge -> 'snapshot' -> 'rental_change' ->> 'option';
+  v_leftover := v_charge -> 'snapshot' -> 'rental_change' ->> 'leftover';
   if v_option is null
-    or (v_option = 'manual' and length(btrim(coalesce(v_charge -> 'snapshot' ->> 'manual_reason', '')))
-      not between 1 and 500)
+    or (v_option = 'manual' and length(btrim(coalesce(
+      v_charge -> 'snapshot' -> 'rental_change' ->> 'manual_reason', ''))) not between 1 and 500)
     or (platform_private.json_int(v_charge, 'total', 'invalid_charge') < 0 and v_leftover is null)
   then
     raise exception 'invalid_charge' using errcode = '22023';
@@ -1774,9 +1775,10 @@ alter function platform.swap_rental_unit(uuid, uuid, uuid, jsonb) set lock_timeo
 -- or not it was paid: ⚑ 1's rule for a swap, chosen for early returns too
 -- (an early return is a swap to nothing, decision 26; with credit applied
 -- automatically, ⚑ 4, an unpaid customer then owes only the time used, as a
--- paid one does)**. Its snapshot says what happens to it ("leftover":
--- credit, refund or no_charge, as the shop allows); under no_charge the
--- charge is 0. A credit pays the order's open charges first (§6.4); what is
+-- paid one does)**. Its snapshot's "rental_change" says what happens to it
+-- ("leftover": credit, refund or no_charge, as the shop allows) with the
+-- inputs it was worked out from (§5.3: stored, never recomputed); under
+-- no_charge the charge is 0. A credit pays the order's open charges first (§6.4); what is
 -- left is the customer's credit, refunded with record_refund() by whoever
 -- may refund (staff without staff_can_refund leave it for a manager, §3.10):
 -- the answer's "refund_due" says how much, when the choice was refund.
@@ -1841,7 +1843,7 @@ begin
   perform platform_private.store_charges(
     p_tenant_id, p_order_id, v_currency, jsonb_build_array(v_charge), null, 200, false,
     array['early_return']);
-  v_leftover := v_charge -> 'snapshot' ->> 'leftover';
+  v_leftover := v_charge -> 'snapshot' -> 'rental_change' ->> 'leftover';
   if v_leftover is null
     or platform_private.json_int(v_charge, 'total', 'invalid_charge') > 0
     or exists (

@@ -110,7 +110,8 @@ export function extension(
 
 /**
  * A swap charge: the new bike's period line from `at` to `periodEnd`, the
- * old bike's unused part as a credit line beside it.
+ * old bike's unused part as a credit line beside it; `snapshot` is the
+ * staff's choice, stored under the snapshot's "rental_change".
  */
 export function swapCharge(
   newProduct: string,
@@ -125,8 +126,7 @@ export function swapCharge(
   if (credit !== 0) lines.push(creditOf(0, oldProduct, at, periodEnd, credit));
   const total = newAmount - Math.abs(credit);
   return charge("swap", lines, {}, {
-    ...(total < 0 ? { leftover: "credit" } : {}),
-    ...snapshot,
+    rental_change: { ...(total < 0 ? { leftover: "credit" } : {}), ...snapshot },
   });
 }
 
@@ -142,7 +142,7 @@ export function earlyCharge(
     "early_return",
     credit === 0 ? [] : [creditOf(0, productId, at, periodEnd, credit)],
     {},
-    { leftover },
+    { rental_change: { leftover } },
   );
 }
 

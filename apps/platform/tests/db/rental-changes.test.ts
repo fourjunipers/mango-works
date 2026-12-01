@@ -169,6 +169,18 @@ describe("extend_rental (§6.1)", () => {
       charges: gap,
     });
     expect(bad.error?.message).toBe("invalid_charge");
+    // Due at the right time, but its line starts a day late: refused too.
+    const late = extension(r.bike.id, r.endsAt, newEnd, 3000, [cut]);
+    late[1] = { ...late[1], lines: [{ ...late[1].lines[0], period_start: t(day(51)) }] };
+    expect(
+      (
+        await extendRental(staff(), shop, r.orderId, r.rentalIds[0], {
+          ends_at: t(newEnd),
+          was_ends_at: t(r.endsAt),
+          charges: late,
+        })
+      ).error?.message,
+    ).toBe("invalid_charge");
     const done = await answer(
       extendRental(staff(), shop, r.orderId, r.rentalIds[0], {
         ends_at: t(newEnd),
@@ -610,6 +622,10 @@ describe("edit_return_time (§6.3, decision 7)", () => {
       snapshot: { non_taxable: -500 },
       lines: [{ rental: 0, kind: "credit", product_id: r.bike.id, product_type: "vehicle", amount: -500 }],
     };
+    // A difference of another amount than the change is refused the same way.
+    expect(
+      await answer(ask({ ...difference, total: -400, snapshot: { non_taxable: -400 }, lines: [{ ...difference.lines[0], amount: -400 }] })),
+    ).toMatchObject({ ok: false, reason: "difference_needed", amount: -500 });
     expect(await answer(ask(difference))).toMatchObject({ ok: true, with_money: true });
     const m = await money(shop, r.orderId);
     expect([m.balance, m.open, m.credit]).toEqual([-500, 0, 500]);
