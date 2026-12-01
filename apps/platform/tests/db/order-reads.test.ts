@@ -758,6 +758,13 @@ describe("order_list: filters, search, paging, per role", () => {
   it("shortage, at risk, overdue, channel", async () => {
     expect(await listed(shop, { shortage: true })).toEqual([ids.shortage]);
     expect(await listed(shop, { at_risk: true })).toEqual([ids.risk]);
+    // The row's own flags, without a filter (worked out for the page's rows).
+    const all = await orderList(staff(shop), shop, { page_size: 100 });
+    const flags = (id: string) => all.rows.find((r) => r.id === id)!;
+    expect(flags(ids.risk).at_risk).toBe(true);
+    expect(flags(ids.reserved).at_risk).toBe(false);
+    expect(flags(ids.overdue).overdue).toBe(true);
+    expect(flags(ids.shortage).shortage).toBe(true);
     expect(await listed(shop, { overdue: true })).toEqual([ids.overdue]);
     expect(await listed(shop, { channels: ["marketplace"] })).toEqual([
       ids.marketplace,

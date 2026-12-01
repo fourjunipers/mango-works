@@ -122,7 +122,8 @@ function seed(t: TestTenant) {
     commit;
     analyze platform.orders; analyze platform.rentals; analyze platform.reservations;
     analyze platform.unit_blocks; analyze platform.order_charges; analyze platform.payments;
-    analyze platform.customers; analyze platform.units;`);
+    analyze platform.customers; analyze platform.units; analyze platform.order_lines;
+    analyze platform.payment_allocations; analyze platform.products; analyze platform.locations;`);
   if (done.failed) throw new Error(done.failed);
 }
 

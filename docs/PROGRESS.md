@@ -82,7 +82,7 @@ The eighth build stage of Phase 3 (`docs/phase-3-plan.md` §8 row 7, §2.6, §3.
 | `product_orders` | 50 ms | 3 ms |
 | `timeline`, 7 days | 300 ms | 32 ms |
 
-  On this machine the times swing up to 2× when another stack runs tests; CI runs them on its own.
+  On this machine the times swing up to 2× when another stack runs tests; CI runs them on its own. **On CI's second run** (after the whole database suite, statistics not current), the list's first page and "at risk and unpaid" took 251 and 284 ms on every try (76 and 97 ms on the first run, same SQL): the page's rows each called `at_risk()` for their order. The page now works out its orders at risk in one call, and the speed test's seed analyzes every table it writes.
 - **`lib/order-view-read.test.ts`** (8): the mapper's rules.
 - On a fresh `supabase db reset`: the three new files with `caller-functions`, `default-grants`, `lock-strength`, `charge-writers`, `order-status`, `payments` and `tenant-isolation`, 237 of 237 (220 s). Unit suites: platform 754 (with the mapper's 8), marketplace 370, `@mango/core` 756, `@mango/booking` 53, `@mango/db` 11; typecheck and lint clean. CI runs the whole database suite.
 

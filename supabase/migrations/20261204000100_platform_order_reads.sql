@@ -707,6 +707,7 @@ declare
   v_shortage_ids uuid[];
   v_overdue_ids uuid[];
   v_ids uuid[];
+  v_page_risk uuid[];
   v_total bigint;
   v_answer jsonb;
 begin
@@ -881,6 +882,11 @@ begin
   into v_ids, v_total
   from page pg;
 
+  -- The page's orders at risk, in one call (one at_risk() per row cost up
+  -- to 7 ms each on a database with stale statistics).
+  v_page_risk := coalesce(v_risk_ids, array(
+    select distinct a.order_id from platform_private.at_risk(p_tenant_id, v_now) a));
+
   -- The page's rows, each with its derived facts, by the same rules as
   -- the set-based helpers above (order_state(), order_balance(), at_risk()).
   select jsonb_build_object(
@@ -934,8 +940,7 @@ begin
           select 1 from platform.reservations r
           where r.tenant_id = p_tenant_id and r.booking_id = o.id
             and r.state = 'out' and r.ends_at < v_now) as overdue,
-        exists (
-          select 1 from platform_private.at_risk(p_tenant_id, v_now, o.id)) as at_risk,
+        o.id = any (v_page_risk) as at_risk,
         (select coalesce(min(n.starts_at) filter (where n.status <> 'canceled'), min(n.starts_at))
          from platform.rentals n where n.tenant_id = p_tenant_id and n.order_id = o.id)
           as first_pickup,
