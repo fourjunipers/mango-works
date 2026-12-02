@@ -71,3 +71,40 @@ describe("the Resend transport", () => {
     }
   });
 });
+
+describe("the same key with other words (Resend's 409)", () => {
+  it("the fake refuses it as Resend does: answered as a repeat, nothing sent again", async () => {
+    const fake = new FakeTransport();
+    await fake.send(email("outbox-t-5"), { timeoutMs: 30_000 });
+    const other = { ...email("outbox-t-5"), subject: "another language" };
+    const answered = await fake.send(other, { timeoutMs: 30_000 });
+    expect(answered).toEqual({ id: "", repeat: true });
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.conflicts).toBe(1);
+  });
+
+  it("the Resend transport answers 409 invalid_idempotent_request as a repeat; any other 409 is an error (tried again later)", async () => {
+    const { resendTransport } = await import("./transport");
+    const { vi } = await import("vitest");
+    const answers = [
+      { name: "invalid_idempotent_request", message: "different payload" },
+      { name: "concurrent_idempotent_requests", message: "in flight" },
+    ];
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify(answers.shift()), { status: 409 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const transport = resendTransport("not-a-real-key");
+      expect(
+        await transport.send(email("outbox-t-6"), { timeoutMs: 1_000 }),
+      ).toEqual({ id: "", repeat: true });
+      await expect(
+        transport.send(email("outbox-t-6"), { timeoutMs: 1_000 }),
+      ).rejects.toThrow(/409/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -2054,12 +2054,12 @@
     "endOfRental": {
       "subject": "Your rental from {shop} has ended",
       "ended": "Your rental of {items} ended at {endsAt}.",
-      "returnIt": "Please bring it back to {shop}. To keep it longer, reply to this email or contact the shop to extend your rental."
+      "returnIt": "{count, plural, one {Please bring it back to {shop}. To keep it longer,} other {Please bring them back to {shop}. To keep them longer,}} reply to this email or contact the shop to extend your rental."
     },
     "overdueCustomer": {
       "subject": "Your rental from {shop} is overdue",
       "late": "Your rental of {items} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late.",
-      "returnIt": "Please bring it back to {shop} as soon as you can, or contact the shop to extend. A late return may be charged."
+      "returnIt": "{count, plural, one {Please bring it back} other {Please bring them back}} to {shop} as soon as you can, or contact the shop to extend. A late return may be charged."
     },
     "overdueStaff": {
       "subject": "Overdue: order #{number}, {days, plural, one {# day} other {# days}} late",

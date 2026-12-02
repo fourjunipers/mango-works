@@ -83,6 +83,9 @@ export function wordMessage(message: ClaimedMessage): Worded {
   const plate = (p: unknown) => str(p) || t("noPlate");
   // The rentals a message is about (one message per order, Mark, 2 Dec
   // 2026), as one list in the reader's language: "A, B and C".
+  // How many rentals the message lists: "bring it back" or "them".
+  const count = () =>
+    Array.isArray(facts.rentals) ? Math.max(1, facts.rentals.length) : 1;
   const items = () => {
     const rentals = Array.isArray(facts.rentals)
       ? (facts.rentals as Record<string, unknown>[])
@@ -109,7 +112,7 @@ export function wordMessage(message: ClaimedMessage): Worded {
           items: items(),
           endsAt: when(facts.ends_at),
         }),
-        t("endOfRental.returnIt", { shop }),
+        t("endOfRental.returnIt", { shop, count: count() }),
         t("order", { number: num(facts.order_number) }),
         footer,
       ]);
@@ -121,7 +124,7 @@ export function wordMessage(message: ClaimedMessage): Worded {
           endsAt: when(facts.ends_at),
           days: num(facts.days_overdue),
         }),
-        t("overdueCustomer.returnIt", { shop }),
+        t("overdueCustomer.returnIt", { shop, count: count() }),
         t("order", { number: num(facts.order_number) }),
         footer,
       ]);

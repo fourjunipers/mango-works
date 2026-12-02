@@ -18,13 +18,15 @@
  *    a timeout shorter than what is left of the lease, so a message is never
  *    still being sent when the next run may claim it again;
  *  - every attempt at a message carries the same idempotency key
- *    (`outbox-<id>`): when a send was accepted but its outcome could not be
- *    recorded (the database call failed, the run stopped), the next run's
- *    send is answered by the provider with the first result and nothing is
- *    sent again.
+ *    (`outbox-<environment>-<id>`): when a send was accepted but its outcome
+ *    could not be recorded (the database call failed, the run stopped), the
+ *    next run's send is answered by the provider with the first result, or
+ *    refused as a repeat with other words (Resend's 409
+ *    invalid_idempotent_request, after the customer's language changed),
+ *    and nothing is sent again: both count as sent.
  */
 import { retryAt } from "./backoff";
-import type { SenderConfig } from "./config";
+import { outboxKey, type SenderConfig } from "./config";
 import type {
   ClaimedMessage,
   EmailTransport,
@@ -82,6 +84,9 @@ export async function sendDueMessages(
   if (!options.config.enabled) return report;
   const from = options.config.from;
   if (!from) throw new Error("EMAIL_FROM must be set when EMAIL_SENDING is on");
+  const environment = options.config.environment;
+  if (!environment)
+    throw new Error("OUTBOX_ENVIRONMENT must be set when EMAIL_SENDING is on");
 
   const now = options.now ?? (() => new Date());
   const clock = options.clock ?? (() => performance.now());
@@ -106,13 +111,27 @@ export async function sendDueMessages(
       break;
     }
     const timeoutMs = Math.min(SEND_TIMEOUT_MS, remaining - LEASE_MARGIN_MS);
-    const outcome = await sendOne(message, from, options, now, timeoutMs);
+    const outcome = await sendOne(
+      message,
+      from,
+      environment,
+      options,
+      now,
+      timeoutMs,
+    );
     try {
       await options.store.finish(message.id, message.attempt, outcome);
-    } catch {
+    } catch (cause) {
       // Not recorded: the message stays claimed until its lease is over,
       // then the next run tries it again under the same idempotency key.
+      // Said in the log, with the message's id and what went wrong only (no
+      // address, no words: review of PR 105).
       report.unrecorded++;
+      console.error(
+        `outbox: could not record message ${message.id} (attempt ${message.attempt}, ${outcome.outcome}): ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`,
+      );
       continue;
     }
     report[
@@ -129,6 +148,7 @@ export async function sendDueMessages(
 async function sendOne(
   message: ClaimedMessage,
   from: string,
+  environment: string,
   options: SendOptions,
   now: () => Date,
   timeoutMs: number,
@@ -148,7 +168,7 @@ async function sendOne(
         to: message.to,
         ...(message.reply_to ? { replyTo: message.reply_to } : {}),
         ...words,
-        idempotencyKey: `outbox-${message.id}`,
+        idempotencyKey: outboxKey(environment, message.id),
       },
       { timeoutMs },
     );

@@ -32,6 +32,17 @@ export function resendTransport(apiKey: string): EmailTransport {
         }),
         signal: AbortSignal.timeout(limits.timeoutMs),
       });
+      // The key was used before with another body (the words changed since,
+      // e.g. the customer's language): Resend sent the first and refuses
+      // this one. It was delivered once: sent (re-check of PR 105). Any
+      // other 409 (the same key still in flight) is tried again later.
+      if (response.status === 409) {
+        const body = (await response.json().catch(() => ({}))) as {
+          name?: string;
+        };
+        if (body.name === "invalid_idempotent_request")
+          return { id: "", repeat: true };
+      }
       if (!response.ok)
         throw new Error(`Resend answered HTTP ${response.status}`);
       const body = (await response.json()) as { id?: string };
@@ -53,7 +64,9 @@ export class FakeClock {
  * The provider, faked as Resend behaves:
  *  - an idempotency key it has accepted before is answered with the first
  *    result, and nothing is sent again (`sent` holds each email once;
- *    `repeats` counts the answered repeats);
+ *    `repeats` counts the answered repeats); the same key with another body
+ *    is refused (Resend's 409 invalid_idempotent_request), which the real
+ *    transport answers as a repeat: so does this one (`conflicts`);
  *  - `failures` makes the next n sends fail before anything is accepted;
  *  - `latencyMs` is how long a send takes on `clock`; a send that takes
  *    longer than its timeout is aborted by the caller, but, as with a real
@@ -64,9 +77,10 @@ export class FakeClock {
 export class FakeTransport implements EmailTransport {
   readonly sent: Email[] = [];
   readonly timeouts: number[] = [];
-  private readonly accepted = new Map<string, string>();
+  private readonly accepted = new Map<string, { id: string; body: string }>();
   attempts = 0;
   repeats = 0;
+  conflicts = 0;
   failures = 0;
   latencyMs = 0;
   beforeSend?: (email: Email, call: number) => Promise<void>;
@@ -81,11 +95,16 @@ export class FakeTransport implements EmailTransport {
       throw new Error("fake transport: provider unavailable");
     }
     await this.beforeSend?.(email, call);
+    const body = JSON.stringify({ ...email, idempotencyKey: undefined });
     const known = this.accepted.get(email.idempotencyKey);
-    const id = known ?? `fake-${this.sent.length + 1}`;
+    const id = known?.id ?? `fake-${this.sent.length + 1}`;
+    if (known && known.body !== body) {
+      this.conflicts++;
+      return { id: "", repeat: true };
+    }
     if (known) this.repeats++;
     else {
-      this.accepted.set(email.idempotencyKey, id);
+      this.accepted.set(email.idempotencyKey, { id, body });
       this.sent.push(email);
     }
     if (this.latencyMs > limits.timeoutMs) {

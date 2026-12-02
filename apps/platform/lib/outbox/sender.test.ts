@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_ATTEMPTS, retryAt } from "./backoff";
-import { senderConfig } from "./config";
+import { outboxKey, senderConfig } from "./config";
 import { sendDueMessages } from "./sender";
 import { FakeTransport } from "./transport";
 import type { ClaimedMessage, Outcome, OutboxStore } from "./types";
@@ -56,7 +56,11 @@ function memoryStore(messages: ClaimedMessage[]) {
   return { store, finished, claims: () => claims };
 }
 
-const ON = { enabled: true, from: "Mango Works <sender@example.test>" };
+const ON = {
+  enabled: true,
+  from: "Mango Works <sender@example.test>",
+  environment: "test",
+};
 
 describe("the switch (decision 28)", () => {
   it("is on only for EMAIL_SENDING=on", () => {
@@ -71,7 +75,7 @@ describe("the switch (decision 28)", () => {
     const memory = memoryStore([message()]);
     const fake = new FakeTransport();
     const report = await sendDueMessages({
-      config: { enabled: false, from: null },
+      config: { enabled: false, from: null, environment: null },
       store: memory.store,
       transport: fake,
     });
@@ -91,7 +95,7 @@ describe("the switch (decision 28)", () => {
   it("on without a sender address: refuses to start", async () => {
     await expect(
       sendDueMessages({
-        config: { enabled: true, from: null },
+        config: { enabled: true, from: null, environment: "test" },
         store: memoryStore([]).store,
         transport: new FakeTransport(),
       }),
@@ -120,8 +124,8 @@ describe("sending", () => {
     });
     // Each attempt at a message carries its key, the same every time.
     expect(fake.sent.map((e) => e.idempotencyKey)).toEqual([
-      "outbox-1",
-      "outbox-2",
+      "outbox-test-1",
+      "outbox-test-2",
     ]);
     expect(fake.sent[0]).toMatchObject({
       from: ON.from,
@@ -172,6 +176,80 @@ describe("sending", () => {
       { outcome: "failed", error: "no_address" },
       { outcome: "failed", error: "channel_not_built" },
     ]);
+  });
+});
+
+describe("the re-check of PR 105", () => {
+  it("the key names the environment: OUTBOX_ENVIRONMENT from server config, letters, digits and dashes", () => {
+    expect(senderConfig({ OUTBOX_ENVIRONMENT: "staging" }).environment).toBe(
+      "staging",
+    );
+    expect(senderConfig({ OUTBOX_ENVIRONMENT: " live " }).environment).toBe(
+      "live",
+    );
+    expect(senderConfig({}).environment).toBeNull();
+    expect(senderConfig({ OUTBOX_ENVIRONMENT: "a b" }).environment).toBeNull();
+    expect(senderConfig({ OUTBOX_ENVIRONMENT: "x:1" }).environment).toBeNull();
+    expect(outboxKey("live", 42)).toBe("outbox-live-42");
+  });
+
+  it("sending on with no environment set: refuses to start, nothing claimed", async () => {
+    const memory = memoryStore([message()]);
+    await expect(
+      sendDueMessages({
+        config: { ...ON, environment: null },
+        store: memory.store,
+        transport: new FakeTransport(),
+      }),
+    ).rejects.toThrow(/OUTBOX_ENVIRONMENT/);
+    expect(memory.claims()).toBe(0);
+  });
+
+  it("a finish that fails is counted unrecorded and logged with the message's id, never its address or words", async () => {
+    const memory = memoryStore([message({ id: 7 })]);
+    memory.store.finish = async () => {
+      throw new Error("connection reset");
+    };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const report = await sendDueMessages({
+        config: ON,
+        store: memory.store,
+        transport: new FakeTransport(),
+        now: () => NOW,
+      });
+      expect(report).toMatchObject({ sent: 0, unrecorded: 1 });
+      expect(logged).toHaveBeenCalledTimes(1);
+      const line = String(logged.mock.calls[0]![0]);
+      expect(line).toBe(
+        "outbox: could not record message 7 (attempt 1, sent): connection reset",
+      );
+      expect(line).not.toContain("example.test");
+      expect(line).not.toContain("Honda");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("several rentals: bring them back, in English and Thai", () => {
+    const rentals = [
+      { rental_id: "a", product_name: "Click", plate: "AB-1" },
+      { rental_id: "b", product_name: "PCX", plate: "AB-2" },
+    ];
+    const payload = { ...message().payload, rentals };
+    expect(wordMessage(message()).text).toContain("Please bring it back");
+    expect(wordMessage(message({ payload })).text).toContain(
+      "Please bring them back to Riverside Rentals. To keep them longer,",
+    );
+    expect(
+      wordMessage(message({ kind: "overdue_customer", payload })).text,
+    ).toContain("Please bring them back to Riverside Rentals as soon");
+    expect(wordMessage(message({ payload, language: "th" })).text).toContain(
+      "กรุณานำทั้ง 2 รายการมาคืนที่ Riverside Rentals",
+    );
+    expect(wordMessage(message({ language: "th" })).text).toContain(
+      "กรุณานำมาคืนที่ Riverside Rentals",
+    );
   });
 });
 
