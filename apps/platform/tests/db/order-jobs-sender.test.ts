@@ -8,7 +8,15 @@
  * Every run is limited to this file's shop (tenantId), so other files' rows
  * are never claimed.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   createTenant,
   deleteTenant,
@@ -48,7 +56,11 @@ afterAll(async () => {
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const plus = (d: Date, ms: number) => new Date(d.getTime() + ms);
-const ON = { enabled: true, from: "Mango Works <sender@example.test>" };
+const ON = {
+  enabled: true,
+  from: "Mango Works <sender@example.test>",
+  environment: "test",
+};
 
 /** The database store, counting its claims. */
 function countingStore() {
@@ -67,7 +79,11 @@ function countingStore() {
 const run = (
   transport: FakeTransport,
   now: Date,
-  config: { enabled: boolean; from: string | null } = ON,
+  config: {
+    enabled: boolean;
+    from: string | null;
+    environment: string | null;
+  } = ON,
   store: OutboxStore = databaseOutboxStore(),
 ) =>
   sendDueMessages({
@@ -96,7 +112,7 @@ describe("sending off (Phase 3): nothing reaches the transport", () => {
     const report = await run(
       fake,
       plus(end, 2 * MINUTE),
-      { enabled: false, from: null },
+      { enabled: false, from: null, environment: null },
       store,
     );
     expect(report).toEqual({
@@ -382,6 +398,44 @@ describe("sending on (against the fake transport)", () => {
     ).toHaveLength(1);
     expect(fake.repeats).toBe(1);
     expect(rowOf(r.orderId)).toMatchObject({ status: "sent", attempts: 2 });
+  });
+
+  it("a resend after the customer's language changed: Resend refuses the same key with other words (409); it counts as sent, no second email, not failed", async () => {
+    const end = new Date("2035-08-12T03:00:00Z");
+    const customer = await customerWith(shop, {
+      email: "lang@example.test",
+      language: "en",
+    });
+    const r = await outUntil(shop, end, customer);
+    await queueDue(shop, plus(end, MINUTE));
+    const fake = new FakeTransport();
+    const inner = databaseOutboxStore();
+    let failFinish = 1;
+    const store: OutboxStore = {
+      claim: (o) => inner.claim(o),
+      finish: (...args) =>
+        failFinish-- > 0
+          ? Promise.reject(new Error("connection reset"))
+          : inner.finish(...args),
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(
+        (await run(fake, plus(end, 2 * MINUTE), ON, store)).unrecorded,
+      ).toBe(1);
+    } finally {
+      quiet.mockRestore();
+    }
+    sql(
+      `update platform.customers set language = 'th' where id = '${customer}';`,
+    );
+    const again = await run(fake, plus(end, 8 * MINUTE), ON, store);
+    expect(again).toMatchObject({ sent: 1, failed: 0, retried: 0 });
+    expect(fake.conflicts).toBe(1);
+    expect(
+      fake.sent.filter((e) => e.to.includes("lang@example.test")),
+    ).toHaveLength(1);
+    expect(rowOf(r.orderId)).toMatchObject({ status: "sent" });
   });
 
   it("R4b: a slow provider, and the next run starting at 310 s while the first is still sending: no customer gets two", async () => {

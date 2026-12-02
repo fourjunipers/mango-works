@@ -445,6 +445,7 @@ describe("queue_due_messages: end of rental", () => {
     expect(row.payload).toEqual({
       order_id: r.orderId,
       order_number: expect.any(Number),
+      location_id: london.locationId,
       ends_at: "2035-06-01T10:00:00.000000Z",
       timezone: "Europe/London",
       rentals: [
