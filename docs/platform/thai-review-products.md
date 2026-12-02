@@ -1583,3 +1583,328 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `Dashboard.overdueServicesLater` | Overdue services come in a later update. | เซอร์วิสที่เกินกำหนดจะมาในการอัปเดตครั้งต่อไป |
 | `Dashboard.renewalsRange` | Renewals listed up to {to}, your first reminder day. | แสดงการต่ออายุถึงวันที่ {to} ซึ่งเป็นวันเตือนแรกของร้าน |
 | `FormErrors.unit_is_out` | This vehicle is out on a rental. Return it first, or mark it lost if it's missing. | รถคันนี้กำลังถูกเช่าอยู่ ต้องรับคืนก่อน หรือทำเครื่องหมายว่าสูญหายหากรถหายไป |
+
+## Phase 3 stage 9: order page changes (OrderChanges) (2 Dec 2026)
+
+The order page's priced changes: Return with the late charge, Extend, Swap, Return early, Edit return time, Change dates, Add products and the coupon (`components/order/change-dialogs.tsx`). Claude's translations, for Korn's check.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.rentalDates` | {from} → {to} | {from} → {to} |
+| `OrderChanges.back` | Back | ย้อนกลับ |
+| `OrderChanges.working` | Saving… | กำลังบันทึก… |
+| `OrderChanges.pricing` | Working out the price… | กำลังคำนวณราคา… |
+| `OrderChanges.leftover.credit` | Keep it as credit on the order | เก็บไว้เป็นเครดิตในคำสั่งซื้อ |
+| `OrderChanges.leftover.refund` | Refund it to the customer | คืนเงินให้ลูกค้า |
+| `OrderChanges.leftover.no_charge` | No charge: the shop keeps it | ไม่คิดค่าใช้จ่าย: ร้านเก็บไว้ |
+| `OrderChanges.return.title` | Return {name} | คืนรถ {name} |
+| `OrderChanges.return.at` | Returned at | เวลาคืนรถ |
+| `OrderChanges.return.onTime` | On time: late only after {time}. | คืนตรงเวลา: ถือว่าล่าช้าหลัง {time} |
+| `OrderChanges.return.late` | Late: the grace ran out at {time}. | คืนล่าช้า: เลยเวลาผ่อนผันเมื่อ {time} |
+| `OrderChanges.return.lateCharge` | Late charge | ค่าปรับคืนช้า |
+| `OrderChanges.return.waive` | Waive the late charge | ยกเว้นค่าปรับคืนช้า |
+| `OrderChanges.return.waiveReason` | Why it is waived | เหตุผลที่ยกเว้น |
+| `OrderChanges.return.confirm` | Return | คืนรถ |
+| `OrderChanges.extend.title` | Extend {name} | ขยายเวลาเช่า {name} |
+| `OrderChanges.extend.newEnd` | New return | เวลาคืนใหม่ |
+| `OrderChanges.extend.notLater` | The new return must be after the current one. | เวลาคืนใหม่ต้องอยู่หลังเวลาคืนเดิม |
+| `OrderChanges.extend.period` | {from} → {to} | {from} → {to} |
+| `OrderChanges.extend.total` | Extension | ค่าขยายเวลา |
+| `OrderChanges.extend.due` | Due when the added time starts. No coupon and no new deposit. | ถึงกำหนดชำระเมื่อช่วงเวลาที่เพิ่มเริ่มต้น ไม่ใช้คูปองและไม่เก็บมัดจำเพิ่ม |
+| `OrderChanges.extend.confirm` | Extend | ขยายเวลา |
+| `OrderChanges.swap.title` | Swap {name} | เปลี่ยนรถ {name} |
+| `OrderChanges.swap.to` | Swap to | เปลี่ยนเป็น |
+| `OrderChanges.swap.noUnits` | No other vehicle is free at this location until the return. | ไม่มีรถคันอื่นว่างที่สาขานี้จนถึงเวลาคืน |
+| `OrderChanges.swap.option` | How the new vehicle is charged | วิธีคิดค่ารถคันใหม่ |
+| `OrderChanges.swap.options.remainder` | Remainder of the period | ส่วนที่เหลือของรอบเช่า |
+| `OrderChanges.swap.options.prorated` | Prorated difference | ส่วนต่างตามสัดส่วน |
+| `OrderChanges.swap.options.no_charge` | No extra charge | ไม่คิดเพิ่ม |
+| `OrderChanges.swap.options.manual` | Manual amount | ระบุจำนวนเอง |
+| `OrderChanges.swap.manualAmount` | Extra the customer pays | จำนวนที่ลูกค้าจ่ายเพิ่ม |
+| `OrderChanges.swap.manualReason` | Why | เหตุผล |
+| `OrderChanges.swap.leftover` | If the new vehicle costs less | หากรถคันใหม่ราคาถูกกว่า |
+| `OrderChanges.swap.repair` | Put the old vehicle into repair (breakdown) | ส่งรถคันเดิมเข้าซ่อม (รถเสีย) |
+| `OrderChanges.swap.newPeriod` | New vehicle, rest of the period | รถคันใหม่ ส่วนที่เหลือของรอบเช่า |
+| `OrderChanges.swap.unused` | Unused part of the old vehicle | ส่วนที่ไม่ได้ใช้ของรถคันเดิม |
+| `OrderChanges.swap.total` | Swap charge | ค่าเปลี่ยนรถ |
+| `OrderChanges.swap.laterMonths` | {count, plural, one {The later month is} other {The # later months are}} priced again for the new vehicle. | {count, plural, other {คำนวณราคาเดือนถัดไป # เดือนใหม่สำหรับรถคันใหม่}} |
+| `OrderChanges.swap.depositHigher` | The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here. | มัดจำของรถคันใหม่สูงกว่า {amount} โปรดเก็บส่วนเพิ่มที่การ์ดมัดจำ ระบบจะไม่เรียกเก็บที่นี่ |
+| `OrderChanges.swap.depositLower` | The new vehicle's deposit is {amount} lower. Nothing is moved. | มัดจำของรถคันใหม่ต่ำกว่า {amount} ไม่มีการโอนเงินใด ๆ |
+| `OrderChanges.swap.confirm` | Swap | เปลี่ยนรถ |
+| `OrderChanges.early.title` | Return {name} early | คืนรถ {name} ก่อนกำหนด |
+| `OrderChanges.early.at` | Returned at | เวลาคืนรถ |
+| `OrderChanges.early.leftover` | The unused part | ส่วนที่ไม่ได้ใช้ |
+| `OrderChanges.early.unused` | Unused part credited | ส่วนที่ไม่ได้ใช้ที่คืนเป็นเครดิต |
+| `OrderChanges.early.then.credit` | It stays on the order as credit and pays what is due first. | เก็บเป็นเครดิตในคำสั่งซื้อและใช้ชำระยอดค้างก่อน |
+| `OrderChanges.early.then.refund` | It is refunded: record the refund in Payments. | คืนเงิน: โปรดบันทึกการคืนเงินในส่วนการชำระเงิน |
+| `OrderChanges.early.then.no_charge` | The shop keeps it: nothing is credited. | ร้านเก็บไว้: ไม่มีการคืนเครดิต |
+| `OrderChanges.early.confirm` | Return early | คืนก่อนกำหนด |
+| `OrderChanges.editReturn.title` | Edit the return time of {name} | แก้ไขเวลาคืนรถ {name} |
+| `OrderChanges.editReturn.at` | Returned at | เวลาคืนรถ |
+| `OrderChanges.editReturn.reason` | Why it is changed | เหตุผลที่แก้ไข |
+| `OrderChanges.editReturn.difference` | Difference to what was charged | ส่วนต่างจากที่เรียกเก็บแล้ว |
+| `OrderChanges.editReturn.notAllowed` | The shop's staff permissions don't allow editing a return time. | สิทธิ์พนักงานของร้านไม่อนุญาตให้แก้ไขเวลาคืนรถ |
+| `OrderChanges.editReturn.confirm` | Save the return time | บันทึกเวลาคืนรถ |
+| `OrderChanges.dates.title` | Change dates | เปลี่ยนวันที่ |
+| `OrderChanges.dates.pickup` | Pickup | รับรถ |
+| `OrderChanges.dates.return` | Return | คืนรถ |
+| `OrderChanges.dates.applyToAll` | Apply these dates to all | ใช้วันที่นี้กับทุกรายการ |
+| `OrderChanges.dates.endAfterStart` | The return must be after the pickup. | เวลาคืนต้องอยู่หลังเวลารับ |
+| `OrderChanges.dates.was` | Before | เดิม |
+| `OrderChanges.dates.now` | New total | ยอดรวมใหม่ |
+| `OrderChanges.dates.confirm` | Save dates | บันทึกวันที่ |
+| `OrderChanges.add.title` | Add products | เพิ่มสินค้า |
+| `OrderChanges.add.search` | Search to add products | ค้นหาเพื่อเพิ่มสินค้า |
+| `OrderChanges.add.searchPlaceholder` | Name | ชื่อ |
+| `OrderChanges.add.results` | Products | สินค้า |
+| `OrderChanges.add.chosen` | To add | รายการที่จะเพิ่ม |
+| `OrderChanges.add.free` | {count} free | ว่าง {count} |
+| `OrderChanges.add.service` | Service | บริการ |
+| `OrderChanges.add.quantity` | How many {name} | จำนวน {name} |
+| `OrderChanges.add.remove` | Remove | ลบ |
+| `OrderChanges.add.total` | Added | ยอดที่เพิ่ม |
+| `OrderChanges.add.deposit` | Security deposit, not in the total | เงินมัดจำ ไม่รวมในยอด |
+| `OrderChanges.add.confirm` | Add to order | เพิ่มในคำสั่งซื้อ |
+| `OrderChanges.coupon.title` | Coupon | คูปอง |
+| `OrderChanges.coupon.help` | Leave the code empty to take the coupon off. | เว้นรหัสว่างไว้เพื่อนำคูปองออก |
+| `OrderChanges.coupon.code` | Coupon code | รหัสคูปอง |
+| `OrderChanges.coupon.check` | Check | ตรวจสอบ |
+| `OrderChanges.coupon.notApplied` | The coupon would take nothing off this order. | คูปองนี้ไม่ลดราคาคำสั่งซื้อนี้ |
+| `OrderChanges.coupon.confirm` | Use this coupon | ใช้คูปองนี้ |
+| `OrderChanges.coupon.remove` | Take the coupon off | นำคูปองออก |
+
+## Phase 3 stage 9: New order and the order page (2 Dec 2026)
+
+New order (`NewOrderForm`), the order page's own dialogs, History and the database's refusals in words (`OrderActions`), and the menu entries and labels added to `OrderPage` and `Nav` (New order took `/new-order`; the Price check moved to `/price-check`). The priced changes are in the section before this one.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.title` | New order | สร้างคำสั่งซื้อ |
+| `NewOrderForm.notSaved` | Not saved | ยังไม่บันทึก |
+| `NewOrderForm.location` | Pickup and return place | สถานที่รับและคืนรถ |
+| `NewOrderForm.priceCheck` | Price check | เช็กราคา |
+| `NewOrderForm.noLines` | Search above to add vehicles, gear or services. | ค้นหาด้านบนเพื่อเพิ่มรถ อุปกรณ์ หรือบริการ |
+| `NewOrderForm.unit` | Vehicle | รถ |
+| `NewOrderForm.anyUnit` | Any free vehicle | รถคันใดก็ได้ที่ว่าง |
+| `NewOrderForm.quantity` | Quantity | จำนวน |
+| `NewOrderForm.with` | With | ใช้กับ |
+| `NewOrderForm.alone` | On its own | แยกเดี่ยว |
+| `NewOrderForm.remove` | Remove {name} | ลบ {name} |
+| `NewOrderForm.schedule` | What is due when | กำหนดชำระ |
+| `NewOrderForm.atBooking` | At booking | เมื่อจอง |
+| `NewOrderForm.dueOn` | due {date} | ครบกำหนด {date} |
+| `NewOrderForm.couponTitle` | Coupon | คูปอง |
+| `NewOrderForm.coupon` | Coupon code | รหัสคูปอง |
+| `NewOrderForm.couponApplied` | Coupon applied: {amount} off. | ใช้คูปองแล้ว: ลด {amount} |
+| `NewOrderForm.couponNotApplied` | The coupon isn't applied (another discount is better, or it takes nothing). | ไม่ได้ใช้คูปอง (มีส่วนลดอื่นที่ดีกว่า หรือคูปองไม่ลดราคา) |
+| `NewOrderForm.notesHelp` | Seen by staff only | พนักงานเท่านั้นที่เห็น |
+| `NewOrderForm.reserve` | Reserve | จอง |
+| `NewOrderForm.hold` | Hold for {minutes} minutes | กันรถไว้ {minutes} นาที |
+| `NewOrderForm.draft` | Save as draft | บันทึกเป็นแบบร่าง |
+| `NewOrderForm.searchProducts` | Search to add products | ค้นหาเพื่อเพิ่มสินค้า |
+| `NewOrderForm.free` | {count} free | ว่าง {count} |
+| `NewOrderForm.noCount` | Service | บริการ |
+| `NewOrderForm.customer.search` | Find a customer | ค้นหาลูกค้า |
+| `NewOrderForm.customer.searchHelp` | Name, phone or email | ชื่อ เบอร์โทร หรืออีเมล |
+| `NewOrderForm.customer.add` | Add a new customer | เพิ่มลูกค้าใหม่ |
+| `NewOrderForm.customer.change` | Change | เปลี่ยน |
+| `NewOrderForm.customer.name` | Name | ชื่อ |
+| `NewOrderForm.customer.phone` | Phone | เบอร์โทร |
+| `NewOrderForm.customer.email` | Email | อีเมล |
+| `NewOrderForm.customer.save` | Save customer | บันทึกลูกค้า |
+| `NewOrderForm.customer.cancel` | Cancel | ยกเลิก |
+| `NewOrderForm.customer.invalid` | Check the phone and email. | โปรดตรวจสอบเบอร์โทรและอีเมล |
+| `NewOrderForm.customer.failed` | The customer couldn't be saved. Try again. | บันทึกลูกค้าไม่สำเร็จ โปรดลองอีกครั้ง |
+| `NewOrderForm.results` | Products to add | สินค้าที่เพิ่มได้ |
+| `OrderActions.refusal.overlap` | This vehicle is booked from {from} to {to} (order #{number}). | รถคันนี้ถูกจองแล้วตั้งแต่ {from} ถึง {to} (คำสั่งซื้อ #{number}) |
+| `OrderActions.refusal.overlapHeld` | This vehicle is held from {from} to {to} by an order not finished yet. | รถคันนี้ถูกกันไว้ตั้งแต่ {from} ถึง {to} โดยคำสั่งซื้อที่ยังไม่เสร็จ |
+| `OrderActions.refusal.unknown` | The database refused this ({reason}). Nothing was changed. | ฐานข้อมูลปฏิเสธรายการนี้ ({reason}) ไม่มีการเปลี่ยนแปลงใด ๆ |
+| `OrderActions.refusal.not_allowed` | Your role or the shop's staff permissions don't allow this. | บทบาทของคุณหรือสิทธิ์พนักงานของร้านไม่อนุญาตให้ทำรายการนี้ |
+| `OrderActions.refusal.not_found` | This order, or something on it, no longer exists. | ไม่พบคำสั่งซื้อนี้ หรือรายการในคำสั่งซื้อแล้ว |
+| `OrderActions.refusal.try_again` | Someone else was changing this order. Nothing was saved: try again. | มีคนอื่นกำลังแก้ไขคำสั่งซื้อนี้อยู่ ยังไม่มีการบันทึก โปรดลองอีกครั้ง |
+| `OrderActions.refusal.not_booked` | The order isn't booked any more (its hold may have run out). | คำสั่งซื้อนี้ไม่ได้อยู่ในสถานะจองแล้ว (การกันรถอาจหมดเวลา) |
+| `OrderActions.refusal.hold_expired` | The hold ran out. The order is a draft now: hold or reserve it again. | การกันรถหมดเวลาแล้ว คำสั่งซื้อกลับเป็นแบบร่าง โปรดกันรถหรือจองอีกครั้ง |
+| `OrderActions.refusal.stale` | The order changed since you opened it. Reload and try again. | คำสั่งซื้อมีการเปลี่ยนแปลงหลังจากที่คุณเปิด โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.bookings_changed` | The bookings changed meanwhile. Reload and try again. | การจองมีการเปลี่ยนแปลงระหว่างนั้น โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.unit_taken` | That vehicle is already booked for these dates. | รถคันนั้นถูกจองแล้วในช่วงวันที่นี้ |
+| `OrderActions.refusal.unit_twice` | The same vehicle can't be on this order twice at the same time. | รถคันเดียวกันอยู่ในคำสั่งซื้อนี้ซ้ำในเวลาเดียวกันไม่ได้ |
+| `OrderActions.refusal.unavailable` | Nothing of this product is free for these dates. | สินค้านี้ไม่มีว่างในช่วงวันที่นี้ |
+| `OrderActions.refusal.nothing_to_reserve` | There is nothing on this order to reserve. | ไม่มีรายการในคำสั่งซื้อนี้ให้จอง |
+| `OrderActions.refusal.not_reservable` | This order can't be reserved as it is. | ไม่สามารถจองคำสั่งซื้อนี้ได้ในสภาพปัจจุบัน |
+| `OrderActions.refusal.not_held` | The order isn't held. | คำสั่งซื้อนี้ไม่ได้ถูกกันรถไว้ |
+| `OrderActions.refusal.not_draft` | The order isn't a draft. | คำสั่งซื้อนี้ไม่ใช่แบบร่าง |
+| `OrderActions.refusal.not_assignable` | A vehicle can't be assigned to this rental now. | ไม่สามารถกำหนดรถให้กับการเช่านี้ได้ในตอนนี้ |
+| `OrderActions.refusal.too_many_lines` | Too many lines on one order (200 at most). | จำนวนรายการในคำสั่งซื้อเดียวมากเกินไป (สูงสุด 200) |
+| `OrderActions.refusal.customer_needed` | A customer is needed for this. | ต้องระบุลูกค้าสำหรับรายการนี้ |
+| `OrderActions.refusal.customer_not_found` | That customer no longer exists. | ไม่พบลูกค้ารายนี้แล้ว |
+| `OrderActions.refusal.coupon_not_valid` | The coupon no longer applies to this order. | คูปองนี้ใช้กับคำสั่งซื้อนี้ไม่ได้แล้ว |
+| `OrderActions.refusal.coupon_used_up` | The coupon's last use went to another booking. | คูปองนี้ถูกใช้ครั้งสุดท้ายไปกับการจองอื่นแล้ว |
+| `OrderActions.refusal.coupon_refused` | The coupon can't be used for this booking. | ไม่สามารถใช้คูปองนี้กับการจองนี้ได้ |
+| `OrderActions.refusal.cant_be_priced` | A product on this order has no price yet. Set its price first. | สินค้าในคำสั่งซื้อนี้ยังไม่มีราคา โปรดตั้งราคาก่อน |
+| `OrderActions.refusal.not_listed` | This vehicle isn't listed on Moto Mangos. | รถคันนี้ไม่ได้ลงประกาศบน Moto Mangos |
+| `OrderActions.refusal.cap_reached` | The Moto Mangos limit for this vehicle is reached. | ถึงขีดจำกัดของ Moto Mangos สำหรับรถคันนี้แล้ว |
+| `OrderActions.refusal.blocked` | It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer. | ยังรับรถไม่ได้: ยังไม่มีรถ รถยังไม่พร้อม รถยังไม่ถูกคืน หรือคำสั่งซื้อยังไม่มีลูกค้า |
+| `OrderActions.refusal.before_pickup_time` | It's too early to pick this up. Change the dates first. | ยังเร็วเกินไปที่จะรับรถ โปรดเปลี่ยนวันที่ก่อน |
+| `OrderActions.refusal.nothing_to_pick_up` | Nothing on this order is waiting to be picked up. | ไม่มีรายการในคำสั่งซื้อนี้ที่รอรับ |
+| `OrderActions.refusal.location_needed` | Say which location the items for sale leave from. | โปรดระบุสาขาที่สินค้าขายจะออกจาก |
+| `OrderActions.refusal.location_not_found` | That location no longer exists. | ไม่พบสาขานี้แล้ว |
+| `OrderActions.refusal.stock_below_zero` | An item for sale has run out of stock. | สินค้าขายหมดสต็อกแล้ว |
+| `OrderActions.refusal.not_out` | This rental isn't out. | การเช่านี้ยังไม่ได้รับรถออกไป |
+| `OrderActions.refusal.not_returned` | This rental hasn't been returned. | การเช่านี้ยังไม่ได้คืนรถ |
+| `OrderActions.refusal.in_the_future` | That time is in the future. | เวลานั้นอยู่ในอนาคต |
+| `OrderActions.refusal.before_pickup` | That time is before the pickup. | เวลานั้นอยู่ก่อนเวลารับรถ |
+| `OrderActions.refusal.late_charge_needed` | This return is late (after {time}): take the late charge or waive it with a reason. | การคืนรถนี้ล่าช้า (หลัง {time}) โปรดคิดค่าปรับคืนช้า หรือยกเว้นพร้อมระบุเหตุผล |
+| `OrderActions.refusal.late_charge` | The late charge doesn't match the return. Reload and try again. | ค่าปรับคืนช้าไม่ตรงกับการคืนรถ โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.not_late` | This return isn't late: there is no late charge to take or waive. | การคืนรถนี้ไม่ล่าช้า ไม่มีค่าปรับให้คิดหรือยกเว้น |
+| `OrderActions.refusal.charge_has_money` | Money has been paid on that charge, so this step can't be undone. | มีการชำระเงินในค่าใช้จ่ายนั้นแล้ว จึงย้อนขั้นตอนนี้ไม่ได้ |
+| `OrderActions.refusal.open_balance` | Something is still owed on this order. | คำสั่งซื้อนี้ยังมียอดค้างชำระ |
+| `OrderActions.refusal.open_chargeback` | The order has an open chargeback. | คำสั่งซื้อนี้มีการโต้แย้งการชำระเงินที่ยังไม่ปิด |
+| `OrderActions.refusal.credit` | The order has credit left: refund or write it off first. | คำสั่งซื้อนี้ยังมีเครดิตคงเหลือ โปรดคืนเงินหรือตัดจำหน่ายก่อน |
+| `OrderActions.refusal.deposit_held` | A deposit is still held: return or keep it first. | ยังถือเงินมัดจำอยู่ โปรดคืนหรือหักมัดจำก่อน |
+| `OrderActions.refusal.not_archived` | The order isn't archived. | คำสั่งซื้อนี้ไม่ได้ถูกเก็บถาวร |
+| `OrderActions.refusal.too_early_for_no_show` | A no-show can't be marked yet on this order. | ยังบันทึกว่าลูกค้าไม่มาไม่ได้สำหรับคำสั่งซื้อนี้ |
+| `OrderActions.refusal.unit_is_out` | The vehicle is out on a rental. | รถคันนี้ถูกเช่าออกไปอยู่ |
+| `OrderActions.refusal.not_editable` | This can only be changed before pickup. For a rental that is out, extend it. | เปลี่ยนได้เฉพาะก่อนรับรถเท่านั้น สำหรับการเช่าที่รับรถแล้ว โปรดใช้การขยายเวลาเช่า |
+| `OrderActions.refusal.not_cancellable` | This rental can't be canceled: it is out or returned, or the order is closed. | ยกเลิกการเช่านี้ไม่ได้ เพราะรับรถแล้ว คืนแล้ว หรือคำสั่งซื้อปิดแล้ว |
+| `OrderActions.refusal.last_rental` | It's the last rental on the order: cancel the order instead. | นี่คือการเช่ารายการสุดท้ายในคำสั่งซื้อ โปรดยกเลิกคำสั่งซื้อแทน |
+| `OrderActions.refusal.not_canceled` | The order isn't canceled. | คำสั่งซื้อนี้ไม่ได้ถูกยกเลิก |
+| `OrderActions.refusal.not_restorable` | This order can't be restored. | ไม่สามารถกู้คืนคำสั่งซื้อนี้ได้ |
+| `OrderActions.refusal.picked_up` | Something on the order has been picked up already. | มีรายการในคำสั่งซื้อที่รับรถไปแล้ว |
+| `OrderActions.refusal.pickup_moved` | The pickup time changed meanwhile. Reload and try again. | เวลารับรถมีการเปลี่ยนแปลงระหว่างนั้น โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.not_extendable` | This rental can't be extended. | ไม่สามารถขยายเวลาการเช่านี้ได้ |
+| `OrderActions.refusal.not_later` | The new end must be after the current end. | เวลาสิ้นสุดใหม่ต้องอยู่หลังเวลาสิ้นสุดปัจจุบัน |
+| `OrderActions.refusal.not_early` | The booked end has passed: return it instead. | เลยเวลาสิ้นสุดที่จองไว้แล้ว โปรดใช้การคืนรถแทน |
+| `OrderActions.refusal.early_return` | This was an early return: undo it and return it again to change the time. | นี่คือการคืนรถก่อนกำหนด หากต้องการเปลี่ยนเวลา โปรดย้อนกลับแล้วคืนรถใหม่ |
+| `OrderActions.refusal.rental_overdue` | The rental is overdue: return it first. | การเช่านี้เกินกำหนดแล้ว โปรดคืนรถก่อน |
+| `OrderActions.refusal.same_unit` | That is the vehicle it already has. | นี่คือรถคันเดิมที่ใช้อยู่แล้ว |
+| `OrderActions.refusal.wrong_location` | That vehicle is at another location. | รถคันนั้นอยู่ที่สาขาอื่น |
+| `OrderActions.refusal.unit_not_found` | That vehicle no longer exists. | ไม่พบรถคันนั้นแล้ว |
+| `OrderActions.refusal.unit_not_active` | That vehicle isn't active (in repair, or not in the fleet). | รถคันนั้นไม่พร้อมใช้งาน (อยู่ระหว่างซ่อม หรือไม่อยู่ในกองรถ) |
+| `OrderActions.refusal.unit_busy` | That vehicle is being changed by someone else. Try again. | มีคนอื่นกำลังแก้ไขรถคันนั้นอยู่ โปรดลองอีกครั้ง |
+| `OrderActions.refusal.unit_not_in_fleet` | That vehicle was sold, retired or marked lost. | รถคันนั้นถูกขาย ปลดระวาง หรือแจ้งหายแล้ว |
+| `OrderActions.refusal.unchanged` | Nothing changed. | ไม่มีการเปลี่ยนแปลง |
+| `OrderActions.refusal.charges_changed` | The charges changed since they were priced. Reload and try again. | ค่าใช้จ่ายมีการเปลี่ยนแปลงหลังการคำนวณราคา โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.later_periods_needed` | The later months must be priced again. Reload and try again. | ต้องคำนวณราคาของเดือนถัดไปใหม่ โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.no_later_periods` | There are no later months to price again. | ไม่มีเดือนถัดไปให้คำนวณราคาใหม่ |
+| `OrderActions.refusal.difference_needed` | Money was paid on the old charge: a difference is needed. Reload and try again. | มีการชำระเงินในค่าใช้จ่ายเดิมแล้ว ต้องมีส่วนต่าง โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.overpayment` | That is more than is open on the order ({open}). Give change in cash. | จำนวนเงินมากกว่ายอดค้างชำระ ({open}) โปรดทอนเงินสด |
+| `OrderActions.refusal.order_archived` | The order is archived: unarchive it first. | คำสั่งซื้อนี้ถูกเก็บถาวรแล้ว โปรดยกเลิกการเก็บถาวรก่อน |
+| `OrderActions.refusal.idempotency_key_required` | The request was incomplete. Reload and try again. | คำขอไม่สมบูรณ์ โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.refund_exceeds_payment` | That is more than is left of the payment. | จำนวนเงินมากกว่ายอดคงเหลือของการชำระเงินนั้น |
+| `OrderActions.refusal.refund_credit_first` | Refund the order's credit first. | โปรดคืนเครดิตของคำสั่งซื้อก่อน |
+| `OrderActions.refusal.invalid_payment` | That payment isn't one of this order's. | การชำระเงินนั้นไม่ใช่ของคำสั่งซื้อนี้ |
+| `OrderActions.refusal.invalid_charge` | That charge isn't valid for this. Reload and try again. | ค่าใช้จ่ายนั้นใช้ไม่ได้สำหรับรายการนี้ โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.invalid_deposit` | That deposit isn't one of this order's. | เงินมัดจำนั้นไม่ใช่ของคำสั่งซื้อนี้ |
+| `OrderActions.refusal.deposit_exceeded` | That is more than is left of the deposit ({left}). | จำนวนเงินมากกว่ามัดจำคงเหลือ ({left}) |
+| `OrderActions.refusal.no_credit` | There is no credit on this order. | คำสั่งซื้อนี้ไม่มีเครดิต |
+| `OrderActions.refusal.already_charged_back` | That payment was already charged back. | การชำระเงินนั้นถูกโต้แย้งไปแล้ว |
+| `OrderActions.refusal.already_reversed` | That was already reversed. | รายการนั้นถูกกลับรายการไปแล้ว |
+| `OrderActions.refusal.chargeback_exceeds_payment` | That is more than the payment. | จำนวนเงินมากกว่าการชำระเงิน |
+| `OrderActions.refusal.write_off_not_kept` | That credit can't be written off now. | ไม่สามารถตัดจำหน่ายเครดิตนั้นได้ในตอนนี้ |
+| `OrderActions.refusal.credit_refunded` | That credit was refunded already. | เครดิตนั้นถูกคืนเงินไปแล้ว |
+| `OrderActions.refusal.dates_invalid` | Each return must be after its pickup. | เวลาคืนรถต้องอยู่หลังเวลารับรถ |
+| `OrderActions.refusal.invalid_request` | The request wasn't complete. Reload and try again. | คำขอไม่สมบูรณ์ โปรดโหลดใหม่แล้วลองอีกครั้ง |
+| `OrderActions.refusal.invalid_customer` | Check the customer's phone and email. | โปรดตรวจสอบเบอร์โทรและอีเมลของลูกค้า |
+| `OrderActions.working` | Working… | กำลังดำเนินการ… |
+| `OrderActions.back` | Back | ย้อนกลับ |
+| `OrderActions.page.title` | Order | คำสั่งซื้อ |
+| `OrderActions.page.back` | Orders | คำสั่งซื้อ |
+| `OrderActions.page.notAllowed` | Your role can't see orders. Ask an owner or a manager. | บทบาทของคุณไม่สามารถดูคำสั่งซื้อได้ โปรดติดต่อเจ้าของร้านหรือผู้จัดการ |
+| `OrderActions.page.notFound` | This order doesn't exist in this shop. | ไม่พบคำสั่งซื้อนี้ในร้านนี้ |
+| `OrderActions.hold.ranOut` | The hold has run out: the vehicles are no longer held. Confirm to see what the shop's system says, or hold it again. | การกันรถหมดเวลาแล้ว รถไม่ได้ถูกกันไว้อีกต่อไป กดยืนยันเพื่อดูผลจากระบบ หรือกันรถอีกครั้ง |
+| `OrderActions.money.paymentTitle` | Take payment | รับชำระเงิน |
+| `OrderActions.money.refundTitle` | Refund credit | คืนเงินเครดิต |
+| `OrderActions.money.depositTitle` | Take deposit | รับเงินมัดจำ |
+| `OrderActions.money.amount` | Amount | จำนวนเงิน |
+| `OrderActions.money.amountInvalid` | Type an amount above 0, with no more decimals than the currency has. | โปรดใส่จำนวนเงินมากกว่า 0 และทศนิยมไม่เกินที่สกุลเงินกำหนด |
+| `OrderActions.money.method` | Paid by | ชำระโดย |
+| `OrderActions.money.note` | Note (optional) | หมายเหตุ (ไม่บังคับ) |
+| `OrderActions.money.record` | Record | บันทึก |
+| `OrderActions.money.refundConfirm` | Record refund | บันทึกการคืนเงิน |
+| `OrderActions.money.refundOf` | Refund of | คืนเงินจากการชำระ |
+| `OrderActions.money.refundAny` | Any payment with credit left | การชำระใดก็ได้ที่ยังมีเครดิตเหลือ |
+| `OrderActions.money.creditNow` | Credit on the order: {amount}. | เครดิตในคำสั่งซื้อ: {amount} |
+| `OrderActions.money.dueNow` | Due now {now} · due later {later}. The deposit is never part of this. | ต้องชำระตอนนี้ {now} · ชำระภายหลัง {later} ไม่รวมเงินมัดจำ |
+| `OrderActions.money.depositApart` | The deposit is kept apart: never part of the total or what is due. | เงินมัดจำแยกต่างหาก ไม่รวมในยอดรวมหรือยอดที่ต้องชำระ |
+| `OrderActions.pickUp.title` | Pick up | รับรถ |
+| `OrderActions.pickUp.booked` | Booked {from} → {to} | จองไว้ {from} → {to} |
+| `OrderActions.pickUp.takeDeposit` | Take the deposit now ({amount}) | รับเงินมัดจำตอนนี้ ({amount}) |
+| `OrderActions.pickUp.depositApart` | Asked once for this rental, never with later months. | เก็บครั้งเดียวสำหรับการเช่านี้ ไม่เก็บซ้ำในเดือนถัดไป |
+| `OrderActions.pickUp.noDeposit` | No deposit is asked for. | ไม่มีการเก็บเงินมัดจำ |
+| `OrderActions.pickUp.confirm` | Pick up | ยืนยันรับรถ |
+| `OrderActions.deposit.title` | Security deposit | เงินมัดจำ |
+| `OrderActions.deposit.held` | {amount} held since {date}. | ถือเงินมัดจำ {amount} ตั้งแต่ {date} |
+| `OrderActions.deposit.what` | What happens to it | จัดการเงินมัดจำอย่างไร |
+| `OrderActions.deposit.deposit_out` | Give it back | คืนเงินมัดจำ |
+| `OrderActions.deposit.deposit_capture` | Keep it (in part or whole) | หักเงินมัดจำ (บางส่วนหรือทั้งหมด) |
+| `OrderActions.deposit.keptBecomesPayment` | What is kept becomes a payment on the order's open charges. | ส่วนที่หักจะกลายเป็นการชำระค่าใช้จ่ายที่ค้างอยู่ในคำสั่งซื้อ |
+| `OrderActions.deposit.confirm.deposit_out` | Give back | คืนเงิน |
+| `OrderActions.deposit.confirm.deposit_capture` | Keep | หักเงินมัดจำ |
+| `OrderActions.revert.title` | Undo the last step | ย้อนขั้นตอนล่าสุด |
+| `OrderActions.revert.intro` | Pick the step to undo. A return with money paid on its charge can't be undone. | เลือกขั้นตอนที่จะย้อน การคืนรถที่มีการชำระค่าใช้จ่ายแล้วไม่สามารถย้อนได้ |
+| `OrderActions.revert.pickup` | Undo the pickup of {name} | ย้อนการรับรถ {name} |
+| `OrderActions.revert.return` | Undo the return of {name} | ย้อนการคืนรถ {name} |
+| `OrderActions.revert.confirm` | Undo | ย้อน |
+| `OrderActions.step.archive.title` | Archive order | เก็บคำสั่งซื้อถาวร |
+| `OrderActions.step.archive.intro` | The order is closed. It can be unarchived later. | คำสั่งซื้อจะถูกปิด และสามารถยกเลิกการเก็บถาวรภายหลังได้ |
+| `OrderActions.step.archive.confirm` | Archive | เก็บถาวร |
+| `OrderActions.step.unarchive.title` | Unarchive order | ยกเลิกการเก็บถาวร |
+| `OrderActions.step.unarchive.intro` | The order opens again as booked. | คำสั่งซื้อจะเปิดอีกครั้งในสถานะจอง |
+| `OrderActions.step.unarchive.confirm` | Unarchive | ยกเลิกการเก็บถาวร |
+| `OrderActions.step.unreserve.title` | Back to draft | กลับเป็นแบบร่าง |
+| `OrderActions.step.unreserve.intro` | The vehicles are released. Lines and prices stay, to reserve again later. | รถจะถูกปล่อย รายการและราคายังคงอยู่เพื่อจองอีกครั้งภายหลัง |
+| `OrderActions.step.unreserve.confirm` | Back to draft | กลับเป็นแบบร่าง |
+| `OrderActions.step.restore.title` | Restore as draft | กู้คืนเป็นแบบร่าง |
+| `OrderActions.step.restore.intro` | The canceled order comes back as a draft. Nothing is reserved until you reserve it. | คำสั่งซื้อที่ยกเลิกจะกลับมาเป็นแบบร่าง จะยังไม่มีการจองจนกว่าคุณจะจอง |
+| `OrderActions.step.restore.confirm` | Restore | กู้คืน |
+| `OrderActions.step.write_off.title` | Write off credit | ตัดจำหน่ายเครดิต |
+| `OrderActions.step.write_off.intro` | {amount} of credit is written off: the shop keeps it and the balance becomes 0. | เครดิต {amount} จะถูกตัดจำหน่าย ร้านเก็บไว้และยอดคงเหลือเป็น 0 |
+| `OrderActions.step.write_off.note` | Why (optional) | เหตุผล (ไม่บังคับ) |
+| `OrderActions.step.write_off.confirm` | Write off | ตัดจำหน่าย |
+| `OrderActions.history.title` | History | ประวัติ |
+| `OrderActions.history.none` | Nothing yet. | ยังไม่มีรายการ |
+| `OrderActions.history.by` | by {name} | โดย {name} |
+| `OrderActions.history.bySystem` | by the system | โดยระบบ |
+| `OrderActions.history.event.draft` | Saved as draft | บันทึกเป็นแบบร่าง |
+| `OrderActions.history.event.reserve` | Reserved | จองแล้ว |
+| `OrderActions.history.event.add` | Added to the order | เพิ่มในคำสั่งซื้อ |
+| `OrderActions.history.event.confirm` | Hold confirmed | ยืนยันการกันรถ |
+| `OrderActions.history.event.save` | Order saved | บันทึกคำสั่งซื้อ |
+| `OrderActions.history.event.change_dates` | Dates changed | เปลี่ยนวันที่ |
+| `OrderActions.history.event.cancel` | Order canceled | ยกเลิกคำสั่งซื้อ |
+| `OrderActions.history.event.cancel_rental` | Rental canceled | ยกเลิกการเช่า |
+| `OrderActions.history.event.unreserve` | Back to draft | กลับเป็นแบบร่าง |
+| `OrderActions.history.event.restore` | Restored as draft | กู้คืนเป็นแบบร่าง |
+| `OrderActions.history.event.swap_coupon` | Coupon changed | เปลี่ยนคูปอง |
+| `OrderActions.history.event.assign` | Vehicle assigned | กำหนดรถ |
+| `OrderActions.history.event.move` | Vehicle moved | ย้ายรถ |
+| `OrderActions.history.event.pick_up` | Picked up | รับรถแล้ว |
+| `OrderActions.history.event.revert_pickup` | Pickup undone | ย้อนการรับรถ |
+| `OrderActions.history.event.return` | Returned | คืนรถแล้ว |
+| `OrderActions.history.event.revert_return` | Return undone | ย้อนการคืนรถ |
+| `OrderActions.history.event.extend` | Rental extended | ขยายเวลาเช่า |
+| `OrderActions.history.event.swap` | Vehicle swapped | เปลี่ยนรถ |
+| `OrderActions.history.event.return_early` | Returned early | คืนรถก่อนกำหนด |
+| `OrderActions.history.event.edit_return_time` | Return time edited | แก้ไขเวลาคืนรถ |
+| `OrderActions.history.event.archive` | Archived | เก็บถาวร |
+| `OrderActions.history.event.unarchive` | Unarchived | ยกเลิกการเก็บถาวร |
+| `OrderActions.history.event.hold_expired` | Hold ran out | การกันรถหมดเวลา |
+| `OrderActions.history.event.expire` | Hold ran out | การกันรถหมดเวลา |
+| `OrderActions.history.event.payment` | Payment | ชำระเงิน |
+| `OrderActions.history.event.refund` | Refund | คืนเงิน |
+| `OrderActions.history.event.withholding` | Withholding tax | ภาษีหัก ณ ที่จ่าย |
+| `OrderActions.history.event.reversal` | Reversal | กลับรายการ |
+| `OrderActions.history.event.chargeback` | Chargeback | การโต้แย้งการชำระเงิน |
+| `OrderActions.history.event.credit_write_off` | Credit written off | ตัดจำหน่ายเครดิต |
+| `OrderActions.history.event.credit_applied` | Credit applied | ใช้เครดิต |
+| `OrderActions.history.event.deposit_in` | Deposit taken | รับเงินมัดจำ |
+| `OrderActions.history.event.deposit_out` | Deposit given back | คืนเงินมัดจำ |
+| `OrderActions.history.event.deposit_hold` | Deposit held on card | กันวงเงินมัดจำบนบัตร |
+| `OrderActions.history.event.deposit_release` | Deposit hold released | ปล่อยวงเงินมัดจำ |
+| `OrderActions.history.event.deposit_capture` | Deposit kept | หักเงินมัดจำ |
+| `OrderActions.history.event.price_changed` | Price changed | เปลี่ยนราคา |
+| `Nav.new-order` | New order | สร้างคำสั่งซื้อ |
+| `Nav.price-check` | Price check | เช็กราคา |
+| `OrderPage.more.unarchive` | Unarchive | ยกเลิกการเก็บถาวร |
+| `OrderPage.more.coupon` | Change coupon | เปลี่ยนคูปอง |
+| `OrderPage.deposit.settle` | Give back or keep | คืนหรือหักมัดจำ |
