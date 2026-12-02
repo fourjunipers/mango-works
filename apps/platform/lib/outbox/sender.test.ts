@@ -19,8 +19,14 @@ function message(over: Partial<ClaimedMessage> = {}): ClaimedMessage {
     due_at: "2035-03-24T10:00:00Z",
     payload: {
       order_number: 1042,
-      product_name: "Honda Click 125",
-      plate: "1กข 234",
+      rentals: [
+        {
+          rental_id: "r1",
+          product_name: "Honda Click 125",
+          plate: "1กข 234",
+          ends_at: "2035-03-24T10:00:00.000000Z",
+        },
+      ],
       ends_at: "2035-03-24T10:00:00.000000Z",
       overdue_at: "2035-03-24T11:00:00.000000Z",
       timezone: "Europe/London",
@@ -75,6 +81,8 @@ describe("the switch (decision 28)", () => {
       sent: 0,
       retried: 0,
       failed: 0,
+      left: 0,
+      unrecorded: 0,
     });
     expect(memory.claims()).toBe(0);
     expect(fake.attempts).toBe(0);
@@ -107,7 +115,14 @@ describe("sending", () => {
       sent: 2,
       retried: 0,
       failed: 0,
+      left: 0,
+      unrecorded: 0,
     });
+    // Each attempt at a message carries its key, the same every time.
+    expect(fake.sent.map((e) => e.idempotencyKey)).toEqual([
+      "outbox-1",
+      "outbox-2",
+    ]);
     expect(fake.sent[0]).toMatchObject({
       from: ON.from,
       to: ["renter@example.test"],
@@ -190,6 +205,23 @@ describe("wording, in the reader's language", () => {
     expect(words.html.startsWith("<p>")).toBe(true);
   });
 
+  it("one message per order lists its rentals, joined in the reader's language", () => {
+    const rentals = [
+      { rental_id: "a", product_name: "Click", plate: "AB-1" },
+      { rental_id: "b", product_name: "PCX", plate: "AB-2" },
+      { rental_id: "c", product_name: "Helmetless gear" },
+    ];
+    const payload = { ...message().payload, rentals };
+    expect(wordMessage(message({ payload })).text).toContain(
+      "Your rental of Click (AB-1), PCX (AB-2) and Helmetless gear ended",
+    );
+    // Thai joins with และ before the last (spacing is ICU's).
+    const thai = wordMessage(message({ payload, language: "th" })).text;
+    expect(thai).toMatch(
+      /Click \(AB-1\)\s*,?\s*PCX \(AB-2\)\s*และ\s*Helmetless gear/,
+    );
+  });
+
   it("end of rental: Thai", () => {
     const words = wordMessage(message({ language: "th" }));
     expect(words.subject).toBe(
@@ -205,8 +237,9 @@ describe("wording, in the reader's language", () => {
     const staff = wordMessage(
       message({ kind: "overdue_staff", recipient: "shop", language: "en-GB" }),
     );
-    expect(staff.subject).toBe(
-      "Overdue: Honda Click 125 (1กข 234), order #1042, 3 days late",
+    expect(staff.subject).toBe("Overdue: order #1042, 3 days late");
+    expect(staff.text).toContain(
+      "Still out on order #1042, due back at 24 Mar 2035, 10:00: Honda Click 125 (1กข 234).",
     );
     expect(staff.text).toContain("Late since 24 Mar 2035, 11:00");
     expect(

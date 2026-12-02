@@ -81,10 +81,23 @@ export function wordMessage(message: ClaimedMessage): Worded {
   const kind = (k: unknown) =>
     tKind(str(k) as Parameters<typeof tKind>[0]) as string;
   const plate = (p: unknown) => str(p) || t("noPlate");
-  const item = () =>
-    facts.plate
-      ? t("item", { product: str(facts.product_name), plate: str(facts.plate) })
-      : str(facts.product_name);
+  // The rentals a message is about (one message per order, Mark, 2 Dec
+  // 2026), as one list in the reader's language: "A, B and C".
+  const items = () => {
+    const rentals = Array.isArray(facts.rentals)
+      ? (facts.rentals as Record<string, unknown>[])
+      : [];
+    return new Intl.ListFormat(dateLocale[language], {
+      style: "long",
+      type: "conjunction",
+    }).format(
+      rentals.map((r) =>
+        r.plate
+          ? t("item", { product: str(r.product_name), plate: str(r.plate) })
+          : str(r.product_name),
+      ),
+    );
+  };
   const shop = message.shop_name;
   const footer = t("footer", { shop });
 
@@ -92,7 +105,10 @@ export function wordMessage(message: ClaimedMessage): Worded {
     case "end_of_rental":
       return assemble(t("endOfRental.subject", { shop }), [
         t("greeting"),
-        t("endOfRental.ended", { item: item(), endsAt: when(facts.ends_at) }),
+        t("endOfRental.ended", {
+          items: items(),
+          endsAt: when(facts.ends_at),
+        }),
         t("endOfRental.returnIt", { shop }),
         t("order", { number: num(facts.order_number) }),
         footer,
@@ -101,7 +117,7 @@ export function wordMessage(message: ClaimedMessage): Worded {
       return assemble(t("overdueCustomer.subject", { shop }), [
         t("greeting"),
         t("overdueCustomer.late", {
-          item: item(),
+          items: items(),
           endsAt: when(facts.ends_at),
           days: num(facts.days_overdue),
         }),
@@ -112,13 +128,12 @@ export function wordMessage(message: ClaimedMessage): Worded {
     case "overdue_staff":
       return assemble(
         t("overdueStaff.subject", {
-          item: item(),
           number: num(facts.order_number),
           days: num(facts.days_overdue),
         }),
         [
           t("overdueStaff.late", {
-            item: item(),
+            items: items(),
             number: num(facts.order_number),
             endsAt: when(facts.ends_at),
           }),

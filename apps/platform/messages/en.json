@@ -2053,17 +2053,17 @@
     "footer": "Sent on behalf of {shop}.",
     "endOfRental": {
       "subject": "Your rental from {shop} has ended",
-      "ended": "Your rental of {item} ended at {endsAt}.",
+      "ended": "Your rental of {items} ended at {endsAt}.",
       "returnIt": "Please bring it back to {shop}. To keep it longer, reply to this email or contact the shop to extend your rental."
     },
     "overdueCustomer": {
       "subject": "Your rental from {shop} is overdue",
-      "late": "Your rental of {item} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late.",
+      "late": "Your rental of {items} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late.",
       "returnIt": "Please bring it back to {shop} as soon as you can, or contact the shop to extend. A late return may be charged."
     },
     "overdueStaff": {
-      "subject": "Overdue: {item}, order #{number}, {days, plural, one {# day} other {# days}} late",
-      "late": "{item} on order #{number} was due back at {endsAt} and is still out.",
+      "subject": "Overdue: order #{number}, {days, plural, one {# day} other {# days}} late",
+      "late": "Still out on order #{number}, due back at {endsAt}: {items}.",
       "since": "Late since {overdueAt} (the end plus your grace time): {days, plural, one {# day} other {# days}}.",
       "action": "Open the order to call or message the customer."
     },

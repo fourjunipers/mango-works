@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { senderConfig } from "@/lib/outbox/config";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
@@ -20,12 +20,7 @@ export async function POST(request: Request) {
 
   const secret = process.env.OUTBOX_SEND_SECRET ?? "";
   const given = request.headers.get("authorization") ?? "";
-  const expected = `Bearer ${secret}`;
-  if (
-    !secret ||
-    given.length !== expected.length ||
-    !timingSafeEqual(Buffer.from(given), Buffer.from(expected))
-  )
+  if (!secret || !sameText(given, `Bearer ${secret}`))
     return new Response(null, { status: 401 });
 
   const apiKey = process.env.RESEND_API_KEY;
@@ -41,4 +36,16 @@ export async function POST(request: Request) {
     transport: resendTransport(apiKey),
   });
   return Response.json(report);
+}
+
+/**
+ * Two strings compared in constant time. Their SHA-256 digests are
+ * compared, always 32 bytes each, so a header of any length or characters
+ * (one with a non-ASCII letter is more bytes than characters) is simply
+ * unequal, never an error (review of PR 105).
+ */
+function sameText(a: string, b: string): boolean {
+  const digest = (text: string) =>
+    createHash("sha256").update(text, "utf8").digest();
+  return timingSafeEqual(digest(a), digest(b));
 }

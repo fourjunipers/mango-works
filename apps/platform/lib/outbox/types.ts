@@ -65,9 +65,20 @@ export type Email = {
   subject: string;
   text: string;
   html: string;
+  /**
+   * The same for every attempt at one outbox message (`outbox-<id>`): a
+   * provider that has already accepted it answers the first result again
+   * and sends nothing (Resend keeps a key for 24 hours).
+   */
+  idempotencyKey: string;
 };
 
-/** Whatever sends an email. Throws when it could not. */
+export type SendLimits = {
+  /** Give up on the provider after this long (the request is aborted). */
+  timeoutMs: number;
+};
+
+/** Whatever sends an email. Throws when it could not, or it timed out. */
 export interface EmailTransport {
-  send(email: Email): Promise<{ id: string }>;
+  send(email: Email, limits: SendLimits): Promise<{ id: string }>;
 }
