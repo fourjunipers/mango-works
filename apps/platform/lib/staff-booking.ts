@@ -1,7 +1,12 @@
 import type { CouponOutcome, CouponRefusal } from "@mango/core/discounts";
 import { quote, type Discount, type Quote } from "@mango/core/quote";
+import { planBookedCharges } from "@mango/core/booked-charges";
 import { snapshotQuote } from "@mango/core/quote-snapshot";
 import { bookingChargeOf, type ChargeRequest } from "@mango/booking/charges";
+import {
+  periodChargeOf,
+  type RentalChargeRequest,
+} from "@mango/booking/rental-changes";
 import {
   askedLineOf,
   foldOrderLines,
@@ -14,8 +19,7 @@ import {
   codeGiven,
   couponOutcomeOf,
   couponRequestOf,
-  couponUseOf,
-  decideFor,
+  discountRequestOf,
   readCoupon,
   type CouponInputs,
   type CouponUse,
@@ -204,7 +208,7 @@ export type StaffOrder = {
    */
   coupon?: CouponUse | null;
   /** The booking charge (the quote's snapshot). bookAsStaff() fills it in. */
-  charges?: readonly ChargeRequest[];
+  charges?: readonly (ChargeRequest | RentalChargeRequest)[];
 };
 
 const orderRequest = (
@@ -304,6 +308,61 @@ export async function bookAsStaff(
   tenantId: string,
   booking: StaffBooking,
 ): Promise<StaffBooked> {
+  const planned = await planStaffBooking(db, tenantId, booking);
+  if (!planned.ok) return planned;
+  const answer = await call<Extract<OrderAnswer, { ok: true }>>(
+    db,
+    "create_order",
+    {
+      p_tenant_id: tenantId,
+      p_order: orderRequest(
+        { ...booking, coupon: planned.couponUse, charges: planned.charges },
+        planned.sent.lines,
+      ),
+    },
+  );
+  const reserved = reservedOf(answer, planned.sent);
+  if (!reserved.ok) return reserved;
+  return {
+    ...reserved,
+    quote: planned.quote,
+    coupon: planned.coupon,
+  };
+}
+
+/** A staff booking priced and split into its charges, not yet sent. */
+export type StaffPlan = {
+  ok: true;
+  /** The whole booking priced at once (what the screen shows as its lines). */
+  quote: Extract<Quote, { ok: true }>;
+  /** Each charge priced: the booking charge first, then later months. */
+  priced: { kind: "booking" | "period"; dueAt: Date; quote: Extract<Quote, { ok: true }> }[];
+  charges: (ChargeRequest | RentalChargeRequest)[];
+  coupon: CouponOutcome | null;
+  couponUse: CouponUse | null;
+  sent: SentLines;
+  /** The shop's tax style: prices include VAT, or VAT is added. */
+  taxInclusive: boolean;
+};
+
+/**
+ * A staff booking priced, with the charges create_order() takes, and
+ * nothing sent (New order's live total and bookAsStaff() both ask it, so
+ * the screen shows exactly what would be booked). A rental over 30 days is
+ * split into month charges by planBookedCharges() (decisions 3, 17): the
+ * booking charge holds the first month of each rental and the deposit;
+ * each later month is a `period` charge due at its start.
+ */
+export async function planStaffBooking(
+  db: StaffDb,
+  tenantId: string,
+  booking: StaffBooking,
+): Promise<
+  | StaffPlan
+  | (Refused & {
+      coupon?: CouponRefusal;
+    })
+> {
   if (booking.lines.length === 0) throw new RangeError("No lines to book");
   const productIds = [...new Set(booking.lines.map((line) => line.productId))];
   const [inputs, pricing, coupon] = await Promise.all([
@@ -335,7 +394,7 @@ export async function bookAsStaff(
     },
     extraOf: line.parent === undefined ? null : String(line.parent),
   }));
-  const decided = decideFor({
+  const request = discountRequestOf({
     pricing,
     quote: quoteInputFor(pricing, lines, { discounts: booking.discounts }),
     now,
@@ -345,19 +404,34 @@ export async function bookAsStaff(
     coupon,
     completedRentals: booking.completedRentals,
   });
-  if (decided.decision.outcome === "refused") {
-    return {
-      ok: false,
-      reason: "coupon_refused",
-      coupon: decided.decision.reason,
-    };
-  }
-  const priced = quote(decided.quote);
-  if (!priced.ok) {
+  // A product with no price can't be planned (planBookedCharges() throws
+  // on it when no coupon was judged): answered before.
+  const unpriced = quote(request.quote);
+  if (!unpriced.ok) {
     return {
       ok: false,
       reason: "cant_be_priced",
-      line: Number(priced.unpriced[0].lineId),
+      line: Number(unpriced.unpriced[0].lineId),
+    };
+  }
+  const plan = planBookedCharges(request);
+  if (plan.outcome === "refused") {
+    return { ok: false, reason: "coupon_refused", coupon: plan.reason };
+  }
+  if (plan.outcome === "cant_price") {
+    return {
+      ok: false,
+      reason: "cant_be_priced",
+      line: Number(plan.unpriced[0].lineId),
+    };
+  }
+  // The whole booking at once, as the screen lists it.
+  const whole = quote({ ...request.quote, discounts: plan.decision.discounts });
+  if (!whole.ok) {
+    return {
+      ok: false,
+      reason: "cant_be_priced",
+      line: Number(whole.unpriced[0].lineId),
     };
   }
 
@@ -371,47 +445,49 @@ export async function bookAsStaff(
     booking.lines.map((line) => ({ ...line, locationId: booking.locationId })),
     (productId) => vehicles.has(productId),
   );
-  // The booking charge: the same invoice quote() just priced, snapshotted.
-  const charge = bookingChargeOf(
-    snapshotQuote(
-      decided.quote,
-      snapshotContextFor(pricing, lines, {
-        pricedAt: now,
-        coupons:
-          decided.decision.outcome === "decided"
-            ? decided.decision.coupons
-            : undefined,
-      }),
-    ),
-    // A line of N bikes is billed one line per bike, each on its rental.
-    (lineId) =>
-      Array.from(
-        { length: sent.count[Number(lineId)] },
-        (_, n) => sent.first[Number(lineId)] + n,
-      ),
-  );
-
-  const answer = await call<Extract<OrderAnswer, { ok: true }>>(
-    db,
-    "create_order",
-    {
-      p_tenant_id: tenantId,
-      p_order: orderRequest(
-        {
-          ...booking,
-          coupon: couponUseOf(decided.decision, priced),
-          charges: [charge],
-        },
-        sent.lines,
-      ),
-    },
-  );
-  const reserved = reservedOf(answer, sent);
-  if (!reserved.ok) return reserved;
+  // A line of N bikes is billed one line per bike, each on its rental.
+  const rentalOf = (lineId: string) =>
+    Array.from(
+      { length: sent.count[Number(lineId)] },
+      (_, n) => sent.first[Number(lineId)] + n,
+    );
+  const context = snapshotContextFor(pricing, lines, {
+    pricedAt: now,
+    coupons: plan.decision.coupons,
+  });
+  const priced: StaffPlan["priced"] = [];
+  const charges: StaffPlan["charges"] = [];
+  for (const planned of plan.charges) {
+    const one = quote(planned.quote);
+    if (!one.ok) {
+      return {
+        ok: false,
+        reason: "cant_be_priced",
+        line: Number(one.unpriced[0].lineId),
+      };
+    }
+    priced.push({ kind: planned.kind, dueAt: planned.dueAt, quote: one });
+    // The quote's snapshot names only the lines on this charge.
+    const snapshot = snapshotQuote(planned.quote, context);
+    charges.push(
+      planned.kind === "booking"
+        ? bookingChargeOf(snapshot, rentalOf)
+        : periodChargeOf(snapshot, rentalOf, planned.dueAt.toISOString()),
+    );
+  }
+  const couponOutcome = couponOutcomeOf(plan.decision);
   return {
-    ...reserved,
-    quote: priced,
-    coupon: couponOutcomeOf(decided.decision),
+    ok: true,
+    quote: whole,
+    priced,
+    charges,
+    coupon: couponOutcome,
+    couponUse:
+      couponOutcome?.applied && plan.couponAmount > BigInt(0)
+        ? { couponId: couponOutcome.couponId, amount: plan.couponAmount }
+        : null,
+    sent,
+    taxInclusive: request.quote.taxInclusive,
   };
 }
 

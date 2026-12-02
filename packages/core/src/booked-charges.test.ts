@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { planBookedCharges, type BookedPlan } from "./booked-charges";
 import type { CouponSettings, DiscountRequest } from "./discounts";
-import { quote, type QuoteInput, type QuoteLineInput } from "./quote";
+import {
+  lineDeposits,
+  quote,
+  type QuoteInput,
+  type QuoteLineInput,
+} from "./quote";
 import {
   BANGKOK,
   bike300,
@@ -200,6 +205,35 @@ describe("planBookedCharges (decision 17, M8)", () => {
       thb("2000"),
       0n,
       0n,
+    ]);
+  });
+
+  it("a deposit per vehicle stays on each vehicle's line of the first charge, asked once", () => {
+    const second = line("scooter2", bike300(), { days: 75 });
+    const plan = planned(
+      planBookedCharges(
+        request(75, {
+          lines: [second],
+          deposit: { shop: { mode: "per_product", amount: thb("2000") } },
+        }),
+      ),
+    );
+    // Each long rental's later months are charges of their own: none asks again.
+    expect(plan.charges.map((c) => priced(c.quote).deposit.amount)).toEqual([
+      thb("4000"),
+      0n,
+      0n,
+      0n,
+      0n,
+    ]);
+    const first = plan.charges[0].quote;
+    expect(first.deposit.shop).toEqual({
+      mode: "per_product",
+      amount: thb("2000"),
+    });
+    expect(lineDeposits(first.deposit.shop, first.lines)).toEqual([
+      thb("2000"),
+      thb("2000"),
     ]);
   });
 
