@@ -1181,6 +1181,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // Stage 2b (20261125000100): no order is committed without its number.
       "orders orders_require_number platform_private.orders_require_number",
       "orders orders_set_updated_at platform_private.set_updated_at",
+      // Stage 8 (20261205000100, Mark, 2 Dec 2026): when an order left
+      // `archived`, so the archive job counts its days from then.
+      "orders orders_unarchived_at platform_private.orders_unarchived_at",
       "rentals rentals_audit platform_private.audit_row",
       // Stage 5: when a rental was canceled (restore_order()).
       "rentals rentals_canceled_at platform_private.rentals_canceled_at",

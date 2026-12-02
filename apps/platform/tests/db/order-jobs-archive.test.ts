@@ -22,6 +22,7 @@ import {
   holding,
   sql,
   sqlBackground,
+  sqlWithWarnings,
   stillHolding,
   type TestTenant,
 } from "./helpers";
@@ -49,6 +50,7 @@ import {
   pickUp,
   returnRental,
   statusOf,
+  unarchiveOrder,
   vehicle,
 } from "./order-status";
 
@@ -134,14 +136,16 @@ describe("archive_settled_orders: decision 12's conditions, through archive_core
   it("an open balance: refused, left booked", async () => {
     const r = await returnedOrder(0);
     const done = archiveSettled(shop, days(8));
-    expect(done.refused.open_balance).toBeGreaterThanOrEqual(1);
+    // Not even a candidate (its money is not settled), so never refused.
+    expect(done.refused.open_balance).toBeUndefined();
     expect(statusOf(r.orderId)).toBe("booked");
   });
 
   it("credit left: refused", async () => {
     const r = await returnedOrder(150);
     const done = archiveSettled(shop, days(8));
-    expect(done.refused.credit).toBeGreaterThanOrEqual(1);
+    // Not even a candidate (its money is not settled), so never refused.
+    expect(done.refused.credit).toBeUndefined();
     expect(statusOf(r.orderId)).toBe("booked");
   });
 
@@ -158,7 +162,8 @@ describe("archive_settled_orders: decision 12's conditions, through archive_core
       }),
     );
     const done = archiveSettled(shop, days(8));
-    expect(done.refused.deposit_held).toBeGreaterThanOrEqual(1);
+    // Not even a candidate (its money is not settled), so never refused.
+    expect(done.refused.deposit_held).toBeUndefined();
     expect(statusOf(r.orderId)).toBe("booked");
   });
 
@@ -204,7 +209,8 @@ describe("archive_settled_orders: decision 12's conditions, through archive_core
       }),
     );
     const done = archiveSettled(shop, days(8));
-    expect(done.refused.open_chargeback).toBeGreaterThanOrEqual(1);
+    // Not even a candidate (its money is not settled), so never refused.
+    expect(done.refused.open_chargeback).toBeUndefined();
     expect(statusOf(r.orderId)).toBe("booked");
   });
 
@@ -276,6 +282,125 @@ describe("archive_settled_orders: decision 12's conditions, through archive_core
     ).toBe(true);
     archiveSettled(shop, days(8));
     expect(statusOf(booked.orderId)).toBe("archived");
+  });
+});
+
+describe("archive_settled_orders: the review of PR 105 and Mark's decisions of 2 Dec 2026", () => {
+  it("R1: orders it must refuse never use up a run's limit: three returned orders, the two lower ids unpaid, the highest paid, limit 2: the paid one is archived", async () => {
+    const made = [
+      await returnedOrder(0),
+      await returnedOrder(0),
+      await returnedOrder(0),
+    ];
+    const ids = made.map((m) => m.orderId).sort();
+    await serverPays(shop, ids[2]!, 100);
+    const done = JSON.parse(
+      sql(
+        `select platform_private.archive_settled_orders(${ts(days(8))}, 2, '${shop.id}');`,
+      ).out,
+    ) as { archived: number };
+    expect(done.archived).toBeGreaterThanOrEqual(1);
+    expect(ids.map((id) => statusOf(id))).toEqual([
+      "booked",
+      "booked",
+      "archived",
+    ]);
+  });
+
+  it("the limit counts orders archived: limit 1 with three settled orders archives one a run", async () => {
+    const made = [
+      await returnedOrder(),
+      await returnedOrder(),
+      await returnedOrder(),
+    ];
+    const run = () =>
+      JSON.parse(
+        sql(
+          `select platform_private.archive_settled_orders(${ts(days(8))}, 1, '${shop.id}');`,
+        ).out,
+      ) as { archived: number };
+    expect(run().archived).toBe(1);
+    expect(run().archived).toBe(1);
+    expect(run().archived).toBe(1);
+    expect(made.map((m) => statusOf(m.orderId))).toEqual([
+      "archived",
+      "archived",
+      "archived",
+    ]);
+  });
+
+  it("R2: an order unarchived by hand is archived again only archive_after_days after the unarchive, in the shop's calendar", async () => {
+    const r = await returnedOrder();
+    // Returned a month ago: due long since.
+    const dated = sql(
+      `update platform.rentals set returned_at = now() - interval '30 days' where order_id = '${r.orderId}';`,
+    );
+    expect(dated.failed).toBe("");
+    archiveSettled(shop, days(0.01));
+    expect(statusOf(r.orderId)).toBe("archived");
+    expect(
+      (await answer(unarchiveOrder(shop.members.owner.db, shop, r.orderId))).ok,
+    ).toBe(true);
+    expect(
+      sql(
+        `select unarchived_at is not null from platform.orders where id = '${r.orderId}';`,
+      ).out,
+    ).toBe("t");
+    // The next runs: the days count from the unarchive, not the return.
+    archiveSettled(shop, days(0.05));
+    expect(statusOf(r.orderId)).toBe("booked");
+    archiveSettled(shop, days(6.99));
+    expect(statusOf(r.orderId)).toBe("booked");
+    archiveSettled(shop, days(7.01));
+    expect(statusOf(r.orderId)).toBe("archived");
+  });
+
+  it("the days are the shop's calendar days: 7 days across the March change in Europe/London are 167 hours", async () => {
+    const r = await returnedOrder();
+    // Returned at 10:00 GMT on Tuesday 20 March 2035; the clocks go forward
+    // on the 25th, so 7 days later is 10:00 BST on the 27th: 09:00 UTC.
+    const done = sql(
+      `update platform.rentals set returned_at = '2035-03-20T10:00:00Z' where order_id = '${r.orderId}';`,
+    );
+    expect(done.failed).toBe("");
+    archiveSettled(shop, new Date("2035-03-27T08:59:59Z"));
+    expect(statusOf(r.orderId)).toBe("booked");
+    archiveSettled(shop, new Date("2035-03-27T09:00:00Z"));
+    expect(statusOf(r.orderId)).toBe("archived");
+  });
+
+  it("R8: an order that raises an error is undone on its own, counted failed and named; the run archives the others", async () => {
+    const made = [await returnedOrder(), await returnedOrder()];
+    const bad = made.map((m) => m.orderId).sort()[0]!;
+    const run = sqlWithWarnings(`
+      begin;
+      create function pg_temp.boom() returns trigger language plpgsql as $$
+      begin
+        if new.id = '${bad}' and new.status = 'archived' then
+          raise exception 'this order is broken';
+        end if;
+        return new;
+      end $$;
+      create trigger review_boom before update on platform.orders
+        for each row execute function pg_temp.boom();
+      select platform_private.archive_settled_orders(${ts(days(8))}, 500, '${shop.id}')::text;
+      select string_agg(id || ':' || status, ',' order by id) from platform.orders
+        where id in ('${made[0]!.orderId}', '${made[1]!.orderId}');
+      rollback;`);
+    expect(run.failed).toBe("");
+    expect(run.stderr).toContain(
+      `archive_settled_orders: order ${bad} failed: this order is broken`,
+    );
+    const lines = run.out.split("\n");
+    const answer = JSON.parse(lines.find((l) => l.startsWith("{"))!) as {
+      archived: number;
+      failed: number;
+    };
+    expect(answer.failed).toBe(1);
+    expect(answer.archived).toBeGreaterThanOrEqual(1);
+    const good = made.map((m) => m.orderId).sort()[1]!;
+    expect(lines.find((l) => l.includes(good))).toContain(`${bad}:booked`);
+    expect(lines.find((l) => l.includes(good))).toContain(`${good}:archived`);
   });
 });
 

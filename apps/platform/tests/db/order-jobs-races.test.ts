@@ -108,7 +108,7 @@ describe("queue_due_messages: one runner", () => {
     for (const r of rentals)
       expect(
         outbox(shop, "overdue_staff").filter(
-          (x) => x.payload.rental_id === r.rentalIds[0],
+          (x) => x.payload.order_id === r.orderId,
         ),
       ).toHaveLength(1);
     expect(deadlocks()).toBe(before);
@@ -147,7 +147,7 @@ describe("queue_due_messages: one runner", () => {
     for (const r of rentals)
       expect(
         outbox(shop, "end_of_rental").filter(
-          (x) => x.payload.rental_id === r.rentalIds[0],
+          (x) => x.payload.order_id === r.orderId,
         ),
       ).toHaveLength(1);
     expect(deadlocks()).toBe(before);

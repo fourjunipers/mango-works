@@ -16,7 +16,10 @@ import {
 } from "./helpers";
 import {
   customerWith,
+  listed,
+  markReturned,
   outbox,
+  outOrder,
   outUntil,
   queueDue,
   service,
@@ -238,6 +241,40 @@ describe("save_order_settings: Settings › Orders (§3.6, §9.1, products-redes
     expect(settingsOf(bangkok)).toEqual(before);
   });
 
+  it("a whole number written 7.0 is taken as 7, and [1, 3.0] as [1, 3]; 7.5 and [1.5] name their setting (review of PR 105)", async () => {
+    const owner = bangkok.members.owner.db;
+    // Sent as raw JSON text: JSON.stringify(9.0) is "9", so a client call
+    // could never send the ".0" this is about.
+    const taken = sqlAs(
+      bangkok.members.owner.id,
+      `select platform.save_order_settings('${bangkok.id}', '{"archive_after_days": 9.0, "overdue_alert_days": [1, 3.0, 15, 30], "time_step_minutes": 15.0}'::jsonb)::text;`,
+    );
+    expect(taken.failed).toBe("");
+    expect(
+      // The answer, not set_config()'s echo of the claims.
+      JSON.parse(taken.out.split("\n").find((l) => l.startsWith('{"ok"'))!),
+    ).toMatchObject({ ok: true });
+    expect(settingsOf(bangkok)).toMatchObject({
+      archive_after_days: 9,
+      overdue_alert_days: [1, 3, 15, 30],
+      time_step_minutes: 15,
+    });
+    for (const [key, value] of [
+      ["archive_after_days", 7.5],
+      ["overdue_alert_days", [1.5]],
+      ["late_return_grace_minutes", 60.25],
+    ] as const) {
+      const done = await save(owner, bangkok, { [key]: value });
+      expect(done.error, key).toBeNull();
+      expect(done.data, key).toEqual({
+        ok: false,
+        reason: "invalid_setting",
+        setting: key,
+      });
+    }
+    await save(owner, bangkok, { archive_after_days: 7 });
+  });
+
   it("days are kept sorted without repeats; a list and its default change together; a shop with no pricing row gets one", async () => {
     const owner = london.members.owner.db;
     expect(
@@ -391,7 +428,7 @@ describe("queue_due_messages: end of rental", () => {
       0,
     );
     const rows = outbox(london, "end_of_rental").filter(
-      (x) => x.payload.rental_id === r.rentalIds[0],
+      (x) => x.payload.order_id === r.orderId,
     );
     expect(rows).toHaveLength(1);
     const row = rows[0]!;
@@ -408,11 +445,16 @@ describe("queue_due_messages: end of rental", () => {
     expect(row.payload).toEqual({
       order_id: r.orderId,
       order_number: expect.any(Number),
-      rental_id: r.rentalIds[0],
-      product_name: r.productName,
-      plate: r.plate,
       ends_at: "2035-06-01T10:00:00.000000Z",
       timezone: "Europe/London",
+      rentals: [
+        {
+          rental_id: r.rentalIds[0],
+          product_name: r.productName,
+          plate: r.plate,
+          ends_at: "2035-06-01T10:00:00.000000Z",
+        },
+      ],
     });
     expect(JSON.stringify(row.payload)).not.toContain("example.test");
   });
@@ -426,19 +468,17 @@ describe("queue_due_messages: end of rental", () => {
     const noAddress = await outUntil(london, end, noEmail);
     // A day old by the time the job first looks: never queued.
     await queueDue(london, plus(end, MINUTE));
-    const keys = outbox(london, "end_of_rental").map(
-      (x) => x.payload.rental_id,
-    );
-    expect(keys).not.toContain(late.rentalIds[0]);
-    expect(keys).not.toContain(nobody.rentalIds[0]);
-    expect(keys).not.toContain(noAddress.rentalIds[0]);
+    const keys = outbox(london, "end_of_rental").map((x) => x.payload.order_id);
+    expect(keys).not.toContain(late.orderId);
+    expect(keys).not.toContain(nobody.orderId);
+    expect(keys).not.toContain(noAddress.orderId);
     // The shop's switch off.
     setShop(london, "end_of_rental_email = false");
     const off = await outUntil(london, plus(end, DAY), withEmail);
     await queueDue(london, plus(end, DAY + MINUTE));
     expect(
-      outbox(london, "end_of_rental").map((x) => x.payload.rental_id),
-    ).not.toContain(off.rentalIds[0]);
+      outbox(london, "end_of_rental").map((x) => x.payload.order_id),
+    ).not.toContain(off.orderId);
     setShop(london, "end_of_rental_email = true");
   });
 
@@ -453,7 +493,7 @@ describe("queue_due_messages: end of rental", () => {
     await queueDue(london, plus(end, 2 * MINUTE));
     await queueDue(london, plus(end, 3 * DAY + MINUTE));
     const ends = outbox(london, "end_of_rental")
-      .filter((x) => x.payload.rental_id === r.rentalIds[0])
+      .filter((x) => x.payload.order_id === r.orderId)
       .map((x) => x.payload.ends_at);
     expect(ends).toEqual([
       "2035-06-05T10:00:00.000000Z",
@@ -462,10 +502,56 @@ describe("queue_due_messages: end of rental", () => {
   });
 });
 
+describe("one message per order, listing its rentals (Mark, 2 Dec 2026)", () => {
+  it("end of rental: three bikes, a helmet with the first and a fourth bike given back early: one message, listing the three bikes still out", async () => {
+    const customer = await customerWith(london, {
+      email: "group@example.test",
+    });
+    const end = at("2035-06-20T10:00:00Z");
+    const o = await outOrder(london, 4, end, customer, { extra: true });
+    markReturned(o.rentalIds[3]!);
+    await queueDue(london, plus(end, MINUTE));
+    await queueDue(london, plus(end, 2 * MINUTE));
+    const rows = outbox(london, "end_of_rental").filter(
+      (x) => x.payload.order_id === o.orderId,
+    );
+    expect(rows).toHaveLength(1);
+    // The helmet (an extra) and the bike back early are not listed.
+    expect(listed(rows[0]!)).toEqual(o.rentalIds.slice(0, 3).sort());
+    expect(rows[0]!.customer_id).toBe(customer);
+  });
+
+  it("overdue: one message per order per alert day for each recipient, listing the late bikes, never the extra or a bike given back", async () => {
+    setShop(bangkok, "overdue_customer_days = '{1,3}'");
+    const customer = await customerWith(bangkok, {
+      email: "late@example.test",
+    });
+    const end = at("2035-06-20T03:00:00Z");
+    const o = await outOrder(bangkok, 4, end, customer, { extra: true });
+    markReturned(o.rentalIds[3]!);
+    const late = plus(end, 60 * MINUTE);
+    await queueDue(bangkok, plus(late, DAY));
+    await queueDue(bangkok, plus(late, DAY + MINUTE));
+    await queueDue(bangkok, plus(late, 3 * DAY));
+    for (const kind of ["overdue_staff", "overdue_customer"]) {
+      const rows = outbox(bangkok, kind).filter(
+        (x) => x.payload.order_id === o.orderId,
+      );
+      expect(
+        rows.map((x) => x.payload.days_overdue),
+        kind,
+      ).toEqual([1, 3]);
+      for (const row of rows)
+        expect(listed(row), kind).toEqual(o.rentalIds.slice(0, 3).sort());
+    }
+    setShop(bangkok, "overdue_customer_days = '{}'");
+  });
+});
+
 describe("queue_due_messages: overdue alerts on the shop's days, in its own calendar (§3.6, §6.3)", () => {
-  const staffDays = (tenant: TestTenant, rentalId: string) =>
+  const staffDays = (tenant: TestTenant, orderId: string) =>
     outbox(tenant, "overdue_staff")
-      .filter((x) => x.payload.rental_id === rentalId)
+      .filter((x) => x.payload.order_id === orderId)
       .map((x) => x.payload.days_overdue);
 
   it("Europe/London, the March change: day 1 is 23 hours after the end plus the grace", async () => {
@@ -474,11 +560,11 @@ describe("queue_due_messages: overdue alerts on the shop's days, in its own cale
     // at 11:00 BST, 10:00 UTC.
     const r = await outUntil(london, at("2035-03-24T10:00:00Z"), null);
     await queueDue(london, at("2035-03-25T09:59:59Z"));
-    expect(staffDays(london, r.rentalIds[0]!)).toEqual([]);
+    expect(staffDays(london, r.orderId)).toEqual([]);
     await queueDue(london, at("2035-03-25T10:00:00Z"));
-    expect(staffDays(london, r.rentalIds[0]!)).toEqual([1]);
+    expect(staffDays(london, r.orderId)).toEqual([1]);
     const row = outbox(london, "overdue_staff").find(
-      (x) => x.payload.rental_id === r.rentalIds[0],
+      (x) => x.payload.order_id === r.orderId,
     )!;
     expect(row).toMatchObject({
       recipient: "shop",
@@ -495,27 +581,26 @@ describe("queue_due_messages: overdue alerts on the shop's days, in its own cale
     // GMT, 11:00 UTC.
     const r = await outUntil(london, at("2035-10-27T09:00:00Z"), null);
     await queueDue(london, at("2035-10-28T10:59:59Z"));
-    expect(staffDays(london, r.rentalIds[0]!)).toEqual([]);
+    expect(staffDays(london, r.orderId)).toEqual([]);
     await queueDue(london, at("2035-10-28T11:00:00Z"));
-    expect(staffDays(london, r.rentalIds[0]!)).toEqual([1]);
+    expect(staffDays(london, r.orderId)).toEqual([1]);
   });
 
   it("Asia/Bangkok: day 1 is 24 hours after; days 1, 3, 15 and 30; a run that finds several reached queues the latest; each once", async () => {
     const end = at("2035-03-24T03:00:00Z");
     const late = plus(end, 60 * MINUTE);
     const r = await outUntil(bangkok, end, null);
-    const id = r.rentalIds[0]!;
     await queueDue(bangkok, plus(late, DAY - 1000));
-    expect(staffDays(bangkok, id)).toEqual([]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([]);
     await queueDue(bangkok, plus(late, DAY));
     await queueDue(bangkok, plus(late, DAY));
-    expect(staffDays(bangkok, id)).toEqual([1]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([1]);
     await queueDue(bangkok, plus(late, 3 * DAY));
-    expect(staffDays(bangkok, id)).toEqual([1, 3]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([1, 3]);
     // Days 15 and 30 reached together (the job was down): only 30.
     await queueDue(bangkok, plus(late, 31 * DAY));
     await queueDue(bangkok, plus(late, 32 * DAY));
-    expect(staffDays(bangkok, id)).toEqual([1, 3, 30]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([1, 3, 30]);
   });
 
   it("the grace is respected: 120 minutes moves every alert by an hour", async () => {
@@ -523,9 +608,9 @@ describe("queue_due_messages: overdue alerts on the shop's days, in its own cale
     const end = at("2035-04-10T03:00:00Z");
     const r = await outUntil(bangkok, end, null);
     await queueDue(bangkok, plus(end, DAY + 119 * MINUTE));
-    expect(staffDays(bangkok, r.rentalIds[0]!)).toEqual([]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([]);
     await queueDue(bangkok, plus(end, DAY + 120 * MINUTE));
-    expect(staffDays(bangkok, r.rentalIds[0]!)).toEqual([1]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([1]);
     setShop(bangkok, "late_return_grace_minutes = 60");
   });
 
@@ -536,13 +621,13 @@ describe("queue_due_messages: overdue alerts on the shop's days, in its own cale
     await queueDue(bangkok, plus(end, 3 * DAY));
     expect(
       outbox(bangkok, "overdue_customer").filter(
-        (x) => x.payload.rental_id === r.rentalIds[0],
+        (x) => x.payload.order_id === r.orderId,
       ),
     ).toEqual([]);
     setShop(bangkok, "overdue_customer_days = '{2}'");
     await queueDue(bangkok, plus(end, 3 * DAY));
     const rows = outbox(bangkok, "overdue_customer").filter(
-      (x) => x.payload.rental_id === r.rentalIds[0],
+      (x) => x.payload.order_id === r.orderId,
     );
     expect(
       rows.map((x) => [x.recipient, x.customer_id, x.payload.days_overdue]),
@@ -554,12 +639,12 @@ describe("queue_due_messages: overdue alerts on the shop's days, in its own cale
     const end = at("2035-05-10T03:00:00Z");
     const r = await outUntil(bangkok, end, null);
     await queueDue(bangkok, plus(end, DAY + 61 * MINUTE));
-    expect(staffDays(bangkok, r.rentalIds[0]!)).toEqual([1]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([1]);
     sql(
       `update platform.reservations set state = 'returned' where rental_id = '${r.rentalIds[0]}';`,
     );
     await queueDue(bangkok, plus(end, 4 * DAY));
-    expect(staffDays(bangkok, r.rentalIds[0]!)).toEqual([1]);
+    expect(staffDays(bangkok, r.orderId)).toEqual([1]);
   });
 });
 
@@ -669,6 +754,36 @@ describe("overdue_alerts: late rentals on the Dashboard (decision 28)", () => {
   });
 });
 
+describe("overdue_alerts stays cheap (review of PR 105)", () => {
+  it("50 late rentals are read in under 500 ms (the best of three calls)", async () => {
+    const end = at("2035-12-01T03:00:00Z");
+    const o = await outOrder(bangkok, 50, end, null);
+    const now = plus(end, 5 * DAY);
+    const times: number[] = [];
+    let mine = 0;
+    for (let i = 0; i < 3; i++) {
+      const started = Date.now();
+      const { data, error } = await bangkok.members.owner.db.rpc(
+        "overdue_alerts",
+        { p_tenant_id: bangkok.id, p_now: now.toISOString() },
+      );
+      times.push(Date.now() - started);
+      expect(error).toBeNull();
+      const rows = data as unknown as {
+        rental_id: string;
+        days_late: number;
+      }[];
+      const ours = rows.filter((a) => o.rentalIds.includes(a.rental_id));
+      mine = ours.length;
+      // Late from 04:00 UTC on 1 December (the grace): 4 whole days at
+      // 03:00 on the 6th.
+      expect(new Set(ours.map((a) => a.days_late))).toEqual(new Set([4]));
+    }
+    expect(mine).toBe(50);
+    expect(Math.min(...times), times.join(",")).toBeLessThan(500);
+  }, 120_000);
+});
+
 describe("run again and again: each message once", () => {
   it("four runs at the same moment write each alert once (the true race is in order-jobs-races.test.ts)", async () => {
     const end = at("2035-07-01T03:00:00Z");
@@ -689,7 +804,7 @@ describe("run again and again: each message once", () => {
     for (const r of rentals)
       expect(
         outbox(bangkok, "overdue_staff").filter(
-          (x) => x.payload.rental_id === r.rentalIds[0],
+          (x) => x.payload.order_id === r.orderId,
         ),
       ).toHaveLength(1);
   });

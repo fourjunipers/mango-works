@@ -23,6 +23,7 @@ import {
   seenWaitingForLock,
   sql,
   sqlBackground,
+  sqlWithWarnings,
   stillHolding,
   type TestTenant,
 } from "./helpers";
@@ -34,6 +35,7 @@ import {
   service,
   stockPicture,
   sweep,
+  withJobPaused,
 } from "./order-jobs";
 import {
   deadlocks,
@@ -240,28 +242,58 @@ describe("close_expired_holds_on_orders: only what the sweep expired", () => {
     expect(auditActions(orderId)).toBe(audit);
   });
 
-  it("an online order with a payment taken during its hold: settled by the job, its ledger is exactly the one an order function leaves", async () => {
+  /**
+   * Two identical online holds, each paid `paid` during its hold (and, with
+   * `writeOff`, its credit written off). The first runs out and is settled
+   * by the job; only then does the second run out, and it is settled by an
+   * order function: confirm_order() by the server, which settles a run-out
+   * hold first and answers hold_expired (plan §3.3 step 4). The two ledgers
+   * must then be the same (review of PR 105: the second must still be `new`
+   * when confirm_order() is called, or the test compares the job with
+   * itself). The scheduled close job is paused meanwhile, so it cannot
+   * settle the second first.
+   */
+  async function jobAgainstOrderFunction(paid: number, writeOff: boolean) {
     const byJob = await onlineHold(1000);
     const byFunction = await onlineHold(1000);
-    for (const id of [byJob, byFunction]) await serverPays(shop, id, 600);
-    for (const id of [byJob, byFunction]) expire(id);
+    for (const id of [byJob, byFunction]) {
+      await serverPays(shop, id, paid);
+      if (writeOff) {
+        const written = await service.rpc("write_off_credit", {
+          p_tenant_id: shop.id,
+          p_order_id: id,
+          p_note: "kept by the shop",
+        } as never);
+        expect(written.error).toBeNull();
+        expect(
+          (written.data as unknown as { ok: boolean }).ok,
+          JSON.stringify(written.data),
+        ).toBe(true);
+      }
+    }
+    return withJobPaused("platform-close-expired-holds-on-orders", async () => {
+      expire(byJob);
+      closeHolds(shop);
+      expect(statusOf(byJob)).toBe("canceled");
 
-    closeHolds(shop);
-    // The order function: confirm_order() by the server settles the run-out
-    // hold first and answers hold_expired (plan §3.3 step 4).
-    const { data, error } = await service.rpc("confirm_order", {
-      p_tenant_id: shop.id,
-      p_order_id: byFunction,
+      expire(byFunction);
+      expect(statusOf(byFunction)).toBe("new");
+      const { data, error } = await service.rpc("confirm_order", {
+        p_tenant_id: shop.id,
+        p_order_id: byFunction,
+      });
+      expect(error).toBeNull();
+      expect((data as unknown as { reason: string }).reason).toBe(
+        "hold_expired",
+      );
+      const job = await ledgerPicture(byJob);
+      expect(job).toEqual(await ledgerPicture(byFunction));
+      return { byJob, job };
     });
-    expect(error).toBeNull();
-    // Unless pg_cron's close job got there first: then it is settled already.
-    expect(["hold_expired", "not_new", "not_held"]).toContain(
-      (data as unknown as { reason: string }).reason,
-    );
+  }
 
-    const job = await ledgerPicture(byJob);
-    const fn = await ledgerPicture(byFunction);
-    expect(job).toEqual(fn);
+  it("an online order with a payment taken during its hold: settled by the job, its ledger is exactly the one an order function leaves", async () => {
+    const { byJob, job } = await jobAgainstOrderFunction(600, false);
     expect(job.status).toBe("canceled");
     expect(job.money.credit).toBe(600);
     expect(job.charges).toEqual([
@@ -272,6 +304,50 @@ describe("close_expired_holds_on_orders: only what the sweep expired", () => {
         `select cancelled_by || ' ' || cancel_reason from platform.orders where id = '${byJob}';`,
       ).out,
     ).toBe("system expired");
+  });
+
+  it("an overpaid online hold whose credit was written off: the job and the order function leave the same ledger (the write-off kept)", async () => {
+    const { job } = await jobAgainstOrderFunction(1200, true);
+    expect(job.status).toBe("canceled");
+    expect(job.charges).toEqual([
+      { kind: "booking", status: "void", total: 1000, voided: true },
+    ]);
+  });
+
+  it("R8: an order that raises an error is undone on its own, counted failed and named; the run closes the others", async () => {
+    const made = [await staffHold(), await staffHold()];
+    for (const m of made) expire(m.orderId);
+    const ids = made.map((m) => m.orderId).sort();
+    const bad = ids[1]!;
+    const run = sqlWithWarnings(`
+      begin;
+      create function pg_temp.boom() returns trigger language plpgsql as $$
+      begin
+        if new.id = '${bad}' and new.status = 'draft' then
+          raise exception 'this order is broken';
+        end if;
+        return new;
+      end $$;
+      create trigger review_boom before update on platform.orders
+        for each row execute function pg_temp.boom();
+      select platform_private.close_expired_holds_on_orders(500, '${shop.id}')::text;
+      select string_agg(id || ':' || status, ',' order by id) from platform.orders
+        where id in ('${ids[0]}', '${ids[1]}');
+      rollback;`);
+    expect(run.failed).toBe("");
+    expect(run.stderr).toContain(
+      `close_expired_holds_on_orders: order ${bad} failed: this order is broken`,
+    );
+    const lines = run.out.split("\n");
+    const answer = JSON.parse(lines.find((l) => l.startsWith("{"))!) as {
+      closed: number;
+      failed: number;
+    };
+    expect(answer.failed).toBe(1);
+    expect(answer.closed).toBeGreaterThanOrEqual(1);
+    expect(lines.find((l) => l.includes(bad))).toBe(
+      `${ids[0]}:draft,${bad}:new`,
+    );
   });
 });
 

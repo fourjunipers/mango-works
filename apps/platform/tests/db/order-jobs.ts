@@ -21,6 +21,7 @@ import {
   vehicle,
   type Booked,
 } from "./order-status";
+import { gear } from "./rental-changes";
 
 export const service = serviceClient();
 
@@ -179,6 +180,102 @@ export async function outUntil(
   if (facts.failed) throw new Error(facts.failed);
   const [plate, productName] = facts.out.split("\n").pop()!.split("|");
   return { ...booked, plate: plate!, productName: productName! };
+}
+
+export type OutOrder = {
+  orderId: string;
+  /** The vehicles' rentals, in the order the bikes were made. */
+  rentalIds: string[];
+  /** The helmet's rental (an extra of the first bike), when asked for. */
+  extraId?: string;
+};
+
+/**
+ * One order of `count` vehicles (and, with `extra`, a helmet with the
+ * first), all picked up now, each vehicle's rental then given the booked
+ * end `endsAt` (the helmet's too: an extra ends with its vehicle).
+ */
+export async function outOrder(
+  tenant: TestTenant,
+  count: number,
+  endsAt: Date,
+  customerId: string | null,
+  options: { extra?: boolean } = {},
+): Promise<OutOrder> {
+  const bikes = [];
+  for (let i = 0; i < count; i++) bikes.push(await vehicle(tenant));
+  const helmet = options.extra ? await gear(tenant) : null;
+  const from = minutes(-30);
+  const to = minutes(60);
+  const booked = await order(
+    tenant,
+    [
+      ...bikes.map((b) => ({ product: b.id, from, to, unit: b.units[0] })),
+      ...(helmet
+        ? [{ product: helmet, from, to, parent: 0, type: "gear" as const }]
+        : []),
+    ],
+    { customer: customerId ?? (await customerWith(tenant, { email: null })) },
+  );
+  const picked = await answer(
+    pickUp(tenant.members.staff.db, tenant, booked.orderId),
+  );
+  if (!picked.ok) throw new Error(JSON.stringify(picked));
+  const done = sql(
+    `update platform.rentals set ends_at = ${ts(endsAt)} where order_id = '${booked.orderId}';`,
+  );
+  if (done.failed) throw new Error(done.failed);
+  return {
+    orderId: booked.orderId,
+    rentalIds: booked.rentalIds.slice(0, count),
+    ...(helmet ? { extraId: booked.rentalIds[count] } : {}),
+  };
+}
+
+/** A rental given back without a return call: its reservations returned. */
+export function markReturned(rentalId: string) {
+  const done = sql(
+    `update platform.reservations set state = 'returned' where rental_id = '${rentalId}';`,
+  );
+  if (done.failed) throw new Error(done.failed);
+}
+
+/** The rental ids an outbox row lists, sorted. */
+export const listed = (row: OutboxRow) =>
+  ((row.payload.rentals as { rental_id: string }[] | undefined) ?? [])
+    .map((r) => r.rental_id)
+    .sort();
+
+/**
+ * Runs `fn` with one of the local stack's pg_cron jobs paused, and starts
+ * it again after (even when `fn` throws). For a test that must say which
+ * call settles an order: the stack runs the close job every five minutes,
+ * and one firing between a test's set-up and its call would settle the
+ * order first. Production keeps every job running; this only fixes when
+ * the scheduled run may come in a test. Does nothing where pg_cron is not
+ * installed.
+ */
+export async function withJobPaused<T>(
+  jobname: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const toggle = (active: boolean) => {
+    const done = sql(`
+      do $$
+      begin
+        if to_regclass('cron.job') is not null then
+          perform cron.alter_job(j.jobid, active => ${active})
+          from cron.job j where j.jobname = '${jobname}';
+        end if;
+      end $$;`);
+    if (done.failed) throw new Error(done.failed);
+  };
+  toggle(false);
+  try {
+    return await fn();
+  } finally {
+    toggle(true);
+  }
 }
 
 /** Sets shop columns directly (as the database's owner). */

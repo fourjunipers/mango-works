@@ -19,7 +19,7 @@ import {
 import { customerWith, outbox, outUntil, queueDue, ts } from "./order-jobs";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
-import { FakeTransport } from "@/lib/outbox/transport";
+import { FakeClock, FakeTransport } from "@/lib/outbox/transport";
 import type { OutboxStore } from "@/lib/outbox/types";
 
 let shop: TestTenant;
@@ -78,8 +78,9 @@ const run = (
     tenantId: shop.id,
   });
 
-const rowOf = (rentalId: string, kind = "end_of_rental") =>
-  outbox(shop, kind).find((x) => x.payload.rental_id === rentalId)!;
+/** An order's message (one per order: Mark, 2 Dec 2026). */
+const rowOf = (orderId: string, kind = "end_of_rental") =>
+  outbox(shop, kind).find((x) => x.payload.order_id === orderId)!;
 
 describe("sending off (Phase 3): nothing reaches the transport", () => {
   it("the outbox is not even read; every message stays queued 'sending off'", async () => {
@@ -104,10 +105,12 @@ describe("sending off (Phase 3): nothing reaches the transport", () => {
       sent: 0,
       retried: 0,
       failed: 0,
+      left: 0,
+      unrecorded: 0,
     });
     expect(store.claims).toBe(0);
     expect(fake.attempts).toBe(0);
-    expect(rowOf(r.rentalIds[0]!)).toMatchObject({
+    expect(rowOf(r.orderId)).toMatchObject({
       status: "queued",
       held_reason: "sending_off",
       attempts: 0,
@@ -156,7 +159,7 @@ describe("sending on (against the fake transport)", () => {
       expect(email.html).toContain("<p>");
     }
     for (const r of [en, th])
-      expect(rowOf(r.rentalIds[0]!)).toMatchObject({
+      expect(rowOf(r.orderId)).toMatchObject({
         status: "sent",
         held_reason: null,
         attempts: 1,
@@ -207,14 +210,14 @@ describe("sending on (against the fake transport)", () => {
     fake.failures = 1;
     const t0 = plus(end, 2 * MINUTE);
     expect((await run(fake, t0)).retried).toBe(1);
-    const waiting = rowOf(r.rentalIds[0]!);
+    const waiting = rowOf(r.orderId);
     expect(waiting).toMatchObject({ status: "queued", attempts: 1 });
     expect(new Date(waiting.next_attempt_at!)).toEqual(plus(t0, MINUTE));
     expect(waiting.last_error).toContain("provider unavailable");
     // Not before the backoff.
     expect((await run(fake, plus(t0, 30_000))).sent).toBe(0);
     expect((await run(fake, plus(t0, MINUTE))).sent).toBe(1);
-    expect(rowOf(r.rentalIds[0]!)).toMatchObject({
+    expect(rowOf(r.orderId)).toMatchObject({
       status: "sent",
       attempts: 2,
     });
@@ -238,7 +241,7 @@ describe("sending on (against the fake transport)", () => {
       now = plus(now, wait * MINUTE);
       await run(fake, now);
     }
-    expect(rowOf(r.rentalIds[0]!)).toMatchObject({
+    expect(rowOf(r.orderId)).toMatchObject({
       status: "failed",
       attempts: 5,
     });
@@ -265,11 +268,11 @@ describe("sending on (against the fake transport)", () => {
     const fake = new FakeTransport();
     const report = await run(fake, plus(end, 2 * DAY + 2 * MINUTE));
     expect(report.expired).toBeGreaterThanOrEqual(1);
-    expect(rowOf(old.rentalIds[0]!)).toMatchObject({
+    expect(rowOf(old.orderId)).toMatchObject({
       status: "expired",
       held_reason: null,
     });
-    expect(rowOf(fresh.rentalIds[0]!).status).toBe("sent");
+    expect(rowOf(fresh.orderId).status).toBe("sent");
     expect(fake.sent.map((e) => e.to[0])).not.toContain("old@example.test");
     expect(fake.sent.map((e) => e.to[0])).toContain("fresh@example.test");
   });
@@ -287,7 +290,7 @@ describe("sending on (against the fake transport)", () => {
     );
     const fake = new FakeTransport();
     await run(fake, plus(end, 2 * MINUTE));
-    expect(rowOf(r.rentalIds[0]!).status).toBe("expired");
+    expect(rowOf(r.orderId).status).toBe("expired");
     expect(fake.sent).toHaveLength(0);
   });
 
@@ -299,7 +302,7 @@ describe("sending on (against the fake transport)", () => {
     sql(`update platform.customers set email = null where id = '${customer}';`);
     const fake = new FakeTransport();
     await run(fake, plus(end, 2 * MINUTE));
-    expect(rowOf(r.rentalIds[0]!)).toMatchObject({
+    expect(rowOf(r.orderId)).toMatchObject({
       status: "failed",
       attempts: 1,
       last_error: "no_address",
@@ -325,6 +328,15 @@ describe("sending on (against the fake transport)", () => {
     const ids = [...a.messages, ...b.messages].map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.length).toBe(4);
+    // And after both have committed: a third claim at the same moment
+    // finds every message leased (not left to the timing of the two above).
+    const third = await store.claim({
+      limit: 50,
+      now,
+      leaseSeconds: 300,
+      tenantId: shop.id,
+    });
+    expect(third.messages).toEqual([]);
     // Only the claim that holds a message records it.
     const one = a.messages[0] ?? b.messages[0]!;
     await store.finish(one.id, one.attempt + 1, { outcome: "sent" });
@@ -339,6 +351,115 @@ describe("sending on (against the fake transport)", () => {
         `select status from platform.notification_outbox where id = ${one.id};`,
       ).out,
     ).toBe("sent");
+  });
+
+  it("R4a: a send the provider took whose outcome could not be recorded is sent again under the same key, and the provider sends it once", async () => {
+    const end = new Date("2035-08-09T03:00:00Z");
+    const r = await outUntil(
+      shop,
+      end,
+      await customerWith(shop, { email: "twice-a@example.test" }),
+    );
+    await queueDue(shop, plus(end, MINUTE));
+    const fake = new FakeTransport();
+    const inner = databaseOutboxStore();
+    let failFinish = 1;
+    const store: OutboxStore = {
+      claim: (o) => inner.claim(o),
+      finish: (...args) =>
+        failFinish-- > 0
+          ? Promise.reject(new Error("connection reset"))
+          : inner.finish(...args),
+    };
+    const first = await run(fake, plus(end, 2 * MINUTE), ON, store);
+    expect(first).toMatchObject({ sent: 0, unrecorded: 1 });
+    // Still claimed: not before its lease is over.
+    expect((await run(fake, plus(end, 3 * MINUTE), ON, store)).sent).toBe(0);
+    const second = await run(fake, plus(end, 8 * MINUTE), ON, store);
+    expect(second.sent).toBe(1);
+    expect(
+      fake.sent.filter((e) => e.to.includes("twice-a@example.test")),
+    ).toHaveLength(1);
+    expect(fake.repeats).toBe(1);
+    expect(rowOf(r.orderId)).toMatchObject({ status: "sent", attempts: 2 });
+  });
+
+  it("R4b: a slow provider, and the next run starting at 310 s while the first is still sending: no customer gets two", async () => {
+    const end = new Date("2035-08-10T03:00:00Z");
+    const orders = [];
+    for (let i = 0; i < 3; i++)
+      orders.push(
+        await outUntil(
+          shop,
+          end,
+          await customerWith(shop, { email: `slow${i}@example.test` }),
+        ),
+      );
+    await queueDue(shop, plus(end, MINUTE));
+    const start = plus(end, 2 * MINUTE);
+    // One provider for both runs, as Resend is.
+    const provider = new FakeTransport();
+    let second: Awaited<ReturnType<typeof run>> | undefined;
+    provider.beforeSend = async (_email, call) => {
+      // Inside the first run's second send, the next run starts, after the
+      // first run's lease (300 s) is over by the database's clock.
+      if (call === 2) second = await run(provider, plus(start, 310_000));
+    };
+    const first = await run(provider, start);
+    const recipients = provider.sent.flatMap((e) => e.to).sort();
+    expect(recipients).toEqual([
+      "slow0@example.test",
+      "slow1@example.test",
+      "slow2@example.test",
+    ]);
+    // The second run took over the two messages still out, and the first
+    // run's send of the one it was sending was answered as a repeat.
+    expect(provider.repeats).toBeGreaterThanOrEqual(1);
+    expect(second?.sent).toBeGreaterThanOrEqual(1);
+    expect(first.sent + (second?.sent ?? 0)).toBeGreaterThanOrEqual(3);
+    for (const o of orders) expect(rowOf(o.orderId).status).toBe("sent");
+  });
+
+  it("a run stops before its lease is over and gives each send a timeout within it; the next run sends the rest, each once", async () => {
+    const end = new Date("2035-08-11T03:00:00Z");
+    for (let i = 0; i < 5; i++)
+      await outUntil(
+        shop,
+        end,
+        await customerWith(shop, { email: `lease-stop${i}@example.test` }),
+      );
+    await queueDue(shop, plus(end, MINUTE));
+    const clock = new FakeClock();
+    const provider = new FakeTransport(clock);
+    provider.latencyMs = 25_000;
+    const start = plus(end, 2 * MINUTE);
+    const runWith = (now: Date) =>
+      sendDueMessages({
+        config: ON,
+        store: databaseOutboxStore(),
+        transport: provider,
+        now: () => now,
+        clock: clock.now,
+        leaseSeconds: 100,
+        tenantId: shop.id,
+      });
+    const first = await runWith(start);
+    // 100 s of lease, 60 s kept in hand: the first send gets 30 s and takes
+    // 25; the second gets the 15 s left inside the lease, overruns it and is
+    // given up (the provider may have taken it: here it did); then it stops.
+    expect(first).toMatchObject({ sent: 1, retried: 1, left: 3 });
+    expect(provider.timeouts).toEqual([30_000, 15_000]);
+    // The next run, once the lease is over, sends the other three and the
+    // one that timed out, under its key: the provider answers it as a repeat.
+    // (The provider is quick again by then.)
+    provider.latencyMs = 0;
+    const second = await runWith(plus(start, 101_000));
+    expect(second.sent).toBe(4);
+    expect(provider.repeats).toBe(1);
+    const recipients = provider.sent.flatMap((e) => e.to).sort();
+    expect(recipients).toEqual(
+      [0, 1, 2, 3, 4].map((i) => `lease-stop${i}@example.test`),
+    );
   });
 
   it("the sender's two calls are the server's only", () => {
