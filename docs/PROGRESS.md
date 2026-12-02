@@ -163,6 +163,8 @@ The eighth build stage of Phase 3 (`docs/phase-3-plan.md` §8 row 7, §2.6, §3.
 
 **Speed after the review** (10,000 orders, median of 5, this machine): `order_list` first page 60 ms, a search 64, at risk and unpaid 77, page 50 by pickup 61, **a status filter (picked up) 57**, **page size 100: 100** (target 200 each); `today_board` 64 (150); `bookings_at_risk` 30 (150); `order_view` 19 (100); **`order_history` on an order with 60 audit events, 30,000 in the shop: 4** (50); `order_deposits` 2, `product_orders` 3 (50); `timeline` 7 days 40 (300). No target missed. `order_list` scans the whole shop for a derived filter or a sort on its dates: linear growth, fine at 10,000 orders (plan §14).
 
+**Checks after the review** (fresh `supabase db reset`): the full platform database suite, **1161 of 1162** (38 min). The one failure was stage 6's race test "a breakdown swap into repair against a move_unit() of the old bike" (`rental-changes-races.test.ts`), which this PR does not touch (the reads take no lock); it passed with its whole file run alone (20 of 20) and on its own 5 times in a row, so it looks timing-sensitive under the full suite's load. Recorded for stage 6's owner, not changed here. Unit suites: platform 759, marketplace 370, `@mango/core` 756, `@mango/booking` 53, `@mango/db` 11; typecheck and lint clean.
+
 **Next:** the Fable re-check of this PR; the follow-up PR for `order_money_core()`'s deposit; then stage 8 (jobs, outbox and email).
 
 ## Phase 3, stage 6: rental changes and long rentals (branch `platform/phase-3-stage-6-rentals`, 1 Dec 2026)
