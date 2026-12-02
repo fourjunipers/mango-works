@@ -218,6 +218,160 @@ The ninth build stage of Phase 3 (`docs/phase-3-plan.md` §3.6, §3.8 row 9, §4
 
 **Next:** the Fable re-check of this PR; whichever of this PR and PR 103 merges second merges `main` in.
 
+## Phase 3, stage 7: the reads (branch `platform/phase-3-stage-7-reads`, 1 Dec 2026)
+
+The eighth build stage of Phase 3 (`docs/phase-3-plan.md` §8 row 7, §2.6, §3.9, §3.10, §6.4 "The deposit on an order", §9.1, §9.2, §14). From PR 102's head (`origin/platform/phase-3-stage-6-rentals` at `a2f2908`), so its diff includes stage 6 until PR 102 merges; `main` is merged in then. Built on Opus per decision 31; **an independent Fable review (role leakage in the security-definer reads, and the at-risk rule) comes before merge.** Local only: not on staging or live.
+
+**What the migration adds** (`20261204000100_platform_order_reads`)
+
+- **Reads only.** Every function is `stable` (Postgres refuses a write from inside one), takes no lock and writes no row. Four indexes: live reservations by start, out ones by end, a product's live reservations, orders by `created_at` (a payments index by order and time was dropped in the review: `payments_order_idx` serves the same lookups).
+- **Who is reading:** `platform_private.read_role(tenant)`, through `app_uid()`/`app_role()` only (caller pin stays 20): `service_role`, or the member's role in that shop, or null. `reads_orders()` (owner, manager, staff, server) and `reads_units()` (every member, server). Not allowed is answered before anything of the shop is read, so another shop's member can't tell an order from none.
+- **Order reads** (owners, managers, staff, the server): `order_view`, `order_list`, `order_deposits`, `order_history`, `product_orders`. **Unit reads** (every member; **mechanics and drivers get no customer and no money**, by key): `bookings_at_risk`, `today_board`, `timeline`. Grants: `authenticated` and `service_role`; nothing to anon or PUBLIC; private helpers to nobody signed in.
+- **`bookings_at_risk(tenant, order?)`** (§2.6): a held or reserved booking of a booked rental of a new or booked order, per unit and reason: `repair` (unit in maintenance), `lost` (its future blocks kept, stage 1), `not_in_fleet` (sold or retired, a backstop: `units_guard` refuses it while blocks lie ahead), `overdue` (the unit still out on a rental whose end has passed; `since`, `other_order_id`), **`turnaround_short`** (the unit's previous block ends exactly at this block's start and the return moment, `swapped_at` or the rental's `returned_at`, plus the booked after-buffer goes past it: the clip of `return_rental`, `swap_rental_unit` and `return_early`; `short_by_minutes`), `extra_elsewhere` (an extra whose vehicle's live reservation is at another place, §5.3). A shortage is its own flag, not a risk.
+- **`order_deposits(tenant, order)`** (decision 37): `required` per rental (the deposit on its lines in non-void charges: once per rental, a long rental's on its first charge), the order's own (a charge deposit no line carries), and `taken`: one entry per `deposit_in` (charged) or `deposit_hold` (held) with its events in time order, `released` / `expired` (a release the system recorded) / `refunded` / `kept`, each with its date and amount; rows a reversal undid are left out. Never the balance.
+- **`order_list(tenant, filters)`**: status (the badge's), payment status (`none`, `unpaid`, `partly_paid`, `paid`, `credit`), shortage, at risk, overdue, channel, place, dates; search by `#number` (that order only), or number, code, customer name, phone digits (3 or more), plate or gear label; paged (up to 100), sorted by created, number, pickup or return. A filter on a derived fact computes only that set (`order_states()`, `order_balances()`, `at_risk()`, two reservation sets); the page's derived facts are worked out for its rows with the single-order functions. `plan_cache_mode = force_custom_plan` on the function (a cached generic plan took 2 s).
+- **`today_board(tenant, place?)`**: today, tomorrow, the 7 days after (pickups held or reserved; returns out), late (returns overdue, pickups missed), at-risk reasons on each item, counts; today in the place's time zone (the default place's when none is sent), every tab against now (no day argument since the review).
+- **`order_history(tenant, order)`**: the order's own audit events (entity `bookings`: reserve, confirm, pick up, return, edit return time with its reason, cancel with who and why, …), its ledger rows (amount, method) and its price changes (list price, amount, reason), each `{ at, event, by, detail }` with the person's name and only whitelisted detail keys: no raw row, no contact.
+- **`product_orders(tenant, product, from, to, exclude?)`**: the hover card: live orders of the product over the dates, with number, customer name, units, dates and stage; at most 50.
+- **`timeline(tenant, from, to, place?)`**: units with their blocks (overdue bars flagged, at-risk reasons, downtime notes), and the unassigned lane; at most 93 days. The plan's §3.8 lists it in this migration; the Gantt is stage 11.
+- **`order_view(tenant, order)`**: everything the order page shows (order, customer with completed rentals, rentals with units and flags, lines, charges, `order_money_core()`, payments with who and VAT, deposits, pickup blockers, grace minutes, time step) and **`may`**: what the caller may do (`staff_may()` per setting, the roles), so the page offers only what the database takes.
+- Private: `completed_rentals(tenant, customer)` (§3.1, S2), `order_states()` and `order_balances()` (set-based twins of `order_state()` and `order_balance()`, held equal by a test), `order_deposits()`, `order_time_zone()`, `reservation_units()`, `person_name()` (a profile's name).
+
+**Outside the migration**
+
+- **`apps/platform/lib/order-view-read.ts`**: `orderViewFrom(read, now)` maps `order_view`'s answer onto PR 91's `OrderView`: the badge, extras' lines on their vehicle's row, charge names (a long rental's booking charge is Month 1), where each charge stands, due now and due later (never a deposit), the deposits, the actions by state and `may`.
+- Root `CLAUDE.md`: the reads take no lock and stay `stable`. `docs/phase-3-plan.md` §3.8 row 8 as built, §14.
+
+**OrderView fields no read supplies** (the mapper fills a safe value)
+
+- `CustomerView.depositWaived`: no such column (always `false`).
+- `DepositView.topUp`: a swap's deposit difference is not stored (always `null`).
+- **Per-rental deposit events when several rentals ask for a deposit**: the ledger's deposit rows name no rental. The mapper then shows one deposit for those rentals together, so a deposit taken is never shown as owed; with one rental (or nothing taken) it is exact.
+- `CancelView.note`: `cancel_order` takes no note (always `null`).
+- `ChargeStatus` paid `at`: when a charge became settled is not recorded (always `null`).
+- `LineView.otherVehicle.plate`: a swap period's line names the product, not the unit (`null`).
+
+**Decisions the plan did not settle (for the Fable review and Mark)**
+
+1. **The server (service role) reads everything**, as `order_money()` already does; it is treated like an owner.
+2. **Mechanics and drivers see order numbers and ids** on the unit reads (no customer, no money): they need to know which booking a bike is for.
+3. **"Overdue" is the booked end passed**, not end plus the late-return grace (the grace is about charging).
+4. **An out rental on a lost unit is not "at risk"** (it is out); the order view shows its unit's status `lost`. At risk is only for bookings not yet out.
+5. **A clipped turnaround is judged from today's rows**: after `edit_return_time` it is worked out from the edited return time.
+6. **Two reasons beyond the four named**: `not_in_fleet` (backstop) and `extra_elsewhere` (§5.3 says "at risk on the order").
+7. **"Expired" is a hold's release recorded by the system** (`source = system`); Phase 7 writes these when a card hold runs out.
+8. **Payment status** values and rules as above; a canceled order with money is `credit`.
+9. **Search**: `#123` is that order only; a bare number also matches plates and names containing it (numbers start at 1 in every shop). Phone digits are matched only when the search looks like a phone (digits, spaces, +, -, dots, brackets); a leading national 0 also matches the number stored without it (since the review).
+10. **The Today board's "late"** holds overdue returns and missed pickups; "upcoming" is the 7 days after tomorrow.
+11. **`order_history`'s `by`** is the person's profile name (colleagues' names are shown to staff).
+12. **`timeline` is built here** (the plan's §3.8 lists it; the brief did not).
+13. **No staff permission setting hides anything from a read** (all six are about writing); "seeing costs" is not a setting that exists, and no read returns costs.
+
+**Tests** (local stack `Bike_Booking_phase3_s7`)
+
+- **`tests/db/order-reads.test.ts`** (27): at risk for each reason (repair, lost, lost while out with the next booking at risk, overdue, clipped turnaround after a late return, a return with the buffer whole, an extra left elsewhere, a canceled order); deposits (required once per rental, held → released, held → expired, charged → refunded, charged → kept, kept in part, never in the balance, list or page, a three-month rental asks once); the list (state and balance equal `order_state()` and `order_balance()` on every order, each filter, dates, search by `#number`, number, code, name, phone, plate, a `%` matched as itself, paging and sorting, no contact in a row, bad filters refused); the Today board (tabs and counts in New York's time zone, a mechanic's board with no customer or money; **writes nothing**: no row inserted, updated or deleted in any table and no audit row, and every read `stable`); history (made, picked up, paid, returned, return time edited with its reason, price changed; no contact; staff can't read the audit table); the hover card; the order view mapped onto `OrderView`; the timeline.
+- **`tests/db/order-reads-access.test.ts`** (17): every read × A's owner, manager, staff, mechanic and driver, B's owner, a stranger, the server and anon; mechanics and drivers checked by key and by value for customer and money; per read, cross-tenant (B's order under A's id `not_found`, nothing of B in A's answers, A's list exactly A's two orders, B's product and place under A's id); grants; the six settings through `may`.
+- **`tests/db/order-reads-speed.test.ts`** (3): 10,000 orders in one shop, median of 5 in the database as the owner. Targets and the last run on this machine:
+
+| Read | Target | Median |
+| --- | --- | --- |
+| `order_list`, first page | 200 ms | 128 ms |
+| `order_list`, a search | 200 ms | 139 ms |
+| `order_list`, at risk and unpaid | 200 ms | 149 ms |
+| `order_list`, page 50 by pickup | 200 ms | 100 ms |
+| `today_board` | 150 ms | 58 ms |
+| `bookings_at_risk` | 150 ms | 33 ms |
+| `order_view` | 100 ms | 16 ms |
+| `order_history` | 50 ms | 2 ms |
+| `order_deposits` | 50 ms | 1 ms |
+| `product_orders` | 50 ms | 3 ms |
+| `timeline`, 7 days | 300 ms | 32 ms |
+
+  On this machine the times swing up to 2× when another stack runs tests; CI runs them on its own. **On CI's second run** (after the whole database suite, statistics not current), the list's first page and "at risk and unpaid" took 251 and 284 ms on every try (76 and 97 ms on the first run, same SQL): the page's rows each called `at_risk()` for their order. The page now works out its orders at risk in one call, and the speed test's seed analyzes every table it writes.
+- **`lib/order-view-read.test.ts`** (8): the mapper's rules.
+- On a fresh `supabase db reset`: the three new files with `caller-functions`, `default-grants`, `lock-strength`, `charge-writers`, `order-status`, `payments` and `tenant-isolation`, 237 of 237 (220 s). Unit suites: platform 754 (with the mapper's 8), marketplace 370, `@mango/core` 756, `@mango/booking` 53, `@mango/db` 11; typecheck and lint clean. CI runs the whole database suite.
+
+**Mutation checks** (one rule removed in the database, or in the mapper, the tests meant to catch it run, the function put back): **19 of 20 killed.**
+
+| # | Where | Rule removed | Result |
+| --- | --- | --- | --- |
+| 1 | `read_role` | membership of any shop counts (tenant filter) | killed |
+| 2 | `reads_orders` | mechanics and drivers allowed | killed |
+| 3 | `order_view` | role check | killed |
+| 4 | `order_list` | tenant filter on the candidates | killed (once the test counted A's list, not only looked for B's ids: the rows' own filter hid B's orders but the total was wrong) |
+| 5 | `today_board` | no customer or money for mechanics | killed |
+| 6 | `today_board` | the place's tenant filter | killed |
+| 7 | `bookings_at_risk` | no customer name for mechanics | killed |
+| 8 | `order_history` | mechanics and drivers allowed | killed |
+| 9 | `product_orders` | tenant filters (reservations and orders) | killed (with one filter removed it survived: the other scopes it) |
+| 10 | `at_risk` | tenant filters on the live reservations, rentals and orders | **survived**: the blocks join and each caller's own join keep it to the shop |
+| 11 | `at_risk` | repair reason | killed |
+| 12 | `at_risk` | lost reason | killed |
+| 13 | `at_risk` | overdue reason | killed |
+| 14 | `at_risk` | clipped turnaround | killed |
+| 15 | `order_balances` | a deposit counted in the balance | killed (once the list's shop had a deposit) |
+| 16 | `order_deposits` | an expired hold shown as released | killed |
+| 17 | `order_view` | staff may refund whatever the setting | killed |
+| 18 | `order_states` | a mixed order read as picked up | killed (once the list's shop had a mixed order) |
+| 19 | mapper | the deposit added to the total | killed (once the unit test checked the total) |
+| 20 | mapper | the deposit counted as due now | killed |
+
+**Recorded for later stages**
+
+- **Stage 9:** connect the page with `orderViewFrom()`; the fields above that no read supplies.
+- **Stage 10:** the Today board, the list and Settings › Orders call these reads; the six settings reach screens through `order_view`'s `may`.
+- **Phase 7:** a hold that runs out is a `deposit_release` with `source = system`; per-vehicle card holds may need a rental reference on deposit rows.
+
+**Where I am least sure about role leakage (for the Fable review)**
+
+- **`read_role()` reads `memberships` with `app_uid()`**; everything rests on it and on `reads_orders()` / `reads_units()`. A user in two shops is answered per shop.
+- **Mechanics and drivers on the unit reads**: no customer and no money keys, but order numbers, `other_order_id`, plates and **downtime notes** (free text a mechanic writes) are there.
+- **`person_name()`** reads `public.profiles` for any id an order's rows name (audit actor, `recorded_by`, `override_by`, `created_by`): only ids written by this shop's own functions, but the function itself takes any id.
+- **`order_view` gives staff the customer's email and LINE id** (§3.9: staff see customers); the list shows only the name.
+- **`at_risk()` is tenant-wide** and its rows are scoped again by each caller (mutation 10 survives because of that layering).
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-7`) has its own stack, `Bike_Booking_phase3_s7`, on ports 635xx (API 63521, database 63522, shadow 63520, Studio 63523, mail 63524, analytics 63527, pooler 63529, inspector 63583), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stacks on 636xx (stage 6), 637xx/638xx (review of PR 102), 634xx and faregoblin's were left alone. **No new Thai-facing strings** in this stage (no screen): `thai-review-products.md` is unchanged.
+
+**After PR 102's review round** (merged its head `da274bb` into this branch, 1 Dec 2026): a swap on a long rental now voids and re-issues the later months, or keeps a paid one beside a `difference` charge, and each long rental's months run from its own pickup. The reads needed no SQL change; the mapper now numbers a month among the month charges of the rental its period lines name, by distinct due date, so a month and its re-issue share a number and two rentals' months don't interleave, and a period line takes its charge's month (a swap's period has none). New tests: the mapper (a re-issued month; two rentals from different pickups) and `order-reads.test.ts`'s run of PR 102's real swap (months 2 and 3 voided and re-issued: names, period lines, totals, the new plate, and the timeline's blocks on both bikes). On a fresh reset: the three reads files, PR 102's `rental-changes-review` and `rental-changes-money`, `order-status`, `caller-functions`, `default-grants`, `lock-strength`, `charge-writers`: 186 of 186.
+
+**After PR 102 merged** (`main` at `9cb6687`, merged into this branch): its last round (a swap voids the unpaid later months before the swap charge is stored; `no_later_periods`) changes no read. The swap charge's snapshot is now `{ non_taxable, totals, rental_change, quote }` (read through `quoteOf(kind, snapshot)` in `@mango/booking`); **no read and no rule of the mapper reads a charge's snapshot**: `order_view` gives totals, rate groups and lines, and only a line's own `periods`. A new test in `rental-changes-money.test.ts` reads PR 102's two planned bookings through `order_view` and the mapper: a ฿5,000 coupon spread over a 75-day rental's months (months 1 to 3, total ฿2,500, list total ฿7,500, due now plus later equal to the total) and two long rentals ten days apart (each numbers its own months). Stage 9 reads a swap's priced quote with `quoteOf()` if it needs one; `order_view` does not return snapshots.
+
+**After the Fable review of PR 103** (head `3ae0bcc`: fix first, no blockers; 2 Dec 2026). The migration is still local only, so it was edited in place. Each fix has a test written first and shown red on `3ae0bcc` (`tests/db/order-reads-review.test.ts`, 6 red of 13 there), then the fix.
+
+- **Fix 1, the Today board's day:** `today_board` put pickups by the day asked for (`p_on`) and late returns by now. `p_on` is gone (nothing called it); every tab is judged against now. Test: a call naming a day is refused and the function's arguments are `(p_tenant_id, p_location_id)`; the writes-nothing check calls it twice without one. Another day's board is stage 10's to define if wanted (plan §14).
+- **Fix 2, a cancelled rental's deposit** (Mark, 2 Dec 2026): `order_deposits` asked for the deposit of a rental cancelled from a paid booking charge (the charge stays, with money). A rental with status `canceled` is left out of `required`, and `required_total` is taken from the same set (plus the order's own). Test: two bikes at 20,000 deposit each, paid, one cancelled: only the other asks, 20,000; the mapper shows one deposit, for that bike. `order_money_core()`'s `deposit_required` has the same fault and gets its own follow-up PR (plan §14).
+- **Fix 3, phone search:** any digits in a search were matched against phones ("Honda 125" found a phone ending 5125). Phone digits now match only a phone-looking search (digits, spaces, +, -, dots, brackets), a leading national 0 also matching the number without it. Tests: "Honda 125" and "Click 125i" don't match `+66 81 234 5125`; "081 234 5125", "+66812345125", "5125" and "(081) 234-5125" do. The stage's own search test now expects "081234" to find `+66 81 234 5678`.
+- **A hold that ran out, not swept yet** (minor 6): it held nothing but still showed as a pickup, at risk and on the hover card. `at_risk()`, `today_board` and `product_orders` leave out a held reservation whose `hold_expires_at` has passed. Test: a held booking on a bike in repair is on all three, then not once its hold runs out.
+- **`order_history`'s details** (minor 7): a date change now carries each rental's old and new dates, an extension its old and new end, a swap its time and the old and new bike (plate and product, never unit or reservation ids), within the same role rules. Test: all three, and no raw id in the swap's detail.
+- **One definition** (minor 8): `display_status()` and `payment_status()` are plain immutable SQL with no search path of their own, so Postgres inlines them; `order_list` uses them in place of its three CASEs.
+- **The redundant index** (minor 9): `payments_order_created_idx` dropped. `EXPLAIN` of a payment lookup by order (10,000 orders): before, `Index Scan using payments_order_created_idx`, then the sort by time; after, `Index Scan using payments_order_idx`, the same shape.
+- **Clock flakes** (minor 5): the deposit test sends its events' times (the page orders them, and this PC's clock and the database's differ), and the long-rental swap scene's `at` is 2 minutes back, not 1 second. The deposit list lookup uses `#number`.
+- **Decisions recorded** (Mark, 2 Dec 2026; plan §14): extras on the Today board stay one item per reservation (a bike with two helmets is three items); at risk stays as the plan says (every future booking on an overdue bike), revisited in stage 10.
+
+**The review's mutation survivors**, each closed by a test in `order-reads-review.test.ts` and the mutation run again (red each time):
+
+| Review # | Mutation | Test that now catches it |
+| --- | --- | --- |
+| M10 | a void charge counted in a list row's total | a void charge is not in a list row's total (7,000 open, 3,000 void: total, balance, unpaid) |
+| M11 | a voided charge's deposit still required (its lines' and its own) | a voided charge's deposit is not required |
+| M12 | a deposit return that a reversal undid still shown | the reversal: events "charged" only, 10,000 held again |
+| M13 | the board's days cut in UTC | days cut at the shop's midnight: Bangkok pickups at 00:30 and 23:30 tomorrow, 00:30 the day after |
+| M15 | `order_history` shows every order's payments | two paid orders in one shop, each its own payment |
+| M16 | `order_view` shows every order's payments | the same test |
+| M18 | `completed_rentals` (no test before): cancelled orders counted; a rental still out counted | 0, out 0, returned 1, a reserved order 1, a second returned 2, that one cancelled 1; the order page says 1 |
+| M23 | a missed pickup not late | a pickup missed before today is late; one still ahead never is |
+| (fix 2) | a cancelled rental's deposit required again | the two-bike test |
+| (fix 3) | phone digits matched in any search | "Honda 125" |
+| (minor 6) | a run-out hold still live in `at_risk()` | the run-out hold test |
+
+**The review's M03 is equivalent** (the reviewer's own verdict): no test can tell it from the original, so it has none.
+
+**Speed after the review** (10,000 orders, median of 5, this machine): `order_list` first page 60 ms, a search 64, at risk and unpaid 77, page 50 by pickup 61, **a status filter (picked up) 57**, **page size 100: 100** (target 200 each); `today_board` 64 (150); `bookings_at_risk` 30 (150); `order_view` 19 (100); **`order_history` on an order with 60 audit events, 30,000 in the shop: 4** (50); `order_deposits` 2, `product_orders` 3 (50); `timeline` 7 days 40 (300). No target missed. `order_list` scans the whole shop for a derived filter or a sort on its dates: linear growth, fine at 10,000 orders (plan §14).
+
+**Checks after the review** (fresh `supabase db reset`): the full platform database suite, **1161 of 1162** (38 min). The one failure was stage 6's race test "a breakdown swap into repair against a move_unit() of the old bike" (`rental-changes-races.test.ts`), which this PR does not touch (the reads take no lock); it passed with its whole file run alone (20 of 20) and on its own 5 times in a row, so it looks timing-sensitive under the full suite's load. Recorded for stage 6's owner, not changed here. Unit suites: platform 759, marketplace 370, `@mango/core` 756, `@mango/booking` 53, `@mango/db` 11; typecheck and lint clean.
+
+**Next:** the Fable re-check of this PR; the follow-up PR for `order_money_core()`'s deposit; then stage 8 (jobs, outbox and email).
+
 ## Phase 3, stage 6: rental changes and long rentals (branch `platform/phase-3-stage-6-rentals`, 1 Dec 2026)
 
 The seventh build stage of Phase 3 (`docs/phase-3-plan.md` §6.1 to §6.4, §8 row 6, §9.2 ⚑ 1, §5.3, §14; `docs/products-redesign.md` §9.19). From `origin/main` at `3576a0f` (75 migrations). Built on Opus per Mark's decision of 30 Nov 2026; **an independent Fable review and re-check come before merge**. **One migration, `20261203000100_platform_rental_changes`.** **Migration on staging since 1 Dec 2026, 76/76** (see "On staging" below); **not on live.** It deletes nothing and re-creates only the seven functions its guard names; on staging the checks showed both.
