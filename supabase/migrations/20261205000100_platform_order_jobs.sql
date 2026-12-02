@@ -607,12 +607,15 @@ $function$;
 revoke all on function platform_private.plus_local_days(timestamptz, integer, text)
   from public, anon;
 
--- Whole calendar days from p_from to p_to in a time zone, counted as
--- plus_local_days() reaches them: the wall-clock times subtracted, so a day
--- is 23 or 25 hours across a daylight-saving change. Worked out directly
--- (the Dashboard's read used to build 3,650 dates per late rental: review
--- of PR 105). 0 when p_to is not after p_from.
-create function platform_private.local_days_between(
+-- How many whole calendar days have been reached from p_from by p_to in a
+-- time zone: the largest d with plus_local_days(p_from, d) <= p_to, 0 when
+-- none. The one rule for "days late" (the Dashboard) and for which alert day
+-- is reached (the queue), so the two never disagree, also in the hour
+-- around a clock change, where a wall-clock subtraction alone would say a
+-- day had passed before plus_local_days() reaches it (re-check of PR 105).
+-- Worked out directly: the wall-clock difference, then corrected by one
+-- either way against plus_local_days() itself.
+create function platform_private.days_reached(
   p_from timestamptz,
   p_to timestamptz,
   p_timezone text
@@ -622,19 +625,41 @@ language sql
 stable
 set search_path = ''
 as $function$
-  select greatest(0, extract(day from
-    (p_to at time zone p_timezone) - (p_from at time zone p_timezone)))::integer;
+  select case
+    when p_to < p_from then 0
+    when platform_private.plus_local_days(p_from, g.d + 1, p_timezone) <= p_to then g.d + 1
+    when g.d > 0 and platform_private.plus_local_days(p_from, g.d, p_timezone) > p_to then g.d - 1
+    else g.d
+  end
+  from (
+    select greatest(0, extract(day from
+      (p_to at time zone p_timezone) - (p_from at time zone p_timezone)))::integer as d
+  ) g;
 $function$;
 
-revoke all on function platform_private.local_days_between(timestamptz, timestamptz, text)
+revoke all on function platform_private.days_reached(timestamptz, timestamptz, text)
   from public, anon;
+
+-- The latest of p_days reached by p_days_reached, or null.
+create function platform_private.latest_alert_day(p_days integer[], p_days_reached integer)
+returns integer
+language sql
+immutable
+set search_path = ''
+as $function$
+  select max(x) from unnest(p_days) x where x <= p_days_reached;
+$function$;
+
+revoke all on function platform_private.latest_alert_day(integer[], integer) from public, anon;
 
 -- The rentals that are out at p_now and whose booked end has passed: what
 -- queue_due_messages() and overdue_alerts() look at. One row per rental
 -- (a vehicle or a gear line; an extra goes with its vehicle and is left
 -- out), from its live `out` reservation (the place, its time zone, the
 -- product and unit as they are now). overdue_at is the end plus the shop's
--- grace (§6.3, decision 21): a rental is late from then.
+-- grace (§6.3, decision 21): a rental is late from then. (Stage 7's
+-- today_board() and order_list() flag a return late at its end itself, at
+-- once (SPEC); alerts wait for the grace.)
 create function platform_private.rentals_past_end(p_now timestamptz, p_tenant_id uuid default null)
 returns table (
   tenant_id uuid,
@@ -646,6 +671,7 @@ returns table (
   plate text,
   ends_at timestamptz,
   overdue_at timestamptz,
+  location_id uuid,
   timezone text
 )
 language sql
@@ -659,6 +685,7 @@ as $function$
      where b.reservation_id = r.id order by u.plate limit 1),
     n.ends_at,
     n.ends_at + make_interval(mins => t.late_return_grace_minutes),
+    r.location_id,
     l.timezone
   from platform.rentals n
   join platform.orders o on o.id = n.order_id and o.tenant_id = n.tenant_id
@@ -678,13 +705,14 @@ $function$;
 revoke all on function platform_private.rentals_past_end(timestamptz, uuid)
   from public, anon, authenticated;
 
--- The facts of an order's message (end of rental, overdue): the order, the
--- moment (the earliest end, and when lateness began, of the rentals it
--- lists), the place's time zone, the alert day, and the rentals it is about
--- (each with its own end). Facts, never words: the sender words them.
+-- The facts of an order's message (end of rental, overdue): the order, its
+-- place and that place's time zone, the booked end the message is about and
+-- when lateness began, the alert day, and the rentals it is about (each with
+-- its own end). Facts, never words: the sender words them.
 create function platform_private.order_message_facts(
   p_order_id uuid,
   p_order_number bigint,
+  p_location_id uuid,
   p_ends_at timestamptz,
   p_overdue_at timestamptz,
   p_timezone text,
@@ -697,14 +725,14 @@ immutable
 set search_path = ''
 as $function$
   select jsonb_strip_nulls(jsonb_build_object(
-    'order_id', p_order_id, 'order_number', p_order_number,
+    'order_id', p_order_id, 'order_number', p_order_number, 'location_id', p_location_id,
     'ends_at', platform_private.json_time_text(p_ends_at),
     'overdue_at', platform_private.json_time_text(p_overdue_at),
     'timezone', p_timezone, 'days_overdue', p_days, 'rentals', p_rentals));
 $function$;
 
 revoke all on function platform_private.order_message_facts(
-  uuid, bigint, timestamptz, timestamptz, text, integer, jsonb) from public, anon;
+  uuid, bigint, uuid, timestamptz, timestamptz, text, integer, jsonb) from public, anon;
 
 -- One rental in an order's message.
 create function platform_private.rental_fact(
@@ -728,26 +756,27 @@ revoke all on function platform_private.rental_fact(uuid, text, text, timestampt
 
 -- queue_due_messages(): the outbox rows that are due at p_now, for every
 -- shop (plan §3.6). Inserts outbox rows only; each row once (its dedupe key),
--- so a second run writes nothing new. **One message per order** (Mark, 2 Dec
--- 2026), listing the rentals it is about; extras go with their vehicle and
--- are never listed, and a rental no longer out is not listed
+-- so a second run writes nothing new. **One message per order, place and
+-- booked end** (Mark, 2 Dec 2026): bikes of one order due back together at
+-- one place share one message, which lists them; each place's message is
+-- worded in that place's time zone. Extras go with their vehicle and are
+-- never listed, and a rental no longer out is not listed
 -- (rentals_past_end()):
---   end_of_rental     to the customer, once per order per due moment: the
---                     order's rentals still out whose booked end is that
---                     moment (shop setting end_of_rental_email; the customer
---                     needs an email address). Due at the end; stale a day
---                     later, and not queued at all once stale. An extension
---                     that moves the end is a new due moment (it is in the
---                     key).
---   overdue_staff     to the shop, once per order per alert day: each late
---                     rental's latest day of overdue_alert_days reached,
---                     counted from its end plus the grace in the place's own
---                     calendar days (daylight saving included); the rentals
---                     that reached the same day together. A run that finds
---                     several days reached at once (the job was down) queues
---                     only the latest, as the renewal reminders do. Due when
---                     the first of them reached it; stale a day later.
+--   end_of_rental     to the customer, when the booked end passes and the
+--                     rentals are still out (shop setting end_of_rental_email;
+--                     the customer needs an email address). Due at the end;
+--                     stale a day later, and not queued at all once stale.
+--   overdue_staff     to the shop, on each of overdue_alert_days, counted
+--                     from the end plus the grace in the place's own calendar
+--                     days (days_reached(): daylight saving included). A run
+--                     that finds several days reached at once (the job was
+--                     down) queues only the latest, as the renewal reminders
+--                     do. Due when that day was reached; stale a day later.
 --   overdue_customer  the same on overdue_customer_days, to the customer.
+-- Every key names the order, the place and the booked end (and the alert
+-- day): bikes due back at different times each get every alert, and an
+-- extension that moves the end starts a new series (Mark, 2 Dec 2026,
+-- re-check of PR 105: no alert is lost).
 -- Returns how many of each it added, or { ran: false } when another run
 -- holds the job lock (one runner, plan §3.6). p_tenant_id: one shop only (a
 -- by-hand run, the tests); the schedule runs every shop.
@@ -772,80 +801,83 @@ begin
   end if;
 
   -- Every rental out past its booked end, with its shop's switch, whether
-  -- the customer has an address and, for each of the two alert lists, its
+  -- the customer has an address, and, for each of the two alert lists, its
   -- latest day reached and when it was reached.
   create temporary table due_rentals on commit drop as
   select d.*, t.end_of_rental_email,
     c.email is not null and c.archived_at is null as customer_has_email,
-    s.day as staff_day, s.reached as staff_reached,
-    k.day as customer_day, k.reached as customer_reached
+    s.day as staff_day,
+    platform_private.plus_local_days(d.overdue_at, s.day, d.timezone) as staff_reached,
+    k.day as customer_day,
+    platform_private.plus_local_days(d.overdue_at, k.day, d.timezone) as customer_reached
   from platform_private.rentals_past_end(p_now, p_tenant_id) d
   join platform.tenants t on t.id = d.tenant_id
   left join platform.customers c on c.id = d.customer_id
-  left join lateral (
-    select x.day, platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) as reached
-    from unnest(t.overdue_alert_days) x(day)
-    where platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) <= p_now
-    order by x.day desc
-    limit 1
-  ) s on true
-  left join lateral (
-    select x.day, platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) as reached
-    from unnest(t.overdue_customer_days) x(day)
-    where platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) <= p_now
-    order by x.day desc
-    limit 1
-  ) k on true;
+  cross join lateral (
+    select platform_private.days_reached(d.overdue_at, p_now, d.timezone) as days
+  ) r
+  cross join lateral (
+    select platform_private.latest_alert_day(t.overdue_alert_days, r.days) as day
+  ) s
+  cross join lateral (
+    select platform_private.latest_alert_day(t.overdue_customer_days, r.days) as day
+  ) k;
 
-  -- End of rental: one per order and booked end.
+  -- End of rental: one per order, place and booked end.
   insert into platform.notification_outbox (
     tenant_id, kind, channel, recipient, customer_id, dedupe_key, payload, due_at, stale_after)
   select d.tenant_id, 'end_of_rental', 'email', 'customer', d.customer_id,
-    'end_of_rental:' || d.order_id || ':' || platform_private.json_time_text(d.ends_at),
-    platform_private.order_message_facts(d.order_id, d.order_number, d.ends_at, null,
-      min(d.timezone), null,
+    'end_of_rental:' || d.order_id || ':' || d.location_id || ':'
+      || platform_private.json_time_text(d.ends_at),
+    platform_private.order_message_facts(d.order_id, d.order_number, d.location_id, d.ends_at,
+      null, d.timezone, null,
       jsonb_agg(platform_private.rental_fact(d.rental_id, d.product_name, d.plate, d.ends_at)
         order by d.product_name, d.plate, d.rental_id)),
     d.ends_at, d.ends_at + interval '1 day'
   from due_rentals d
   where d.end_of_rental_email and d.customer_has_email
     and d.ends_at + interval '1 day' > p_now
-  group by d.tenant_id, d.order_id, d.order_number, d.customer_id, d.ends_at
-  order by d.tenant_id, d.order_id, d.ends_at
+  group by d.tenant_id, d.order_id, d.order_number, d.customer_id, d.location_id, d.timezone,
+    d.ends_at
+  order by d.tenant_id, d.order_id, d.location_id, d.ends_at
   on conflict (tenant_id, dedupe_key) do nothing;
   get diagnostics v_end = row_count;
 
-  -- Overdue, to the shop: one per order and alert day.
+  -- Overdue, to the shop: one per order, place, booked end and alert day.
   insert into platform.notification_outbox (
     tenant_id, kind, channel, recipient, dedupe_key, payload, due_at, stale_after)
   select d.tenant_id, 'overdue_staff', 'email', 'shop',
-    'overdue_staff:' || d.order_id || ':' || d.staff_day,
-    platform_private.order_message_facts(d.order_id, d.order_number, min(d.ends_at),
-      min(d.overdue_at), min(d.timezone), d.staff_day,
+    'overdue_staff:' || d.order_id || ':' || d.location_id || ':'
+      || platform_private.json_time_text(d.ends_at) || ':' || d.staff_day,
+    platform_private.order_message_facts(d.order_id, d.order_number, d.location_id, d.ends_at,
+      d.overdue_at, d.timezone, d.staff_day,
       jsonb_agg(platform_private.rental_fact(d.rental_id, d.product_name, d.plate, d.ends_at)
         order by d.product_name, d.plate, d.rental_id)),
-    min(d.staff_reached), min(d.staff_reached) + interval '1 day'
+    d.staff_reached, d.staff_reached + interval '1 day'
   from due_rentals d
   where d.staff_day is not null
-  group by d.tenant_id, d.order_id, d.order_number, d.staff_day
-  order by d.tenant_id, d.order_id, d.staff_day
+  group by d.tenant_id, d.order_id, d.order_number, d.location_id, d.timezone, d.ends_at,
+    d.overdue_at, d.staff_day, d.staff_reached
+  order by d.tenant_id, d.order_id, d.location_id, d.ends_at, d.staff_day
   on conflict (tenant_id, dedupe_key) do nothing;
   get diagnostics v_staff = row_count;
 
-  -- Overdue, to the customer: one per order and alert day, with an address.
+  -- Overdue, to the customer: the same, with an address.
   insert into platform.notification_outbox (
     tenant_id, kind, channel, recipient, customer_id, dedupe_key, payload, due_at, stale_after)
   select d.tenant_id, 'overdue_customer', 'email', 'customer', d.customer_id,
-    'overdue_customer:' || d.order_id || ':' || d.customer_day,
-    platform_private.order_message_facts(d.order_id, d.order_number, min(d.ends_at),
-      min(d.overdue_at), min(d.timezone), d.customer_day,
+    'overdue_customer:' || d.order_id || ':' || d.location_id || ':'
+      || platform_private.json_time_text(d.ends_at) || ':' || d.customer_day,
+    platform_private.order_message_facts(d.order_id, d.order_number, d.location_id, d.ends_at,
+      d.overdue_at, d.timezone, d.customer_day,
       jsonb_agg(platform_private.rental_fact(d.rental_id, d.product_name, d.plate, d.ends_at)
         order by d.product_name, d.plate, d.rental_id)),
-    min(d.customer_reached), min(d.customer_reached) + interval '1 day'
+    d.customer_reached, d.customer_reached + interval '1 day'
   from due_rentals d
   where d.customer_day is not null and d.customer_has_email
-  group by d.tenant_id, d.order_id, d.order_number, d.customer_id, d.customer_day
-  order by d.tenant_id, d.order_id, d.customer_day
+  group by d.tenant_id, d.order_id, d.order_number, d.customer_id, d.location_id, d.timezone,
+    d.ends_at, d.overdue_at, d.customer_day, d.customer_reached
+  order by d.tenant_id, d.order_id, d.location_id, d.ends_at, d.customer_day
   on conflict (tenant_id, dedupe_key) do nothing;
   get diagnostics v_customer = row_count;
 
@@ -1182,8 +1214,9 @@ alter function platform.archive_settled_orders(timestamptz, uuid) set lock_timeo
 -- 28: alerts go to the Dashboard in Phase 3). Everyone in the shop may read
 -- it (the board is everyone's, §9): no customer and no money in it. Each
 -- row: the order, the rental, what is out, the end, when it became late,
--- whole days late in the place's calendar, the latest alert day reached and
--- whether its staff alert is in the outbox. Reads only.
+-- whole days late and the latest alert day reached, both by days_reached()
+-- (the queue's own rule), and whether the staff alert for that day, about
+-- this rental and this booked end, is in the outbox. Reads only.
 create function platform.overdue_alerts(p_tenant_id uuid, p_now timestamptz default now())
 returns jsonb
 language plpgsql
@@ -1200,24 +1233,27 @@ begin
         'order_id', d.order_id, 'order_number', d.order_number, 'rental_id', d.rental_id,
         'product_name', d.product_name, 'plate', d.plate,
         'ends_at', d.ends_at, 'overdue_at', d.overdue_at, 'timezone', d.timezone,
-        'days_late', platform_private.local_days_between(d.overdue_at, p_now, d.timezone),
+        'days_late', r.days,
         'alert_day', a.day,
-        -- The order's staff alert for that day lists this rental (one
-        -- message per order per alert day, Mark, 2 Dec 2026).
+        -- The staff alert for that day about this booked end lists this
+        -- rental (one message per order, place and end: Mark, 2 Dec 2026).
         'alert_queued', a.day is not null and exists (
           select 1 from platform.notification_outbox x
           where x.tenant_id = p_tenant_id and x.kind = 'overdue_staff'
             and x.payload ->> 'order_id' = d.order_id::text
+            and x.payload ->> 'ends_at' = platform_private.json_time_text(d.ends_at)
             and (x.payload ->> 'days_overdue')::int = a.day
             and x.payload -> 'rentals'
               @> jsonb_build_array(jsonb_build_object('rental_id', d.rental_id))))
       order by d.overdue_at, d.rental_id)
     from platform_private.rentals_past_end(p_now, p_tenant_id) d
     join platform.tenants t on t.id = d.tenant_id
-    left join lateral (
-      select max(x.day) as day from unnest(t.overdue_alert_days) x(day)
-      where platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) <= p_now
-    ) a on true
+    cross join lateral (
+      select platform_private.days_reached(d.overdue_at, p_now, d.timezone) as days
+    ) r
+    cross join lateral (
+      select platform_private.latest_alert_day(t.overdue_alert_days, r.days) as day
+    ) a
     where d.overdue_at < p_now), '[]'::jsonb);
 end;
 $function$;

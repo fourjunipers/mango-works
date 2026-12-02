@@ -1155,6 +1155,9 @@ isOneToOne: false
 "booking_inputs":
 { Args: { "p_location_id": string,"p_product_ids": (string)[],"p_tenant_id": string }; Returns: Json
                            },
+"bookings_at_risk":
+{ Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
+                           },
 "cancel_order":
 { Args: { "p_cancel_reason"?: string,"p_cancelled_by"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -1226,7 +1229,19 @@ isOneToOne: false
 "move_unit":
 { Args: { "p_details"?: Json,"p_expected_bookings"?: number,"p_expected_updated_at"?: string,"p_location_id": string,"p_product_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
+"order_deposits":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"order_history":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"order_list":
+{ Args: { "p_filters"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
 "order_money":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"order_view":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "overdue_alerts":
@@ -1260,6 +1275,9 @@ isOneToOne: false
                            },
 "pricing_inputs":
 { Args: { "p_product_ids": (string)[],"p_tenant_id": string }; Returns: Json
+                           },
+"product_orders":
+{ Args: { "p_exclude_order_id"?: string,"p_from": string,"p_product_id": string,"p_tenant_id": string,"p_to": string }; Returns: Json
                            },
 "product_stock":
 { Args: { "p_tenant_id": string }; Returns: {
@@ -1387,6 +1405,12 @@ isOneToOne: false
 { Args: { "p_tenant_id": string }; Returns: {
               "created_at": string,"email": string,"membership_id": string,"name": string,"role": Database["platform"]['Enums']["platform_role"],"user_id": string
             }[]
+                           },
+"timeline":
+{ Args: { "p_from": string,"p_location_id"?: string,"p_tenant_id": string,"p_to": string }; Returns: Json
+                           },
+"today_board":
+{ Args: { "p_location_id"?: string,"p_tenant_id": string }; Returns: Json
                            },
 "unarchive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
