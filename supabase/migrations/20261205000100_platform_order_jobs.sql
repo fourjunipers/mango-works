@@ -19,7 +19,9 @@
 --     (the time step, the grace, §3.6's four, stage 6's swap and leftover
 --     settings).
 --  6. The three jobs: queue_due_messages(), close_expired_holds_on_orders(),
---     archive_settled_orders(), with their by-hand wrappers.
+--     archive_settled_orders(), with their by-hand wrappers; one message per
+--     order (Mark, 2 Dec 2026); orders.unarchived_at, so an order unarchived
+--     by hand is not archived again at once (Mark, 2 Dec 2026).
 --  7. overdue_alerts(): the Dashboard's read of rentals that are late.
 --  8. The sender's two calls: claim_outbox_messages(), finish_outbox_message().
 --  9. The schedules, in one place (order_job_schedules()).
@@ -63,7 +65,9 @@
 --    shop's pricing_settings row (insert or update). No booking takes
 --    either row; save_booking_rules() takes the shop's row first too.
 --  * claim_outbox_messages() and finish_outbox_message() take outbox rows
---    only (`for update skip locked`, in id order).
+--    only, `for update skip locked`: the stale ones in id order, the due ones
+--    oldest first (due_at, id). Skipped, never waited for, so no order of
+--    theirs can deadlock.
 -- Each job and the settings writer has lock_timeout = '6s'.
 
 -- 1. The function re-created here is as stage 4 left it ------------------------------------------
@@ -181,14 +185,19 @@ alter table platform.notification_outbox
     check (held_reason is null or status = 'queued');
 
 -- The renewal rows already queued (staging has some; live has had the
--- renewal job since 12 Nov 2026): due when they were queued, held "sending
--- off" while queued, and stale as section 4 now writes them, in the shop's
--- default place's time zone (a renewal row does not name its place). So
--- turning sending on does not send them once they are old.
+-- renewal job since 12 Nov 2026). First, for every row, whatever its shop:
+-- due when it was queued, held "sending off" while queued. Then their stale
+-- moments as section 4 now writes them, in the shop's default place's time
+-- zone (a renewal row does not name its place): a shop with no default
+-- place keeps stale_after empty (never stale) rather than failing the
+-- migration (review of PR 105). So turning sending on does not send them
+-- once they are old.
 update platform.notification_outbox x
 set due_at = x.created_at,
-    held_reason = case when x.status = 'queued' then 'sending_off' end,
-    stale_after = case x.kind
+    held_reason = case when x.status = 'queued' then 'sending_off' end;
+
+update platform.notification_outbox x
+set stale_after = case x.kind
       when 'renewal_reminder' then
         ((x.payload ->> 'expires_at')::date + 1)::timestamp at time zone l.timezone
       when 'renewal_expired' then
@@ -208,9 +217,10 @@ alter table platform.notification_outbox
 -- The sender's question: what is queued and due, oldest first.
 create index notification_outbox_due_idx on platform.notification_outbox (due_at, id)
   where status = 'queued';
--- The Dashboard's: a rental's alerts.
-create index notification_outbox_rental_idx
-  on platform.notification_outbox (tenant_id, ((payload ->> 'rental_id')))
+-- The Dashboard's and the queue's: an order's messages (one per order per
+-- due moment or alert day, Mark, 2 Dec 2026).
+create index notification_outbox_order_idx
+  on platform.notification_outbox (tenant_id, ((payload ->> 'order_id')))
   where kind in ('end_of_rental', 'overdue_staff', 'overdue_customer');
 
 -- 4. Renewal reminders: due and stale ------------------------------------------------------------
@@ -342,7 +352,7 @@ as $function$
       where not platform_private.json_whole_between(e, 1, 365)
     ) then null
     else array(
-      select distinct (e #>> '{}')::integer d from jsonb_array_elements(p_value) e order by d)
+      select distinct (e #>> '{}')::numeric::integer d from jsonb_array_elements(p_value) e order by d)
   end;
 $function$;
 
@@ -379,7 +389,8 @@ revoke all on function platform_private.json_choice_list(jsonb, text[]) from pub
 -- order_settings action, §3.9: "Archive, unarchive; Settings › Orders and
 -- staff permissions"); staff never, whatever their permissions; the server
 -- has no grant (a setting is a person's change, audited with their id).
--- Any subset of these keys:
+-- Any subset of these keys (a whole number may be written 7 or 7.0, JSON
+-- has one kind of number; 7.5 is invalid_setting; review of PR 105):
 --   time_step_minutes          1, 5, 10, 15, 30 or 60 (§9.1)
 --   late_return_grace_minutes  0 to 1440 (decision 21, §6.3)
 --   overdue_alert_days         staff alerts, whole days 1 to 365, at most 10
@@ -432,7 +443,7 @@ begin
     v_valid := case v_key
       when 'time_step_minutes' then
         case when platform_private.json_whole_between(p_settings -> v_key, 1, 60)
-          then (p_settings ->> v_key)::integer in (1, 5, 10, 15, 30, 60)
+          then (p_settings ->> v_key)::numeric::integer in (1, 5, 10, 15, 30, 60)
           else false end
       when 'late_return_grace_minutes' then
         platform_private.json_whole_between(p_settings -> v_key, 0, 1440)
@@ -495,10 +506,10 @@ begin
   end if;
 
   update platform.tenants t
-  set time_step_minutes = coalesce((p_settings ->> 'time_step_minutes')::integer,
+  set time_step_minutes = coalesce((p_settings ->> 'time_step_minutes')::numeric::integer,
         t.time_step_minutes),
       late_return_grace_minutes = coalesce(
-        (p_settings ->> 'late_return_grace_minutes')::integer, t.late_return_grace_minutes),
+        (p_settings ->> 'late_return_grace_minutes')::numeric::integer, t.late_return_grace_minutes),
       overdue_alert_days = coalesce(
         platform_private.json_day_list(p_settings -> 'overdue_alert_days'), t.overdue_alert_days),
       overdue_customer_days = coalesce(
@@ -506,21 +517,21 @@ begin
         t.overdue_customer_days),
       end_of_rental_email = coalesce((p_settings ->> 'end_of_rental_email')::boolean,
         t.end_of_rental_email),
-      archive_after_days = coalesce((p_settings ->> 'archive_after_days')::integer,
+      archive_after_days = coalesce((p_settings ->> 'archive_after_days')::numeric::integer,
         t.archive_after_days)
   where t.id = p_tenant_id
     and (t.time_step_minutes, t.late_return_grace_minutes, t.overdue_alert_days,
       t.overdue_customer_days, t.end_of_rental_email, t.archive_after_days)
     is distinct from (
-      coalesce((p_settings ->> 'time_step_minutes')::integer, t.time_step_minutes),
-      coalesce((p_settings ->> 'late_return_grace_minutes')::integer,
+      coalesce((p_settings ->> 'time_step_minutes')::numeric::integer, t.time_step_minutes),
+      coalesce((p_settings ->> 'late_return_grace_minutes')::numeric::integer,
         t.late_return_grace_minutes),
       coalesce(platform_private.json_day_list(p_settings -> 'overdue_alert_days'),
         t.overdue_alert_days),
       coalesce(platform_private.json_day_list(p_settings -> 'overdue_customer_days'),
         t.overdue_customer_days),
       coalesce((p_settings ->> 'end_of_rental_email')::boolean, t.end_of_rental_email),
-      coalesce((p_settings ->> 'archive_after_days')::integer, t.archive_after_days));
+      coalesce((p_settings ->> 'archive_after_days')::numeric::integer, t.archive_after_days));
 
   if p_settings ?| v_pricing_keys then
     insert into platform.pricing_settings as s (
@@ -596,6 +607,28 @@ $function$;
 revoke all on function platform_private.plus_local_days(timestamptz, integer, text)
   from public, anon;
 
+-- Whole calendar days from p_from to p_to in a time zone, counted as
+-- plus_local_days() reaches them: the wall-clock times subtracted, so a day
+-- is 23 or 25 hours across a daylight-saving change. Worked out directly
+-- (the Dashboard's read used to build 3,650 dates per late rental: review
+-- of PR 105). 0 when p_to is not after p_from.
+create function platform_private.local_days_between(
+  p_from timestamptz,
+  p_to timestamptz,
+  p_timezone text
+)
+returns integer
+language sql
+stable
+set search_path = ''
+as $function$
+  select greatest(0, extract(day from
+    (p_to at time zone p_timezone) - (p_from at time zone p_timezone)))::integer;
+$function$;
+
+revoke all on function platform_private.local_days_between(timestamptz, timestamptz, text)
+  from public, anon;
+
 -- The rentals that are out at p_now and whose booked end has passed: what
 -- queue_due_messages() and overdue_alerts() look at. One row per rental
 -- (a vehicle or a gear line; an extra goes with its vehicle and is left
@@ -645,17 +678,18 @@ $function$;
 revoke all on function platform_private.rentals_past_end(timestamptz, uuid)
   from public, anon, authenticated;
 
--- The facts of a rental's message (end of rental, overdue).
-create function platform_private.rental_message_facts(
+-- The facts of an order's message (end of rental, overdue): the order, the
+-- moment (the earliest end, and when lateness began, of the rentals it
+-- lists), the place's time zone, the alert day, and the rentals it is about
+-- (each with its own end). Facts, never words: the sender words them.
+create function platform_private.order_message_facts(
   p_order_id uuid,
   p_order_number bigint,
-  p_rental_id uuid,
-  p_product_name text,
-  p_plate text,
   p_ends_at timestamptz,
   p_overdue_at timestamptz,
   p_timezone text,
-  p_days integer
+  p_days integer,
+  p_rentals jsonb
 )
 returns jsonb
 language sql
@@ -663,34 +697,60 @@ immutable
 set search_path = ''
 as $function$
   select jsonb_strip_nulls(jsonb_build_object(
-    'order_id', p_order_id, 'order_number', p_order_number, 'rental_id', p_rental_id,
-    'product_name', p_product_name, 'plate', p_plate,
+    'order_id', p_order_id, 'order_number', p_order_number,
     'ends_at', platform_private.json_time_text(p_ends_at),
     'overdue_at', platform_private.json_time_text(p_overdue_at),
-    'timezone', p_timezone, 'days_overdue', p_days));
+    'timezone', p_timezone, 'days_overdue', p_days, 'rentals', p_rentals));
 $function$;
 
-revoke all on function platform_private.rental_message_facts(
-  uuid, bigint, uuid, text, text, timestamptz, timestamptz, text, integer) from public, anon;
+revoke all on function platform_private.order_message_facts(
+  uuid, bigint, timestamptz, timestamptz, text, integer, jsonb) from public, anon;
+
+-- One rental in an order's message.
+create function platform_private.rental_fact(
+  p_rental_id uuid,
+  p_product_name text,
+  p_plate text,
+  p_ends_at timestamptz
+)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $function$
+  select jsonb_strip_nulls(jsonb_build_object(
+    'rental_id', p_rental_id, 'product_name', p_product_name, 'plate', p_plate,
+    'ends_at', platform_private.json_time_text(p_ends_at)));
+$function$;
+
+revoke all on function platform_private.rental_fact(uuid, text, text, timestamptz)
+  from public, anon;
 
 -- queue_due_messages(): the outbox rows that are due at p_now, for every
 -- shop (plan §3.6). Inserts outbox rows only; each row once (its dedupe key),
--- so a second run writes nothing new.
---   end_of_rental     to the customer when a rental's booked end passes and
---                     it is still out (shop setting end_of_rental_email; the
---                     customer needs an email address). Due at the end;
---                     stale a day later, and not queued at all once stale.
---   overdue_staff     to the shop on each of overdue_alert_days, counted from
---                     the end plus the grace in the place's own calendar days
---                     (daylight saving included). A run that finds several
---                     days reached at once (the job was down) queues only the
---                     latest, as the renewal reminders do. Due when that day
---                     was reached; stale a day later.
+-- so a second run writes nothing new. **One message per order** (Mark, 2 Dec
+-- 2026), listing the rentals it is about; extras go with their vehicle and
+-- are never listed, and a rental no longer out is not listed
+-- (rentals_past_end()):
+--   end_of_rental     to the customer, once per order per due moment: the
+--                     order's rentals still out whose booked end is that
+--                     moment (shop setting end_of_rental_email; the customer
+--                     needs an email address). Due at the end; stale a day
+--                     later, and not queued at all once stale. An extension
+--                     that moves the end is a new due moment (it is in the
+--                     key).
+--   overdue_staff     to the shop, once per order per alert day: each late
+--                     rental's latest day of overdue_alert_days reached,
+--                     counted from its end plus the grace in the place's own
+--                     calendar days (daylight saving included); the rentals
+--                     that reached the same day together. A run that finds
+--                     several days reached at once (the job was down) queues
+--                     only the latest, as the renewal reminders do. Due when
+--                     the first of them reached it; stale a day later.
 --   overdue_customer  the same on overdue_customer_days, to the customer.
--- An extension that moves the end starts a new series (the end is in the
--- key). Returns how many of each it added, or { ran: false } when another
--- run holds the job lock (one runner, plan §3.6). p_tenant_id: one shop
--- only (a by-hand run, the tests); the schedule runs every shop.
+-- Returns how many of each it added, or { ran: false } when another run
+-- holds the job lock (one runner, plan §3.6). p_tenant_id: one shop only (a
+-- by-hand run, the tests); the schedule runs every shop.
 create function platform_private.queue_due_messages(
   p_now timestamptz default now(),
   p_tenant_id uuid default null
@@ -711,65 +771,81 @@ begin
     return jsonb_build_object('ran', false, 'reason', 'running');
   end if;
 
+  -- Every rental out past its booked end, with its shop's switch, whether
+  -- the customer has an address and, for each of the two alert lists, its
+  -- latest day reached and when it was reached.
   create temporary table due_rentals on commit drop as
-  select d.*, t.end_of_rental_email, t.overdue_alert_days, t.overdue_customer_days,
-    c.email is not null and c.archived_at is null as customer_has_email
+  select d.*, t.end_of_rental_email,
+    c.email is not null and c.archived_at is null as customer_has_email,
+    s.day as staff_day, s.reached as staff_reached,
+    k.day as customer_day, k.reached as customer_reached
   from platform_private.rentals_past_end(p_now, p_tenant_id) d
   join platform.tenants t on t.id = d.tenant_id
-  left join platform.customers c on c.id = d.customer_id;
+  left join platform.customers c on c.id = d.customer_id
+  left join lateral (
+    select x.day, platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) as reached
+    from unnest(t.overdue_alert_days) x(day)
+    where platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) <= p_now
+    order by x.day desc
+    limit 1
+  ) s on true
+  left join lateral (
+    select x.day, platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) as reached
+    from unnest(t.overdue_customer_days) x(day)
+    where platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) <= p_now
+    order by x.day desc
+    limit 1
+  ) k on true;
 
+  -- End of rental: one per order and booked end.
   insert into platform.notification_outbox (
     tenant_id, kind, channel, recipient, customer_id, dedupe_key, payload, due_at, stale_after)
   select d.tenant_id, 'end_of_rental', 'email', 'customer', d.customer_id,
-    'end_of_rental:' || d.rental_id || ':' || platform_private.json_time_text(d.ends_at),
-    platform_private.rental_message_facts(d.order_id, d.order_number, d.rental_id,
-      d.product_name, d.plate, d.ends_at, null, d.timezone, null),
+    'end_of_rental:' || d.order_id || ':' || platform_private.json_time_text(d.ends_at),
+    platform_private.order_message_facts(d.order_id, d.order_number, d.ends_at, null,
+      min(d.timezone), null,
+      jsonb_agg(platform_private.rental_fact(d.rental_id, d.product_name, d.plate, d.ends_at)
+        order by d.product_name, d.plate, d.rental_id)),
     d.ends_at, d.ends_at + interval '1 day'
   from due_rentals d
   where d.end_of_rental_email and d.customer_has_email
     and d.ends_at + interval '1 day' > p_now
-  order by d.tenant_id, d.rental_id
+  group by d.tenant_id, d.order_id, d.order_number, d.customer_id, d.ends_at
+  order by d.tenant_id, d.order_id, d.ends_at
   on conflict (tenant_id, dedupe_key) do nothing;
   get diagnostics v_end = row_count;
 
+  -- Overdue, to the shop: one per order and alert day.
   insert into platform.notification_outbox (
     tenant_id, kind, channel, recipient, dedupe_key, payload, due_at, stale_after)
   select d.tenant_id, 'overdue_staff', 'email', 'shop',
-    'overdue_staff:' || d.rental_id || ':' || platform_private.json_time_text(d.ends_at)
-      || ':' || a.day,
-    platform_private.rental_message_facts(d.order_id, d.order_number, d.rental_id,
-      d.product_name, d.plate, d.ends_at, d.overdue_at, d.timezone, a.day),
-    a.reached, a.reached + interval '1 day'
+    'overdue_staff:' || d.order_id || ':' || d.staff_day,
+    platform_private.order_message_facts(d.order_id, d.order_number, min(d.ends_at),
+      min(d.overdue_at), min(d.timezone), d.staff_day,
+      jsonb_agg(platform_private.rental_fact(d.rental_id, d.product_name, d.plate, d.ends_at)
+        order by d.product_name, d.plate, d.rental_id)),
+    min(d.staff_reached), min(d.staff_reached) + interval '1 day'
   from due_rentals d
-  cross join lateral (
-    select x.day, platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) as reached
-    from unnest(d.overdue_alert_days) x(day)
-    where platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) <= p_now
-    order by x.day desc
-    limit 1
-  ) a
-  order by d.tenant_id, d.rental_id
+  where d.staff_day is not null
+  group by d.tenant_id, d.order_id, d.order_number, d.staff_day
+  order by d.tenant_id, d.order_id, d.staff_day
   on conflict (tenant_id, dedupe_key) do nothing;
   get diagnostics v_staff = row_count;
 
+  -- Overdue, to the customer: one per order and alert day, with an address.
   insert into platform.notification_outbox (
     tenant_id, kind, channel, recipient, customer_id, dedupe_key, payload, due_at, stale_after)
   select d.tenant_id, 'overdue_customer', 'email', 'customer', d.customer_id,
-    'overdue_customer:' || d.rental_id || ':' || platform_private.json_time_text(d.ends_at)
-      || ':' || a.day,
-    platform_private.rental_message_facts(d.order_id, d.order_number, d.rental_id,
-      d.product_name, d.plate, d.ends_at, d.overdue_at, d.timezone, a.day),
-    a.reached, a.reached + interval '1 day'
+    'overdue_customer:' || d.order_id || ':' || d.customer_day,
+    platform_private.order_message_facts(d.order_id, d.order_number, min(d.ends_at),
+      min(d.overdue_at), min(d.timezone), d.customer_day,
+      jsonb_agg(platform_private.rental_fact(d.rental_id, d.product_name, d.plate, d.ends_at)
+        order by d.product_name, d.plate, d.rental_id)),
+    min(d.customer_reached), min(d.customer_reached) + interval '1 day'
   from due_rentals d
-  cross join lateral (
-    select x.day, platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) as reached
-    from unnest(d.overdue_customer_days) x(day)
-    where platform_private.plus_local_days(d.overdue_at, x.day, d.timezone) <= p_now
-    order by x.day desc
-    limit 1
-  ) a
-  where d.customer_has_email
-  order by d.tenant_id, d.rental_id
+  where d.customer_day is not null and d.customer_has_email
+  group by d.tenant_id, d.order_id, d.order_number, d.customer_id, d.customer_day
+  order by d.tenant_id, d.order_id, d.customer_day
   on conflict (tenant_id, dedupe_key) do nothing;
   get diagnostics v_customer = row_count;
 
@@ -792,8 +868,11 @@ alter function platform_private.queue_due_messages(timestamptz, uuid) set lock_t
 -- left for that call (which settles it itself) or for the next run. No
 -- advisory lock, no reservation, no block: an order that still has a held
 -- reservation waits for the sweep (`waiting`). p_limit orders a run;
--- p_tenant_id one shop only (by hand, the tests).
--- Answers { closed, skipped, waiting }.
+-- p_tenant_id one shop only (by hand, the tests). An order that raises an
+-- error is undone on its own (its subtransaction), counted `failed` and
+-- named in a warning, and the run goes on to the next order (review of PR
+-- 105): one broken order never holds up every other shop's.
+-- Answers { closed, skipped, waiting, failed }.
 create function platform_private.close_expired_holds_on_orders(
   p_limit integer default 500,
   p_tenant_id uuid default null
@@ -808,6 +887,7 @@ declare
   v_closed int := 0;
   v_skipped int := 0;
   v_waiting int := 0;
+  v_failed int := 0;
 begin
   for v_order in
     select o.id, o.tenant_id
@@ -851,15 +931,48 @@ begin
         -- This order's work is undone (its subtransaction); the next run
         -- tries again.
         v_skipped := v_skipped + 1;
+      when others then
+        -- Undone too, and said: the run carries on with the next order.
+        -- (A cancel of the whole statement, 57014, is not caught here.)
+        v_failed := v_failed + 1;
+        raise warning 'close_expired_holds_on_orders: order % failed: % (%)',
+          v_order.id, sqlerrm, sqlstate;
     end;
   end loop;
-  return jsonb_build_object('closed', v_closed, 'skipped', v_skipped, 'waiting', v_waiting);
+  return jsonb_build_object('closed', v_closed, 'skipped', v_skipped, 'waiting', v_waiting,
+    'failed', v_failed);
 end;
 $function$;
 
 revoke all on function platform_private.close_expired_holds_on_orders(integer, uuid)
   from public, anon, authenticated, service_role;
 alter function platform_private.close_expired_holds_on_orders(integer, uuid) set lock_timeout = '6s';
+
+-- When an order was last unarchived (by hand, or by a provider payment that
+-- unarchives it, stage 3): the archive job counts its days from the later of
+-- this and the last return, so an order staff unarchive is not archived
+-- again by the next hourly run (Mark, 2 Dec 2026). Kept by a trigger, so
+-- every path that moves an order out of `archived` records it.
+alter table platform.orders add column unarchived_at timestamptz;
+
+create function platform_private.orders_unarchived_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  if old.status = 'archived' and new.status <> 'archived' then
+    new.unarchived_at := clock_timestamp();
+  end if;
+  return new;
+end;
+$function$;
+
+revoke all on function platform_private.orders_unarchived_at() from public, anon;
+
+create trigger orders_unarchived_at
+before update of status on platform.orders
+for each row execute function platform_private.orders_unarchived_at();
 
 -- When an order was last given back: its rentals' recorded returns and, for
 -- items for sale, their hand-over. Null when nothing was.
@@ -883,7 +996,8 @@ revoke all on function platform_private.order_returned_at(uuid, uuid)
 
 -- Whether an order is due for the archive job at p_now: booked, everything
 -- back, and archive_after_days of the shop's calendar (its default place's
--- time zone) past its last return. The money rules are archive_core()'s.
+-- time zone) past the later of its last return and its last unarchive (Mark,
+-- 2 Dec 2026). The money rules are archive_core()'s (and archive_settled()).
 create function platform_private.archive_due(p_tenant_id uuid, p_order_id uuid, p_now timestamptz)
 returns boolean
 language sql
@@ -893,15 +1007,38 @@ set search_path = ''
 as $function$
   select coalesce((
     select platform_private.plus_local_days(
-        platform_private.order_returned_at(p_tenant_id, p_order_id),
+        greatest(platform_private.order_returned_at(p_tenant_id, p_order_id), o.unarchived_at),
         t.archive_after_days, l.timezone) <= p_now
     from platform.tenants t
     join platform.locations l on l.tenant_id = t.id and l.is_default
+    join platform.orders o on o.id = p_order_id and o.tenant_id = t.id
     where t.id = p_tenant_id), false)
     and platform_private.order_state(p_tenant_id, p_order_id) = 'returned';
 $function$;
 
 revoke all on function platform_private.archive_due(uuid, uuid, timestamptz)
+  from public, anon, authenticated;
+
+-- Whether an order's money would let archive_core() archive it: nothing
+-- open or owed, no credit, no deposit or card hold held, no open chargeback
+-- (the same sums, order_money_core()). The archive job keeps every other
+-- order out of its candidates, so orders it must refuse never use up a
+-- run's limit (review of PR 105: three refused orders ahead of a settled
+-- one starved it for ever). archive_core() still decides, under the row.
+create function platform_private.archive_settled(p_tenant_id uuid, p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select (m ->> 'open')::bigint = 0 and (m ->> 'balance')::bigint = 0
+    and (m ->> 'credit')::bigint = 0 and (m ->> 'deposit_held')::bigint = 0
+    and (m ->> 'holds_open')::bigint = 0 and not (m ->> 'open_chargeback')::boolean
+  from platform_private.order_money_core(p_tenant_id, p_order_id) m;
+$function$;
+
+revoke all on function platform_private.archive_settled(uuid, uuid)
   from public, anon, authenticated;
 
 -- archive_settled_orders(): decision 12, the 7-day job. Every booked order
@@ -912,7 +1049,13 @@ revoke all on function platform_private.archive_due(uuid, uuid, timestamptz)
 -- answer). Lock order (header): the order's row `skip locked` first, then,
 -- under it, no live reservation, then archive_core(), whose product locks
 -- are then provably none. p_tenant_id: one shop only (by hand, the tests).
--- Answers { archived, skipped, not_ready, refused }.
+-- The candidates are only orders whose money is settled (archive_settled()),
+-- and p_limit counts orders archived, not orders looked at: refused orders
+-- never starve the rest (review of PR 105). An order that raises an error is
+-- undone on its own, counted `failed`, named in a warning, and the run goes
+-- on. Answers { archived, skipped, not_ready, refused, failed }; `refused`
+-- holds archive_core()'s reasons for an order whose money changed between
+-- the candidates and its row.
 create function platform_private.archive_settled_orders(
   p_now timestamptz default now(),
   p_limit integer default 500,
@@ -930,6 +1073,7 @@ declare
   v_skipped int := 0;
   v_not_ready int := 0;
   v_refused jsonb := '{}';
+  v_failed int := 0;
 begin
   for v_order in
     select o.id, o.tenant_id
@@ -937,9 +1081,10 @@ begin
     where o.status = 'booked'
       and (p_tenant_id is null or o.tenant_id = p_tenant_id)
       and platform_private.archive_due(o.tenant_id, o.id, p_now)
+      and platform_private.archive_settled(o.tenant_id, o.id)
     order by o.id
-    limit p_limit
   loop
+    exit when v_archived >= p_limit;
     begin
       perform 1 from platform.orders o
       where o.id = v_order.id and o.tenant_id = v_order.tenant_id and o.status = 'booked'
@@ -969,10 +1114,14 @@ begin
     exception
       when lock_not_available or deadlock_detected then
         v_skipped := v_skipped + 1;
+      when others then
+        v_failed := v_failed + 1;
+        raise warning 'archive_settled_orders: order % failed: % (%)',
+          v_order.id, sqlerrm, sqlstate;
     end;
   end loop;
   return jsonb_build_object('archived', v_archived, 'skipped', v_skipped,
-    'not_ready', v_not_ready, 'refused', v_refused);
+    'not_ready', v_not_ready, 'refused', v_refused, 'failed', v_failed);
 end;
 $function$;
 
@@ -1051,16 +1200,17 @@ begin
         'order_id', d.order_id, 'order_number', d.order_number, 'rental_id', d.rental_id,
         'product_name', d.product_name, 'plate', d.plate,
         'ends_at', d.ends_at, 'overdue_at', d.overdue_at, 'timezone', d.timezone,
-        'days_late', (
-          select count(*) from generate_series(1, 3650) s(day)
-          where platform_private.plus_local_days(d.overdue_at, s.day, d.timezone) <= p_now),
+        'days_late', platform_private.local_days_between(d.overdue_at, p_now, d.timezone),
         'alert_day', a.day,
+        -- The order's staff alert for that day lists this rental (one
+        -- message per order per alert day, Mark, 2 Dec 2026).
         'alert_queued', a.day is not null and exists (
           select 1 from platform.notification_outbox x
           where x.tenant_id = p_tenant_id and x.kind = 'overdue_staff'
-            and x.payload ->> 'rental_id' = d.rental_id::text
+            and x.payload ->> 'order_id' = d.order_id::text
             and (x.payload ->> 'days_overdue')::int = a.day
-            and x.payload ->> 'ends_at' = platform_private.json_time_text(d.ends_at)))
+            and x.payload -> 'rentals'
+              @> jsonb_build_array(jsonb_build_object('rental_id', d.rental_id))))
       order by d.overdue_at, d.rental_id)
     from platform_private.rentals_past_end(p_now, p_tenant_id) d
     join platform.tenants t on t.id = d.tenant_id
@@ -1082,8 +1232,9 @@ grant execute on function platform.overdue_alerts(uuid, timestamptz) to authenti
 -- queued "sending off".
 
 -- Whether a queued message is no longer worth sending at p_now: past its
--- stale moment, or about a rental that is no longer out (returned, or back
--- in the shop's hands some other way).
+-- stale moment, or about rentals none of which is still out (returned, or
+-- back in the shop's hands some other way). A message about several keeps
+-- going while any is out (it lists them as they were when it was queued).
 create function platform_private.outbox_stale(p_row platform.notification_outbox, p_now timestamptz)
 returns boolean
 language sql
@@ -1094,9 +1245,11 @@ as $function$
   select (p_row.stale_after is not null and p_row.stale_after <= p_now)
     or (p_row.kind in ('end_of_rental', 'overdue_staff', 'overdue_customer')
       and not exists (
-        select 1 from platform.reservations r
-        where r.tenant_id = p_row.tenant_id
-          and r.rental_id = (p_row.payload ->> 'rental_id')::uuid
+        select 1
+        from jsonb_array_elements(coalesce(p_row.payload -> 'rentals', '[]'::jsonb)) e
+        join platform.reservations r
+          on r.tenant_id = p_row.tenant_id
+          and r.rental_id = (e ->> 'rental_id')::uuid
           and r.state = 'out'));
 $function$;
 
@@ -1114,7 +1267,8 @@ revoke all on function platform_private.outbox_stale(platform.notification_outbo
 -- language (the customer's, or the shop's locale), the shop's name and the
 -- reply-to address (decision 16: a neutral sender, replies to the shop).
 -- p_tenant_id limits a run to one shop (the tests; a by-hand run).
--- Locks: outbox rows only, `for update skip locked`, in id order.
+-- Locks: outbox rows only, `for update skip locked` (never waits): the stale
+-- ones in id order, the due ones oldest first (due_at, id).
 create function platform.claim_outbox_messages(
   p_limit integer default 50,
   p_now timestamptz default now(),
