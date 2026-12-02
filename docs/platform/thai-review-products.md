@@ -1590,6 +1590,8 @@ New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `
 
 **Updated 2 Dec 2026 (Mark: one email per order, listing its rentals).** `Emails.endOfRental.ended`, `overdueCustomer.late`, `overdueStaff.subject` and `overdueStaff.late` now take `{items}`, the order's rentals joined by the reader's language (in Thai: "A B และC", as ICU joins them). Please check those four as whole sentences with two or three vehicles in them.
 
+**Updated again 2 Dec 2026 (re-check of PR 105).** `Emails.endOfRental.returnIt` and `Emails.overdueCustomer.returnIt` now say "bring them back" when a message lists several: in Thai, one item is กรุณานำมาคืน and several are กรุณานำทั้ง # รายการมาคืน (all # items). Please check both forms, and whether รายการ (items) is the right word when they are vehicles.
+
 **Also changed on this branch:** `FormErrors.unitInUse` (an existing line): คำสั่งเช่า became ออเดอร์, to match the order page's word. Please confirm.
 
 **Questions for Korn:**
@@ -1604,10 +1606,10 @@ New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `
 | `Emails.footer` | Sent on behalf of {shop}. | ส่งในนามของ {shop} |
 | `Emails.endOfRental.subject` | Your rental from {shop} has ended | การเช่ากับ {shop} ของคุณสิ้นสุดแล้ว |
 | `Emails.endOfRental.ended` | Your rental of {items} ended at {endsAt}. | การเช่า {items} ของคุณสิ้นสุดเมื่อ {endsAt} |
-| `Emails.endOfRental.returnIt` | Please bring it back to {shop}. To keep it longer, reply to this email or contact the shop to extend your rental. | กรุณานำมาคืนที่ {shop} หากต้องการเช่าต่อ ตอบกลับอีเมลนี้หรือติดต่อร้านเพื่อขยายเวลาเช่า |
+| `Emails.endOfRental.returnIt` | {count, plural, one {Please bring it back to {shop}. To keep it longer,} other {Please bring them back to {shop}. To keep them longer,}} reply to this email or contact the shop to extend your rental. | {count, plural, =1 {กรุณานำมาคืนที่ {shop}} other {กรุณานำทั้ง # รายการมาคืนที่ {shop}}} หากต้องการเช่าต่อ ตอบกลับอีเมลนี้หรือติดต่อร้านเพื่อขยายเวลาเช่า |
 | `Emails.overdueCustomer.subject` | Your rental from {shop} is overdue | การเช่ากับ {shop} ของคุณเกินกำหนดคืนแล้ว |
 | `Emails.overdueCustomer.late` | Your rental of {items} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late. | {items} ที่คุณเช่าครบกำหนดคืนเมื่อ {endsAt} และตอนนี้เกินกำหนดมา {days, plural, other {# วัน}} |
-| `Emails.overdueCustomer.returnIt` | Please bring it back to {shop} as soon as you can, or contact the shop to extend. A late return may be charged. | กรุณานำมาคืนที่ {shop} โดยเร็วที่สุด หรือติดต่อร้านเพื่อขยายเวลาเช่า การคืนล่าช้าอาจมีค่าใช้จ่าย |
+| `Emails.overdueCustomer.returnIt` | {count, plural, one {Please bring it back} other {Please bring them back}} to {shop} as soon as you can, or contact the shop to extend. A late return may be charged. | {count, plural, =1 {กรุณานำมาคืน} other {กรุณานำทั้ง # รายการมาคืน}}ที่ {shop} โดยเร็วที่สุด หรือติดต่อร้านเพื่อขยายเวลาเช่า การคืนล่าช้าอาจมีค่าใช้จ่าย |
 | `Emails.overdueStaff.subject` | Overdue: order #{number}, {days, plural, one {# day} other {# days}} late | เกินกำหนดคืน: ออเดอร์ #{number} เกินมา {days, plural, other {# วัน}} |
 | `Emails.overdueStaff.late` | Still out on order #{number}, due back at {endsAt}: {items}. | ยังไม่ได้คืนในออเดอร์ #{number} ครบกำหนดคืนเมื่อ {endsAt}: {items} |
 | `Emails.overdueStaff.since` | Late since {overdueAt} (the end plus your grace time): {days, plural, one {# day} other {# days}}. | เกินกำหนดตั้งแต่ {overdueAt} (เวลาสิ้นสุดบวกเวลาผ่อนผันของร้าน): {days, plural, other {# วัน}} |

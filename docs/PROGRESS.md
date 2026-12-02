@@ -212,11 +212,47 @@ The ninth build stage of Phase 3 (`docs/phase-3-plan.md` §3.6, §3.8 row 9, §4
 | RT2 | route: the secret not checked | killed |
 | RT3 | route: the switch not read | killed |
 
-**Recorded, not fixed (review of PR 105):** Resend keeps an idempotency key 24 hours, so a renewal reminder retried more than a day later could in principle be sent twice (its stale moment can be weeks away). An extension made after a day's overdue alert was queued does not queue that day again for the order (the key is the order and the day). The reviewer's own R2 (re-run 8 days after the unarchive) and R4 (two separate fake transports) were written before these decisions and are not tests of them; their versions here are.
+**Recorded, not fixed (review of PR 105):** Resend keeps an idempotency key 24 hours, so a renewal reminder retried more than a day later could in principle be sent twice (its stale moment can be weeks away). (A second limit recorded here, an extension losing a day's overdue alert, is fixed by the re-check below.) The reviewer's own R2 (re-run 8 days after the unarchive) and R4 (two separate fake transports) were written before these decisions and are not tests of them; their versions here are.
 
 **Tests after this round:** the full database suite on a fresh `supabase db reset` (no other suite running): **1,168 of 1,168**, 46 files. The stage 8 files: order-jobs 23, order-jobs-holds 10, order-jobs-archive 16, order-jobs-sender 13, order-jobs-races 4, lock-takers 2. Unit suites: `@mango/core` 759, `@mango/booking` 53, `@mango/db` 11, platform 770 (the new `transport.test.ts` 4 and `route.test.ts` 5 among them), marketplace 370. Typecheck and lint clean. In the all-workspaces run `tests/file-lock.test.ts` (the browser tests' lock file, untouched here) failed once under load and passed alone and in the platform's own run.
 
-**Next:** the Fable re-check of this PR; whichever of this PR and PR 103 merges second merges `main` in.
+**Re-check of PR 105 (Fable, 2 Dec 2026: fix first, one new fault) and Mark's decision of the same day.** `main` (`efbafbf`, stage 7, PR 103) merged in first: the conflicts in this file and the plan resolved by keeping both sides (stage 7's row 8 and §14 entries beside this stage's). Stage 7's migration now sorts before this one; after a reset, the job files and stage 7's four read files (`order-reads`, `-access`, `-review`, `-speed`) and the reviewed lists ran together: 200 of 200. Migration 9 edited in place (still local only).
+
+- **1. Overdue alerts per booked end (Mark, 2 Dec 2026: one message per order, booked end and alert day, staff and customer; bikes due back together share one; no alert lost).** The keys are `overdue_staff:<order>:<place>:<end>:<day>` and `overdue_customer:<order>:<place>:<end>:<day>`, grouped the same way; `alert_queued` checks the order, the end, the day and the rental. Tests (`order-jobs-recheck.test.ts`): N1 (two bikes, the second due back two days later: each its own days 1, 3, 15); N2 (one bike, day 1 queued, extended five days and late again: a new day 1 about the new end, `alert_queued` false until it is queued); two bikes due back together: one message listing both, to the shop and the customer; two bikes due back three hours apart on one day, reached in different runs: each its alert, both recipients; `alert_queued` is about the rental (a bike back when its order's alert went out, then out again: not queued). **The recorded limit of the first review round (an extension losing a day's alert) is gone.**
+- **2. Resend's 409 `invalid_idempotent_request`** (the same key, other words): the transport answers it as a repeat, so the message is marked sent (it was delivered once); any other 409 is tried again. The fake behaves the same (`conflicts`). Tests: the customer's language changed between a send whose record failed and the next run: sent, one email, not failed; the transport with `fetch` mocked; the fake's rule.
+- **3. Keys name the environment:** `outbox-<environment>-<id>`, `OUTBOX_ENVIRONMENT` from server config (letters, digits, dashes; `.env.example` lists it), required when sending is on. Tests: the key; parsing; the sender refuses to start without it.
+- **4. A failed record is logged** (`outbox: could not record message <id> (attempt <n>, <outcome>): <error>`, no address or words). Test: the log line, and no address in it.
+- **5. One rule for days late and alert days:** `platform_private.days_reached()` (the largest d with `plus_local_days(from, d)` at or before now; the wall-clock count corrected by one either way), used by `overdue_alerts()` and the queue (`latest_alert_day()`). Tests: every 5 minutes for 8 hours around the spring and autumn changes in London and New York, from 00:30, 01:30 and 02:30 local, `days_reached()` is exactly what `plus_local_days()` has reached (and the first round's wall-clock count is not); and in New York, every 5 minutes across the spring change, the Dashboard's days late, its alert day, the queued row and `alert_queued` agree.
+- **6. Wording and places:** "bring it back" / "bring them back" by the number of rentals listed (English; Thai กรุณานำมาคืน / กรุณานำทั้ง # รายการมาคืน, on Korn's list); messages grouped by place too, each with its place's time zone. Tests: one order with a bike at the Bangkok place and one at a Tokyo place: two end-of-rental and two overdue messages, each with its place and zone; the wording in both languages.
+- **Beside stage 7's reads:** `today_board()` and `order_list()` flag a return late at its booked end (SPEC: at once); `overdue_alerts()` and the alerts start after the grace (§6.3) and leave extras out. A test (real times, `today_board()` is judged by now) holds the relation: a bike 10 minutes past its end is late on the board and not alerted; a bike 2 hours past, with a helmet, is late on the board with its helmet and alerted alone; every alerted rental is a late return on the board. The Dashboard page reads `overdue_alerts()` only, until stage 10 wires `today_board()`.
+- **Recorded, not fixed:** a rental put back out after its order's alert for that end and day went out (a reverted return) is not alerted again for that day; the Dashboard shows `alert_queued: false`. Resend keeps a key 24 hours (as recorded above).
+
+**Mutations, this round: 18 of 18 killed**, the first round's `alert_queued` one (AQ3) re-run with them.
+
+| # | Rule broken | Result |
+| --- | --- | --- |
+| K1 | overdue to the shop: the booked end left out of the key (N1) | killed |
+| K2 | the same, N2 (an extension) | killed |
+| K3 | overdue to the customer: the booked end left out of the key | killed |
+| AQ1 | alert_queued: the end not checked | killed |
+| AQ2 | alert_queued: the rental not checked | killed |
+| AQ3 | alert_queued: never true (the first round's AQ) | killed |
+| PL1 | messages not grouped by place: every rental at the default place | killed |
+| DR1 | days_reached(): the wall-clock difference alone (no correction) | killed |
+| DR2 | the same, the Dashboard against the queue in New York | killed (after the New York test also checked each moment against plus_local_days() itself: with the wrong rule in the one shared function the two reads were wrong together) |
+| DR3 | the Dashboard counts days late its own way (wall clock), not days_reached() | killed |
+| R409a | Resend transport: 409 invalid_idempotent_request an error | killed |
+| R409b | fake provider: the same key with other words sent again | killed |
+| R409c | fake provider: the same key with other words fails (as an error) | killed |
+| ENV1 | the key without the environment | killed |
+| ENV2 | sending on with no environment allowed | killed |
+| ENV3 | the sender ignores the environment in its key | killed |
+| LOG | a failed finish not logged | killed (the first mutation left a syntax error and proved nothing; re-run as console.debug) |
+| PLR | always "bring it back" (count 1) | killed |
+
+**Tests after this round:** the full database suite on a fresh `supabase db reset` (no other suite running), now with stage 7's files: **1,239 of 1,240**, 51 files, in 73 minutes (the last run took 48: the machine was slow). The one failure was stage 7's speed test, `order_list` page size 100 at 238 ms against its 200 ms target; this round adds only a column and an update trigger to `orders`, nothing `order_list` reads differently, and the file run alone afterwards passed twice (3 of 3 each time). The stage 8 files: order-jobs 23, order-jobs-holds 10, order-jobs-archive 16, order-jobs-sender 14, order-jobs-races 4, order-jobs-recheck 9, lock-takers 2. Unit suites: `@mango/core` 759, `@mango/booking` 53, `@mango/db` 11, platform 786, marketplace 370. Typecheck and lint clean.
+
+**Next:** the Fable re-check of this round. PR 103 is merged and `main` is in this branch.
 
 ## Phase 3, stage 7: the reads (branch `platform/phase-3-stage-7-reads`, 1 Dec 2026)
 
