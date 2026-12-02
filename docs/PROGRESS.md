@@ -118,7 +118,105 @@ The ninth build stage of Phase 3 (`docs/phase-3-plan.md` §3.6, §3.8 row 9, §4
 
 **CI run 350 (head `b0e9942`) failed one stage 6 test: the cause was the test's set-up, not the jobs.** `rental-changes-review.test.ts` › "an extra still out is extended with its vehicle" got one rental id from `extend_rental` where it expects two. `withExtra()` called `minutes(to)` once for the bike and once for the helmet; when the millisecond ticked between the two calls, the helmet ended 1 ms after the bike, and `extend_rental` rightly left it out (an extra is extended only when it ends with its vehicle, stage 6). **Reproduced** by giving the helmet that 1 ms: the same assertion, one id. **The jobs ruled out:** the three jobs (and the renewal job), run by hand at that point in the test, now and 30 days ahead, change nothing (3 of 3 pass); none of them writes `rentals` or a booked order's reservations (the close job settles only `new` orders, the archive job only returned ones, the queue only inserts outbox rows); pg_cron does run them in CI's stack (as it runs the sweep), and they fired near the test only by chance. **Fix:** `withExtra()` reads the clock once and both lines share it; set-up now checks the two ends match. The test's assertions are unchanged. No other helper reads the clock twice for lines that must end together. **Full database suite on a fresh reset after both fixes (the default-grants list and this): 1,154 of 1,154, 46 files** (after checking no other suite was running).
 
-**Next:** the Fable review of this PR; whichever of this PR and PR 103 merges second merges `main` in.
+**Review of PR 105 (Fable, 2 Dec 2026: fix first, no blockers) and Mark's decisions of 2 Dec 2026.** Migration 9 edited in place (still local only). The reviewer's proofs (`.claude/worktrees/review-pr-105`, untracked) were run here first: R1, R2, R3b, R4a, R4b, R5, R8 and the route's non-ASCII case red; R3, R6, R7, R9 green. Each fix below has its own test, red first.
+
+- **1. Archive starvation.** Candidates are only orders whose money is settled (`platform_private.archive_settled()`, the same sums as `archive_core()`), and `p_limit` counts orders archived, not looked at. Tests: R1 (three returned orders, the two lower ids unpaid, the highest paid, limit 2: the paid one archived); the limit counts archives (limit 1, three settled orders: one a run).
+- **2. Double send (Mark: fixed now, not in Phase 6).** Every attempt at a message carries the idempotency key `outbox-<id>` (`Idempotency-Key` to Resend, which answers a repeat within 24 hours with the first result); a run stops when its lease is nearly over (60 s kept in hand, `left` in the report); each send gets a timeout of at most 30 s and never more than what is left inside the lease (`AbortSignal.timeout`); a send whose outcome could not be recorded is left claimed (`unrecorded`) and sent again under the same key once the lease is over. The fake transport behaves as Resend does (a key it has taken is answered as a repeat; a send slower than its timeout throws and may still have been taken). Tests: R4a (finish fails once after a good send: one email, one repeat); R4b (a slow provider, the next run starting at 310 s inside the first run's send: each customer once); the lease stop (100 s lease, 25 s sends: one sent, the next timed out at 15 s, three left; the next run sends the four, one as a repeat); the Resend transport sends the key and a signal (fetch mocked); the fake's own rules.
+- **3. The equal-ledger test** now runs out and settles the second order only after the job has run, checks it is still `new`, and has `confirm_order()` settle it (answering `hold_expired`), with the scheduled close job paused meanwhile (`withJobPaused()`: tests say when the schedule may come; production keeps every job running). Plus the reviewer's case: an overpaid hold whose credit was written off.
+- **4. One raising order no longer stops a run.** The close and archive jobs catch any other error per order (not a cancel, 57014): undone on its own, counted `failed`, a warning naming the order (`close_expired_holds_on_orders: order … failed: …`), and the run goes on. `queue_due_messages()` is set-based and loops over no orders. Tests: R8 for each job (a temporary trigger raising for one order: the other closed or archived; the warning read from psql).
+- **5. Untested rules.** Extras and a rental given back are left out of the messages (three bikes, a helmet with the first and a fourth bike given back: the messages list the three); archive days in the shop's time zone (returned 10:00 GMT on 20 March 2035 in London: archived at 09:00 UTC on the 27th, not at 08:59:59).
+- **6. Mark's decisions.** (a) An order unarchived by hand is archived again only `archive_after_days` after the unarchive (`orders.unarchived_at`, kept by a trigger on any move out of `archived`; test R2: returned a month ago, archived, unarchived: still booked at 0.05 and 6.99 days, archived at 7.01). (b) **One message per order**: one end-of-rental message per order per booked end, one overdue message per order per alert day to the shop and to the customer, each listing its rentals as facts (`rentals: [...]`); the Dashboard's read stays per rental (`alert_queued` looks for the order's message listing the rental); a message is stale once none of its rentals is out. Words: `{items}` joined in the reader's language (`Intl.ListFormat`). Tests: three bikes, one message of each kind per recipient per day, listing only the bikes still out.
+- **7. The route** compares SHA-256 digests (always 32 bytes): a header as long as the right one but with a non-ASCII letter is a 401. Route tests (in-process, the sender mocked): switch off, no header, wrong secret, same length, no `Bearer`, the non-ASCII case, no secret set, the right secret.
+- **8. Settings:** whole numbers written 7.0 or [1, 3.0] are taken (cast through `numeric`), 7.5, [1.5] and 60.25 answer `invalid_setting` with their setting. The test sends raw JSON (a client's `JSON.stringify(9.0)` is `"9"`).
+- **9. `overdue_alerts()`** works days late out directly (`local_days_between()`, wall-clock subtraction in the place's zone) instead of 3,650 dates per row. Test: 50 late rentals read in under 500 ms (best of three; days late 4 each).
+- **10. The back-fill** sets `due_at` and the held reason for every row first, without the join; only the stale moments need the default place (a shop without one keeps them empty).
+- **11. Docs:** plan §14's note on the live-reservation check now says what mutation 11 showed (one half of a double check); §4.3's claim row says stale rows in id order, due rows by `due_at, id`, `skip locked` never waits.
+- **12. Thai:** `FormErrors.unitInUse` (คำสั่งเช่า → ออเดอร์) and the four changed email lines are on Korn's list, with the question whether a bare สวัสดี suits a customer email.
+- **13. Netlify:** `netlify/functions/send-messages.mts` is **the platform site's first Netlify scheduled function**. After the first deploy that includes it, check in Netlify (Functions › Scheduled) that it is listed with `*/5 * * * *` and that its runs log "Email sending is off: nothing sent". Netlify was not touched here.
+- The reviewed lists: `default-grants.test.ts` lists the new `orders_unarchived_at` trigger; `lock-takers.test.ts` and `charge-writers.test.ts` unchanged (no new lock taker or charge writer). Caller pin still 20.
+- **The reviewer's mutation list was not in the review worktree or on the PR**, so the reviewer's own 20 database and 8 sender mutations could not be re-run as written. This round re-ran every mutation of the first round (brought up to date) and added at least one per fix, the route's included.
+
+**Mutations, this round: 64 of 71 killed.** The 7 not killed: five are one half of a double check, each with the pair killed (9b, 11b, R1c); two (16, 18) are equivalent in today's ledger.
+
+| # | Rule broken | Result |
+| --- | --- | --- |
+| 1 | queue_due_messages: no one-runner lock | killed |
+| 2 | overdue counted from the end, the grace ignored | killed |
+| 3a | days as 24 hours, not the place's calendar days (March) | killed |
+| 3b | the same (October) | killed |
+| 4 | every alert day reached queued, not the latest | killed |
+| 5 | end_of_rental_email ignored | killed |
+| 6 | end of rental without an address | killed |
+| 7 | end of rental queued when already a day old | killed |
+| 8 | the end left out of the end-of-rental key | killed |
+| 9a | close: held reservations not left out of the candidates (one half of a double check) | survived: the same check under the row (9b, both: killed) |
+| 9b | close: held reservations not checked at all (both halves) | killed |
+| 10 | close: waits for a locked order (no skip locked) | killed |
+| 11 | archive: archive_core() called with a live reservation under the row (one half) | survived: archive_due() reads the state (11b, both: killed) |
+| 11b | archive: neither the live check under the row nor the state in archive_due() (both halves) | killed |
+| 12 | archive: waits for a locked order (no skip locked) | killed |
+| 13a | archive: no waiting days | killed |
+| 13b | archive: 7 days whatever the setting | killed |
+| 14a | archive: archive_due() does not read the state (one half) | survived: the live check under the row (11b: killed) |
+| 15 | an open balance archived (archive_settled() and archive_core() both) | killed |
+| 15a | an open balance: archive_settled() only (one half) | killed |
+| 16 | credit archived (both checks) | survived, equivalent: balance = open − credit, so archive_core()'s open-balance rule refuses credit too |
+| 17a | a cash deposit held archived (both checks) | killed |
+| 17b | an open card hold archived (both checks) | killed |
+| 18 | an open chargeback archived (both checks) | survived, equivalent: a chargeback reopens its charge, so the open-balance rule refuses it too |
+| 19 | settings: no role check | killed |
+| 20 | settings: a key not sent read as an empty list | killed |
+| 21 | settings: days not sorted or deduplicated | killed |
+| 22 | settings: a call that changes nothing still writes (and audits) | killed |
+| 23 | settings: a swap default outside its list | killed |
+| 24 | claim: stale messages not expired | killed |
+| 25 | claim: the lease ignored | killed (after the test gained a sequential third claim; it first survived on timing) |
+| 26 | claim: the backoff ignored | killed |
+| 27 | finish: any claim may record an outcome | killed |
+| 28 | outbox_stale: a rental returned still sent | killed |
+| 29 | overdue_alerts: no role check | killed |
+| 30 | sender: the switch not read | killed |
+| 31 | sender: retried at once (no backoff) | killed |
+| 32 | sender: always English | killed |
+| 33 | sender: gives up after one failure | killed |
+| 34 | settings: members cannot run the day lists' check (no grant) | killed (by hand: the grant revoked, then given back) |
+| R1a | archive: refused orders among the candidates (one half: the limit still counts archives) | survived: the limit counts archives (R1c, both: killed) |
+| R1b | archive: the limit counts orders looked at (one half: the candidates still settled) | survived: the candidates are settled (R1c, both: killed) |
+| R1c | archive: both (as before the fix) | killed |
+| R1d | archive: the limit not applied at all | killed |
+| R2a | archive: days from the last return only (the unarchive ignored) | killed |
+| R2b | unarchived_at never written | killed |
+| TZ | archive: days counted in UTC, not the shop's zone | killed |
+| R8a | close: an order that raises stops the run | killed |
+| R8b | archive: an order that raises stops the run | killed |
+| EX | extras listed (parent_rental_id is null removed) | killed |
+| EX2 | the same, the overdue test | killed |
+| RET | a rental given back still listed | killed |
+| PO1 | end of rental: one message per rental, not per order | killed |
+| PO2 | overdue to the shop: one message per rental | killed |
+| PO3 | overdue to the customer: one message per rental | killed |
+| R5 | settings: 7.0 cast straight to integer | killed (after the test sent raw JSON: JSON.stringify(9.0) is "9") |
+| R5b | settings: [1, 3.0] cast straight to integer | killed (the same) |
+| R7 | Dashboard: days late counted in UTC hours, not the place's calendar | killed |
+| AQ | Dashboard: alert_queued not tied to the rental | killed |
+| ST | outbox_stale: stale as soon as any listed rental is back (not all) | killed |
+| R4k | sender: a new key per attempt | killed |
+| R4k2 | the same, R4b | killed |
+| R4f | sender: a failed record stops the run | killed |
+| R4l | sender: no stop before the lease is over | killed |
+| R4t | sender: the timeout not bounded by the lease | killed |
+| R4r | Resend transport: no idempotency key | killed |
+| R4s | Resend transport: no timeout | killed |
+| R4p | fake provider: a repeated key sent again | killed |
+| RT | route: lengths compared in characters (the old check) | killed |
+| RT2 | route: the secret not checked | killed |
+| RT3 | route: the switch not read | killed |
+
+**Recorded, not fixed (review of PR 105):** Resend keeps an idempotency key 24 hours, so a renewal reminder retried more than a day later could in principle be sent twice (its stale moment can be weeks away). An extension made after a day's overdue alert was queued does not queue that day again for the order (the key is the order and the day). The reviewer's own R2 (re-run 8 days after the unarchive) and R4 (two separate fake transports) were written before these decisions and are not tests of them; their versions here are.
+
+**Tests after this round:** the full database suite on a fresh `supabase db reset` (no other suite running): **1,168 of 1,168**, 46 files. The stage 8 files: order-jobs 23, order-jobs-holds 10, order-jobs-archive 16, order-jobs-sender 13, order-jobs-races 4, lock-takers 2. Unit suites: `@mango/core` 759, `@mango/booking` 53, `@mango/db` 11, platform 770 (the new `transport.test.ts` 4 and `route.test.ts` 5 among them), marketplace 370. Typecheck and lint clean. In the all-workspaces run `tests/file-lock.test.ts` (the browser tests' lock file, untouched here) failed once under load and passed alone and in the platform's own run.
+
+**Next:** the Fable re-check of this PR; whichever of this PR and PR 103 merges second merges `main` in.
 
 ## Phase 3, stage 6: rental changes and long rentals (branch `platform/phase-3-stage-6-rentals`, 1 Dec 2026)
 

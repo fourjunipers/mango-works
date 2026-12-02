@@ -1584,9 +1584,17 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `Dashboard.renewalsRange` | Renewals listed up to {to}, your first reminder day. | แสดงการต่ออายุถึงวันที่ {to} ซึ่งเป็นวันเตือนแรกของร้าน |
 | `FormErrors.unit_is_out` | This vehicle is out on a rental. Return it first, or mark it lost if it's missing. | รถคันนี้กำลังถูกเช่าอยู่ ต้องรับคืนก่อน หรือทำเครื่องหมายว่าสูญหายหากรถหายไป |
 
-## Phase 3, stage 8: emails and late rentals on the Dashboard (1 Dec 2026)
+## Phase 3, stage 8: emails and late rentals on the Dashboard (1 Dec 2026; updated 2 Dec 2026)
 
-New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `th.json`, sent only once Phase 6 switches sending on) and the Dashboard's late item (`Dashboard.overdue`). The English is final. **The Thai is Claude's provisional line; please check.** Words chosen as on the order page: ออเดอร์ (order), เวลาผ่อนผัน (grace), เกินกำหนดคืน (overdue); สวัสดี (hello, with no polite particle, since the reader may be anyone); the renewal kinds are Fleet's (`Fleet.renewals.kind.*`, already reviewed). `{days, plural, other {...}}` where Thai has no plural.
+New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `th.json`, sent only once Phase 6 switches sending on) and the Dashboard's late item (`Dashboard.overdue`). The English is final. **The Thai is Claude's provisional line; please check.** Words chosen as on the order page: ออเดอร์ (order), เวลาผ่อนผัน (grace), เกินกำหนดคืน (overdue); the renewal kinds are Fleet's (`Fleet.renewals.kind.*`, already reviewed). `{days, plural, other {...}}` where Thai has no plural.
+
+**Updated 2 Dec 2026 (Mark: one email per order, listing its rentals).** `Emails.endOfRental.ended`, `overdueCustomer.late`, `overdueStaff.subject` and `overdueStaff.late` now take `{items}`, the order's rentals joined by the reader's language (in Thai: "A B และC", as ICU joins them). Please check those four as whole sentences with two or three vehicles in them.
+
+**Also changed on this branch:** `FormErrors.unitInUse` (an existing line): คำสั่งเช่า became ออเดอร์, to match the order page's word. Please confirm.
+
+**Questions for Korn:**
+
+1. `Emails.greeting` is สวัสดี with no polite particle (ครับ or ค่ะ), because the email does not know who is writing or reading. Does a bare สวัสดี read well enough to a customer in an email from a shop, or should it be something else (for example สวัสดีค่ะ/ครับ chosen per shop, or เรียน คุณลูกค้า)?
 
 | Key | English | Thai |
 | --- | --- | --- |
@@ -1595,13 +1603,13 @@ New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `
 | `Emails.greeting` | Hello, | สวัสดี |
 | `Emails.footer` | Sent on behalf of {shop}. | ส่งในนามของ {shop} |
 | `Emails.endOfRental.subject` | Your rental from {shop} has ended | การเช่ากับ {shop} ของคุณสิ้นสุดแล้ว |
-| `Emails.endOfRental.ended` | Your rental of {item} ended at {endsAt}. | การเช่า {item} ของคุณสิ้นสุดเมื่อ {endsAt} |
+| `Emails.endOfRental.ended` | Your rental of {items} ended at {endsAt}. | การเช่า {items} ของคุณสิ้นสุดเมื่อ {endsAt} |
 | `Emails.endOfRental.returnIt` | Please bring it back to {shop}. To keep it longer, reply to this email or contact the shop to extend your rental. | กรุณานำมาคืนที่ {shop} หากต้องการเช่าต่อ ตอบกลับอีเมลนี้หรือติดต่อร้านเพื่อขยายเวลาเช่า |
 | `Emails.overdueCustomer.subject` | Your rental from {shop} is overdue | การเช่ากับ {shop} ของคุณเกินกำหนดคืนแล้ว |
-| `Emails.overdueCustomer.late` | Your rental of {item} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late. | {item} ที่คุณเช่าครบกำหนดคืนเมื่อ {endsAt} และตอนนี้เกินกำหนดมา {days, plural, other {# วัน}} |
+| `Emails.overdueCustomer.late` | Your rental of {items} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late. | {items} ที่คุณเช่าครบกำหนดคืนเมื่อ {endsAt} และตอนนี้เกินกำหนดมา {days, plural, other {# วัน}} |
 | `Emails.overdueCustomer.returnIt` | Please bring it back to {shop} as soon as you can, or contact the shop to extend. A late return may be charged. | กรุณานำมาคืนที่ {shop} โดยเร็วที่สุด หรือติดต่อร้านเพื่อขยายเวลาเช่า การคืนล่าช้าอาจมีค่าใช้จ่าย |
-| `Emails.overdueStaff.subject` | Overdue: {item}, order #{number}, {days, plural, one {# day} other {# days}} late | เกินกำหนดคืน: {item} ออเดอร์ #{number} เกินมา {days, plural, other {# วัน}} |
-| `Emails.overdueStaff.late` | {item} on order #{number} was due back at {endsAt} and is still out. | {item} ในออเดอร์ #{number} ครบกำหนดคืนเมื่อ {endsAt} และยังไม่ได้คืน |
+| `Emails.overdueStaff.subject` | Overdue: order #{number}, {days, plural, one {# day} other {# days}} late | เกินกำหนดคืน: ออเดอร์ #{number} เกินมา {days, plural, other {# วัน}} |
+| `Emails.overdueStaff.late` | Still out on order #{number}, due back at {endsAt}: {items}. | ยังไม่ได้คืนในออเดอร์ #{number} ครบกำหนดคืนเมื่อ {endsAt}: {items} |
 | `Emails.overdueStaff.since` | Late since {overdueAt} (the end plus your grace time): {days, plural, one {# day} other {# days}}. | เกินกำหนดตั้งแต่ {overdueAt} (เวลาสิ้นสุดบวกเวลาผ่อนผันของร้าน): {days, plural, other {# วัน}} |
 | `Emails.overdueStaff.action` | Open the order to call or message the customer. | เปิดออเดอร์เพื่อโทรหรือส่งข้อความถึงลูกค้า |
 | `Emails.renewalReminder.subject` | {plate}: {kind} expires on {date} | {plate}: {kind} หมดอายุวันที่ {date} |
@@ -1613,3 +1621,4 @@ New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `
 | `Emails.renewalDigest.line` | {plate}: {kind}, {date} | {plate}: {kind}, {date} |
 | `Emails.noPlate` | no plate | ไม่มีทะเบียน |
 | `Dashboard.overdue` | {item} · order #{number} · {days, plural, =0 {late today} one {# day late} other {# days late}} | {item} · ออเดอร์ #{number} · {days, plural, =0 {เกินกำหนดวันนี้} other {เกินกำหนด # วัน}} |
+| `FormErrors.unitInUse` | This vehicle is on bookings, so it can't be deleted: past orders need it. You can retire it instead: it leaves the fleet list and can't be rented, and its history is kept. | รถคันนี้อยู่ในการจอง จึงลบไม่ได้ เพราะออเดอร์ที่ผ่านมายังต้องใช้ข้อมูลรถ คุณปลดระวางแทนได้: รถจะออกจากรายการรถและเช่าไม่ได้ แต่ประวัติยังอยู่ |
