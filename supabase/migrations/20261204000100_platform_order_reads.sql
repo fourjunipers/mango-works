@@ -38,6 +38,7 @@
 
 -- 1. Indexes ----------------------------------------------------------------------------------------
 -- Measured on 10,000 orders in one shop (apps/platform/tests/db/order-reads-speed.test.ts).
+-- A payment's order needs none: payments_order_idx (tenant_id, order_id) is there.
 
 -- The Today board and the at-risk read: live reservations by start, and
 -- those out by end.
@@ -51,8 +52,6 @@ create index reservations_product_live_idx
   where state in ('held', 'reserved', 'out');
 -- The order list's default sort.
 create index orders_created_idx on platform.orders (tenant_id, created_at desc, id);
--- order_history: the order's own events.
-create index payments_order_created_idx on platform.payments (tenant_id, order_id, created_at);
 
 -- 2. Who is reading -------------------------------------------------------------------------------
 
@@ -176,6 +175,8 @@ begin
       join platform.orders o
         on o.id = r.booking_id and o.tenant_id = p_tenant_id and o.status in ('new', 'booked')
       where r.tenant_id = p_tenant_id and r.state in ('held', 'reserved')
+        -- A hold that has run out holds nothing, swept or not.
+        and (r.state <> 'held' or r.hold_expires_at > p_now)
         and (p_order_id is null or r.booking_id = p_order_id)
     ),
     lb as (
@@ -323,11 +324,14 @@ revoke all on function platform_private.order_states(uuid) from public, anon, au
 
 -- What the status badge says (order-view.ts OrderStatus): the stored
 -- intent, a booked order's derived state in its place, `new` as held.
+-- With display_status() and payment_status() below, the one definition
+-- order_list uses. Both are plain immutable SQL naming no table, with no
+-- search_path of their own, so Postgres inlines them into the query (a
+-- function with its own settings runs once per row: 2.8 s on 10,000 orders).
 create function platform_private.display_status(p_state text)
 returns text
 language sql
 immutable
-set search_path = ''
 as $function$
   select case p_state when 'new' then 'held' else p_state end;
 $function$;
@@ -385,7 +389,6 @@ create function platform_private.payment_status(p_charged bigint, p_balance bigi
 returns text
 language sql
 immutable
-set search_path = ''
 as $function$
   select case
     when p_balance < 0 then 'credit'
@@ -424,9 +427,12 @@ revoke all on function platform_private.completed_rentals(uuid, uuid)
 
 -- The deposit on an order (plan §6.4 "The deposit on an order", decision
 -- 37), read from its rows; never from or into the balance.
---   required  per rental (order_lines.deposit on its non-void charges'
---             lines), and the order's own (a charge's deposit that no line
---             carries: the per-order mode, asked once per order). A long
+--   required  per rental not cancelled (order_lines.deposit on its
+--             non-void charges' lines; a cancelled rental's is dropped even
+--             while a paid charge carrying it stays: Mark, 2 Dec 2026), and
+--             the order's own (a charge's deposit that no line carries: the
+--             per-order mode, asked once per order). required_total is the
+--             two together. A long
 --             rental's deposit is on its first charge only (planBookedCharges;
 --             order_charges_deposit_kind_check), so it is asked once.
 --   taken     one entry per deposit_in (charged) or deposit_hold (held), in
@@ -450,19 +456,30 @@ stable
 security definer
 set search_path = ''
 as $function$
-  with rental_required as (
-    select l.rental_id, sum(l.deposit)::bigint as amount
+  with line_deposits as (
+    select l.rental_id, l.deposit
     from platform.order_lines l
     join platform.order_charges c
       on c.id = l.charge_id and c.tenant_id = p_tenant_id and c.status <> 'void'
-    where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id is not null
-    group by l.rental_id
-    having sum(l.deposit) <> 0
+    where l.tenant_id = p_tenant_id and l.order_id = p_order_id
   ),
+  -- A rental cancelled asks for nothing (Mark, 2 Dec 2026), even while
+  -- the charge that carried its deposit stays (a paid charge is kept).
+  rental_required as (
+    select d.rental_id, sum(d.deposit)::bigint as amount
+    from line_deposits d
+    join platform.rentals n
+      on n.id = d.rental_id and n.tenant_id = p_tenant_id and n.status <> 'canceled'
+    group by d.rental_id
+    having sum(d.deposit) <> 0
+  ),
+  -- The order's own deposit: what its charges carry that no line does.
   charge_required as (
-    select coalesce(sum(c.deposit), 0)::bigint as amount
-    from platform.order_charges c
-    where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.status <> 'void'
+    select greatest(
+      coalesce((
+        select sum(c.deposit) from platform.order_charges c
+        where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.status <> 'void'), 0)
+      - coalesce((select sum(d.deposit) from line_deposits d), 0), 0)::bigint as amount
   ),
   undone as (
     select v.reverses_payment_id as id
@@ -501,10 +518,9 @@ as $function$
         order by n.position, n.id)
       from rental_required r
       join platform.rentals n on n.id = r.rental_id and n.tenant_id = p_tenant_id), '[]'::jsonb),
-    'order_required', greatest(
-      (select c.amount from charge_required c)
-        - coalesce((select sum(r.amount) from rental_required r), 0), 0),
-    'required_total', (select c.amount from charge_required c),
+    'order_required', (select c.amount from charge_required c),
+    'required_total', (select c.amount from charge_required c)
+      + coalesce((select sum(r.amount) from rental_required r), 0),
     'taken', coalesce((
       select jsonb_agg(jsonb_build_object(
           'id', s.id,
@@ -663,8 +679,10 @@ grant execute on function platform.order_deposits(uuid, uuid) to authenticated, 
 --   from, to          orders whose rentals overlap [from, to)
 --   q                 "#" and an order number: that order only. Else any of
 --                     the order's number, its code, the customer's name
---                     (contains), phone (its digits contain the digits
---                     sent, 3 or more), or a plate or gear label (contains)
+--                     (contains), phone (when q is only digits, spaces, +,
+--                     -, dots and brackets: its digits contain q's, 3 or
+--                     more, a leading 0 matching without it), or a plate or
+--                     gear label (contains)
 --   sort              created_at (default), number, pickup, return
 --   direction         desc (default) or asc
 --   page              1 or more (default 1); page_size 1 to 100 (default 25)
@@ -766,9 +784,15 @@ begin
   v_q := nullif(btrim(v_filters ->> 'q'), '');
   if v_q is not null then
     v_like := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
-    v_digits := nullif(regexp_replace(v_q, '\D', '', 'g'), '');
-    if length(v_digits) < 3 then
-      v_digits := null;
+    -- Phone digits only when the search looks like a phone: digits,
+    -- spaces, +, -, dots and brackets ("Honda 125" is a model, not a
+    -- phone). A leading 0 (a national trunk prefix) also matches the
+    -- number stored without it ("081 234 5125" against "+66 81 234 5125").
+    if v_q ~ '^[0-9 +().\-]+$' then
+      v_digits := nullif(regexp_replace(v_q, '\D', '', 'g'), '');
+      if length(v_digits) < 3 then
+        v_digits := null;
+      end if;
     end if;
     if v_q ~ '^#?[0-9]{1,18}$' then
       v_number := ltrim(v_q, '#')::bigint;
@@ -785,18 +809,12 @@ begin
   if v_statuses is not null then
     v_status_ids := array(
       select st.order_id from platform_private.order_states(p_tenant_id) st
-      where (case st.state when 'new' then 'held' else st.state end) = any (v_statuses));
+      where platform_private.display_status(st.state) = any (v_statuses));
   end if;
   if v_payment is not null then
     v_payment_ids := array(
       select m.order_id from platform_private.order_balances(p_tenant_id) m
-      where (case
-          when m.balance < 0 then 'credit'
-          when m.balance > 0 and m.balance >= m.charged then 'unpaid'
-          when m.balance > 0 then 'partly_paid'
-          when m.charged > 0 then 'paid'
-          else 'none'
-        end) = any (v_payment));
+      where platform_private.payment_status(m.charged, m.balance) = any (v_payment));
   end if;
   if v_at_risk is not null then
     v_risk_ids := array(
@@ -848,7 +866,9 @@ begin
         or (not v_only_number and o.code = upper(v_q))
         or (not v_only_number and c.full_name ilike v_like)
         or (not v_only_number and v_digits is not null
-          and regexp_replace(c.phone, '\D', '', 'g') like '%' || v_digits || '%')
+          and (regexp_replace(c.phone, '\D', '', 'g') like '%' || v_digits || '%'
+            or (left(v_digits, 1) = '0' and length(v_digits) > 3
+              and regexp_replace(c.phone, '\D', '', 'g') like '%' || substr(v_digits, 2) || '%')))
         or (not v_only_number and exists (
           select 1
           from platform.reservations r
@@ -896,7 +916,7 @@ begin
   from (
     select i.ord, jsonb_build_object(
         'id', o.id, 'number', o.number, 'code', o.code,
-        'status', case d.state when 'new' then 'held' else d.state end,
+        'status', platform_private.display_status(d.state),
         'channel', o.channel, 'currency', o.currency, 'created_at', o.created_at,
         'customer_name', c.full_name,
         'first_pickup_at', d.first_pickup, 'last_return_at', d.last_return,
@@ -915,13 +935,7 @@ begin
             and r.state in ('held', 'reserved', 'out', 'returned')
             and r.product_type = 'vehicle'),
         'total', d.charged, 'balance', d.balance,
-        'payment_status', case
-          when d.balance < 0 then 'credit'
-          when d.balance > 0 and d.balance >= d.charged then 'unpaid'
-          when d.balance > 0 then 'partly_paid'
-          when d.charged > 0 then 'paid'
-          else 'none'
-        end,
+        'payment_status', platform_private.payment_status(d.charged, d.balance),
         'shortage', d.shortage, 'at_risk', d.at_risk, 'overdue', d.overdue) as row
     from unnest(v_ids) with ordinality i(id, ord)
     join platform.orders o on o.id = i.id and o.tenant_id = p_tenant_id
@@ -964,8 +978,11 @@ revoke all on function platform.order_list(uuid, jsonb) from public, anon;
 grant execute on function platform.order_list(uuid, jsonb) to authenticated, service_role;
 
 -- 7. today_board ----------------------------------------------------------------------------------
--- The Dashboard's tabs (§9): for the shop's day in a place's time zone
--- (p_location_id, else the shop's default place; p_on, else today there):
+-- The Dashboard's tabs (§9): for today in a place's time zone
+-- (p_location_id, else the shop's default place). Every tab is judged
+-- against now; another day's board is stage 10's to define if wanted
+-- (review of PR 103: a board for another day put returns by that day and
+-- lateness by now, which no screen asked for):
 --   today      pickups (held or reserved, starting today) and returns (out,
 --              ending today);
 --   tomorrow   the same for the next day;
@@ -979,8 +996,7 @@ grant execute on function platform.order_list(uuid, jsonb) to authenticated, ser
 -- Writes nothing (a test holds it to that).
 create function platform.today_board(
   p_tenant_id uuid,
-  p_location_id uuid default null,
-  p_on date default null
+  p_location_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -1012,7 +1028,7 @@ begin
   if v_tz is null then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
-  v_on := coalesce(p_on, (v_now at time zone v_tz)::date);
+  v_on := (v_now at time zone v_tz)::date;
   v_d0 := v_on::timestamp at time zone v_tz;
   v_d1 := (v_on + 1)::timestamp at time zone v_tz;
   v_d2 := (v_on + 2)::timestamp at time zone v_tz;
@@ -1035,7 +1051,8 @@ begin
       on o.id = r.booking_id and o.tenant_id = p_tenant_id and o.status in ('new', 'booked')
     where r.tenant_id = p_tenant_id
       and (p_location_id is null or r.location_id = p_location_id)
-      and ((r.state in ('held', 'reserved') and r.starts_at < v_d9)
+      and ((r.state in ('held', 'reserved') and r.starts_at < v_d9
+          and (r.state <> 'held' or r.hold_expires_at > v_now))
         or (r.state = 'out' and r.ends_at < v_d9))
   ),
   items as (
@@ -1099,8 +1116,8 @@ begin
 end;
 $function$;
 
-revoke all on function platform.today_board(uuid, uuid, date) from public, anon;
-grant execute on function platform.today_board(uuid, uuid, date) to authenticated, service_role;
+revoke all on function platform.today_board(uuid, uuid) from public, anon;
+grant execute on function platform.today_board(uuid, uuid) to authenticated, service_role;
 
 -- 8. order_history --------------------------------------------------------------------------------
 -- The order's History (S10, §3.9): its own events in plain words, for
@@ -1113,7 +1130,10 @@ grant execute on function platform.today_board(uuid, uuid, date) to authenticate
 --   add, confirm, save, change_dates, cancel, cancel_rental, unreserve,
 --   restore, swap_coupon, assign, move, pick_up, revert_pickup, return,
 --   revert_return, extend, swap, return_early, edit_return_time, archive,
---   unarchive, hold_expired, expire (each under its own name).
+--   unarchive, hold_expired, expire (each under its own name); a date
+--   change with each rental's old and new dates, an extension with its old
+--   and new end, a swap with its time and the old and new bike (plate and
+--   product).
 --   From the ledger: payment, refund, withholding, reversal, chargeback,
 --   credit_write_off, credit_applied and the deposit rows, with amount and
 --   method.
@@ -1158,7 +1178,35 @@ begin
           'coupon_amount', a.after -> 'coupon_amount',
           'channel', case when a.action in ('draft', 'reserve') then a.after ->> 'channel' end,
           'rental_ids', a.after -> 'rental_ids',
-          'rental_id', a.after -> 'rental_id')) as detail
+          'rental_id', a.after -> 'rental_id',
+          -- change_dates: each rental's old and new dates.
+          'rentals', case when a.action = 'change_dates' then (
+            select jsonb_agg(jsonb_build_object(
+                'rental_id', x.value -> 'rental_id',
+                'starts_at', x.value -> 'starts_at', 'ends_at', x.value -> 'ends_at',
+                'was_starts_at', x.value -> 'was_starts_at',
+                'was_ends_at', x.value -> 'was_ends_at'))
+            from jsonb_array_elements(a.after -> 'rentals') x) end,
+          -- extend: the old and the new end.
+          'was_ends_at', case when a.action = 'extend' then a.after -> 'was_ends_at' end,
+          'ends_at', case when a.action = 'extend' then a.after -> 'ends_at' end,
+          -- swap: when, and the old and new bike by plate and product.
+          'at', case when a.action = 'swap' then a.after -> 'at' end,
+          'from_plate', case when a.action = 'swap' then (
+            select u.plate from platform.units u
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'from_unit_id') end,
+          'to_plate', case when a.action = 'swap' then (
+            select u.plate from platform.units u
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'to_unit_id') end,
+          'from_product', case when a.action = 'swap' then (
+            select p.name from platform.units u
+            join platform.products p on p.id = u.product_id and p.tenant_id = p_tenant_id
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'from_unit_id') end,
+          'to_product', case when a.action = 'swap' then (
+            select p.name from platform.units u
+            join platform.products p on p.id = u.product_id and p.tenant_id = p_tenant_id
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'to_unit_id') end,
+          'repair', case when a.action = 'swap' then a.after -> 'repair' end)) as detail
       from platform.audit_events a
       where a.tenant_id = p_tenant_id and a.entity = 'bookings'
         and a.entity_id = p_order_id::text
@@ -1236,6 +1284,7 @@ begin
       left join platform.customers c on c.id = o.customer_id and c.tenant_id = p_tenant_id
       where r.tenant_id = p_tenant_id and r.product_id = p_product_id
         and r.state in ('held', 'reserved', 'out')
+        and (r.state <> 'held' or r.hold_expires_at > now())
         and r.block_period && tstzrange(p_from, p_to, '[)')
         and r.booking_id is distinct from p_exclude_order_id
       order by r.starts_at, r.id

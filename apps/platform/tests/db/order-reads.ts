@@ -128,12 +128,10 @@ export const todayBoard = (
   client: Db,
   tenant: TestTenant,
   locationId: string | null = null,
-  on: string | null = null,
 ) =>
   read<Board>(client, "today_board", {
     p_tenant_id: tenant.id,
     ...(locationId ? { p_location_id: locationId } : {}),
-    ...(on ? { p_on: on } : {}),
   });
 
 export type HistoryEvent = {

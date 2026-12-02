@@ -474,7 +474,7 @@ describe("order_deposits: the deposit's own status (decision 37)", () => {
     const s = await scene();
     const before = await money(shop, s.orderId);
     const listBefore = (
-      await orderList(staff(shop), shop, { q: String(numberOf(s.orderId)) })
+      await orderList(staff(shop), shop, { q: `#${numberOf(s.orderId)}` })
     ).rows[0];
     taken(
       await asStaff(staff(shop), "record_deposit", shop, {
@@ -482,15 +482,20 @@ describe("order_deposits: the deposit's own status (decision 37)", () => {
         kind: "deposit_in",
         amount: 50_000,
         method: "cash",
+        // Times sent, not taken from either clock: the page orders the
+        // events by them, and this PC's clock and the database's differ.
+        received_at: minutes(-20).toISOString(),
       }),
     );
-    await serverDeposit(shop, s.orderId, "deposit_hold", 10_000);
+    await serverDeposit(shop, s.orderId, "deposit_hold", 10_000, {
+      received_at: minutes(-10).toISOString(),
+    });
     const after = await money(shop, s.orderId);
     expect(after.balance).toBe(before.balance);
     expect(after.open).toBe(before.open);
     expect(after.balance).toBe(90_000);
     const listAfter = (
-      await orderList(staff(shop), shop, { q: String(numberOf(s.orderId)) })
+      await orderList(staff(shop), shop, { q: `#${numberOf(s.orderId)}` })
     ).rows[0];
     expect(listAfter.balance).toBe(listBefore.balance);
     expect(listAfter.payment_status).toBe("unpaid");
@@ -801,7 +806,9 @@ describe("order_list: filters, search, paging, per role", () => {
       ids.reserved,
     ]);
     expect(await listed(shop, { q: "somchai list" })).toEqual([ids.reserved]);
-    expect(await listed(shop, { q: "081234" })).toEqual([]);
+    // A leading national 0 matches the number stored without it.
+    expect(await listed(shop, { q: "081234" })).toEqual([ids.reserved]);
+    expect(await listed(shop, { q: "999234" })).toEqual([]);
     expect(await listed(shop, { q: "2345678" })).toEqual([ids.reserved]);
     expect(await listed(shop, { q: plate.slice(-6) })).toContain(ids.reserved);
     // A LIKE wildcard is matched as itself.
@@ -963,7 +970,7 @@ describe("today_board", () => {
       select count(*) from platform.audit_events where tenant_id = '${shop.id}';
       set local role authenticated;
       select (platform.today_board('${shop.id}') ->> 'ok');
-      select (platform.today_board('${shop.id}', null, (current_date + 1)) ->> 'ok');
+      select (platform.today_board('${shop.id}', '${shop.locationId}') ->> 'ok');
       reset role;
       select count(*) from platform.audit_events where tenant_id = '${shop.id}';
       select count(*) from pg_stat_xact_user_tables s join before_stats b using (relid)
@@ -1340,7 +1347,9 @@ describe("the reads after a swap re-issues a long rental's later months (PR 102)
       [3000, 3000, 3000],
     );
     const [, m2, m3] = r.chargeIds;
-    const at = new Date(Date.now() - 1000);
+    // Well in the past: the database refuses a swap after its own now, and
+    // this PC's clock may run ahead of it.
+    const at = minutes(-2);
     const seen = chargesOf(r.orderId)
       .filter((c) => [m2, m3].includes(c.id))
       .map((c) => ({ charge_id: c.id, allocated: c.allocated }));

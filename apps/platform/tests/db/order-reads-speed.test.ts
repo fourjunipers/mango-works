@@ -25,10 +25,12 @@ const TARGETS_MS: Record<string, number> = {
   "order_list, a search": 200,
   "order_list, at risk and unpaid": 200,
   "order_list, page 50 by pickup": 200,
+  "order_list, picked up (a status)": 200,
+  "order_list, page size 100": 200,
   today_board: 150,
   bookings_at_risk: 150,
   order_view: 100,
-  order_history: 50,
+  "order_history, 60 events, 30,000 in the shop": 50,
   order_deposits: 50,
   product_orders: 50,
   "timeline, 7 days": 300,
@@ -198,15 +200,30 @@ describe("response times on 10,000 orders in one shop", () => {
     const product = sql(
       `select id from platform.products where tenant_id = '${t}' limit 1;`,
     ).out;
+    // The shop's audit trail: three events for every order, and 60 for
+    // this one (as the order functions write them: entity 'bookings').
+    const audit = sql(`
+      insert into platform.audit_events (tenant_id, entity, entity_id, action, actor, after, at)
+      select '${t}', 'bookings', o.id::text, a.action, null, jsonb_build_object('channel', 'walk_in'), o.created_at
+      from platform.orders o cross join (values ('reserve'), ('pick_up'), ('return')) a(action)
+      where o.tenant_id = '${t}';
+      insert into platform.audit_events (tenant_id, entity, entity_id, action, actor, after, at)
+      select '${t}', 'bookings', '${someOrder}', (array['save', 'extend', 'change_dates', 'pick_up', 'return'])[1 + g % 5],
+        null, jsonb_build_object('rental_ids', '[]'::jsonb), now() - g * interval '1 hour'
+      from generate_series(1, 57) g;
+      analyze platform.audit_events;`);
+    if (audit.failed) throw new Error(audit.failed);
     timeAs(shop.members.owner.id, {
       "order_list, first page": `platform.order_list('${t}', '{}')`,
       "order_list, a search": `platform.order_list('${t}', '{"q": "Speed Customer 512"}')`,
       "order_list, at risk and unpaid": `platform.order_list('${t}', '{"at_risk": true, "payment_statuses": ["unpaid", "partly_paid"]}')`,
       "order_list, page 50 by pickup": `platform.order_list('${t}', '{"page": 50, "sort": "pickup", "direction": "asc"}')`,
+      "order_list, picked up (a status)": `platform.order_list('${t}', '{"statuses": ["picked_up"]}')`,
+      "order_list, page size 100": `platform.order_list('${t}', '{"page_size": 100}')`,
       today_board: `platform.today_board('${t}')`,
       bookings_at_risk: `platform.bookings_at_risk('${t}')`,
       order_view: `platform.order_view('${t}', '${someOrder}')`,
-      order_history: `platform.order_history('${t}', '${someOrder}')`,
+      "order_history, 60 events, 30,000 in the shop": `platform.order_history('${t}', '${someOrder}')`,
       order_deposits: `platform.order_deposits('${t}', '${someOrder}')`,
       product_orders: `platform.product_orders('${t}', '${product}', now(), now() + interval '7 days')`,
       "timeline, 7 days": `platform.timeline('${t}', now(), now() + interval '7 days')`,
