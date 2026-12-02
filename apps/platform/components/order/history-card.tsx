@@ -1,0 +1,115 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { OrderCard } from "./bits";
+import { useOrderFormat } from "./format";
+
+/** One History entry as order_history() gives it (stage 7). */
+export type HistoryEntry = {
+  at: string;
+  event: string;
+  by: string | null;
+  detail: Record<string, unknown>;
+};
+
+/** The events order_history() names; anything else is shown by its code. */
+export const historyEvents = [
+  "draft",
+  "reserve",
+  "add",
+  "confirm",
+  "save",
+  "change_dates",
+  "cancel",
+  "cancel_rental",
+  "unreserve",
+  "restore",
+  "swap_coupon",
+  "assign",
+  "move",
+  "pick_up",
+  "revert_pickup",
+  "return",
+  "revert_return",
+  "extend",
+  "swap",
+  "return_early",
+  "edit_return_time",
+  "archive",
+  "unarchive",
+  "hold_expired",
+  "expire",
+  "payment",
+  "refund",
+  "withholding",
+  "reversal",
+  "chargeback",
+  "credit_write_off",
+  "credit_applied",
+  "deposit_in",
+  "deposit_out",
+  "deposit_hold",
+  "deposit_release",
+  "deposit_capture",
+  "price_changed",
+] as const;
+type HistoryEvent = (typeof historyEvents)[number];
+
+const isEvent = (e: string): e is HistoryEvent =>
+  (historyEvents as readonly string[]).includes(e);
+
+/**
+ * The order's History (§9, S10): its own events from order_history(), in
+ * time order, newest first, each in words with who did it, the amount of a
+ * ledger row and the reason a member gave. No raw row is shown.
+ */
+export function HistoryCard({
+  events,
+  currency,
+  timeZone,
+}: {
+  events: HistoryEntry[];
+  currency: string;
+  timeZone: string;
+}) {
+  const t = useTranslations("OrderActions.history");
+  const f = useOrderFormat(currency, timeZone);
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+  return (
+    <OrderCard title={t("title")}>
+      {events.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("none")}</p>
+      ) : (
+        <ol className="flex flex-col gap-2 text-sm" data-testid="history">
+          {[...events].reverse().map((e, i) => {
+            const amount =
+              typeof e.detail.amount === "number" ? e.detail.amount : null;
+            const reason =
+              text(e.detail.reason) ?? text(e.detail.waive_reason);
+            return (
+              <li
+                key={`${e.at}-${i}`}
+                className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2"
+                data-event={e.event}
+              >
+                <span>
+                  {isEvent(e.event) ? t(`event.${e.event}`) : e.event}
+                  {amount !== null && ` · ${f.money(amount)}`}
+                  {reason && (
+                    <span className="text-muted-foreground"> · {reason}</span>
+                  )}
+                </span>
+                <span className="text-right text-xs text-muted-foreground tabular-nums">
+                  {f.short(e.at)}
+                </span>
+                <span className="col-span-2 text-xs text-muted-foreground">
+                  {e.by ? t("by", { name: e.by }) : t("bySystem")}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </OrderCard>
+  );
+}

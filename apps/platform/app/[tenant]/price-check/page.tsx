@@ -58,9 +58,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function NewOrderPage({
   params,
   searchParams,
-}: PageProps<"/[tenant]/new-order">) {
+}: PageProps<"/[tenant]/price-check">) {
   const { tenant: slug } = await params;
-  const { membership } = await requireTab(slug, "new-order");
+  const { membership } = await requireTab(slug, "price-check");
   const { tenant, role } = membership;
   const [t, tProducts, tFleet, locale, locations, products, query] =
     await Promise.all([
@@ -183,7 +183,7 @@ async function Checker({
   const chosen = shown.find((a) => a.productId === chosenId) ?? null;
   const chosenProduct = chosen ? byId.get(chosen.productId)! : null;
   const link = (productId: string) =>
-    `/${slug}/new-order?${new URLSearchParams({
+    `/${slug}/price-check?${new URLSearchParams({
       location: asked.locationId,
       pickup: asked.pickup,
       return: asked.dropoff,
@@ -290,7 +290,7 @@ function SearchForm({
   return (
     <form
       method="get"
-      action={`/${slug}/new-order`}
+      action={`/${slug}/price-check`}
       className="space-y-3 p-3 sm:p-4"
     >
       <div

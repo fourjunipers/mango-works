@@ -1,0 +1,237 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@mango/db/platform-server";
+import {
+  orderCall,
+  refused,
+  type ActionResult,
+  type OrderFunction,
+} from "@/lib/order-calls";
+import {
+  otherOrdersOf,
+  readOrderView,
+  readProductOrders,
+} from "@/lib/order-data";
+import type { OtherOrderView } from "@/lib/order-view";
+import { requireMembership } from "@/lib/session";
+
+/**
+ * The order page's actions that need no new price (Phase 3 stage 9):
+ * confirm, hold, reserve, pick up, revert, archive, unarchive, back to
+ * draft, restore, cancel the order, and the ledger (payment, refund,
+ * deposit, write-off). Each runs as the signed-in member through the order
+ * functions, which check the role and the staff permissions themselves;
+ * the page offers only what order_view's `may` allows, and when a call is
+ * refused anyway the refusal comes back as it was given. Priced changes
+ * (return with a late charge, extend, swap, …) are in ./change-actions.ts.
+ *
+ * Nothing the browser sends is a price: an amount is what a member typed
+ * for a payment, refund or deposit, which the ledger checks (overpayment,
+ * refund_exceeds_payment, deposit_exceeded).
+ */
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+type Base = { slug: string; orderId: string };
+
+async function run(
+  { slug, orderId }: Base,
+  fn: OrderFunction,
+  args: Record<string, unknown>,
+): Promise<ActionResult> {
+  if (!UUID.test(orderId)) return refused({ ok: false, reason: "not_found" });
+  const { membership } = await requireMembership(slug);
+  const db = await createClient();
+  const answer = await orderCall(db, fn, {
+    p_tenant_id: membership.tenant.id,
+    ...args,
+  });
+  revalidatePath(`/${slug}/orders/${orderId}`);
+  if (!answer.ok) return refused(answer);
+  return { ok: true };
+}
+
+const ids = (values: readonly string[] | null | undefined) =>
+  values && values.every((v) => UUID.test(v)) ? [...values] : null;
+
+export async function confirmOrder(base: Base) {
+  return run(base, "confirm_order", { p_order_id: base.orderId });
+}
+
+/** A draft (or a hold that ran out) held again or reserved (decision 22). */
+export async function holdOrReserve(base: Base, how: "hold" | "reserve") {
+  return run(base, how === "hold" ? "hold_order" : "reserve_order", {
+    p_order_id: base.orderId,
+  });
+}
+
+export async function pickUp(base: Base, rentalIds: string[] | null) {
+  const asked = ids(rentalIds);
+  return run(base, "pick_up", {
+    p_order_id: base.orderId,
+    p_request: asked ? { rental_ids: asked } : null,
+  });
+}
+
+export async function revertPickup(base: Base, rentalIds: string[] | null) {
+  return run(base, "revert_pickup", {
+    p_order_id: base.orderId,
+    p_rental_ids: ids(rentalIds),
+  });
+}
+
+export async function revertReturn(base: Base, rentalId: string) {
+  if (!UUID.test(rentalId)) return refused({ ok: false, reason: "not_found" });
+  return run(base, "revert_return", {
+    p_order_id: base.orderId,
+    p_rental_id: rentalId,
+  });
+}
+
+export async function archiveOrder(base: Base) {
+  return run(base, "archive_order", { p_order_id: base.orderId });
+}
+
+export async function unarchiveOrder(base: Base) {
+  return run(base, "unarchive_order", { p_order_id: base.orderId });
+}
+
+export async function unreserveOrder(base: Base) {
+  return run(base, "unreserve_order", { p_order_id: base.orderId });
+}
+
+export async function restoreOrder(base: Base) {
+  return run(base, "restore_order", { p_order_id: base.orderId });
+}
+
+const cancelledBy = ["customer", "shop"] as const;
+const reasons = ["customer_request", "shop_request", "no_show", "other"] as const;
+
+export async function cancelOrder(
+  base: Base,
+  choice: { by: string; reason: string },
+) {
+  if (
+    !(cancelledBy as readonly string[]).includes(choice.by) ||
+    !(reasons as readonly string[]).includes(choice.reason)
+  )
+    return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "cancel_order", {
+    p_order_id: base.orderId,
+    p_cancelled_by: choice.by,
+    p_cancel_reason: choice.reason,
+  });
+}
+
+// ------------------------------------------------------------ the ledger
+
+type Money = {
+  /** Minor units, as the member typed them (parsed on the page). */
+  amount: number;
+  method: "cash" | "transfer" | "other";
+  note?: string | null;
+  /** Made once per dialog: a double click or a retry is answered with the first. */
+  idempotencyKey: string;
+};
+
+function moneyRequest(orderId: string, money: Money) {
+  if (
+    !Number.isSafeInteger(money.amount) ||
+    money.amount <= 0 ||
+    !["cash", "transfer", "other"].includes(money.method) ||
+    !UUID.test(money.idempotencyKey)
+  )
+    return null;
+  const note = money.note?.trim();
+  return {
+    order_id: orderId,
+    amount: money.amount,
+    method: money.method,
+    idempotency_key: money.idempotencyKey,
+    ...(note ? { note: note.slice(0, 2000) } : {}),
+  };
+}
+
+export async function takePayment(base: Base, money: Money) {
+  const request = moneyRequest(base.orderId, money);
+  if (!request) return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "record_payment", {
+    p_payment: { ...request, kind: "payment" },
+  });
+}
+
+export async function refundCredit(
+  base: Base,
+  money: Money & { paymentId?: string | null },
+) {
+  const request = moneyRequest(base.orderId, money);
+  if (!request) return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "record_refund", {
+    p_refund: {
+      ...request,
+      ...(money.paymentId && UUID.test(money.paymentId)
+        ? { payment_id: money.paymentId }
+        : {}),
+    },
+  });
+}
+
+export async function writeOffCredit(base: Base, note: string | null) {
+  const text = note?.trim();
+  return run(base, "write_off_credit", {
+    p_order_id: base.orderId,
+    ...(text ? { p_note: text.slice(0, 2000) } : {}),
+  });
+}
+
+/**
+ * A deposit taken (deposit_in), given back (deposit_out) or kept
+ * (deposit_capture, which becomes a payment on the order's open charges).
+ * Staff take a deposit as money; a card hold is the provider's (Phase 7).
+ */
+export async function recordDeposit(
+  base: Base,
+  money: Money & {
+    kind: "deposit_in" | "deposit_out" | "deposit_capture";
+    sourceId?: string | null;
+  },
+) {
+  const request = moneyRequest(base.orderId, money);
+  if (!request) return refused({ ok: false, reason: "invalid_request" });
+  if (!["deposit_in", "deposit_out", "deposit_capture"].includes(money.kind))
+    return refused({ ok: false, reason: "invalid_request" });
+  if (money.kind !== "deposit_in" && !(money.sourceId && UUID.test(money.sourceId)))
+    return refused({ ok: false, reason: "invalid_deposit" });
+  return run(base, "record_deposit", {
+    p_deposit: {
+      ...request,
+      kind: money.kind,
+      ...(money.kind !== "deposit_in" ? { deposit_source_id: money.sourceId } : {}),
+    },
+  });
+}
+
+// ------------------------------------------------------------ reads
+
+/** The hover card: the rental's product's other orders over its dates. */
+export async function otherOrders(
+  base: Base,
+  rentalId: string,
+): Promise<OtherOrderView[]> {
+  if (!UUID.test(base.orderId) || !UUID.test(rentalId)) return [];
+  const { membership } = await requireMembership(base.slug);
+  const read = await readOrderView(membership.tenant.id, base.orderId);
+  if (!read.ok) return [];
+  const rental = read.rentals.find((r) => r.id === rentalId);
+  if (!rental) return [];
+  return otherOrdersOf(
+    await readProductOrders(
+      membership.tenant.id,
+      rental.product_id,
+      rental.starts_at,
+      rental.ends_at,
+      base.orderId,
+    ),
+  );
+}

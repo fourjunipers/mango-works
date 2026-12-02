@@ -70,9 +70,11 @@ export type MoreActionKey =
   | "refund"
   | "write_off"
   | "add_products"
+  | "coupon"
   | "unreserve"
   | "revert"
   | "archive"
+  | "unarchive"
   | "cancel_order";
 
 /** An entry in the header's "…" menu; a disabled one says why. */

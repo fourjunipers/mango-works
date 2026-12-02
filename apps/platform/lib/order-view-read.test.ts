@@ -514,3 +514,39 @@ describe("orderViewFrom", () => {
     expect(view.main?.action).toBe("restore");
   });
 });
+
+describe("stage 9: the menu's coupon and unarchive entries", () => {
+  it("offers the coupon only on a held or draft order", () => {
+    const of = (status: string) =>
+      orderViewFrom(read({ order: { ...read().order, status, state: "reserved" } }), NOW)
+        .more.map((m) => m.action);
+    expect(of("new")).toContain("coupon");
+    expect(of("draft")).toContain("coupon");
+    expect(of("booked")).not.toContain("coupon");
+  });
+
+  it("offers unarchive on an archived order to whoever may archive, and only them", () => {
+    const archived = read({ order: { ...read().order, status: "archived" } });
+    expect(orderViewFrom(archived, NOW).more.map((m) => m.action)).toEqual([]);
+    expect(
+      orderViewFrom({ ...archived, may: { ...archived.may, archive: true } }, NOW)
+        .more.map((m) => m.action),
+    ).toEqual(["unarchive"]);
+  });
+
+  it("never offers revert, refund or write-off when the database would refuse them", () => {
+    const paid = read({
+      rentals: [rental("r1", { stage: "out", picked_up_at: "2026-11-27T03:00:00Z" })],
+      money: { ...read().money, paid: 90000, credit: 500 },
+    });
+    const off = orderViewFrom(paid, NOW).more.map((m) => m.action);
+    expect(off).not.toContain("revert");
+    expect(off).not.toContain("refund");
+    expect(off).not.toContain("write_off");
+    const on = orderViewFrom(
+      { ...paid, may: { ...paid.may, revert: true, refund: true, write_off_credit: true } },
+      NOW,
+    ).more.map((m) => m.action);
+    expect(on).toEqual(expect.arrayContaining(["revert", "refund", "write_off"]));
+  });
+});

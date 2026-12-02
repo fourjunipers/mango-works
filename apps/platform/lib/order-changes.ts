@@ -1,0 +1,1370 @@
+import "server-only";
+import { planBookedCharges } from "@mango/core/booked-charges";
+import { couponDiscountId } from "@mango/core/discounts";
+import {
+  quote,
+  type Discount,
+  type Quote,
+  type QuoteInput,
+} from "@mango/core/quote";
+import { snapshotQuote, type Json } from "@mango/core/quote-snapshot";
+import {
+  carryDiscount,
+  earlyReturn,
+  settleSwap,
+  swapAmounts,
+  type LeftoverChoice,
+} from "@mango/core/rental-period";
+import { bookingChargeOf } from "@mango/booking/charges";
+import {
+  codeGiven,
+  couponOutcomeOf,
+  discountRequestOf,
+  readCoupon,
+  readCouponsById,
+  type CouponDb,
+  type CouponListDb,
+} from "@mango/booking/coupons";
+import { editCharges, type SentCharge, type StoredCharge } from "@mango/booking/order-edits";
+import {
+  earlyReturnChargeOf,
+  extensionChargesOf,
+  lateChargeOf,
+  lateDifferenceOf,
+  laterPeriodsOf,
+  periodChargeOf,
+  swapChargeOf,
+  type RentalChargeRequest,
+} from "@mango/booking/rental-changes";
+import {
+  pricingOf,
+  quoteInputFor,
+  snapshotContextFor,
+  type LineRequest,
+  type PricingInputs,
+} from "@mango/booking/pricing-inputs";
+import type { Db } from "./order-calls";
+import { readOrderView, readStoredCharges } from "./order-data";
+import type { OrderViewRead } from "./order-view-read";
+import {
+  discountTo,
+  extensionPeriods,
+  isLate,
+  lateFrom,
+  repricedSet,
+  swapNewCharged,
+  type SwapOption,
+} from "./order-change-rules";
+
+/**
+ * The priced changes of the order page (Phase 3 stage 9): each builds the
+ * request one order function takes, priced here on the server by
+ * @mango/core and shaped by @mango/booking, never from a browser figure
+ * (the screens send ids, times, choices and reasons). The migrations'
+ * headers say what each function checks; the builders follow them:
+ *
+ *   return_rental      late_charge (extensionPrice from each rental's end)
+ *   extend_rental      one extension charge per month period added
+ *   swap_rental_unit   the swap charge, the later months re-issued
+ *   return_early       credit lines for the unused parts
+ *   edit_return_time   the new late charge, or a difference beside a paid one
+ *   change_rental_dates, cancel_rental, swap_order_coupon
+ *                      the booking re-priced (replace, charges, coupon)
+ *   add_to_order / save_order lines   an addition charge for the new lines
+ *
+ * A builder answers `{ ok: false, reason }` for a refusal of its own (a
+ * product with no price), with the database's words; the request otherwise.
+ */
+
+const ZERO = BigInt(0);
+
+export type RentalRow = {
+  id: string;
+  parent_rental_id: string | null;
+  position: number;
+  product_id: string;
+  product_type: string;
+  location_id: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  quantity: number;
+  picked_up_at: string | null;
+  returned_at: string | null;
+  return_charge_id: string | null;
+  late_charged: number | null;
+};
+
+type ReservationRow = {
+  id: string;
+  rental_id: string;
+  state: string;
+  product_id: string;
+  location_id: string;
+};
+
+export type ChangeContext = {
+  db: Db;
+  tenantId: string;
+  orderId: string;
+  read: Extract<OrderViewRead, { ok: true }>;
+  /** Every rental of the order, by position (the "rental" index of an edit's charge lines). */
+  rentals: RentalRow[];
+  reservations: ReservationRow[];
+  timeZone: string;
+  now: Date;
+};
+
+export type Built<T> = { ok: true } & T;
+export type BuildRefused = { ok: false; reason: string; line?: number };
+
+async function rows<T>(
+  query: PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+/** What every builder reads first: the order as the page reads it, its rentals and live reservations. */
+export async function changeContext(
+  db: Db,
+  tenantId: string,
+  orderId: string,
+): Promise<ChangeContext | BuildRefused> {
+  const read = await readOrderView(tenantId, orderId);
+  if (!read.ok) return read;
+  const [rentals, reservations] = await Promise.all([
+    rows<RentalRow>(
+      db
+        .from("rentals")
+        .select(
+          "id, parent_rental_id, position, product_id, product_type, location_id, starts_at, ends_at, status, quantity, picked_up_at, returned_at, return_charge_id, late_charged",
+        )
+        .eq("tenant_id", tenantId)
+        .eq("order_id", orderId)
+        .order("position"),
+    ),
+    rows<ReservationRow>(
+      db
+        .from("reservations")
+        .select("id, rental_id, state, product_id, location_id")
+        .eq("tenant_id", tenantId)
+        .eq("booking_id", orderId)
+        .in("state", ["held", "reserved", "out"]),
+    ),
+  ]);
+  return {
+    db,
+    tenantId,
+    orderId,
+    read,
+    rentals,
+    reservations,
+    timeZone: read.order.time_zone ?? "UTC",
+    now: new Date(),
+  };
+}
+
+/** A rental's position on the order: the index store_charges() reads. */
+export function rentalIndexOf(ctx: ChangeContext, rentalId: string): number {
+  const index = ctx.rentals.findIndex((r) => r.id === rentalId);
+  if (index < 0) throw new RangeError(`Rental ${rentalId} is not on the order`);
+  return index;
+}
+
+/**
+ * The rental named and its extras, the named one first then the extras by
+ * position (the "rental" indexes of a rental change's charge lines), each
+ * kept when `keep` says so.
+ */
+function withExtras(
+  ctx: ChangeContext,
+  rentalId: string,
+  keep: (r: RentalRow) => boolean,
+): RentalRow[] {
+  const main = ctx.rentals.find((r) => r.id === rentalId);
+  if (!main) return [];
+  const extras = ctx.rentals.filter(
+    (r) => r.parent_rental_id === rentalId && r.status === "booked" && keep(r),
+  );
+  return [main, ...extras];
+}
+
+const isOut = (ctx: ChangeContext) => (r: RentalRow) =>
+  ctx.reservations.some((x) => x.rental_id === r.id && x.state === "out");
+
+export async function readPricing(
+  ctx: Pick<ChangeContext, "db" | "tenantId">,
+  productIds: readonly string[],
+): Promise<PricingInputs> {
+  const { data, error } = await ctx.db.rpc("pricing_inputs", {
+    p_tenant_id: ctx.tenantId,
+    p_product_ids: [...new Set(productIds)],
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as PricingInputs;
+}
+
+/** The shop's swap and leftover choices (pricing_settings, stage 6). */
+export type RentalChangeSettings = {
+  swapOptions: SwapOption[];
+  swapDefault: SwapOption;
+  swapKeepDiscount: boolean;
+  leftoverOptions: LeftoverChoice[];
+  leftoverDefault: LeftoverChoice;
+};
+
+export async function readChangeSettings(
+  ctx: Pick<ChangeContext, "db" | "tenantId">,
+): Promise<RentalChangeSettings> {
+  const found = await rows<{
+    swap_options: string[];
+    swap_default: string;
+    swap_keep_discount: boolean;
+    leftover_options: string[];
+    leftover_default: string;
+  }>(
+    ctx.db
+      .from("pricing_settings")
+      .select(
+        "swap_options, swap_default, swap_keep_discount, leftover_options, leftover_default",
+      )
+      .eq("tenant_id", ctx.tenantId),
+  );
+  const row = found[0];
+  return {
+    swapOptions: (row?.swap_options ?? ["remainder"]) as SwapOption[],
+    swapDefault: (row?.swap_default ?? "remainder") as SwapOption,
+    swapKeepDiscount: row?.swap_keep_discount ?? true,
+    leftoverOptions: (row?.leftover_options ?? ["credit"]) as LeftoverChoice[],
+    leftoverDefault: (row?.leftover_default ?? "credit") as LeftoverChoice,
+  };
+}
+
+const span = (ctx: ChangeContext, start: Date | string, end: Date | string) => ({
+  start: new Date(start),
+  end: new Date(end),
+  timeZone: ctx.timeZone,
+});
+
+/** A quote, or the line it can't price. */
+function priced(input: QuoteInput): Extract<Quote, { ok: true }> | BuildRefused {
+  const q = quote(input);
+  return q.ok
+    ? q
+    : { ok: false, reason: "cant_be_priced", line: Number(q.unpriced[0].lineId) };
+}
+
+// ------------------------------------------------------------ return (late charge)
+
+export type LatePreview = {
+  late: boolean;
+  /** When the return becomes late: the end plus the grace. */
+  lateFrom: string;
+  /** The late charge, when late (minor units). */
+  amount: number | null;
+};
+
+/**
+ * The late charge of a return at `returnedAt` (§6.3): each rental returned
+ * (the one named, then its extras that are out, by position) billed from
+ * its own end to the return time, priced as a continuation of the rental
+ * (extensionPrice through quote(): `rentalStart`). Null when not late.
+ */
+export async function lateChargeFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  returnedAt: Date,
+): Promise<
+  | Built<{ preview: LatePreview; charge: RentalChargeRequest | null }>
+  | BuildRefused
+> {
+  const group = withExtras(ctx, rentalId, isOut(ctx));
+  const main = group[0];
+  if (!main) return { ok: false, reason: "not_found" };
+  const grace = ctx.read.settings.late_return_grace_minutes;
+  const late = isLate(new Date(main.ends_at), returnedAt, grace);
+  const preview: LatePreview = {
+    late,
+    lateFrom: lateFrom(new Date(main.ends_at), grace).toISOString(),
+    amount: null,
+  };
+  if (!late) return { ok: true, preview, charge: null };
+  const billed = group.filter(
+    (r) => new Date(r.ends_at).getTime() < returnedAt.getTime(),
+  );
+  const lines: LineRequest[] = billed.map((r, k) => ({
+    id: String(group.indexOf(r)),
+    productId: r.product_id,
+    quantity: r.quantity,
+    span: span(ctx, r.ends_at, returnedAt),
+    rentalStart: new Date(r.starts_at),
+    extraOf: k > 0 && billed[0] === main ? "0" : null,
+  }));
+  const pricing = await readPricing(ctx, billed.map((r) => r.product_id));
+  const input = quoteInputFor(pricing, lines);
+  const q = priced(input);
+  if (!q.ok) return q;
+  const snapshot = snapshotQuote(
+    { ...input, deposit: { shop: { mode: "none" } } },
+    snapshotContextFor(pricing, lines, { pricedAt: ctx.now }),
+  );
+  const charge = lateChargeOf(snapshot, (id) => Number(id));
+  preview.amount = Number(charge.total);
+  return { ok: true, preview, charge };
+}
+
+// ------------------------------------------------------------ extend
+
+export type ExtensionPreview = {
+  periods: { start: string; end: string; total: number }[];
+  total: number;
+};
+
+/** The last billed period of a rental: what "keep the last period's discount" carries. */
+async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
+  const lines = await rows<{
+    amount: number;
+    season_total: number | null;
+    list_price: number | null;
+    period_end: string | null;
+    charge_id: string;
+  }>(
+    ctx.db
+      .from("order_lines")
+      .select("amount, season_total, list_price, period_end, charge_id")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .eq("rental_id", rentalId)
+      .eq("kind", "period")
+      .order("period_end", { ascending: false }),
+  );
+  const voided = new Set(
+    ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
+  );
+  const last = lines.find((l) => !voided.has(l.charge_id));
+  if (!last) return null;
+  const charged = BigInt(last.amount);
+  const before = BigInt(last.season_total ?? last.list_price ?? last.amount);
+  return charged > ZERO && before >= charged
+    ? { priceBeforeDiscount: before, charged }
+    : null;
+}
+
+/**
+ * extend_rental's charges (§6.1): the rental and the extras that end with
+ * it, from the old end to the new, one extension charge per month period
+ * of the added time (a long rental's months from its own pickup), each due
+ * at its start; the vehicle keeps the last period's discount (the staff
+ * discount that brings it to carryDiscount() of its list price).
+ */
+export async function extensionFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  newEnd: Date,
+): Promise<
+  | Built<{
+      preview: ExtensionPreview;
+      request: { ends_at: string; was_ends_at: string; charges: RentalChargeRequest[] };
+    }>
+  | BuildRefused
+> {
+  const main = ctx.rentals.find((r) => r.id === rentalId);
+  if (!main) return { ok: false, reason: "not_found" };
+  const wasEnd = new Date(main.ends_at);
+  if (newEnd.getTime() <= wasEnd.getTime())
+    return { ok: false, reason: "not_later" };
+  const live = (r: RentalRow) =>
+    r.ends_at === main.ends_at &&
+    ctx.reservations.some(
+      (x) => x.rental_id === r.id && (x.state === "reserved" || x.state === "out"),
+    );
+  const group = withExtras(ctx, rentalId, live);
+  const pricing = await readPricing(ctx, group.map((r) => r.product_id));
+  const last = await lastPeriodOf(ctx, rentalId);
+  const periods = extensionPeriods({
+    rentalStart: new Date(main.starts_at),
+    wasEnd,
+    newEnd,
+    timeZone: ctx.timeZone,
+  });
+  const built: { snapshot: ReturnType<typeof snapshotQuote>; dueAt: string }[] = [];
+  const preview: ExtensionPreview = { periods: [], total: 0 };
+  for (const p of periods) {
+    const lines: LineRequest[] = group.map((r, k) => ({
+      id: String(k),
+      productId: r.product_id,
+      quantity: r.quantity,
+      span: span(ctx, p.start, p.end),
+      rentalStart: new Date(r.starts_at),
+      extraOf: k > 0 ? "0" : null,
+    }));
+    let input = quoteInputFor(pricing, lines);
+    if (last) {
+      const plain = priced(input);
+      if (!plain.ok) return plain;
+      const list = plain.lines[0].listPrice;
+      const off = discountTo(list, carryDiscount(list, last));
+      if (off > ZERO) {
+        const keep: Discount = {
+          id: "keep_last_discount",
+          source: "staff",
+          lines: ["0"],
+          amount: off,
+        };
+        input = { ...input, discounts: [keep] };
+      }
+    }
+    const q = priced(input);
+    if (!q.ok) return q;
+    input = { ...input, deposit: { shop: { mode: "none" } } };
+    built.push({
+      snapshot: snapshotQuote(
+        input,
+        snapshotContextFor(pricing, lines, { pricedAt: ctx.now }),
+      ),
+      dueAt: p.start.toISOString(),
+    });
+  }
+  const charges = extensionChargesOf(built, (id) => Number(id));
+  charges.forEach((c, i) => {
+    preview.periods.push({
+      start: periods[i].start.toISOString(),
+      end: periods[i].end.toISOString(),
+      total: Number(c.total),
+    });
+    preview.total += Number(c.total);
+  });
+  return {
+    ok: true,
+    preview,
+    request: {
+      ends_at: newEnd.toISOString(),
+      was_ends_at: wasEnd.toISOString(),
+      charges,
+    },
+  };
+}
+
+// ------------------------------------------------------------ billed lines
+
+type BilledLine = {
+  id: string;
+  charge_id: string;
+  rental_id: string | null;
+  kind: string;
+  product_id: string | null;
+  product_type: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  closed_at: string | null;
+  amount: number;
+  season_total: number | null;
+  list_price: number | null;
+  tax_rate_bp: number | null;
+  tax_inclusive: boolean | null;
+};
+
+async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
+  const voided = new Set(
+    ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
+  );
+  const found = await rows<BilledLine>(
+    ctx.db
+      .from("order_lines")
+      .select(
+        "id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, closed_at, amount, season_total, list_price, tax_rate_bp, tax_inclusive",
+      )
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .in("rental_id", rentalIds)
+      .in("kind", ["period", "extra"])
+      .is("closed_at", null),
+  );
+  return found.filter((l) => !voided.has(l.charge_id));
+}
+
+// ------------------------------------------------------------ return early
+
+export type EarlyPreview = {
+  /** The credit (the unused part), minor units, 0 or more. */
+  credit: number;
+  leftover: LeftoverChoice;
+  options: LeftoverChoice[];
+};
+
+/**
+ * return_early()'s charge (§6.3): each billed period of the rental and its
+ * extras that are out, left unused by a return at `at`, credited: a period
+ * the return falls in for its unused part (earlyReturn(): charged × the
+ * unused share of the list price), a period that starts after it whole.
+ */
+export async function earlyReturnFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  at: Date,
+  leftover: LeftoverChoice,
+): Promise<
+  | Built<{
+      preview: Omit<EarlyPreview, "options">;
+      request: { returned_at: string; charge: RentalChargeRequest };
+    }>
+  | BuildRefused
+> {
+  const group = withExtras(ctx, rentalId, isOut(ctx));
+  const main = group[0];
+  if (!main) return { ok: false, reason: "not_found" };
+  if (at.getTime() >= new Date(main.ends_at).getTime())
+    return { ok: false, reason: "not_early" };
+  const lines = (await billedLines(ctx, group.map((r) => r.id))).filter(
+    (l) =>
+      l.period_end !== null &&
+      l.period_start !== null &&
+      new Date(l.period_end).getTime() > at.getTime() &&
+      l.amount > 0,
+  );
+  const pricing = await readPricing(
+    ctx,
+    lines.flatMap((l) => (l.product_id ? [l.product_id] : [])),
+  );
+  const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
+  const credits = [];
+  for (const l of lines) {
+    const index = group.findIndex((r) => r.id === l.rental_id);
+    const rental = group[index];
+    const start = new Date(l.period_start!);
+    const end = new Date(l.period_end!);
+    let amount = BigInt(l.amount);
+    if (start.getTime() < at.getTime()) {
+      const pricingRow = pricingOf(byProduct.get(l.product_id ?? ""));
+      if (!pricingRow) continue;
+      amount = earlyReturn(
+        {
+          rentalStart: new Date(rental.starts_at),
+          start,
+          end,
+          at,
+          timeZone: ctx.timeZone,
+          pricing: pricingRow,
+          priceBeforeDiscount: BigInt(l.amount),
+          charged: BigInt(l.amount),
+        },
+        leftover,
+      ).unusedCharged;
+    }
+    if (amount <= ZERO) continue;
+    credits.push({
+      rental: index,
+      product_id: l.product_id!,
+      product_type: l.product_type ?? rental.product_type,
+      period_start: (start.getTime() < at.getTime() ? at : start).toISOString(),
+      period_end: end.toISOString(),
+      amount,
+      taxRateBp: l.tax_rate_bp,
+    });
+  }
+  const charge = earlyReturnChargeOf({
+    pricedAt: ctx.now.toISOString(),
+    taxInclusive: pricing.settings?.tax_inclusive ?? true,
+    leftover,
+    credits,
+    inputs: {
+      returned_at: at.toISOString(),
+      credits: credits.map((c) => ({
+        rental: c.rental,
+        period_start: c.period_start,
+        period_end: c.period_end,
+        amount: c.amount.toString(),
+      })),
+    },
+  });
+  const credit = credits.reduce((s, c) => s + c.amount, ZERO);
+  return {
+    ok: true,
+    preview: { credit: Number(credit), leftover },
+    request: { returned_at: at.toISOString(), charge },
+  };
+}
+
+// ------------------------------------------------------------ edit return time
+
+export type EditReturnPreview = LatePreview & {
+  /** The change against what the return's late charges come to now. */
+  difference: number | null;
+};
+
+/**
+ * edit_return_time()'s request (§6.3): the new late charge (or a waiver),
+ * and when the return's late charge holds money (or a difference was
+ * stored beside it before) the difference against what it comes to now
+ * (lateDifferenceOf: every charge of that return, paid or not).
+ */
+export async function editReturnFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  returnedAt: Date,
+  reason: string,
+  waiveReason: string | null,
+): Promise<
+  | Built<{ preview: EditReturnPreview; request: Record<string, unknown> }>
+  | BuildRefused
+> {
+  const main = ctx.rentals.find((r) => r.id === rentalId);
+  if (!main || !main.returned_at) return { ok: false, reason: "not_returned" };
+  // A returned rental's extras returned with it: the late charge's lines.
+  const group = [
+    main,
+    ...ctx.rentals.filter(
+      (r) =>
+        r.parent_rental_id === rentalId &&
+        r.status === "booked" &&
+        r.returned_at === main.returned_at,
+    ),
+  ];
+  const grace = ctx.read.settings.late_return_grace_minutes;
+  const late = isLate(new Date(main.ends_at), returnedAt, grace);
+  let charge: RentalChargeRequest | null = null;
+  if (late && !waiveReason) {
+    const billed = group.filter(
+      (r) => new Date(r.ends_at).getTime() < returnedAt.getTime(),
+    );
+    const lines: LineRequest[] = billed.map((r, k) => ({
+      id: String(group.indexOf(r)),
+      productId: r.product_id,
+      quantity: r.quantity,
+      span: span(ctx, r.ends_at, returnedAt),
+      rentalStart: new Date(r.starts_at),
+      extraOf: k > 0 && billed[0] === main ? "0" : null,
+    }));
+    const pricing = await readPricing(ctx, billed.map((r) => r.product_id));
+    const input = {
+      ...quoteInputFor(pricing, lines),
+      deposit: { shop: { mode: "none" as const } },
+    };
+    const q = priced(input);
+    if (!q.ok) return q;
+    charge = lateChargeOf(
+      snapshotQuote(input, snapshotContextFor(pricing, lines, { pricedAt: ctx.now })),
+      (id) => Number(id),
+    );
+  }
+  const request: Record<string, unknown> = {
+    returned_at: returnedAt.toISOString(),
+    was_returned_at: main.returned_at,
+    reason,
+  };
+  if (charge) request.late_charge = charge;
+  if (late && waiveReason) request.waive_reason = waiveReason;
+
+  // The return's charges: its late charge and the differences beside it.
+  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId);
+  const returnCharge = stored.find((c) => c.id === main.return_charge_id);
+  const beside = stored.filter((c) => {
+    if (c.kind !== "difference") return false;
+    const of = (c.snapshot as { difference_of?: string[] } | null)?.difference_of;
+    return Array.isArray(of) && main.return_charge_id !== null && of.includes(main.return_charge_id);
+  });
+  const withMoney =
+    main.late_charged !== null ||
+    (returnCharge !== undefined && BigInt(returnCharge.allocated) !== ZERO);
+  let difference: number | null = null;
+  if (withMoney && returnCharge) {
+    const current: StoredCharge[] = [returnCharge, ...beside];
+    const sent = lateDifferenceOf(
+      current,
+      charge,
+      (id) => rentalIndexOf(ctx, id),
+      ctx.now.toISOString(),
+    );
+    if (sent && BigInt(sent.total) !== ZERO) {
+      request.difference = sent;
+      difference = Number(sent.total);
+    }
+  }
+  return {
+    ok: true,
+    preview: {
+      late,
+      lateFrom: lateFrom(new Date(main.ends_at), grace).toISOString(),
+      amount: charge ? Number(charge.total) : late ? 0 : null,
+      difference,
+    },
+    request,
+  };
+}
+
+// ------------------------------------------------------------ swap
+
+export type SwapUnit = {
+  unitId: string;
+  plate: string | null;
+  productId: string;
+  productName: string;
+  /** The new bike's deposit less the old one's: shown, never moved (§6.2). */
+  depositDifference: number;
+};
+
+export type SwapPreview = {
+  options: SwapOption[];
+  option: SwapOption;
+  leftoverOptions: LeftoverChoice[];
+  leftover: LeftoverChoice;
+  /** The old period's unused part, credited whether paid or not. */
+  unusedCredit: number;
+  /** The new bike's period from the swap to the period's end. */
+  newCharged: number;
+  /** The swap charge (below 0 for a cheaper bike's rest). */
+  total: number;
+  /** The later months re-issued for the new bike (a long rental). */
+  laterMonths: number;
+  depositDifference: number;
+};
+
+/** The rental's one live reservation that is out, its unit and place. */
+async function outBlock(ctx: ChangeContext, rentalId: string) {
+  const reservation = ctx.reservations.find(
+    (x) => x.rental_id === rentalId && x.state === "out",
+  );
+  if (!reservation) return null;
+  const blocks = await rows<{ unit_id: string }>(
+    ctx.db
+      .from("unit_blocks")
+      .select("unit_id")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("reservation_id", reservation.id),
+  );
+  return blocks[0]
+    ? { reservation, unitId: blocks[0].unit_id }
+    : null;
+}
+
+/**
+ * The vehicles a rental that is out could be swapped to: active, at the
+ * same place, with no block over [at, the rental's end] (its buffer is the
+ * database's to judge: unit_taken). Any vehicle product of the shop.
+ */
+export async function swapUnitsFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  at: Date,
+): Promise<SwapUnit[]> {
+  const main = ctx.rentals.find((r) => r.id === rentalId);
+  const out = await outBlock(ctx, rentalId);
+  if (!main || !out) return [];
+  const units = await rows<{
+    id: string;
+    plate: string | null;
+    label: string | null;
+    product_id: string;
+    status: string;
+  }>(
+    ctx.db
+      .from("units")
+      .select("id, plate, label, product_id, status")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("location_id", out.reservation.location_id)
+      .eq("status", "active"),
+  );
+  const candidates = units.filter((u) => u.id !== out.unitId);
+  if (candidates.length === 0) return [];
+  const busy = await rows<{ unit_id: string }>(
+    ctx.db
+      .from("unit_blocks")
+      .select("unit_id")
+      .eq("tenant_id", ctx.tenantId)
+      .in(
+        "unit_id",
+        candidates.map((u) => u.id),
+      )
+      .overlaps("period", `[${at.toISOString()},${main.ends_at}]`),
+  );
+  const taken = new Set(busy.map((b) => b.unit_id));
+  const free = candidates.filter((u) => !taken.has(u.id));
+  const pricing = await readPricing(ctx, [
+    main.product_id,
+    ...free.map((u) => u.product_id),
+  ]);
+  const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
+  const deposit = (id: string) => Number(byProduct.get(id)?.deposit ?? 0);
+  return free
+    .filter((u) => byProduct.get(u.product_id)?.product_type === "vehicle")
+    .map((u) => ({
+      unitId: u.id,
+      plate: u.plate ?? u.label,
+      productId: u.product_id,
+      productName: byProduct.get(u.product_id)?.product_name ?? "",
+      depositDifference: deposit(u.product_id) - deposit(main.product_id),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.productId === main.product_id) -
+          Number(a.productId === main.product_id) ||
+        a.productName.localeCompare(b.productName) ||
+        (a.plate ?? "").localeCompare(b.plate ?? ""),
+    );
+}
+
+export type SwapChoice = {
+  unitId: string;
+  option: SwapOption;
+  /** A manual amount: what the customer pays on top of the unused part (minor units). */
+  manualExtra?: number | null;
+  manualReason?: string | null;
+  leftover: LeftoverChoice;
+  repair: boolean;
+};
+
+/**
+ * swap_rental_unit()'s request (§6.2): at `at`, the new bike's period from
+ * then to the end of the billed period the swap falls in, charged by the
+ * option chosen (swapNewCharged), with the old period's unused part set
+ * against it as a credit (settleSwap); what a cheaper bike leaves over is a
+ * credit or a refund. A long rental's later months not started yet are
+ * re-issued for the new bike (laterPeriodsOf: one without money voided,
+ * one with money kept beside a difference).
+ */
+export async function swapFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  at: Date,
+  choice: SwapChoice,
+): Promise<
+  | Built<{ preview: SwapPreview; request: Record<string, unknown> }>
+  | BuildRefused
+> {
+  const main = ctx.rentals.find((r) => r.id === rentalId);
+  const out = await outBlock(ctx, rentalId);
+  if (!main || !out) return { ok: false, reason: "not_out" };
+  if (at.getTime() >= new Date(main.ends_at).getTime())
+    return { ok: false, reason: "rental_overdue" };
+  const settings = await readChangeSettings(ctx);
+  const units = await rows<{ id: string; product_id: string; location_id: string }>(
+    ctx.db
+      .from("units")
+      .select("id, product_id, location_id")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("id", choice.unitId),
+  );
+  const unit = units[0];
+  if (!unit) return { ok: false, reason: "unit_not_found" };
+  const lines = await billedLines(ctx, [rentalId]);
+  const current = lines
+    .filter(
+      (l) =>
+        l.kind === "period" &&
+        new Date(l.period_start!).getTime() <= at.getTime() &&
+        new Date(l.period_end!).getTime() > at.getTime(),
+    )
+    .sort((a, b) => Date.parse(b.period_start!) - Date.parse(a.period_start!))[0];
+  const periodEnd = new Date(current?.period_end ?? main.ends_at);
+  const pricing = await readPricing(ctx, [out.reservation.product_id, unit.product_id]);
+  const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
+  const oldPricing = pricingOf(byProduct.get(out.reservation.product_id));
+  const newPricing = pricingOf(byProduct.get(unit.product_id));
+  if (!newPricing) return { ok: false, reason: "cant_be_priced", line: 0 };
+  const charged = BigInt(current?.amount ?? 0);
+  const periodStart = new Date(current?.period_start ?? main.starts_at);
+  const amounts =
+    oldPricing && current
+      ? swapAmounts(
+          {
+            rentalStart: new Date(main.starts_at),
+            start: periodStart,
+            end: periodEnd,
+            at,
+            timeZone: ctx.timeZone,
+            pricing: oldPricing,
+            priceBeforeDiscount: BigInt(
+              Math.max(current.season_total ?? current.amount, current.amount),
+            ),
+            charged,
+          },
+          newPricing,
+        )
+      : null;
+  const unusedCredit = amounts?.unusedCharged ?? ZERO;
+  const target = amounts
+    ? swapNewCharged(
+        amounts,
+        choice.option,
+        settings.swapKeepDiscount,
+        BigInt(choice.manualExtra ?? 0),
+      )
+    : ZERO;
+
+  // The new bike's period, brought to the option's figure by a staff
+  // discount (never above its list price: quote() takes no surcharge).
+  const line: LineRequest = {
+    id: "0",
+    productId: unit.product_id,
+    quantity: 1,
+    span: span(ctx, at, periodEnd),
+    rentalStart: new Date(main.starts_at),
+  };
+  const base = {
+    ...quoteInputFor(pricing, [line]),
+    deposit: { shop: { mode: "none" as const } },
+  };
+  const plain = priced(base);
+  if (!plain.ok) return plain;
+  const off = discountTo(plain.lines[0].amount, target);
+  const discounted: QuoteInput = off > ZERO
+    ? {
+        ...base,
+        discounts: [
+          { id: "swap_option", source: "staff", lines: ["0"], amount: off },
+        ],
+      }
+    : base;
+  const before = priced(discounted);
+  if (!before.ok) return before;
+  const newCharged = before.lines[0].amount;
+  const settled = settleSwap(newCharged, unusedCredit, choice.leftover);
+  const taxRate = current?.tax_rate_bp ?? null;
+  const withCredit: QuoteInput =
+    settled.creditApplied > ZERO
+      ? {
+          ...discounted,
+          credits: [
+            { id: "from_old_vehicle", amount: settled.creditApplied, taxRateBp: taxRate },
+          ],
+        }
+      : discounted;
+  const q = priced(withCredit);
+  if (!q.ok) return q;
+  const snapshot = snapshotQuote(
+    withCredit,
+    snapshotContextFor(pricing, [line], { pricedAt: ctx.now }),
+  );
+  const rest = settled.creditKept + settled.refund;
+  const charge = swapChargeOf(
+    snapshot,
+    () => 0,
+    {
+      rental: 0,
+      product_id: out.reservation.product_id,
+      product_type: "vehicle",
+      period_start: at.toISOString(),
+      period_end: periodEnd.toISOString(),
+    },
+    {
+      option: choice.option,
+      ...(choice.option === "manual"
+        ? { manual_reason: choice.manualReason ?? "" }
+        : {}),
+      ...(rest > ZERO || settled.forgone > ZERO ? { leftover: choice.leftover } : {}),
+      inputs: {
+        at: at.toISOString(),
+        unused_charged: unusedCredit.toString(),
+        new_charged: newCharged.toString(),
+        credit_applied: settled.creditApplied.toString(),
+      },
+    },
+    { amount: rest, taxRateBp: taxRate },
+  );
+
+  // A long rental's later months, not started yet, re-issued for the new bike.
+  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId);
+  const laterIds = new Set(
+    lines
+      .filter(
+        (l) =>
+          l.kind === "period" &&
+          new Date(l.period_start!).getTime() >= periodEnd.getTime(),
+      )
+      .map((l) => l.charge_id),
+  );
+  const later = stored.filter((c) => laterIds.has(c.id));
+  const periods: { old: StoredCharge; next: RentalChargeRequest }[] = [];
+  for (const old of later) {
+    const own = old.lines.find(
+      (l) => l.rental_id === rentalId && l.kind === "period",
+    );
+    if (!own?.period_start || !own.period_end) continue;
+    const extras = old.lines.filter(
+      (l) => l.kind === "extra" && l.rental_id !== null && l.product_id !== null,
+    );
+    const laterLines: LineRequest[] = [
+      {
+        id: String(rentalIndexOf(ctx, rentalId)),
+        productId: unit.product_id,
+        quantity: 1,
+        span: span(ctx, own.period_start, own.period_end),
+        rentalStart: new Date(main.starts_at),
+      },
+      ...extras.map((l) => ({
+        id: String(rentalIndexOf(ctx, l.rental_id!)),
+        productId: l.product_id!,
+        quantity: l.quantity,
+        span: span(ctx, l.period_start!, l.period_end!),
+        rentalStart: new Date(
+          ctx.rentals.find((r) => r.id === l.rental_id)?.starts_at ?? main.starts_at,
+        ),
+        extraOf: String(rentalIndexOf(ctx, rentalId)),
+      })),
+    ];
+    const laterPricing = await readPricing(
+      ctx,
+      laterLines.map((l) => l.productId),
+    );
+    const input = {
+      ...quoteInputFor(laterPricing, laterLines),
+      deposit: { shop: { mode: "none" as const } },
+    };
+    const lq = priced(input);
+    if (!lq.ok) return lq;
+    periods.push({
+      old,
+      next: periodChargeOf(
+        snapshotQuote(
+          input,
+          snapshotContextFor(laterPricing, laterLines, { pricedAt: ctx.now }),
+        ),
+        (id) => Number(id),
+        own.period_start,
+      ),
+    });
+  }
+  const reissued = laterPeriodsOf(
+    periods,
+    (id) => rentalIndexOf(ctx, id),
+    ctx.now.toISOString(),
+  );
+  const request: Record<string, unknown> = {
+    unit_id: choice.unitId,
+    was_unit_id: out.unitId,
+    at: at.toISOString(),
+    repair: choice.repair,
+    charge,
+  };
+  if (later.length > 0) {
+    request.replace = reissued.replace;
+    request.charges = reissued.charges;
+  }
+  const deposit = (id: string) => Number(byProduct.get(id)?.deposit ?? 0);
+  return {
+    ok: true,
+    preview: {
+      options: settings.swapOptions,
+      option: choice.option,
+      leftoverOptions: settings.leftoverOptions,
+      leftover: choice.leftover,
+      unusedCredit: Number(unusedCredit),
+      newCharged: Number(newCharged),
+      total: Number(charge.total),
+      laterMonths: later.length,
+      depositDifference:
+        deposit(unit.product_id) - deposit(out.reservation.product_id),
+    },
+    request,
+  };
+}
+
+// ------------------------------------------------------------ the booking re-priced
+
+/** What a booking edit sends beside its own keys. */
+export type Repriced = {
+  replace: { charge_id: string; allocated: string }[];
+  charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
+  /** The coupon's new amount (undefined: the order has no coupon). Null: it no longer applies. */
+  couponAmount?: string | null;
+  /** For swap_order_coupon: the coupon and what it took, or null for none. */
+  coupon?: { coupon_id: string; amount: string } | null;
+  /** The new total of what was re-priced. */
+  total: number;
+  /** The old total of the charges replaced. */
+  was: number;
+};
+
+type Change = {
+  /** New dates by rental (change_rental_dates). */
+  dates?: ReadonlyMap<string, { start: Date; end: Date }>;
+  /** Rentals cancelled (cancel_rental: the rental and its extras). */
+  cancel?: readonly string[];
+  /** swap_order_coupon: the new code (empty: none). Undefined: the order's own. */
+  couponCode?: string | null;
+};
+
+/**
+ * An edit of the booking (stage 5's change_rental_dates, cancel_rental,
+ * swap_order_coupon): the charges billing the rentals changed (and every
+ * rental those bill: repricedSet) priced again as they now stand, the
+ * coupon decided again on them. Without money on them they are voided and
+ * issued again (a long rental again in month charges: planBookedCharges);
+ * with money, editCharges() keeps them and sends the difference.
+ *
+ * Decision (stage 9): a re-priced line is priced at today's prices with no
+ * staff price change carried over: the database keeps a paid charge
+ * whatever happens, and a staff member who changed a price changes it
+ * again.
+ */
+export async function repriceBooking(
+  ctx: ChangeContext,
+  change: Change,
+): Promise<Built<{ repriced: Repriced }> | BuildRefused> {
+  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId);
+  const changed = [
+    ...(change.dates ? [...change.dates.keys()] : []),
+    ...(change.cancel ?? []),
+  ];
+  const all = change.couponCode !== undefined;
+  const set = repricedSet(
+    stored.map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      rentalIds: c.lines.map((l) => l.rental_id),
+    })),
+    all ? ctx.rentals.map((r) => r.id) : changed,
+  );
+  const current = stored.filter((c) => set.chargeIds.includes(c.id));
+  const cancelled = new Set(change.cancel ?? []);
+  const priceable = ctx.rentals.filter(
+    (r) =>
+      set.rentalIds.includes(r.id) &&
+      r.status !== "canceled" &&
+      !cancelled.has(r.id),
+  );
+  const was = current.reduce((s, c) => s + Number(c.total), 0);
+
+  // The order's coupon, its code, and its uses less this order's own.
+  const orders = await rows<{
+    coupon_id: string | null;
+    customer_id: string | null;
+    channel: string;
+  }>(
+    ctx.db
+      .from("orders")
+      .select("coupon_id, customer_id, channel")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("id", ctx.orderId),
+  );
+  const order = orders[0];
+  let code: string | null = null;
+  if (change.couponCode !== undefined) code = change.couponCode;
+  else if (order?.coupon_id) {
+    const found = await readCouponsById(
+      ctx.db as unknown as CouponListDb,
+      ctx.tenantId,
+      [order.coupon_id],
+    );
+    code = found.get(order.coupon_id)?.coupon?.code ?? null;
+  }
+  const hadCoupon = Boolean(order?.coupon_id);
+
+  if (priceable.length === 0) {
+    const edit = editCharges(current, null, (id) => rentalIndexOf(ctx, id), ctx.now.toISOString());
+    return {
+      ok: true,
+      repriced: {
+        ...edit,
+        ...(hadCoupon ? { couponAmount: null } : {}),
+        total: 0,
+        was,
+      },
+    };
+  }
+
+  const datesOf = (r: RentalRow) =>
+    change.dates?.get(r.id) ?? {
+      start: new Date(r.starts_at),
+      end: new Date(r.ends_at),
+    };
+  const lines: LineRequest[] = priceable.map((r) => {
+    const parent =
+      r.parent_rental_id && priceable.some((p) => p.id === r.parent_rental_id)
+        ? String(rentalIndexOf(ctx, r.parent_rental_id))
+        : null;
+    const d = datesOf(r);
+    return {
+      id: String(rentalIndexOf(ctx, r.id)),
+      productId: r.product_id,
+      quantity: r.quantity,
+      span: span(ctx, d.start, d.end),
+      extraOf: parent,
+    };
+  });
+  const pricing = await readPricing(ctx, priceable.map((r) => r.product_id));
+  const coupon = codeGiven(code)
+    ? await readCoupon(ctx.db as unknown as CouponDb, ctx.tenantId, code, {
+        bookingId: ctx.orderId,
+        customerId: order?.customer_id ?? null,
+      })
+    : null;
+  const request = discountRequestOf({
+    pricing,
+    quote: quoteInputFor(pricing, lines),
+    now: ctx.now,
+    timeZone: ctx.timeZone,
+    channel: (order?.channel ?? "walk_in") as "walk_in",
+    code,
+    coupon,
+    completedRentals: ctx.read.customer?.completed_rentals ?? 0,
+  });
+  const whole = priced(request.quote);
+  if (!whole.ok) return whole;
+  const plan = planBookedCharges(request);
+  if (plan.outcome === "cant_price")
+    return { ok: false, reason: "cant_be_priced" };
+  if (plan.outcome === "refused") {
+    // The code no longer applies: a date change is then refused by the
+    // database (coupon_not_valid); a cancel gives the use back; a coupon
+    // swap names the refusal.
+    if (change.couponCode !== undefined && codeGiven(change.couponCode))
+      return { ok: false, reason: "coupon_not_valid" };
+  }
+  const decided =
+    plan.outcome === "planned"
+      ? plan
+      : planBookedCharges({ ...request, coupon: null });
+  if (decided.outcome !== "planned")
+    return { ok: false, reason: "cant_be_priced" };
+  const outcome = couponOutcomeOf(decided.decision);
+  const couponAmount =
+    outcome?.applied && decided.couponAmount > ZERO
+      ? decided.couponAmount.toString()
+      : null;
+  const context = snapshotContextFor(pricing, lines, {
+    pricedAt: ctx.now,
+    coupons: decided.decision.coupons,
+  });
+  const planned = decided.charges.map((c) => {
+    const snapshot = snapshotQuote(c.quote, context);
+    return c.kind === "booking"
+      ? bookingChargeOf(snapshot, (id) => Number(id))
+      : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
+  });
+  const total = planned.reduce((s, c) => s + Number(c.total), 0);
+  const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
+  let charges: Repriced["charges"];
+  let replace: Repriced["replace"];
+  if (!withMoney) {
+    replace = current.map((c) => ({
+      charge_id: c.id,
+      allocated: BigInt(c.allocated).toString(),
+    }));
+    charges = planned;
+  } else {
+    // A charge with money stays: the whole booking as one quote, and the
+    // difference beside what is kept.
+    const snapshot = snapshotQuote(
+      { ...request.quote, discounts: decided.decision.discounts },
+      context,
+    );
+    const next = bookingChargeOf(snapshot, (id) => Number(id));
+    const edit = editCharges(
+      current,
+      next as unknown as SentCharge,
+      (id) => rentalIndexOf(ctx, id),
+      ctx.now.toISOString(),
+    );
+    replace = edit.replace;
+    charges = edit.charges;
+  }
+  void couponDiscountId;
+  return {
+    ok: true,
+    repriced: {
+      replace,
+      charges,
+      ...(change.couponCode !== undefined
+        ? {
+            coupon:
+              outcome?.applied && couponAmount
+                ? { coupon_id: outcome.couponId, amount: couponAmount }
+                : null,
+          }
+        : hadCoupon
+          ? { couponAmount }
+          : {}),
+      total,
+      was,
+    },
+  };
+}
+
+// ------------------------------------------------------------ add products
+
+export type AdditionCharge = Omit<ReturnType<typeof bookingChargeOf>, "kind"> & {
+  kind: "addition";
+};
+
+export type NewLine = {
+  productId: string;
+  /** A vehicle: so many rentals of one bike each. Gear and services: one rental of this many. */
+  quantity: number;
+  start: Date;
+  end: Date;
+};
+
+/**
+ * add_to_order() / save_order()'s new lines and their 'addition' charge:
+ * the lines as create_order() takes them (a vehicle line for N bikes sent
+ * as N), priced together by quote() with no coupon (§3.3: an addition
+ * never takes one), the deposit of the new vehicles on it (decision 37:
+ * only a booking or an addition charge carries one).
+ */
+export async function additionFor(
+  ctx: ChangeContext,
+  locationId: string,
+  added: readonly NewLine[],
+): Promise<
+  | Built<{
+      lines: Record<string, unknown>[];
+      charge: AdditionCharge;
+      total: number;
+      deposit: number;
+    }>
+  | BuildRefused
+> {
+  if (added.length === 0) return { ok: false, reason: "nothing_to_reserve" };
+  const pricing = await readPricing(ctx, added.map((l) => l.productId));
+  const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
+  const offset = ctx.rentals.length;
+  const sentLines: Record<string, unknown>[] = [];
+  const first: number[] = [];
+  const counts: number[] = [];
+  for (const l of added) {
+    const vehicle = byProduct.get(l.productId)?.product_type === "vehicle";
+    first.push(sentLines.length);
+    const n = vehicle ? l.quantity : 1;
+    counts.push(n);
+    for (let i = 0; i < n; i++)
+      sentLines.push({
+        product_id: l.productId,
+        location_id: locationId,
+        starts_at: l.start.toISOString(),
+        ends_at: l.end.toISOString(),
+        quantity: vehicle ? 1 : l.quantity,
+      });
+  }
+  const quoteLines: LineRequest[] = added.map((l, i) => ({
+    id: String(i),
+    productId: l.productId,
+    quantity: l.quantity,
+    span: span(ctx, l.start, l.end),
+  }));
+  const input = quoteInputFor(pricing, quoteLines);
+  const q = priced(input);
+  if (!q.ok) return q;
+  const snapshot = snapshotQuote(
+    input,
+    snapshotContextFor(pricing, quoteLines, { pricedAt: ctx.now }),
+  );
+  const booking = bookingChargeOf(snapshot, (id) =>
+    Array.from(
+      { length: counts[Number(id)] },
+      (_, n) => offset + first[Number(id)] + n,
+    ),
+  );
+  return {
+    ok: true,
+    lines: sentLines,
+    charge: { ...booking, kind: "addition" },
+    total: Number(booking.total),
+    deposit: Number(booking.deposit),
+  };
+}
+
+/** A figure the dialogs show: Json-safe. */
+export type Figures = Record<string, Json>;

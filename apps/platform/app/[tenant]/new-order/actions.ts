@@ -1,0 +1,224 @@
+"use server";
+
+import { createClient } from "@mango/db/platform-server";
+import type { CouponRefusal } from "@mango/core/discounts";
+import { readProductOrders } from "@/lib/order-data";
+import {
+  getPriceCheckProducts,
+  getPriceCheckReads,
+} from "@/lib/new-order-data";
+import { refused, type ActionResult } from "@/lib/order-calls";
+import { overlapOf } from "@/lib/order-refusals";
+import {
+  draftProblem,
+  pricedDraftOf,
+  type NewOrderDraft,
+  type PricedDraft,
+} from "@/lib/new-order-draft";
+import { requireMembership } from "@/lib/session";
+import { canBooking } from "@/lib/booking-permissions";
+import {
+  bookAsStaff,
+  planStaffBooking,
+  type StaffBooking,
+  type StaffDb,
+} from "@/lib/staff-booking";
+
+/**
+ * New order's server side (Phase 3 stage 9): the live price, the customer
+ * search and add, and the order itself through bookAsStaff() (create_order
+ * in hold, draft or reserve mode). Everything is priced here by
+ * @mango/core from the database's rows; the browser sends products, dates,
+ * quantities, a unit when one is named, the customer and the coupon code,
+ * never a price. Owners, managers and staff (booking_roles('orders')); the
+ * database checks the role again.
+ */
+
+async function member(slug: string) {
+  const { membership } = await requireMembership(slug);
+  if (!canBooking(membership.role, "orders")) return null;
+  return { membership, db: await createClient() };
+}
+
+function bookingOf(draft: NewOrderDraft): StaffBooking {
+  return {
+    channel: draft.channel,
+    locationId: draft.locationId,
+    customerId: draft.customerId,
+    notes: draft.notes?.trim() || null,
+    couponCode: draft.couponCode?.trim() || null,
+    lines: draft.lines.map((l) => ({
+      productId: l.productId,
+      start: new Date(l.pickupAt),
+      end: new Date(l.returnAt),
+      quantity: l.quantity,
+      ...(l.parent === null ? {} : { parent: l.parent }),
+      ...(l.unitId ? { unitIds: [l.unitId] } : {}),
+    })),
+  };
+}
+
+export type PriceAnswer =
+  | { ok: true; priced: PricedDraft }
+  | { ok: false; reason: string; line?: number | null; coupon?: CouponRefusal };
+
+/** The draft priced as it would be booked (nothing is held or written). */
+export async function priceDraft(
+  slug: string,
+  draft: NewOrderDraft,
+): Promise<PriceAnswer> {
+  const problem = draftProblem(draft);
+  if (problem) return { ok: false, reason: problem };
+  const m = await member(slug);
+  if (!m) return { ok: false, reason: "not_allowed" };
+  const planned = await planStaffBooking(
+    m.db as unknown as StaffDb,
+    m.membership.tenant.id,
+    { ...bookingOf(draft), now: new Date() },
+  );
+  if (!planned.ok) return planned;
+  return { ok: true, priced: pricedDraftOf(planned, draft) };
+}
+
+export type CustomerHit = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+};
+
+/** Customers by name, phone or email (owners, managers and staff read them: RLS). */
+export async function findCustomers(
+  slug: string,
+  query: string,
+): Promise<CustomerHit[]> {
+  const m = await member(slug);
+  if (!m) return [];
+  const q = query.trim().slice(0, 100);
+  if (q.length < 2) return [];
+  // PostgREST's or() filter: commas and brackets would end the term.
+  const term = `%${q.replace(/[,()%_\\*]/g, " ").trim()}%`;
+  const { data, error } = await m.db
+    .from("customers")
+    .select("id, full_name, phone, email")
+    .eq("tenant_id", m.membership.tenant.id)
+    .is("archived_at", null)
+    .or(`full_name.ilike.${term},phone.ilike.${term},email.ilike.${term}`)
+    .order("full_name")
+    .limit(8);
+  if (error) throw error;
+  return data.map((c) => ({
+    id: c.id,
+    name: c.full_name,
+    phone: c.phone,
+    email: c.email,
+  }));
+}
+
+/** A new customer through save_customer(): name, phone and email as typed. */
+export async function addCustomer(
+  slug: string,
+  input: { name: string; phone: string; email: string },
+): Promise<ActionResult<{ customer: CustomerHit }>> {
+  const m = await member(slug);
+  if (!m) return refused({ ok: false, reason: "not_allowed" });
+  const name = input.name.trim().slice(0, 200);
+  if (!name) return refused({ ok: false, reason: "customer_needed" });
+  const phone = input.phone.trim().slice(0, 40);
+  const email = input.email.trim().slice(0, 320);
+  const { data, error } = await m.db.rpc("save_customer", {
+    p_tenant_id: m.membership.tenant.id,
+    p_customer: {
+      full_name: name,
+      ...(phone ? { phone } : {}),
+      ...(email ? { email } : {}),
+    },
+  });
+  if (error) {
+    // A malformed email or phone: the form says so.
+    if (error.code === "22023")
+      return refused({ ok: false, reason: "invalid_customer" });
+    throw error;
+  }
+  const saved = data as unknown as { ok: boolean; id: string; reason?: string };
+  if (!saved.ok) return refused({ ok: false, reason: saved.reason ?? "stale" });
+  return {
+    ok: true,
+    customer: { id: saved.id, name, phone: phone || null, email: email || null },
+  };
+}
+
+/**
+ * The order: held, saved as a draft, or reserved (a customer is needed to
+ * reserve, §9.2 answer 7). A line refused as taken is answered with the
+ * booking in the way (product_orders over that line's dates), so the
+ * screen says "This vehicle is booked from … (order #…)".
+ */
+export async function placeOrder(
+  slug: string,
+  draft: NewOrderDraft,
+  how: "hold" | "draft" | "reserve",
+  idempotencyKey: string,
+): Promise<ActionResult<{ orderId: string; number: number }>> {
+  const problem = draftProblem(draft);
+  if (problem) return refused({ ok: false, reason: problem });
+  if (how === "reserve" && !draft.customerId)
+    return refused({ ok: false, reason: "customer_needed" });
+  if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey))
+    return refused({ ok: false, reason: "invalid_request" });
+  const m = await member(slug);
+  if (!m) return refused({ ok: false, reason: "not_allowed" });
+  const tenantId = m.membership.tenant.id;
+  const answer = await bookAsStaff(m.db as unknown as StaffDb, tenantId, {
+    ...bookingOf(draft),
+    hold: how === "hold",
+    draft: how === "draft",
+    idempotencyKey,
+    now: new Date(),
+  });
+  if (answer.ok) {
+    return { ok: true, orderId: answer.booking_id, number: answer.number };
+  }
+  // The coupon's refusal detail stays on the server; the reason is shown.
+  const refusal = { ok: false as const, reason: answer.reason, line: answer.line };
+  if (
+    (answer.reason === "unit_taken" || answer.reason === "unavailable") &&
+    typeof answer.line === "number" &&
+    draft.lines[answer.line]
+  ) {
+    const line = draft.lines[answer.line];
+    const rows = await readProductOrders(
+      tenantId,
+      line.productId,
+      line.pickupAt,
+      line.returnAt,
+    );
+    return refused(refusal, overlapOf(rows, line.unitId));
+  }
+  return refused(refusal);
+}
+
+/** Free counts of the shop's products at a place over the line's dates (search to add). */
+export async function freeCounts(
+  slug: string,
+  locationId: string,
+  pickupAt: string,
+  returnAt: string,
+): Promise<Record<string, number | null>> {
+  const m = await member(slug);
+  if (!m || !/^[0-9a-f-]{36}$/i.test(locationId)) return {};
+  const start = new Date(pickupAt);
+  const end = new Date(returnAt);
+  if (!(end.getTime() > start.getTime())) return {};
+  const products = await getPriceCheckProducts(m.membership.tenant.id);
+  const reads = await getPriceCheckReads(
+    m.membership.tenant.id,
+    locationId,
+    products.map((p) => p.id),
+    { start, end },
+  );
+  if (!reads) return {};
+  return Object.fromEntries(
+    reads.rows.map((r) => [r.product_id, r.unlimited ? null : (r.available ?? 0)]),
+  );
+}

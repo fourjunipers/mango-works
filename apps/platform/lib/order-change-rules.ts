@@ -1,0 +1,160 @@
+/**
+ * The pure rules behind the order page's priced changes (Phase 3 stage 9;
+ * lib/order-changes.ts builds the requests with them). No database, no
+ * price: which time is late, where an extension's month charges start and
+ * end, which charges a date change or a cancel re-prices, and what a swap's
+ * pricing option charges for the new bike. Every amount is `bigint` minor
+ * units; every time a Date.
+ */
+import { LONG_RENTAL_DAYS } from "@mango/core/booked-charges";
+import { rentalDays } from "@mango/core/rental-days";
+import type { SwapAmounts } from "@mango/core/rental-period";
+import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
+
+const ZERO = BigInt(0);
+
+/**
+ * Late = the recorded return is after the booked end plus the shop's grace
+ * (return_rental(), edit_return_time(): `late_return_grace_minutes`).
+ */
+export function isLate(
+  endsAt: Date,
+  returnedAt: Date,
+  graceMinutes: number,
+): boolean {
+  return returnedAt.getTime() > endsAt.getTime() + graceMinutes * 60_000;
+}
+
+/** When a return becomes late. */
+export function lateFrom(endsAt: Date, graceMinutes: number): Date {
+  return new Date(endsAt.getTime() + graceMinutes * 60_000);
+}
+
+/**
+ * The periods an extension bills, one charge each (plan §6.1, decisions 3
+ * and 17): a rental that comes to more than 30 days runs in month periods
+ * date to date from its own pickup, so the added time is cut at each month
+ * boundary it crosses; a shorter rental's extension is one period. Each
+ * runs from the end before it, the first from the old end.
+ */
+export function extensionPeriods(input: {
+  rentalStart: Date;
+  wasEnd: Date;
+  newEnd: Date;
+  timeZone: string;
+}): { start: Date; end: Date }[] {
+  const { rentalStart, wasEnd, newEnd, timeZone } = input;
+  if (newEnd.getTime() <= wasEnd.getTime())
+    throw new RangeError("An extension ends after the rental's end");
+  const long =
+    rentalDays(rentalStart, newEnd, { timeZone }) > LONG_RENTAL_DAYS;
+  if (!long) return [{ start: wasEnd, end: newEnd }];
+  const wall = toWallClock(rentalStart, timeZone);
+  const cuts: Date[] = [];
+  for (let month = 1; month <= 1200; month++) {
+    const at = fromWallClock(addWallMonths(wall, month), timeZone);
+    if (at.getTime() >= newEnd.getTime()) break;
+    if (at.getTime() > wasEnd.getTime()) cuts.push(at);
+  }
+  const edges = [wasEnd, ...cuts, newEnd];
+  return edges.slice(0, -1).map((start, i) => ({ start, end: edges[i + 1] }));
+}
+
+/** A charge as an edit sees it: its kind, and the rentals its lines bill. */
+export type ChargeBilling = {
+  id: string;
+  kind: string;
+  rentalIds: readonly (string | null)[];
+};
+
+/** The charge kinds that bill a booking's rentals before pickup. */
+export const repricedKinds = [
+  "booking",
+  "period",
+  "addition",
+  "difference",
+] as const;
+
+/**
+ * The charges an edit re-prices and the rentals it prices again (stage 5's
+ * edits: change_rental_dates, cancel_rental, swap_order_coupon): every
+ * booking, period, addition or difference charge with a line on one of the
+ * rentals changed, and, since such a charge also bills other rentals, every
+ * charge billing those, until nothing new is found. The edit's new quote is
+ * then of exactly those rentals (less the cancelled ones), so a charge is
+ * never half re-priced. Extension, late, swap and early-return charges are
+ * never re-priced here: they come after pickup, which an edit is before.
+ */
+export function repricedSet(
+  charges: readonly ChargeBilling[],
+  changed: readonly string[],
+): { chargeIds: string[]; rentalIds: string[] } {
+  const kinds = repricedKinds as readonly string[];
+  const billing = charges.filter((c) => kinds.includes(c.kind));
+  const rentals = new Set(changed);
+  const chosen = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const c of billing) {
+      if (chosen.has(c.id)) continue;
+      if (c.rentalIds.some((r) => r !== null && rentals.has(r))) {
+        chosen.add(c.id);
+        grew = true;
+        for (const r of c.rentalIds) if (r !== null) rentals.add(r);
+      }
+    }
+  }
+  return {
+    chargeIds: billing.filter((c) => chosen.has(c.id)).map((c) => c.id),
+    rentalIds: [...rentals],
+  };
+}
+
+/** A swap's pricing option, as the shop allows (products-redesign §9.19). */
+export type SwapOption = "remainder" | "prorated" | "no_charge" | "manual";
+
+/**
+ * What the new bike's period is charged before the old bike's unused part
+ * is set against it (settleSwap): "remainder" the new bike's remainder (at
+ * the customer's discount when the shop keeps it), "prorated" the unused
+ * part plus the prorated difference, "no charge" just the unused part (the
+ * customer pays nothing more), "manual" the unused part plus what staff
+ * typed (the extra, which may be below 0). Never below 0.
+ */
+export function swapNewCharged(
+  amounts: Pick<
+    SwapAmounts,
+    "unusedCharged" | "remainder" | "proratedDifference"
+  >,
+  option: SwapOption,
+  keepDiscount: boolean,
+  manualExtra: bigint = ZERO,
+): bigint {
+  let charged: bigint;
+  switch (option) {
+    case "remainder":
+      charged = keepDiscount
+        ? amounts.remainder.keepDiscount.newCharged
+        : amounts.remainder.fullPrice.newCharged;
+      break;
+    case "prorated":
+      charged = amounts.unusedCharged + amounts.proratedDifference.amount;
+      break;
+    case "no_charge":
+      charged = amounts.unusedCharged;
+      break;
+    case "manual":
+      charged = amounts.unusedCharged + manualExtra;
+      break;
+  }
+  return charged < ZERO ? ZERO : charged;
+}
+
+/**
+ * The staff discount that brings a line priced at `list` down to `target`:
+ * 0 when the target is the list price or above (a discount never raises a
+ * price; the line is then charged at its list).
+ */
+export function discountTo(list: bigint, target: bigint): bigint {
+  return target < list ? list - target : ZERO;
+}

@@ -38,12 +38,15 @@ export function DepositCard({
   timeZone,
   onTake,
   onTakeTopUp,
+  onSettle,
 }: {
   deposits: DepositView[];
   currency: string;
   timeZone: string;
   onTake?: (rentalId: string) => void;
   onTakeTopUp?: (rentalId: string) => void;
+  /** A deposit taken as money: give it back or keep it (stage 9). */
+  onSettle?: (rentalId: string) => void;
 }) {
   const t = useTranslations("OrderPage.deposit");
   const f = useOrderFormat(currency, timeZone);
@@ -61,6 +64,7 @@ export function DepositCard({
                 f={f}
                 onTake={onTake}
                 onTakeTopUp={onTakeTopUp}
+                onSettle={onSettle}
               />
             ))}
           </ul>
@@ -76,11 +80,14 @@ function DepositRow({
   f,
   onTake,
   onTakeTopUp,
+  onSettle,
 }: {
   d: DepositView;
   f: OrderFormat;
   onTake?: (rentalId: string) => void;
   onTakeTopUp?: (rentalId: string) => void;
+  /** A deposit taken as money: give it back or keep it (stage 9). */
+  onSettle?: (rentalId: string) => void;
 }) {
   const t = useTranslations("OrderPage.deposit");
   const s = depositStatus(d);
@@ -134,6 +141,18 @@ function DepositRow({
         <p className="mt-1 text-xs text-highlight-foreground">
           {t("topUp", { amount: f.money(d.topUp) })}
         </p>
+      )}
+      {s.key === "charged" && onSettle && (
+        <div className="mt-2">
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-9 sm:h-7"
+            onClick={() => onSettle(d.rentalId)}
+          >
+            {t("settle")}
+          </Button>
+        </div>
       )}
       {((s.key === "notTaken" && onTake) ||
         (d.topUp !== null && d.topUp > 0 && onTakeTopUp)) && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type {
   CancelView,
@@ -70,6 +70,7 @@ export type OrderPageHandlers = {
   onRefund?: () => void;
   onTakeDeposit?: (rentalId: string) => void;
   onTakeDepositTopUp?: (rentalId: string) => void;
+  onSettleDeposit?: (rentalId: string) => void;
   onOtherOrdersOpen?: (rentalId: string) => void;
 };
 
@@ -89,6 +90,8 @@ export function OrderPageView({
   orderHref,
   paidByRental,
   handlers = {},
+  banner,
+  asideEnd,
 }: {
   order: OrderView;
   /** The shop's clock, for the Moto Mangos no-show rule. */
@@ -101,6 +104,10 @@ export function OrderPageView({
   /** What has been paid toward each rental, for "stays as credit" when one is canceled. */
   paidByRental?: Record<string, number>;
   handlers?: OrderPageHandlers;
+  /** Under the header: a refusal, the hold running out. */
+  banner?: ReactNode;
+  /** The sidebar's last sections (History). */
+  asideEnd?: ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const [cancelFor, setCancelFor] = useState<{
@@ -129,6 +136,7 @@ export function OrderPageView({
             : handlers.onMoreAction?.(a)
         }
       />
+      {banner}
       {order.cancel && (
         <CanceledNotice
           cancel={order.cancel}
@@ -195,12 +203,14 @@ export function OrderPageView({
             timeZone={order.timeZone}
             onTake={handlers.onTakeDeposit}
             onTakeTopUp={handlers.onTakeDepositTopUp}
+            onSettle={handlers.onSettleDeposit}
           />
           {order.notes && (
             <OrderCard title={t("notes.title")}>
               <p className="text-sm whitespace-pre-line">{order.notes}</p>
             </OrderCard>
           )}
+          {asideEnd}
         </aside>
       </div>
       <CancelDialog

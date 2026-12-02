@@ -20,14 +20,14 @@ describe("tabs per role", () => {
   it("gives mechanics Dashboard, Price check (counts only) and Maintenance, opening on Maintenance", () => {
     expect(tabsFor("mechanic")).toEqual([
       "dashboard",
-      "new-order",
+      "price-check",
       "maintenance",
     ]);
     expect(homeTab("mechanic")).toBe("maintenance");
   });
 
   it("gives drivers Dashboard, Orders and Price check (counts only), opening on Dashboard", () => {
-    expect(tabsFor("driver")).toEqual(["dashboard", "orders", "new-order"]);
+    expect(tabsFor("driver")).toEqual(["dashboard", "orders", "price-check"]);
     expect(homeTab("driver")).toBe("dashboard");
   });
 
@@ -41,6 +41,14 @@ describe("tabs per role", () => {
     expect(canSeeTab("mechanic", "orders")).toBe(false);
     expect(canSeeTab("driver", "maintenance")).toBe(false);
     expect(canSeeTab("owner", "reports")).toBe(false);
+    // New order is for owners, managers and staff (stage 9).
+    expect(canSeeTab("mechanic", "new-order")).toBe(false);
+    expect(canSeeTab("driver", "new-order")).toBe(false);
+  });
+
+  it("lets every role open the Price check, a tab only for mechanics and drivers", () => {
+    for (const role of roles) expect(canSeeTab(role, "price-check")).toBe(true);
+    expect(tabsFor("owner")).not.toContain("price-check");
   });
 });
 
