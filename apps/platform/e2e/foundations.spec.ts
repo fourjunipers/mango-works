@@ -34,7 +34,7 @@ test("an owner gets all four tabs and the admin pages", async ({
   await signIn(page, demo.bsrOwner);
   await expect(page).toHaveURL(/\/bsr\/dashboard$/);
   const nav = mainNav(page, isPhone(info.project.name));
-  for (const tab of ["Dashboard", "Orders", "Price check", "Maintenance"]) {
+  for (const tab of ["Dashboard", "Orders", "New order", "Maintenance"]) {
     await expect(nav.getByRole("link", { name: tab })).toBeVisible();
   }
 
@@ -47,11 +47,10 @@ test("an owner gets all four tabs and the admin pages", async ({
   await expect(page).toHaveURL(/filter=overdue/);
   await expect(page.getByText("Searching for “1กข-1234”")).toBeVisible();
 
-  // The Price check tab (route /new-order) until the real New order
-  // arrives in Phase 3 stage 9.
-  await nav.getByRole("link", { name: "Price check" }).click();
+  // New order (Phase 3 stage 9); the Price check moved to /price-check.
+  await nav.getByRole("link", { name: "New order" }).click();
   await expect(
-    page.getByRole("heading", { level: 1, name: "Price check" }),
+    page.getByRole("heading", { level: 1, name: "New order" }),
   ).toBeVisible();
   await nav.getByRole("link", { name: "Maintenance" }).click();
   await expect(

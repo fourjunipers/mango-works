@@ -1,0 +1,439 @@
+/**
+ * Phase 3 stage 9: New order and the order page, at 375 px and 1280 px
+ * (docs/phase-3-plan.md §8 row 9). The full lifecycle (new → reserved →
+ * picked up → returned → archived), an overlap refused in words with the
+ * other order's number, add to order, a hold that runs out, the deposit
+ * asked once and never owed once a hold ends, Thai at phone width, the time
+ * step followed by every picker, and actions hidden when the database would
+ * refuse them (and the refusal in words when reached anyway).
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { acquireFileLock } from "./file-lock";
+import { demo } from "./helpers";
+import {
+  addProduct,
+  bangkokNow,
+  BSR,
+  bsrId,
+  CLICK,
+  dayAfter,
+  farDay,
+  FAZZIO,
+  HELMET,
+  made,
+  newCustomer,
+  orderIdOf,
+  placeOrder,
+  releaseMade,
+  service,
+  setWhen,
+  signInAs,
+  status,
+} from "./orders";
+import { ownerClient, withShopSettings } from "./shop-settings";
+
+const isPhone = (name: string) => name === "phone";
+
+// Each step waits on the server (pricing, the order functions): more than
+// the 5-second default when the machine is busy.
+const expect = baseExpect.configure({ timeout: 15_000 });
+
+/** Screenshots for the PR (SHOTS_DIR set): one per screen, width and language. */
+async function shot(page: Page, name: string, project: string) {
+  const dir = process.env.SHOTS_DIR;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}-${project}.png`), fullPage: true });
+}
+
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus && process.env.SHOTS_DIR) {
+    const name = info.title.replace(/[^a-z0-9]+/gi, "-").slice(0, 40);
+    await page
+      .screenshot({ path: join(process.env.SHOTS_DIR, `fail-${name}-${info.project.name}.png`) })
+      .catch(() => {});
+  }
+  // The bikes back (lifecycle and others leave nothing out on purpose,
+  // but a test that stops half way would).
+  await releaseMade();
+});
+
+const who = (prefix: string) => `${prefix} ${Math.random().toString(36).slice(2, 7)}`;
+
+/** A New order with one vehicle line, reserved for a new customer. Returns the order's URL. */
+async function reserveOne(
+  page: Page,
+  product: string,
+  when: { date: string; time: string; days?: number; returnAt?: { date: string; time: string } },
+  unit?: string,
+) {
+  await page.goto(`/${BSR}/new-order`);
+  await newCustomer(page, who("Stage 9"));
+  await addProduct(page, product);
+  await setWhen(page, "Pickup", when.date, when.time);
+  const back = when.returnAt ?? { date: dayAfter(when.date, when.days ?? 1), time: when.time };
+  await setWhen(page, "Return", back.date, back.time);
+  if (unit) await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: unit });
+  return placeOrder(page, "Reserve");
+}
+
+test("full lifecycle: new → reserved → picked up → returned → archived", async ({
+  page,
+}, info) => {
+  test.setTimeout(150_000);
+  await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
+  await expect(page.getByRole("heading", { level: 1, name: "New order" })).toBeVisible();
+  // The channel is a read-only badge, not a choice (§9.1).
+  await expect(page.getByTestId("order-channel")).toHaveText("Counter");
+  await shot(page, "new-order-en", info.project.name);
+
+  // Picked up now: the booking starts at the current step (already begun).
+  // Back two hours later: the bike is free again soon if a run stops half way.
+  // Its own bike per width, so a busy bike never makes it a shortage.
+  await reserveOne(
+    page,
+    CLICK,
+    { ...bangkokNow(30), returnAt: bangkokNow(30, 120) },
+    isPhone(info.project.name) ? "DEMO-006" : "DEMO-007",
+  );
+  await expect(status(page)).toHaveText("Reserved");
+  await expect(page.getByTestId("order-channel")).toHaveText("Counter");
+  await shot(page, "order-reserved-en", info.project.name);
+
+  await page.getByTestId("main-action").click();
+  const sheet = page.getByRole("dialog");
+  // A deposit asked at pickup is kept apart; this test takes none.
+  const deposit = sheet.getByRole("checkbox", { name: /Take the deposit now/ });
+  if (await deposit.isVisible()) await deposit.uncheck();
+  await sheet.getByRole("button", { name: "Pick up" }).click();
+  await expect(status(page)).toHaveText("Picked up");
+
+  await page.getByTestId("main-action").click();
+  await expect(page.getByTestId("late-preview")).toContainText(/On time/);
+  await page.getByTestId("return-confirm").click();
+  await expect(status(page)).toHaveText("Returned");
+
+  // What is owed is paid, then the order can be archived.
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Take payment" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Record" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByTestId("main-action").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Archive" }).click();
+  await expect(status(page)).toHaveText("Archived");
+  // The History says each step.
+  const history = page.getByTestId("history");
+  for (const step of ["Reserved", "Picked up", "Returned", "Payment", "Archived"])
+    await expect(history).toContainText(step);
+  await shot(page, "order-archived-en", info.project.name);
+});
+
+test("an overlap is refused in words with the other order's number", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+  const day = farDay();
+  const first = await reserveOne(page, FAZZIO, { date: day, time: "10:00", days: 3 }, "DEMO-015");
+  const number = (await page.getByRole("heading", { level: 1 }).textContent())!.replace(/\D/g, "");
+  expect(number).not.toBe("");
+
+  // The same bike, overlapping by a day.
+  await page.goto(`/${BSR}/new-order`);
+  await newCustomer(page, who("Overlap"));
+  await addProduct(page, FAZZIO);
+  await setWhen(page, "Pickup", dayAfter(day, 2), "10:00");
+  await setWhen(page, "Return", dayAfter(day, 4), "10:00");
+  await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: "DEMO-015" });
+  await expect(page.getByTestId("new-total")).toBeVisible();
+  await page.getByRole("button", { name: "Reserve" }).click();
+  const refusal = page.getByTestId("refusal");
+  await expect(refusal).toHaveText(
+    new RegExp(`^This vehicle is booked from .+ to .+ \\(order #${number}\\)\\.$`),
+  );
+  await expect(page).toHaveURL(/\/new-order$/);
+  expect(first).toContain("/orders/");
+});
+
+test("add to order: gear on a reserved order gets its own charge", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+  const day = farDay();
+  await reserveOne(page, CLICK, { date: day, time: "09:00", days: 2 });
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Add products" }).click();
+  const sheet = page.getByTestId("change-add_products");
+  await sheet.getByLabel("Search to add products").fill(HELMET);
+  await sheet.getByRole("list", { name: "Products" }).getByRole("button", { name: new RegExp(HELMET) }).click();
+  await expect(sheet.getByTestId("add-preview")).toBeVisible();
+  await sheet.getByTestId("add-confirm").click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("region", { name: "Lines" })).toContainText(HELMET);
+  await expect(page.getByRole("region", { name: "Charges" })).toContainText("Added");
+});
+
+test("a hold that runs out: the page says so and the order turns draft", async ({ page }) => {
+  const db = service();
+  test.setTimeout(120_000);
+  await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+  await addProduct(page, CLICK);
+  const holdDay = farDay();
+  await setWhen(page, "Pickup", holdDay, "11:00");
+  await setWhen(page, "Return", dayAfter(holdDay), "11:00");
+  const url = await placeOrder(page, /^Hold for/);
+  await expect(status(page)).toHaveText("Held");
+  await expect(page.getByTestId("order-meta")).toContainText("Held until");
+
+  // The hold runs out (as if its minutes had passed).
+  const orderId = orderIdOf(url);
+  const past = new Date(Date.now() - 60_000).toISOString();
+  for (const table of ["orders", "reservations"] as const) {
+    const { error } = await db
+      .from(table)
+      .update({ hold_expires_at: past })
+      .eq(table === "orders" ? "id" : "booking_id", orderId);
+    if (error) throw error;
+  }
+  await page.reload();
+  await expect(page.getByTestId("hold-ran-out")).toBeVisible();
+  await page.getByTestId("main-action").click(); // Confirm
+  await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "hold_expired");
+  await expect(page.getByTestId("refusal")).toContainText("The hold ran out");
+  await expect(status(page)).toHaveText("Draft");
+  await expect(page.getByTestId("main-action")).toHaveText("Reserve");
+});
+
+test("the deposit: asked once on a three-month rental, never owed once a hold ends", async ({
+  page,
+}) => {
+  const db = service();
+  test.setTimeout(6 * 60_000);
+  await withShopSettings(demo.bsrOwner, BSR, async () => {
+    const owner = await ownerClient(demo.bsrOwner, BSR);
+    const saved = await owner.db.rpc("save_pricing_settings", {
+      p_tenant_id: owner.tenantId,
+      p_settings: { deposit_mode: "fixed_per_order", deposit_amount: "300000" },
+    });
+    if (saved.error) throw saved.error;
+
+    await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+    // A three-month rental: one booking charge and the later months.
+    const day = farDay();
+    await page.goto(`/${BSR}/new-order`);
+    await newCustomer(page, who("Long"));
+    await addProduct(page, CLICK);
+    await setWhen(page, "Pickup", day, "10:00");
+    await setWhen(page, "Return", dayAfter(day, 90), "10:00");
+    await expect(page.getByTestId("new-schedule")).toContainText("Month 3");
+    await expect(page.getByTestId("new-deposit")).toBeVisible();
+    const url = await placeOrder(page, "Reserve");
+
+    const charges = page.getByRole("region", { name: "Charges" });
+    await expect(charges).toContainText("Month 3");
+    const deposits = page.getByRole("region", { name: "Security deposit" }).getByRole("listitem");
+    await expect(deposits).toHaveCount(1);
+    await expect(deposits.first()).toHaveAttribute("data-status", "requiredAtPickup");
+    // The deposit is never in the total or what is due.
+    await expect(page.getByRole("region", { name: "Payments" })).not.toContainText("3,000.00");
+
+    // A card hold (the provider's row), then let go: never owed.
+    const orderId = orderIdOf(url);
+    const tenant = await bsrId(db);
+    const held = await db.rpc("record_deposit", {
+      p_tenant_id: tenant,
+      p_deposit: {
+        order_id: orderId,
+        kind: "deposit_hold",
+        amount: 300000,
+        method: "card",
+        source: "system",
+        received_at: new Date(Date.now() - 120_000).toISOString(),
+      },
+    });
+    if (held.error || !(held.data as { ok: boolean }).ok)
+      throw new Error(JSON.stringify(held.error ?? held.data));
+    const released = await db.rpc("record_deposit", {
+      p_tenant_id: tenant,
+      p_deposit: {
+        order_id: orderId,
+        kind: "deposit_release",
+        amount: 300000,
+        source: "system",
+        deposit_source_id: (held.data as { payment_id: string }).payment_id,
+        received_at: new Date(Date.now() - 60_000).toISOString(),
+      },
+    });
+    if (released.error || !(released.data as { ok: boolean }).ok)
+      throw new Error(JSON.stringify(released.error ?? released.data));
+    await page.reload();
+    await expect(deposits.first()).toHaveAttribute("data-owed", "false");
+    await expect(deposits.first()).toHaveAttribute("data-status", /expired|released/);
+    await expect(deposits).toHaveCount(1);
+
+    // A deposit per vehicle: a cancelled rental's deposit is not asked for.
+    const perVehicle = await owner.db.rpc("save_pricing_settings", {
+      p_tenant_id: owner.tenantId,
+      p_settings: { deposit_mode: "per_product", deposit_amount: "200000" },
+    });
+    if (perVehicle.error) throw perVehicle.error;
+    const two = farDay();
+    await page.goto(`/${BSR}/new-order`);
+    await newCustomer(page, who("Two bikes"));
+    await addProduct(page, CLICK);
+    await addProduct(page, CLICK);
+    await setWhen(page, "Pickup", two, "10:00");
+    await setWhen(page, "Return", dayAfter(two, 2), "10:00");
+    await page.getByRole("button", { name: "Apply these dates to all" }).click();
+    await placeOrder(page, "Reserve");
+    await expect(deposits).toHaveCount(2);
+    await page.getByRole("button", { name: "Cancel rental" }).first().click();
+    const cancel = page.getByRole("dialog");
+    await cancel.getByRole("radio", { name: "Customer request" }).check();
+    await cancel.getByRole("radio", { name: "Customer", exact: true }).check();
+    await cancel.getByRole("button", { name: "Cancel rental" }).click();
+    await expect(page.getByTestId("refusal")).toHaveCount(0);
+    await expect(deposits).toHaveCount(1);
+    await expect(deposits.first()).toHaveAttribute("data-status", "requiredAtPickup");
+  });
+});
+
+test("Thai at phone width", async ({ page, context }, info) => {
+  test.skip(!isPhone(info.project.name), "phone width only");
+  test.setTimeout(120_000);
+  await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+  await context.addCookies([
+    { name: "mw_locale", value: "th", url: new URL(page.url()).origin },
+  ]);
+  await page.goto(`/${BSR}/new-order`);
+  await expect(page.getByRole("heading", { level: 1, name: "สร้างคำสั่งซื้อ" })).toBeVisible();
+  await shot(page, "new-order-th", info.project.name);
+  await page.getByRole("button", { name: "เพิ่มลูกค้าใหม่" }).click();
+  await page.getByLabel("ชื่อ", { exact: true }).fill(who("ลูกค้า"));
+  await page.getByRole("button", { name: "บันทึกลูกค้า" }).click();
+  await page.getByLabel("ค้นหาเพื่อเพิ่มสินค้า").fill(CLICK);
+  await page
+    .getByRole("list", { name: "สินค้าที่เพิ่มได้" })
+    .getByRole("button", { name: new RegExp(CLICK) })
+    .click();
+  const day = farDay();
+  const thai = { date: "วันที่", time: "เวลา" };
+  await setWhen(page, "รับรถ", day, "10:00", 0, thai);
+  await setWhen(page, "คืนรถ", dayAfter(day, 2), "10:00", 0, thai);
+  await expect(page.getByTestId("new-total")).toBeVisible();
+  await page.getByRole("button", { name: "จอง", exact: true }).click();
+  await expect(page).toHaveURL(/\/bsr\/orders\/[0-9a-f-]{36}$/);
+  made.push(orderIdOf(page.url()));
+  await expect(status(page)).toHaveText("จองแล้ว");
+  // Nothing wider than the phone.
+  const wide = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  expect(wide).toBe(false);
+  await shot(page, "order-reserved-th", info.project.name);
+});
+
+test("every date-and-time picker follows the shop's time step", async ({ page }) => {
+  const db = service();
+  test.setTimeout(3 * 60_000);
+  const release = await acquireFileLock(join(tmpdir(), "mango-e2e-time-step-bsr.lock"));
+  const tenant = await bsrId(db);
+  try {
+    const set = async (minutes: number) => {
+      const { error } = await db.from("tenants").update({ time_step_minutes: minutes }).eq("id", tenant);
+      if (error) throw error;
+    };
+    await set(30);
+    await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+    await addProduct(page, CLICK);
+    const times = page.getByLabel("Pickup: Time");
+    await expect(times).toHaveAttribute("data-step", "30");
+    const options = await times.locator("option").allTextContents();
+    expect(options).toContain("10:30");
+    expect(options).not.toContain("10:15");
+    // The order page's pickers (Change dates) follow it too.
+    const stepDay = farDay();
+    await setWhen(page, "Pickup", stepDay, "10:30");
+    await setWhen(page, "Return", dayAfter(stepDay), "10:30");
+    await newCustomer(page, who("Step"));
+    await placeOrder(page, "Reserve");
+    await page.getByRole("button", { name: "Change dates" }).first().click();
+    await expect(
+      page.getByTestId("change-change_dates").getByLabel("Pickup: Time").first(),
+    ).toHaveAttribute("data-step", "30");
+  } finally {
+    const { error } = await db.from("tenants").update({ time_step_minutes: 15 }).eq("id", tenant);
+    release();
+    if (error) throw error;
+  }
+});
+
+test("actions the database would refuse are hidden, and its refusal is said if reached anyway", async ({
+  page,
+}, info) => {
+  test.setTimeout(4 * 60_000);
+  const release = await acquireFileLock(join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"));
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  const permit = async (revert: boolean) => {
+    const { error } = await owner.db.rpc("save_staff_permissions", {
+      p_tenant_id: owner.tenantId,
+      p_permissions: { staff_can_revert: revert },
+    });
+    if (error) throw error;
+  };
+  try {
+    await permit(false);
+    await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+    await reserveOne(
+      page,
+      isPhone(info.project.name) ? FAZZIO : CLICK,
+      { ...bangkokNow(30), returnAt: bangkokNow(30, 120) },
+      isPhone(info.project.name) ? "DEMO-015" : "DEMO-008",
+    );
+    await page.getByTestId("main-action").click();
+    const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
+    if (await deposit.isVisible()) await deposit.uncheck();
+    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
+    await expect(status(page)).toHaveText("Picked up");
+
+    // Staff: no revert, refund or write-off while the settings are off; no archive ever.
+    await page.getByRole("button", { name: "More actions" }).click();
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Take payment" })).toBeVisible();
+    for (const hidden of ["Undo the last step", "Refund credit", "Write off credit", "Archive"])
+      await expect(menu.getByRole("menuitem", { name: hidden })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Switched on, the page offers it; switched off again under the open
+    // page, the database refuses and the page says why.
+    await permit(true);
+    await page.reload();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Undo the last step" }).click();
+    await permit(false);
+    await page.getByRole("dialog").getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "not_allowed");
+    await expect(page.getByTestId("refusal")).toHaveText(
+      "Your role or the shop's staff permissions don't allow this.",
+    );
+    await expect(status(page)).toHaveText("Picked up");
+    // The bike back, so the next run finds it free.
+    await page.getByTestId("main-action").click();
+    await page.getByTestId("return-confirm").click();
+    await expect(status(page)).toHaveText("Returned");
+  } finally {
+    await permit(false);
+    release();
+  }
+});
+
+test("mechanics and drivers can't open an order or New order", async ({ page }) => {
+  await signInAs(page, demo.bsrDriver, `/${BSR}/orders/00000000-0000-4000-8000-000000000000`);
+  await expect(page.getByTestId("order-refused")).toHaveText(
+    "Your role can't see orders. Ask an owner or a manager.",
+  );
+  await page.goto(`/${BSR}/new-order`);
+  await expect(page).not.toHaveURL(/\/new-order$/);
+  await page.goto(`/${BSR}/price-check`);
+  await expect(page.getByRole("heading", { level: 1, name: "Price check" })).toBeVisible();
+});
