@@ -17,6 +17,7 @@ import {
   editReturnFor,
   extensionFor,
   lateChargeFor,
+  nowFor,
   readChangeSettings,
   repriceBooking,
   returnFor,
@@ -73,9 +74,13 @@ function instant(iso: string): Date | null {
  * margin: swap_rental_unit() checks that the new period's charge starts at
  * the swap time it records, so the time can't be left to the database (as
  * an on-time return's is), and the database refuses a time in its own
- * future (review of PR 106).
+ * future (review of PR 106) or before the pickup (nowFor(), re-check).
  */
-const swapNow = () => nowSent();
+const swapNow = (o: Ctx, rentalId: string) => nowFor(o.ctx, rentalId);
+
+/** A time a dialog sent for a rental that is out: "now" is nowFor() (never before its pickup). */
+const outAt = (o: Ctx, rentalId: string, iso: string, at: Date) =>
+  iso === "now" ? nowFor(o.ctx, rentalId) : at;
 
 /*
  * No time-step check here (Mark, 3 Dec 2026, re-check of PR 106): the
@@ -138,7 +143,7 @@ export async function previewReturn(
   if (!at) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await lateChargeFor(o.ctx, rentalId, at);
+  const built = await lateChargeFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at));
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
 }
@@ -246,7 +251,7 @@ export async function swapOptions(
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const [units, settings] = await Promise.all([
-    swapUnitsFor(o.ctx, rentalId, swapNow()),
+    swapUnitsFor(o.ctx, rentalId, swapNow(o, rentalId)),
     readChangeSettings(o.ctx),
   ]);
   return {
@@ -288,7 +293,7 @@ export async function previewSwap(
   if (!clean) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await swapFor(o.ctx, rentalId, swapNow(), clean);
+  const built = await swapFor(o.ctx, rentalId, swapNow(o, rentalId), clean);
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
 }
@@ -311,7 +316,7 @@ export async function swapRental(
   for (let attempt = 0; attempt < 2; attempt++) {
     const o = await open(slug, orderId);
     if (isRefusal(o)) return o;
-    const built = await swapFor(o.ctx, rentalId, swapNow(), clean);
+    const built = await swapFor(o.ctx, rentalId, swapNow(o, rentalId), clean);
     if (!built.ok) return refused(built);
     answer = await orderCall(o.db, "swap_rental_unit", {
       p_tenant_id: o.tenantId,
@@ -345,7 +350,7 @@ export async function previewReturnEarly(
     leftover && settings.leftoverOptions.includes(leftover)
       ? leftover
       : settings.leftoverDefault;
-  const built = await earlyReturnFor(o.ctx, rentalId, at, choice);
+  const built = await earlyReturnFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at), choice);
   if (!built.ok) return refused(built);
   return {
     ok: true,
@@ -364,7 +369,12 @@ export async function returnEarly(
   if (!at || !["credit", "refund", "no_charge"].includes(leftover)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await earlyReturnFor(o.ctx, rentalId, at, leftover);
+  const built = await earlyReturnFor(
+    o.ctx,
+    rentalId,
+    outAt(o, rentalId, returnedAt, at),
+    leftover,
+  );
   if (!built.ok) return refused(built);
   const answer = await orderCall(o.db, "return_early", {
     p_tenant_id: o.tenantId,

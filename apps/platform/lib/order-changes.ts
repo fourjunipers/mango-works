@@ -198,6 +198,24 @@ function withExtras(
 const isOut = (ctx: ChangeContext) => (r: RentalRow) =>
   ctx.reservations.some((x) => x.rental_id === r.id && x.state === "out");
 
+/**
+ * "Now" for a rental that is out (Return, Return early, Swap): this clock
+ * less the margin (nowSent()), but never before the pickup of the rental
+ * or of an extra out with it, which the database refuses (`before_pickup`;
+ * a late booking picked up and returned at once, found by the browser test
+ * of the re-check of PR 106). A pickup time is the database's own, so never
+ * in its future.
+ */
+export function nowFor(ctx: ChangeContext, rentalId: string, now: Date = new Date()): Date {
+  const sent = nowSent(now).getTime();
+  // The database keeps microseconds and a Date milliseconds: the next
+  // whole millisecond, so a pickup at .123456 is never after the time sent.
+  const pickedUp = withExtras(ctx, rentalId, isOut(ctx)).map((r) =>
+    r.picked_up_at ? Date.parse(r.picked_up_at) + 1 : 0,
+  );
+  return new Date(Math.max(sent, ...pickedUp));
+}
+
 export async function readPricing(
   ctx: Pick<ChangeContext, "db" | "tenantId">,
   productIds: readonly string[],
@@ -321,7 +339,7 @@ export async function lateChargeFor(
 
 /**
  * return_rental()'s request as the Return dialog sends it: "now" (staff
- * kept the dialog's now) priced at nowSent(), or the time staff picked
+ * kept the dialog's now) priced at nowFor(), or the time staff picked
  * with their reason; the late charge priced at that time (returnRequest()
  * says what goes in). The action and its database test both build it here,
  * so the test sends what the screen sends (re-check of PR 106).
@@ -337,7 +355,7 @@ export async function returnFor(
   | Built<{ preview: LatePreview; request: Record<string, unknown> }>
   | BuildRefused
 > {
-  const at = asked === "now" ? nowSent(now) : asked;
+  const at = asked === "now" ? nowFor(ctx, rentalId, now) : asked;
   const built = await lateChargeFor(ctx, rentalId, at);
   if (!built.ok) return built;
   return {

@@ -660,6 +660,22 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       expect(late?.total).toBe(built.preview.amount);
     });
 
+  it("late, picked up a moment ago: 'now' is never sent before the pickup", async () => {
+    permissions(false);
+    await settings({ deposit_mode: "none" });
+    const o = await book([
+      { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+    ]);
+    // Picked up just now (its own time, not moved back to the booked start).
+    expect(await call("pick_up", { p_order_id: o.orderId }), "pick up").toMatchObject({ ok: true });
+    const { built, answer } = await sendNow("staff", o.orderId, o.rentalIds[0]);
+    expect(answer).toMatchObject({ ok: true, late: true });
+    const pickedUp = sql(
+      `select to_char(picked_up_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from platform.rentals where id = '${o.rentalIds[0]}';`,
+    ).out.split(/\s+/).pop()!;
+    expect(Date.parse(String(built.request.returned_at))).toBeGreaterThanOrEqual(Date.parse(pickedUp));
+  });
+
   it("on time, in the margin before the grace runs out: the time priced is sent and taken, not late", async () => {
     permissions(false);
     await settings({ deposit_mode: "none" });

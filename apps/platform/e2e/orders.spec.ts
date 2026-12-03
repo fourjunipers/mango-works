@@ -593,9 +593,22 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
   };
   try {
     await permit(false);
+    // Bikes no other browser test books; the demo gives them no price, so
+    // the test gives them one (฿400 a day).
+    const nmax = await owner.db
+      .from("products")
+      .select("id")
+      .eq("tenant_id", owner.tenantId)
+      .eq("name", "Yamaha NMAX");
+    if (nmax.error || nmax.data.length !== 1) throw nmax.error ?? new Error("Yamaha NMAX");
+    const priced = await owner.db.rpc("save_product_pricing", {
+      p_product_id: nmax.data[0].id,
+      p_settings: { pricing_method: "per_period", price_amount: 40_000, price_period: "day" },
+    } as never);
+    if (priced.error) throw priced.error;
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
     // Out from six hours ago, due back three hours ago: late now, past the
-    // hour's grace. Bikes no other browser test books.
+    // hour's grace.
     const url = await reserveOne(
       page,
       "Yamaha NMAX",
@@ -628,6 +641,30 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
     expect(late.data?.[0]).toMatchObject({ status: "open" });
     expect(Number(late.data?.[0].total)).toBeGreaterThan(0);
   } finally {
+    // A run that stops half way leaves the bike out and late, which
+    // releaseMade() (the server, no late charge) can't return: the owner
+    // returns it with the charge waived.
+    const nmax = await owner.db
+      .from("products")
+      .select("id")
+      .eq("tenant_id", owner.tenantId)
+      .eq("name", "Yamaha NMAX");
+    const out = await service()
+      .from("reservations")
+      .select("rental_id, booking_id")
+      .eq("tenant_id", owner.tenantId)
+      .eq("product_id", nmax.data?.[0]?.id ?? "")
+      .eq("state", "out");
+    for (const r of out.data ?? []) {
+      const back = await owner.db.rpc("return_rental", {
+        p_tenant_id: owner.tenantId,
+        p_order_id: r.booking_id,
+        p_rental_id: r.rental_id,
+        p_request: { waive_reason: "Browser test clean-up" },
+      });
+      if (back.error || !(back.data as { ok?: boolean } | null)?.ok)
+        console.error("clean-up return", JSON.stringify(back.error ?? back.data));
+    }
     await permit(true);
     release();
   }
