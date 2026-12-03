@@ -16,7 +16,9 @@ import { draftProblem, pricedDraftOf, type NewOrderDraft } from "./new-order-dra
 import {
   addedDeposit,
   mergedCharge,
+  BACK_DATED_AFTER_MS,
   NOW_MARGIN_MS,
+  nowSent,
   returnRequest,
 } from "./order-change-rules";
 
@@ -241,10 +243,17 @@ describe("the Return dialog's request", () => {
   it("now and on time: no time sent, the database records its own", () => {
     expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 3_600_000) })).toEqual({});
   });
-  it("now, in the two minutes before late: the time priced is sent, so both judge the same moment", () => {
-    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 60_000) })).toEqual({
+  it("now, in the margin before late: the time priced is sent, so both judge the same moment", () => {
+    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 20_000) })).toEqual({
       returned_at: at.toISOString(),
     });
+    // A minute before late is still now: the database records its own.
+    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 60_000) })).toEqual({});
+  });
+  it("'now' is sent 30 seconds back, well inside the database's two minutes (re-check of PR 106)", () => {
+    expect(NOW_MARGIN_MS).toBe(30_000);
+    expect(BACK_DATED_AFTER_MS).toBe(120_000);
+    expect(nowSent(now).toISOString()).toBe("2026-12-03T09:59:30.000Z");
   });
   it("late: the time priced and the charge, or the waiver", () => {
     const late = { ...base, late: true, lateFrom: new Date(now.getTime() - 3_600_000) };

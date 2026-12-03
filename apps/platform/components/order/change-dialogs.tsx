@@ -35,7 +35,7 @@ import type {
   SwapPreview,
   SwapUnit,
 } from "@/lib/order-changes";
-import { NOW_MARGIN_MS, type SwapOption } from "@/lib/order-change-rules";
+import { BACK_DATED_AFTER_MS, type SwapOption } from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import type { Overlap, RefusalAnswer } from "@/lib/order-refusals";
@@ -325,7 +325,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   // A time before now is a correction (migration 20261207000100): only a
   // member who may edit a return time picks one, with a reason.
   const [because, setBecause] = useState("");
-  const backDated = picked !== null && Date.parse(picked) < p.now.getTime() - NOW_MARGIN_MS;
+  const backDated = picked !== null && Date.parse(picked) < p.now.getTime() - BACK_DATED_AFTER_MS;
   const preview = usePreview<{ preview: LatePreview }>(
     () => previewReturn(p.slug, p.order.id, p.rental.id, at),
     [at],

@@ -53,7 +53,9 @@ import {
   extensionPeriods,
   isLate,
   lateFrom,
+  nowSent,
   repricedSet,
+  returnRequest,
   swapNewCharged,
   type SwapOption,
 } from "./order-change-rules";
@@ -315,6 +317,43 @@ export async function lateChargeFor(
   const charge = lateChargeOf(snapshot, (id) => Number(id));
   preview.amount = Number(charge.total);
   return { ok: true, preview, charge };
+}
+
+/**
+ * return_rental()'s request as the Return dialog sends it: "now" (staff
+ * kept the dialog's now) priced at nowSent(), or the time staff picked
+ * with their reason; the late charge priced at that time (returnRequest()
+ * says what goes in). The action and its database test both build it here,
+ * so the test sends what the screen sends (re-check of PR 106).
+ */
+export async function returnFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  asked: Date | "now",
+  waiveReason: string | null,
+  reason: string | null,
+  now: Date = new Date(),
+): Promise<
+  | Built<{ preview: LatePreview; request: Record<string, unknown> }>
+  | BuildRefused
+> {
+  const at = asked === "now" ? nowSent(now) : asked;
+  const built = await lateChargeFor(ctx, rentalId, at);
+  if (!built.ok) return built;
+  return {
+    ok: true,
+    preview: built.preview,
+    request: returnRequest({
+      asNow: asked === "now",
+      at,
+      now,
+      lateFrom: new Date(built.preview.lateFrom),
+      late: built.preview.late,
+      charge: built.charge,
+      waiveReason,
+      reason,
+    }),
+  };
 }
 
 // ------------------------------------------------------------ extend

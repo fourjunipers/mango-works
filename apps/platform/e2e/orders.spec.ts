@@ -576,6 +576,63 @@ test("actions the database would refuse are hidden, and its refusal is said if r
   }
 });
 
+test("a late return 'now' by staff who may not edit a return time is taken, with its late charge (re-check of PR 106)", async ({
+  page,
+}, info) => {
+  test.setTimeout(3 * 60_000);
+  const release = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
+  );
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  const permit = async (editReturnTime: boolean) => {
+    const { error } = await owner.db.rpc("save_staff_permissions", {
+      p_tenant_id: owner.tenantId,
+      p_permissions: { staff_can_edit_return_time: editReturnTime },
+    });
+    if (error) throw error;
+  };
+  try {
+    await permit(false);
+    await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+    // Out from six hours ago, due back three hours ago: late now, past the
+    // hour's grace. Bikes no other browser test books.
+    const url = await reserveOne(
+      page,
+      "Yamaha NMAX",
+      { ...bangkokNow(30, -360), returnAt: bangkokNow(30, -180) },
+      isPhone(info.project.name) ? "DEMO-010" : "DEMO-009",
+    );
+    await page.getByTestId("main-action").click();
+    const deposit = page
+      .getByRole("dialog")
+      .getByRole("checkbox", { name: /Take the deposit now/ });
+    if (await deposit.isVisible()) await deposit.uncheck();
+    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
+    await expect(status(page)).toHaveText("Picked up");
+
+    // "Now" only, late, the charge shown; Return takes it as it is.
+    await page.getByTestId("main-action").click();
+    const sheet = page.getByTestId("change-return");
+    await expect(sheet.getByTestId("return-now")).toBeVisible();
+    await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
+    await sheet.getByTestId("return-confirm").click();
+    await expect(status(page)).toHaveText("Returned");
+    await expect(page.getByTestId("refusal")).toHaveCount(0);
+    const late = await service()
+      .from("order_charges")
+      .select("kind, status, total")
+      .eq("order_id", orderIdOf(url))
+      .eq("kind", "late_return");
+    if (late.error) throw late.error;
+    expect(late.data).toHaveLength(1);
+    expect(late.data?.[0]).toMatchObject({ status: "open" });
+    expect(Number(late.data?.[0].total)).toBeGreaterThan(0);
+  } finally {
+    await permit(true);
+    release();
+  }
+});
+
 test("mechanics and drivers can't open an order or New order", async ({
   page,
 }) => {

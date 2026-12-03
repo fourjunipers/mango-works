@@ -16,10 +16,12 @@ import {
   extensionFor,
   lateChargeFor,
   repriceBooking,
+  returnFor,
   swapFor,
   swapUnitsFor,
   type ChangeContext,
 } from "@/lib/order-changes";
+import { nowSent } from "@/lib/order-change-rules";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { customer, minutes, name, vehicle } from "./order-status";
@@ -88,7 +90,7 @@ type Line = {
 /** An order at the counter, priced and stored as New order does. */
 async function book(
   lines: Line[],
-  more: { discountBp?: number; customerId?: string | null } = {},
+  more: { discountBp?: number; customerId?: string | null; couponCode?: string } = {},
 ) {
   const answer = await bookAsStaff(staff() as unknown as StaffDb, shop.id, {
     channel: "walk_in",
@@ -102,6 +104,7 @@ async function book(
       quantity: l.quantity ?? 1,
       ...(l.parent === undefined ? {} : { parent: l.parent }),
     })),
+    ...(more.couponCode ? { couponCode: more.couponCode } : {}),
     ...(more.discountBp
       ? {
           discounts: [
@@ -123,14 +126,21 @@ async function book(
   };
 }
 
-async function ctxOf(orderId: string): Promise<ChangeContext> {
-  const ctx = await changeContext(staff() as never, shop.id, orderId);
+async function ctxOf(
+  orderId: string,
+  db: TestTenant["members"]["staff"]["db"] = staff(),
+): Promise<ChangeContext> {
+  const ctx = await changeContext(db as never, shop.id, orderId);
   if (!("db" in ctx)) throw new Error(`context: ${JSON.stringify(ctx)}`);
   return ctx;
 }
 
-async function call(fn: string, args: Record<string, unknown>) {
-  const { data, error } = await staff().rpc(fn as never, {
+async function call(
+  fn: string,
+  args: Record<string, unknown>,
+  db: TestTenant["members"]["staff"]["db"] = staff(),
+) {
+  const { data, error } = await db.rpc(fn as never, {
     p_tenant_id: shop.id,
     ...args,
   } as never);
@@ -604,4 +614,227 @@ describe("a staff booking over 30 days", () => {
     // ฿300 a day for 75 days, all of it on the charges.
     expect(charges(o.orderId).reduce((s, c) => s + c.total, 0)).toBe(thb(22_500));
   });
+});
+
+// ------------------------------------------------------------ re-check of PR 106 (3 Dec 2026)
+
+describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", () => {
+  // Bikes of its own: earlier cases leave bikes of `bike` out and overdue.
+  let own: { id: string; units: string[] };
+  beforeAll(async () => {
+    own = await vehicle(shop, 5);
+    await price(own.id, thb(300));
+  }, 120_000);
+  const permissions = (on: boolean) =>
+    sql(
+      `update platform.tenants set staff_can_edit_return_time = ${on}, staff_can_waive_late_charge = false where id = '${shop.id}';`,
+    );
+
+  /** What returnRental() in change-actions.ts sends for "now", as `role`. */
+  async function sendNow(role: "staff" | "owner", orderId: string, rentalId: string) {
+    const db = shop.members[role].db;
+    const built = await returnFor(await ctxOf(orderId, db), rentalId, "now", null, null);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call(
+      "return_rental",
+      { p_order_id: orderId, p_rental_id: rentalId, p_request: built.request },
+      db,
+    );
+    return { built, answer };
+  }
+
+  for (const role of ["staff", "owner"] as const)
+    it(`late, by ${role === "staff" ? "staff who may not edit a return time" : "the owner"}: taken, with the late charge priced`, async () => {
+      permissions(false);
+      await settings({ deposit_mode: "none" });
+      const o = await book([
+        { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+      ]);
+      await pickUp(o.orderId);
+      const { built, answer } = await sendNow(role, o.orderId, o.rentalIds[0]);
+      expect(built.request.returned_at, "the time priced is sent").toBeDefined();
+      expect(built.request.reason, "now carries no reason").toBeUndefined();
+      expect(answer).toMatchObject({ ok: true, late: true });
+      const late = open(o.orderId).find((c) => c.kind === "late_return");
+      expect(built.preview.amount).toBeGreaterThan(0);
+      expect(late?.total).toBe(built.preview.amount);
+    });
+
+  it("on time, in the margin before the grace runs out: the time priced is sent and taken, not late", async () => {
+    permissions(false);
+    await settings({ deposit_mode: "none" });
+    // Due back an hour ago less 25 seconds: the hour's grace runs out 25
+    // seconds after booking, inside the 30-second margin.
+    const o = await book([
+      {
+        product: own.id,
+        start: minutes(-2 * 24 * 60),
+        end: new Date(Date.now() - 3_600_000 + 25_000),
+      },
+    ]);
+    await pickUp(o.orderId);
+    const { built, answer } = await sendNow("staff", o.orderId, o.rentalIds[0]);
+    expect(built.preview.late).toBe(false);
+    expect(built.request.returned_at, "the time priced is sent").toBeDefined();
+    expect(answer).toMatchObject({ ok: true, late: false });
+    expect(open(o.orderId).map((c) => c.kind)).toEqual(["booking"]);
+  });
+});
+
+describe("thin spots the re-check of PR 106 found", () => {
+  let odd: { id: string; units: string[] };
+  let scooter: { id: string; units: string[] };
+  beforeAll(async () => {
+    // ฿333.33 a day: a percentage rounds differently month by month than
+    // over the whole booking.
+    odd = await vehicle(shop, 10);
+    await price(odd.id, 33_333);
+    scooter = await vehicle(shop, 10);
+    await price(scooter.id, thb(500));
+  }, 120_000);
+
+  async function percentCoupon(percentBp: number) {
+    await settings({ coupons_enabled: true, deposit_mode: "none" });
+    const code = `RECHECK${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+    const { error } = await shop.members.owner.db.rpc("save_coupon", {
+      p_tenant_id: shop.id,
+      p_coupon: { code, kind: "percent", percent_bp: percentBp, channels: ["staff"] },
+    } as never);
+    if (error) throw new Error(error.message);
+    return code;
+  }
+
+  const total = (orderId: string) => open(orderId).reduce((s, c) => s + c.total, 0);
+  const couponTaken = (orderId: string) =>
+    Number(
+      sql(
+        `select coalesce(sum(amount), 0) from platform.coupon_redemptions where booking_id = '${orderId}' and released_at is null;`,
+      ).out.split(/\s+/).pop(),
+    );
+  async function payAll(orderId: string) {
+    await pay(orderId, (await money(orderId)).balance);
+    expect((await money(orderId)).balance).toBe(0);
+  }
+
+  it("a long paid booking with a percentage coupon, re-priced: what a booking of the new dates stores, to the satang", async () => {
+    const code = await percentCoupon(1500);
+    const start = ahead(0);
+    const o = await book([{ product: odd.id, start, end: new Date(start.getTime() + 75 * DAY) }], {
+      couponCode: code,
+    });
+    await payAll(o.orderId);
+    const newEnd = new Date(start.getTime() + 76 * DAY);
+    const built = await repriceBooking(await ctxOf(o.orderId), {
+      dates: new Map([[o.rentalIds[0], { start, end: newEnd }]]),
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call("change_rental_dates", {
+      p_order_id: o.orderId,
+      p_request: {
+        rentals: [
+          { rental_id: o.rentalIds[0], starts_at: start.toISOString(), ends_at: newEnd.toISOString() },
+        ],
+        replace: built.repriced.replace,
+        charges: built.repriced.charges,
+        ...(built.repriced.couponAmount !== undefined
+          ? { coupon_amount: built.repriced.couponAmount }
+          : {}),
+      },
+    });
+    expect(answer).toMatchObject({ ok: true });
+    // The same booking made fresh (the same dates, so the same calendar
+    // months), on another bike of the kind.
+    const fresh = await book([{ product: odd.id, start, end: newEnd }], { couponCode: code });
+    expect(total(o.orderId)).toBe(total(fresh.orderId));
+    expect(couponTaken(o.orderId)).toBe(couponTaken(fresh.orderId));
+    expect(couponTaken(o.orderId)).toBeGreaterThan(0);
+    // Paid: the month charges stay and the difference is all that is owed.
+    expect(open(o.orderId).filter((c) => c.kind === "difference").length).toBeGreaterThan(0);
+    // What was paid was the old total: the balance is the new total less it.
+    expect((await money(o.orderId)).balance).toBe(total(o.orderId) - built.repriced.was);
+  });
+
+  it("a long paid booking with a percentage coupon, re-priced as it stands: no stray minor unit", async () => {
+    const code = await percentCoupon(1500);
+    const start = ahead(0);
+    const o = await book([{ product: odd.id, start, end: new Date(start.getTime() + 75 * DAY) }], {
+      couponCode: code,
+    });
+    await payAll(o.orderId);
+    // Its own dates again: the same months, the same price.
+    const built = await repriceBooking(await ctxOf(o.orderId), {
+      dates: new Map([[o.rentalIds[0], { start, end: new Date(start.getTime() + 75 * DAY) }]]),
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.repriced.total).toBe(built.repriced.was);
+    // Nothing to add or give back: no difference charge at all.
+    expect(built.repriced.charges).toEqual([]);
+  });
+
+  for (const paid of [false, true])
+    it(`a swap to a dearer kind re-issues the later months at its price (75 days, ${paid ? "paid" : "unpaid"})`, async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const start = minutes(-60);
+      const o = await book([{ product: bike.id, start, end: new Date(start.getTime() + 75 * DAY) }]);
+      await pickUp(o.orderId);
+      if (paid) await payAll(o.orderId);
+      // The later months (calendar months from the start) at ฿300 a day.
+      const before = open(o.orderId).filter((c) => c.kind === "period");
+      const days = before.reduce((s, c) => s + c.total, 0) / thb(300);
+      expect(before.length).toBe(2);
+      const at = nowSent();
+      const ctx = await ctxOf(o.orderId);
+      const offered = await swapUnitsFor(ctx, o.rentalIds[0], at);
+      const other = offered.find((u) => u.productId === scooter.id)!.unitId;
+      const built = await swapFor(ctx, o.rentalIds[0], at, {
+        unitId: other,
+        option: "remainder",
+        leftover: "credit",
+        repair: false,
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.preview.laterMonths).toBe(2);
+      const answer = await call("swap_rental_unit", {
+        p_order_id: o.orderId,
+        p_rental_id: o.rentalIds[0],
+        p_request: built.request,
+      });
+      expect(answer).toMatchObject({ ok: true });
+      // The same days at ฿500 a day (paid: the old months kept, the
+      // difference beside them).
+      const later = open(o.orderId).filter((c) => !["booking", "swap"].includes(c.kind));
+      expect(later.reduce((s, c) => s + c.total, 0)).toBe(thb(500) * days);
+    });
+
+  for (const paid of [false, true])
+    it(`cancelling one of two rentals prices only the one left (${paid ? "paid" : "unpaid"})`, async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const start = ahead(0);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const o = await book([
+        { product: bike.id, start, end },
+        { product: scooter.id, start, end },
+      ]);
+      // ฿300 + ฿500 a day for two days.
+      expect(total(o.orderId)).toBe(thb(1600));
+      if (paid) await payAll(o.orderId);
+      const cancelled = o.rentalIds[1];
+      const built = await repriceBooking(await ctxOf(o.orderId), { cancel: [cancelled] });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.repriced.total).toBe(thb(600));
+      const answer = await call("cancel_rental", {
+        p_order_id: o.orderId,
+        p_rental_id: cancelled,
+        p_request: {
+          replace: built.repriced.replace,
+          charges: built.repriced.charges,
+          ...(built.repriced.couponAmount !== undefined
+            ? { coupon_amount: built.repriced.couponAmount }
+            : {}),
+        },
+      });
+      expect(answer).toMatchObject({ ok: true });
+      expect(total(o.orderId)).toBe(thb(600));
+      expect((await money(o.orderId)).balance).toBe(paid ? -thb(1000) : thb(600));
+    });
 });

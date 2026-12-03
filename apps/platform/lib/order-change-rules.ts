@@ -205,17 +205,32 @@ export function addedDeposit(
   }
 }
 
-/** How far back "now" is sent, and how far back a return needs no permission (migration 20261207000100). */
-export const NOW_MARGIN_MS = 120_000;
+/**
+ * How far back "now" is sent (re-check of PR 106, Mark 3 Dec 2026): 30
+ * seconds, well inside the database's allowance below, so the time a
+ * request takes to arrive never carries it over that line.
+ */
+export const NOW_MARGIN_MS = 30_000;
+
+/**
+ * How far back a return needs no permission and no reason: the database's
+ * allowance (migration 20261207000100, `v_now - interval '2 minutes'`).
+ * The Return dialog asks a reason for a time picked further back.
+ */
+export const BACK_DATED_AFTER_MS = 120_000;
+
+/** "Now" as it is priced and sent: this clock less the margin. */
+export const nowSent = (now: Date = new Date()): Date =>
+  new Date(now.getTime() - NOW_MARGIN_MS);
 
 /**
  * return_rental()'s request (the Return dialog). `asNow`: staff kept the
- * dialog's "now", priced at `at` = now less the margin, which the database
- * never sees as its future.
- *  - Now and on time even two minutes from now: no time is sent and the
+ * dialog's "now", priced at `at` = now less the margin (nowSent()), which
+ * the database never sees as its future nor as back-dated.
+ *  - Now and on time even a margin from now: no time is sent and the
  *    database records its own now (never before a pickup made a minute ago).
  *  - Otherwise the time priced is sent, so both sides judge "late" on the
- *    same moment: "now" in the two minutes after the grace runs out is then
+ *    same moment: "now" in the margin before the grace runs out is then
  *    on time at the time sent, never late_charge_needed for a charge the
  *    dialog did not price.
  *  - A time staff picked carries their reason (a return dated before now
