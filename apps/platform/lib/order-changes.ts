@@ -47,6 +47,7 @@ import type { Db } from "./order-calls";
 import { readOrderView, readStoredCharges } from "./order-data";
 import type { OrderViewRead } from "./order-view-read";
 import {
+  addedDeposit,
   discountTo,
   extensionPeriods,
   isLate,
@@ -132,7 +133,7 @@ export async function changeContext(
   tenantId: string,
   orderId: string,
 ): Promise<ChangeContext | BuildRefused> {
-  const read = await readOrderView(tenantId, orderId);
+  const read = await readOrderView(tenantId, orderId, db);
   if (!read.ok) return read;
   const [rentals, reservations] = await Promise.all([
     rows<RentalRow>(
@@ -346,7 +347,13 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
   const last = lines.find((l) => !voided.has(l.charge_id));
   if (!last) return null;
   const charged = BigInt(last.amount);
-  const before = BigInt(last.season_total ?? last.list_price ?? last.amount);
+  // The price after seasons and before any discount: the list price plus
+  // the season adjustment (season_total is the adjustment, signed, not the
+  // price after it).
+  const before =
+    last.list_price === null
+      ? charged
+      : BigInt(last.list_price) + BigInt(last.season_total ?? 0);
   return charged > ZERO && before >= charged
     ? { priceBeforeDiscount: before, charged }
     : null;
@@ -658,7 +665,7 @@ export async function editReturnFor(
   if (late && waiveReason) request.waive_reason = waiveReason;
 
   // The return's charges: its late charge and the differences beside it.
-  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId);
+  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
   const returnCharge = stored.find((c) => c.id === main.return_charge_id);
   const beside = stored.filter((c) => {
     if (c.kind !== "difference") return false;
@@ -965,7 +972,7 @@ export async function swapFor(
   );
 
   // A long rental's later months, not started yet, re-issued for the new bike.
-  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId);
+  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
   const laterIds = new Set(
     lines
       .filter(
@@ -1103,7 +1110,7 @@ export async function repriceBooking(
   ctx: ChangeContext,
   change: Change,
 ): Promise<Built<{ repriced: Repriced }> | BuildRefused> {
-  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId);
+  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
   const changed = [
     ...(change.dates ? [...change.dates.keys()] : []),
     ...(change.cancel ?? []),
@@ -1199,8 +1206,32 @@ export async function repriceBooking(
     channel: (order?.channel ?? "walk_in") as "walk_in",
     code,
     coupon,
-    completedRentals: ctx.read.customer?.completed_rentals ?? 0,
+    // 0, as New order sends (bookAsStaff): the returning-customer discount
+    // waits for stage 12's count of real orders, and a re-price must not
+    // give one the booking never had (review of PR 106).
+    completedRentals: 0,
   });
+  // The order asked its deposit once, on its booking charge (plan §6.4).
+  // Re-pricing charges that are not the booking charge (an added rental's)
+  // asks only what an addition would (addedDeposit()); re-pricing the
+  // booking charge asks the order's deposit again in its place.
+  if (!current.some((c) => c.kind === "booking")) {
+    const plain = priced({ ...request.quote, deposit: { shop: { mode: "none" } } });
+    if (!plain.ok) return plain;
+    const types = new Map(pricing.products.map((p) => [p.product_id, p.product_type]));
+    request.quote = {
+      ...request.quote,
+      deposit: {
+        shop: addedDeposit(
+          request.quote.deposit.shop,
+          plain.lines
+            .filter((l) => types.get(l.productId) === "vehicle")
+            .map((l) => ({ amount: l.amount, taxRateBp: l.taxRateBp })),
+          request.quote.taxInclusive,
+        ),
+      },
+    };
+  }
   const whole = priced(request.quote);
   if (!whole.ok) return whole;
   const plan = planBookedCharges(request);
@@ -1344,7 +1375,22 @@ export async function additionFor(
     quantity: l.quantity,
     span: span(ctx, l.start, l.end),
   }));
-  const input = quoteInputFor(pricing, quoteLines);
+  // Priced first with no deposit, then with the deposit an addition asks
+  // (addedDeposit(): none for a fixed amount per order, which the booking
+  // charge already asked; the new vehicles' own per vehicle; a percentage
+  // of the added vehicles' price only).
+  const bare = quoteInputFor(pricing, quoteLines);
+  const plain = priced({ ...bare, deposit: { shop: { mode: "none" } } });
+  if (!plain.ok) return plain;
+  const vehicles = plain.lines
+    .filter((l) => byProduct.get(l.productId)?.product_type === "vehicle")
+    .map((l) => ({ amount: l.amount, taxRateBp: l.taxRateBp }));
+  const input: QuoteInput = {
+    ...bare,
+    deposit: {
+      shop: addedDeposit(bare.deposit.shop, vehicles, bare.taxInclusive),
+    },
+  };
   const q = priced(input);
   if (!q.ok) return q;
   const snapshot = snapshotQuote(

@@ -15,11 +15,16 @@ import type { OverlapCandidate } from "./order-refusals";
 
 export type ReadRefused = { ok: false; reason: string };
 
+/** The signed-in member's client; the screens pass none (their own request's). */
+type Client = Awaited<ReturnType<typeof createClient>>;
+const clientOf = async (db?: Client) => db ?? (await createClient());
+
 export async function readOrderView(
   tenantId: string,
   orderId: string,
+  db?: Client,
 ): Promise<OrderViewRead | ReadRefused> {
-  const supabase = await createClient();
+  const supabase = await clientOf(db);
   const { data, error } = await supabase.rpc("order_view", {
     p_tenant_id: tenantId,
     p_order_id: orderId,
@@ -105,13 +110,22 @@ export function otherOrdersOf(rows: readonly ProductOrderRow[]): OtherOrderView[
 export async function readStoredCharges(
   tenantId: string,
   orderId: string,
-): Promise<(StoredCharge & { kind: string; due_at: string | null; created_at: string; snapshot: unknown })[]> {
-  const supabase = await createClient();
+  db?: Client,
+): Promise<
+  (StoredCharge & {
+    kind: string;
+    deposit: number;
+    due_at: string | null;
+    created_at: string;
+    snapshot: unknown;
+  })[]
+> {
+  const supabase = await clientOf(db);
   const [charges, lines, money] = await Promise.all([
     supabase
       .from("order_charges")
       .select(
-        "id, kind, status, total, tax_total, rate_groups, due_at, created_at, snapshot",
+        "id, kind, status, total, tax_total, deposit, rate_groups, due_at, created_at, snapshot",
       )
       .eq("tenant_id", tenantId)
       .eq("order_id", orderId)
@@ -142,6 +156,7 @@ export async function readStoredCharges(
     due_at: c.due_at,
     created_at: c.created_at,
     snapshot: c.snapshot,
+    deposit: Number(c.deposit),
     total: c.total,
     tax_total: c.tax_total,
     rate_groups: (c.rate_groups ?? []) as StoredCharge["rate_groups"],

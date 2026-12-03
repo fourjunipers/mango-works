@@ -7,6 +7,8 @@
  * units; every time a Date.
  */
 import { LONG_RENTAL_DAYS } from "@mango/core/booked-charges";
+import { divideHalfUp } from "@mango/core/price-list";
+import { vatFor, type DepositSetting } from "@mango/core/quote";
 import { rentalDays } from "@mango/core/rental-days";
 import type { SwapAmounts } from "@mango/core/rental-period";
 import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
@@ -157,4 +159,46 @@ export function swapNewCharged(
  */
 export function discountTo(list: bigint, target: bigint): bigint {
   return target < list ? list - target : ZERO;
+}
+
+/**
+ * The deposit of charges added to an order that already asked its own
+ * (an addition, or a re-priced charge that is not the booking charge),
+ * by the setting in force (Mark, 3 Dec 2026; plan §6.4, decision 37: a
+ * deposit is asked once):
+ *  - none, or a fixed amount per order: nothing (the order asked it once,
+ *    on its booking charge);
+ *  - per vehicle: the new vehicles' own deposits (the setting as it is,
+ *    which puts each on its vehicle's line);
+ *  - a percentage: that percentage of the added vehicles' price only (what
+ *    each comes to, VAT included); nothing when only gear or services are
+ *    added.
+ * Returned as the deposit setting to price the added charge with.
+ */
+export function addedDeposit(
+  setting: DepositSetting,
+  vehicles: readonly { amount: bigint; taxRateBp: number | null }[],
+  taxInclusive: boolean,
+): DepositSetting {
+  switch (setting.mode) {
+    case "none":
+    case "fixed_per_order":
+      return { mode: "none" };
+    case "per_product":
+      return setting;
+    case "percent_of_order": {
+      const gross = vehicles.reduce(
+        (sum, v) =>
+          sum +
+          (taxInclusive || v.taxRateBp === null
+            ? v.amount
+            : vatFor(v.amount, v.taxRateBp, false).gross),
+        ZERO,
+      );
+      const amount = divideHalfUp(gross * BigInt(setting.percentBp), BigInt(10_000));
+      return amount > ZERO
+        ? { mode: "fixed_per_order", amount }
+        : { mode: "none" };
+    }
+  }
 }
