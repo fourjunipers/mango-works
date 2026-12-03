@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/page";
 import { inputClass } from "@/components/form";
 import { buttonVariants } from "@/components/ui/button";
 import { requireTab } from "@/lib/access";
+import { stepOf } from "@/lib/new-order-draft";
+import { readShopOrderSettings } from "@/lib/order-data";
 import {
   answersFor,
   matchOptions,
@@ -62,7 +64,7 @@ export default async function NewOrderPage({
   const { tenant: slug } = await params;
   const { membership } = await requireTab(slug, "price-check");
   const { tenant, role } = membership;
-  const [t, tProducts, tFleet, locale, locations, products, query] =
+  const [t, tProducts, tFleet, locale, locations, products, query, settings] =
     await Promise.all([
       getTranslations("NewOrder"),
       getTranslations("Products"),
@@ -71,6 +73,7 @@ export default async function NewOrderPage({
       getPriceCheckLocations(tenant.id),
       getPriceCheckProducts(tenant.id),
       searchParams,
+      readShopOrderSettings(tenant.id),
     ]);
   const now = new Date();
   const asked = readPriceCheck(query, locations, now);
@@ -108,6 +111,7 @@ export default async function NewOrderPage({
             now={now}
             locale={locale}
             seesPrices={seesPrices}
+            stepMinutes={settings.timeStepMinutes}
             currency={tenant.currency}
             t={t}
           />
@@ -136,6 +140,7 @@ async function Checker({
   now,
   locale,
   seesPrices,
+  stepMinutes,
   currency,
   t,
 }: {
@@ -149,6 +154,8 @@ async function Checker({
   now: Date;
   locale: string;
   seesPrices: boolean;
+  /** The shop's time step (tenants.time_step_minutes): the pickers' step. */
+  stepMinutes: number;
   currency: string;
   t: T;
 }) {
@@ -200,6 +207,7 @@ async function Checker({
         options={options}
         chosenId={chosen?.productId ?? null}
         typed={chosenProduct?.name ?? asked.search}
+        stepMinutes={stepMinutes}
         t={t}
       />
       <div
@@ -275,6 +283,7 @@ function SearchForm({
   options,
   chosenId,
   typed,
+  stepMinutes,
   t,
 }: {
   slug: string;
@@ -283,6 +292,7 @@ function SearchForm({
   options: PriceCheckOption[];
   chosenId: string | null;
   typed: string;
+  stepMinutes: number;
   t: T;
 }) {
   const several = locations.length > 1;
@@ -307,6 +317,7 @@ function SearchForm({
             id="po-pickup"
             name="pickup"
             type="datetime-local"
+            step={stepOf(stepMinutes) * 60}
             required
             defaultValue={asked.pickup}
             className={inputClass}
@@ -320,6 +331,7 @@ function SearchForm({
             id="po-return"
             name="return"
             type="datetime-local"
+            step={stepOf(stepMinutes) * 60}
             required
             defaultValue={asked.dropoff}
             className={inputClass}

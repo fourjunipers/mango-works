@@ -40,6 +40,8 @@ import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view
 import type { OrderViewRead } from "@/lib/order-view-read";
 import type { Overlap, RefusalAnswer } from "@/lib/order-refusals";
 import { parseMoney } from "@/lib/money";
+import { searchKeys } from "@/lib/list-keys";
+import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
 import { DateTimePicker } from "./date-time-picker";
@@ -125,7 +127,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   const submit: Inner["submit"] = (run, after) =>
     start(async () => {
       setRefusal(null);
-      const result = await run();
+      const result = await answered(run, NO_ANSWER);
       if (result.ok) {
         after?.(result as Record<string, unknown>);
         props.onDone();
@@ -254,7 +256,7 @@ function usePreview<T>(
   useEffect(() => {
     if (!run) return;
     let live = true;
-    run().then((result) => {
+    answered(run, NO_ANSWER as unknown as ActionResult<T & object>).then((result) => {
       if (!live) return;
       if (result.ok)
         setState({ key, value: result as T & { ok: true }, refusal: null });
@@ -323,7 +325,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   // A time before now is a correction (migration 20261207000100): only a
   // member who may edit a return time picks one, with a reason.
   const [because, setBecause] = useState("");
-  const backDated = picked !== null && Date.parse(picked) < Date.now() - NOW_MARGIN_MS;
+  const backDated = picked !== null && Date.parse(picked) < p.now.getTime() - NOW_MARGIN_MS;
   const preview = usePreview<{ preview: LatePreview }>(
     () => previewReturn(p.slug, p.order.id, p.rental.id, at),
     [at],
@@ -376,7 +378,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
       </div>
       {late?.late && may.waive_late_charge && (
         <>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
               type="checkbox"
               className="size-5"
@@ -604,7 +606,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
           </select>
         </Field>
       )}
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex min-h-11 items-center gap-2 text-sm">
         <input
           type="checkbox"
           className="size-5"
@@ -764,7 +766,7 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
       </Field>
       {x?.late && may.waive_late_charge && (
         <>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
               type="checkbox"
               className="size-5"
@@ -919,6 +921,7 @@ type Chosen = { productId: string; name: string; type: AddOption["type"]; quanti
 function AddBody(p: Inner) {
   const t = useTranslations("OrderChanges");
   const ids = useId();
+  const addKeys = searchKeys(`${ids}-results`);
   const first = p.order.rentals.find((r) => r.stage !== "canceled") ?? p.order.rentals[0];
   const [startsAt, setStart] = useState(first?.pickupAt ?? p.now.toISOString());
   const [endsAt, setEnd] = useState(
@@ -982,9 +985,20 @@ function AddBody(p: Inner) {
           value={search}
           placeholder={t("add.searchPlaceholder")}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={addKeys.onInputKeyDown}
         />
       </Field>
-      <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto" aria-label={t("add.results")}>
+      <ul
+        id={`${ids}-results`}
+        className="flex max-h-56 flex-col gap-1 overflow-y-auto"
+        aria-label={t("add.results")}
+        onKeyDown={(e) =>
+          addKeys.onListKeyDown(
+            e,
+            document.getElementById(`${ids}-search`) as HTMLInputElement | null,
+          )
+        }
+      >
         {shown.map((o) => (
           <li key={o.productId}>
             <button

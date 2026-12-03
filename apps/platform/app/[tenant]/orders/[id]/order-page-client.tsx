@@ -27,6 +27,7 @@ import {
 import { depositStatus, type OrderView, type OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
+import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import {
   archiveOrder,
@@ -114,7 +115,7 @@ export function OrderPageClient({
   const send = (call: () => Promise<ActionResult>, after?: () => void) => {
     setFailed(null);
     start(async () => {
-      const answer = await call();
+      const answer = await answered(call, NO_ANSWER);
       if (answer.ok) {
         setDialog(null);
         after?.();
@@ -235,7 +236,7 @@ export function OrderPageClient({
               : undefined,
           onOtherOrdersOpen: (rentalId) => {
             if (others[rentalId]) return;
-            void otherOrders(base, rentalId).then((rows) =>
+            void answered(() => otherOrders(base, rentalId), []).then((rows) =>
               setOthers((o) => ({ ...o, [rentalId]: rows })),
             );
           },

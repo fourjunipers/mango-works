@@ -20,6 +20,8 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
+import { searchKeys } from "@/lib/list-keys";
+import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import {
   addCustomer,
@@ -93,7 +95,10 @@ export function NewOrderForm({
   const [priced, setPriced] = useState<PriceAnswer | null>(null);
   const [failed, setFailed] = useState<Failed | null>(null);
   const [pending, start] = useTransition();
-  const [key] = useState(() => crypto.randomUUID());
+  // One idempotency key per draft as sent: the same draft sent again (a
+  // double click, a retry after a lost answer) is answered with the first
+  // order; a draft edited after that is a new order (review of PR 106, R5).
+  const sent = useRef<{ draft: string; key: string } | null>(null);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
   const draft: NewOrderDraft = useMemo(
@@ -113,7 +118,10 @@ export function NewOrderForm({
     if (lines.length === 0) return;
     let live = true;
     const id = setTimeout(() => {
-      void priceDraft(slug, draft).then((answer) => {
+      void answered(() => priceDraft(slug, draft), {
+        ok: false,
+        reason: "no_answer",
+      } as PriceAnswer).then((answer) => {
         if (live) setPriced(answer);
       });
     }, 300);
@@ -168,8 +176,12 @@ export function NewOrderForm({
 
   const place = (how: "hold" | "draft" | "reserve") => {
     setFailed(null);
+    const asSent = JSON.stringify({ draft, how });
+    if (sent.current?.draft !== asSent)
+      sent.current = { draft: asSent, key: crypto.randomUUID() };
+    const key = sent.current.key;
     start(async () => {
-      const answer = await placeOrder(slug, draft, how, key);
+      const answer = await answered(() => placeOrder(slug, draft, how, key), NO_ANSWER);
       if (answer.ok) router.push(`/${slug}/orders/${answer.orderId}`);
       else setFailed(answer);
     });
@@ -200,7 +212,7 @@ export function NewOrderForm({
               id="new-order-location"
               value={locationId}
               onChange={(e) => setLocationId(e.target.value)}
-              className="h-9 rounded-md border border-input bg-card px-2 text-sm text-foreground"
+              className="h-11 rounded-md border border-input bg-card px-2 text-sm text-foreground sm:h-9"
             >
               {locations.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -303,7 +315,7 @@ export function NewOrderForm({
                                   onChange={(e) =>
                                     update(i, { unitId: e.target.value || null })
                                   }
-                                  className="h-9 max-w-56 rounded-md border border-input bg-card px-2"
+                                  className="h-11 max-w-56 rounded-md border border-input bg-card px-2 sm:h-9"
                                 >
                                   <option value="">{t("anyUnit")}</option>
                                   {choices.map((u) => (
@@ -330,7 +342,7 @@ export function NewOrderForm({
                                         ),
                                       })
                                     }
-                                    className="h-9 w-20 rounded-md border border-input bg-card px-2"
+                                    className="h-11 w-20 rounded-md border border-input bg-card px-2 sm:h-9"
                                   />
                                 </label>
                                 {firstVehicle >= 0 && firstVehicle < i && (
@@ -346,7 +358,7 @@ export function NewOrderForm({
                                               : Number(e.target.value),
                                         })
                                       }
-                                      className="h-9 max-w-48 rounded-md border border-input bg-card px-2"
+                                      className="h-11 max-w-48 rounded-md border border-input bg-card px-2 sm:h-9"
                                     >
                                       <option value="">{t("alone")}</option>
                                       {lines.slice(0, i).map((p, j) =>
@@ -550,7 +562,7 @@ function CustomerPicker({
     if (query.trim().length < 2) return;
     let live = true;
     const id = setTimeout(() => {
-      void findCustomers(slug, query).then((rows) => live && setHits(rows));
+      void answered(() => findCustomers(slug, query), []).then((rows) => live && setHits(rows));
     }, 250);
     return () => {
       live = false;
@@ -559,12 +571,13 @@ function CustomerPicker({
   }, [slug, query]);
 
   const shownHits = query.trim().length >= 2 ? hits : [];
+  const customerKeys = searchKeys("customer-results");
   if (customer)
     return (
       <OrderCard
         title={tP("title")}
         action={
-          <Button variant="link" className="h-9 px-0" onClick={() => onChange(null)}>
+          <Button variant="link" className="h-11 px-0 sm:h-9" onClick={() => onChange(null)}>
             {t("change")}
           </Button>
         }
@@ -593,9 +606,19 @@ function CustomerPicker({
             value={query}
             placeholder={t("searchHelp")}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={customerKeys.onInputKeyDown}
           />
           {shownHits.length > 0 && (
-            <ul className="mt-2 flex flex-col rounded-md border">
+            <ul
+              id="customer-results"
+              className="mt-2 flex flex-col rounded-md border"
+              onKeyDown={(e) =>
+                customerKeys.onListKeyDown(
+                  e,
+                  document.getElementById("customer-search") as HTMLInputElement | null,
+                )
+              }
+            >
               {shownHits.map((c) => (
                 <li key={c.id}>
                   <button
@@ -631,7 +654,10 @@ function CustomerPicker({
             e.preventDefault();
             setError(null);
             start(async () => {
-              const answer = await addCustomer(slug, { name, phone, email });
+              const answer = await answered(
+                () => addCustomer(slug, { name, phone, email }),
+                NO_ANSWER,
+              );
               if (answer.ok) {
                 setAdding(false);
                 onChange(answer.customer);
@@ -705,10 +731,11 @@ function ProductSearch({
   const [open, setOpen] = useState(false);
   const [free, setFree] = useState<Record<string, number | null>>({});
   const input = useRef<HTMLInputElement>(null);
+  const productKeys = searchKeys("product-results");
 
   useEffect(() => {
     let live = true;
-    void freeCounts(slug, locationId, dates.pickupAt, dates.returnAt).then(
+    void answered(() => freeCounts(slug, locationId, dates.pickupAt, dates.returnAt), {}).then(
       (counts) => live && setFree(counts),
     );
     return () => {
@@ -744,12 +771,14 @@ function ProductSearch({
             setQuery(e.target.value);
             setOpen(true);
           }}
+          onKeyDown={productKeys.onInputKeyDown}
         />
       </div>
       {open && shown.length > 0 && (
         <ul
           id="product-results"
           aria-label={t("results")}
+          onKeyDown={(e) => productKeys.onListKeyDown(e, input.current)}
           className="mt-1 max-h-72 overflow-y-auto rounded-md border bg-card"
         >
           {shown.map((p) => {

@@ -2178,7 +2178,10 @@
       "invalid_request": "The request wasn't complete. Reload and try again.",
       "invalid_customer": "Check the customer's phone and email.",
       "back_dated_not_allowed": "A return dated before now needs the permission to edit return times. Return it now, or ask a manager.",
-      "reason_needed": "Say why the return is dated before now."
+      "reason_needed": "Say why the return is dated before now.",
+      "server_error": "The shop's system couldn't do this. Nothing was changed; your entries are kept. Try again, and tell a manager if it happens again.",
+      "no_answer": "No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept.",
+      "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list."
     },
     "working": "Working…",
     "back": "Back",
@@ -2348,7 +2351,8 @@
       "invalid": "Check the phone and email.",
       "failed": "The customer couldn't be saved. Try again."
     },
-    "results": "Products to add"
+    "results": "Products to add",
+    "monthOf": "{name}: Month {n}"
   },
   "OrderChanges": {
     "rentalDates": "{from} → {to}",

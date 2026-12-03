@@ -326,7 +326,7 @@ describe("the late charge of a return", () => {
   for (const paid of [false, true])
     it(`three hours late is late (${paid ? "booking paid" : "unpaid"}): the charge priced is the charge stored`, async () => {
       const o = await lateRental(paid);
-      const at = minutes(-2);
+      const at = minutes(-1);
       const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], at);
       if (!built.ok) throw new Error(JSON.stringify(built));
       expect(built.preview.late).toBe(true);
@@ -419,7 +419,7 @@ describe("edit the return time", () => {
       { product: bike.id, start: minutes(-2 * 24 * 60 - 300), end: minutes(-300) },
     ]);
     await pickUp(o.orderId);
-    const at = minutes(-5);
+    const at = minutes(-1);
     const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], at);
     if (!built.ok || !built.charge) throw new Error(JSON.stringify(built));
     const back = await call("return_rental", {

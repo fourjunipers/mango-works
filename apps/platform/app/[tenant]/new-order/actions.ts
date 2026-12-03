@@ -2,16 +2,17 @@
 
 import { createClient } from "@mango/db/platform-server";
 import type { CouponRefusal } from "@mango/core/discounts";
-import { readProductOrders } from "@/lib/order-data";
+import { readProductOrders, readShopOrderSettings } from "@/lib/order-data";
 import {
   getPriceCheckProducts,
   getPriceCheckReads,
 } from "@/lib/new-order-data";
-import { refused, type ActionResult } from "@/lib/order-calls";
+import { refusalOfError, refused, type ActionResult } from "@/lib/order-calls";
 import { overlapOf } from "@/lib/order-refusals";
 import {
   draftProblem,
   pricedDraftOf,
+  stepProblem,
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
@@ -38,6 +39,45 @@ async function member(slug: string) {
   const { membership } = await requireMembership(slug);
   if (!canBooking(membership.role, "orders")) return null;
   return { membership, db: await createClient() };
+}
+
+type Member = NonNullable<Awaited<ReturnType<typeof member>>>;
+
+/**
+ * What the server checks before pricing or booking, whatever the browser
+ * sent (review of PR 106): the draft's shape (a counter order only), the
+ * place is the shop's, every time on the shop's step by that place's
+ * clock, and the customer the shop's own.
+ */
+async function serverProblem(m: Member, draft: NewOrderDraft): Promise<string | null> {
+  const problem = draftProblem(draft);
+  if (problem) return problem;
+  const tenantId = m.membership.tenant.id;
+  const [places, settings] = await Promise.all([
+    m.db.from("locations").select("timezone").eq("tenant_id", tenantId).eq("id", draft.locationId),
+    readShopOrderSettings(tenantId),
+  ]);
+  if (places.error) throw places.error;
+  const place = places.data[0];
+  if (!place) return "location_not_found";
+  const step = stepProblem(draft, place.timezone, settings.timeStepMinutes);
+  if (step) return step;
+  if (draft.customerId) {
+    const found = await m.db
+      .from("customers")
+      .select("id")
+      .eq("tenant_id", tenantId)
+      .eq("id", draft.customerId);
+    if (found.error) throw found.error;
+    if (found.data.length === 0) return "customer_not_found";
+  }
+  return null;
+}
+
+/** A raised error as a refusal: its own reason when it is one, else server_error. */
+function errorRefusal(error: unknown) {
+  const e = error as { code?: string; message?: string };
+  return refusalOfError({ code: e?.code, message: String(e?.message ?? error) });
 }
 
 function bookingOf(draft: NewOrderDraft): StaffBooking {
@@ -67,17 +107,21 @@ export async function priceDraft(
   slug: string,
   draft: NewOrderDraft,
 ): Promise<PriceAnswer> {
-  const problem = draftProblem(draft);
-  if (problem) return { ok: false, reason: problem };
   const m = await member(slug);
   if (!m) return { ok: false, reason: "not_allowed" };
-  const planned = await planStaffBooking(
-    m.db as unknown as StaffDb,
-    m.membership.tenant.id,
-    { ...bookingOf(draft), now: new Date() },
-  );
-  if (!planned.ok) return planned;
-  return { ok: true, priced: pricedDraftOf(planned, draft) };
+  try {
+    const problem = await serverProblem(m, draft);
+    if (problem) return { ok: false, reason: problem };
+    const planned = await planStaffBooking(
+      m.db as unknown as StaffDb,
+      m.membership.tenant.id,
+      { ...bookingOf(draft), now: new Date() },
+    );
+    if (!planned.ok) return planned;
+    return { ok: true, priced: pricedDraftOf(planned, draft) };
+  } catch (error) {
+    return errorRefusal(error);
+  }
 }
 
 export type CustomerHit = {
@@ -160,8 +204,8 @@ export async function placeOrder(
   how: "hold" | "draft" | "reserve",
   idempotencyKey: string,
 ): Promise<ActionResult<{ orderId: string; number: number }>> {
-  const problem = draftProblem(draft);
-  if (problem) return refused({ ok: false, reason: problem });
+  if (!["hold", "draft", "reserve"].includes(how))
+    return refused({ ok: false, reason: "invalid_request" });
   if (how === "reserve" && !draft.customerId)
     return refused({ ok: false, reason: "customer_needed" });
   if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey))
@@ -169,13 +213,20 @@ export async function placeOrder(
   const m = await member(slug);
   if (!m) return refused({ ok: false, reason: "not_allowed" });
   const tenantId = m.membership.tenant.id;
-  const answer = await bookAsStaff(m.db as unknown as StaffDb, tenantId, {
-    ...bookingOf(draft),
-    hold: how === "hold",
-    draft: how === "draft",
-    idempotencyKey,
-    now: new Date(),
-  });
+  let answer: Awaited<ReturnType<typeof bookAsStaff>>;
+  try {
+    const problem = await serverProblem(m, draft);
+    if (problem) return refused({ ok: false, reason: problem });
+    answer = await bookAsStaff(m.db as unknown as StaffDb, tenantId, {
+      ...bookingOf(draft),
+      hold: how === "hold",
+      draft: how === "draft",
+      idempotencyKey,
+      now: new Date(),
+    });
+  } catch (error) {
+    return refused(errorRefusal(error));
+  }
   if (answer.ok) {
     return { ok: true, orderId: answer.booking_id, number: answer.number };
   }

@@ -36,6 +36,7 @@ import {
   getPriceCheckReads,
 } from "@/lib/new-order-data";
 import { NOW_MARGIN_MS, returnRequest } from "@/lib/order-change-rules";
+import { onStep } from "@/lib/new-order-draft";
 import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { requireMembership } from "@/lib/session";
 
@@ -75,6 +76,23 @@ function instant(iso: string): Date | null {
  * future (review of PR 106).
  */
 const swapNow = () => new Date(Date.now() - NOW_MARGIN_MS);
+
+/**
+ * The times staff picked are on the shop's step by the order's clock
+ * (tenants.time_step_minutes, as the pickers offer them; review of PR 106),
+ * unless one is a time the order already has (a date kept as it was).
+ */
+function stepped(o: Ctx, picked: readonly string[]): boolean {
+  const kept = new Set(
+    o.ctx.rentals.flatMap((r) =>
+      [r.starts_at, r.ends_at, r.returned_at].filter((t): t is string => !!t).map(Date.parse),
+    ),
+  );
+  const step = o.ctx.read.settings.time_step_minutes;
+  return picked.every(
+    (iso) => kept.has(Date.parse(iso)) || onStep(iso, o.ctx.timeZone, step),
+  );
+}
 
 const bad = (reason = "invalid_request"): { ok: false; refusal: RefusalAnswer } =>
   refused({ ok: false, reason });
@@ -130,6 +148,7 @@ export async function previewReturn(
   if (!at) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (returnedAt !== "now" && !stepped(o, [returnedAt])) return bad("off_step");
   const built = await lateChargeFor(o.ctx, rentalId, at);
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
@@ -152,6 +171,7 @@ export async function returnRental(
   if (!at) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (returnedAt !== "now" && !stepped(o, [returnedAt])) return bad("off_step");
   const built = await lateChargeFor(o.ctx, rentalId, at);
   if (!built.ok) return refused(built);
   // A time picked before now needs staff_can_edit_return_time and a reason:
@@ -188,6 +208,7 @@ export async function previewExtend(
   if (!end) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (!stepped(o, [endsAt])) return bad("off_step");
   const built = await extensionFor(o.ctx, rentalId, end);
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
@@ -203,6 +224,7 @@ export async function extendRental(
   if (!end) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (!stepped(o, [endsAt])) return bad("off_step");
   const built = await extensionFor(o.ctx, rentalId, end);
   if (!built.ok) return refused(built);
   const answer = await orderCall(o.db, "extend_rental", {
@@ -335,6 +357,7 @@ export async function previewReturnEarly(
   if (!at) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (returnedAt !== "now" && !stepped(o, [returnedAt])) return bad("off_step");
   const settings = await readChangeSettings(o.ctx);
   const choice =
     leftover && settings.leftoverOptions.includes(leftover)
@@ -359,6 +382,7 @@ export async function returnEarly(
   if (!at || !["credit", "refund", "no_charge"].includes(leftover)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (returnedAt !== "now" && !stepped(o, [returnedAt])) return bad("off_step");
   const built = await earlyReturnFor(o.ctx, rentalId, at, leftover);
   if (!built.ok) return refused(built);
   const answer = await orderCall(o.db, "return_early", {
@@ -405,6 +429,7 @@ export async function editReturnTime(
   if (!at || !why) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (!stepped(o, [returnedAt])) return bad("off_step");
   const built = await editReturnFor(
     o.ctx,
     rentalId,
@@ -447,6 +472,7 @@ export async function previewChangeDates(
   if (!dates) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (!stepped(o, asked.flatMap((a) => [a.startsAt, a.endsAt]))) return bad("off_step");
   const built = await repriceBooking(o.ctx, { dates });
   if (!built.ok) return refused(built);
   return { ok: true, total: built.repriced.total, was: built.repriced.was };
@@ -466,6 +492,7 @@ export async function changeDates(
   if (!dates) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (!stepped(o, asked.flatMap((a) => [a.startsAt, a.endsAt]))) return bad("off_step");
   const built = await repriceBooking(o.ctx, { dates });
   if (!built.ok) return refused(built);
   const { replace, charges, couponAmount } = built.repriced;
@@ -665,6 +692,7 @@ export async function previewAdd(
   if (!added) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (!stepped(o, asked.flatMap((a) => [a.startsAt, a.endsAt]))) return bad("off_step");
   const place = placeOf(o.ctx);
   if (!place) return bad("location_needed");
   const built = await additionFor(o.ctx, place, added);
@@ -687,6 +715,7 @@ export async function addProducts(
   if (!added) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
+  if (!stepped(o, asked.flatMap((a) => [a.startsAt, a.endsAt]))) return bad("off_step");
   const place = placeOf(o.ctx);
   if (!place) return bad("location_needed");
   const built = await additionFor(o.ctx, place, added);

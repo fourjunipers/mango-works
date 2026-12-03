@@ -223,3 +223,30 @@ export function pricedDraftOf(
       : null,
   };
 }
+
+/**
+ * Whether a time is on the shop's step by its clock (the server's check of
+ * what a picker sent; review of PR 106): a whole minute whose minute of the
+ * day is a multiple of the step.
+ */
+export function onStep(iso: string, timeZone: string, stepMinutes: number): boolean {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime()) || at.getUTCSeconds() !== 0 || at.getUTCMilliseconds() !== 0)
+    return false;
+  const [, time] = toLocalInput(at, timeZone).split("T");
+  const [h, m] = time.split(":").map(Number);
+  return (h * 60 + m) % stepOf(stepMinutes) === 0;
+}
+
+/** Every pickup and return of the draft on the step, or "off_step". */
+export function stepProblem(
+  draft: Pick<NewOrderDraft, "lines">,
+  timeZone: string,
+  stepMinutes: number,
+): "off_step" | null {
+  return draft.lines.every(
+    (l) => onStep(l.pickupAt, timeZone, stepMinutes) && onStep(l.returnAt, timeZone, stepMinutes),
+  )
+    ? null
+    : "off_step";
+}

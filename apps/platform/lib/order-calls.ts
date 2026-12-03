@@ -1,6 +1,10 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
-import type { Overlap, RefusalAnswer } from "./order-refusals";
+import {
+  isKnownRefusal,
+  type Overlap,
+  type RefusalAnswer,
+} from "./order-refusals";
 import { isOrderTryAgain } from "./try-again";
 
 /**
@@ -9,7 +13,8 @@ import { isOrderTryAgain } from "./try-again";
  * member: the database checks the role and the staff permissions, and its
  * answer comes back as it is. A lock that could not be had in time (55P03,
  * 57014, 40P01) is answered `try_again` with nothing written, as
- * lib/staff-booking.ts does; any other error is thrown.
+ * lib/staff-booking.ts does; any other error is answered as a refusal too
+ * (refusalOfError), never thrown.
  */
 
 // create_order() is reached only through lib/staff-booking.ts (bookAsStaff).
@@ -52,11 +57,26 @@ export async function orderCall(
   args: Record<string, unknown>,
 ): Promise<Answer> {
   const { data, error } = await db.rpc(fn as never, args as never);
-  if (error) {
-    if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
-    throw Object.assign(new Error(error.message), { code: error.code });
-  }
+  if (error) return refusalOfError(error);
   return data as unknown as Answer;
+}
+
+/**
+ * A database error as a refusal the screens say in words (review of PR
+ * 106: a raised error landed on "Something went wrong" and lost the
+ * draft). A lock not had in time is try_again; an error raised with one of
+ * the functions' own reasons as its message (invalid_request,
+ * invalid_charge, customer_not_found, …) is that reason; anything else is
+ * server_error, logged here with its code.
+ */
+export function refusalOfError(error: {
+  code?: string;
+  message: string;
+}): RefusalAnswer {
+  if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
+  if (isKnownRefusal(error.message)) return { ok: false, reason: error.message };
+  console.error("order function error", error.code, error.message);
+  return { ok: false, reason: "server_error" };
 }
 
 /**

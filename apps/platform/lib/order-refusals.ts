@@ -104,6 +104,10 @@ export const refusalReasons = [
   "chargeback_exceeds_payment",
   "write_off_not_kept",
   "credit_refunded",
+  // An error the database raised, and an answer lost on the way
+  "server_error",
+  "no_answer",
+  "off_step",
   // A return dated before now (20261207000100)
   "back_dated_not_allowed",
   "reason_needed",

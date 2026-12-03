@@ -8,7 +8,7 @@ import { planBookedCharges } from "@mango/core/booked-charges";
 import type { CouponSettings, DiscountRequest } from "@mango/core/discounts";
 import { quote, type QuoteInput, type QuoteLineInput } from "@mango/core/quote";
 import { snapshotQuote, type SnapshotContext } from "@mango/core/quote-snapshot";
-import { bookingChargeOf } from "@mango/booking/charges";
+import { bookingChargeOf, type ChargeLineRequest } from "@mango/booking/charges";
 import { editCharges, type StoredCharge } from "@mango/booking/order-edits";
 import { periodChargeOf } from "@mango/booking/rental-changes";
 import { describe, expect, it } from "vitest";
@@ -171,7 +171,7 @@ describe("a paid re-price is compared against the charges as stored", () => {
         tax_total: x.tax_total,
         rate_groups: x.rate_groups as StoredCharge["rate_groups"],
         allocated: x.total,
-        lines: x.lines.map((l) => ({
+        lines: (x.lines as ChargeLineRequest[]).map((l) => ({
           rental_id: `r${l.rental}`,
           kind: l.kind,
           product_id: l.product_id,
