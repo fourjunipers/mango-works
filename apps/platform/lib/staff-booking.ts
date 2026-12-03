@@ -336,7 +336,13 @@ export type StaffPlan = {
   /** The whole booking priced at once (what the screen shows as its lines). */
   quote: Extract<Quote, { ok: true }>;
   /** Each charge priced: the booking charge first, then later months. */
-  priced: { kind: "booking" | "period"; dueAt: Date; quote: Extract<Quote, { ok: true }> }[];
+  priced: {
+    kind: "booking" | "period";
+    dueAt: Date;
+    quote: Extract<Quote, { ok: true }>;
+    /** A later month: the long rental's line (its quote line id). */
+    rentalLineId: string | null;
+  }[];
   charges: (ChargeRequest | RentalChargeRequest)[];
   coupon: CouponOutcome | null;
   couponUse: CouponUse | null;
@@ -466,7 +472,12 @@ export async function planStaffBooking(
         line: Number(one.unpriced[0].lineId),
       };
     }
-    priced.push({ kind: planned.kind, dueAt: planned.dueAt, quote: one });
+    priced.push({
+      kind: planned.kind,
+      dueAt: planned.dueAt,
+      quote: one,
+      rentalLineId: planned.rentalLineId,
+    });
     // The quote's snapshot names only the lines on this charge.
     const snapshot = snapshotQuote(planned.quote, context);
     charges.push(

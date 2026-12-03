@@ -427,9 +427,12 @@ export function NewOrderForm({
                     {prices.charges.map((c, i) => (
                       <li key={i} className="flex justify-between gap-2">
                         <span>
-                          {i === 0
+                          {c.kind === "booking" || c.line === null
                             ? t("atBooking")
-                            : tP("chargeName.month", { n: i + 1 }) +
+                            : t("monthOf", {
+                                name: byId.get(lines[c.line]?.productId ?? "")?.name ?? "",
+                                n: c.month ?? i + 1,
+                              }) +
                               " · " +
                               t("dueOn", { date: f.date(c.dueAt) })}
                         </span>
@@ -447,6 +450,7 @@ export function NewOrderForm({
               currency={currency}
               timeZone={timeZone}
               className="rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+              quiet
             />
           )}
         </div>

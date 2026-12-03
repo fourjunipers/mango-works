@@ -26,7 +26,8 @@ export type DraftLine = {
 
 export type NewOrderDraft = {
   /** Staff orders are counter or phone orders: a read-only badge (§9.1). */
-  channel: "walk_in" | "phone";
+  /** A counter order: the only channel New order sends (§9.1: a read-only badge). */
+  channel: "walk_in";
   locationId: string;
   customerId: string | null;
   notes: string | null;
@@ -41,7 +42,9 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  * give, or null. The same checks run on the server before pricing.
  */
 export function draftProblem(draft: NewOrderDraft): string | null {
-  if (draft.channel !== "walk_in" && draft.channel !== "phone")
+  // New order books at the counter only; anything else sent is refused
+  // (review of PR 106: a tampered "phone" was stored).
+  if (draft.channel !== "walk_in")
     return "invalid_request";
   if (!UUID.test(draft.locationId)) return "location_needed";
   if (draft.customerId !== null && !UUID.test(draft.customerId))
@@ -77,7 +80,12 @@ export function stepOf(minutes: number): number {
 
 /**
  * The first line's default dates: from the next step on the shop's clock
- * (9:07 with a 15-minute step is 9:15) to the same time the next day.
+ * after now (9:07 with a 15-minute step is 9:15) to the same time on the
+ * clock the next day. Worked out on instants, so a repeated hour (the end
+ * of daylight saving) never gives a time already past, and a missing hour
+ * (its start) is stepped over; the return is the same wall-clock time a
+ * day later, or 24 hours later when that time does not exist (review of
+ * PR 106).
  */
 export function defaultDates(
   now: Date,
@@ -85,18 +93,24 @@ export function defaultDates(
   stepMinutes: number,
 ): { pickupAt: string; returnAt: string } {
   const step = stepOf(stepMinutes);
-  const [date, time] = toLocalInput(now, timeZone).split("T");
-  const [h, m] = time.split(":").map(Number);
-  const minutes = Math.ceil((h * 60 + m + 1) / step) * step;
-  const day = new Date(`${date}T00:00:00Z`);
-  day.setUTCMinutes(minutes);
-  const local = day.toISOString().slice(0, 16);
-  const start = fromLocalInput(local, timeZone) ?? now;
+  // The next whole minute after now, then minute by minute (at most an
+  // hour) to the first one on the step by the shop's clock.
+  let start = new Date(Math.floor(now.getTime() / 60_000) * 60_000 + 60_000);
+  for (let i = 0; i <= 60; i++) {
+    const [, time] = toLocalInput(start, timeZone).split("T");
+    const [h, m] = time.split(":").map(Number);
+    if ((h * 60 + m) % step === 0) break;
+    start = new Date(start.getTime() + 60_000);
+  }
+  const local = toLocalInput(start, timeZone);
   const nextDay = new Date(`${local}:00Z`);
   nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const wall = nextDay.toISOString().slice(0, 16);
+  const back = fromLocalInput(wall, timeZone);
   const end =
-    fromLocalInput(nextDay.toISOString().slice(0, 16), timeZone) ??
-    new Date(start.getTime() + 86_400_000);
+    back && toLocalInput(back, timeZone) === wall
+      ? back
+      : new Date(start.getTime() + 86_400_000);
   return { pickupAt: start.toISOString(), returnAt: end.toISOString() };
 }
 
@@ -124,8 +138,19 @@ export type PricedDraft = {
   taxInclusive: boolean;
   /** Never in the total or what is due (decision 37). */
   deposit: number;
-  /** The charges as they will be stored: the booking, then each later month (§6.3). */
-  charges: { kind: "booking" | "period"; dueAt: string; total: number }[];
+  /**
+   * The charges as they will be stored: the booking, then each later month
+   * (§6.3). A later month names its long rental (the draft line) and its
+   * number among that rental's own months (two long rentals each count
+   * from Month 2).
+   */
+  charges: {
+    kind: "booking" | "period";
+    dueAt: string;
+    total: number;
+    line: number | null;
+    month: number | null;
+  }[];
   /** The coupon's outcome when a code was given. */
   coupon: { applied: boolean; amount: number } | null;
 };
@@ -133,41 +158,63 @@ export type PricedDraft = {
 const n = (v: bigint) => Number(v);
 
 /**
- * The plan as the screen shows it. A draft line of N bikes is one quote
- * line (`String(index)`) priced for N; the lines are read by that id.
+ * The plan as the screen shows it: **what will be stored**, the sum of the
+ * planned charges, each priced and rounded on its own as store_charges()
+ * keeps it (a percentage coupon or VAT on top rounds per month, so one
+ * quote of the whole booking can differ by a minor unit; review of PR 106).
+ * A draft line of N bikes is one quote line (`String(index)`) priced for
+ * N; a long rental's months keep its id, so a line's amount is the sum of
+ * its pieces.
  */
 export function pricedDraftOf(
   planned: {
     quote: Priced;
-    priced: { kind: "booking" | "period"; dueAt: Date; quote: Priced }[];
+    priced: {
+      kind: "booking" | "period";
+      dueAt: Date;
+      quote: Priced;
+      rentalLineId?: string | null;
+    }[];
     coupon: { applied: boolean } | null;
     couponUse: { amount: bigint } | null;
     taxInclusive: boolean;
   },
   draft: Pick<NewOrderDraft, "lines">,
 ): PricedDraft {
-  const byId = new Map(planned.quote.lines.map((l) => [l.id, l]));
+  const pieces = planned.priced.flatMap((c) => c.quote.lines);
+  const sum = (id: string, pick: (l: Priced["lines"][number]) => bigint) =>
+    pieces.filter((l) => l.id === id).reduce((s, l) => s + pick(l), BigInt(0));
+  const vat = new Map<number, bigint>();
+  for (const c of planned.priced)
+    for (const g of c.quote.taxGroups)
+      vat.set(g.rateBp, (vat.get(g.rateBp) ?? BigInt(0)) + g.vat);
+  const months = new Map<string, number>();
   return {
-    lines: draft.lines.map((_, i) => {
-      const line = byId.get(String(i));
+    lines: draft.lines.map((_, i) => ({
+      amount: n(sum(String(i), (l) => l.amount)),
+      listPrice: n(sum(String(i), (l) => l.listPrice)),
+      discount: n(sum(String(i), (l) => l.discount)),
+    })),
+    total: n(planned.priced.reduce((s, c) => s + c.quote.totals.total, BigInt(0))),
+    net: n(planned.priced.reduce((s, c) => s + c.quote.totals.net, BigInt(0))),
+    vat: [...vat]
+      .filter(([, amount]) => amount !== BigInt(0))
+      .sort(([a], [b]) => a - b)
+      .map(([rateBp, amount]) => ({ rateBp, amount: n(amount) })),
+    taxInclusive: planned.taxInclusive,
+    deposit: n(planned.priced.reduce((s, c) => s + c.quote.deposit.amount, BigInt(0))),
+    charges: planned.priced.map((c) => {
+      const line = c.kind === "period" && c.rentalLineId ? c.rentalLineId : null;
+      const month = line === null ? null : (months.get(line) ?? 1) + 1;
+      if (line !== null) months.set(line, month!);
       return {
-        amount: line ? n(line.amount) : 0,
-        listPrice: line ? n(line.listPrice) : 0,
-        discount: line ? n(line.discount) : 0,
+        kind: c.kind,
+        dueAt: c.dueAt.toISOString(),
+        total: n(c.quote.totals.total),
+        line: line === null ? null : Number(line),
+        month,
       };
     }),
-    total: n(planned.quote.totals.total),
-    net: n(planned.quote.totals.net),
-    vat: planned.quote.taxGroups
-      .filter((g) => g.vat !== BigInt(0))
-      .map((g) => ({ rateBp: g.rateBp, amount: n(g.vat) })),
-    taxInclusive: planned.taxInclusive,
-    deposit: n(planned.quote.deposit.amount),
-    charges: planned.priced.map((c) => ({
-      kind: c.kind,
-      dueAt: c.dueAt.toISOString(),
-      total: n(c.quote.totals.total),
-    })),
     coupon: planned.coupon
       ? {
           applied: planned.coupon.applied,

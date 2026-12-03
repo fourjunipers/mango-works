@@ -184,8 +184,8 @@ describe("New order's draft", () => {
     expect(stepOf(0)).toBe(15);
   });
 
-  it("reads the server's plan into what the screen shows, the deposit apart", () => {
-    const priced = (total: number) => ({
+  it("shows what will be stored: the planned charges added up, the deposit apart, each long rental's months its own", () => {
+    const priced = (total: number, deposit = 0) => ({
       ok: true as const,
       lines: [
         {
@@ -216,14 +216,17 @@ describe("New order's draft", () => {
         vat: BigInt(70),
         total: BigInt(total),
       },
-      deposit: { amount: BigInt(500000), setting: { mode: "none" as const }, from: "shop" as const },
+      deposit: { amount: BigInt(deposit), setting: { mode: "none" as const }, from: "shop" as const },
     });
     const shown = pricedDraftOf(
       {
-        quote: priced(3000),
+        // One quote of the whole booking rounds differently: never shown.
+        quote: priced(3001, 500000),
         priced: [
-          { kind: "booking", dueAt: new Date("2026-12-05T03:00:00Z"), quote: priced(1000) },
-          { kind: "period", dueAt: new Date("2027-01-05T03:00:00Z"), quote: priced(2000) },
+          { kind: "booking", dueAt: new Date("2026-12-05T03:00:00Z"), quote: priced(1000, 500000), rentalLineId: null },
+          { kind: "period", dueAt: new Date("2027-01-05T03:00:00Z"), quote: priced(2000), rentalLineId: "0" },
+          { kind: "period", dueAt: new Date("2027-01-09T03:00:00Z"), quote: priced(2000), rentalLineId: "1" },
+          { kind: "period", dueAt: new Date("2027-02-05T03:00:00Z"), quote: priced(2000), rentalLineId: "0" },
         ],
         coupon: { applied: true },
         couponUse: { amount: BigInt(100) },
@@ -232,15 +235,17 @@ describe("New order's draft", () => {
       { lines: [line()] },
     );
     expect(shown).toEqual({
-      lines: [{ amount: 3000, listPrice: 3100, discount: 100 }],
-      total: 3000,
-      net: 2930,
-      vat: [{ rateBp: 700, amount: 70 }],
+      lines: [{ amount: 7000, listPrice: 7400, discount: 400 }],
+      total: 7000,
+      net: 7000 - 4 * 70,
+      vat: [{ rateBp: 700, amount: 4 * 70 }],
       taxInclusive: true,
       deposit: 500000,
       charges: [
-        { kind: "booking", dueAt: "2026-12-05T03:00:00.000Z", total: 1000 },
-        { kind: "period", dueAt: "2027-01-05T03:00:00.000Z", total: 2000 },
+        { kind: "booking", dueAt: "2026-12-05T03:00:00.000Z", total: 1000, line: null, month: null },
+        { kind: "period", dueAt: "2027-01-05T03:00:00.000Z", total: 2000, line: 0, month: 2 },
+        { kind: "period", dueAt: "2027-01-09T03:00:00.000Z", total: 2000, line: 1, month: 2 },
+        { kind: "period", dueAt: "2027-02-05T03:00:00.000Z", total: 2000, line: 0, month: 3 },
       ],
       coupon: { applied: true, amount: 100 },
     });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import {
   refusalWords,
@@ -20,14 +21,27 @@ export function RefusalMessage({
   currency,
   timeZone,
   className,
+  quiet = false,
 }: {
   refusal: RefusalAnswer;
   overlap?: Overlap | null;
   currency: string;
   timeZone: string;
   className?: string;
+  /** A note while typing (the live price): neither scrolled to nor focused. */
+  quiet?: boolean;
 }) {
   const t = useTranslations("OrderActions.refusal");
+  // Where the member is looking: on a phone the form above can be taller
+  // than the screen, so the refusal is brought into view and takes the
+  // focus (a screen reader reads it; review of PR 106).
+  const box = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || quiet) return;
+    el.scrollIntoView({ block: "center" });
+    el.focus({ preventScroll: true });
+  }, [refusal, quiet]);
   const f = useOrderFormat(currency, timeZone);
   const words = refusalWords(refusal, { time: f.when, money: f.money });
   const text =
@@ -48,6 +62,8 @@ export function RefusalMessage({
         : t(words.key, words.values);
   return (
     <p
+      ref={box}
+      tabIndex={-1}
       role="alert"
       data-testid="refusal"
       data-reason={refusal.reason}

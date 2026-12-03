@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planBookedCharges, type BookedPlan } from "./booked-charges";
 import type { CouponSettings, DiscountRequest } from "./discounts";
 import {
+  depositSettingFor,
   lineDeposits,
   quote,
   type QuoteInput,
@@ -226,15 +227,48 @@ describe("planBookedCharges (decision 17, M8)", () => {
       0n,
       0n,
     ]);
+    // The setting in force on the first charge (the order's, else the
+    // customer's, else the shop's), as quote() reads it.
     const first = plan.charges[0].quote;
-    expect(first.deposit.shop).toEqual({
-      mode: "per_product",
-      amount: thb("2000"),
-    });
-    expect(lineDeposits(first.deposit.shop, first.lines)).toEqual([
+    const inForce = depositSettingFor(first.deposit).setting;
+    expect(inForce).toEqual({ mode: "per_product", amount: thb("2000") });
+    expect(lineDeposits(inForce, first.lines)).toEqual([
       thb("2000"),
       thb("2000"),
     ]);
+  });
+
+  it("a customer's or an order's own deposit setting still wins over the shop's per vehicle", () => {
+    const deposits = (deposit: QuoteInput["deposit"]) =>
+      planned(planBookedCharges(request(75, { deposit }))).charges.map(
+        (c) => priced(c.quote).deposit.amount,
+      );
+    const shop = { mode: "per_product" as const, amount: thb("2000") };
+    expect(deposits({ shop, customer: { mode: "none" } })).toEqual([
+      0n,
+      0n,
+      0n,
+    ]);
+    expect(
+      deposits({
+        shop,
+        order: { mode: "fixed_per_order", amount: thb("7000") },
+      }),
+    ).toEqual([thb("7000"), 0n, 0n]);
+    expect(deposits({ shop: { mode: "none" }, customer: shop })).toEqual([
+      thb("2000"),
+      0n,
+      0n,
+    ]);
+    // ... and each vehicle's line carries it (the customer's per vehicle).
+    const first = planned(
+      planBookedCharges(
+        request(75, { deposit: { shop: { mode: "none" }, customer: shop } }),
+      ),
+    ).charges[0].quote;
+    expect(
+      lineDeposits(depositSettingFor(first.deposit).setting, first.lines),
+    ).toEqual([thb("2000")]);
   });
 
   it("flat-fee extras go on the first charge; time-priced extras follow each month", () => {

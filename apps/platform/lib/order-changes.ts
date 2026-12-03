@@ -48,6 +48,7 @@ import { readOrderView, readStoredCharges } from "./order-data";
 import type { OrderViewRead } from "./order-view-read";
 import {
   addedDeposit,
+  mergedCharge,
   discountTo,
   extensionPeriods,
   isLate,
@@ -1276,16 +1277,15 @@ export async function repriceBooking(
     }));
     charges = planned;
   } else {
-    // A charge with money stays: the whole booking as one quote, and the
-    // difference beside what is kept.
-    const snapshot = snapshotQuote(
-      { ...request.quote, discounts: decided.decision.discounts },
-      context,
-    );
-    const next = bookingChargeOf(snapshot, (id) => Number(id));
+    // A charge with money stays, and the difference beside what is kept:
+    // the difference from the planned charges as they would be stored, all
+    // together (mergedCharge), not from one quote of the whole booking,
+    // which a percentage coupon or VAT on top rounds differently by a minor
+    // unit (a stray difference charge; review of PR 106).
+    const next = mergedCharge(planned);
     const edit = editCharges(
       current,
-      next as unknown as SentCharge,
+      next,
       (id) => rentalIndexOf(ctx, id),
       ctx.now.toISOString(),
     );

@@ -9,6 +9,8 @@
 import { LONG_RENTAL_DAYS } from "@mango/core/booked-charges";
 import { divideHalfUp } from "@mango/core/price-list";
 import { vatFor, type DepositSetting } from "@mango/core/quote";
+import type { Json } from "@mango/core/quote-snapshot";
+import type { SentCharge } from "@mango/booking/order-edits";
 import { rentalDays } from "@mango/core/rental-days";
 import type { SwapAmounts } from "@mango/core/rental-period";
 import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
@@ -242,4 +244,39 @@ export function returnRequest(input: {
     else if (input.charge) request.late_charge = input.charge;
   }
   return request;
+}
+
+/**
+ * Charges as one, for editCharges()' comparison: their totals, VAT and
+ * deposits added, their rate groups added by rate, their lines together.
+ * Each figure is what store_charges() would keep for them separately.
+ */
+export function mergedCharge(
+  charges: readonly { total: string; tax_total: string; deposit?: string; rate_groups: Json; snapshot: Json; lines: Record<string, Json>[] }[],
+): SentCharge {
+  const big = (v: Json | undefined) => BigInt(typeof v === "string" || typeof v === "number" ? v : 0);
+  const groups = new Map<number | null, Record<string, bigint>>();
+  for (const c of charges)
+    for (const g of (c.rate_groups ?? []) as Record<string, Json>[]) {
+      const rate = typeof g.rate_bp === "number" ? g.rate_bp : null;
+      const at = groups.get(rate) ?? { base: ZERO, net: ZERO, vat: ZERO, gross: ZERO };
+      for (const k of ["base", "net", "vat", "gross"]) at[k] += big(g[k]);
+      groups.set(rate, at);
+    }
+  return {
+    kind: "booking",
+    priced_at: "",
+    total: charges.reduce((s, c) => s + BigInt(c.total), ZERO).toString(),
+    tax_total: charges.reduce((s, c) => s + BigInt(c.tax_total), ZERO).toString(),
+    deposit: charges.reduce((s, c) => s + BigInt(c.deposit ?? "0"), ZERO).toString(),
+    rate_groups: [...groups].map(([rate_bp, g]) => ({
+      rate_bp,
+      base: g.base.toString(),
+      net: g.net.toString(),
+      vat: g.vat.toString(),
+      gross: g.gross.toString(),
+    })),
+    snapshot: charges[0]?.snapshot ?? {},
+    lines: charges.flatMap((c) => c.lines),
+  };
 }
