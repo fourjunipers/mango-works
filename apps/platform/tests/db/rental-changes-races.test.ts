@@ -480,6 +480,16 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
             ),
           ).toBe(true);
         } else {
+          // The swap gives way only to the move (deposit follow-ups item 5):
+          // the move was taken, and the swap answered try_again (it read
+          // before or after the move landed) or unit_busy (the old bike's
+          // row, asked for without waiting). Never a raise.
+          expect(raced[1].answer, JSON.stringify(raced)).toMatchObject({
+            ok: true,
+          });
+          expect(["try_again", "unit_busy"], JSON.stringify(raced)).toContain(
+            raced[0].answer!.reason,
+          );
           expect(status).toBe("active");
           expect(rentalReservations(b.rentalIds[0])).toBe(
             `out:${old.units[0]}`,
@@ -860,6 +870,60 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
         reason: "try_again",
       });
       expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
+    }
+  });
+
+  // Deposit follow-ups, item 5: the race below ("a breakdown swap into
+  // repair against a move_unit() of the old bike") raised invalid_charge
+  // about 1 run in 3, when the move committed before the swap read anything:
+  // the swap's credit line names the product the caller saw (the old bike's,
+  // as its period line has it), and the unlocked check compared it with the
+  // reservation, which the move had already taken to its new product. A
+  // stale view, answered try_again with nothing written; sent again with the
+  // product the reservation names now, the swap is taken.
+  it("swap_rental_unit priced before a move_unit() of the old bike that committed first: try_again, nothing written; sent again as it is now, taken", async () => {
+    for (const shop of shops) {
+      const old = await vehicle(shop);
+      const target = await vehicle(shop);
+      const elsewhere = await vehicle(shop, 0);
+      const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
+      const at = new Date(Date.now() - 1000);
+      const moved = parsed(
+        sql(`
+          select set_config('request.jwt.claims', '${claims(shop.members.owner.id)}', false);
+          select platform.move_unit('${shop.id}', '${old.units[0]}', '${elsewhere.id}', '${shop.locationId}')::text;`),
+      );
+      expect(moved.answer, JSON.stringify(moved)).toMatchObject({ ok: true });
+      const charges = chargesOf(b.orderId).length;
+      const swap = (credited: string) =>
+        parsed(
+          sql(`
+            select set_config('request.jwt.claims', '${claims(shop.members.staff.id)}', false);
+            select ${swapCall(
+              shop,
+              b,
+              { product: credited, unit: old.units[0] },
+              { product: target.id, unit: target.units[0] },
+              at,
+            )}::text;`),
+        );
+      const stale = swap(old.id);
+      expect(stale.failed).toBe("");
+      expect(stale.answer).toEqual({ ok: false, reason: "try_again" });
+      expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
+      expect(chargesOf(b.orderId)).toHaveLength(charges);
+      expect(stockInStep(b.orderId)).toBe(true);
+      // A product that is neither the reservation's nor the credited
+      // period's is still the caller's mistake.
+      const wrong = swap(target.id);
+      expect(wrong.failed).toContain("invalid_charge");
+      // As it is now: the reservation's product.
+      const again = swap(elsewhere.id);
+      expect(again.failed).toBe("");
+      expect(again.answer, JSON.stringify(again)).toMatchObject({ ok: true });
+      expect(
+        rentalReservations(b.rentalIds[0]).endsWith(`out:${target.units[0]}`),
+      ).toBe(true);
     }
   });
 
