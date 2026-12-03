@@ -14,6 +14,7 @@ import {
   order,
   pickUp,
   returnRental,
+  service,
   vehicle,
 } from "./order-status";
 
@@ -32,6 +33,21 @@ const editReturnTime = (on: boolean) =>
   sql(
     `update platform.tenants set staff_can_edit_return_time = ${on}, staff_can_waive_late_charge = false where id = '${shop.id}';`,
   );
+
+/** This moment by the database's clock, which judges "before now". */
+const dbNow = () =>
+  Number(sql(`select round(extract(epoch from clock_timestamp()) * 1000)::bigint;`).out.split(/\s+/).pop());
+
+/** A rental picked up ten hours ago and due back ten hours from now: on time. */
+async function onTimeOut() {
+  const bike = await vehicle(shop, 1);
+  const booked = await order(shop, [
+    { product: bike.id, from: minutes(-600), to: minutes(600), unit: bike.units[0] },
+  ]);
+  expect((await answer(pickUp(shop.members.staff.db, shop, booked.orderId))).ok).toBe(true);
+  sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${booked.orderId}';`);
+  return booked;
+}
 
 /** A rental picked up ten hours ago and due back three hours ago: late now. */
 async function lateOut() {
@@ -139,6 +155,37 @@ describe("a return dated before now", () => {
       );
       expect(back, String(at)).toMatchObject({ ok: true });
     }
+  });
+
+  it("is refused to the server, which edits no return time, reason or not (re-check of PR 106)", async () => {
+    editReturnTime(true);
+    const booked = await lateOut();
+    const back = await answer(
+      returnRental(service, shop, booked.orderId, booked.rentalIds[0], {
+        returned_at: minutes(-170).toISOString(),
+        reason: "Entered late",
+      }),
+    );
+    expect(back).toEqual({ ok: false, reason: "back_dated_not_allowed" });
+  });
+
+  it("starts just past two minutes by the database's clock: inside is now, past is back-dated (re-check of PR 106)", async () => {
+    editReturnTime(false);
+    const staff = shop.members.staff.db;
+    const past = await onTimeOut();
+    const refused = await answer(
+      returnRental(staff, shop, past.orderId, past.rentalIds[0], {
+        returned_at: new Date(dbNow() - 125_000).toISOString(),
+      }),
+    );
+    expect(refused).toEqual({ ok: false, reason: "back_dated_not_allowed" });
+    const inside = await onTimeOut();
+    const taken = await answer(
+      returnRental(staff, shop, inside.orderId, inside.rentalIds[0], {
+        returned_at: new Date(dbNow() - 100_000).toISOString(),
+      }),
+    );
+    expect(taken).toMatchObject({ ok: true, late: false });
   });
 
   it("refuses a reason that is not text or is too long", async () => {
