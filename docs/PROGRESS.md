@@ -55,7 +55,7 @@ Follow-ups found by the Fable reviews of PR 102 (stage 6), PR 103 (stage 7) and 
 
 **No survivors.**
 
-CHECKS_HERE
+**Checks (local stack, 3 Dec 2026).** On a fresh reset (79 migrations): the full DB suite, before Mark's rule of 3 Dec 2026 (no full suite locally; CI runs it): **1260 of 1260, 55 files** (a first run found the no-rental case of item 4, fixed with its own test, and three timing failures from another stack's suite running beside it, green alone). **The race file `rental-changes-races.test.ts`, whole, 20 times: 20 of 20**, after two test-only fixes to stage 6's races that the loop showed (both were refusals with nothing written, which the tests did not yet accept): a swap that loses to an extension of the same rental answers `charges_changed` (2 in 20), now in `CLEAN`; a `return_rental` that loses to the swap answers `try_again` (1 in 20) and is sent again. Runs cut off when Docker Desktop was stopped at about 18:00 to compact its disk were thrown away and the loop started again. Unit tests (all workspaces), typecheck and lint: green. CI runs the full suite on the pushed head.
 
 **Local set-up.** This worktree (`.claude/worktrees/deposit-follow-up`) has its own stack, `Bike_Booking_deposit_fix`, on ports 636xx (API 63621, database 63622, shadow 63620, Studio 63623, mail 63624, analytics 63627, pooler 63629, inspector 63683), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. The stage 9 stack on 634xx and faregoblin's were left alone. **No new Thai-facing strings.**
 

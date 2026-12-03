@@ -528,7 +528,28 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
           },
         ]);
         settled(raced);
-        expect(raced[1].answer!.ok, JSON.stringify(raced)).toBe(true);
+        // return_rental reads the rental's reservations before its locks and
+        // answers try_again, nothing written, when a swap committed first has
+        // replaced the one it read (stage 4's re-read). Sent again, it returns
+        // the bike that is out now. Seen 1 in 20 runs.
+        if (!raced[1].answer!.ok) {
+          expect(raced[1].answer!.reason, JSON.stringify(raced)).toBe(
+            "try_again",
+          );
+          expect(raced[0].answer!.ok, JSON.stringify(raced)).toBe(true);
+          expect(
+            (
+              await answer(
+                returnRental(
+                  shop.members.manager.db,
+                  shop,
+                  b.orderId,
+                  b.rentalIds[0],
+                ),
+              )
+            ).ok,
+          ).toBe(true);
+        }
         expect(reservationStates(b.orderId).includes("out")).toBe(false);
         if (raced[0].answer!.ok) {
           expect(rentalReservations(b.rentalIds[0])).toBe(
