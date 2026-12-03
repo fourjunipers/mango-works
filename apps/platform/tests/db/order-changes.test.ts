@@ -22,6 +22,9 @@ import {
   type ChangeContext,
 } from "@/lib/order-changes";
 import { nowSent } from "@/lib/order-change-rules";
+import { isKnownRefusal, refusalWords } from "@/lib/order-refusals";
+import en from "../../messages/en.json";
+import th from "../../messages/th.json";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { customer, minutes, name, vehicle } from "./order-status";
@@ -512,6 +515,59 @@ describe("swap", () => {
       expect(swap.total).toBe(0);
       expect((await money(o.orderId)).balance).toBe(paid ? 0 : thb(900));
     });
+});
+
+/** The swap options the shop offers (Settings › Orders, stage 8's writer). */
+async function swapOptions(options: string[]) {
+  const { data, error } = await shop.members.owner.db.rpc("save_order_settings", {
+    p_tenant_id: shop.id,
+    p_settings: { swap_options: options, swap_default: "remainder" } as never,
+  });
+  if (error || !(data as { ok?: boolean } | null)?.ok)
+    throw new Error(error?.message ?? JSON.stringify(data));
+}
+
+describe("a manual swap price without staff_can_change_price (PR 107's refusal, in words here)", () => {
+  it("is refused price_change_not_allowed, which the order page says in English and Thai", async () => {
+    await settings({ deposit_mode: "none" });
+    await swapOptions(["remainder", "manual"]);
+    sql(`update platform.tenants set staff_can_change_price = false where id = '${shop.id}';`);
+    try {
+      const start = minutes(-60);
+      const o = await book([{ product: bike.id, start, end: new Date(start.getTime() + 3 * DAY) }]);
+      await pickUp(o.orderId);
+      const ctx = await ctxOf(o.orderId);
+      const at = nowSent();
+      const offered = await swapUnitsFor(ctx, o.rentalIds[0], at);
+      const built = await swapFor(ctx, o.rentalIds[0], at, {
+        unitId: offered.find((u) => u.productId === bike.id)!.unitId,
+        option: "manual",
+        manualExtra: thb(100),
+        manualReason: "Agreed at the counter",
+        leftover: "credit",
+        repair: false,
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const answer = await call("swap_rental_unit", {
+        p_order_id: o.orderId,
+        p_rental_id: o.rentalIds[0],
+        p_request: built.request,
+      });
+      expect(answer).toEqual({ ok: false, reason: "price_change_not_allowed" });
+      expect(isKnownRefusal(answer.reason!)).toBe(true);
+      const words = refusalWords(answer as { ok: false; reason: string }, {
+        time: (iso) => iso,
+        money: (m) => String(m),
+      });
+      expect(words.key).toBe("price_change_not_allowed");
+      expect(en.OrderActions.refusal.price_change_not_allowed).toMatch(/permission to change prices/);
+      expect(th.OrderActions.refusal.price_change_not_allowed).toMatch(/สิทธิ์เปลี่ยนราคา/);
+      expect(charges(o.orderId).some((c) => c.kind === "swap")).toBe(false);
+    } finally {
+      sql(`update platform.tenants set staff_can_change_price = true where id = '${shop.id}';`);
+      await swapOptions(["remainder"]);
+    }
+  });
 });
 
 describe("re-pricing a booking (change dates)", () => {
