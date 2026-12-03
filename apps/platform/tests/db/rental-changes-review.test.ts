@@ -64,19 +64,24 @@ afterAll(async () => {
 async function withExtra(from: number, to: number, charged = 3000) {
   const bike = await vehicle(shop);
   const helmet = await gear(shop);
+  // The clock is read once: the helmet must end with its bike to the
+  // millisecond. Two minutes(to) calls a millisecond apart gave the helmet
+  // a later end, and extend_rental then rightly left it out (CI run 350).
+  const starts = minutes(from);
+  const ends = minutes(to);
   const b = await order(
     shop,
     [
       {
         product: bike.id,
-        from: minutes(from),
-        to: minutes(to),
+        from: starts,
+        to: ends,
         unit: bike.units[0],
       },
       {
         product: helmet,
-        from: minutes(from),
-        to: minutes(to),
+        from: starts,
+        to: ends,
         parent: 0,
         type: "gear",
       },
@@ -92,6 +97,12 @@ async function withExtra(from: number, to: number, charged = 3000) {
     .out.split("\n")
     .pop()!
     .split(",");
+  // The scene the tests mean: the helmet ends with its bike.
+  expect(
+    sql(
+      `select count(distinct ends_at) from platform.rentals where order_id = '${b.orderId}';`,
+    ).out,
+  ).toBe("1");
   return {
     bike,
     helmet,

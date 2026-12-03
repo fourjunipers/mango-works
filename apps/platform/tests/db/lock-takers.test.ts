@@ -1,0 +1,219 @@
+/**
+ * "A test that lists every function taking advisory or row locks and fails
+ * on one not in a reviewed list" (docs/phase-3-plan.md §4.4). Added in
+ * stage 8 (migration 20261205000100), with every function that took locks
+ * before it listed as found, each pointing at where its lock order is
+ * written down.
+ *
+ * A function takes locks here when its body (comments out) asks for one
+ * itself: an advisory lock (pg_advisory_*, pg_try_advisory_*), the lock
+ * helpers (lock_product_stock, lock_products_stock, lock_units,
+ * lock_order_stock), or a row-locking clause (`for update`, `for no key
+ * update`, `for share`, `for key share`, `skip locked`, `nowait`). Not the
+ * locks an UPDATE, a DELETE or a foreign key takes by itself.
+ *
+ * A new function that takes locks fails this test until its lock order has
+ * been reviewed against root CLAUDE.md › Lock order and §4.3's table, and a
+ * line is added here; a listed function that no longer takes locks (or is
+ * gone) fails it too, so the list stays true.
+ */
+import { describe, expect, it } from "vitest";
+import { sql } from "./helpers";
+
+const ROOT = "Lock order in root CLAUDE.md and plan §4.3";
+
+/** Reviewed lock takers: where each one's lock order is written down. */
+const REVIEWED: Record<string, string> = {
+  // ---- The lock helpers themselves (class 1, class 2, plan §4.2).
+  "platform_private.lock_product_stock":
+    "Class 1, one product-and-location key (root CLAUDE.md, lock order 1).",
+  "platform_private.lock_products_stock":
+    "Class 1, keys sorted (root CLAUDE.md, lock order 1).",
+  "platform_private.lock_units":
+    "Class 2, keys sorted by hashtext (root CLAUDE.md, lock order 2).",
+  "platform_private.lock_order_stock":
+    "Class 1 from an order's live reservations, read again (stage 4, 20261201000100).",
+
+  // ---- The booking core and the order functions (Phase 3 stages 2b to 6).
+  "platform_private.reserve_core": `${ROOT}: create_order and the order functions' core.`,
+  "platform_private.confirm_hold": `${ROOT}: the confirm_hold core.`,
+  "platform_private.cancel_reservation": `${ROOT}: the cancel core.`,
+  "platform_private.assign_units": `${ROOT}: the assign_units core.`,
+  "platform_private.settle_order_hold": `${ROOT}: a run-out hold, under the order's row its caller holds.`,
+  "platform_private.void_order_charges": `${ROOT}: the whole-order void, under the order's row.`,
+  "platform_private.keep_written_off_credit": `${ROOT}: ledger rows under the order's row.`,
+  "platform.save_order": `${ROOT}: the order edits (stage 5).`,
+  "platform.change_rental_dates": `${ROOT}: the order edits (stage 5).`,
+  "platform.cancel_rental": `${ROOT}: the order edits (stage 5).`,
+  "platform.unreserve_order": `${ROOT}: the order edits (stage 5).`,
+  "platform.restore_order": `${ROOT}: the order edits (stage 5).`,
+  "platform.swap_order_coupon": `${ROOT}: both coupon rows in id order (stage 5).`,
+  "platform.pick_up": `${ROOT}: the six status functions (stage 4).`,
+  "platform.revert_pickup": `${ROOT}: the six status functions (stage 4).`,
+  "platform.return_rental": `${ROOT}: the six status functions (stage 4).`,
+  "platform.revert_return": `${ROOT}: the six status functions (stage 4).`,
+  "platform.unarchive_order": `${ROOT}: the six status functions (stage 4).`,
+  "platform_private.archive_core": `${ROOT}: the six status functions (stage 4); the 7-day job calls it under the order's row with no live reservation (stage 8).`,
+  "platform.extend_rental": `${ROOT}: rental changes (stage 6).`,
+  "platform.swap_rental_unit": `${ROOT}: rental changes (stage 6).`,
+  "platform.return_early": `${ROOT}: rental changes (stage 6).`,
+  "platform.edit_return_time": `${ROOT}: the order's row only (stage 6).`,
+
+  // ---- The ledger: the order's row only (stage 3).
+  "platform_private.record_payment":
+    "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform_private.record_refund":
+    "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform_private.record_deposit":
+    "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform_private.record_chargeback":
+    "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform_private.record_reversal":
+    "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform_private.write_off_credit":
+    "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform_private.apply_order_credit":
+    "Takes the order's row its caller already holds (root CLAUDE.md, ⚑ 4).",
+
+  // ---- Units, products, the sweep (Phase 2, Phase 3 stage 1).
+  "platform.move_unit": `${ROOT}: one unit per transaction, the marker (stage 1).`,
+  "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
+  "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement.`,
+  "platform_private.units_busy_on_delete":
+    "A unit's lock without waiting, or unit_busy (root CLAUDE.md).",
+  "platform_private.units_counts_after_update":
+    "Every affected product row once, in id order (root CLAUDE.md, stage 1).",
+  "platform_private.units_counts_after_delete":
+    "Every affected product row once, in id order (root CLAUDE.md, stage 1).",
+  "platform_private.units_product_not_retired":
+    "The new product's row `for share` (Phase 2; stage 1 §4.1).",
+  "platform_private.clamp_product_counts":
+    "A product's row and its listing, as the counts triggers take them (Phase 2).",
+  "platform_private.stock_movements_guard":
+    "The product-and-location lock inside the insert (plan §3.4).",
+  "platform.report_gear_problem":
+    "Product-and-location lock, then lock_units() over all its units (root CLAUDE.md).",
+  "platform.resolve_unit_problem":
+    "A gear problem's units, as report_gear_problem takes them (Phase 2).",
+  "platform.update_unit_problem":
+    "A gear problem's units, as report_gear_problem takes them (Phase 2).",
+  "platform.set_stock_quantity":
+    "Product-and-location lock, then lock_units() over all its units (root CLAUDE.md).",
+  "platform.create_general_product":
+    "Its product's stock lock while its first stock is written (Phase 2).",
+  "platform.move_product":
+    "Product rows for its move, in id order (Phase 2 products rework).",
+  "platform.reset_product_order":
+    "Product rows for the order of the list (Phase 2).",
+  "platform_private.release_expired_holds":
+    "The hold sweep: expired holds' products, sorted; no timeout (root CLAUDE.md).",
+  "platform_private.expire_holds":
+    "The hold sweep's rows: reservations, blocks, redemptions (root CLAUDE.md).",
+  "platform.review_catalog_request":
+    "Products in id order, then the catalog entry (root CLAUDE.md).",
+  "platform.submit_product_to_catalog":
+    "The product's row, then its catalog request (Phase 2).",
+
+  // ---- Listings, coupons, settings, pricing (Phase 2).
+  "platform.save_listing":
+    "The product's row, then its listing (root CLAUDE.md).",
+  "platform.disconnect_listing":
+    "The product's row, then its listing (Phase 2).",
+  "platform.change_listing_entry":
+    "The product's row, then its listing (Phase 2).",
+  "platform_private.listing_clear":
+    "A listing's row under its product's (Phase 2).",
+  "platform_private.product_listings_guard":
+    "The listing's product row (Phase 2).",
+  "platform.save_coupon": "The coupon's row, then its links (root CLAUDE.md).",
+  "platform.save_product_extras":
+    "The vehicle's row, the extras' rows, the list (root CLAUDE.md).",
+  "platform.save_booking_rules":
+    "The shop's row, its places', its vehicles' (root CLAUDE.md).",
+  "platform.save_customer":
+    "Its one customer row `for no key update` (root CLAUDE.md, lock order 3.6).",
+  "platform.save_location_hours":
+    "The place's row while its hours are rewritten (Phase 2).",
+  "platform.save_price_rule": "Its price list's rows (Phase 2 pricing).",
+  "platform.save_price_template": "Its price list's rows (Phase 2 pricing).",
+  "platform.delete_price_template": "Its price list's rows (Phase 2 pricing).",
+  "platform.save_pricing_settings": "The shop's pricing row (Phase 2 pricing).",
+  "platform.save_product_pricing":
+    "The product's pricing rows (Phase 2 pricing).",
+  "platform.save_tax_profile": "The tax profile's row (Phase 2 pricing).",
+
+  // ---- Members (Phase 0).
+  "platform.remove_member":
+    "The shop's owner rows, so the last owner stays (Phase 0).",
+  "platform.set_member_role":
+    "The shop's owner rows, so the last owner stays (Phase 0).",
+  "platform_private.memberships_keep_an_owner":
+    "The shop's owner rows, so the last owner stays (Phase 0).",
+
+  // ---- Stage 8 (20261205000100), reviewed with this stage.
+  "platform_private.queue_due_messages":
+    "Stage 8: one lock of its own, the job lock (class 1a10) asked for without waiting; then outbox inserts only. No product, unit or order lock.",
+  "platform_private.close_expired_holds_on_orders":
+    "Stage 8: per order, the order's row `for no key update skip locked` first and nothing before it; then settle_order_hold() on an order with no held reservation (rentals, redemptions, charges, ledger rows). No advisory lock.",
+  "platform_private.archive_settled_orders":
+    "Stage 8: per order, the order's row `for no key update skip locked` first, then archive_core() only when no reservation is live under that row, so archive_core()'s class 1 is empty and no advisory lock follows the row (plan §14, the review of PR 94).",
+  "platform.save_order_settings":
+    "Stage 8: the shop's row, then its pricing_settings row; no booking takes either.",
+  "platform.claim_outbox_messages":
+    "Stage 8: outbox rows only, `for update skip locked`, in id order.",
+};
+
+const LOCKS =
+  /pg_(try_)?advisory(_xact)?_lock|lock_products?_stock\(|lock_units\(|lock_order_stock\(|\bfor (no key update|update|key share|share)\b|skip locked|\bnowait\b/;
+
+const code = (body: string) =>
+  body
+    .replace(/--[^\n]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+function lockTakers(): string[] {
+  const { out, failed } = sql(`
+    select json_agg(json_build_object('name', n.nspname || '.' || p.proname, 'body', p.prosrc))
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('platform', 'platform_private') and p.prokind in ('f', 'p');`);
+  expect(failed).toBe("");
+  const all = JSON.parse(out) as { name: string; body: string }[];
+  return [
+    ...new Set(all.filter((f) => LOCKS.test(code(f.body))).map((f) => f.name)),
+  ].sort();
+}
+
+describe("every function that takes locks is on the reviewed list (§4.4)", () => {
+  it("the reader finds what it should", () => {
+    expect(
+      LOCKS.test(
+        code("perform 1 from t where id = x for no key update skip locked;"),
+      ),
+    ).toBe(true);
+    expect(LOCKS.test(code("perform pg_try_advisory_xact_lock(1, 2);"))).toBe(
+      true,
+    );
+    expect(LOCKS.test(code("-- for update in a comment only\nselect 1;"))).toBe(
+      false,
+    );
+    expect(
+      LOCKS.test(code("update t set a = 1; insert into t values (1);")),
+    ).toBe(false);
+  });
+
+  it("no unreviewed lock taker; no stale line", () => {
+    const found = lockTakers();
+    expect(
+      found.filter((name) => !(name in REVIEWED)),
+      "takes locks but is not on the reviewed list",
+    ).toEqual([]);
+    expect(
+      Object.keys(REVIEWED).filter((name) => !found.includes(name)),
+      "on the reviewed list but takes no lock (or is gone)",
+    ).toEqual([]);
+    for (const [name, reason] of Object.entries(REVIEWED))
+      expect(reason.length, name).toBeGreaterThan(20);
+  });
+});

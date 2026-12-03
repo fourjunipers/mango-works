@@ -10,6 +10,11 @@ Each migration schedules its job only where `pg_cron` is available, and still ap
 | --- | --- | --- | --- | --- |
 | `platform-renewal-notifications` | `7 * * * *` (hourly, at seven minutes past) | `select platform_private.queue_renewal_notifications()` | `20261111000200_platform_fleet_followups` | Since 12 Nov 2026 |
 | `platform-release-expired-holds` | `* * * * *` (every minute) | `select platform_private.release_expired_holds()` | `20261116000200_platform_availability` | **Not yet.** Starts when Phase 2's migrations reach live |
+| `platform-queue-due-messages` | `*/5 * * * *` (every 5 minutes) | `select platform_private.queue_due_messages()` | `20261205000100_platform_order_jobs` (Phase 3 stage 8) | **Not yet.** Queues end-of-rental and overdue messages, held "sending off" (nothing is sent in Phase 3) |
+| `platform-close-expired-holds-on-orders` | `2-59/5 * * * *` (every 5 minutes, 2 past) | `select platform_private.close_expired_holds_on_orders()` | `20261205000100_platform_order_jobs` | **Not yet.** Settles orders whose holds the sweep expired: staff order → draft, online → canceled, charges voided |
+| `platform-archive-settled-orders` | `37 * * * *` (hourly) | `select platform_private.archive_settled_orders()` | `20261205000100_platform_order_jobs` | **Not yet.** Archives settled orders `archive_after_days` after their return (decision 12) |
+
+The three Phase 3 jobs' times are written in one place, `platform_private.order_job_schedules()`; `platform_private.schedule_order_jobs()` (re)schedules them. Each is safe when it does not run: an order function settles a run-out hold itself, a late rental is on the Dashboard from `overdue_alerts()` whatever the outbox holds, and archiving waits. Check 1 below then expects five rows.
 
 ## The hold sweep (`platform-release-expired-holds`)
 
