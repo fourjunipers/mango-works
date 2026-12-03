@@ -17,7 +17,9 @@
  *     deposit rows as its events. The ledger's deposit rows name no rental,
  *     so with several rentals asking for a deposit their events can't be
  *     told apart: they are shown as one deposit for those rentals together
- *     (never as owed once anything was taken);
+ *     (never as owed once anything was taken); a deposit taken when no
+ *     rental asks for one any more is still shown, as what is left to hand
+ *     back;
  *   - the actions, each only when the database would take it (the `may`
  *     flags come from staff_may() and the roles).
  *
@@ -173,6 +175,8 @@ export type OrderViewRead = {
     required_total: number;
     taken: {
       mode: "hold" | "charge";
+      /** What is still held of it (money or a card hold) to hand back. */
+      left: number;
       events: { type: DepositEventType; at: string; amount: number }[];
     }[];
   };
@@ -278,7 +282,10 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
         ? ranked(
             monthCharges.filter((x) =>
               read.lines.some(
-                (l) => l.charge_id === x.id && l.kind === "period" && l.rental_id === rental,
+                (l) =>
+                  l.charge_id === x.id &&
+                  l.kind === "period" &&
+                  l.rental_id === rental,
               ),
             ),
           )
@@ -512,6 +519,24 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
       amount: read.deposits.order_required,
       mode,
       events: deposits.length === 0 ? events : [],
+      topUp: null,
+      longRental: monthly,
+    });
+  // A deposit taken when no rental asks for one any more (its rental, or the
+  // whole order, cancelled: Mark, 2 Dec 2026) is still the customer's to
+  // hand back, so it is never dropped from the page: one entry with its
+  // events, its amount what is still held (money and card holds) to hand
+  // back. Never owed: its events are there (depositStatus()), and it is not
+  // in the totals' deposit, which is what is asked (follow-ups to PR 103).
+  if (deposits.length === 0 && read.deposits.taken.length > 0 && top[0])
+    deposits.push({
+      rentalId: top[0].id,
+      productName: top[0].product_name,
+      plate: null,
+      rentalStage: top[0].stage,
+      amount: read.deposits.taken.reduce((sum, t) => sum + t.left, 0),
+      mode,
+      events,
       topUp: null,
       longRental: monthly,
     });

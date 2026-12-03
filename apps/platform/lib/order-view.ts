@@ -269,7 +269,11 @@ export type DepositView = {
   productName: string;
   plate: string | null;
   rentalStage: RentalStage;
-  /** Required amount; 0 when none is asked (waived, or the product has none). */
+  /**
+   * Required amount; 0 when none is asked (waived, or the product has none).
+   * With no rental asking any more (cancelled) but a deposit taken: what is
+   * still held of it, to hand back.
+   */
   amount: number;
   /** Hold on a card or charge; null until pickup decides it. */
   mode: "hold" | "charge" | null;

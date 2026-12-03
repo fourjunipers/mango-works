@@ -33,8 +33,18 @@ import {
   period,
   serviceClient,
   type TestTenant,
+  holdJobsOff,
 } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
+
+// Whole-shop "wrote nothing" snapshots below: pg_cron's hold sweep and the
+// order jobs are held off for this file, so none lands between a snapshot
+// and the next (deposit follow-ups item 7; CI run #358). Put back after.
+let restoreJobs = () => {};
+beforeAll(async () => {
+  restoreJobs = await holdJobsOff();
+});
+afterAll(() => restoreJobs());
 
 let shop: TestTenant;
 const service = serviceClient();
