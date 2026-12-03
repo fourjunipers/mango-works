@@ -27,8 +27,9 @@
 --  5. order_money_core() re-created: deposit_required is 3's total (it
 --     summed every non-void charge's deposit, a cancelled rental's
 --     included: Mark's open item of 2 Dec 2026).
---  6. swap_rental_unit() re-created: a move_unit() of the old bike that
---     committed before the swap read anything is a stale view, answered
+--  6. swap_rental_unit() re-created: a move_unit() of the old bike, or of
+--     the new bike's unit, that committed before the swap read anything is
+--     a stale view, answered
 --     try_again (nothing written), not raised as invalid_charge (stage 6's
 --     race, about 1 run in 3).
 --     Also (Mark, 3 Dec 2026, from the Fable review of PR 106): a manual
@@ -335,12 +336,13 @@ revoke all on function platform_private.order_money_core(uuid, uuid)
 
 -- 6. swap_rental_unit -----------------------------------------------------------------------------
 -- As stage 6 left it (guard above; its full description is there), with
--- one change: a credit line naming the product the credited period was
--- priced for, while the old bike's reservation names another because a
--- move_unit() committed before this call read it, is answered try_again
--- (nothing locked or written), not raised as invalid_charge. The re-read
--- under the locks can't catch this one: the move landed before the
--- unlocked read, so that read already sees the moved reservation.
+-- one change: a stale view after a move_unit() that committed before this
+-- call read anything is answered try_again (nothing locked or written),
+-- not raised as invalid_charge, on either bike: a credit line naming the
+-- product the credited period was priced for while the old bike's
+-- reservation names another, or a period line naming the product the new
+-- bike's unit was last moved off. The re-read under the locks can't catch
+-- these: the move landed before the unlocked read, which already sees it.
 -- Second change (Mark, 3 Dec 2026, from the Fable review of PR 106): a
 -- manual price needs staff_can_change_price (price_change_not_allowed).
 -- Reasons: as stage 6's, try_again now also for that stale view, and
@@ -542,12 +544,35 @@ begin
     end if;
     if v_line ->> 'kind' = 'period' then
       v_periods := v_periods + 1;
-      if platform_private.json_uuid(v_line, 'product_id', 'invalid_charge') is distinct from v_unit.product_id
-        or platform_private.json_time(v_line, 'period_start', 'invalid_charge') is distinct from v_at
+      if platform_private.json_time(v_line, 'period_start', 'invalid_charge') is distinct from v_at
         or platform_private.json_time(v_line, 'period_end', 'invalid_charge')
           is distinct from coalesce(v_period.period_end, v_rental.ends_at)
       then
         raise exception 'invalid_charge' using errcode = '22023';
+      end if;
+      if platform_private.json_uuid(v_line, 'product_id', 'invalid_charge') is distinct from v_unit.product_id
+      then
+        -- The new bike's period is priced for the product the caller read
+        -- its unit on. A move_unit() of that unit that committed before
+        -- this call read it has put it on another product (the other side
+        -- of stage 6's race; deposit follow-ups item 5): the unit's latest
+        -- product change (units_audit, as every unit update is) moved it
+        -- off exactly the product the caller names. A stale view,
+        -- try_again (nothing locked or written yet). Any other product is
+        -- the caller's mistake.
+        if platform_private.json_uuid(v_line, 'product_id', 'invalid_charge') = (
+          select (a.before ->> 'product_id')::uuid
+          from platform.audit_events a
+          where a.tenant_id = p_tenant_id and a.entity = 'units'
+            and a.entity_id = v_new_unit::text and a.action = 'update'
+            and a.before ->> 'product_id' is distinct from a.after ->> 'product_id'
+          order by a.id desc
+          limit 1)
+        then
+          v_stale := true;
+        else
+          raise exception 'invalid_charge' using errcode = '22023';
+        end if;
       end if;
     elsif platform_private.json_uuid(v_line, 'product_id', 'invalid_charge') is distinct from v_old.product_id
     then

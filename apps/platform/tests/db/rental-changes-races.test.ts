@@ -927,6 +927,59 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
     }
   });
 
+  // The other side of the same race: the NEW bike's unit moved to another
+  // product by a move_unit() that committed before the swap read anything.
+  // The swap's period line names the product the caller priced the new bike
+  // as, which its unit has just left: a stale view, try_again with nothing
+  // written; sent again with the unit's product now, taken. A product the
+  // unit was never moved off is still the caller's mistake.
+  it("swap_rental_unit priced the new bike before a move_unit() of it that committed first: try_again, nothing written; sent again as it is now, taken", async () => {
+    for (const shop of shops) {
+      const old = await vehicle(shop);
+      const target = await vehicle(shop);
+      const elsewhere = await vehicle(shop, 0);
+      const stranger = await vehicle(shop, 0);
+      const b = await out(shop, old.id, old.units[0], -120, 3 * 24 * 60);
+      const at = new Date(Date.now() - 1000);
+      const moved = parsed(
+        sql(`
+          select set_config('request.jwt.claims', '${claims(shop.members.owner.id)}', false);
+          select platform.move_unit('${shop.id}', '${target.units[0]}', '${elsewhere.id}', '${shop.locationId}')::text;`),
+      );
+      expect(moved.answer, JSON.stringify(moved)).toMatchObject({ ok: true });
+      const charges = chargesOf(b.orderId).length;
+      const swap = (priced: string) =>
+        parsed(
+          sql(`
+            select set_config('request.jwt.claims', '${claims(shop.members.staff.id)}', false);
+            select ${swapCall(
+              shop,
+              b,
+              { product: old.id, unit: old.units[0] },
+              { product: priced, unit: target.units[0] },
+              at,
+            )}::text;`),
+        );
+      const stale = swap(target.id);
+      expect(stale.failed).toBe("");
+      expect(stale.answer).toEqual({ ok: false, reason: "try_again" });
+      expect(rentalReservations(b.rentalIds[0])).toBe(`out:${old.units[0]}`);
+      expect(chargesOf(b.orderId)).toHaveLength(charges);
+      expect(stockInStep(b.orderId)).toBe(true);
+      // A product the unit was never moved off: the caller's mistake.
+      const wrong = swap(stranger.id);
+      expect(wrong.failed).toContain("invalid_charge");
+      expect(chargesOf(b.orderId)).toHaveLength(charges);
+      // As it is now: the unit's product.
+      const again = swap(elsewhere.id);
+      expect(again.failed).toBe("");
+      expect(again.answer, JSON.stringify(again)).toMatchObject({ ok: true });
+      expect(
+        rentalReservations(b.rentalIds[0]).endsWith(`out:${target.units[0]}`),
+      ).toBe(true);
+    }
+  });
+
   it("swap_rental_unit chose the new bike; another order books it first: unit_taken, the old bike kept", async () => {
     for (const shop of shops) {
       const old = await vehicle(shop);
