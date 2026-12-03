@@ -616,6 +616,9 @@ describe("availability: the stage 2 functions and the shop's two settings", () =
       // Behind platform.queue_renewal_notifications(), since Phase 1a.
       "platform_private.queue_renewal_notifications(timestamp with time zone)",
       "platform_private.shortage_demand(uuid,uuid,tstzrange)",
+      // In two checks on tenants (Phase 3 stage 8), so every writer of a
+      // shop's row evaluates it.
+      "platform_private.valid_day_list(integer[])",
     ]);
     expect(
       lines(`
@@ -1178,6 +1181,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // Stage 2b (20261125000100): no order is committed without its number.
       "orders orders_require_number platform_private.orders_require_number",
       "orders orders_set_updated_at platform_private.set_updated_at",
+      // Stage 8 (20261205000100, Mark, 2 Dec 2026): when an order left
+      // `archived`, so the archive job counts its days from then.
+      "orders orders_unarchived_at platform_private.orders_unarchived_at",
       "rentals rentals_audit platform_private.audit_row",
       // Stage 5: when a rental was canceled (restore_order()).
       "rentals rentals_canceled_at platform_private.rentals_canceled_at",

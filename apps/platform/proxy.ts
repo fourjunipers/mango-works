@@ -1,8 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-/** Pages anyone can open. Everything else needs a signed-in user. */
-const publicPaths = /^\/(login|auth|offline)(\/|$)/;
+/**
+ * Pages anyone can open. Everything else needs a signed-in user.
+ * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
+ * own shared secret, and does nothing while sending is off.
+ */
+const publicPaths = /^\/(login|auth|offline|api\/outbox\/send)(\/|$)/;
 
 /**
  * Refreshes the Supabase session cookie before pages render, and sends

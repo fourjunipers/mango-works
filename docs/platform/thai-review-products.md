@@ -1584,6 +1584,47 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `Dashboard.renewalsRange` | Renewals listed up to {to}, your first reminder day. | แสดงการต่ออายุถึงวันที่ {to} ซึ่งเป็นวันเตือนแรกของร้าน |
 | `FormErrors.unit_is_out` | This vehicle is out on a rental. Return it first, or mark it lost if it's missing. | รถคันนี้กำลังถูกเช่าอยู่ ต้องรับคืนก่อน หรือทำเครื่องหมายว่าสูญหายหากรถหายไป |
 
+## Phase 3, stage 8: emails and late rentals on the Dashboard (1 Dec 2026; updated 2 Dec 2026)
+
+New Thai lines on the branch `phase-3-stage-8`: the email texts (`Emails.*` in `th.json`, sent only once Phase 6 switches sending on) and the Dashboard's late item (`Dashboard.overdue`). The English is final. **The Thai is Claude's provisional line; please check.** Words chosen as on the order page: ออเดอร์ (order), เวลาผ่อนผัน (grace), เกินกำหนดคืน (overdue); the renewal kinds are Fleet's (`Fleet.renewals.kind.*`, already reviewed). `{days, plural, other {...}}` where Thai has no plural.
+
+**Updated 2 Dec 2026 (Mark: one email per order, listing its rentals).** `Emails.endOfRental.ended`, `overdueCustomer.late`, `overdueStaff.subject` and `overdueStaff.late` now take `{items}`, the order's rentals joined by the reader's language (in Thai: "A B และC", as ICU joins them). Please check those four as whole sentences with two or three vehicles in them.
+
+**Updated again 2 Dec 2026 (re-check of PR 105).** `Emails.endOfRental.returnIt` and `Emails.overdueCustomer.returnIt` now say "bring them back" when a message lists several: in Thai, one item is กรุณานำมาคืน and several are กรุณานำทั้ง # รายการมาคืน (all # items). Please check both forms, and whether รายการ (items) is the right word when they are vehicles.
+
+**Also changed on this branch:** `FormErrors.unitInUse` (an existing line): คำสั่งเช่า became ออเดอร์, to match the order page's word. Please confirm.
+
+**Questions for Korn:**
+
+1. `Emails.greeting` is สวัสดี with no polite particle (ครับ or ค่ะ), because the email does not know who is writing or reading. Does a bare สวัสดี read well enough to a customer in an email from a shop, or should it be something else (for example สวัสดีค่ะ/ครับ chosen per shop, or เรียน คุณลูกค้า)?
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Emails.item` | {product} ({plate}) | {product} ({plate}) |
+| `Emails.order` | Order #{number} | ออเดอร์ #{number} |
+| `Emails.greeting` | Hello, | สวัสดี |
+| `Emails.footer` | Sent on behalf of {shop}. | ส่งในนามของ {shop} |
+| `Emails.endOfRental.subject` | Your rental from {shop} has ended | การเช่ากับ {shop} ของคุณสิ้นสุดแล้ว |
+| `Emails.endOfRental.ended` | Your rental of {items} ended at {endsAt}. | การเช่า {items} ของคุณสิ้นสุดเมื่อ {endsAt} |
+| `Emails.endOfRental.returnIt` | {count, plural, one {Please bring it back to {shop}. To keep it longer,} other {Please bring them back to {shop}. To keep them longer,}} reply to this email or contact the shop to extend your rental. | {count, plural, =1 {กรุณานำมาคืนที่ {shop}} other {กรุณานำทั้ง # รายการมาคืนที่ {shop}}} หากต้องการเช่าต่อ ตอบกลับอีเมลนี้หรือติดต่อร้านเพื่อขยายเวลาเช่า |
+| `Emails.overdueCustomer.subject` | Your rental from {shop} is overdue | การเช่ากับ {shop} ของคุณเกินกำหนดคืนแล้ว |
+| `Emails.overdueCustomer.late` | Your rental of {items} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late. | {items} ที่คุณเช่าครบกำหนดคืนเมื่อ {endsAt} และตอนนี้เกินกำหนดมา {days, plural, other {# วัน}} |
+| `Emails.overdueCustomer.returnIt` | {count, plural, one {Please bring it back} other {Please bring them back}} to {shop} as soon as you can, or contact the shop to extend. A late return may be charged. | {count, plural, =1 {กรุณานำมาคืน} other {กรุณานำทั้ง # รายการมาคืน}}ที่ {shop} โดยเร็วที่สุด หรือติดต่อร้านเพื่อขยายเวลาเช่า การคืนล่าช้าอาจมีค่าใช้จ่าย |
+| `Emails.overdueStaff.subject` | Overdue: order #{number}, {days, plural, one {# day} other {# days}} late | เกินกำหนดคืน: ออเดอร์ #{number} เกินมา {days, plural, other {# วัน}} |
+| `Emails.overdueStaff.late` | Still out on order #{number}, due back at {endsAt}: {items}. | ยังไม่ได้คืนในออเดอร์ #{number} ครบกำหนดคืนเมื่อ {endsAt}: {items} |
+| `Emails.overdueStaff.since` | Late since {overdueAt} (the end plus your grace time): {days, plural, one {# day} other {# days}}. | เกินกำหนดตั้งแต่ {overdueAt} (เวลาสิ้นสุดบวกเวลาผ่อนผันของร้าน): {days, plural, other {# วัน}} |
+| `Emails.overdueStaff.action` | Open the order to call or message the customer. | เปิดออเดอร์เพื่อโทรหรือส่งข้อความถึงลูกค้า |
+| `Emails.renewalReminder.subject` | {plate}: {kind} expires on {date} | {plate}: {kind} หมดอายุวันที่ {date} |
+| `Emails.renewalReminder.body` | The {kind} of {plate} expires on {date}. Record the renewal in Fleet once it is done. | {kind} ของ {plate} หมดอายุวันที่ {date} บันทึกการต่ออายุในหน้ารถทั้งหมดเมื่อดำเนินการแล้ว |
+| `Emails.renewalExpired.subject` | {plate}: {kind} expired on {date} | {plate}: {kind} หมดอายุแล้วเมื่อวันที่ {date} |
+| `Emails.renewalExpired.body` | The {kind} of {plate} expired on {date}. Renew it before the vehicle goes out again. | {kind} ของ {plate} หมดอายุแล้วเมื่อวันที่ {date} กรุณาต่ออายุก่อนนำรถออกให้เช่าอีกครั้ง |
+| `Emails.renewalDigest.subject` | Tax and insurance due in {month} | ภาษีและประกันที่ครบกำหนดใน {month} |
+| `Emails.renewalDigest.intro` | These records expire in {month}: | รายการเหล่านี้หมดอายุใน {month}: |
+| `Emails.renewalDigest.line` | {plate}: {kind}, {date} | {plate}: {kind}, {date} |
+| `Emails.noPlate` | no plate | ไม่มีทะเบียน |
+| `Dashboard.overdue` | {item} · order #{number} · {days, plural, =0 {late today} one {# day late} other {# days late}} | {item} · ออเดอร์ #{number} · {days, plural, =0 {เกินกำหนดวันนี้} other {เกินกำหนด # วัน}} |
+| `FormErrors.unitInUse` | This vehicle is on bookings, so it can't be deleted: past orders need it. You can retire it instead: it leaves the fleet list and can't be rented, and its history is kept. | รถคันนี้อยู่ในการจอง จึงลบไม่ได้ เพราะออเดอร์ที่ผ่านมายังต้องใช้ข้อมูลรถ คุณปลดระวางแทนได้: รถจะออกจากรายการรถและเช่าไม่ได้ แต่ประวัติยังอยู่ |
+
 ## Phase 3 stage 9: order page changes (OrderChanges) (2 Dec 2026)
 
 The order page's priced changes: Return with the late charge, Extend, Swap, Return early, Edit return time, Change dates, Add products and the coupon (`components/order/change-dialogs.tsx`). Claude's translations, for Korn's check.

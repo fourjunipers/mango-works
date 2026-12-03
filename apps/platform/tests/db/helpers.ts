@@ -347,6 +347,23 @@ export function sql(statements: string): { out: string; failed: string } {
   return { out: run.stdout.trim(), failed: run.status === 0 ? "" : run.stderr };
 }
 
+/** Like sql(), keeping what psql wrote to stderr (warnings) even on success. */
+export function sqlWithWarnings(statements: string): {
+  out: string;
+  failed: string;
+  stderr: string;
+} {
+  const run = spawnSync("docker", [...psql(), "-v", "ON_ERROR_STOP=1"], {
+    input: statements,
+    encoding: "utf8",
+  });
+  return {
+    out: run.stdout.trim(),
+    failed: run.status === 0 ? "" : run.stderr,
+    stderr: run.stderr,
+  };
+}
+
 /** SQL run as a signed-in user, the way the API would run it. */
 export function sqlAs(userId: string, statement: string) {
   const claims = JSON.stringify({ sub: userId, role: "authenticated" });

@@ -46,14 +46,22 @@ async function shot(page: Page, name: string, project: string) {
   const dir = process.env.SHOTS_DIR;
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: join(dir, `${name}-${project}.png`), fullPage: true });
+  await page.screenshot({
+    path: join(dir, `${name}-${project}.png`),
+    fullPage: true,
+  });
 }
 
 test.afterEach(async ({ page }, info) => {
   if (info.status !== info.expectedStatus && process.env.SHOTS_DIR) {
     const name = info.title.replace(/[^a-z0-9]+/gi, "-").slice(0, 40);
     await page
-      .screenshot({ path: join(process.env.SHOTS_DIR, `fail-${name}-${info.project.name}.png`) })
+      .screenshot({
+        path: join(
+          process.env.SHOTS_DIR,
+          `fail-${name}-${info.project.name}.png`,
+        ),
+      })
       .catch(() => {});
   }
   // The bikes back (lifecycle and others leave nothing out on purpose,
@@ -61,22 +69,34 @@ test.afterEach(async ({ page }, info) => {
   await releaseMade();
 });
 
-const who = (prefix: string) => `${prefix} ${Math.random().toString(36).slice(2, 7)}`;
+const who = (prefix: string) =>
+  `${prefix} ${Math.random().toString(36).slice(2, 7)}`;
 
 /** A New order with one vehicle line, reserved for a new customer. Returns the order's URL. */
 async function reserveOne(
   page: Page,
   product: string,
-  when: { date: string; time: string; days?: number; returnAt?: { date: string; time: string } },
+  when: {
+    date: string;
+    time: string;
+    days?: number;
+    returnAt?: { date: string; time: string };
+  },
   unit?: string,
 ) {
   await page.goto(`/${BSR}/new-order`);
   await newCustomer(page, who("Stage 9"));
   await addProduct(page, product);
   await setWhen(page, "Pickup", when.date, when.time);
-  const back = when.returnAt ?? { date: dayAfter(when.date, when.days ?? 1), time: when.time };
+  const back = when.returnAt ?? {
+    date: dayAfter(when.date, when.days ?? 1),
+    time: when.time,
+  };
   await setWhen(page, "Return", back.date, back.time);
-  if (unit) await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: unit });
+  if (unit)
+    await page
+      .getByLabel("Vehicle", { exact: true })
+      .selectOption({ label: unit });
   return placeOrder(page, "Reserve");
 }
 
@@ -85,7 +105,9 @@ test("full lifecycle: new → reserved → picked up → returned → archived",
 }, info) => {
   test.setTimeout(150_000);
   await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
-  await expect(page.getByRole("heading", { level: 1, name: "New order" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "New order" }),
+  ).toBeVisible();
   // The channel is a read-only badge, not a choice (§9.1).
   await expect(page.getByTestId("order-channel")).toHaveText("Counter");
   await shot(page, "new-order-en", info.project.name);
@@ -119,24 +141,45 @@ test("full lifecycle: new → reserved → picked up → returned → archived",
   // What is owed is paid, then the order can be archived.
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Take payment" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Record" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Record" })
+    .click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.getByTestId("main-action").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Archive" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Archive" })
+    .click();
   await expect(status(page)).toHaveText("Archived");
   // The History says each step.
   const history = page.getByTestId("history");
-  for (const step of ["Reserved", "Picked up", "Returned", "Payment", "Archived"])
+  for (const step of [
+    "Reserved",
+    "Picked up",
+    "Returned",
+    "Payment",
+    "Archived",
+  ])
     await expect(history).toContainText(step);
   await shot(page, "order-archived-en", info.project.name);
 });
 
-test("an overlap is refused in words with the other order's number", async ({ page }) => {
+test("an overlap is refused in words with the other order's number", async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
   const day = farDay();
-  const first = await reserveOne(page, FAZZIO, { date: day, time: "10:00", days: 3 }, "DEMO-015");
-  const number = (await page.getByRole("heading", { level: 1 }).textContent())!.replace(/\D/g, "");
+  const first = await reserveOne(
+    page,
+    FAZZIO,
+    { date: day, time: "10:00", days: 3 },
+    "DEMO-015",
+  );
+  const number = (await page
+    .getByRole("heading", { level: 1 })
+    .textContent())!.replace(/\D/g, "");
   expect(number).not.toBe("");
 
   // The same bike, overlapping by a day.
@@ -145,18 +188,24 @@ test("an overlap is refused in words with the other order's number", async ({ pa
   await addProduct(page, FAZZIO);
   await setWhen(page, "Pickup", dayAfter(day, 2), "10:00");
   await setWhen(page, "Return", dayAfter(day, 4), "10:00");
-  await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: "DEMO-015" });
+  await page
+    .getByLabel("Vehicle", { exact: true })
+    .selectOption({ label: "DEMO-015" });
   await expect(page.getByTestId("new-total")).toBeVisible();
   await page.getByRole("button", { name: "Reserve" }).click();
   const refusal = page.getByTestId("refusal");
   await expect(refusal).toHaveText(
-    new RegExp(`^This vehicle is booked from .+ to .+ \\(order #${number}\\)\\.$`),
+    new RegExp(
+      `^This vehicle is booked from .+ to .+ \\(order #${number}\\)\\.$`,
+    ),
   );
   await expect(page).toHaveURL(/\/new-order$/);
   expect(first).toContain("/orders/");
 });
 
-test("add to order: gear on a reserved order gets its own charge", async ({ page }) => {
+test("add to order: gear on a reserved order gets its own charge", async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
   const day = farDay();
@@ -165,15 +214,24 @@ test("add to order: gear on a reserved order gets its own charge", async ({ page
   await page.getByRole("menuitem", { name: "Add products" }).click();
   const sheet = page.getByTestId("change-add_products");
   await sheet.getByLabel("Search to add products").fill(HELMET);
-  await sheet.getByRole("list", { name: "Products" }).getByRole("button", { name: new RegExp(HELMET) }).click();
+  await sheet
+    .getByRole("list", { name: "Products" })
+    .getByRole("button", { name: new RegExp(HELMET) })
+    .click();
   await expect(sheet.getByTestId("add-preview")).toBeVisible();
   await sheet.getByTestId("add-confirm").click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByRole("region", { name: "Lines" })).toContainText(HELMET);
-  await expect(page.getByRole("region", { name: "Charges" })).toContainText("Added");
+  await expect(page.getByRole("region", { name: "Lines" })).toContainText(
+    HELMET,
+  );
+  await expect(page.getByRole("region", { name: "Charges" })).toContainText(
+    "Added",
+  );
 });
 
-test("a hold that runs out: the page says so and the order turns draft", async ({ page }) => {
+test("a hold that runs out: the page says so and the order turns draft", async ({
+  page,
+}) => {
   const db = service();
   test.setTimeout(120_000);
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
@@ -198,7 +256,10 @@ test("a hold that runs out: the page says so and the order turns draft", async (
   await page.reload();
   await expect(page.getByTestId("hold-ran-out")).toBeVisible();
   await page.getByTestId("main-action").click(); // Confirm
-  await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "hold_expired");
+  await expect(page.getByTestId("refusal")).toHaveAttribute(
+    "data-reason",
+    "hold_expired",
+  );
   await expect(page.getByTestId("refusal")).toContainText("The hold ran out");
   await expect(status(page)).toHaveText("Draft");
   await expect(page.getByTestId("main-action")).toHaveText("Reserve");
@@ -231,11 +292,18 @@ test("the deposit: asked once on a three-month rental, never owed once a hold en
 
     const charges = page.getByRole("region", { name: "Charges" });
     await expect(charges).toContainText("Month 3");
-    const deposits = page.getByRole("region", { name: "Security deposit" }).getByRole("listitem");
+    const deposits = page
+      .getByRole("region", { name: "Security deposit" })
+      .getByRole("listitem");
     await expect(deposits).toHaveCount(1);
-    await expect(deposits.first()).toHaveAttribute("data-status", "requiredAtPickup");
+    await expect(deposits.first()).toHaveAttribute(
+      "data-status",
+      "requiredAtPickup",
+    );
     // The deposit is never in the total or what is due.
-    await expect(page.getByRole("region", { name: "Payments" })).not.toContainText("3,000.00");
+    await expect(
+      page.getByRole("region", { name: "Payments" }),
+    ).not.toContainText("3,000.00");
 
     // A card hold (the provider's row), then let go: never owed.
     const orderId = orderIdOf(url);
@@ -268,7 +336,10 @@ test("the deposit: asked once on a three-month rental, never owed once a hold en
       throw new Error(JSON.stringify(released.error ?? released.data));
     await page.reload();
     await expect(deposits.first()).toHaveAttribute("data-owed", "false");
-    await expect(deposits.first()).toHaveAttribute("data-status", /expired|released/);
+    await expect(deposits.first()).toHaveAttribute(
+      "data-status",
+      /expired|released/,
+    );
     await expect(deposits).toHaveCount(1);
 
     // A deposit per vehicle: a cancelled rental's deposit is not asked for.
@@ -284,7 +355,9 @@ test("the deposit: asked once on a three-month rental, never owed once a hold en
     await addProduct(page, CLICK);
     await setWhen(page, "Pickup", two, "10:00");
     await setWhen(page, "Return", dayAfter(two, 2), "10:00");
-    await page.getByRole("button", { name: "Apply these dates to all" }).click();
+    await page
+      .getByRole("button", { name: "Apply these dates to all" })
+      .click();
     await placeOrder(page, "Reserve");
     await expect(deposits).toHaveCount(2);
     await page.getByRole("button", { name: "Cancel rental" }).first().click();
@@ -294,7 +367,10 @@ test("the deposit: asked once on a three-month rental, never owed once a hold en
     await cancel.getByRole("button", { name: "Cancel rental" }).click();
     await expect(page.getByTestId("refusal")).toHaveCount(0);
     await expect(deposits).toHaveCount(1);
-    await expect(deposits.first()).toHaveAttribute("data-status", "requiredAtPickup");
+    await expect(deposits.first()).toHaveAttribute(
+      "data-status",
+      "requiredAtPickup",
+    );
   });
 });
 
@@ -306,7 +382,9 @@ test("Thai at phone width", async ({ page, context }, info) => {
     { name: "mw_locale", value: "th", url: new URL(page.url()).origin },
   ]);
   await page.goto(`/${BSR}/new-order`);
-  await expect(page.getByRole("heading", { level: 1, name: "สร้างคำสั่งซื้อ" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "สร้างคำสั่งซื้อ" }),
+  ).toBeVisible();
   await shot(page, "new-order-th", info.project.name);
   await page.getByRole("button", { name: "เพิ่มลูกค้าใหม่" }).click();
   await page.getByLabel("ชื่อ", { exact: true }).fill(who("ลูกค้า"));
@@ -333,16 +411,25 @@ test("Thai at phone width", async ({ page, context }, info) => {
   await shot(page, "order-reserved-th", info.project.name);
 });
 
-test("every date-and-time picker follows the shop's time step", async ({ page }) => {
-  const db = service();
+test("every date-and-time picker follows the shop's time step", async ({
+  page,
+}) => {
   test.setTimeout(3 * 60_000);
-  const release = await acquireFileLock(join(tmpdir(), "mango-e2e-time-step-bsr.lock"));
-  const tenant = await bsrId(db);
+  const release = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-time-step-bsr.lock"),
+  );
+  // Set as the owner through save_order_settings() (stage 8), the function
+  // Settings › Orders will call: no service key, so it runs on a preview too.
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  const set = async (minutes: number) => {
+    const { data, error } = await owner.db.rpc("save_order_settings", {
+      p_tenant_id: owner.tenantId,
+      p_settings: { time_step_minutes: minutes },
+    });
+    if (error) throw error;
+    if (!(data as { ok: boolean }).ok) throw new Error(JSON.stringify(data));
+  };
   try {
-    const set = async (minutes: number) => {
-      const { error } = await db.from("tenants").update({ time_step_minutes: minutes }).eq("id", tenant);
-      if (error) throw error;
-    };
     await set(30);
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
     await addProduct(page, CLICK);
@@ -359,12 +446,17 @@ test("every date-and-time picker follows the shop's time step", async ({ page })
     await placeOrder(page, "Reserve");
     await page.getByRole("button", { name: "Change dates" }).first().click();
     await expect(
-      page.getByTestId("change-change_dates").getByLabel("Pickup: Time").first(),
+      page
+        .getByTestId("change-change_dates")
+        .getByLabel("Pickup: Time")
+        .first(),
     ).toHaveAttribute("data-step", "30");
   } finally {
-    const { error } = await db.from("tenants").update({ time_step_minutes: 15 }).eq("id", tenant);
-    release();
-    if (error) throw error;
+    try {
+      await set(15);
+    } finally {
+      release();
+    }
   }
 });
 
@@ -372,7 +464,9 @@ test("actions the database would refuse are hidden, and its refusal is said if r
   page,
 }, info) => {
   test.setTimeout(4 * 60_000);
-  const release = await acquireFileLock(join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"));
+  const release = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
+  );
   const owner = await ownerClient(demo.bsrOwner, BSR);
   const permit = async (revert: boolean) => {
     const { error } = await owner.db.rpc("save_staff_permissions", {
@@ -391,16 +485,28 @@ test("actions the database would refuse are hidden, and its refusal is said if r
       isPhone(info.project.name) ? "DEMO-015" : "DEMO-008",
     );
     await page.getByTestId("main-action").click();
-    const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
+    const deposit = page
+      .getByRole("dialog")
+      .getByRole("checkbox", { name: /Take the deposit now/ });
     if (await deposit.isVisible()) await deposit.uncheck();
-    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Pick up" })
+      .click();
     await expect(status(page)).toHaveText("Picked up");
 
     // Staff: no revert, refund or write-off while the settings are off; no archive ever.
     await page.getByRole("button", { name: "More actions" }).click();
     const menu = page.getByRole("menu");
-    await expect(menu.getByRole("menuitem", { name: "Take payment" })).toBeVisible();
-    for (const hidden of ["Undo the last step", "Refund credit", "Write off credit", "Archive"])
+    await expect(
+      menu.getByRole("menuitem", { name: "Take payment" }),
+    ).toBeVisible();
+    for (const hidden of [
+      "Undo the last step",
+      "Refund credit",
+      "Write off credit",
+      "Archive",
+    ])
       await expect(menu.getByRole("menuitem", { name: hidden })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -411,8 +517,14 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Undo the last step" }).click();
     await permit(false);
-    await page.getByRole("dialog").getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "not_allowed");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Undo" })
+      .click();
+    await expect(page.getByTestId("refusal")).toHaveAttribute(
+      "data-reason",
+      "not_allowed",
+    );
     await expect(page.getByTestId("refusal")).toHaveText(
       "Your role or the shop's staff permissions don't allow this.",
     );
@@ -427,13 +539,21 @@ test("actions the database would refuse are hidden, and its refusal is said if r
   }
 });
 
-test("mechanics and drivers can't open an order or New order", async ({ page }) => {
-  await signInAs(page, demo.bsrDriver, `/${BSR}/orders/00000000-0000-4000-8000-000000000000`);
+test("mechanics and drivers can't open an order or New order", async ({
+  page,
+}) => {
+  await signInAs(
+    page,
+    demo.bsrDriver,
+    `/${BSR}/orders/00000000-0000-4000-8000-000000000000`,
+  );
   await expect(page.getByTestId("order-refused")).toHaveText(
     "Your role can't see orders. Ask an owner or a manager.",
   );
   await page.goto(`/${BSR}/new-order`);
   await expect(page).not.toHaveURL(/\/new-order$/);
   await page.goto(`/${BSR}/price-check`);
-  await expect(page.getByRole("heading", { level: 1, name: "Price check" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Price check" }),
+  ).toBeVisible();
 });

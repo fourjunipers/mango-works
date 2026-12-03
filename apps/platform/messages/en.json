@@ -108,7 +108,8 @@
       "title": "Moto Mangos reviews",
       "added": "Added to the Moto Mangos list",
       "notAdded": "Not added: see why"
-    }
+    },
+    "overdue": "{item} · order #{number} · {days, plural, =0 {late today} one {# day late} other {# days late}}"
   },
   "Orders": {
     "title": "Orders",
@@ -2048,6 +2049,42 @@
     "notes": {
       "title": "Notes"
     }
+  },
+  "Emails": {
+    "item": "{product} ({plate})",
+    "order": "Order #{number}",
+    "greeting": "Hello,",
+    "footer": "Sent on behalf of {shop}.",
+    "endOfRental": {
+      "subject": "Your rental from {shop} has ended",
+      "ended": "Your rental of {items} ended at {endsAt}.",
+      "returnIt": "{count, plural, one {Please bring it back to {shop}. To keep it longer,} other {Please bring them back to {shop}. To keep them longer,}} reply to this email or contact the shop to extend your rental."
+    },
+    "overdueCustomer": {
+      "subject": "Your rental from {shop} is overdue",
+      "late": "Your rental of {items} was due back at {endsAt} and is now {days, plural, one {# day} other {# days}} late.",
+      "returnIt": "{count, plural, one {Please bring it back} other {Please bring them back}} to {shop} as soon as you can, or contact the shop to extend. A late return may be charged."
+    },
+    "overdueStaff": {
+      "subject": "Overdue: order #{number}, {days, plural, one {# day} other {# days}} late",
+      "late": "Still out on order #{number}, due back at {endsAt}: {items}.",
+      "since": "Late since {overdueAt} (the end plus your grace time): {days, plural, one {# day} other {# days}}.",
+      "action": "Open the order to call or message the customer."
+    },
+    "renewalReminder": {
+      "subject": "{plate}: {kind} expires on {date}",
+      "body": "The {kind} of {plate} expires on {date}. Record the renewal in Fleet once it is done."
+    },
+    "renewalExpired": {
+      "subject": "{plate}: {kind} expired on {date}",
+      "body": "The {kind} of {plate} expired on {date}. Renew it before the vehicle goes out again."
+    },
+    "renewalDigest": {
+      "subject": "Tax and insurance due in {month}",
+      "intro": "These records expire in {month}:",
+      "line": "{plate}: {kind}, {date}"
+    },
+    "noPlate": "no plate"
   },
   "OrderActions": {
     "refusal": {

@@ -85,11 +85,12 @@ const REVIEWED: Record<string, Reviewed> = {
       "platform_private.archive_core",
       "platform_private.assign_units",
       "platform_private.cancel_reservation",
+      "platform_private.close_expired_holds_on_orders",
       "platform_private.confirm_hold",
       "platform_private.reserve_core",
     ],
     reason:
-      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its callers takes just before (stage 4 added the six status functions, 20261201000100; stage 5 the seven edits, 20261202000100).",
+      "Voids the charges of a hold that has run out (an online order becomes canceled). Called only under the order's row, which each of its callers takes just before (stage 4 added the six status functions, 20261201000100; stage 5 the seven edits, 20261202000100). Stage 8 (20261205000100; Mark, 1 Dec 2026): the close job settles run-out holds through it, after taking the order's row `for no key update skip locked` and nothing before it; it calls it only for an order with no held reservation, so it locks no reservation and deletes no block.",
   },
   "platform_private.void_order_charges": {
     how: "held",

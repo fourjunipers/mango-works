@@ -191,8 +191,9 @@ export async function chooseDeposit(
 
 /**
  * The service role's client on the platform schema, for the few browser
- * test set-ups no screen offers (stage 9: a hold run out, the time step
- * before stage 10's writer). Null without the key (a deploy preview): the
+ * test set-ups no screen offers (stage 9: a hold run out, a provider's
+ * deposit rows, giving test orders back). Null without the key (a deploy
+ * preview): the
  * tests that need it skip themselves.
  */
 export function serviceDb() {

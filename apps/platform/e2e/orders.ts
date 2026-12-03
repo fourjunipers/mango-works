@@ -4,10 +4,9 @@ import { serviceDb } from "./shop-settings";
 
 /**
  * Helpers for the stage 9 order screens' browser tests (New order and the
- * order page). Orders are made through the screens; a few set-ups that no
- * screen offers yet (a hold run out, the time step, which has no writer
- * before stage 10, a staff permission switched off under an open page) use
- * the service key, which local runs and CI have. Tests that need it are
+ * order page). Orders are made through the screens; the set-ups no screen
+ * or function offers a member (a hold run out, a provider's deposit rows,
+ * giving test orders back) use the service key, which local runs and CI have. Tests that need it are
  * skipped against a deploy preview.
  */
 
@@ -23,7 +22,9 @@ export function service() {
   return db!;
 }
 
-export async function bsrId(db: NonNullable<ReturnType<typeof serviceDb>>): Promise<string> {
+export async function bsrId(
+  db: NonNullable<ReturnType<typeof serviceDb>>,
+): Promise<string> {
   const { data, error } = await db.from("tenants").select("id").eq("slug", BSR);
   if (error || data.length !== 1) throw new Error("no BSR shop");
   return data[0].id;
@@ -41,7 +42,9 @@ export function farDay(): string {
 
 /** The next day after a "YYYY-MM-DD". */
 export const dayAfter = (day: string, n = 1) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 
 /**
  * The current time on the shop's (Bangkok's) clock, floored to the step:
@@ -89,14 +92,21 @@ export async function newCustomer(page: Page, name: string) {
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Phone", { exact: true }).fill("+66 81 234 5678");
   await page.getByRole("button", { name: "Save customer" }).click();
-  await expect(page.getByTestId("new-customer")).toHaveText(name, { timeout: 15_000 });
+  await expect(page.getByTestId("new-customer")).toHaveText(name, {
+    timeout: 15_000,
+  });
 }
 
 /** Waits for New order's server price, then sends it. Returns the order page's URL. */
-export async function placeOrder(page: Page, button: "Reserve" | "Save as draft" | RegExp) {
+export async function placeOrder(
+  page: Page,
+  button: "Reserve" | "Save as draft" | RegExp,
+) {
   await expect(page.getByTestId("new-total")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: button }).click();
-  await expect(page).toHaveURL(/\/bsr\/orders\/[0-9a-f-]{36}$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/bsr\/orders\/[0-9a-f-]{36}$/, {
+    timeout: 15_000,
+  });
   made.push(orderIdOf(page.url()));
   return page.url();
 }
@@ -147,7 +157,10 @@ export async function releaseMade() {
   }
 }
 
-const sessions = new Map<string, Awaited<ReturnType<BrowserContext["cookies"]>>>();
+const sessions = new Map<
+  string,
+  Awaited<ReturnType<BrowserContext["cookies"]>>
+>();
 
 /**
  * Signs in once per role in this worker and reuses the session's cookies
