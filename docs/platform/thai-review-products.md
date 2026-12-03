@@ -1949,3 +1949,18 @@ New order (`NewOrderForm`), the order page's own dialogs, History and the databa
 | `OrderPage.more.unarchive` | Unarchive | ยกเลิกการเก็บถาวร |
 | `OrderPage.more.coupon` | Change coupon | เปลี่ยนคูปอง |
 | `OrderPage.deposit.settle` | Give back or keep | คืนหรือหักมัดจำ |
+
+## Phase 3 stage 9: after the Fable review of PR 106 (3 Dec 2026)
+
+A return dated before now (needs the permission to edit return times and a reason), errors and lost answers said in words, the time step checked, and later months named per rental on New order.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.return.reason` | Why it is dated before now | เหตุผลที่บันทึกเวลาย้อนหลัง |
+| `OrderChanges.return.now` | Returned now ({time}). | คืนรถตอนนี้ ({time}) |
+| `OrderActions.refusal.back_dated_not_allowed` | A return dated before now needs the permission to edit return times. Return it now, or ask a manager. | การบันทึกคืนรถย้อนหลังต้องมีสิทธิ์แก้ไขเวลาคืนรถ โปรดบันทึกคืนรถตอนนี้ หรือติดต่อผู้จัดการ |
+| `OrderActions.refusal.reason_needed` | Say why the return is dated before now. | โปรดระบุเหตุผลที่บันทึกเวลาคืนรถย้อนหลัง |
+| `OrderActions.refusal.server_error` | The shop's system couldn't do this. Nothing was changed; your entries are kept. Try again, and tell a manager if it happens again. | ระบบของร้านทำรายการนี้ไม่ได้ ไม่มีการเปลี่ยนแปลงใด ๆ และข้อมูลที่กรอกยังอยู่ โปรดลองอีกครั้ง หากยังเกิดขึ้นอีกโปรดแจ้งผู้จัดการ |
+| `OrderActions.refusal.no_answer` | No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept. | ไม่ได้รับคำตอบกลับ (การเชื่อมต่อขาด) รายการอาจถูกบันทึกแล้ว โปรดตรวจสอบก่อนส่งอีกครั้ง ข้อมูลที่กรอกยังอยู่ |
+| `OrderActions.refusal.off_step` | A pickup or return time isn't on the shop's time step. Pick it again from the list. | เวลารับหรือคืนรถไม่ตรงกับช่วงเวลาที่ร้านกำหนด โปรดเลือกเวลาใหม่จากรายการ |
+| `NewOrderForm.monthOf` | {name}: Month {n} | {name}: เดือนที่ {n} |
