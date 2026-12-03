@@ -1193,3 +1193,90 @@ export async function orderWithRental(
   if (row.error) throw row.error;
   return { orderId, rentalId: row.data[0].id };
 }
+
+// ------------------------------------------------------- scheduled jobs held off
+// The local stack runs the hold sweep every minute and stage 8's close and
+// archive jobs every few minutes, with pg_cron, across every shop. A test
+// that snapshots a whole shop, makes a call that must write nothing, and
+// snapshots again can see one of them in between: a hold that runs out is
+// expired, its block deleted, its coupon use given back, an audit row added
+// (CI run #358 on PR 106: coupons.test.ts "finding 2", 123 reservations
+// with one state changed). Production keeps every job running; this only
+// keeps them from landing inside such a check, so the check still proves
+// what it did: nothing changed at all.
+
+/** The pg_cron jobs that write booking rows: the sweep, the close and archive jobs. */
+export const BOOKING_JOBS = [
+  "platform-release-expired-holds",
+  "platform-close-expired-holds-on-orders",
+  "platform-archive-settled-orders",
+] as const;
+
+/** What a running instance of one of BOOKING_JOBS calls. */
+const BOOKING_JOB_CALLS = [
+  "release_expired_holds",
+  "close_expired_holds_on_orders",
+  "archive_settled_orders",
+];
+
+/**
+ * Pauses `jobs` (each left as it was if pg_cron is not installed), then
+ * waits until no run of one is still going (one may have started just
+ * before), and answers a function that puts each job back as it was found
+ * (so a pause inside another one, as withJobPaused() in order-jobs.ts,
+ * stays paused). Call the answer in a finally, or in the afterAll of the
+ * beforeAll that held them.
+ */
+export async function holdJobsOff(
+  jobs: readonly string[] = BOOKING_JOBS,
+): Promise<() => void> {
+  const names = jobs.map((j) => `'${j}'`).join(", ");
+  const found = sql(`
+    select coalesce(string_agg(j.jobname || '=' || j.active, ',' order by j.jobname), '')
+    from cron.job j where j.jobname in (${names});`);
+  // No pg_cron (a stack without it): nothing runs on a schedule.
+  if (found.failed) return () => {};
+  const was = new Map(
+    found.out
+      .split(",")
+      .filter(Boolean)
+      .map((pair) => pair.split("=") as [string, string]),
+  );
+  // One statement for all of them (each sql() is a docker exec).
+  const set = (states: [string, boolean][]) => {
+    if (states.length === 0) return;
+    const done = sql(
+      states
+        .map(
+          ([jobname, active]) => `
+      select cron.alter_job(j.jobid, active => ${active})
+      from cron.job j where j.jobname = '${jobname}';`,
+        )
+        .join(""),
+    );
+    if (done.failed) throw new Error(done.failed);
+  };
+  set([...was.keys()].map((jobname) => [jobname, false]));
+  // pg_cron reads its job list again within a second of a change; a run it
+  // started before that, or one already going, is waited out.
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  await until(
+    `select case when count(*) = 0 then 'idle' else '' end
+     from pg_stat_activity a
+     where a.state = 'active' and a.pid <> pg_backend_pid()
+       and (${BOOKING_JOB_CALLS.map((c) => `a.query like '%${c}%'`).join(" or ")});`,
+    120_000,
+  );
+  return () =>
+    set([...was].map(([jobname, active]) => [jobname, active === "true"]));
+}
+
+/** Runs `fn` with BOOKING_JOBS held off (holdJobsOff()), put back after, even when it throws. */
+export async function withJobsHeldOff<T>(fn: () => Promise<T>): Promise<T> {
+  const restore = await holdJobsOff();
+  try {
+    return await fn();
+  } finally {
+    restore();
+  }
+}
