@@ -171,6 +171,10 @@ const json = (value: unknown) =>
 /** The ways a loser may answer: cleanly, with nothing written. */
 const CLEAN = new Set([
   "try_again",
+  // A swap that lost to an extension of the same rental: the extension's
+  // new period is a later charge the swap did not price, refused under the
+  // order's row before anything is written (stage 6). Seen 2 in 20 runs.
+  "charges_changed",
   "stale",
   "bookings_changed",
   "unit_taken",
