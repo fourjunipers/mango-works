@@ -351,7 +351,9 @@ describe("orderViewFrom", () => {
       NOW,
     );
     expect(
-      view.charges.map((c) => `${c.id} ${c.name.kind === "month" ? c.name.n : "-"}`),
+      view.charges.map(
+        (c) => `${c.id} ${c.name.kind === "month" ? c.name.n : "-"}`,
+      ),
     ).toEqual(["c0 1", "a2 2", "b2 2", "a3 3", "b3 3"]);
   });
 
@@ -365,6 +367,7 @@ describe("orderViewFrom", () => {
           taken: [
             {
               mode: "hold",
+              left: 0,
               events: [
                 { type: "held", at: "2026-11-27T03:00:00Z", amount: 500000 },
                 { type: "expired", at: "2026-12-04T03:00:00Z", amount: 500000 },
@@ -390,6 +393,111 @@ describe("orderViewFrom", () => {
     expect(depositOwed(view.deposits)).toBe(false);
   });
 
+  // Deposit follow-ups (after the review of PR 103, item 2): a deposit taken
+  // is never dropped from the page because no rental asks for one any more.
+  it("a deposit taken, its rental then cancelled (no rental asks): one entry with its events and what is held to hand back", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { status: "canceled", stage: "canceled" }),
+          rental("r2", { product_name: "Honda PCX" }),
+        ],
+        deposits: {
+          required: [],
+          order_required: 0,
+          required_total: 0,
+          taken: [
+            {
+              mode: "charge",
+              left: 2000000,
+              events: [
+                {
+                  type: "charged",
+                  at: "2026-11-25T04:00:00Z",
+                  amount: 2000000,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      rentalId: "r1",
+      amount: 2000000,
+      mode: "charge",
+      events: [
+        { type: "charged", at: "2026-11-25T04:00:00Z", amount: 2000000 },
+      ],
+    });
+    expect(depositStatus(view.deposits[0])).toMatchObject({ key: "charged" });
+    // Shown, never owed, and never in the totals' deposit (nothing is asked).
+    expect(depositOwed(view.deposits)).toBe(false);
+    expect(view.totals.deposit).toBe(0);
+  });
+
+  it("a whole order cancelled with a deposit held on a card: one entry, the hold to release", () => {
+    const view = orderViewFrom(
+      read({
+        order: { ...read().order, status: "canceled", state: "canceled" },
+        rentals: [rental("r1", { status: "canceled", stage: "canceled" })],
+        deposits: {
+          required: [],
+          order_required: 0,
+          required_total: 0,
+          taken: [
+            {
+              mode: "hold",
+              left: 500000,
+              events: [
+                { type: "held", at: "2026-11-25T04:00:00Z", amount: 500000 },
+              ],
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits.map((d) => [d.rentalId, d.amount, d.mode])).toEqual([
+      ["r1", 500000, "hold"],
+    ]);
+    expect(depositStatus(view.deposits[0])).toMatchObject({ key: "held" });
+    expect(depositOwed(view.deposits)).toBe(false);
+  });
+
+  it("a deposit taken and handed back in full, no rental asking: still shown (its history), at 0 left", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1", { status: "canceled", stage: "canceled" })],
+        deposits: {
+          required: [],
+          order_required: 0,
+          required_total: 0,
+          taken: [
+            {
+              mode: "charge",
+              left: 0,
+              events: [
+                { type: "charged", at: "2026-11-25T04:00:00Z", amount: 300000 },
+                {
+                  type: "refunded",
+                  at: "2026-11-25T05:00:00Z",
+                  amount: 300000,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0].amount).toBe(0);
+    expect(depositStatus(view.deposits[0])).toMatchObject({ key: "refunded" });
+  });
+
   it("two rentals each asking for a deposit, with rows taken: shown as one deposit (the rows name no rental), never owed", () => {
     const view = orderViewFrom(
       read({
@@ -404,6 +512,7 @@ describe("orderViewFrom", () => {
           taken: [
             {
               mode: "charge",
+              left: 300000,
               events: [
                 { type: "charged", at: "2026-11-27T03:00:00Z", amount: 300000 },
               ],
