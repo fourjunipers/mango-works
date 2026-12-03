@@ -62,19 +62,31 @@ export async function orderCall(
 }
 
 /**
+ * The codes the order functions raise their own reasons with: `raise
+ * exception '<reason>'` (P0001) or `using errcode = '22023'`.
+ */
+const RAISED_REASON_CODES: readonly string[] = ["P0001", "22023"];
+
+/**
  * A database error as a refusal the screens say in words (review of PR
  * 106: a raised error landed on "Something went wrong" and lost the
- * draft). A lock not had in time is try_again; an error raised with one of
- * the functions' own reasons as its message (invalid_request,
- * invalid_charge, customer_not_found, …) is that reason; anything else is
- * server_error, logged here with its code.
+ * draft). A lock not had in time is try_again; an error the functions
+ * raised themselves (by its code, as the root rules ask, then its reason:
+ * invalid_request, invalid_charge, customer_not_found, …) is that reason;
+ * anything else is server_error, logged here with its code, whatever its
+ * message says (re-check of PR 106).
  */
 export function refusalOfError(error: {
   code?: string;
   message: string;
 }): RefusalAnswer {
   if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
-  if (isKnownRefusal(error.message)) return { ok: false, reason: error.message };
+  if (
+    error.code !== undefined &&
+    RAISED_REASON_CODES.includes(error.code) &&
+    isKnownRefusal(error.message)
+  )
+    return { ok: false, reason: error.message };
   console.error("order function error", error.code, error.message);
   return { ok: false, reason: "server_error" };
 }

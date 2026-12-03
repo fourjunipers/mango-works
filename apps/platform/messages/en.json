@@ -2181,7 +2181,8 @@
       "reason_needed": "Say why the return is dated before now.",
       "server_error": "The shop's system couldn't do this. Nothing was changed; your entries are kept. Try again, and tell a manager if it happens again.",
       "no_answer": "No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept.",
-      "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list."
+      "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list.",
+      "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager."
     },
     "working": "Working…",
     "back": "Back",

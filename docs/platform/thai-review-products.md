@@ -1964,3 +1964,11 @@ A return dated before now (needs the permission to edit return times and a reaso
 | `OrderActions.refusal.no_answer` | No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept. | ไม่ได้รับคำตอบกลับ (การเชื่อมต่อขาด) รายการอาจถูกบันทึกแล้ว โปรดตรวจสอบก่อนส่งอีกครั้ง ข้อมูลที่กรอกยังอยู่ |
 | `OrderActions.refusal.off_step` | A pickup or return time isn't on the shop's time step. Pick it again from the list. | เวลารับหรือคืนรถไม่ตรงกับช่วงเวลาที่ร้านกำหนด โปรดเลือกเวลาใหม่จากรายการ |
 | `NewOrderForm.monthOf` | {name}: Month {n} | {name}: เดือนที่ {n} |
+
+## Phase 3 stage 9: after the re-check of PR 106 (3 Dec 2026)
+
+The refusal a swap answers when staff type their own price without the permission to change prices (`swap_rental_unit`, from the deposit follow-up PR). The words are here first, so the order page says it once that PR merges.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.price_change_not_allowed` | Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager. | การเปลี่ยนราคาต้องมีสิทธิ์เปลี่ยนราคา โปรดเลือกตัวเลือกของร้าน หรือติดต่อผู้จัดการ |

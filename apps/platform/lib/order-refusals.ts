@@ -111,6 +111,9 @@ export const refusalReasons = [
   // A return dated before now (20261207000100)
   "back_dated_not_allowed",
   "reason_needed",
+  // A manual swap price without staff_can_change_price (the deposit
+  // follow-up's swap_rental_unit; words here first, re-check of PR 106)
+  "price_change_not_allowed",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",
