@@ -31,6 +31,8 @@
 --     committed before the swap read anything is a stale view, answered
 --     try_again (nothing written), not raised as invalid_charge (stage 6's
 --     race, about 1 run in 3).
+--     Also (Mark, 3 Dec 2026, from the Fable review of PR 106): a manual
+--     swap price needs staff_can_change_price (price_change_not_allowed).
 --  7. rentals_past_end() re-created: the place of a rental past its end is
 --     its as-booked place (rentals.location_id) and that place's time zone,
 --     not its live reservation's, which move_unit() changes: the end of
@@ -339,7 +341,10 @@ revoke all on function platform_private.order_money_core(uuid, uuid)
 -- (nothing locked or written), not raised as invalid_charge. The re-read
 -- under the locks can't catch this one: the move landed before the
 -- unlocked read, so that read already sees the moved reservation.
--- Reasons: as stage 6's, try_again now also for that stale view.
+-- Second change (Mark, 3 Dec 2026, from the Fable review of PR 106): a
+-- manual price needs staff_can_change_price (price_change_not_allowed).
+-- Reasons: as stage 6's, try_again now also for that stale view, and
+-- price_change_not_allowed.
 create or replace function platform.swap_rental_unit(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -452,6 +457,19 @@ begin
       and not platform_private.rental_change_allowed(p_tenant_id, 'leftover', v_leftover))
   then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  -- A manual price is a price change (Mark, 3 Dec 2026, from the Fable
+  -- review of PR 106; deposit follow-ups item 8): staff need
+  -- staff_can_change_price, as staff_may() reads it (owners and managers
+  -- always, as for every staff permission). The server has no role and may,
+  -- as order_view()'s `may.change_price` says. Refused before any lock,
+  -- nothing written. The shop's own options (remainder, prorated, no
+  -- charge) are priced by @mango/core, not changed by hand: unaffected.
+  if v_option = 'manual'
+    and platform_private.app_role() is distinct from 'service_role'
+    and not platform_private.staff_may(p_tenant_id, 'change_price')
+  then
+    return jsonb_build_object('ok', false, 'reason', 'price_change_not_allowed');
   end if;
 
   -- 1. Unlocked: the rental, its one live reservation (out) and its block;
