@@ -607,12 +607,15 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
     } as never);
     if (priced.error) throw priced.error;
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
-    // Out from six hours ago, due back three hours ago: late now, past the
-    // hour's grace.
+    // Two days, due back three hours ago: late now, past the hour's grace,
+    // and the late time costs more than the days paid for (a booking of a
+    // few hours is billed a whole day, so three hours late would cost
+    // nothing more, which the database refuses as a late charge: recorded
+    // in docs/PROGRESS.md for Mark).
     const url = await reserveOne(
       page,
       "Yamaha NMAX",
-      { ...bangkokNow(30, -360), returnAt: bangkokNow(30, -180) },
+      { ...bangkokNow(30, -(2 * 24 * 60 + 180)), returnAt: bangkokNow(30, -180) },
       isPhone(info.project.name) ? "DEMO-010" : "DEMO-009",
     );
     await page.getByTestId("main-action").click();
@@ -629,8 +632,12 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
     await expect(sheet.getByTestId("return-now")).toBeVisible();
     await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
     await sheet.getByTestId("return-confirm").click();
+    // Returned, or a refusal: if refused, the failure says it in words.
+    await expect(
+      status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal")),
+    ).toBeVisible();
+    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
     await expect(status(page)).toHaveText("Returned");
-    await expect(page.getByTestId("refusal")).toHaveCount(0);
     const late = await service()
       .from("order_charges")
       .select("kind, status, total")
