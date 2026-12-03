@@ -125,8 +125,9 @@ revoke all on function platform_private.deposit_left(uuid) from public, anon, au
 --                   no line naming a rental does (the per-order mode, and a
 --                   deposit on a line that names no rental: §6.4 knows a
 --                   rental's deposit and the order's, nothing else). It is
---                   0 once every rental is cancelled: an order with nothing
---                   left to hand over asks for no deposit.
+--                   0 once the order has rentals and every one is
+--                   cancelled: nothing left to hand over. An order with no
+--                   rental at all keeps it.
 -- A long rental's deposit is on its first charge only (planBookedCharges;
 -- order_charges_deposit_kind_check), so it is asked once.
 create function platform_private.deposits_required(p_tenant_id uuid, p_order_id uuid)
@@ -153,7 +154,13 @@ as $function$
   ),
   charge_required as (
     select case
-      when not exists (
+      -- Only an order whose rentals are all cancelled: an order with no
+      -- rental at all (a sale, a charge added by hand) still asks for the
+      -- deposit its charges carry.
+      when exists (
+        select 1 from platform.rentals n
+        where n.tenant_id = p_tenant_id and n.order_id = p_order_id)
+      and not exists (
         select 1 from platform.rentals n
         where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status <> 'canceled')
       then 0

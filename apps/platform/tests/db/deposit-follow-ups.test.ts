@@ -19,7 +19,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { depositOwed, depositStatus } from "@/lib/order-view";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
-import { asStaff, brokenInvariants, money, serverPays, taken } from "./ledger";
+import {
+  addCharge,
+  asStaff,
+  brokenInvariants,
+  makeOrder,
+  money,
+  serverPays,
+  taken,
+} from "./ledger";
 import {
   asSeen,
   cancelRental,
@@ -421,5 +429,15 @@ describe("4: a deposit on a line with no rental is the order's own (§6.4)", () 
     const d = await orderDeposits(staff(shop), shop, m.orderId);
     expect([d.order_required, d.required_total]).toEqual([0, 0]);
     expect((await money(shop, m.orderId)).deposit_required).toBe(0);
+  });
+
+  // "Every rental cancelled" means the order had rentals: an order with none
+  // at all (a sale, a charge added by hand) still asks for its own deposit.
+  it("an order with no rental at all: its charge's 5,000 deposit is asked, in both reads", async () => {
+    const o = await makeOrder(shop);
+    await addCharge(shop, o, { total: 1_000, deposit: 5_000 });
+    const d = await orderDeposits(staff(shop), shop, o);
+    expect([d.order_required, d.required_total]).toEqual([5_000, 5_000]);
+    expect((await money(shop, o)).deposit_required).toBe(5_000);
   });
 });
