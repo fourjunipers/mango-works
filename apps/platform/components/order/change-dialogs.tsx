@@ -35,7 +35,7 @@ import type {
   SwapPreview,
   SwapUnit,
 } from "@/lib/order-changes";
-import type { SwapOption } from "@/lib/order-change-rules";
+import { NOW_MARGIN_MS, type SwapOption } from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import type { Overlap, RefusalAnswer } from "@/lib/order-refusals";
@@ -320,6 +320,10 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   const shownAt = picked ?? p.now.toISOString();
   const [waive, setWaive] = useState(false);
   const [why, setWhy] = useState("");
+  // A time before now is a correction (migration 20261207000100): only a
+  // member who may edit a return time picks one, with a reason.
+  const [because, setBecause] = useState("");
+  const backDated = picked !== null && Date.parse(picked) < Date.now() - NOW_MARGIN_MS;
   const preview = usePreview<{ preview: LatePreview }>(
     () => previewReturn(p.slug, p.order.id, p.rental.id, at),
     [at],
@@ -327,14 +331,33 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   const late = preview.value?.preview;
   return (
     <>
-      <DateTimePicker
-        id={`${ids}-at`}
-        label={t("return.at")}
-        value={shownAt}
-        timeZone={p.order.timeZone}
-        stepMinutes={p.timeStepMinutes}
-        onChange={setAt}
-      />
+      {may.edit_return_time ? (
+        <>
+          <DateTimePicker
+            id={`${ids}-at`}
+            label={t("return.at")}
+            value={shownAt}
+            timeZone={p.order.timeZone}
+            stepMinutes={p.timeStepMinutes}
+            onChange={setAt}
+          />
+          {backDated && (
+            <Field label={t("return.reason")} htmlFor={`${ids}-because`}>
+              <input
+                id={`${ids}-because`}
+                className={inputClass}
+                value={because}
+                maxLength={500}
+                onChange={(e) => setBecause(e.target.value)}
+              />
+            </Field>
+          )}
+        </>
+      ) : (
+        <p className="text-sm" data-testid="return-now">
+          {t("return.now", { time: p.f.when(p.now.toISOString()) })}
+        </p>
+      )}
       <div data-testid="late-preview" className="rounded-lg border p-3 text-sm">
         {!late ? (
           <span className="text-muted-foreground">{t("pricing")}</span>
@@ -379,12 +402,21 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
       <Footer
         label={t("return.confirm")}
         busy={p.busy}
-        disabled={!late || (waive && why.trim() === "")}
+        disabled={
+          !late || (waive && why.trim() === "") || (backDated && because.trim() === "")
+        }
         testId="return-confirm"
         onBack={p.onClose}
         onConfirm={() =>
           p.submit(() =>
-            returnRental(p.slug, p.order.id, p.rental.id, at, waive ? why : null),
+            returnRental(
+              p.slug,
+              p.order.id,
+              p.rental.id,
+              at,
+              waive ? why : null,
+              backDated ? because : null,
+            ),
           )
         }
       />

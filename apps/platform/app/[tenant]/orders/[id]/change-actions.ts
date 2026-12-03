@@ -35,6 +35,7 @@ import {
   getPriceCheckProducts,
   getPriceCheckReads,
 } from "@/lib/new-order-data";
+import { NOW_MARGIN_MS, returnRequest } from "@/lib/order-change-rules";
 import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { requireMembership } from "@/lib/session";
 
@@ -60,12 +61,20 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  * differ by that much. A return on time sends no time at all (below), so
  * the database records its own now.
  */
-const NOW_MARGIN_MS = 120_000;
 function instant(iso: string): Date | null {
   if (iso === "now") return new Date(Date.now() - NOW_MARGIN_MS);
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? null : d;
 }
+
+/**
+ * A swap happens now, priced and sent at this server's clock less the
+ * margin: swap_rental_unit() checks that the new period's charge starts at
+ * the swap time it records, so the time can't be left to the database (as
+ * an on-time return's is), and the database refuses a time in its own
+ * future (review of PR 106).
+ */
+const swapNow = () => new Date(Date.now() - NOW_MARGIN_MS);
 
 const bad = (reason = "invalid_request"): { ok: false; refusal: RefusalAnswer } =>
   refused({ ok: false, reason });
@@ -137,6 +146,7 @@ export async function returnRental(
   rentalId: string,
   returnedAt: string,
   waiveReason: string | null,
+  reason: string | null = null,
 ): Promise<ActionResult> {
   const at = instant(returnedAt);
   if (!at) return bad();
@@ -144,16 +154,18 @@ export async function returnRental(
   if (isRefusal(o)) return o;
   const built = await lateChargeFor(o.ctx, rentalId, at);
   if (!built.ok) return refused(built);
-  const waive = waiveReason?.trim() || null;
-  // Back now and on time: no time sent, so the database records its own
-  // now (never "in the future", never before a pickup a minute ago). A late
-  // return sends the time its charge was priced at.
-  const request: Record<string, unknown> =
-    returnedAt === "now" && !built.preview.late ? {} : { returned_at: at.toISOString() };
-  if (built.preview.late) {
-    if (waive) request.waive_reason = waive;
-    else if (built.charge) request.late_charge = built.charge;
-  }
+  // A time picked before now needs staff_can_edit_return_time and a reason:
+  // the database decides (back_dated_not_allowed, reason_needed).
+  const request = returnRequest({
+    asNow: returnedAt === "now",
+    at,
+    now: new Date(),
+    lateFrom: new Date(built.preview.lateFrom),
+    late: built.preview.late,
+    charge: built.charge,
+    waiveReason,
+    reason,
+  });
   const answer = await orderCall(o.db, "return_rental", {
     p_tenant_id: o.tenantId,
     p_order_id: orderId,
@@ -229,7 +241,7 @@ export async function swapOptions(
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const [units, settings] = await Promise.all([
-    swapUnitsFor(o.ctx, rentalId, new Date()),
+    swapUnitsFor(o.ctx, rentalId, swapNow()),
     readChangeSettings(o.ctx),
   ]);
   return {
@@ -271,7 +283,7 @@ export async function previewSwap(
   if (!clean) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await swapFor(o.ctx, rentalId, new Date(), clean);
+  const built = await swapFor(o.ctx, rentalId, swapNow(), clean);
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
 }
@@ -294,7 +306,7 @@ export async function swapRental(
   for (let attempt = 0; attempt < 2; attempt++) {
     const o = await open(slug, orderId);
     if (isRefusal(o)) return o;
-    const built = await swapFor(o.ctx, rentalId, new Date(), clean);
+    const built = await swapFor(o.ctx, rentalId, swapNow(), clean);
     if (!built.ok) return refused(built);
     answer = await orderCall(o.db, "swap_rental_unit", {
       p_tenant_id: o.tenantId,

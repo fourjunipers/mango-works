@@ -202,3 +202,44 @@ export function addedDeposit(
     }
   }
 }
+
+/** How far back "now" is sent, and how far back a return needs no permission (migration 20261207000100). */
+export const NOW_MARGIN_MS = 120_000;
+
+/**
+ * return_rental()'s request (the Return dialog). `asNow`: staff kept the
+ * dialog's "now", priced at `at` = now less the margin, which the database
+ * never sees as its future.
+ *  - Now and on time even two minutes from now: no time is sent and the
+ *    database records its own now (never before a pickup made a minute ago).
+ *  - Otherwise the time priced is sent, so both sides judge "late" on the
+ *    same moment: "now" in the two minutes after the grace runs out is then
+ *    on time at the time sent, never late_charge_needed for a charge the
+ *    dialog did not price.
+ *  - A time staff picked carries their reason (a return dated before now
+ *    needs one, and staff_can_edit_return_time).
+ *  - Late: the charge priced, or waived with a reason.
+ */
+export function returnRequest(input: {
+  asNow: boolean;
+  at: Date;
+  now: Date;
+  lateFrom: Date;
+  late: boolean;
+  charge: unknown | null;
+  waiveReason: string | null;
+  reason: string | null;
+}): Record<string, unknown> {
+  const request: Record<string, unknown> = {};
+  const lateSoon = input.now.getTime() + NOW_MARGIN_MS > input.lateFrom.getTime();
+  if (!input.asNow || input.late || lateSoon)
+    request.returned_at = input.at.toISOString();
+  const reason = input.reason?.trim();
+  if (!input.asNow && reason) request.reason = reason;
+  if (input.late) {
+    const waive = input.waiveReason?.trim();
+    if (waive) request.waive_reason = waive;
+    else if (input.charge) request.late_charge = input.charge;
+  }
+  return request;
+}

@@ -2176,7 +2176,9 @@
       "credit_refunded": "That credit was refunded already.",
       "dates_invalid": "Each return must be after its pickup.",
       "invalid_request": "The request wasn't complete. Reload and try again.",
-      "invalid_customer": "Check the customer's phone and email."
+      "invalid_customer": "Check the customer's phone and email.",
+      "back_dated_not_allowed": "A return dated before now needs the permission to edit return times. Return it now, or ask a manager.",
+      "reason_needed": "Say why the return is dated before now."
     },
     "working": "Working…",
     "back": "Back",
@@ -2366,7 +2368,9 @@
       "lateCharge": "Late charge",
       "waive": "Waive the late charge",
       "waiveReason": "Why it is waived",
-      "confirm": "Return"
+      "confirm": "Return",
+      "reason": "Why it is dated before now",
+      "now": "Returned now ({time})."
     },
     "extend": {
       "title": "Extend {name}",
