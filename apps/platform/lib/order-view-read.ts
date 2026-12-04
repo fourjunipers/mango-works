@@ -505,17 +505,20 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
         amount: d.amount,
       };
     });
-  // The order's own deposit is listed with its first rental (taken at that
-  // rental's pickup). An order with no rental at all (a sale, a charge
-  // added by hand) lists it as the order's: no rental, no pickup (review of
-  // PR 107, M2: it was not shown at all).
+  // The order's own deposit is listed with its first live rental (taken at
+  // that rental's pickup, which the Pick up dialog offers), never a
+  // cancelled one (review of PR 110, S2); with every rental cancelled (a
+  // deposit still held, nothing asked) the first rental. An order with no
+  // rental at all (a sale, a charge added by hand) lists it as the order's:
+  // no rental, no pickup (review of PR 107, M2: it was not shown at all).
+  const host = live[0] ?? top[0];
   const orderOwn = (amount: number): Asked =>
-    top[0]
+    host
       ? {
-          rentalId: top[0].id,
-          productName: top[0].product_name,
+          rentalId: host.id,
+          productName: host.product_name,
           plate: null,
-          rentalStage: top[0].stage,
+          rentalStage: host.stage,
           amount,
         }
       : {

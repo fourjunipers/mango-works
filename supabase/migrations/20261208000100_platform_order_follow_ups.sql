@@ -3,7 +3,7 @@
 -- row 12, §3.10, §4.2-4.4, §6.2, §6.3, §9.2 answer 8 and §14 (2-4 Dec 2026).
 --
 -- Builds on 20261207000100_platform_return_time_rule. No earlier migration
--- is touched. Five functions are re-created, each read from the database
+-- is touched. Six functions are re-created, each read from the database
 -- first behind the MD5 guard below, as earlier migrations do:
 --
 --  1. store_charges(): a line may carry a staff price change (§9.2 answer
@@ -27,6 +27,34 @@
 --     block, undoes that block's writes as any refusal there does.
 --     order_lines_override_check now asks a reason only to come with who
 --     gave it (it asked a reason of every override_by).
+--  1c. A price change survives a re-price as the same percentage off
+--     (Mark, 4 Dec 2026; review of PR 110, S1). A change stores its ratio
+--     on each line (price_change_num / price_change_den: the staff discount
+--     over the rental's price before it, ฿150 / ฿600 for ฿600 to ฿450).
+--     A re-price sends the rental's new lines with "price_change_carried":
+--     true and "price_change_off", the staff discount it put on that line.
+--     How the database tells a carried change from a new one, without
+--     trusting the caller:
+--       - the change carried is the rental's own latest change, read from
+--         its lines (charges are never edited), never from the request;
+--       - the line's staff discount must be that ratio of the line's price
+--         before it (amount + price_change_off), rounded half up: the
+--         percentage can't be raised or lowered (invalid_charge);
+--       - carrying needs no staff_can_change_price only in a re-price of
+--         the charges that hold the change: edit_charges() (every
+--         re-price's dry run, before its locks) names those rentals in a
+--         transaction-local setting, platform.price_change_carry; anywhere
+--         else (an extension, a new order) carrying is a new change and
+--         needs the permission;
+--       - in such a re-price, a new line of a changed rental with neither
+--         marker drops the change: price_change_not_allowed without the
+--         permission (check_price_changes()).
+--     A carried line keeps the source's override_by, override_reason and
+--     ratio, marked price_change_carried; History says "price change kept
+--     (25% off)" (order_history(), "price_change_kept", with percent_bp).
+--     New columns on order_lines: price_change_num, price_change_den,
+--     price_change_carried, with order_lines_price_change_check.
+--     check_price_changes() is new; edit_charges() is re-created to call it.
 --  1b. order_history() and order_view() re-created (MD5-guarded) to know a
 --     price change by override_by instead of override_reason: History lists
 --     it with its reason when there is one ("price_changed"), and the page's
@@ -72,7 +100,7 @@
 -- again as they were. The charge-writers list is unchanged: store_charges()
 -- was already on it, and no new writer of order_charges is added.
 
--- 1. The functions are as 20261203000100, 20261204000100 and 20261206000100 left them ---
+-- 1. The functions are as 20261202000100 to 20261206000100 left them --------------------
 
 do $guard$
 declare
@@ -82,7 +110,8 @@ declare
     'platform.edit_return_time(uuid,uuid,uuid,jsonb)', '953807ca56bb7e1fe78bb7843fa9f033',
     'platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '9bd4c9a5b4e0fcfab0fd3ad86d36160c',
     'platform.order_history(uuid,uuid)', '1882b01d97a6f922fd7a77ebb4818243',
-    'platform.order_view(uuid,uuid)', 'c8ec31b3d0b81e8a8187edd1bd8c1c85'
+    'platform.order_view(uuid,uuid)', 'c8ec31b3d0b81e8a8187edd1bd8c1c85',
+    'platform_private.edit_charges(uuid,uuid,jsonb,text[])', 'd7f27138b12dfe2835bfcf695a7a6a83'
   );
   v_name text;
   v_md5 text;
@@ -92,7 +121,7 @@ begin
     from pg_proc p
     where p.oid = v_name::regprocedure;
     if v_md5 is distinct from v_expected ->> v_name then
-      raise exception '% is not the body 20261203000100/20261204000100/20261206000100 left (md5 %, expected %)',
+      raise exception '% is not the body 20261202000100 to 20261206000100 left (md5 %, expected %)',
         v_name, v_md5, v_expected ->> v_name;
     end if;
   end loop;
@@ -108,6 +137,25 @@ $guard$;
 alter table platform.order_lines drop constraint order_lines_override_check;
 alter table platform.order_lines add constraint order_lines_override_check
   check (override_reason is null or (override_by is not null and length(btrim(override_reason)) between 1 and 500));
+
+-- A price change's ratio (review of PR 110, S1; Mark, 4 Dec 2026: a change
+-- survives a re-price as the same percentage off). price_change_num /
+-- price_change_den is what the staff discount took off the rental's price
+-- before it (฿600 to ฿450: 150 / 600), the same on every line of one change
+-- and on every line that carries it; price_change_carried marks a line a
+-- re-price carried the change onto (header, item 1c). Who changed it
+-- (override_by) and the ratio come together, a ratio between 0 and 1.
+alter table platform.order_lines
+  add column price_change_num bigint,
+  add column price_change_den bigint,
+  add column price_change_carried boolean not null default false;
+alter table platform.order_lines add constraint order_lines_price_change_check
+  check (
+    (override_by is null) = (price_change_num is null)
+    and (price_change_num is null) = (price_change_den is null)
+    and (price_change_num is null or price_change_num between 1 and price_change_den)
+    and (not price_change_carried or override_by is not null)
+  );
 
 -- 2. store_charges ---------------------------------------------------------------------------
 -- As stage 6 left it (guard above), with a staff price change on a line
@@ -175,7 +223,16 @@ declare
   -- (asked once, on the first line that carries one).
   v_override text;
   v_changed boolean;
+  v_carried boolean;
   v_may_change_price boolean;
+  v_num bigint;
+  v_den bigint;
+  v_off bigint;
+  v_by uuid;
+  v_source record;
+  v_carry uuid[] := coalesce(
+    string_to_array(nullif(current_setting('platform.price_change_carry', true), ''), ',')::uuid[],
+    '{}');
 begin
   if p_charges is null or jsonb_typeof(p_charges) = 'null' then
     return;
@@ -313,7 +370,8 @@ begin
           'quantity', 'included_quantity', 'charged_quantity', 'list_price', 'season_total',
           'discount_total', 'amount', 'tax_rate_bp', 'tax_profile_id', 'tax_profile_name',
           'tax_inclusive', 'tax_amount', 'deposit', 'snapshot', 'note', 'price_changed',
-          'override_reason'
+          'override_reason', 'price_change_num', 'price_change_den', 'price_change_carried',
+          'price_change_off'
         ) then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
@@ -361,22 +419,48 @@ begin
       then
         raise exception 'invalid_charge' using errcode = '22023';
       end if;
-      -- A staff price change (§9.2 answer 8): "price_changed": true (exactly
-      -- true; null or no key is no change), with "override_reason" when
-      -- staff gave one (optional, Mark, 4 Dec 2026: 1 to 500 characters,
-      -- trimmed; blank is none). The amount is still the caller's (the
-      -- database can't price: the price-trust limit, §14); what is checked
-      -- here is who may say the price was changed by hand. A reason with no
-      -- change, or a change on a credit line (it takes back an earlier
-      -- line; it is not a price), is invalid_charge. Checked in the dry run
-      -- too, so every caller refuses it before its first lock.
+      -- A staff price change (§9.2 answer 8), new or carried (header, items
+      -- 1 and 1c). The amount is still the caller's (the database can't
+      -- price: the price-trust limit, §14); what is checked here is who may
+      -- say the price was changed by hand, and that a carried change keeps
+      -- its percentage. Checked in the dry run too, so every caller refuses
+      -- it before its first lock.
       v_changed := false;
+      v_carried := false;
       v_override := null;
+      v_num := null;
+      v_den := null;
+      v_off := null;
+      v_by := null;
+      -- A new change: "price_changed": true (exactly true; null or no key is
+      -- none), its ratio ("price_change_num" / "price_change_den": what the
+      -- change took off the rental's price before it), and the reason when
+      -- staff gave one (optional, Mark, 4 Dec 2026: 1 to 500 characters,
+      -- blank is none).
       if v_line ? 'price_changed' and jsonb_typeof(v_line -> 'price_changed') <> 'null' then
         if v_line -> 'price_changed' is distinct from 'true'::jsonb then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
         v_changed := true;
+      end if;
+      -- A carried change: "price_change_carried": true, with
+      -- "price_change_off", the staff discount on this line.
+      if v_line ? 'price_change_carried' and jsonb_typeof(v_line -> 'price_change_carried') <> 'null' then
+        if v_line -> 'price_change_carried' is distinct from 'true'::jsonb then
+          raise exception 'invalid_charge' using errcode = '22023';
+        end if;
+        v_carried := true;
+      end if;
+      if v_changed then
+        v_num := platform_private.json_whole(v_line, 'price_change_num', 'invalid_charge');
+        v_den := platform_private.json_whole(v_line, 'price_change_den', 'invalid_charge');
+      elsif v_line ? 'price_change_num' or v_line ? 'price_change_den' then
+        raise exception 'invalid_charge' using errcode = '22023';
+      end if;
+      if v_carried then
+        v_off := platform_private.json_whole(v_line, 'price_change_off', 'invalid_charge');
+      elsif v_line ? 'price_change_off' then
+        raise exception 'invalid_charge' using errcode = '22023';
       end if;
       if v_line ? 'override_reason' and jsonb_typeof(v_line -> 'override_reason') <> 'null' then
         if jsonb_typeof(v_line -> 'override_reason') <> 'string'
@@ -387,18 +471,58 @@ begin
         end if;
         v_override := nullif(btrim(v_line ->> 'override_reason'), '');
       end if;
-      if v_changed then
-        if v_line_kind = 'credit' then
-          raise exception 'invalid_charge' using errcode = '22023';
-        end if;
+      if (v_changed or v_carried) and (
+        v_line_kind = 'credit'
+        or (v_changed and v_carried)
+        or (v_changed and (v_num is null or v_den is null or v_num < 1 or v_num > v_den))
+        or (v_carried and (v_off is null or v_rental is null))
+      ) then
+        raise exception 'invalid_charge' using errcode = '22023';
+      end if;
+      if v_changed or v_carried then
         if v_may_change_price is null then
           -- staff_may() answers no for the server (no role) and for anyone
           -- not an owner, manager or staff member of this shop.
           v_may_change_price := platform_private.staff_may(p_tenant_id, 'change_price');
         end if;
-        if not v_may_change_price then
+        -- A new change needs the permission. A carried one needs it too,
+        -- unless the call re-prices the charges that hold the rental's
+        -- change (edit_charges() names those rentals in
+        -- platform.price_change_carry): carrying it then changes nothing.
+        if not v_may_change_price and (
+          v_changed
+          or p_rental_ids is null
+          or not (p_rental_ids[v_rental + 1] = any (v_carry))
+        ) then
           raise exception 'price_change_not_allowed' using errcode = 'P0001';
         end if;
+      end if;
+      -- A carried change keeps the source's percentage, who made it and why:
+      -- the rental's latest changed line (any charge, any status: charges
+      -- are never edited, so its figures are as they were made). Its staff
+      -- discount must be the ratio of the line's price before it, rounded
+      -- half up as quote() rounds (a whole number of minor units).
+      if v_carried and p_rental_ids is not null then
+        select l.override_by, l.override_reason, l.price_change_num, l.price_change_den
+        into v_source
+        from platform.order_lines l
+        where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+          and l.rental_id = p_rental_ids[v_rental + 1] and l.override_by is not null
+        order by l.created_at desc, l.id desc
+        limit 1;
+        if not found
+          or v_off <> ((v_amount + v_off) * v_source.price_change_num * 2 + v_source.price_change_den)
+            / (2 * v_source.price_change_den)
+        then
+          raise exception 'invalid_charge' using errcode = '22023';
+        end if;
+        v_by := v_source.override_by;
+        v_override := v_source.override_reason;
+        v_num := v_source.price_change_num;
+        v_den := v_source.price_change_den;
+      elsif v_changed then
+        -- Who changed it: the caller, read in the one place that reads it.
+        v_by := platform_private.app_uid();
       end if;
       v_sum_line_tax := v_sum_line_tax + v_line_tax;
       -- What the line comes to in the total: its amount, and its VAT when
@@ -413,7 +537,8 @@ begin
           period_start, period_end, quantity, included_quantity, charged_quantity,
           list_price, season_total, discount_total, amount, tax_rate_bp, tax_profile_id,
           tax_profile_name, tax_inclusive, tax_amount, deposit, currency, snapshot, note,
-          position, override_reason, override_by
+          position, override_reason, override_by, price_change_num, price_change_den,
+          price_change_carried
         )
         values (
           p_tenant_id, p_order_id, v_charge_id,
@@ -433,9 +558,11 @@ begin
           case when jsonb_typeof(v_line -> 'snapshot') = 'object' then v_line -> 'snapshot' end,
           v_line ->> 'note',
           v_position,
-          -- Who changed it: the caller, read in the one place that reads it.
           v_override,
-          case when v_changed then platform_private.app_uid() end
+          v_by,
+          v_num,
+          v_den,
+          v_carried
         );
       else
         -- The same reads, so a dry run refuses what storing would.
@@ -1413,7 +1540,18 @@ begin
         -- A price change is a line with who changed it; its reason is
         -- optional (Mark, 4 Dec 2026) and left out of `detail` when there
         -- is none (jsonb_strip_nulls).
-        and l.override_by is not null
+        and l.override_by is not null and not l.price_change_carried
+      union all
+      -- A change a re-price carried (review of PR 110, S1): "price change
+      -- kept (25% off)", by whoever made it, with its reason if any.
+      select l.created_at, 3, l.id::text, l.override_by, 'price_change_kept',
+        jsonb_strip_nulls(jsonb_build_object(
+          'product_name', pr.name, 'list_price', l.list_price, 'amount', l.amount,
+          'currency', l.currency, 'reason', l.override_reason,
+          'percent_bp', round(l.price_change_num * 10000.0 / l.price_change_den)::integer))
+      from platform.order_lines l
+      left join platform.products pr on pr.id = l.product_id and pr.tenant_id = p_tenant_id
+      where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.price_change_carried
     ) e), '[]'::jsonb));
 end;
 $function$;
@@ -1423,7 +1561,8 @@ grant execute on function platform.order_history(uuid, uuid) to authenticated, s
 
 -- 6. order_view ------------------------------------------------------------------------------
 -- As 20261204000100 left it (guard above; its description is there), each
--- line with "price_changed" (header, 1b).
+-- line with "price_changed" (header, 1b), and may.change_price false for
+-- the server, as store_charges() has it (review of PR 110).
 create or replace function platform.order_view(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language plpgsql
@@ -1602,7 +1741,11 @@ begin
       from platform.tenants t where t.id = p_tenant_id),
     'may', jsonb_build_object(
       'work', true,
-      'change_price', v_service or platform_private.staff_may(p_tenant_id, 'change_price'),
+      -- As store_charges() takes a price change: never from the server
+      -- (review of PR 110). A manual swap price is the one the server may
+      -- still send (swap_rental_unit(), Mark, 3 Dec 2026); no screen of the
+      -- server's reads this.
+      'change_price', platform_private.staff_may(p_tenant_id, 'change_price'),
       'waive_late_charge', not v_service
         and platform_private.staff_may(p_tenant_id, 'waive_late_charge'),
       'edit_return_time', not v_service
@@ -1618,3 +1761,109 @@ $function$;
 revoke all on function platform.order_view(uuid, uuid) from public, anon;
 grant execute on function platform.order_view(uuid, uuid) to authenticated, service_role;
 
+-- 7. check_price_changes and edit_charges ------------------------------------------------------
+-- What a re-price must do with a staff price change (review of PR 110, S1;
+-- Mark, 4 Dec 2026; header, item 1c). Every re-price (change_rental_dates,
+-- cancel_rental, unreserve_order, save_order, swap_order_coupon, and a
+-- swap's re-issued later months) checks its "replace" and "charges" here,
+-- through edit_charges(), before its first lock. The replaced charges are
+-- read from the database, never from the caller, and a charge's lines are
+-- never edited, so what they hold can't change under the call:
+--   * the rentals whose change the replaced charges hold (a line with
+--     override_by) are named in platform.price_change_carry, a
+--     transaction-local setting store_charges() reads: a carried line is
+--     taken without staff_can_change_price only for those rentals;
+--   * each new period or extra line of such a rental must carry the change
+--     ("price_change_carried") or make a new one ("price_changed"): one
+--     with neither would drop it, a change of its percentage to nothing,
+--     which needs staff_can_change_price (price_change_not_allowed).
+-- Only these two functions set or read the setting. Each API call is its
+-- own transaction, and set_config is not reachable through it, so a caller
+-- can't name rentals of its own.
+create function platform_private.check_price_changes(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_request jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_rentals uuid[] := platform_private.order_rental_ids(p_tenant_id, p_order_id);
+  v_changed uuid[];
+  v_rental uuid;
+  v_line jsonb;
+begin
+  select coalesce(array_agg(distinct l.rental_id), '{}') into v_changed
+  from platform.order_lines l
+  where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+    and l.override_by is not null and l.rental_id is not null
+    and l.charge_id in (
+      select (e.value ->> 'charge_id')::uuid
+      from jsonb_array_elements(
+        case when jsonb_typeof(p_request -> 'replace') = 'array'
+          then p_request -> 'replace' else '[]'::jsonb end) e
+      where jsonb_typeof(e.value) = 'object'
+        and e.value ->> 'charge_id' ~ '^[0-9a-fA-F-]{36}$');
+  perform set_config('platform.price_change_carry', array_to_string(v_changed, ','), true);
+  if cardinality(v_changed) = 0
+    or jsonb_typeof(p_request -> 'charges') is distinct from 'array'
+  then
+    return;
+  end if;
+  for v_line in
+    select l.value
+    from jsonb_array_elements(p_request -> 'charges') c,
+      jsonb_array_elements(
+        case when jsonb_typeof(c.value -> 'lines') = 'array' then c.value -> 'lines' else '[]'::jsonb end) l
+    where l.value ->> 'kind' in ('period', 'extra')
+  loop
+    if jsonb_typeof(v_line -> 'rental') <> 'number' then
+      continue;
+    end if;
+    v_rental := v_rentals[(v_line ->> 'rental')::numeric::integer + 1];
+    if v_rental = any (v_changed)
+      and v_line -> 'price_change_carried' is distinct from 'true'::jsonb
+      and v_line -> 'price_changed' is distinct from 'true'::jsonb
+      and not platform_private.staff_may(p_tenant_id, 'change_price')
+    then
+      raise exception 'price_change_not_allowed' using errcode = 'P0001';
+    end if;
+  end loop;
+end;
+$function$;
+revoke all on function platform_private.check_price_changes(uuid, uuid, jsonb)
+  from public, anon, authenticated;
+
+-- edit_charges(): as 20261202000100 left it (guard above), with the price
+-- changes checked first (check_price_changes(), which also names the
+-- rentals whose change the call may carry), and the dry run of the charges
+-- given the order's rentals by position, so a carried line is checked
+-- against its rental's change before any lock.
+create or replace function platform_private.edit_charges(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_request jsonb,
+  p_kinds text[]
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_currency text;
+begin
+  select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
+  perform platform_private.check_price_changes(p_tenant_id, p_order_id, p_request);
+  perform platform_private.store_charges(
+    p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
+    platform_private.order_rental_ids(p_tenant_id, p_order_id), 200, false, p_kinds);
+  perform platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', false);
+  return p_request -> 'charges';
+end;
+$function$;
+revoke all on function platform_private.edit_charges(uuid, uuid, jsonb, text[])
+  from public, anon, authenticated;

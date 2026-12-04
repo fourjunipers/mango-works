@@ -2313,9 +2313,11 @@
         "deposit_hold": "Deposit held on card",
         "deposit_release": "Deposit hold released",
         "deposit_capture": "Deposit kept",
-        "price_changed": "Price changed"
+        "price_changed": "Price changed",
+        "price_change_kept": "Price change kept"
       },
-      "returnedLateNothingToPay": "Returned late, nothing to pay"
+      "returnedLateNothingToPay": "Returned late, nothing to pay",
+      "priceChangeKept": "Price change kept ({percent} off)"
     }
   },
   "NewOrderForm": {

@@ -140,6 +140,9 @@ async function bookChanged(
 /** A staff price change on a line, with its reason when one is given (Mark, 4 Dec 2026: optional). */
 const changed = (reason?: unknown) => ({
   price_changed: true,
+  // 1,000.00 to 800.00: a fifth off (the ratio a re-price carries).
+  price_change_num: 20_000,
+  price_change_den: 100_000,
   ...(reason === undefined ? {} : { override_reason: reason }),
 });
 
@@ -215,6 +218,16 @@ describe("1. a staff price change, its reason optional (store_charges; Mark, 4 D
     }
   });
 
+  it("order_view's may.change_price is what store_charges takes: false for the server, true for the owner (review of PR 110)", async () => {
+    const made = await bookChanged(shop.members.owner.db, changed());
+    const orderId = orderOf(made.data);
+    const may = async (client: Db) =>
+      ((await orderView(client, shop, orderId)) as unknown as { may: { change_price: boolean } }).may
+        .change_price;
+    expect(await may(service)).toBe(false);
+    expect(await may(shop.members.owner.db)).toBe(true);
+  });
+
   it("the server (no role) may not change a price: price_change_not_allowed, nothing written", async () => {
     const before = written();
     // An online order, as bookOnline() makes one.
@@ -271,6 +284,8 @@ describe("1. a staff price change, its reason optional (store_charges; Mark, 4 D
       const newEnd = new Date(endsAt.getTime() + 86_400_000);
       const [charge] = extension(bike.id, endsAt, newEnd, 500);
       charge.lines[0].price_changed = true;
+      charge.lines[0].price_change_num = 1;
+      charge.lines[0].price_change_den = 5;
       const before = written();
       const refused = await extendRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], {
         ends_at: newEnd.toISOString(),
@@ -281,6 +296,8 @@ describe("1. a staff price change, its reason optional (store_charges; Mark, 4 D
       expect(written()).toBe(before);
       // Without the change it is an extension like any other.
       delete charge.lines[0].price_changed;
+      delete charge.lines[0].price_change_num;
+      delete charge.lines[0].price_change_den;
       const taken = await answer(
         extendRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], {
           ends_at: newEnd.toISOString(),
@@ -406,6 +423,8 @@ describe("2. edit_return_time with no_late_charge (Mark, 4 Dec 2026)", () => {
       const late = minutes(-90);
       const base = { returned_at: late.toISOString(), was_returned_at: was, reason: "Wrong time" };
       for (const extra of [
+        // null is not "absent": exactly true or no key (review of PR 110).
+        { no_late_charge: null },
         { no_late_charge: false },
         { no_late_charge: "yes" },
         { no_late_charge: 1 },

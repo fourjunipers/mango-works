@@ -52,6 +52,7 @@ export const historyEvents = [
   "deposit_release",
   "deposit_capture",
   "price_changed",
+  "price_change_kept",
 ] as const;
 type HistoryEvent = (typeof historyEvents)[number];
 
@@ -97,7 +98,11 @@ export function HistoryCard({
                   e.detail.late === true &&
                   e.detail.with_money === false
                     ? t("returnedLateNothingToPay")
-                    : isEvent(e.event)
+                    : e.event === "price_change_kept" &&
+                        typeof e.detail.percent_bp === "number"
+                      ? // A change a re-price carried (review of PR 110, S1).
+                        t("priceChangeKept", { percent: f.percent(e.detail.percent_bp) })
+                      : isEvent(e.event)
                       ? t(`event.${e.event}`)
                       : e.event}
                   {amount !== null && ` · ${f.money(amount)}`}

@@ -1327,10 +1327,44 @@ describe("what the tables themselves refuse (written with the service role)", ()
         }),
         kind,
       ).toBeUndefined();
+    // A staff price change (migration 20261208000100): who changed it and
+    // the ratio it took off; its reason optional (Mark, 4 Dec 2026). A
+    // carried change keeps who made it.
+    for (const change of [
+      { override_by: a.members.staff.id, price_change_num: 1, price_change_den: 4 },
+      {
+        override_by: a.members.staff.id,
+        override_reason: "Long stay",
+        price_change_num: 150,
+        price_change_den: 600,
+      },
+      {
+        override_by: a.members.staff.id,
+        price_change_num: 1,
+        price_change_den: 4,
+        price_change_carried: true,
+      },
+    ])
+      expect(
+        await refusal("order_lines", { ...line, ...change, position: position++ }),
+        JSON.stringify(change),
+      ).toBeUndefined();
     for (const bad of [
       { kind: "tip" },
+      // Who without the ratio, a ratio without who, a ratio above 1 or at 0.
       { override_by: a.members.staff.id },
-      { override_by: a.members.staff.id, override_reason: "  " },
+      { price_change_num: 1, price_change_den: 4 },
+      { override_by: a.members.staff.id, price_change_num: 5, price_change_den: 4 },
+      { override_by: a.members.staff.id, price_change_num: 0, price_change_den: 4 },
+      // A blank reason, a reason without who, carried without who.
+      {
+        override_by: a.members.staff.id,
+        override_reason: "  ",
+        price_change_num: 1,
+        price_change_den: 4,
+      },
+      { override_reason: "Long stay" },
+      { price_change_carried: true },
       { product_id: a.productId },
       { deposit: -1 },
       { tax_rate_bp: 10001 },
@@ -1348,6 +1382,8 @@ describe("what the tables themselves refuse (written with the service role)", ()
         ...line,
         override_by: a.members.staff.id,
         override_reason: "Regular customer",
+        price_change_num: 1,
+        price_change_den: 10,
         position: position++,
       }),
     ).toBeUndefined();

@@ -397,6 +397,8 @@ export async function planStaffBooking(
   // planBookedCharges() places an amount over a long rental's months in
   // order, so the line's pieces add up to exactly the price typed.
   const extra: Discount[] = [];
+  /** Each change's ratio: what it takes off the line's price before it. */
+  const ratios = new Map<string, { num: bigint; den: bigint }>();
   for (const change of changes) {
     if (
       !Number.isInteger(change.line) ||
@@ -408,6 +410,7 @@ export async function planStaffBooking(
     const now = lineAmount(plain, change.line);
     if (change.amount > now)
       return { ok: false, reason: "price_too_high", line: change.line };
+    if (change.amount < now) ratios.set(priceChangeId(change.line), { num: now - change.amount, den: now });
     if (change.amount < now)
       extra.push({
         id: priceChangeId(change.line),
@@ -449,6 +452,9 @@ export async function planStaffBooking(
       );
       if (!taken) continue;
       line.price_changed = true;
+      const ratio = ratios.get(taken.discount_id!)!;
+      line.price_change_num = ratio.num.toString();
+      line.price_change_den = ratio.den.toString();
       const reason = reasons.get(taken.discount_id!);
       if (reason) line.override_reason = reason;
     }

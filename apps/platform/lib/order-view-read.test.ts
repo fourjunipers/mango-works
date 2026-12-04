@@ -426,7 +426,9 @@ describe("orderViewFrom", () => {
     );
     expect(view.deposits).toHaveLength(1);
     expect(view.deposits[0]).toMatchObject({
-      rentalId: "r1",
+      // Listed with the rental still live (review of PR 110, S2): the
+      // ledger's deposit rows name no rental, never a cancelled host.
+      rentalId: "r2",
       amount: 2000000,
       mode: "charge",
       events: [
@@ -856,5 +858,65 @@ describe("a staff price change on the page", () => {
       orderViewFrom(read({ lines: [line("l1", "c1", "r1", { list_price: 100000 })] }), NOW).totals
         .priceChanges,
     ).toBeNull();
+  });
+});
+
+// Review of PR 110: S2 and two survivors of the deposit mapper.
+describe("the order's own deposit and the combined entry (review of PR 110)", () => {
+  it("S2: the order's own deposit sits on the first live rental, never a cancelled one, and is asked at its pickup", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { status: "canceled", stage: "canceled" }),
+          rental("r2", { product_name: "Honda PCX", stage: "reserved" }),
+        ],
+        deposits: { required: [], order_required: 500000, required_total: 500000, taken: [] },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      rentalId: "r2",
+      productName: "Honda PCX",
+      rentalStage: "reserved",
+      amount: 500000,
+    });
+    // The pickup dialog takes what is owed on the rentals it picks up.
+    expect(depositStatus(view.deposits[0])).toMatchObject({ key: "requiredAtPickup", owed: true });
+  });
+
+  it("the combined entry names each product once, in order, and takes the first entry's stage", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { stage: "out" }),
+          rental("r2", { stage: "reserved" }),
+          rental("r3", { product_name: "Honda PCX", stage: "reserved" }),
+        ],
+        deposits: {
+          required: [
+            { rental_id: "r1", amount: 100000 },
+            { rental_id: "r2", amount: 100000 },
+            { rental_id: "r3", amount: 200000 },
+          ],
+          order_required: 0,
+          required_total: 400000,
+          taken: [
+            {
+              mode: "charge",
+              left: 100000,
+              events: [{ type: "charged", at: "2026-11-27T03:00:00Z", amount: 100000 }],
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      productName: "Yamaha NMAX 155, Honda PCX",
+      rentalStage: "out",
+      amount: 400000,
+    });
   });
 });

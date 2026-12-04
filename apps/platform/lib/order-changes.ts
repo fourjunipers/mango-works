@@ -1,4 +1,10 @@
 import "server-only";
+import {
+  carryOnto,
+  changesToCarry,
+  markCarried,
+  type ChangedLine,
+} from "./price-change-carry";
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { couponDiscountId } from "@mango/core/discounts";
 import {
@@ -128,6 +134,21 @@ async function rows<T>(
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return data ?? [];
+}
+
+/**
+ * The order's changed lines (a staff price change, new or carried), for
+ * the changes a re-price carries (lib/price-change-carry.ts).
+ */
+async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
+  return rows<ChangedLine>(
+    ctx.db
+      .from("order_lines")
+      .select("rental_id, charge_id, price_change_num, price_change_den, created_at, id")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .not("override_by", "is", null),
+  );
 }
 
 /** What every builder reads first: the order as the page reads it, its rentals and live reservations. */
@@ -1051,6 +1072,13 @@ export async function swapFor(
       .map((l) => l.charge_id),
   );
   const later = stored.filter((c) => laterIds.has(c.id));
+  // A staff price change on the rental carried onto the re-issued months
+  // (S1): the same percentage off the new bike's price.
+  const carry = changesToCarry(
+    later.length ? await changedLines(ctx) : [],
+    later.map((c) => c.id),
+    (id) => String(rentalIndexOf(ctx, id)),
+  );
   const periods: { old: StoredCharge; next: RentalChargeRequest }[] = [];
   for (const old of later) {
     const own = old.lines.find(
@@ -1089,17 +1117,17 @@ export async function swapFor(
     };
     const lq = priced(input);
     if (!lq.ok) return lq;
-    periods.push({
-      old,
-      next: periodChargeOf(
-        snapshotQuote(
-          input,
-          snapshotContextFor(laterPricing, laterLines, { pricedAt: ctx.now }),
-        ),
-        (id) => Number(id),
-        own.period_start,
+    const kept = carryOnto(input, carry);
+    const next = periodChargeOf(
+      snapshotQuote(
+        kept.input,
+        snapshotContextFor(laterPricing, laterLines, { pricedAt: ctx.now }),
       ),
-    });
+      (id) => Number(id),
+      own.period_start,
+    );
+    markCarried(next.lines as Record<string, unknown>[], kept.offs);
+    periods.push({ old, next });
   }
   const reissued = laterPeriodsOf(
     periods,
@@ -1169,10 +1197,11 @@ type Change = {
  * issued again (a long rental again in month charges: planBookedCharges);
  * with money, editCharges() keeps them and sends the difference.
  *
- * Decision (stage 9): a re-priced line is priced at today's prices with no
- * staff price change carried over: the database keeps a paid charge
- * whatever happens, and a staff member who changed a price changes it
- * again.
+ * A staff price change survives (Mark, 4 Dec 2026; review of PR 110, S1):
+ * each re-priced line of a rental whose change these charges hold gets the
+ * same percentage off its new price, sent as carried
+ * (lib/price-change-carry.ts); the database checks the percentage and
+ * keeps who made the change. Otherwise a line is priced at today's prices.
  */
 export async function repriceBooking(
   ctx: ChangeContext,
@@ -1327,11 +1356,22 @@ export async function repriceBooking(
     pricedAt: ctx.now,
     coupons: decided.decision.coupons,
   });
+  // A staff price change on a rental these charges hold is carried as the
+  // same percentage off each new line (Mark, 4 Dec 2026; S1).
+  const carry = changesToCarry(
+    await changedLines(ctx),
+    current.map((c) => c.id),
+    (id) => String(rentalIndexOf(ctx, id)),
+  );
   const planned = decided.charges.map((c) => {
-    const snapshot = snapshotQuote(c.quote, context);
-    return c.kind === "booking"
-      ? bookingChargeOf(snapshot, (id) => Number(id))
-      : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
+    const kept = carryOnto(c.quote, carry);
+    const snapshot = snapshotQuote(kept.input, context);
+    const built =
+      c.kind === "booking"
+        ? bookingChargeOf(snapshot, (id) => Number(id))
+        : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
+    markCarried(built.lines as Record<string, unknown>[], kept.offs);
+    return built;
   });
   const total = planned.reduce((s, c) => s + Number(c.total), 0);
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);

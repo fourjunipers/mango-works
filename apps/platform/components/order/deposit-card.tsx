@@ -62,8 +62,14 @@ export function DepositCard({
             {deposits.map((d, i) => (
               <DepositRow
                 // The order's own deposit is listed with its first rental,
-                // which may ask for its own too: the id alone may repeat.
+                // which may ask for its own too: the id alone may repeat,
+                // so a repeat gets its place in the list (review of PR 110).
                 key={`${d.rentalId}-${i}`}
+                testId={
+                  deposits.findIndex((x) => x.rentalId === d.rentalId) === i
+                    ? `deposit-${d.rentalId}`
+                    : `deposit-${d.rentalId}-${i}`
+                }
                 d={d}
                 f={f}
                 onTake={onTake}
@@ -81,12 +87,14 @@ export function DepositCard({
 
 function DepositRow({
   d,
+  testId,
   f,
   onTake,
   onTakeTopUp,
   onSettle,
 }: {
   d: DepositView;
+  testId: string;
   f: OrderFormat;
   onTake?: (rentalId: string) => void;
   onTakeTopUp?: (rentalId: string) => void;
@@ -114,7 +122,7 @@ function DepositRow({
   return (
     <li
       className="border-t py-2 first:border-t-0 first:pt-0"
-      data-testid={`deposit-${d.rentalId}`}
+      data-testid={testId}
       data-status={s.key}
       data-owed={s.owed}
     >

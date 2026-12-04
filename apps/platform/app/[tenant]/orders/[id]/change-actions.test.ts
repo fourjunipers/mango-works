@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   reservation: "out",
   /** What product_orders() answers (the booking in the way). */
   productOrders: [] as unknown[],
+  productOrdersAsked: [] as unknown[][],
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -30,7 +31,12 @@ vi.mock("@/lib/session", () => ({
   }),
 }));
 vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
-vi.mock("@/lib/order-data", () => ({ readProductOrders: async () => state.productOrders }));
+vi.mock("@/lib/order-data", () => ({
+  readProductOrders: async (...args: unknown[]) => {
+    state.productOrdersAsked.push(args);
+    return state.productOrders;
+  },
+}));
 vi.mock("@/lib/new-order-data", () => ({
   getPriceCheckProducts: async () => [],
   getPriceCheckReads: async () => null,
@@ -63,7 +69,17 @@ vi.mock("@/lib/order-changes", async (original) => ({
         returned_at: null,
       },
     ],
-    reservations: [{ id: "res-1", rental_id: RENTAL, state: state.reservation }],
+    // The bike was moved to another product after booking: the reservation
+    // names the product it is on now (move_unit() takes it along).
+    reservations: [
+      {
+        id: "res-1",
+        rental_id: RENTAL,
+        state: state.reservation,
+        product_id: "00000000-0000-4000-8000-0000000000d2",
+        location_id: "00000000-0000-4000-8000-0000000000f1",
+      },
+    ],
   }),
   swapFor: state.swap,
   extensionFor: state.extension,
@@ -224,6 +240,9 @@ describe("assigning a bike", () => {
         // The booking holding that bike, not the first by pickup.
         overlap: { orderId: "o-other", number: 12 },
       });
+      // Looked up on the reservation's product, not the rental's as booked
+      // (review of PR 110).
+      expect(state.productOrdersAsked.at(-1)?.[1]).toBe("00000000-0000-4000-8000-0000000000d2");
     } finally {
       state.reservation = "out";
       state.productOrders = [];

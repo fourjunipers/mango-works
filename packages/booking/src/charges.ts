@@ -40,8 +40,19 @@ export type ChargeLineRequest = {
    * keeps the caller as order_lines.override_by.
    */
   price_changed?: true;
+  /**
+   * With price_changed: what the change took off the rental's price before
+   * it, as num / den (the line's own share of the rental's change is the
+   * staff discount in its snapshot). Kept so a re-price can carry the same
+   * percentage off (Mark, 4 Dec 2026).
+   */
+  price_change_num?: string;
+  price_change_den?: string;
   /** Why, when staff said (optional, Mark, 4 Dec 2026): override_reason. */
   override_reason?: string;
+  /** A re-price carried the rental's change onto this line, with its staff discount. */
+  price_change_carried?: true;
+  price_change_off?: string;
 };
 
 export type ChargeRequest = {

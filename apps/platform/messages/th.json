@@ -2313,9 +2313,11 @@
         "deposit_hold": "กันวงเงินมัดจำบนบัตร",
         "deposit_release": "ปล่อยวงเงินมัดจำ",
         "deposit_capture": "หักเงินมัดจำ",
-        "price_changed": "เปลี่ยนราคา"
+        "price_changed": "เปลี่ยนราคา",
+        "price_change_kept": "คงการเปลี่ยนราคาไว้"
       },
-      "returnedLateNothingToPay": "คืนรถเกินเวลา ไม่มีค่าใช้จ่าย"
+      "returnedLateNothingToPay": "คืนรถเกินเวลา ไม่มีค่าใช้จ่าย",
+      "priceChangeKept": "คงการเปลี่ยนราคาไว้ (ลด {percent})"
     }
   },
   "NewOrderForm": {

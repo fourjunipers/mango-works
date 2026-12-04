@@ -386,7 +386,9 @@ export async function assignUnit(
       await overlapFor(
         o.tenantId,
         orderId,
-        found.rental.product_id,
+        // The product the bike's reservation names now (a move_unit() takes
+        // it along), not the rental's as booked (review of PR 110).
+        found.reservation.product_id,
         new Date(found.rental.starts_at),
         new Date(found.rental.ends_at),
         unitId,
