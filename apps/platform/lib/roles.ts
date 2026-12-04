@@ -26,7 +26,7 @@ export const staffTabs = [
  * tab for mechanics and drivers (counts only), and a link from New order
  * for everyone else.
  */
-export const staffPages = [...staffTabs, "price-check"] as const;
+export const staffPages = [...staffTabs, "price-check", "calendar"] as const;
 export type StaffTab = (typeof staffPages)[number];
 
 /** Desktop-admin areas beside the tabs. */
@@ -68,6 +68,10 @@ export function homeTab(role: Role): StaffTab {
 export function canSeeTab(role: Role, tab: string): tab is StaffTab {
   // Every role may open the Price check (owners, managers and staff from New order).
   if (tab === "price-check") return true;
+  // The calendar (Phase 3 stage 11, plan §9): everyone reads it; owners,
+  // managers and staff change bookings on it. Not a tab (the staff app keeps
+  // its four): the sidebar on a desktop, a link from the Dashboard.
+  if (tab === "calendar") return true;
   return (tabsByRole[role] as readonly string[]).includes(tab);
 }
 

@@ -43,6 +43,13 @@ export default async function TenantLayout({
     label: t(area),
   }));
   const me: NavItem = { key: "me", href: `${base}/me`, label: t("me") };
+  // The calendar is for everyone and is no tab (the staff app keeps four):
+  // in the sidebar after them, and a link from the Dashboard on a phone.
+  const calendar: NavItem = {
+    key: "calendar",
+    href: `${base}/calendar`,
+    label: t("calendar"),
+  };
 
   const tabBarNav = (
     <nav
@@ -87,6 +94,7 @@ export default async function TenantLayout({
               {tabs.map((item) => (
                 <SidebarLink key={item.key} item={item} />
               ))}
+              <SidebarLink item={calendar} />
             </div>
             {areas.length > 0 && (
               <div className="flex flex-col gap-1">
