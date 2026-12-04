@@ -362,12 +362,14 @@ test.describe("on a desktop", () => {
       const before = (await bar(page, a.rentalId).getAttribute("data-ends"))!;
 
       // Out and shorter: refused in words (a return, on the order page).
-      await dragEnd(page, a.rentalId, "DEMO-015", -60 * 60_000);
+      await dragEnd(page, a.rentalId, "DEMO-015", -3 * 3_600_000);
       await expect(page.getByTestId("gantt-refusal")).toHaveAttribute("data-reason", "out_shorter");
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
-      // Out and later: the order page's Extend, priced before saving.
-      await dragEnd(page, a.rentalId, "DEMO-015", 60 * 60_000);
+      // Out and later: the order page's Extend, priced before saving. (Three
+      // hours: about 7 px on two weeks across; the dialog's picker sets any
+      // time on the shop's step.)
+      await dragEnd(page, a.rentalId, "DEMO-015", 3 * 3_600_000);
       const sheet = page.getByRole("dialog");
       await expect(sheet.getByTestId("change-extend")).toBeVisible();
       await expect(sheet.getByTestId("extend-preview")).toContainText(/Extension total.*\d/);

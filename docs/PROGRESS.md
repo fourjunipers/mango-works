@@ -13,6 +13,47 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3, stage 11: the unit timeline (Gantt) and the month calendar (branch `platform/phase-3-stage-11-gantt`, 4 Dec 2026)
+
+From `origin/main` at `65eb536` (after PR 110). Built on Opus; **an independent Fable check comes before merge**. **No migration, no RLS change**: the calendar reads stage 7's `platform.timeline()` and the reservations' own times (every member reads `reservations`), and every change goes through a path the order page already uses.
+
+**What is built**
+
+- **`/[tenant]/calendar?view=timeline`** (`app/[tenant]/calendar/`): a row per vehicle (gear left out), two weeks across from `from` (today by default; Previous week, Today, Next week), the bookings short of a vehicle in a lane above, a red "now" line, downtime as dashed grey "Off the road". Each booking says its order number, customer (owners, managers and staff only: the read leaves it out for others) and where it stands (held, reserved, out, overdue, returned) in words; colour is never the only sign. A place picker when the shop has more than one.
+- **`?view=month`**: pickups and returns per day in the shop's time zone, each said as "Pickup 10:00 #12" with the plate and model; a Monday-first grid from 768 px and a list of the days with something on them below that. It only reads, at every width.
+- **Drags (desktop, owners, managers and staff)**, each opening **the order page's own dialog** (`ChangeDialogs`, which now takes the dropped value as its start: `ChangeOpen.initial`), loaded with the order as the order page reads it (`orderForChange()`: `order_view()` through `orderViewFrom()`). No price is worked out on the calendar; the dialog's server preview is the confirmation, and nothing moves on screen until the database took it. Back leaves the booking as it was.
+  - a booking moved to another vehicle **before pickup** → **Change bike** (`assignUnit()` → `assign_order_units()`), the vehicle dropped on chosen; same model at the same place only, nothing re-priced;
+  - a rental that is **out** moved → **Swap** (`swapRental()` → `swap_rental_unit()`), the vehicle dropped on chosen; a same-price bike only changes the vehicle, another price is re-priced with the % carried (PR 110's rules, unchanged);
+  - the end of a rental that is **out** dragged later → **Extend** (`extendRental()` → `extend_rental()`), priced in the dialog, the rental's own special price carried;
+  - the end of a booking **before pickup** dragged either way → **Change dates** (`changeDates()` → `change_rental_dates()` through `repriceBooking()`): longer carries the same % without asking; shorter shows the three-choice special-price dialog (recalculate, the default; keep; new price for members who may change a price).
+- **Refused before any call, in words, the bar staying where it was** (`lib/gantt.ts`, checked against what the screen shows; the database checks again under its locks and its refusal is shown in the dialog): a slot taken ("This vehicle is booked from … to … (order #…)", the order page's words, or "off the road from … to …" for downtime; blocks with their buffers, half-open as the database's ranges); another model before pickup; a vehicle in repair or marked lost; another place; not a vehicle; an overdue rental (returned first); a rental that is out made shorter (that is Return early, a return, on the order page); an end at or before the pickup; a returned or cancelled booking.
+- **Read-only** below 768 px (no handles, nothing draggable, a tap opens the order) and for mechanics and drivers at every width (no order links: the order page is not theirs). The timeline starts read-only until the screen is known to be wider, so a phone never shows a handle.
+- **Where it is**: "Calendar" in the desktop sidebar after the four tabs, and a "Calendar" link on the Dashboard (phones). Not a fifth tab: the staff app keeps four (SPEC › Staff app). `canSeeTab()` lets every role open it.
+
+**Decisions made here (for the Fable check and Mark)** (also in plan §14)
+
+1. The calendar is no tab (above).
+2. Rows are vehicles only.
+3. The month calendar only reads; changes are made on the timeline or the order page.
+4. Not offered by drag, said in words: another model before pickup, an out rental made shorter, a returned rental (Edit return time stays on the order page).
+5. A drag never prices: it opens the order page's dialog started from the drop.
+6. One hour is about 2.4 px on two weeks across, under the 4 px a drag needs: dragging is for days and hours; the dialog's picker sets any time on the shop's step.
+
+**Tests**
+
+- Unit: `lib/gantt.test.ts` (26: layout and snapping to the step; each move and resize plan and each refusal, the half-open edges, a swap judged from now, the buffer counted on an extension; the month's days in the shop's zone, each booking once; the address), `app/[tenant]/calendar/gantt.test.tsx` (5: phone width read-only, desktop handles only on held, reserved and out bookings, mechanics and drivers read-only with no order links, states in words, Thai).
+- Playwright (`e2e/calendar.spec.ts`): **reassign by drag, same price** (another model refused in words; Change bike opened with the bike dropped on chosen and "nothing charged"; Back leaves it; confirm moves it); **a taken slot** (a move onto a bike booked over the dates and an end dragged into the next booking, each refused naming that order, no dialog, the bar where it was); **extend by drag before pickup with a special price** (฿700 changed to ฿500: one more day previewed ฿500 → ฿750 with no question, Back leaves it, confirmed, the order page shows ฿750); **shorten by drag** (the special-price dialog's three choices, recalculate checked first, ฿700 previewed; Back leaves it); **an out rental** (shorter refused in words; Extend by drag priced and confirmed; a swap by drag from the Fazzio to a free Click, a different price, Back first then confirmed); **phone** (no handles, nothing draggable, a drag does nothing, the month as a day list, a tap opens the order); **the month grid on a desktop**. BSR's one Fazzio booked from now: a shared lock file (`FAZZIO_NOW_LOCK`) taken by this spec and by `orders.spec.ts`'s phone test that books it too.
+
+**Checks** (this PC, stack on 635xx, Next on 3341): typecheck and lint clean at the root; unit suites all green (platform 992); `lib/gantt.test.ts` and `gantt.test.tsx` 31 of 31; `e2e/calendar.spec.ts` at both widths: every test passed but the out-rental one, which then passed alone after the half hour (below, Known); `e2e/order-follow-ups.spec.ts` and `e2e/orders.spec.ts` (the dialogs changed) 29 passed, 4 skipped, 1 failed: the phone test booking the Fazzio from three hours ago found it held by this branch's own earlier out-rental runs (the clash the new lock prevents between parallel runs; test data). No SQL changed: the database suite is CI's
+
+**Screenshots** (375 and 1280 px): `calendar-timeline-{phone,desktop}.png`, `calendar-month-{phone,desktop}.png`, written by `SHOTS_DIR=… npx playwright test e2e/calendar.spec.ts` (not committed; in the PR).
+
+**Thai:** 52 new strings on `docs/platform/thai-review-products.md` ("Phase 3, stage 11") for Korn. The dialogs a drag opens are the order page's, already on the list.
+
+**Known:** re-running the out-rental browser test on the same database within the same half hour finds the Fazzio held by the previous run's return (a booking from now starts at the current half hour, and pickup before the start is refused): run it again after the next half hour. CI starts from a fresh database.
+
+**Local set-up.** This worktree (`.claude/worktrees/phase-3-stage-11`) has its own stack, `Bike_Booking_phase3_s11`, on ports 635xx (API 63521, database 63522, shadow 63520, Studio 63523, mail 63524, analytics 63527, pooler 63529, inspector 63583), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. Playwright's Next server on **port 3341** (`E2E_PORT=3341`). No other stack was running when it started.
+
 ## Platform: order follow-ups (staff price change, assign bike, review leftovers) (branch `platform/order-follow-ups`, 4 Dec 2026)
 
 Follow-ups after stage 9 (PR 106) and the deposit follow-ups (PR 107), with the Fable review of PR 107 (Mark's decisions of 3 Dec 2026) and two leftovers from the review of PR 106. From `origin/main` at `b0c171d`. Money and lock code: built on Opus; **an independent Fable review comes before merge**. **One migration, `20261208000100_platform_order_follow_ups`** (local only: not on staging or live), six functions re-created behind the MD5 guard (`store_charges`, `edit_return_time`, `swap_rental_unit`, `order_history`, `order_view`, `edit_charges`), one new (`check_price_changes`), three columns and a check on `order_lines`. Every fix had its test written first and seen red.
