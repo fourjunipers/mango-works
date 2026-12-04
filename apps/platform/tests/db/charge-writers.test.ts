@@ -109,7 +109,7 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform.revert_return": {
     how: "takes",
     reason:
-      "Stage 4 (20261201000100): voids the return's late charge (only one with no money on it) after taking the order's row `for no key update`, first of the rows.",
+      "Takes the order's row `for no key update` (first of the rows, after the stock and unit locks), then writes charges directly: it voids the return's own charge (its late or early-return charge, only one with no money on it; stage 4, 20261201000100, and stage 6). Since 20261208000100 (review of PR 110, S2) it also takes back that return's difference charge (kind 'difference' with 'price_change' in its snapshot, written in the same transaction as the return's charge, with lines on the return's rentals): voided when no money is on it, otherwise left as it is and a credit charge inserted beside it, its order_lines mirrored line by line by a direct insert. That credit is not written through store_charges(): it copies lines already stored, prices nothing and carries no price change, and store_charges() would re-validate them as caller input under the price-change rules (docs/phase-3-plan.md §14, the last review of PR 110). Tests: order-changes.test.ts › 'revert_return takes back only THIS return's difference' and 'revert_return with a paid difference'.",
   },
   "platform_private.store_charges": {
     how: "held",
