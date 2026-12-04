@@ -1,0 +1,147 @@
+/**
+ * A staff price change survives a re-price as the same percentage off
+ * (Mark, 4 Dec 2026; review of PR 110, S1; migration 20261208000100, item
+ * 1c). A change stores its ratio on its lines (price_change_num /
+ * price_change_den: what the staff discount took off the rental's price
+ * before it; ฿600 to ฿450 is 150 / 600). When a re-price replaces the
+ * charges that hold a rental's change, each new line of that rental gets
+ * the same ratio of its new price off, as a staff discount after every other
+ * discount (the coupon is decided on the price before it, as on New order),
+ * rounded half up to a whole minor unit as quote() rounds, and is sent as
+ * carried ("price_change_carried", "price_change_off"). The database checks
+ * the ratio against the rental's own change and keeps who made it and why.
+ */
+import { priceChangeOff } from "@mango/core/price-change";
+import { quote, type QuoteInput } from "@mango/core/quote";
+import type { Json } from "@mango/db/database.types";
+
+export type Ratio = { num: bigint; den: bigint };
+
+const ZERO = BigInt(0);
+
+/** A line as the database keeps it (order_lines), for the change in force. */
+export type ChangedLine = {
+  rental_id: string | null;
+  charge_id: string;
+  kind: string;
+  period_start: string | null;
+  period_end: string | null;
+  amount: number;
+  price_change_num: number | null;
+  price_change_den: number | null;
+  created_at: string;
+  id: string;
+  /** Its charge is not void. */
+  live: boolean;
+};
+
+/**
+ * The changes a call must carry, by each rental's line id on the call: a
+ * rental's change in force is its most recently written period (or extra)
+ * line on a live charge in `charges` (the charges a re-price replaces, or
+ * the order's live ones), leaving out a line a later credit line took back
+ * whole (the same period, minus the same amount: a re-price beside a paid
+ * charge, or a revert). If that line has no change, the rental has none:
+ * a change dropped stays dropped (review of PR 110, S1; Mark, 4 Dec 2026).
+ * As the database reads it (price_change_rules_for()).
+ */
+export function changesToCarry(
+  lines: readonly ChangedLine[],
+  charges: readonly string[],
+  lineIdOf: (rentalId: string) => string,
+): Map<string, Ratio> {
+  const carry = new Map<string, Ratio>();
+  const live = lines.filter((l) => l.live);
+  const takenBack = (l: ChangedLine) =>
+    live.some(
+      (t) =>
+        t.kind === "credit" &&
+        t.rental_id === l.rental_id &&
+        t.period_start === l.period_start &&
+        t.period_end === l.period_end &&
+        Number(t.amount) === -Number(l.amount),
+    );
+  const latest = new Map<string, ChangedLine>();
+  for (const l of live) {
+    if (l.rental_id === null || (l.kind !== "period" && l.kind !== "extra")) continue;
+    if (!charges.includes(l.charge_id) || takenBack(l)) continue;
+    const now = latest.get(l.rental_id);
+    if (
+      !now ||
+      Date.parse(l.created_at) > Date.parse(now.created_at) ||
+      (Date.parse(l.created_at) === Date.parse(now.created_at) && l.id > now.id)
+    )
+      latest.set(l.rental_id, l);
+  }
+  for (const [rentalId, l] of latest) {
+    if (l.price_change_num === null || l.price_change_den === null) continue;
+    const key = lineIdOf(rentalId);
+    if (key === "") continue;
+    carry.set(key, { num: BigInt(l.price_change_num), den: BigInt(l.price_change_den) });
+  }
+  return carry;
+}
+
+/** Whether a line was taken back whole by a live credit line (as above). */
+export function isTakenBack(
+  line: { rental_id: string | null; period_start: string | null; period_end: string | null; amount: number },
+  credits: readonly { rental_id: string | null; period_start: string | null; period_end: string | null; amount: number }[],
+): boolean {
+  return credits.some(
+    (t) =>
+      t.rental_id === line.rental_id &&
+      t.period_start === line.period_start &&
+      t.period_end === line.period_end &&
+      Number(t.amount) === -Number(line.amount),
+  );
+}
+
+/**
+ * One charge's quote with the carried changes on it: for each line of a
+ * changed rental, the ratio of its price (after every other discount) off,
+ * as a staff discount of its own. Answers the input and each carried line's
+ * discount (0 included: such a line is still sent as carried).
+ */
+export function carryOnto(
+  input: QuoteInput,
+  carry: ReadonlyMap<string, Ratio>,
+): { input: QuoteInput; offs: Map<string, bigint> } {
+  const offs = new Map<string, bigint>();
+  if (carry.size === 0) return { input, offs };
+  const priced = quote(input);
+  if (!priced.ok) return { input, offs };
+  const extra: NonNullable<QuoteInput["discounts"]>[number][] = [];
+  for (const line of priced.lines) {
+    const ratio = carry.get(line.id);
+    if (!ratio) continue;
+    const off = priceChangeOff(line.amount, ratio);
+    offs.set(line.id, off);
+    if (off > ZERO)
+      extra.push({
+        id: `price_change_kept_${line.id}`,
+        source: "staff",
+        lines: [line.id],
+        amount: off,
+      });
+  }
+  return {
+    input: extra.length
+      ? { ...input, discounts: [...(input.discounts ?? []), ...extra] }
+      : input,
+    offs,
+  };
+}
+
+/** Marks each built line of a carried rental: "price_change_carried" and its discount. */
+export function markCarried(
+  lines: readonly Record<string, unknown>[],
+  offs: ReadonlyMap<string, bigint>,
+): void {
+  for (const line of lines) {
+    if (line.kind !== "period" && line.kind !== "extra") continue;
+    const id = (line.snapshot as { id?: Json } | null)?.id;
+    if (typeof id !== "string" || !offs.has(id)) continue;
+    line.price_change_carried = true;
+    line.price_change_off = offs.get(id)!.toString();
+  }
+}

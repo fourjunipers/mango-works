@@ -327,6 +327,35 @@ describe("a late return's wording (review of PR 109)", () => {
   });
 });
 
+// Review of PR 109: the board reads the shop's grace (tenants.
+// late_return_grace_minutes), not a fixed 60 minutes.
+describe("the shop's grace, not a fixed hour (review of PR 109)", () => {
+  const due = (minutesAgo: number) =>
+    new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
+  const late = (change: Partial<BoardItem>) =>
+    item({ tab: "late", kind: "return", state: "out", overdue: true, ...change });
+  const whenWith = (graceMinutes: number) =>
+    boardItems(
+      board([
+        late({ reservation_id: "a", rental_id: "n-a", ends_at: due(30) }),
+        late({ reservation_id: "b", rental_id: "n-b", ends_at: due(90) }),
+        late({ reservation_id: "c", rental_id: "n-c", ends_at: due(150) }),
+      ]),
+      [],
+      "bsr",
+      words,
+      { ...opts, graceMinutes },
+    ).map((i) => i.when);
+
+  it("two hours' grace: 30 and 90 minutes late are within it, 150 is late", () => {
+    expect(whenWith(120)).toEqual(["return:grace", "return:grace", "return:late"]);
+  });
+
+  it("no grace: late at once", () => {
+    expect(whenWith(0)).toEqual(["return:late", "return:late", "return:late"]);
+  });
+});
+
 describe("the place on each item (Mark, 4 Dec 2026)", () => {
   const two = new Map([
     ["l1", "Old Town"],

@@ -36,6 +36,7 @@ const deposit = (change: Partial<DepositView>): DepositView => ({
   events: [],
   topUp: null,
   longRental: false,
+  toHandBack: 0,
   ...change,
 });
 const at = "2026-11-20T03:00:00.000Z";

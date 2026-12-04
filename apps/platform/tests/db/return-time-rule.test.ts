@@ -193,6 +193,8 @@ describe("a return dated before now", () => {
     const booked = await lateOut();
     const at = minutes(-1).toISOString();
     for (const request of [
+      // null is not "absent": exactly true or no key (review of PR 110).
+      { returned_at: at, no_late_charge: null },
       { returned_at: at, no_late_charge: false },
       { returned_at: at, no_late_charge: "yes" },
       { no_late_charge: true },

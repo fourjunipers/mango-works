@@ -1,6 +1,14 @@
 import "server-only";
 import { defaultOrderSettings } from "./order-settings";
+import {
+  carryOnto,
+  changesToCarry,
+  isTakenBack,
+  markCarried,
+  type ChangedLine,
+} from "./price-change-carry";
 import { planBookedCharges } from "@mango/core/booked-charges";
+import { spreadPriceChange } from "@mango/core/price-change";
 import { couponDiscountId } from "@mango/core/discounts";
 import {
   quote,
@@ -129,6 +137,25 @@ async function rows<T>(
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return data ?? [];
+}
+
+/**
+ * The order's changed lines (a staff price change, new or carried), for
+ * the changes a re-price carries (lib/price-change-carry.ts).
+ */
+async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
+  const voided = new Set(ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id));
+  const found = await rows<Omit<ChangedLine, "live">>(
+    ctx.db
+      .from("order_lines")
+      .select(
+        "rental_id, charge_id, kind, period_start, period_end, amount, price_change_num, price_change_den, created_at, id",
+      )
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .in("kind", ["period", "extra", "credit"]),
+  );
+  return found.map((l) => ({ ...l, live: !voided.has(l.charge_id) }));
 }
 
 /** What every builder reads first: the order as the page reads it, its rentals and live reservations. */
@@ -392,12 +419,13 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
     amount: number;
     season_total: number | null;
     list_price: number | null;
+    period_start: string | null;
     period_end: string | null;
     charge_id: string;
   }>(
     ctx.db
       .from("order_lines")
-      .select("amount, season_total, list_price, period_end, charge_id")
+      .select("amount, season_total, list_price, period_start, period_end, charge_id")
       .eq("tenant_id", ctx.tenantId)
       .eq("order_id", ctx.orderId)
       .eq("rental_id", rentalId)
@@ -407,7 +435,16 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
   const voided = new Set(
     ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
   );
-  const last = lines.find((l) => !voided.has(l.charge_id));
+  // Not a line taken back whole by a later credit (a re-price beside a paid
+  // charge, a revert): the line written in its place is the last period
+  // (review of PR 110: an extension after a dropped special price kept the
+  // superseded line's discount).
+  const credits = (await changedLines(ctx)).filter((l) => l.live && l.kind === "credit");
+  const last = lines.find(
+    (l) =>
+      !voided.has(l.charge_id) &&
+      !isTakenBack({ ...l, rental_id: rentalId, period_start: l.period_start }, credits),
+  );
   if (!last) return null;
   const charged = BigInt(last.amount);
   // The price after seasons and before any discount: the list price plus
@@ -459,7 +496,27 @@ export async function extensionFor(
     newEnd,
     timeZone: ctx.timeZone,
   });
-  const built: { snapshot: ReturnType<typeof snapshotQuote>; dueAt: string }[] = [];
+  // A staff price change on a rental it extends carries on, the same
+  // percentage off the added time, without asking (Mark, 4 Dec 2026,
+  // decision 2), in place of the last period's discount (which already
+  // holds the change: it would be taken twice). The change in force is the
+  // one on the order's charges that are not void, as extend_rental() reads
+  // it.
+  const open = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
+  const carry = changesToCarry(
+    await changedLines(ctx),
+    open.map((c) => c.id),
+    (id) => {
+      const k = group.findIndex((r) => r.id === id);
+      return k < 0 ? "" : String(k);
+    },
+  );
+  carry.delete("");
+  const built: {
+    snapshot: ReturnType<typeof snapshotQuote>;
+    dueAt: string;
+    offs: Map<string, bigint>;
+  }[] = [];
   const preview: ExtensionPreview = { periods: [], total: 0 };
   for (const p of periods) {
     const lines: LineRequest[] = group.map((r, k) => ({
@@ -471,7 +528,7 @@ export async function extensionFor(
       extraOf: k > 0 ? "0" : null,
     }));
     let input = quoteInputFor(pricing, lines);
-    if (last) {
+    if (last && !carry.has("0")) {
       const plain = priced(input);
       if (!plain.ok) return plain;
       const list = plain.lines[0].listPrice;
@@ -489,15 +546,18 @@ export async function extensionFor(
     const q = priced(input);
     if (!q.ok) return q;
     input = { ...input, deposit: { shop: { mode: "none" } } };
+    const kept = carryOnto(input, carry);
     built.push({
       snapshot: snapshotQuote(
-        input,
+        kept.input,
         snapshotContextFor(pricing, lines, { pricedAt: ctx.now }),
       ),
       dueAt: p.start.toISOString(),
+      offs: kept.offs,
     });
   }
   const charges = extensionChargesOf(built, (id) => Number(id));
+  charges.forEach((c, i) => markCarried(c.lines as Record<string, unknown>[], built[i].offs));
   charges.forEach((c, i) => {
     preview.periods.push({
       start: periods[i].start.toISOString(),
@@ -552,7 +612,26 @@ async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
       .in("kind", ["period", "extra"])
       .is("closed_at", null),
   );
-  return found.filter((l) => !voided.has(l.charge_id));
+  // A line a later credit line took back whole (a re-price beside a paid
+  // charge, a revert) is billed no more: the line written in its place is
+  // (review of PR 110: Return early credited both).
+  const credits = await rows<{
+    charge_id: string;
+    rental_id: string | null;
+    period_start: string | null;
+    period_end: string | null;
+    amount: number;
+  }>(
+    ctx.db
+      .from("order_lines")
+      .select("charge_id, rental_id, period_start, period_end, amount")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .in("rental_id", rentalIds)
+      .eq("kind", "credit"),
+  );
+  const live = credits.filter((c) => !voided.has(c.charge_id));
+  return found.filter((l) => !voided.has(l.charge_id) && !isTakenBack(l, live));
 }
 
 // ------------------------------------------------------------ return early
@@ -562,6 +641,10 @@ export type EarlyPreview = {
   credit: number;
   leftover: LeftoverChoice;
   options: LeftoverChoice[];
+  /** The rental's special price, when it has a staff price change (decision 2). */
+  special?: SpecialPrice;
+  /** With a special price: what the choice adds for the days used (minor units, signed). */
+  difference?: number;
 };
 
 /**
@@ -575,10 +658,17 @@ export async function earlyReturnFor(
   rentalId: string,
   at: Date,
   leftover: LeftoverChoice,
+  /** For a rental with a staff price change (decision 2); recalculate by default. */
+  choice: PriceChoice = "recalculate",
 ): Promise<
   | Built<{
       preview: Omit<EarlyPreview, "options">;
-      request: { returned_at: string; charge: RentalChargeRequest };
+      request: {
+        returned_at: string;
+        charge: RentalChargeRequest;
+        price_change?: "keep" | "recalculate" | "new";
+        charges?: RentalChargeRequest[];
+      };
     }>
   | BuildRefused
 > {
@@ -650,11 +740,121 @@ export async function earlyReturnFor(
     },
   });
   const credit = credits.reduce((s, c) => s + c.amount, ZERO);
-  return {
-    ok: true,
-    preview: { credit: Number(credit), leftover },
-    request: { returned_at: at.toISOString(), charge },
+  const request: {
+    returned_at: string;
+    charge: RentalChargeRequest;
+    price_change?: "keep" | "recalculate" | "new";
+    charges?: RentalChargeRequest[];
+  } = { returned_at: at.toISOString(), charge };
+  const preview: Omit<EarlyPreview, "options"> = { credit: Number(credit), leftover };
+
+  // A special price (a staff price change) is conditional on the rental
+  // staying long (Mark, 4 Dec 2026, decision 2). Returned early, staff
+  // choose for the days used: "keep" the same percentage off (the credit
+  // above, as before), "recalculate" at the standard price (the default),
+  // or a new price. The last two are one difference charge: what was
+  // charged for the days used taken back (credits) and the days used billed
+  // again, at list (marked dropped) or at the new price (a new change).
+  const open = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
+  const carry = changesToCarry(await changedLines(ctx), open.map((c) => c.id), (id) =>
+    id === main.id ? "0" : "",
+  );
+  const ratio = carry.get("0");
+  if (!ratio) return { ok: true, preview, request };
+  const billed = (await billedLines(ctx, [main.id])).filter((l) => l.kind === "period" && l.amount > 0);
+  const charged = billed.reduce((sum, l) => sum + BigInt(l.amount), ZERO);
+  const usedCharged =
+    charged - credits.filter((c) => c.rental === 0).reduce((sum, c) => sum + c.amount, ZERO);
+  preview.special = {
+    rentalId: main.id,
+    amount: Number(charged),
+    days: Math.round((Date.parse(main.ends_at) - Date.parse(main.starts_at)) / 86_400_000),
+    percentBp: Number((ratio.num * BigInt(10_000) + ratio.den / BigInt(2)) / ratio.den),
   };
+  if (choice === "keep") {
+    request.price_change = "keep";
+    preview.difference = 0;
+    return { ok: true, preview, request };
+  }
+  // The days used at list, from the rental's start to the return (a
+  // rental of its own: its first period, not a continuation).
+  const usedLine: LineRequest = {
+    id: "0",
+    productId: main.product_id,
+    quantity: main.quantity,
+    span: span(ctx, new Date(main.starts_at), at),
+  };
+  const usedPricing = await readPricing(ctx, [main.product_id]);
+  let usedInput: QuoteInput = {
+    ...quoteInputFor(usedPricing, [usedLine]),
+    deposit: { shop: { mode: "none" as const } },
+  };
+  const atList = priced(usedInput);
+  if (!atList.ok) return atList;
+  const list = atList.lines[0].amount;
+  let ratioNew: { num: bigint; den: bigint } | null = null;
+  if (choice !== "recalculate") {
+    const asked = BigInt(choice.amount);
+    if (asked < ZERO || asked > list) return { ok: false, reason: "price_too_high" };
+    if (asked < list) {
+      ratioNew = { num: list - asked, den: list };
+      usedInput = {
+        ...usedInput,
+        discounts: [{ id: "price_change_0", source: "staff", lines: ["0"], amount: list - asked }],
+      };
+    }
+  }
+  const newUsed = choice === "recalculate" ? list : BigInt(choice.amount);
+  const difference = newUsed - usedCharged;
+  preview.difference = Number(difference);
+  if (difference === ZERO) {
+    // Nothing to bill or give back: the special price stands for the days used.
+    request.price_change = "keep";
+    return { ok: true, preview, request };
+  }
+  // What was charged for the days used, taken back: as a credit inside the
+  // quote up to the new price, the rest a credit line beside it.
+  const taxRateBp = billed[0]?.tax_rate_bp ?? null;
+  const applied = usedCharged < newUsed ? usedCharged : newUsed;
+  const withCredit: QuoteInput =
+    applied > ZERO
+      ? { ...usedInput, credits: [{ id: "used_charged", amount: applied, taxRateBp }] }
+      : usedInput;
+  const q = priced(withCredit);
+  if (!q.ok) return q;
+  const diff = swapChargeOf(
+    snapshotQuote(withCredit, snapshotContextFor(usedPricing, [usedLine], { pricedAt: ctx.now })),
+    () => 0,
+    {
+      rental: 0,
+      product_id: main.product_id,
+      product_type: main.product_type,
+      period_start: main.starts_at,
+      period_end: at.toISOString(),
+    },
+    { option: "manual", leftover: "credit" },
+    { amount: usedCharged - applied, taxRateBp },
+  );
+  const diffLines = diff.lines as Record<string, unknown>[];
+  for (const line of diffLines) {
+    if (line.kind !== "period") continue;
+    if (choice === "recalculate") line.price_change_dropped = true;
+    else if (ratioNew) {
+      line.price_changed = true;
+      line.price_change_num = ratioNew.num.toString();
+      line.price_change_den = ratioNew.den.toString();
+      if (choice.reason.trim()) line.override_reason = choice.reason.trim();
+    } else line.price_change_dropped = true;
+  }
+  request.price_change = choice === "recalculate" || !ratioNew ? "recalculate" : "new";
+  request.charges = [
+    {
+      ...diff,
+      kind: "difference",
+      snapshot: { ...(diff.snapshot as Record<string, unknown>), price_change: request.price_change },
+    } as unknown as RentalChargeRequest,
+  ];
+  return { ok: true, preview, request };
 }
 
 // ------------------------------------------------------------ edit return time
@@ -665,7 +865,8 @@ export type EditReturnPreview = LatePreview & {
 };
 
 /**
- * edit_return_time()'s request (§6.3): the new late charge (or a waiver),
+ * edit_return_time()'s request (§6.3): the new late charge (or a waiver,
+ * or no_late_charge when the late time prices at 0),
  * and when the return's late charge holds money (or a difference was
  * stored beside it before) the difference against what it comes to now
  * (lateDifferenceOf: every charge of that return, paid or not).
@@ -719,6 +920,13 @@ export async function editReturnFor(
       (id) => Number(id),
     );
   }
+  // Late with the late time priced at 0 (a few hours booked are billed a
+  // whole day): no_late_charge, never a 0 charge or a waiver, as the Return
+  // dialog sends it (returnRequest(); Mark, 4 Dec 2026, migration
+  // 20261208000100). Against a late charge with money it is a new late
+  // amount of 0: the difference below credits what that charge holds.
+  if (charge && BigInt(charge.total) === ZERO) charge = null;
+  const free = late && !waiveReason && charge === null;
   const request: Record<string, unknown> = {
     returned_at: returnedAt.toISOString(),
     was_returned_at: main.returned_at,
@@ -726,6 +934,7 @@ export async function editReturnFor(
   };
   if (charge) request.late_charge = charge;
   if (late && waiveReason) request.waive_reason = waiveReason;
+  if (free) request.no_late_charge = true;
 
   // The return's charges: its late charge and the differences beside it.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
@@ -789,6 +998,12 @@ export type SwapPreview = {
   /** The later months re-issued for the new bike (a long rental). */
   laterMonths: number;
   depositDifference: number;
+  /**
+   * The new bike costs what the old one does for the rest of the rental:
+   * only the vehicle changes, every charge stays as it is (Mark, 4 Dec 2026,
+   * decision 3).
+   */
+  samePrice?: boolean;
 };
 
 /** The rental's one live reservation that is out, its unit and place. */
@@ -933,6 +1148,62 @@ export async function swapFor(
   const oldPricing = pricingOf(byProduct.get(out.reservation.product_id));
   const newPricing = pricingOf(byProduct.get(unit.product_id));
   if (!newPricing) return { ok: false, reason: "cant_be_priced", line: 0 };
+  // The same price for the rest of the rental (decision 3): only the
+  // vehicle changes. Both bikes priced plain, from the swap to the end.
+  const rest = (productId: string) =>
+    priced({
+      ...quoteInputFor(pricing, [
+        {
+          id: "0",
+          productId,
+          quantity: 1,
+          span: span(ctx, at, new Date(main.ends_at)),
+          rentalStart: new Date(main.starts_at),
+        },
+      ]),
+      deposit: { shop: { mode: "none" as const } },
+    });
+  const oldRest = rest(out.reservation.product_id);
+  const newRest = rest(unit.product_id);
+  if (oldRest.ok && newRest.ok && oldRest.totals.listPrice === newRest.totals.listPrice) {
+    const settingsNow = settings;
+    return {
+      ok: true,
+      preview: {
+        options: settingsNow.swapOptions,
+        option: choice.option,
+        leftoverOptions: settingsNow.leftoverOptions,
+        leftover: choice.leftover,
+        unusedCredit: 0,
+        newCharged: 0,
+        total: 0,
+        laterMonths: 0,
+        depositDifference:
+          Number(byProduct.get(unit.product_id)?.deposit ?? 0) -
+          Number(byProduct.get(out.reservation.product_id)?.deposit ?? 0),
+        samePrice: true,
+      },
+      request: {
+        unit_id: choice.unitId,
+        was_unit_id: out.unitId,
+        at: at.toISOString(),
+        repair: choice.repair,
+        same_price: true,
+      },
+    };
+  }
+  // A staff price change on the rental (decision 4): a swap to another
+  // price carries the same percentage off onto the swap charge (the new
+  // bike's current period) and every re-issued later month, whatever the
+  // shop's keep-discount setting (the old period's discount holds the
+  // change: kept as well, it would be taken twice).
+  const openCharges = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
+  const carryNow = changesToCarry(
+    await changedLines(ctx),
+    openCharges.map((c) => c.id),
+    (id) => (id === rentalId ? "0" : ""),
+  );
+  carryNow.delete("");
   const charged = BigInt(current?.amount ?? 0);
   const periodStart = new Date(current?.period_start ?? main.starts_at);
   const amounts =
@@ -958,7 +1229,7 @@ export async function swapFor(
     ? swapNewCharged(
         amounts,
         choice.option,
-        settings.swapKeepDiscount,
+        carryNow.has("0") ? false : settings.swapKeepDiscount,
         BigInt(choice.manualExtra ?? 0),
       )
     : ZERO;
@@ -987,7 +1258,8 @@ export async function swapFor(
         ],
       }
     : base;
-  const before = priced(discounted);
+  const kept = carryOnto(discounted, carryNow);
+  const before = priced(kept.input);
   if (!before.ok) return before;
   const newCharged = before.lines[0].amount;
   const settled = settleSwap(newCharged, unusedCredit, choice.leftover);
@@ -995,19 +1267,19 @@ export async function swapFor(
   const withCredit: QuoteInput =
     settled.creditApplied > ZERO
       ? {
-          ...discounted,
+          ...kept.input,
           credits: [
             { id: "from_old_vehicle", amount: settled.creditApplied, taxRateBp: taxRate },
           ],
         }
-      : discounted;
+      : kept.input;
   const q = priced(withCredit);
   if (!q.ok) return q;
   const snapshot = snapshotQuote(
     withCredit,
     snapshotContextFor(pricing, [line], { pricedAt: ctx.now }),
   );
-  const rest = settled.creditKept + settled.refund;
+  const leftOver = settled.creditKept + settled.refund;
   const charge = swapChargeOf(
     snapshot,
     () => 0,
@@ -1023,7 +1295,7 @@ export async function swapFor(
       ...(choice.option === "manual"
         ? { manual_reason: choice.manualReason ?? "" }
         : {}),
-      ...(rest > ZERO || settled.forgone > ZERO ? { leftover: choice.leftover } : {}),
+      ...(leftOver > ZERO || settled.forgone > ZERO ? { leftover: choice.leftover } : {}),
       inputs: {
         at: at.toISOString(),
         unused_charged: unusedCredit.toString(),
@@ -1031,8 +1303,9 @@ export async function swapFor(
         credit_applied: settled.creditApplied.toString(),
       },
     },
-    { amount: rest, taxRateBp: taxRate },
+    { amount: leftOver, taxRateBp: taxRate },
   );
+  markCarried(charge.lines as Record<string, unknown>[], kept.offs);
 
   // A long rental's later months, not started yet, re-issued for the new bike.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
@@ -1046,6 +1319,13 @@ export async function swapFor(
       .map((l) => l.charge_id),
   );
   const later = stored.filter((c) => laterIds.has(c.id));
+  // A staff price change on the rental carried onto the re-issued months
+  // (S1): the same percentage off the new bike's price.
+  const carry = changesToCarry(
+    later.length ? await changedLines(ctx) : [],
+    later.map((c) => c.id),
+    (id) => String(rentalIndexOf(ctx, id)),
+  );
   const periods: { old: StoredCharge; next: RentalChargeRequest }[] = [];
   for (const old of later) {
     const own = old.lines.find(
@@ -1084,17 +1364,17 @@ export async function swapFor(
     };
     const lq = priced(input);
     if (!lq.ok) return lq;
-    periods.push({
-      old,
-      next: periodChargeOf(
-        snapshotQuote(
-          input,
-          snapshotContextFor(laterPricing, laterLines, { pricedAt: ctx.now }),
-        ),
-        (id) => Number(id),
-        own.period_start,
+    const kept = carryOnto(input, carry);
+    const next = periodChargeOf(
+      snapshotQuote(
+        kept.input,
+        snapshotContextFor(laterPricing, laterLines, { pricedAt: ctx.now }),
       ),
-    });
+      (id) => Number(id),
+      own.period_start,
+    );
+    markCarried(next.lines as Record<string, unknown>[], kept.offs);
+    periods.push({ old, next });
   }
   const reissued = laterPeriodsOf(
     periods,
@@ -1145,9 +1425,35 @@ export type Repriced = {
   total: number;
   /** The old total of the charges replaced. */
   was: number;
+  /**
+   * Rentals with a staff price change this re-price makes shorter: the
+   * dialog asks what to do with the special price (Mark, 4 Dec 2026,
+   * decision 2), and says what it was.
+   */
+  special?: SpecialPrice[];
 };
 
+/** A rental's special price as the shortening dialog says it. */
+export type SpecialPrice = {
+  rentalId: string;
+  /** What the rental came to with the change (minor units). */
+  amount: number;
+  /** Its days as booked. */
+  days: number;
+  /** The percentage off, in basis points. */
+  percentBp: number;
+};
+
+/**
+ * What to do with a shorter rental's special price (decision 2): the
+ * standard price for the days used (the default), the same percentage off
+ * them, or a new price (staff_can_change_price, a reason optional).
+ */
+export type PriceChoice = "recalculate" | "keep" | { amount: number; reason: string };
+
 type Change = {
+  /** For a rental with a staff price change made shorter: the choice (default recalculate). */
+  priceChoice?: ReadonlyMap<string, PriceChoice>;
   /** New dates by rental (change_rental_dates). */
   dates?: ReadonlyMap<string, { start: Date; end: Date }>;
   /** Rentals cancelled (cancel_rental: the rental and its extras). */
@@ -1164,10 +1470,11 @@ type Change = {
  * issued again (a long rental again in month charges: planBookedCharges);
  * with money, editCharges() keeps them and sends the difference.
  *
- * Decision (stage 9): a re-priced line is priced at today's prices with no
- * staff price change carried over: the database keeps a paid charge
- * whatever happens, and a staff member who changed a price changes it
- * again.
+ * A staff price change survives (Mark, 4 Dec 2026; review of PR 110, S1):
+ * each re-priced line of a rental whose change these charges hold gets the
+ * same percentage off its new price, sent as carried
+ * (lib/price-change-carry.ts); the database checks the percentage and
+ * keeps who made the change. Otherwise a line is priced at today's prices.
  */
 export async function repriceBooking(
   ctx: ChangeContext,
@@ -1322,11 +1629,86 @@ export async function repriceBooking(
     pricedAt: ctx.now,
     coupons: decided.decision.coupons,
   });
-  const planned = decided.charges.map((c) => {
-    const snapshot = snapshotQuote(c.quote, context);
-    return c.kind === "booking"
-      ? bookingChargeOf(snapshot, (id) => Number(id))
-      : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
+  // A staff price change on a rental these charges hold (Mark, 4 Dec 2026;
+  // S1, decision 2). Same length or longer: carried, the same percentage
+  // off each new line, without asking. Shorter (fewer days): as staff
+  // choose, the standard price by default ("recalculate", the change
+  // dropped), the same percentage off ("keep"), or a new price spread over
+  // the months as New order spreads one (decision 1).
+  const carry = changesToCarry(
+    await changedLines(ctx),
+    current.map((c) => c.id),
+    (id) => String(rentalIndexOf(ctx, id)),
+  );
+  const special: SpecialPrice[] = [];
+  const dropped = new Set<string>();
+  const renewed = new Map<string, { amount: bigint; reason: string }>();
+  for (const r of priceable) {
+    const id = String(rentalIndexOf(ctx, r.id));
+    const ratio = carry.get(id);
+    const asked = change.dates?.get(r.id);
+    if (!ratio || !asked) continue;
+    // Fewer rental days (Mark, 4 Dec 2026): whole days of 24 hours counted
+    // up, as edit_charges() counts them; a move within the same number of
+    // days carries the price without asking.
+    const daysOf = (ms: number) => Math.ceil(ms / 86_400_000);
+    const was = Date.parse(r.ends_at) - Date.parse(r.starts_at);
+    if (daysOf(asked.end.getTime() - asked.start.getTime()) >= daysOf(was)) continue;
+    const lines = current.flatMap((c) => c.lines).filter((l) => l.rental_id === r.id && l.kind === "period");
+    special.push({
+      rentalId: r.id,
+      amount: lines.reduce((sum, l) => sum + Number(l.amount), 0),
+      days: Math.round(was / 86_400_000),
+      percentBp: Number((ratio.num * BigInt(10_000) + ratio.den / BigInt(2)) / ratio.den),
+    });
+    const choice = change.priceChoice?.get(r.id) ?? "recalculate";
+    if (choice === "keep") continue;
+    carry.delete(id);
+    if (choice === "recalculate") dropped.add(id);
+    else renewed.set(id, { amount: BigInt(choice.amount), reason: choice.reason.trim() });
+  }
+  // A new price: its total off spread over the charges (each line's price
+  // there before it), as planStaffBooking() spreads one.
+  const renewedOffs = new Map<string, bigint[]>();
+  const renewedRatios = new Map<string, { num: bigint; den: bigint }>();
+  for (const [id, asked] of renewed) {
+    const bases = decided.charges.map((c) => {
+      const q = priced(c.quote);
+      return q.ok ? q.lines.filter((l) => l.id === id).reduce((sum, l) => sum + l.amount, ZERO) : ZERO;
+    });
+    const now = bases.reduce((sum, b) => sum + b, ZERO);
+    if (asked.amount < ZERO || asked.amount > now) return { ok: false, reason: "price_too_high" };
+    if (asked.amount === now) {
+      dropped.add(id);
+      continue;
+    }
+    renewedRatios.set(id, { num: now - asked.amount, den: now });
+    renewedOffs.set(id, spreadPriceChange(bases, now - asked.amount));
+  }
+  const planned = decided.charges.map((c, index) => {
+    const renewedDiscounts: Discount[] = [...renewedOffs]
+      .filter(([, offs]) => offs[index] > ZERO)
+      .map(([id, offs]) => ({
+        id: `price_change_${id}`,
+        source: "staff" as const,
+        lines: [id],
+        amount: offs[index],
+      }));
+    const kept = carryOnto(
+      renewedDiscounts.length
+        ? { ...c.quote, discounts: [...(c.quote.discounts ?? []), ...renewedDiscounts] }
+        : c.quote,
+      carry,
+    );
+    const snapshot = snapshotQuote(kept.input, context);
+    const built =
+      c.kind === "booking"
+        ? bookingChargeOf(snapshot, (id) => Number(id))
+        : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
+    const lines = built.lines as Record<string, unknown>[];
+    markCarried(lines, kept.offs);
+    markChoice(lines, dropped, renewedRatios, renewed);
+    return built;
   });
   const total = planned.reduce((s, c) => s + Number(c.total), 0);
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
@@ -1372,8 +1754,46 @@ export async function repriceBooking(
           : {}),
       total,
       was,
+      ...(special.length ? { special } : {}),
     },
   };
+}
+
+/**
+ * The lines of a shortened rental as staff chose (decision 2): dropped
+ * ("price_change_dropped": the standard price) or a new change
+ * ("price_changed", its ratio and reason) where its staff discount took
+ * something off.
+ */
+function markChoice(
+  lines: Record<string, unknown>[],
+  dropped: ReadonlySet<string>,
+  ratios: ReadonlyMap<string, { num: bigint; den: bigint }>,
+  renewed: ReadonlyMap<string, { amount: bigint; reason: string }>,
+): void {
+  for (const line of lines) {
+    if (line.kind !== "period" && line.kind !== "extra") continue;
+    const snapshot = line.snapshot as {
+      id?: string;
+      discounts?: { discount_id?: string; amount?: string }[];
+    } | null;
+    const id = snapshot?.id;
+    if (typeof id !== "string") continue;
+    if (dropped.has(id)) line.price_change_dropped = true;
+    const ratio = ratios.get(id);
+    if (
+      ratio &&
+      snapshot?.discounts?.some(
+        (d) => d.discount_id === `price_change_${id}` && BigInt(d.amount ?? "0") > ZERO,
+      )
+    ) {
+      line.price_changed = true;
+      line.price_change_num = ratio.num.toString();
+      line.price_change_den = ratio.den.toString();
+      const reason = renewed.get(id)?.reason;
+      if (reason) line.override_reason = reason;
+    }
+  }
 }
 
 // ------------------------------------------------------------ add products

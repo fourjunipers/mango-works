@@ -17,6 +17,7 @@
     "./money": "./src/money.ts",
     "./payment-vat": "./src/payment-vat.ts",
     "./price-list": "./src/price-list.ts",
+    "./price-change": "./src/price-change.ts",
     "./pricing": "./src/pricing.ts",
     "./quote": "./src/quote.ts",
     "./quote-snapshot": "./src/quote-snapshot.ts",

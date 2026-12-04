@@ -13,6 +13,270 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Platform: order follow-ups (staff price change, assign bike, review leftovers) (branch `platform/order-follow-ups`, 4 Dec 2026)
+
+Follow-ups after stage 9 (PR 106) and the deposit follow-ups (PR 107), with the Fable review of PR 107 (Mark's decisions of 3 Dec 2026) and two leftovers from the review of PR 106. From `origin/main` at `b0c171d`. Money and lock code: built on Opus; **an independent Fable review comes before merge**. **One migration, `20261208000100_platform_order_follow_ups`** (local only: not on staging or live), six functions re-created behind the MD5 guard (`store_charges`, `edit_return_time`, `swap_rental_unit`, `order_history`, `order_view`, `edit_charges`), one new (`check_price_changes`), three columns and a check on `order_lines`. Every fix had its test written first and seen red.
+
+1. **A staff price change on New order, its reason optional** (plan §9.2 answer 8, recorded 2 Dec 2026; **Mark's decision of 4 Dec 2026: the reason is optional**, typed, no list). `store_charges()` takes a line marked `price_changed: true` only when `staff_may(…, 'change_price')` answers yes (owners and managers always, staff with `staff_can_change_price`, never the server); it keeps `override_by` = `app_uid()` (the mark of a change) and `override_reason` when a reason is given (1 to 500 characters, trimmed; blank is stored as null). Otherwise `price_change_not_allowed` (P0001) or `invalid_charge` (a reason over 500 characters or not text, a reason with no change, `price_changed` anything but true, a change on a credit line), in the dry run every caller makes before its first lock. `order_lines_override_check` now asks only that a reason come with who gave it; `order_history()` and `order_view()` (re-created, MD5-guarded) know a change by `override_by`, so History shows it with or without a reason. On New order a "Change price" link per line opens a price field and an optional reason field, shown only when `mayChangePrice()` (the page passes it); the server action refuses a price change from anyone else (`price_change_not_allowed`) and a reason over 500 characters; `planStaffBooking()` brings the line to the typed price with a staff discount, as a swap's manual figure (`quote()` takes no surcharge: a higher price is `price_too_high`; the same price is no change), spread over a long rental's months by `planBookedCharges()`, and marks every stored line the discount took something from (with the reason when given). Tests: `tests/db/order-follow-ups.test.ts` §1 (a permitted change with no reason, or a blank one: taken, `override_reason` null, `override_by` set, History and `order_view` show the change; with a reason: kept; 501 characters, not text, a reason with no change, `price_changed` not true: refused; staff without the permission: `price_change_not_allowed`, nothing written; owners and managers whatever the setting; the server refused; an extension line changed by staff without, so every charge writer goes through it; a change on a credit line), `tests/db/order-changes.test.ts` › "a staff price change on New order" (with a reason, with none, a line of two bikes, a 45-day rental across its months, above the price, the same price, the database refusing staff past the screen), `app/[tenant]/new-order/actions.test.ts` (4), `lib/order-view-read.test.ts` (a change with no reason in the totals), `e2e/order-follow-ups.spec.ts` (booked with a reason on the phone and none on the desktop, in History; the fields hidden from staff without the permission).
+2. **Change bike before pickup** (`assign_order_units()`; no migration). "Change bike" on a held or reserved vehicle rental opens a dialog of the free bikes of the same model at its place (`lib/order-assign.ts`: active, no block over the reservation's whole block), or "the best free one" for a rental short of one; nothing is re-priced (the same model costs the same). Refused in words otherwise: a bike taken meanwhile with the booking in the way ("This vehicle is booked from … (order #…)", the booking holding that bike), `unit_not_found` (another model), `unit_twice`, `not_assignable` (out: a swap's job). A change of product before pickup is not offered. Tests: `tests/db/order-changes.test.ts` › "assign or change the bike before pickup" (2), `lib/order-view-read.test.ts` (offered only on held or reserved vehicles of an open order), `change-actions.test.ts` › "assigning a bike" (2), the e2e spec.
+3. **`edit_return_time()` takes `no_late_charge`** (Mark, 4 Dec 2026), with `return_rental()`'s guards (true only, never beside a charge or a waiver, `not_late` on a time in time); against a late charge with money it is a new amount of 0, so a difference credits it. Edit return time (`editReturnFor()`) sends it when the late time prices at 0 and the dialog then offers no waiver. Tests: `order-follow-ups.test.ts` §2 (3), `order-changes.test.ts` › "edit return time from late with nothing to pay …".
+4. **From the review of PR 107** (Mark's decisions of 3 Dec 2026):
+   - **S1** `holdJobsOff()` answers `{ restore, idle }` at once; files use `holdJobsOffForFile()` (its beforeAll limit 150 s, above the 120 s wait; the afterAll restores even after a timed-out or failed beforeAll); `scheduled-jobs-held.test.ts` › S1 runs those very hooks against a run in flight with the limit cut to 2 s.
+   - **S2** more deposit held than is asked now shows "… to hand back" on the remaining entry (`DepositView.toHandBack`), never owed; with nothing asked, everything held. **M1** once anything is taken, the order's own deposit is shown with the rentals' as one entry, never owed (it was listed apart with no events, so it showed as owed). **M2** an order with no rental shows its own deposit (as the order's: no product, no pickup). Tests: `lib/order-view-read.test.ts` (5) and `order-follow-ups.test.ts` §4, the reviewer's probes B, C and D from the database through the mapper (two bikes at 20,000, 40,000 taken, one cancelled: 20,000 asked, 20,000 to hand back).
+   - **M3, M4, M6** `swap_rental_unit()`'s new-bike stale view is now "the unit was on the named product at some moment since the charge's `priced_at` less two minutes" (an audited unit update in that window whose before-image names it): a unit moved twice after pricing is `try_again` (M3); a product it left long before is `invalid_charge` (M4); the header comment says what the stale views are (M6). **M5** `charges_changed` is accepted only from the swap-against-extension race (`settled(raced, SWAP_AFTER_EXTENSION)`), not from the shared CLEAN set.
+   - **Survivors killed:** the lookup's "product changed" filter and "latest move, not first" (s5, s6: the lookup is replaced; tests for a non-product update after the move, two moves, and the latest-only mutant); holdJobsOff's wait for a run in flight (h2), the archive job among those held, read from `cron.job`'s commands (h3), the settle pause (h5).
+   - Recorded in plan §14: a percentage deposit stays fixed at booking (not recomputed on cancel); option-priced swaps by direct call accepted under the price-trust limit.
+5. **From the review of PR 106:** a VAT-on-top paid re-price test (฿300.50 a day: half a satang of VAT in every odd-length month) that kills "compare to one whole quote"; a swap test at the action level (`change-actions.test.ts` › "a swap's time") that kills "swap uses the server's clock".
+
+**Mutations** (`mutate.mjs` in the session's scratchpad, one change at a time, the named tests, the file put back; SQL re-created in the local database and restored after each): **39 of 39 killed** (after Mark's decision of 4 Dec 2026 on the optional reason: the reason mutations rewritten for it, 1f to 1j, 4e and 7g added).
+
+| # | Mutation | Result |
+| --- | --- | --- |
+| 1a | store_charges: the change-price permission not checked | killed (3 red) |
+| 1b | store_charges: override_by not written | killed (4 red) |
+| 1c | store_charges: the reason not kept | killed (1 red) |
+| 1d | store_charges: a reason up to 5000 characters | killed (1 red) |
+| 1e | store_charges: a change on a credit line allowed | killed (1 red) |
+| 1f | store_charges: a reason with no change taken | killed (1 red) |
+| 1g | store_charges: price_changed of any value | killed (1 red) |
+| 1h | store_charges: a blank reason kept as blank | killed (1 red) |
+| 1i | order_history: a change known by its reason again | killed (1 red) |
+| 1j | order_view: price_changed never set | killed (1 red) |
+| 2a | edit_return_time: no_late_charge not taken (late_charge_needed) | killed (2 red) |
+| 2b | edit_return_time: no_late_charge on a time in time taken | killed (1 red) |
+| 2c | edit_return_time: no_late_charge beside a waiver taken | killed (1 red) |
+| 2d | edit_return_time: no_late_charge of any truthy value | killed (1 red) |
+| 3a | swap: no window (any product the unit ever left is stale) | killed (1 red) |
+| 3b | swap: the window opens at priced_at (no two minutes) | killed (1 red) |
+| 3c | swap: the after-image instead of the before-image | killed (1 red) |
+| 3d | swap: the latest unit update only (the lookup it replaced) | killed (2 red) |
+| 4a | mapper: nothing to hand back (S2) | killed (2 red) |
+| 4b | mapper: the order's own apart once taken (M1) | killed (1 red) |
+| 4c | mapper: no entry for an order with no rental (M2) | killed (1 red) |
+| 4d | mapper: Change bike offered on an out rental | killed (1 red) |
+| 4e | mapper: a price change known by its reason again | killed (1 red) |
+| 5a | S1: the hook keeps restore only after the wait | killed (1 red) |
+| 5b | h2: no wait for a run in flight | killed (1 red) |
+| 5c | h3: the archive job not held | killed (1 red) |
+| 5d | h5: no pause for pg_cron to read its list | killed (1 red) |
+| 6a | editReturnFor: no_late_charge never sent | killed (1 red) |
+| 7a | planStaffBooking: the lines not marked as changed | killed (5 red) |
+| 7b | planStaffBooking: a price above the line taken (priced as now) | killed (1 red) |
+| 7c | planStaffBooking: the price change ignored | killed (5 red) |
+| 7d | New order action: who may change a price not checked | killed (1 red) |
+| 7e | mayChangePrice: staff always | killed (1 red) |
+| 7f | draftProblem: a reason of any length | killed (1 red) |
+| 7g | planStaffBooking: the reason dropped | killed (1 red) |
+| 8a | assignUnit: the overlap names the first booking, not the bike's | killed (1 red) |
+| 8b | assignOptionsFor: busy bikes offered | killed (1 red) |
+| 9a | swap: priced at the bare clock (the server's now) | killed (2 red) |
+| 9b | re-price: a paid booking compared with one whole quote | killed (1 red) |
+
+**Checks (local stack, 4 Dec 2026).** Unit suites platform 884, `@mango/booking` 53; typecheck and lint clean. After the optional-reason change, on a fresh reset: `order-follow-ups`, `order-changes`, `order-reads`, `order-reads-review`, `deposit-follow-ups`, `charge-writers`, `lock-takers`, `default-grants` 166 of 166; `e2e/order-follow-ups.spec.ts` 6 of 6. The database files this PR touches (20 files: the new one, `order-changes`, `scheduled-jobs-held`, the eight that hold the jobs off, `deposit-follow-ups`, `swap-manual-price`, `return-time-rule`, `charge-writers`, `lock-takers`, `order-reads`, `rental-changes`, `rental-changes-money`, `default-grants`): 552 of 553 in one run, the one an S1 test edited while the run was going, then the two changed files 22 of 22. `e2e/order-follow-ups.spec.ts` 6 of 6; `e2e/orders.spec.ts` with `e2e/price-check.spec.ts` 36 passed, 4 skipped (phone-only or desktop-only cases). `rental-changes-races.test.ts` (M5) 22 of 22, once. The full database suite is CI's.
+
+**After the Fable review of PR 110** (head `134da2e`: fix first, one blocker and one money finding; Mark's decisions of 4 Dec 2026, plan §14). Each fix had its test written first and seen red; migration 12 edited in place (local only).
+
+- **B1 (CI red):** `tests/db/orders.test.ts` still expected the table to refuse `override_by` without a reason. A change is now who made it **and its ratio**, so the accepted set has `override_by` with `price_change_num`/`price_change_den` (with or without a reason, and carried); refused: `override_by` alone, a ratio without who, a ratio above 1 or at 0, a blank reason, a reason without who, carried without who.
+- **S1, a price change survives a re-price as the same percentage off** (Mark: ฿600 → ฿450 is 25% off; after a date change or another rental's cancel the line gets 25% off its new list price, still marked, History says it was kept and at what percentage). A change keeps its ratio on its lines (`order_lines.price_change_num`/`price_change_den`: the staff discount over the rental's price before it; `price_change_carried` marks a carried line). **How the database tells a carried change from a new one** (migration header, item 1c): the change carried is the rental's own latest change, read from its lines (charges are never edited), never from the request; a carried line's staff discount (`price_change_off`) must be that ratio of the line's price before it, rounded half up, so the percentage can't be raised or lowered (`invalid_charge`); carrying needs no `staff_can_change_price` only in a re-price of the charges that hold the change: `edit_charges()` (every re-price's dry run, before its locks) now calls the new `check_price_changes()`, which names those rentals in a transaction-local setting (`platform.price_change_carry`) that `store_charges()` reads, and refuses a new line of such a rental that carries nothing (dropping the change) without the permission (`price_change_not_allowed`). Elsewhere (an extension, a new order) carrying is a new change and needs the permission. A carried line keeps the source's `override_by`, `override_reason` and ratio; `order_history()` lists it as `price_change_kept` with `percent_bp`, and History says "Price change kept (25% off)". **The app:** New order sends each change's ratio; `repriceBooking()` (change dates, cancel a rental, the coupon) and a swap's re-issued later months carry each change through `lib/price-change-carry.ts` (the ratio off each new line's price after every other discount, a staff discount of its own); the rounding is `@mango/core`'s `priceChangeOff()` (the app does no money arithmetic). Tests (`tests/db/order-changes.test.ts` › "a price change kept through a re-price (S1)"): **Proof 1** (one bike, two days, ฿600 → ฿450 by the owner; staff without the permission move it a day: ฿450, carried, the owner and reason kept, History "kept" at 2500 bp), **Proof 2** (two bikes, one changed; staff cancel the other: the changed one stays 25% off), a longer date change (four days: ฿900), a 45-day rental (every month carried, the months adding up), staff can't drop, raise or lower it (no marker, a new change, a discount off by one satang, a carried change forged on a rental with none), a coupon under the change, VAT on top and included; `packages/core/src/price-change.test.ts` (3); `components/order/order-page.test.tsx` (History's words, English and Thai).
+- **S2:** the order's own deposit sits on the first live rental (never a cancelled one), so the Pick up dialog offers it (`lib/order-view-read.test.ts`: rentals cancelled then reserved, an order deposit of 5,000: on the reserved one, required at pickup). A deposit still held when nothing is asked sits on the live rental too.
+- **Minor:** Change bike's "booked from …" lookup uses the reservation's current product (`change-actions.test.ts`); `order_view`'s `may.change_price` is false for the server, as `store_charges()` has it (`order-follow-ups.test.ts`); this section said three functions; the deposit card's test id is unique when the order's own deposit sits beside its rental's (`order-page.test.tsx`). **A whitespace-only reason from a direct database call is accepted as none** (stored null; the app trims): recorded as known, no change (Mark).
+- **Survivors:** `no_late_charge: null` is not taken as absent (`return-time-rule.test.ts` and `order-follow-ups.test.ts` §2: `invalid_request`); the combined deposit entry names each product once and takes the first entry's stage (`order-view-read.test.ts`).
+
+**Mutations after the review of PR 110: 57 of 57 killed** (the earlier set re-run on this code, the reason and credit-line ones rewritten for the ratio, and s1a to s1l, s2, m1 to m5 for this round; five first survived and were killed by tightening their tests: a credit line and a `price_changed` that is not true sent with a ratio, so nothing else refuses them; exactly one "Price changed" in History after a kept change).
+
+| # | Mutation | Result |
+| --- | --- | --- |
+| 1a | store_charges: the change-price permission not checked | killed (3 red) |
+| 1b | store_charges: override_by not written for a new change | killed (5 red) |
+| 1c | store_charges: the reason not kept | killed (1 red) |
+| 1d | store_charges: a reason up to 5000 characters | killed (1 red) |
+| 1e | store_charges: a change on a credit line allowed | killed (1 red) |
+| 1f | store_charges: a reason with no change taken | killed (1 red) |
+| 1g | store_charges: price_changed of any value | killed (1 red) |
+| 1h | store_charges: a blank reason kept as blank | killed (1 red) |
+| 1i | order_history: a change known by its reason again | killed (1 red) |
+| 1j | order_view: price_changed never set | killed (1 red) |
+| 2a | edit_return_time: no_late_charge not taken (late_charge_needed) | killed (2 red) |
+| 2b | edit_return_time: no_late_charge on a time in time taken | killed (1 red) |
+| 2c | edit_return_time: no_late_charge beside a waiver taken | killed (1 red) |
+| 2d | edit_return_time: no_late_charge of any truthy value | killed (1 red) |
+| 3a | swap: no window (any product the unit ever left is stale) | killed (1 red) |
+| 3b | swap: the window opens at priced_at (no two minutes) | killed (1 red) |
+| 3c | swap: the after-image instead of the before-image | killed (1 red) |
+| 3d | swap: the latest unit update only (the lookup it replaced) | killed (2 red) |
+| 4a | mapper: nothing to hand back (S2) | killed (2 red) |
+| 4b | mapper: the order's own apart once taken (M1) | killed (1 red) |
+| 4c | mapper: no entry for an order with no rental (M2) | killed (1 red) |
+| 4d | mapper: Change bike offered on an out rental | killed (1 red) |
+| 4e | mapper: a price change known by its reason again | killed (1 red) |
+| 5a | S1: the hook keeps restore only after the wait | killed (1 red) |
+| 5b | h2: no wait for a run in flight | killed (1 red) |
+| 5c | h3: the archive job not held | killed (1 red) |
+| 5d | h5: no pause for pg_cron to read its list | killed (1 red) |
+| 6a | editReturnFor: no_late_charge never sent | killed (1 red) |
+| 7a | planStaffBooking: the lines not marked as changed | killed (5 red) |
+| 7b | planStaffBooking: a price above the line taken (priced as now) | killed (1 red) |
+| 7c | planStaffBooking: the price change ignored | killed (5 red) |
+| 7d | New order action: who may change a price not checked | killed (1 red) |
+| 7e | mayChangePrice: staff always | killed (1 red) |
+| 7f | draftProblem: a reason of any length | killed (1 red) |
+| 7g | planStaffBooking: the reason dropped | killed (2 red) |
+| 8a | assignUnit: the overlap names the first booking, not the bike's | killed (1 red) |
+| 8b | assignOptionsFor: busy bikes offered | killed (1 red) |
+| 9a | swap: priced at the bare clock (the server's now) | killed (2 red) |
+| 9b | re-price: a paid booking compared with one whole quote | killed (1 red) |
+| s1a | carry: the ratio not checked | killed (1 red) |
+| s1b | carry: any rental may carry without the permission | killed (1 red) |
+| s1c | re-price: a change may be dropped without the permission | killed (1 red) |
+| s1d | carry: the carrying member kept as who changed it | killed (1 red) |
+| s1e | carry: the reason not carried | killed (1 red) |
+| s1f | History: no 'price change kept' entry | killed (1 red) |
+| s1g | History: a kept change listed as a new one too | killed (1 red) |
+| m2 | order_view: may.change_price true for the server again | killed (1 red) |
+| s1h | re-price: nothing carried | killed (1 red) |
+| s1i | re-price: carried lines not marked | killed (1 red) |
+| s1j | re-price: the swap's later months not carried | killed (1 red) |
+| s1k | New order: no ratio sent with a change | killed (5 red) |
+| s1l | core: the ratio rounded down | killed (1 red) |
+| s2 | mapper: the order's own deposit on the first rental, cancelled or not | killed (1 red) |
+| m1 | assign: the lookup on the rental's product as booked | killed (1 red) |
+| m3 | deposit card: the id repeats | killed (1 red) |
+| m4 | mapper: the combined entry's names not de-duplicated | killed (1 red) |
+| m5 | edit_return_time: no_late_charge null taken as absent | killed (1 red) |
+
+**Checks after the review of PR 110** (this PC, 636xx, Next on 3360, fresh reset and seed): unit suites platform 888, `@mango/core` +3 (`price-change.test.ts`), `@mango/booking` 53; typecheck and lint clean; the database files this round touches (`order-follow-ups`, `order-changes`, `orders`, `return-time-rule`, `order-reads`, `order-reads-review`, `deposit-follow-ups`, `charge-writers`, `lock-takers`, `default-grants`, `order-edits`, `rental-changes`, `rental-changes-money`, `swap-manual-price`): 297 of 298 in one run, the one (`order-reads` › who did what, a change written by hand with no ratio) fixed and green; `e2e/order-follow-ups.spec.ts` with `e2e/orders.spec.ts`: 30 passed, 4 skipped. The full database suite is CI's.
+
+**After PR 109 (stage 10) merged** (`main` at `116531c`, merged into this branch, 4 Dec 2026; no rebase). Conflicts:
+- `lib/order-changes.ts`: the import block only. Stage 10's `defaultOrderSettings` (the swap and leftover defaults in `readChangeSettings()`) and this branch's carry helpers are both kept. Stage 10's swap choices filtered by `may.change_price` (`swapChoicesFor()`, in `change-actions.ts` and the Swap dialog, merged cleanly), so "Manual amount" is still offered only with `change_price`. The carry is untouched on every re-price path (`repriceBooking()` and a swap's re-issued months).
+- `new-order/actions.test.ts`: both settings in the stand-in (`lateReturnGraceMinutes` and `staffCanChangePrice`).
+- **Found in the merge:** stage 10 had dropped `staffCanChangePrice` from `readShopOrderSettings()` (unused on its side), which git merged away without a conflict; New order's `mayChangePrice()` needs it, so it is back beside `lateReturnGraceMinutes`.
+- Docs and the Thai list: both kept, this section above stage 10's here; in the plan's §14 and the Thai list, which run oldest first, stage 10's entries come first.
+- No migration came with stage 10, so `database.types.ts` is unchanged.
+
+Two tests left from the review of PR 109:
+- **The board's lateness uses the shop's grace** (`lib/today-board.test.ts`: two hours' grace, 30 and 90 minutes late within it, 150 late; no grace, late at once).
+- **The order list says the year only outside this year:** the page's choice moved into `listWhen()` in `lib/order-list.ts` (`lib/order-list.test.ts`: this year with no year, last and next year with it, the year's turn in Bangkok).
+- Each was checked against its mutation (a fixed 60 minutes; the year format swapped): 2 red each.
+
+Checks after the merge (636xx, Next on 3360): unit suites platform 950 (plus the 4 above), `@mango/core` 764, `@mango/booking` 53; typecheck and lint clean. Database files `order-changes`, `order-follow-ups`, `board-wording`, `swap-manual-price` and `orders`: 106 of 106. `e2e/orders.spec.ts`, `e2e/board.spec.ts` and `e2e/order-follow-ups.spec.ts` on a fresh reset and seed: 42 passed, 10 skipped. A first run on the old data had 6 "already booked" failures from the earlier run's bikes, the known limit of the "now" tests.
+
+**After the Fable re-check of PR 110** (head `3bfad06`: fix first on one money point; Mark's decisions of 4 Dec 2026, plan §14). Migration 12 edited in place (local only).
+
+- **One rule for every call that prices a changed rental** (migration header, item 1c): `set_price_change_rules()` replaces `check_price_changes()` and the carry list. Before its first lock each call names, for each rental it prices, the change in force (read from the database: the replaced charges' latest changed line, or else the one on charges not void) and whether the call makes it shorter, in a transaction-local setting `store_charges()` reads. Each period or extra line of such a rental is then **kept** (`price_change_carried`, its discount checked against the ratio, never a free period), **dropped** (`price_change_dropped`, without the permission only when the call makes the rental shorter) or **a new change** (`price_changed`, the permission); anything else needs the permission. A marker on a rental with no change in force is `invalid_charge` for anyone (the owner can't "keep" a change dropped earlier). Callers: `edit_charges()` (every re-price; a date change to fewer days is shorter), `extend_rental()` (re-created: longer, the change carries on), `return_early()` (re-created: shorter, the choice `price_change` keep / recalculate / new, with one difference charge for the last two; `price_change_choice_needed` without a choice), `swap_rental_unit()` (its own charge carries the change; `same_price` swaps write no charge at all). History: `price_change_kept` (with `percent_bp`) and `price_change_dropped` from the audit, once per rental per call, by whoever made it; a new change once per rental, not per month line.
+- **Decision 1:** `planStaffBooking()` spreads a change as the same percentage off every month (`spreadPriceChange()` in `@mango/core`: the last month takes the rounding; `priceChangeOff()` never makes a period free); the order page shows a changed long rental as one line (`orderViewFrom()`), billing still monthly.
+- **Decision 2:** Change dates and Return early ask "This rental has a special price (฿X for N days, P% off)" when the rental gets shorter: recalculate (default), keep, or a new price (members with change_price; reason optional). `repriceBooking()` takes `priceChoice` and answers `special`; `earlyReturnFor()` takes the choice and builds the difference charge (the days used taken back and billed again at list or at the new price). Extend carries the change (`extensionFor()`, in place of the last period's discount).
+- **Decisions 3 and 4:** `swapFor()` sends `same_price` when both bikes cost the same for the rest of the rental (nothing re-billed); otherwise the change is carried onto the swap charge (keep-discount ignored) and every re-issued month.
+- **Tests** (`tests/db/order-changes.test.ts` › "a price change kept through a re-price (S1)", 22): decision 1 (the reviewer's rental: three months each at 2/9 of list, the last taking the rounding, none free, one line on the page); returned early after a month by staff (recalculate: the days used at list; keep: 77.78% off them; History by the staff member); a new price by the owner, refused for staff, and `price_change_choice_needed` without a choice; a shortening date change with the same three; an extension carrying ฿225 on ฿300, and an extension dropping it refused; same-price swaps on day 1 and mid-rental leaving every charge and ฿5,000; dearer and cheaper swaps with keep-discount on and off carrying the % on the swap charge and later months, no period free; minors (a dropped change can't be "kept"; two changes, the latest carried; a carried line with its own ratio, or new and carried, refused). `packages/core/src/price-change.test.ts` (6), `lib/order-view-read.test.ts` (the one line).
+
+**Mutations after the re-check of PR 110: 69 of 69 killed.** The earlier set was re-run on this code, with its entries brought up to date where the text moved. r1 to r8 and a1 to a7 are new for the rules and decisions. Five first survived or missed their text: two were stale entries (7c, s1l); one hit the extension's copy of a line instead of the swap's (s1j). Two had no killing test: a short changed rental swapped to a dearer bike (r5), and two changes on the replaced charges (r8). Each now has its test.
+
+| # | Mutation | Result |
+| --- | --- | --- |
+| 1a | store_charges: the change-price permission not checked | killed (3 red) |
+| 1b | store_charges: override_by not written for a new change | killed (5 red) |
+| 1c | store_charges: the reason not kept | killed (1 red) |
+| 1d | store_charges: a reason up to 5000 characters | killed (1 red) |
+| 1e | store_charges: a change on a credit line allowed | killed (1 red) |
+| 1f | store_charges: a reason with no change taken | killed (1 red) |
+| 1g | store_charges: price_changed of any value | killed (1 red) |
+| 1h | store_charges: a blank reason kept as blank | killed (1 red) |
+| 1i | order_history: a change known by its reason again | killed (1 red) |
+| 1j | order_view: price_changed never set | killed (1 red) |
+| 2a | edit_return_time: no_late_charge not taken (late_charge_needed) | killed (2 red) |
+| 2b | edit_return_time: no_late_charge on a time in time taken | killed (1 red) |
+| 2c | edit_return_time: no_late_charge beside a waiver taken | killed (1 red) |
+| 2d | edit_return_time: no_late_charge of any truthy value | killed (1 red) |
+| 3a | swap: no window (any product the unit ever left is stale) | killed (1 red) |
+| 3b | swap: the window opens at priced_at (no two minutes) | killed (1 red) |
+| 3c | swap: the after-image instead of the before-image | killed (1 red) |
+| 3d | swap: the latest unit update only (the lookup it replaced) | killed (2 red) |
+| 4a | mapper: nothing to hand back (S2) | killed (2 red) |
+| 4b | mapper: the order's own apart once taken (M1) | killed (1 red) |
+| 4c | mapper: no entry for an order with no rental (M2) | killed (1 red) |
+| 4d | mapper: Change bike offered on an out rental | killed (1 red) |
+| 4e | mapper: a price change known by its reason again | killed (1 red) |
+| 5a | S1: the hook keeps restore only after the wait | killed (1 red) |
+| 5b | h2: no wait for a run in flight | killed (1 red) |
+| 5c | h3: the archive job not held | killed (1 red) |
+| 5d | h5: no pause for pg_cron to read its list | killed (1 red) |
+| 6a | editReturnFor: no_late_charge never sent | killed (1 red) |
+| 7a | planStaffBooking: the lines not marked as changed | killed (5 red) |
+| 7b | planStaffBooking: a price above the line taken (priced as now) | killed (1 red) |
+| 7c | planStaffBooking: the price change ignored | killed (5 red) |
+| 7d | New order action: who may change a price not checked | killed (1 red) |
+| 7e | mayChangePrice: staff always | killed (1 red) |
+| 7f | draftProblem: a reason of any length | killed (1 red) |
+| 7g | planStaffBooking: the reason dropped | killed (2 red) |
+| 8a | assignUnit: the overlap names the first booking, not the bike's | killed (1 red) |
+| 8b | assignOptionsFor: busy bikes offered | killed (1 red) |
+| 9a | swap: priced at the bare clock (the server's now) | killed (2 red) |
+| 9b | re-price: a paid booking compared with one whole quote | killed (1 red) |
+| s1a | carry: the ratio not checked | killed (1 red) |
+| s1d | carry: the carrying member kept as who changed it | killed (1 red) |
+| s1e | carry: the reason not carried | killed (1 red) |
+| m2 | order_view: may.change_price true for the server again | killed (1 red) |
+| s1g | History: a kept change listed as a new one too | killed (1 red) |
+| r1 | rules: a change dropped where the rental is not shorter | killed (1 red) |
+| r2 | rules: a date change to fewer days not seen as shorter | killed (1 red) |
+| r3 | rules: an early return not shorter | killed (1 red) |
+| r4 | rules: an extension carries nothing (no rules) | killed (1 red) |
+| r5 | rules: the swap charge carries nothing (no rules) | killed (1 red) |
+| r6 | History: no 'kept' entry for a re-price | killed (1 red) |
+| r7 | return_early: no choice needed | killed (1 red) |
+| r8 | rules: the latest change not the one in force (oldest first) | killed (1 red) |
+| a1 | New order: the change front-loaded (all off the first charge) | killed (1 red) |
+| a2 | re-price: shorter defaults to keep | killed (1 red) |
+| a3 | swap: never the same price | killed (2 red) |
+| a4 | extension: the change not carried | killed (1 red) |
+| a5 | page: a changed long rental shown by month | killed (1 red) |
+| a6 | core: the spread's last month not taking the rounding | killed (1 red) |
+| a7 | core: a period made free by rounding | killed (1 red) |
+| s1h | re-price: nothing carried | killed (1 red) |
+| s1i | re-price: carried lines not marked | killed (1 red) |
+| s1j | re-price: the swap's later months not carried | killed (1 red) |
+| s1k | New order: no ratio sent with a change | killed (5 red) |
+| s1l | core: the ratio rounded down | killed (1 red) |
+| s2 | mapper: the order's own deposit on the first rental, cancelled or not | killed (1 red) |
+| m1 | assign: the lookup on the rental's product as booked | killed (1 red) |
+| m3 | deposit card: the id repeats | killed (1 red) |
+| m4 | mapper: the combined entry's names not de-duplicated | killed (1 red) |
+| m5 | edit_return_time: no_late_charge null taken as absent | killed (1 red) |
+
+**Checks after the re-check of PR 110** (636xx, Next on 3360, fresh reset and seed):
+- Unit tests: platform 956 plus 2 (one line), `@mango/core` 767, `@mango/booking` 53. Typecheck and lint clean.
+- The database files this round touches: 335, with 3 older swap tests updated for decision 3. A same-model swap is now a same-price swap with no charge, and the manual-price refusal is tested on a dearer bike. Then the changed blocks: 69 tests in `order-changes`.
+- Playwright `e2e/orders.spec.ts`, `e2e/board.spec.ts` and `e2e/order-follow-ups.spec.ts`: 42 passed, 10 skipped.
+- The full database suite is CI's.
+
+**After the Fable re-check of PR 110 at `c1d3396`** (fix first on decision 2's money holes; Mark's decisions of 4 Dec 2026, plan §14). Each fix had its test written first and seen red. Migration 12 was edited in place (local only).
+
+- **S1, the change in force.** It is the rental's most recently written period or extra line on a charge that is not void, leaving out a line a later credit took back whole. If that line has no change, there is none, so a dropped special price stays dropped. The database reads it in `platform_private.price_change_rules_for()`, used by `set_price_change_rules()`. The app reads it in `changesToCarry()` (`lib/price-change-carry.ts`), used by `extensionFor()`, `swapFor()` and `earlyReturnFor()`. The extension's "last period's discount" (`lastPeriodOf()`) and Return early's billed lines (`billedLines()`) leave out lines taken back too. The early-return credit had the same cause: it could credit a superseded line, more than was billed. Test: the reviewer's case. The owner books 4 days at ฿1,200 changed to ฿600 and it is paid; staff shorten it to 3 days with recalculate (฿900, "dropped" in History). An extension is then ฿300 at list with nothing kept, and the early-return preview shows no special price and credits at most ฿900.
+- **S2, revert after Return early.** `revert_return()` is re-created behind the MD5 guard. It takes back the return's difference charge: voided when no money is allocated to it, and when money is, a credit charge beside it that mirrors its lines. The special price is whole again and History says "Special price restored (early return undone)" (`price_change_restored`). Tests: the 75-day ฿22,500→฿5,000 rental returned early with recalculate, with a new price and with keep. Each revert leaves ฿5,000 live, and a later extension carries the change. A paid difference charge gets its credit beside it, and an extension then carries the change.
+- **Shorter means fewer rental days** (`ceil` of the length in days, database and app). Test: moving the end or the start of a 2-day rental by a minute asks nothing and carries the change.
+- **L1.** `extend_rental()` and `swap_rental_unit()` read the change in force again under the order's row and answer `try_again` if it differs (`price_change_rules_moved()`). Forcing tests: a gate session holds the order's row and writes a later line without a change; the call, seen waiting for the lock, answers `try_again`.
+- **N1.** A different-price swap writes "kept" once (one `price_change_kept` per rental per transaction).
+- **Survivor tests:** a voided charge's change is not in force (the S2 reverts); a kept line is never the whole price (a ฿0.49 a day product changed to 1 satang for 2 days, extended a day: 1 satang); a recalculate line not marked dropped is `invalid_charge`; `same_price` sent with charges is `invalid_request`.
+- **Known, not fixed (Mark, plan §14):** L2, N2, N3. **Open item:** the PR 102 flake (`rental-changes.test.ts:221`).
+
+**Mutations after the re-check at `c1d3396`: 85 of 85 killed.** The earlier set was re-run on this code. r2 and r8 were brought up to date; the runner now re-creates this round's new functions with `create or replace`. New for this round:
+- n1 to n11: the change in force (the void filter, the taken-back filter, the latest line), shorter by days, the two L1 reads, the revert, N1, the cap, the recalculate marker, `same_price` with a charge.
+- a8 to a12: the app's taken-back filters, `changesToCarry()`'s latest line, shorter by days.
+
+Five first survived or were broken:
+- r8, n3 and a10 (the latest line, not the latest changed line). The S1 test alone could not tell them apart, because its older line is taken back whole. r8 and n3 are killed by the L1 tests. a10 is killed by a new unit file, `lib/price-change-carry.test.ts` (5 tests: a later line with no change beside an older changed one carries nothing).
+- n2: the mutation's SQL was broken; it was rewritten and is killed.
+- n4: the database's own "fewer days" rule had no test. The days test now also sends a dropped line on a minute-shorter move by staff: `price_change_not_allowed`.
+
+**Checks after the re-check at `c1d3396`** (636xx, Next on 3360):
+- Unit tests: platform 961, `@mango/core` 767, `@mango/booking` 53. Typecheck and lint clean.
+- The database files this round touches, 17 files: 389 of 389. Then the S2 and days tests again after their additions.
+- Playwright `e2e/orders.spec.ts` and `e2e/order-follow-ups.spec.ts` on a fresh reset and seed: 30 passed, 4 skipped.
+- The full database suite is CI's.
+
+**Local set-up.** This worktree (`.claude/worktrees/order-follow-ups`) has its own stack, `Bike_Booking_order_followups`, on ports 636xx (API 63621, database 63622, shadow 63620, Studio 63623, mail 63624, analytics 63627, pooler 63629, inspector 63683), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. Playwright's Next server on **port 3360** (`E2E_PORT=3360`). Stage 10's stack on 634xx and every other stack were left alone. **New Thai-facing strings:** 18, on `docs/platform/thai-review-products.md` under "Order follow-ups".
+
+**Next:** the Fable re-check of this PR (stage 10 is merged and merged in).
+
 ## Phase 3, stage 10: the Today board, the order list and Settings › Orders (branch `platform/phase-3-stage-10-board`, 4 Dec 2026)
 
 The eleventh build stage of Phase 3 (`docs/phase-3-plan.md` §8 row 10, §9, §9.1, §3.6, §3.9, §3.10, §14). From `main` at `b0c171d` (stage 9 merged). Built on Opus; a Fable check comes before merge. **No migration**: the screens sit on stage 7's reads (`today_board`, `order_list`, `bookings_at_risk`), stage 8's `save_order_settings()` and `overdue_alerts()`, and stage 2a's `save_staff_permissions()`. A follow-up PR is building beside it on 636xx; whichever merges second merges `main` in.

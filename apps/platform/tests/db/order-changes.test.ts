@@ -20,13 +20,25 @@ import {
   swapFor,
   swapUnitsFor,
   type ChangeContext,
+  type PriceChoice,
 } from "@/lib/order-changes";
 import { nowSent } from "@/lib/order-change-rules";
+import { assignOptionsFor } from "@/lib/order-assign";
 import { isKnownRefusal, refusalWords } from "@/lib/order-refusals";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
-import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
-import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
+import { bookAsStaff, planStaffBooking, type StaffDb } from "@/lib/staff-booking";
+import { orderViewFrom } from "@/lib/order-view-read";
+import {
+  closedGate,
+  createTenant,
+  deleteTenant,
+  holding,
+  seenWaitingForLock,
+  sql,
+  sqlBackground,
+  type TestTenant,
+} from "./helpers";
 import { customer, minutes, name, vehicle } from "./order-status";
 
 // Each case books, picks up and pays through the API: slow on a busy machine.
@@ -486,7 +498,9 @@ describe("edit the return time", () => {
 
 describe("swap", () => {
   for (const paid of [false, true])
-    it(`to another bike of the same kind costs nothing more (${paid ? "booking paid" : "unpaid"})`, async () => {
+    // Mark, 4 Dec 2026, decision 3: a bike of the same price only changes
+    // the vehicle; no swap charge at all, every charge as it was.
+    it(`to another bike of the same kind costs nothing more: no charge at all (${paid ? "booking paid" : "unpaid"})`, async () => {
       await settings({ deposit_mode: "none" });
       const start = minutes(-60);
       const o = await book([
@@ -505,14 +519,15 @@ describe("swap", () => {
         repair: false,
       });
       if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.request).toMatchObject({ same_price: true });
+      const before = charges(o.orderId);
       const answer = await call("swap_rental_unit", {
         p_order_id: o.orderId,
         p_rental_id: o.rentalIds[0],
         p_request: built.request,
       });
       expect(answer).toMatchObject({ ok: true });
-      const swap = charges(o.orderId).find((c) => c.kind === "swap")!;
-      expect(swap.total).toBe(0);
+      expect(charges(o.orderId)).toEqual(before);
       expect((await money(o.orderId)).balance).toBe(paid ? 0 : thb(900));
     });
 });
@@ -536,11 +551,14 @@ describe("a manual swap price without staff_can_change_price (PR 107's refusal, 
       const start = minutes(-60);
       const o = await book([{ product: bike.id, start, end: new Date(start.getTime() + 3 * DAY) }]);
       await pickUp(o.orderId);
+      // A dearer bike: a swap to the same price writes no charge (decision 3).
+      const dearer = await vehicle(shop, 1);
+      await price(dearer.id, thb(500));
       const ctx = await ctxOf(o.orderId);
       const at = nowSent();
       const offered = await swapUnitsFor(ctx, o.rentalIds[0], at);
       const built = await swapFor(ctx, o.rentalIds[0], at, {
-        unitId: offered.find((u) => u.productId === bike.id)!.unitId,
+        unitId: offered.find((u) => u.productId === dearer.id)!.unitId,
         option: "manual",
         manualExtra: thb(100),
         manualReason: "Agreed at the counter",
@@ -790,6 +808,37 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       });
     });
 
+  // Mark, 4 Dec 2026: edit_return_time() takes no_late_charge too, so a
+  // return recorded late with nothing to pay can be corrected to another
+  // late time with nothing to pay, without a waiver.
+  it("edit return time from late with nothing to pay to another late time with nothing to pay: no_late_charge sent, taken by staff who may not waive", async () => {
+    permissions(true);
+    await settings({ deposit_mode: "none" });
+    // Three hours booked (billed a whole day), back two hours late.
+    const o = await book([{ product: own.id, start: minutes(-300), end: minutes(-120) }]);
+    await pickUp(o.orderId);
+    expect((await sendNow("staff", o.orderId, o.rentalIds[0])).answer).toMatchObject({
+      ok: true,
+      late: true,
+    });
+    const ctx = await ctxOf(o.orderId, staff());
+    // An hour after the end: past the 60 minutes' grace, still in the day paid.
+    const built = await editReturnFor(ctx, o.rentalIds[0], minutes(-50), "Typed the wrong time", null);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ late: true, amount: 0, difference: null });
+    expect(built.request).toMatchObject({ no_late_charge: true });
+    expect(built.request).not.toHaveProperty("late_charge");
+    expect(built.request).not.toHaveProperty("waive_reason");
+    const answer = await call("edit_return_time", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer).toMatchObject({ ok: true, late: true, charge_id: null });
+    expect(charges(o.orderId).map((c) => c.kind)).toEqual(["booking"]);
+    permissions(false);
+  });
+
   for (const role of ["staff", "owner"] as const)
     it(`late with something to pay, by ${role}: no charge and no waiver is still late_charge_needed`, async () => {
       permissions(false);
@@ -970,5 +1019,1301 @@ describe("thin spots the re-check of PR 106 found", () => {
       expect(answer).toMatchObject({ ok: true });
       expect(total(o.orderId)).toBe(thb(600));
       expect((await money(o.orderId)).balance).toBe(paid ? -thb(1000) : thb(600));
+    });
+});
+
+// A staff price change on New order (§9.2 answer 8, recorded 2 Dec 2026;
+// migration 20261208000100): planStaffBooking() brings the line to the
+// price typed by a staff discount, and store_charges() keeps the reason and
+// who on every stored line it took something from.
+describe("a staff price change on New order (bookAsStaff, as the screen books)", () => {
+  type StoredLine = {
+    rental_id: string | null;
+    amount: number;
+    list_price: number | null;
+    override_reason: string | null;
+    override_by: string | null;
+  };
+  const linesOf = (orderId: string): StoredLine[] =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(json_build_object('rental_id', l.rental_id, 'amount', l.amount, 'list_price', l.list_price, 'override_reason', l.override_reason, 'override_by', l.override_by) order by c.kind <> 'booking', c.due_at, l.position), '[]')
+         from platform.order_lines l join platform.order_charges c on c.id = l.charge_id
+         where l.order_id = '${orderId}' and l.kind in ('period', 'extra');`,
+      ).out,
+    ) as StoredLine[];
+
+  async function bookChanged(
+    lines: Line[],
+    priceChanges: { line: number; amount: number; reason: string }[],
+    db = staff(),
+  ) {
+    return bookAsStaff(db as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: await customer(shop),
+      lines: lines.map((l) => ({
+        productId: l.product,
+        start: l.start,
+        end: l.end,
+        quantity: l.quantity ?? 1,
+      })),
+      priceChanges: priceChanges.map((c) => ({ ...c, amount: BigInt(c.amount) })),
+      idempotencyKey: randomUUID(),
+    });
+  }
+
+  it("one bike, two days at ฿300 changed to ฿450: stored at ฿450, list ฿600 kept, the reason and who on the line, in History", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(2);
+    const booked = await bookChanged(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      [{ line: 0, amount: thb(450), reason: " Price match " }],
+    );
+    if (!booked.ok) throw new Error(JSON.stringify(booked));
+    expect(linesOf(booked.booking_id)).toEqual([
+      {
+        rental_id: booked.lines[0].rental_ids[0],
+        amount: thb(450),
+        list_price: thb(600),
+        override_reason: "Price match",
+        override_by: shop.members.staff.id,
+      },
+    ]);
+    expect(open(booked.booking_id).map((c) => c.total)).toEqual([thb(450)]);
+    const { data } = await staff().rpc("order_history", {
+      p_tenant_id: shop.id,
+      p_order_id: booked.booking_id,
+    });
+    const change = (data as unknown as { events: { event: string; detail: Record<string, unknown> }[] }).events.find(
+      (e) => e.event === "price_changed",
+    );
+    expect(change?.detail).toMatchObject({ reason: "Price match", list_price: thb(600), amount: thb(450) });
+  });
+
+  it("with no reason (optional, Mark 4 Dec 2026): stored at the price typed, who changed it kept, no reason; History shows the change", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(3);
+    const booked = await bookChanged(
+      [{ product: bike.id, start, end: new Date(start.getTime() + DAY) }],
+      [{ line: 0, amount: thb(250), reason: "  " }],
+    );
+    if (!booked.ok) throw new Error(JSON.stringify(booked));
+    expect(linesOf(booked.booking_id)[0]).toMatchObject({
+      amount: thb(250),
+      list_price: thb(300),
+      override_reason: null,
+      override_by: shop.members.staff.id,
+    });
+    const { data } = await staff().rpc("order_history", {
+      p_tenant_id: shop.id,
+      p_order_id: booked.booking_id,
+    });
+    const change = (data as unknown as { events: { event: string; detail: Record<string, unknown> }[] }).events.find(
+      (e) => e.event === "price_changed",
+    );
+    expect(change?.detail).toMatchObject({ list_price: thb(300), amount: thb(250) });
+    expect(change?.detail).not.toHaveProperty("reason");
+  });
+
+  it("a line of two bikes: both stored lines carry the reason and come to the price typed", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(4);
+    const booked = await bookChanged(
+      [{ product: bike.id, start, end: new Date(start.getTime() + DAY), quantity: 2 }],
+      [{ line: 0, amount: thb(500), reason: "Two for the price" }],
+    );
+    if (!booked.ok) throw new Error(JSON.stringify(booked));
+    const lines = linesOf(booked.booking_id);
+    expect(lines).toHaveLength(2);
+    expect(lines.reduce((s, l) => s + l.amount, 0)).toBe(thb(500));
+    expect(lines.every((l) => l.override_reason === "Two for the price")).toBe(true);
+  });
+
+  it("a 45-day rental (a booking charge and a later month): its months add up to the price typed, the lines it lowered carry the reason", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(6);
+    const booked = await bookChanged(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 45 * DAY) }],
+      [{ line: 0, amount: thb(10_000), reason: "Long stay" }],
+    );
+    if (!booked.ok) throw new Error(JSON.stringify(booked));
+    const kinds = open(booked.booking_id).map((c) => c.kind);
+    expect(kinds.sort()).toEqual(["booking", "period"]);
+    const lines = linesOf(booked.booking_id);
+    expect(lines.reduce((s, l) => s + l.amount, 0)).toBe(thb(10_000));
+    expect(open(booked.booking_id).reduce((s, c) => s + c.total, 0)).toBe(thb(10_000));
+    // ฿13,500 at list: the first month (30 or 31 days, ฿9,000 or more) is
+    // lowered first, so it carries the reason.
+    expect(lines[0].override_reason).toBe("Long stay");
+    for (const l of lines)
+      if (l.override_reason !== null) expect(l.override_by).toBe(shop.members.staff.id);
+  });
+
+  it("a price above what the line comes to is refused (quote() takes no surcharge); the same price is no price change", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(8);
+    const lines = [{ product: bike.id, start, end: new Date(start.getTime() + DAY) }];
+    expect(await bookChanged(lines, [{ line: 0, amount: thb(301), reason: "More" }])).toEqual({
+      ok: false,
+      reason: "price_too_high",
+      line: 0,
+    });
+    const same = await bookChanged(lines, [{ line: 0, amount: thb(300), reason: "Same" }]);
+    if (!same.ok) throw new Error(JSON.stringify(same));
+    expect(linesOf(same.booking_id)[0]).toMatchObject({ amount: thb(300), override_reason: null });
+  });
+
+  it("staff with staff_can_change_price off, past the screen's check: the database refuses it (price_change_not_allowed), nothing booked", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    sql(`update platform.tenants set staff_can_change_price = false where id = '${shop.id}';`);
+    try {
+      const start = ahead(10);
+      const before = sql(`select count(*) from platform.orders where tenant_id = '${shop.id}';`).out;
+      await expect(
+        bookChanged(
+          [{ product: bike.id, start, end: new Date(start.getTime() + DAY) }],
+          [{ line: 0, amount: thb(200), reason: "Friend" }],
+        ),
+      ).rejects.toThrow("price_change_not_allowed");
+      expect(sql(`select count(*) from platform.orders where tenant_id = '${shop.id}';`).out).toBe(before);
+    } finally {
+      sql(`update platform.tenants set staff_can_change_price = true where id = '${shop.id}';`);
+    }
+  });
+});
+
+// Review of PR 106 (recorded for this follow-up): a paid re-price is
+// compared with the charges as stored, each rounded on its own
+// (mergedCharge()), never with one quote of the whole booking. The coupon
+// case killed that mutation; this one is VAT added on top, which rounds per
+// month too: ฿300.50 a day makes every month of an odd number of days end
+// in half a satang of VAT (31 × 30,050 × 7% = 65,208.5), each rounded up,
+// while the whole booking rounds its half once.
+describe("a paid re-price with VAT on top (review of PR 106)", () => {
+  it("a long paid booking re-priced as it stands: no stray minor unit", async () => {
+    const profile = await shop.members.owner.db.rpc("save_tax_profile", {
+      p_tenant_id: shop.id,
+      p_profile: { name: "VAT 7%", rate_bp: 700 },
+    } as never);
+    if (profile.error) throw new Error(profile.error.message);
+    await settings({
+      deposit_mode: "none",
+      coupons_enabled: false,
+      tax_inclusive: false,
+      default_tax_profile_id: profile.data,
+    });
+    try {
+      const halfSatang = await vehicle(shop, 2);
+      await price(halfSatang.id, 30_050);
+      // 10:00 in Bangkok on 10 March 2027 to 21 June: months of 31, 30, 31
+      // and 11 days, three of them odd.
+      const start = new Date("2027-03-10T03:00:00.000Z");
+      const end = new Date("2027-06-21T03:00:00.000Z");
+      const o = await book([{ product: halfSatang.id, start, end }]);
+      expect(open(o.orderId).map((c) => c.kind).sort()).toEqual(["booking", "period", "period", "period"]);
+      await pay(o.orderId, (await money(o.orderId)).balance);
+      expect((await money(o.orderId)).balance).toBe(0);
+      const built = await repriceBooking(await ctxOf(o.orderId), {
+        dates: new Map([[o.rentalIds[0], { start, end }]]),
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.repriced.total).toBe(built.repriced.was);
+      expect(built.repriced.charges).toEqual([]);
+    } finally {
+      await settings({ tax_inclusive: true, default_tax_profile_id: null });
+    }
+  });
+});
+
+// Assign or change the bike before pickup (the order follow-ups;
+// lib/order-assign.ts and assign_order_units()): the same product, a free
+// bike, no money moved.
+describe("assign or change the bike before pickup", () => {
+  let model: { id: string; units: string[] };
+  let other: { id: string; units: string[] };
+  beforeAll(async () => {
+    model = await vehicle(shop, 4);
+    await price(model.id, thb(300));
+    other = await vehicle(shop, 1);
+    await price(other.id, thb(300));
+  }, 120_000);
+
+  const blockUnit = (rentalId: string) =>
+    sql(
+      `select b.unit_id from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id
+       where r.rental_id = '${rentalId}' and r.state in ('held', 'reserved', 'out');`,
+    ).out;
+
+  it("offers the free bikes of the same model at the place (not one booked over the dates), and changes the bike with no money moved", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(20);
+    const end = new Date(start.getTime() + 2 * DAY);
+    const mine = await book([{ product: model.id, start, end }]);
+    const theirs = await book([{ product: model.id, start, end: new Date(start.getTime() + DAY) }]);
+    const ctx = await ctxOf(mine.orderId);
+    const options = await assignOptionsFor(ctx, mine.rentalIds[0]);
+    if (!options.ok) throw new Error(JSON.stringify(options));
+    const holding = blockUnit(mine.rentalIds[0]);
+    const busy = blockUnit(theirs.rentalIds[0]);
+    expect(options.current?.unitId).toBe(holding);
+    const offered = options.units.map((u) => u.unitId);
+    expect(offered).toHaveLength(2);
+    expect(offered).not.toContain(holding);
+    expect(offered).not.toContain(busy);
+    for (const id of offered) expect(model.units).toContain(id);
+    const before = charges(mine.orderId);
+    const answer = await call("assign_order_units", {
+      p_order_id: mine.orderId,
+      p_rental_id: mine.rentalIds[0],
+      p_unit_ids: [offered[0]],
+    });
+    expect(answer).toMatchObject({ ok: true });
+    expect(blockUnit(mine.rentalIds[0])).toBe(offered[0]);
+    expect(charges(mine.orderId)).toEqual(before);
+    // The bike another booking holds: unit_taken. Another model's: unit_not_found.
+    const taken = await call("assign_order_units", {
+      p_order_id: mine.orderId,
+      p_rental_id: mine.rentalIds[0],
+      p_unit_ids: [busy],
+    });
+    expect(taken).toMatchObject({ ok: false, reason: "unit_taken" });
+    const { error } = await staff().rpc("assign_order_units", {
+      p_tenant_id: shop.id,
+      p_order_id: mine.orderId,
+      p_rental_id: mine.rentalIds[0],
+      p_unit_ids: [other.units[0]],
+    } as never);
+    expect(error?.message).toBe("unit_not_found");
+    expect(blockUnit(mine.rentalIds[0])).toBe(offered[0]);
+  });
+
+  it("a rental out with its bike is not assignable here (a swap is)", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const o = await book([{ product: model.id, start: minutes(-60), end: minutes(24 * 60) }]);
+    await pickUp(o.orderId);
+    expect(await assignOptionsFor(await ctxOf(o.orderId), o.rentalIds[0])).toEqual({
+      ok: false,
+      reason: "not_assignable",
+    });
+  });
+});
+
+// A staff price change survives a re-price as the same percentage off
+// (Mark, 4 Dec 2026; review of PR 110, S1): ฿600 changed to ฿450 is 25%
+// off, and a date change or another rental's cancel re-prices the line at
+// 25% off its new price, still a price change (carried), kept by whoever
+// made it. Staff without staff_can_change_price may carry it, never create
+// one or change its percentage, by any path.
+describe("a price change kept through a re-price (S1)", () => {
+  type Carried = {
+    rental_id: string;
+    amount: number;
+    override_by: string | null;
+    override_reason: string | null;
+    price_change_num: number | null;
+    price_change_den: number | null;
+    price_change_carried: boolean;
+  };
+  /** The period and extra lines on the order's open charges. */
+  const openLines = (orderId: string): Carried[] =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(json_build_object('rental_id', l.rental_id, 'amount', l.amount, 'override_by', l.override_by, 'override_reason', l.override_reason, 'price_change_num', l.price_change_num, 'price_change_den', l.price_change_den, 'price_change_carried', l.price_change_carried) order by c.kind <> 'booking', c.due_at, l.position), '[]')
+         from platform.order_lines l join platform.order_charges c on c.id = l.charge_id
+         where l.order_id = '${orderId}' and c.status = 'open' and l.kind in ('period', 'extra');`,
+      ).out,
+    ) as Carried[];
+  const changePrice = (on: boolean) =>
+    sql(`update platform.tenants set staff_can_change_price = ${on} where id = '${shop.id}';`);
+
+  /** Booked by the owner, line `line` changed to `amount` (with why). */
+  async function bookChangedByOwner(
+    lines: Line[],
+    change: { line: number; amount: number; reason?: string },
+    couponCode?: string,
+  ) {
+    const answer = await bookAsStaff(shop.members.owner.db as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: await customer(shop),
+      lines: lines.map((l) => ({
+        productId: l.product,
+        start: l.start,
+        end: l.end,
+        quantity: l.quantity ?? 1,
+      })),
+      ...(couponCode ? { couponCode } : {}),
+      priceChanges: [
+        { line: change.line, amount: BigInt(change.amount), reason: change.reason ?? "" },
+      ],
+      idempotencyKey: randomUUID(),
+    });
+    if (!answer.ok) throw new Error(`book: ${JSON.stringify(answer)}`);
+    return { orderId: answer.booking_id, rentalIds: answer.lines.flatMap((l) => l.rental_ids) };
+  }
+
+  /** change_rental_dates as staff (who may not change a price), as the Change dates dialog sends it. */
+  async function moveAsStaff(
+    orderId: string,
+    rentalId: string,
+    start: Date,
+    end: Date,
+    edit?: (req: Record<string, unknown>) => void,
+    choice?: PriceChoice,
+    db = staff(),
+  ) {
+    const built = await repriceBooking(await ctxOf(orderId, db), {
+      dates: new Map([[rentalId, { start, end }]]),
+      ...(choice ? { priceChoice: new Map([[rentalId, choice]]) } : {}),
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const request: Record<string, unknown> = {
+      rentals: [{ rental_id: rentalId, starts_at: start.toISOString(), ends_at: end.toISOString() }],
+      replace: built.repriced.replace,
+      charges: built.repriced.charges,
+      ...(built.repriced.couponAmount !== undefined ? { coupon_amount: built.repriced.couponAmount } : {}),
+    };
+    edit?.(request);
+    const { data, error } = await db.rpc("change_rental_dates", {
+      p_tenant_id: shop.id,
+      p_order_id: orderId,
+      p_request: request,
+    } as never);
+    return { built, data: data as unknown as { ok: boolean; reason?: string } | null, error };
+  }
+
+  beforeAll(() => changePrice(false));
+  afterAll(() => changePrice(true));
+
+  it("Proof 1: one bike, two days, ฿600 changed to ฿450 by the owner; staff move it a day, the same length: still ฿450, a price change kept, nothing lost; History says so", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(30);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      { line: 0, amount: thb(450), reason: "Returning customer" },
+    );
+    expect(openLines(o.orderId)[0]).toMatchObject({ amount: thb(450), price_change_carried: false });
+    const moved = await moveAsStaff(
+      o.orderId,
+      o.rentalIds[0],
+      new Date(start.getTime() + DAY),
+      new Date(start.getTime() + 3 * DAY),
+    );
+    expect(moved.error, moved.error?.message).toBeNull();
+    expect(moved.data).toMatchObject({ ok: true });
+    const [line] = openLines(o.orderId);
+    expect(line).toMatchObject({
+      rental_id: o.rentalIds[0],
+      amount: thb(450),
+      override_by: shop.members.owner.id,
+      override_reason: "Returning customer",
+      price_change_carried: true,
+    });
+    expect(open(o.orderId).reduce((s, c) => s + c.total, 0)).toBe(thb(450));
+    const { data } = await staff().rpc("order_history", { p_tenant_id: shop.id, p_order_id: o.orderId });
+    const events = (data as unknown as { events: { event: string; detail: Record<string, unknown> }[] })
+      .events;
+    const kept = events.find((e) => e.event === "price_change_kept");
+    // The change itself is listed once (the owner's); the re-price only kept it.
+    expect(events.filter((e) => e.event === "price_changed")).toHaveLength(1);
+    // Said once for the re-price, by whoever made it (the staff member).
+    expect(kept?.detail).toMatchObject({ percent_bp: 2500 });
+    expect(events.filter((e) => e.event === "price_change_kept")).toHaveLength(1);
+  });
+
+  it("Proof 2: two bikes, one changed to ฿450; staff cancel the other: the changed one stays 25% off", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(31);
+    const end = new Date(start.getTime() + 2 * DAY);
+    const o = await bookChangedByOwner(
+      [
+        { product: bike.id, start, end },
+        { product: bike.id, start, end },
+      ],
+      { line: 0, amount: thb(450) },
+    );
+    const built = await repriceBooking(await ctxOf(o.orderId), { cancel: [o.rentalIds[1]] });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call("cancel_rental", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[1],
+      p_request: { replace: built.repriced.replace, charges: built.repriced.charges },
+    });
+    expect(answer).toMatchObject({ ok: true });
+    expect(openLines(o.orderId)).toEqual([
+      expect.objectContaining({
+        rental_id: o.rentalIds[0],
+        amount: thb(450),
+        override_by: shop.members.owner.id,
+        override_reason: null,
+        price_change_carried: true,
+      }),
+    ]);
+  });
+
+  it("a longer date change scales the price at 25% off (four days, ฿1,200 → ฿900)", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(32);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      { line: 0, amount: thb(450) },
+    );
+    const moved = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 4 * DAY));
+    expect(moved.data).toMatchObject({ ok: true });
+    expect(openLines(o.orderId)[0]).toMatchObject({ amount: thb(900), price_change_carried: true });
+  });
+
+  it("a 45-day rental changed by a third, moved by staff: every month 1/3 off its new price, each marked", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(34);
+    const end = new Date(start.getTime() + 45 * DAY);
+    const o = await bookChangedByOwner([{ product: bike.id, start, end }], { line: 0, amount: thb(9000) });
+    // ฿13,500 at list, ฿9,000 typed: 4,500/13,500 off.
+    const moved = await moveAsStaff(o.orderId, o.rentalIds[0], new Date(start.getTime() + DAY), new Date(end.getTime() + DAY));
+    expect(moved.data, JSON.stringify(moved)).toMatchObject({ ok: true });
+    const lines = openLines(o.orderId);
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    for (const l of lines) expect(l).toMatchObject({ price_change_carried: true, override_by: shop.members.owner.id });
+    expect(lines.reduce((s, l) => s + l.amount, 0)).toBe(thb(9000));
+  });
+
+  it("a swap re-issues a changed long rental's later months at the change's ratio off the new bike's price, carried, by staff who may not change a price", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const dearer = await vehicle(shop, 2);
+    await price(dearer.id, thb(500));
+    const start = minutes(-60);
+    const end = new Date(start.getTime() + 75 * DAY);
+    // 75 days at ฿300 (฿22,500) changed to ฿5,000: ฿17,500 off, more than
+    // the first month holds, so a later month holds part of the change
+    // (an amount change is placed month by month, as on New order), and a
+    // swap re-issuing the later months carries it: 7/9 off.
+    const o = await bookChangedByOwner([{ product: bike.id, start, end }], {
+      line: 0,
+      amount: thb(5_000),
+    });
+    await pickUp(o.orderId);
+    const at = nowSent();
+    const ctx = await ctxOf(o.orderId);
+    const other = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find(
+      (u) => u.productId === dearer.id,
+    )!.unitId;
+    const built = await swapFor(ctx, o.rentalIds[0], at, {
+      unitId: other,
+      option: "remainder",
+      leftover: "credit",
+      repair: false,
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call("swap_rental_unit", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    const carried = JSON.parse(
+      sql(
+        `select coalesce(json_agg(json_build_object('amount', l.amount, 'days', round(extract(epoch from l.period_end - l.period_start) / 86400), 'by', l.override_by)), '[]')
+         from platform.order_lines l join platform.order_charges c on c.id = l.charge_id
+         where l.order_id = '${o.orderId}' and c.status = 'open' and c.kind = 'period' and l.kind = 'period' and l.price_change_carried;`,
+      ).out,
+    ) as { amount: number; days: number; by: string }[];
+    expect(carried.length).toBeGreaterThanOrEqual(2);
+    for (const l of carried) {
+      // ฿500 a day, 7/9 off, rounded half up.
+      const base = thb(500) * l.days;
+      expect(l.amount).toBe(base - Math.round((base * 7) / 9));
+      expect(l.by).toBe(shop.members.owner.id);
+    }
+  });
+
+  // ---- Mark's decisions, 4 Dec 2026 (re-check of PR 110) ----
+
+  /** What every charge of the order that is not void comes to. */
+  const live = (orderId: string) =>
+    Number(
+      sql(
+        `select coalesce(sum(total), 0) from platform.order_charges where order_id = '${orderId}' and status <> 'void';`,
+      ).out.split(/\s+/).pop(),
+    );
+  /** What `product` comes to at list from `start` to `end` (nothing booked). */
+  async function listFor(product: string, start: Date, end: Date) {
+    const plan = await planStaffBooking(staff() as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: null,
+      lines: [{ productId: product, start, end, quantity: 1 }],
+    });
+    if (!plan.ok) throw new Error(JSON.stringify(plan));
+    return plan.priced.reduce((sum, c) => sum + Number(c.quote.totals.total), 0);
+  }
+  /** The reviewer's rental: 75 days at ฿300 (฿22,500) changed to ฿5,000 by the owner. */
+  async function reviewersRental(start: Date) {
+    const end = new Date(start.getTime() + 75 * DAY);
+    const o = await bookChangedByOwner([{ product: bike.id, start, end }], {
+      line: 0,
+      amount: thb(5_000),
+      reason: "Long stay",
+    });
+    return { ...o, start, end };
+  }
+  /** return_early as `db`, as the Return early dialog sends it. */
+  async function returnEarlyAs(
+    orderId: string,
+    rentalId: string,
+    choice: PriceChoice | undefined,
+    db = staff(),
+  ) {
+    const built = await earlyReturnFor(await ctxOf(orderId, db), rentalId, nowSent(), "credit", choice);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const { data, error } = await db.rpc("return_early", {
+      p_tenant_id: shop.id,
+      p_order_id: orderId,
+      p_rental_id: rentalId,
+      p_request: built.request,
+    } as never);
+    return { built, data: data as unknown as { ok: boolean; reason?: string } | null, error };
+  }
+
+  it("decision 1: ฿22,500 → ฿5,000 is billed month by month at the same 77.78% off (the last month taking the rounding), and shown as one line", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const o = await reviewersRental(ahead(60));
+    const months = openLines(o.orderId);
+    expect(months.length).toBe(3);
+    expect(months.reduce((s, l) => s + l.amount, 0)).toBe(thb(5_000));
+    // Each month but the last pays 2/9 of its list (rounded half up); none is free; larger first.
+    const lists = JSON.parse(
+      sql(
+        `select json_agg(l.list_price order by c.kind <> 'booking', c.due_at) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${o.orderId}' and l.kind = 'period';`,
+      ).out,
+    ) as number[];
+    for (let i = 0; i < months.length - 1; i++)
+      expect(months[i].amount).toBe(lists[i] - Math.round((lists[i] * 17_500) / 22_500));
+    for (const m of months) expect(m.amount).toBeGreaterThan(0);
+    expect(months[0].amount).toBeGreaterThanOrEqual(months[2].amount);
+    // The order page: one line for the whole rental.
+    const { data } = await staff().rpc("order_view", { p_tenant_id: shop.id, p_order_id: o.orderId });
+    const view = orderViewFrom(data as never, new Date());
+    const periods = view.rentals[0].lines.filter((l) => l.kind === "period");
+    expect(periods).toHaveLength(1);
+    expect(periods[0]).toMatchObject({ amount: thb(5_000), listPrice: thb(22_500) });
+  });
+
+  for (const [choice, label] of [
+    ["recalculate", "(1) recalculated: the days used at the standard price"],
+    ["keep", "(2) kept: the days used at the same 77.78% off"],
+  ] as const)
+    it(`decision 2, returned early after a month by staff without change_price, ${label}`, async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false, leftover_options: undefined });
+      const o = await reviewersRental(minutes(-31 * 24 * 60));
+      await pickUp(o.orderId);
+      const at = nowSent();
+      const usedList = await listFor(bike.id, o.start, at);
+      const back = await returnEarlyAs(o.orderId, o.rentalIds[0], choice);
+      expect(back.error, back.error?.message).toBeNull();
+      expect(back.data, JSON.stringify(back.data)).toMatchObject({ ok: true });
+      if (choice === "recalculate") expect(live(o.orderId)).toBe(usedList);
+      else expect(Math.abs(live(o.orderId) - (usedList * 5_000) / 22_500)).toBeLessThanOrEqual(3);
+      const { data } = await staff().rpc("order_history", { p_tenant_id: shop.id, p_order_id: o.orderId });
+      const events = (data as unknown as { events: { event: string; by: string | null }[] }).events;
+      const said = events.find(
+        (e) => e.event === (choice === "recalculate" ? "price_change_dropped" : "price_change_kept"),
+      );
+      expect(said?.by, JSON.stringify(events.map((e) => e.event))).toBe(
+        sql(`select name from public.profiles where id = '${shop.members.staff.id}';`).out,
+      );
+    });
+
+  it("decision 2 (3): a new price for the days used by the owner is taken; staff without change_price are refused, by the dialog's request or a direct call", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const o = await reviewersRental(minutes(-31 * 24 * 60));
+    await pickUp(o.orderId);
+    const refused = await returnEarlyAs(o.orderId, o.rentalIds[0], { amount: thb(4_000), reason: "" });
+    expect(refused.error?.message ?? refused.data?.reason).toBe("price_change_not_allowed");
+    // No choice at all: asked for one.
+    const built = await earlyReturnFor(await ctxOf(o.orderId), o.rentalIds[0], nowSent(), "credit");
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const { price_change: _, charges: __, ...bare } = built.request;
+    void _;
+    void __;
+    const asked = await staff().rpc("return_early", {
+      p_tenant_id: shop.id,
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: bare,
+    } as never);
+    expect((asked.data as unknown as { reason?: string }).reason).toBe("price_change_choice_needed");
+    const owner = await returnEarlyAs(
+      o.orderId,
+      o.rentalIds[0],
+      { amount: thb(4_000), reason: "Regular" },
+      shop.members.owner.db,
+    );
+    expect(owner.data, JSON.stringify(owner)).toMatchObject({ ok: true });
+    expect(live(o.orderId)).toBe(thb(4_000));
+  });
+
+  it("decision 2, a shortening date change (75 to 40 days, before pickup): recalculate by default, keep, or a new price (owner only)", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const shorter = async (choice: PriceChoice | undefined, db = staff()) => {
+      const o = await reviewersRental(ahead(70));
+      const end = new Date(o.start.getTime() + 40 * DAY);
+      const moved = await moveAsStaff(o.orderId, o.rentalIds[0], o.start, end, undefined, choice, db);
+      return { o, end, moved };
+    };
+    const recalc = await shorter(undefined);
+    expect(recalc.moved.data, JSON.stringify(recalc.moved)).toMatchObject({ ok: true });
+    expect(recalc.moved.built.repriced.special?.[0]).toMatchObject({ amount: thb(5_000), days: 75, percentBp: 7778 });
+    const list40 = await listFor(bike.id, recalc.o.start, recalc.end);
+    expect(live(recalc.o.orderId)).toBe(list40);
+    expect(openLines(recalc.o.orderId).every((l) => l.override_by === null)).toBe(true);
+    const keep = await shorter("keep");
+    expect(keep.moved.data).toMatchObject({ ok: true });
+    expect(Math.abs(live(keep.o.orderId) - (list40 * 5_000) / 22_500)).toBeLessThanOrEqual(3);
+    const staffNew = await shorter({ amount: thb(3_000), reason: "" });
+    expect(staffNew.moved.error?.message ?? staffNew.moved.data?.reason).toBe("price_change_not_allowed");
+    const ownerNew = await shorter({ amount: thb(3_000), reason: "New deal" }, shop.members.owner.db);
+    expect(ownerNew.moved.data).toMatchObject({ ok: true });
+    expect(live(ownerNew.o.orderId)).toBe(thb(3_000));
+  });
+
+  it("decision 2, longer: an extension carries the same % off without asking (2 days ฿600 → ฿450, one more day ฿225)", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = minutes(-60);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      { line: 0, amount: thb(450) },
+    );
+    await pickUp(o.orderId);
+    const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(start.getTime() + 3 * DAY));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.total).toBe(thb(225));
+    const answer = await call("extend_rental", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    const ext = openLines(o.orderId).filter((l) => l.price_change_carried);
+    expect(ext).toHaveLength(1);
+    expect(ext[0]).toMatchObject({ amount: thb(225), override_by: shop.members.owner.id });
+    // An extension that drops it (sent at list) is refused for staff.
+    const plainExt = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(start.getTime() + 4 * DAY));
+    if (!plainExt.ok) throw new Error(JSON.stringify(plainExt));
+    for (const c of plainExt.request.charges as unknown as { lines: Record<string, unknown>[] }[])
+      for (const l of c.lines) {
+        delete l.price_change_carried;
+        delete l.price_change_off;
+      }
+    const dropped = await staff().rpc("extend_rental", {
+      p_tenant_id: shop.id,
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: plainExt.request,
+    } as never);
+    expect(dropped.error?.message ?? (dropped.data as unknown as { reason?: string }).reason).toMatch(
+      /price_change_not_allowed|invalid_charge/,
+    );
+  });
+
+  for (const when of ["on day 1", "mid-rental"] as const)
+    it(`decision 3: a swap to a same-priced bike ${when} changes only the vehicle; every charge and the ฿5,000 stay`, async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const twin = await vehicle(shop, 1);
+      await price(twin.id, thb(300));
+      const o = await reviewersRental(when === "on day 1" ? minutes(-60) : minutes(-31 * 24 * 60));
+      await pickUp(o.orderId);
+      const before = sql(
+        `select json_agg(json_build_object('id', id, 'total', total, 'status', status) order by id) from platform.order_charges where order_id = '${o.orderId}';`,
+      ).out;
+      const at = nowSent();
+      const ctx = await ctxOf(o.orderId);
+      const other = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find((u) => u.productId === twin.id)!.unitId;
+      const built = await swapFor(ctx, o.rentalIds[0], at, {
+        unitId: other,
+        option: "remainder",
+        leftover: "credit",
+        repair: false,
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.preview.samePrice).toBe(true);
+      expect(built.request).toMatchObject({ same_price: true });
+      expect(built.request).not.toHaveProperty("charge");
+      const answer = await call("swap_rental_unit", {
+        p_order_id: o.orderId,
+        p_rental_id: o.rentalIds[0],
+        p_request: built.request,
+      });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      expect(
+        sql(
+          `select json_agg(json_build_object('id', id, 'total', total, 'status', status) order by id) from platform.order_charges where order_id = '${o.orderId}';`,
+        ).out,
+      ).toBe(before);
+      expect(live(o.orderId)).toBe(thb(5_000));
+    });
+
+  for (const [kind, perDay] of [
+    ["dearer", 500],
+    ["cheaper", 200],
+  ] as const)
+    for (const keepDiscount of [true, false])
+      it(`decision 4: a ${kind} swap carries the % onto the swap charge and later months (keep-discount ${keepDiscount ? "on" : "off"}), never a free period`, async () => {
+        await settings({ deposit_mode: "none", coupons_enabled: false });
+        sql(
+          `update platform.pricing_settings set swap_keep_discount = ${keepDiscount} where tenant_id = '${shop.id}';`,
+        );
+        const other = await vehicle(shop, 1);
+        await price(other.id, thb(perDay));
+        const o = await reviewersRental(minutes(-60));
+        await pickUp(o.orderId);
+        const at = nowSent();
+        const ctx = await ctxOf(o.orderId);
+        const unit = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find((u) => u.productId === other.id)!.unitId;
+        const built = await swapFor(ctx, o.rentalIds[0], at, {
+          unitId: unit,
+          option: "remainder",
+          leftover: "credit",
+          repair: false,
+        });
+        if (!built.ok) throw new Error(JSON.stringify(built));
+        expect(built.preview.samePrice).toBeFalsy();
+        const answer = await call("swap_rental_unit", {
+          p_order_id: o.orderId,
+          p_rental_id: o.rentalIds[0],
+          p_request: built.request,
+        });
+        expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+        const carried = JSON.parse(
+          sql(
+            `select coalesce(json_agg(json_build_object('kind', c.kind, 'amount', l.amount, 'list', l.list_price, 'by', l.override_by)), '[]') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${o.orderId}' and c.status <> 'void' and l.price_change_carried;`,
+          ).out,
+        ) as { kind: string; amount: number; list: number | null; by: string }[];
+        expect(carried.some((l) => l.kind === "swap")).toBe(true);
+        // One "kept" in History for the swap (N1), not one per charge it writes.
+        expect(
+          Number(
+            sql(
+              `select count(*) from platform.audit_events where entity_id = '${o.orderId}' and action = 'price_change_kept';`,
+            ).out,
+          ),
+        ).toBe(1);
+        expect(carried.filter((l) => l.kind === "period").length).toBeGreaterThanOrEqual(1);
+        for (const l of carried) {
+          expect(l.by).toBe(shop.members.owner.id);
+          expect(l.amount).toBeGreaterThan(0);
+        }
+      });
+
+  it("minors: an owner can't carry a change dropped earlier; two changes on one rental, the latest is carried; a carried line with its own ratio, or new and carried at once, is refused", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    // Dropped (shortened, recalculated), then "kept" by the owner by hand.
+    const o = await reviewersRental(ahead(80));
+    const end40 = new Date(o.start.getTime() + 40 * DAY);
+    expect((await moveAsStaff(o.orderId, o.rentalIds[0], o.start, end40)).data).toMatchObject({ ok: true });
+    const forged = await moveAsStaff(
+      o.orderId,
+      o.rentalIds[0],
+      o.start,
+      new Date(o.start.getTime() + 41 * DAY),
+      (req) => {
+        const l = (req.charges as { lines: Record<string, unknown>[] }[])[0].lines[0];
+        l.price_change_carried = true;
+        l.price_change_off = "0";
+      },
+      undefined,
+      shop.members.owner.db,
+    );
+    expect(forged.error?.message ?? forged.data?.reason).toBe("invalid_charge");
+    // Two changes: 25% by the owner at booking, then 50% by the owner on a
+    // shortening date change; staff then move it: 50% carried.
+    const start = ahead(90);
+    const two = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 4 * DAY) }],
+      { line: 0, amount: thb(900) },
+    );
+    expect(
+      (
+        await moveAsStaff(two.orderId, two.rentalIds[0], start, new Date(start.getTime() + 2 * DAY), undefined, {
+          amount: thb(300),
+          reason: "Half",
+        }, shop.members.owner.db)
+      ).data,
+    ).toMatchObject({ ok: true });
+    const moved = await moveAsStaff(
+      two.orderId,
+      two.rentalIds[0],
+      new Date(start.getTime() + DAY),
+      new Date(start.getTime() + 3 * DAY),
+    );
+    expect(moved.data, JSON.stringify(moved)).toMatchObject({ ok: true });
+    expect(openLines(two.orderId)[0]).toMatchObject({ amount: thb(300), price_change_carried: true });
+    // A carried line with a ratio of its own, or marked new and carried.
+    for (const extra of [
+      { price_change_num: 1, price_change_den: 2 },
+      { price_changed: true, price_change_num: 1, price_change_den: 2 },
+    ]) {
+      const sent = await moveAsStaff(
+        two.orderId,
+        two.rentalIds[0],
+        new Date(start.getTime() + 2 * DAY),
+        new Date(start.getTime() + 4 * DAY),
+        (req) => Object.assign((req.charges as { lines: Record<string, unknown>[] }[])[0].lines[0], extra),
+        undefined,
+        shop.members.owner.db,
+      );
+      expect(sent.error?.message, JSON.stringify(extra)).toBe("invalid_charge");
+    }
+  });
+
+  it("decision 4, a short rental (no later months): a dearer swap carries the % onto the swap charge itself", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const dearer = await vehicle(shop, 1);
+    await price(dearer.id, thb(500));
+    const start = minutes(-60);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 3 * DAY) }],
+      { line: 0, amount: thb(675) },
+    );
+    await pickUp(o.orderId);
+    const at = nowSent();
+    const ctx = await ctxOf(o.orderId);
+    const unit = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find((u) => u.productId === dearer.id)!.unitId;
+    const built = await swapFor(ctx, o.rentalIds[0], at, {
+      unitId: unit,
+      option: "remainder",
+      leftover: "credit",
+      repair: false,
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call("swap_rental_unit", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    const swapLine = JSON.parse(
+      sql(
+        `select json_build_object('carried', l.price_change_carried, 'by', l.override_by) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${o.orderId}' and c.kind = 'swap' and l.kind = 'period';`,
+      ).out,
+    ) as { carried: boolean; by: string };
+    expect(swapLine).toEqual({ carried: true, by: shop.members.owner.id });
+  });
+
+  it("two changes on the charges a re-price replaces (a paid charge kept, the newer change beside it): the latest is carried", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(95);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 4 * DAY) }],
+      { line: 0, amount: thb(900) },
+    );
+    await pay(o.orderId, thb(900));
+    // The owner sets a new price on a shorter rental: the paid charge stays,
+    // a difference beside it holds the newer change (50% off).
+    expect(
+      (
+        await moveAsStaff(
+          o.orderId,
+          o.rentalIds[0],
+          start,
+          new Date(start.getTime() + 2 * DAY),
+          undefined,
+          { amount: thb(300), reason: "Half" },
+          shop.members.owner.db,
+        )
+      ).data,
+    ).toMatchObject({ ok: true });
+    // Staff move it a day: both charges replaced; 50% carried, not 25%.
+    const moved = await moveAsStaff(
+      o.orderId,
+      o.rentalIds[0],
+      new Date(start.getTime() + DAY),
+      new Date(start.getTime() + 3 * DAY),
+    );
+    expect(moved.data, JSON.stringify(moved)).toMatchObject({ ok: true });
+    expect(live(o.orderId)).toBe(thb(300));
+  });
+
+  // ---- Re-check of PR 110 at c1d3396 (Mark's decisions of 4 Dec 2026) ----
+
+  /** History's events, newest last. */
+  async function historyOf(orderId: string) {
+    const { data } = await staff().rpc("order_history", { p_tenant_id: shop.id, p_order_id: orderId });
+    return (data as unknown as { events: { event: string; by: string | null; detail: Record<string, unknown> }[] })
+      .events;
+  }
+  const revertReturn = (orderId: string, rentalId: string, db = shop.members.owner.db) =>
+    db.rpc("revert_return", { p_tenant_id: shop.id, p_order_id: orderId, p_rental_id: rentalId } as never);
+
+  it("S1: a dropped special price stays dropped (paid booking): the extension at list, nothing kept, and Return early offers no special price, its credit no more than what is billed", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = minutes(-60);
+    // Owner: 4 days, ฿1,200 changed to ฿600, paid.
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 4 * DAY) }],
+      { line: 0, amount: thb(600) },
+    );
+    await pay(o.orderId, thb(600));
+    // Staff shorten to 3 days, Recalculate: ฿900.
+    const shortened = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
+    expect(shortened.data, JSON.stringify(shortened)).toMatchObject({ ok: true });
+    expect(live(o.orderId)).toBe(thb(900));
+    expect((await historyOf(o.orderId)).some((e) => e.event === "price_change_dropped")).toBe(true);
+    await pickUp(o.orderId);
+    // Staff extend a day: ฿300 at list, no change carried, nothing "kept".
+    const ext = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(start.getTime() + 4 * DAY));
+    if (!ext.ok) throw new Error(JSON.stringify(ext));
+    expect(ext.preview.total).toBe(thb(300));
+    const extended = await call("extend_rental", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: ext.request,
+    });
+    expect(extended, JSON.stringify(extended)).toMatchObject({ ok: true });
+    expect(openLines(o.orderId).some((l) => l.price_change_carried)).toBe(false);
+    expect((await historyOf(o.orderId)).some((e) => e.event === "price_change_kept")).toBe(false);
+    // Return early: no special price to ask about; the credit is the unused
+    // part of what is billed (฿1,200 now), never more than ฿900 (a day used).
+    const early = await earlyReturnFor(await ctxOf(o.orderId), o.rentalIds[0], nowSent(), "credit");
+    if (!early.ok) throw new Error(JSON.stringify(early));
+    expect(early.preview.special).toBeUndefined();
+    expect(live(o.orderId)).toBe(thb(1_200));
+    expect(early.preview.credit).toBeLessThanOrEqual(thb(900));
+  });
+
+  for (const choice of ["recalculate", "new", "keep"] as const)
+    it(`S2: reverting an early return (${choice}) restores the special price whole: ฿5,000, three months at 77.78% off`, async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const o = await reviewersRental(minutes(-31 * 24 * 60));
+      await pickUp(o.orderId);
+      const before = openLines(o.orderId).map((l) => l.amount);
+      const back = await returnEarlyAs(
+        o.orderId,
+        o.rentalIds[0],
+        choice === "new" ? { amount: thb(4_000), reason: "" } : choice,
+        shop.members.owner.db,
+      );
+      expect(back.data, JSON.stringify(back)).toMatchObject({ ok: true });
+      if (choice === "recalculate") expect(live(o.orderId)).toBe(await listFor(bike.id, o.start, new Date(back.built.request.returned_at)));
+      const reverted = await revertReturn(o.orderId, o.rentalIds[0]);
+      expect(reverted.error, reverted.error?.message).toBeNull();
+      expect(reverted.data, JSON.stringify(reverted.data)).toMatchObject({ ok: true });
+      expect(live(o.orderId)).toBe(thb(5_000));
+      expect(openLines(o.orderId).map((l) => l.amount)).toEqual(before);
+      if (choice !== "keep")
+        expect((await historyOf(o.orderId)).some((e) => e.event === "price_change_restored")).toBe(true);
+      // The change is in force again: an extension by staff carries it.
+      const ext = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(o.end.getTime() + DAY));
+      if (!ext.ok) throw new Error(JSON.stringify(ext));
+      const extended = await call("extend_rental", {
+        p_order_id: o.orderId,
+        p_rental_id: o.rentalIds[0],
+        p_request: ext.request,
+      });
+      expect(extended, JSON.stringify(extended)).toMatchObject({ ok: true });
+      expect(openLines(o.orderId).some((l) => l.price_change_carried)).toBe(true);
+    });
+
+  it("S2 with money on the difference: the revert leaves it and credits it back beside it; the order comes to ฿5,000", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const o = await reviewersRental(minutes(-31 * 24 * 60));
+    await pickUp(o.orderId);
+    const back = await returnEarlyAs(o.orderId, o.rentalIds[0], "recalculate");
+    expect(back.data).toMatchObject({ ok: true });
+    await pay(o.orderId, live(o.orderId));
+    const reverted = await revertReturn(o.orderId, o.rentalIds[0]);
+    expect(reverted.data, JSON.stringify(reverted)).toMatchObject({ ok: true });
+    expect(live(o.orderId)).toBe(thb(5_000));
+    expect((await money(o.orderId)).balance).toBeLessThan(0);
+    // The difference's dropped line is taken back whole: the change is in
+    // force again, and an extension by staff carries it.
+    const ext = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(o.end.getTime() + DAY));
+    if (!ext.ok) throw new Error(JSON.stringify(ext));
+    const extended = await call("extend_rental", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: ext.request,
+    });
+    expect(extended, JSON.stringify(extended)).toMatchObject({ ok: true });
+    expect(openLines(o.orderId).some((l) => l.price_change_carried)).toBe(true);
+  });
+
+  it("'Shorter' is fewer rental days: a 2-day rental moved a minute (end earlier, or start later) asks nothing and keeps the change", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    for (const shift of ["end", "start"] as const) {
+      const start = ahead(100 + (shift === "end" ? 0 : 3));
+      const end = new Date(start.getTime() + 2 * DAY);
+      const o = await bookChangedByOwner([{ product: bike.id, start, end }], { line: 0, amount: thb(450) });
+      // The database's own rule: a minute shorter is not fewer days, so staff
+      // may not drop the change on it (sent at list, marked dropped).
+      const dropped = await moveAsStaff(
+        o.orderId,
+        o.rentalIds[0],
+        shift === "start" ? new Date(start.getTime() + 60_000) : start,
+        shift === "end" ? new Date(end.getTime() - 60_000) : end,
+        (req) => {
+          const charge = (req.charges as Record<string, unknown>[])[0] as {
+            total: string;
+            snapshot: Record<string, unknown>;
+            lines: Record<string, unknown>[];
+          };
+          expect(charge.lines, shift).toHaveLength(1);
+          const l = charge.lines[0];
+          const list = String(Number(l.amount) + Number(l.price_change_off));
+          delete l.price_change_carried;
+          delete l.price_change_off;
+          l.price_change_dropped = true;
+          l.amount = list;
+          charge.total = list;
+          charge.snapshot = { non_taxable: list };
+        },
+      );
+      expect(dropped.error?.message ?? dropped.data?.reason, shift).toBe("price_change_not_allowed");
+      const moved = await moveAsStaff(
+        o.orderId,
+        o.rentalIds[0],
+        shift === "start" ? new Date(start.getTime() + 60_000) : start,
+        shift === "end" ? new Date(end.getTime() - 60_000) : end,
+      );
+      expect(moved.data, `${shift}: ${JSON.stringify(moved)}`).toMatchObject({ ok: true });
+      expect(moved.built.repriced.special, shift).toBeUndefined();
+      expect(openLines(o.orderId)[0], shift).toMatchObject({ amount: thb(450), price_change_carried: true });
+    }
+  });
+
+  it("survivor: a kept line is never the whole price (฿0.49 a day, 2 days changed to ฿0.01, extended a day: the day costs ฿0.01)", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const cheap = await vehicle(shop, 1);
+    await price(cheap.id, 49);
+    const start = minutes(-60);
+    const o = await bookChangedByOwner(
+      [{ product: cheap.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      { line: 0, amount: 1 },
+    );
+    await pickUp(o.orderId);
+    const ext = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(start.getTime() + 3 * DAY));
+    if (!ext.ok) throw new Error(JSON.stringify(ext));
+    const extended = await call("extend_rental", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: ext.request,
+    });
+    expect(extended, JSON.stringify(extended)).toMatchObject({ ok: true });
+    expect(openLines(o.orderId).find((l) => l.price_change_carried)?.amount).toBe(1);
+  });
+
+  it("survivors: a recalculate line must be marked dropped; same_price sent with a charge is refused", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const o = await reviewersRental(minutes(-31 * 24 * 60));
+    await pickUp(o.orderId);
+    const built = await earlyReturnFor(await ctxOf(o.orderId), o.rentalIds[0], nowSent(), "credit", "recalculate");
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    for (const l of built.request.charges![0].lines as Record<string, unknown>[]) delete l.price_change_dropped;
+    const unmarked = await staff().rpc("return_early", {
+      p_tenant_id: shop.id,
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    } as never);
+    expect(unmarked.error?.message).toBe("invalid_charge");
+    const twin = await vehicle(shop, 1);
+    await price(twin.id, thb(300));
+    const at = nowSent();
+    const ctx = await ctxOf(o.orderId);
+    const unit = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find((u) => u.productId === twin.id)!.unitId;
+    const same = await swapFor(ctx, o.rentalIds[0], at, { unitId: unit, option: "remainder", leftover: "credit", repair: false });
+    if (!same.ok) throw new Error(JSON.stringify(same));
+    const withCharge = await staff().rpc("swap_rental_unit", {
+      p_tenant_id: shop.id,
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: { ...same.request, charge: { kind: "swap" } },
+    } as never);
+    expect(withCharge.error?.message).toBe("invalid_request");
+  });
+
+  for (const fn of ["extend_rental", "swap_rental_unit"] as const)
+    it(`L1: ${fn} reads the change in force again under the order's row: changed meanwhile, try_again, nothing written`, async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const dearer = await vehicle(shop, 1);
+      await price(dearer.id, thb(500));
+      const start = minutes(-60);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const o = await bookChangedByOwner([{ product: bike.id, start, end }], { line: 0, amount: thb(450) });
+      await pickUp(o.orderId);
+      const ctx = await ctxOf(o.orderId);
+      let request: Record<string, unknown>;
+      if (fn === "extend_rental") {
+        const ext = await extensionFor(ctx, o.rentalIds[0], new Date(end.getTime() + DAY));
+        if (!ext.ok) throw new Error(JSON.stringify(ext));
+        request = ext.request as unknown as Record<string, unknown>;
+      } else {
+        const at = nowSent();
+        const unit = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find((u) => u.productId === dearer.id)!.unitId;
+        const sw = await swapFor(ctx, o.rentalIds[0], at, { unitId: unit, option: "remainder", leftover: "credit", repair: false });
+        if (!sw.ok) throw new Error(JSON.stringify(sw));
+        request = sw.request;
+      }
+      const charges = sql(`select count(*) from platform.order_charges where order_id = '${o.orderId}';`).out;
+      // Another call holds the order's row and writes a later line of the
+      // rental with no change (a re-price that dropped it), then lets go.
+      const gate = await closedGate();
+      const marker = `l1-${randomUUID().slice(0, 8)}`;
+      const held = sqlBackground(`
+        begin;
+        select 1 from platform.orders where id = '${o.orderId}' for no key update;
+        with c as (
+          insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, total, tax_total, deposit, rate_groups, snapshot)
+          values ('${shop.id}', '${o.orderId}', 'difference', 'THB', now(), 100, 0, 0, '[]', '{"non_taxable": 100}')
+          returning id)
+        insert into platform.order_lines (tenant_id, order_id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, amount, currency, position)
+        select '${shop.id}', '${o.orderId}', c.id, '${o.rentalIds[0]}', 'period', '${bike.id}', 'vehicle', '${start.toISOString()}', '${end.toISOString()}', 100, 'THB', 0 from c;
+        ${gate.wait(marker)}
+        commit;`);
+      await holding(marker, held);
+      // Sent now (a supabase-js call runs only once it is awaited or then'd).
+      const sent = Promise.resolve(
+        staff().rpc(fn, {
+          p_tenant_id: shop.id,
+          p_order_id: o.orderId,
+          p_rental_id: o.rentalIds[0],
+          p_request: request,
+        } as never),
+      );
+      // PostgREST's statement is long: the function's name may fall past
+      // what pg_stat_activity keeps; its wrapper does not.
+      await seenWaitingForLock("pgrst_source");
+      await gate.open();
+      expect((await held).failed).toBe("");
+      const answer = await sent;
+      expect(answer.error, answer.error?.message).toBeNull();
+      expect(answer.data, JSON.stringify(answer.data)).toEqual({ ok: false, reason: "try_again" });
+      // Only the held session's charge was written.
+      expect(Number(sql(`select count(*) from platform.order_charges where order_id = '${o.orderId}';`).out)).toBe(
+        Number(charges) + 1,
+      );
+    });
+
+  it("staff can't drop, raise or lower the percentage by any path: no marker, a new change, or a carried discount off by one", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(36);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      { line: 0, amount: thb(450) },
+    );
+    const to = [new Date(start.getTime() + DAY), new Date(start.getTime() + 3 * DAY)] as const;
+    const lineOf = (req: Record<string, unknown>) =>
+      (req.charges as { lines: Record<string, unknown>[] }[])[0].lines[0];
+    // Dropped: the line at its list price, no marker.
+    const dropped = await moveAsStaff(o.orderId, o.rentalIds[0], to[0], to[1], (req) => {
+      const charge = (req.charges as Record<string, unknown>[])[0] as {
+        total: string;
+        snapshot: Record<string, unknown>;
+        lines: Record<string, unknown>[];
+      };
+      const l = charge.lines[0];
+      delete l.price_change_carried;
+      delete l.price_change_off;
+      l.amount = String(thb(600));
+      charge.total = String(thb(600));
+      charge.snapshot = { non_taxable: String(thb(600)) };
+      (charge as Record<string, unknown>).rate_groups = [];
+      delete charge.snapshot.totals;
+    });
+    expect(dropped.error?.message ?? dropped.data?.reason).toBe("price_change_not_allowed");
+    // "Dropped" on a move of the same length (not shorter): staff may drop a
+    // change only when the rental gets shorter (decision 2).
+    const droppedSame = await moveAsStaff(o.orderId, o.rentalIds[0], to[0], to[1], (req) => {
+      const charge = (req.charges as Record<string, unknown>[])[0] as {
+        total: string;
+        snapshot: Record<string, unknown>;
+        lines: Record<string, unknown>[];
+      };
+      const l = charge.lines[0];
+      delete l.price_change_carried;
+      delete l.price_change_off;
+      l.price_change_dropped = true;
+      l.amount = String(thb(600));
+      charge.total = String(thb(600));
+      charge.snapshot = { non_taxable: String(thb(600)) };
+    });
+    expect(droppedSame.error?.message ?? droppedSame.data?.reason).toBe("price_change_not_allowed");
+    // Raised to a new change of its own.
+    const raised = await moveAsStaff(o.orderId, o.rentalIds[0], to[0], to[1], (req) => {
+      const l = lineOf(req);
+      delete l.price_change_carried;
+      delete l.price_change_off;
+      l.price_changed = true;
+      l.price_change_num = 1;
+      l.price_change_den = 2;
+    });
+    expect(raised.error?.message ?? raised.data?.reason).toBe("price_change_not_allowed");
+    // The carried discount said one satang more than 25% of the line's price.
+    const off = await moveAsStaff(o.orderId, o.rentalIds[0], to[0], to[1], (req) => {
+      const l = lineOf(req);
+      l.price_change_off = String(Number(l.price_change_off) + 1);
+    });
+    expect(off.error?.message).toBe("invalid_charge");
+    // A carried change on a rental that has none: invalid_charge.
+    const plainStart = ahead(37);
+    const plain = await book([{ product: bike.id, start: plainStart, end: new Date(plainStart.getTime() + DAY) }]);
+    const forged = await moveAsStaff(plain.orderId, plain.rentalIds[0], new Date(plainStart.getTime() + DAY), new Date(plainStart.getTime() + 2 * DAY), (req) => {
+      const l = lineOf(req);
+      l.price_change_carried = true;
+      l.price_change_off = "0";
+    });
+    // Nothing to keep on that rental: refused whoever sends it (the review
+    // of PR 110's minor: no change can be "kept" that isn't there).
+    expect(forged.error?.message ?? forged.data?.reason).toBe("invalid_charge");
+    // Nothing of these was written: the change is as the owner made it.
+    expect(openLines(o.orderId)[0]).toMatchObject({ amount: thb(450), price_change_carried: false });
+  });
+
+  it("coupons on top of a changed price: a 10% coupon, then ฿540 changed to ฿405; moved by staff, still ฿405", async () => {
+    await settings({ coupons_enabled: true, deposit_mode: "none" });
+    const code = `KEEP${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+    const made = await shop.members.owner.db.rpc("save_coupon", {
+      p_tenant_id: shop.id,
+      p_coupon: { code, kind: "percent", percent_bp: 1000, channels: ["staff"] },
+    } as never);
+    if (made.error) throw new Error(made.error.message);
+    const start = ahead(38);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      { line: 0, amount: thb(405) },
+      code,
+    );
+    const moved = await moveAsStaff(o.orderId, o.rentalIds[0], new Date(start.getTime() + DAY), new Date(start.getTime() + 3 * DAY));
+    expect(moved.data, JSON.stringify(moved)).toMatchObject({ ok: true });
+    expect(openLines(o.orderId)[0]).toMatchObject({ amount: thb(405), price_change_carried: true });
+    await settings({ coupons_enabled: false });
+  });
+
+  for (const taxInclusive of [false, true])
+    it(`VAT ${taxInclusive ? "included" : "on top"}: moved by staff, the line 25% off its new price and the charge's VAT as stored charges are`, async () => {
+      const profile = await shop.members.owner.db.rpc("save_tax_profile", {
+        p_tenant_id: shop.id,
+        p_profile: { name: `VAT 7% ${taxInclusive}`, rate_bp: 700 },
+      } as never);
+      if (profile.error) throw new Error(profile.error.message);
+      await settings({
+        deposit_mode: "none",
+        coupons_enabled: false,
+        tax_inclusive: taxInclusive,
+        default_tax_profile_id: profile.data,
+      });
+      try {
+        const start = ahead(40);
+        const o = await bookChangedByOwner(
+          [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+          { line: 0, amount: thb(450) },
+        );
+        const moved = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
+        expect(moved.data, JSON.stringify(moved)).toMatchObject({ ok: true });
+        // Three days at ฿300 is ฿900 (net on top, gross included): 25% off.
+        expect(openLines(o.orderId)[0]).toMatchObject({ amount: thb(675), price_change_carried: true });
+      } finally {
+        await settings({ tax_inclusive: true, default_tax_profile_id: null });
+      }
     });
 });

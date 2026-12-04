@@ -1,8 +1,13 @@
 import type { CouponOutcome, CouponRefusal } from "@mango/core/discounts";
 import { quote, type Discount, type Quote } from "@mango/core/quote";
 import { planBookedCharges } from "@mango/core/booked-charges";
+import { spreadPriceChange } from "@mango/core/price-change";
 import { snapshotQuote } from "@mango/core/quote-snapshot";
-import { bookingChargeOf, type ChargeRequest } from "@mango/booking/charges";
+import {
+  bookingChargeOf,
+  type ChargeLineRequest,
+  type ChargeRequest,
+} from "@mango/booking/charges";
 import {
   periodChargeOf,
   type RentalChargeRequest,
@@ -254,6 +259,14 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
   /** The staff's own discounts: always last, never blocked. */
   discounts?: readonly Discount[];
   /**
+   * Staff price changes (§9.2 answer 8; migration 20261208000100): a line
+   * (its index in `lines`) brought to `amount` (minor units: what the line
+   * comes to, as the screen shows it), with why when staff said (optional:
+   * blank is none). The caller checks who may (staff_can_change_price);
+   * the database checks again.
+   */
+  priceChanges?: readonly PriceChange[];
+  /**
    * Rentals this customer has completed here, for the returning-customer
    * discount. Worked out from real orders in stage 7; an input until then.
    */
@@ -261,6 +274,11 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
   /** The moment the booking is made. */
   now?: Date;
 };
+
+export type PriceChange = { line: number; amount: bigint; reason: string };
+
+/** The id of the staff discount that brings line `line` to its changed price. */
+export const priceChangeId = (line: number) => `price_change_${line}`;
 
 export type StaffBooked =
   | (StaffReserved & {
@@ -369,6 +387,112 @@ export async function planStaffBooking(
       coupon?: CouponRefusal;
     })
 > {
+  const changes = booking.priceChanges ?? [];
+  const plain = await planOnce(db, tenantId, { ...booking, priceChanges: [] });
+  if (!plain.ok || changes.length === 0) return plain;
+  // A staff price change (§9.2 answer 8), shown as one line for the whole
+  // rental and billed month by month at the SAME percentage off every
+  // month (Mark, 4 Dec 2026, decision 1: ฿22,500 changed to ฿5,000 is
+  // 77.78% off, ฿2,000 / ฿2,000 / ฿1,000), the last month taking what
+  // rounding leaves so the months add up to exactly the price typed (no
+  // month made free: @mango/core's spreadPriceChange()). Each month's part
+  // is a staff discount on that charge, after every other discount (the
+  // coupon was decided on the price before it, as on New order). quote()
+  // takes no surcharge, so a price above what the line comes to now is
+  // refused (price_too_high); the same price is no change.
+  const extra = new Map<number, Discount[]>();
+  /** Each change's ratio: what it takes off the line's price before it. */
+  const ratios = new Map<string, { num: bigint; den: bigint }>();
+  for (const change of changes) {
+    if (
+      !Number.isInteger(change.line) ||
+      change.line < 0 ||
+      change.line >= booking.lines.length ||
+      change.amount < BigInt(0)
+    )
+      return { ok: false, reason: "invalid_request" };
+    const bases = plain.priced.map((c) =>
+      c.quote.lines
+        .filter((l) => l.id === String(change.line))
+        .reduce((sum, l) => sum + l.amount, BigInt(0)),
+    );
+    const now = bases.reduce((sum, b) => sum + b, BigInt(0));
+    if (change.amount > now)
+      return { ok: false, reason: "price_too_high", line: change.line };
+    if (change.amount === now) continue;
+    ratios.set(priceChangeId(change.line), { num: now - change.amount, den: now });
+    const offs = spreadPriceChange(bases, now - change.amount);
+    offs.forEach((off, index) => {
+      if (off <= BigInt(0)) return;
+      extra.set(index, [
+        ...(extra.get(index) ?? []),
+        { id: priceChangeId(change.line), source: "staff", lines: [String(change.line)], amount: off },
+      ]);
+    });
+  }
+  // The same price typed again changes nothing and is not a price change.
+  if (ratios.size === 0) return plain;
+  const changed = await planOnce(
+    db,
+    tenantId,
+    { ...booking, priceChanges: [] },
+    (index) => extra.get(index) ?? [],
+  );
+  if (!changed.ok) return changed;
+  for (const change of changes)
+    if (ratios.has(priceChangeId(change.line)) && lineAmount(changed, change.line) !== change.amount)
+      return { ok: false, reason: "invalid_request", line: change.line };
+  // Each stored line the staff discount took something from is marked as
+  // changed, with the change's ratio and the reason when staff gave one
+  // (optional, Mark, 4 Dec 2026): store_charges() keeps the caller as
+  // override_by and the reason as override_reason. A line of N bikes is N
+  // stored lines, each marked.
+  const reasons = new Map(changes.map((c) => [priceChangeId(c.line), c.reason.trim()]));
+  for (const charge of changed.charges)
+    for (const line of charge.lines as ChargeLineRequest[]) {
+      // A booking's or a month's lines are period and extra lines only
+      // (bookingChargeOf(), periodChargeOf()): never a credit.
+      if (line.kind !== "period" && line.kind !== "extra") continue;
+      const taken = (
+        line.snapshot as { discounts?: { discount_id?: string; amount?: string }[] }
+      ).discounts?.find(
+        (d) =>
+          d.discount_id !== undefined &&
+          ratios.has(d.discount_id) &&
+          BigInt(d.amount ?? "0") > BigInt(0),
+      );
+      if (!taken) continue;
+      line.price_changed = true;
+      const ratio = ratios.get(taken.discount_id!)!;
+      line.price_change_num = ratio.num.toString();
+      line.price_change_den = ratio.den.toString();
+      const reason = reasons.get(taken.discount_id!);
+      if (reason) line.override_reason = reason;
+    }
+  return changed;
+}
+
+/** What draft line `line` comes to over every charge of the plan. */
+function lineAmount(plan: StaffPlan, line: number): bigint {
+  return plan.priced
+    .flatMap((c) => c.quote.lines)
+    .filter((l) => l.id === String(line))
+    .reduce((sum, l) => sum + l.amount, BigInt(0));
+}
+
+/** planStaffBooking() with no price change. */
+async function planOnce(
+  db: StaffDb,
+  tenantId: string,
+  booking: StaffBooking,
+  /** Staff discounts for the charge at this index of the plan (a price change spread over months). */
+  extraFor?: (index: number) => readonly Discount[],
+): Promise<
+  | StaffPlan
+  | (Refused & {
+      coupon?: CouponRefusal;
+    })
+> {
   if (booking.lines.length === 0) throw new RangeError("No lines to book");
   const productIds = [...new Set(booking.lines.map((line) => line.productId))];
   const [inputs, pricing, coupon] = await Promise.all([
@@ -463,7 +587,11 @@ export async function planStaffBooking(
   });
   const priced: StaffPlan["priced"] = [];
   const charges: StaffPlan["charges"] = [];
-  for (const planned of plan.charges) {
+  for (const [index, base] of plan.charges.entries()) {
+    const extra = extraFor?.(index) ?? [];
+    const planned = extra.length
+      ? { ...base, quote: { ...base.quote, discounts: [...(base.quote.discounts ?? []), ...extra] } }
+      : base;
     const one = quote(planned.quote);
     if (!one.ok) {
       return {

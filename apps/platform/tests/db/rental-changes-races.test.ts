@@ -171,10 +171,6 @@ const json = (value: unknown) =>
 /** The ways a loser may answer: cleanly, with nothing written. */
 const CLEAN = new Set([
   "try_again",
-  // A swap that lost to an extension of the same rental: the extension's
-  // new period is a later charge the swap did not price, refused under the
-  // order's row before anything is written (stage 6). Seen 2 in 20 runs.
-  "charges_changed",
   "stale",
   "bookings_changed",
   "unit_taken",
@@ -187,14 +183,33 @@ const CLEAN = new Set([
   "not_editable",
 ]);
 
-function settled(raced: { answer: Answer | null; failed: string }[]) {
+/**
+ * Every racer answered, and each refusal is CLEAN or one of `also`, the
+ * refusals that one race alone may give (review of PR 107, M5: a reason in
+ * CLEAN is accepted from every race, so a race-specific one goes here).
+ */
+function settled(
+  raced: { answer: Answer | null; failed: string }[],
+  also: readonly string[] = [],
+) {
   for (const r of raced) {
     expect(r.failed, JSON.stringify(raced)).toBe("");
     expect(r.answer, JSON.stringify(raced)).not.toBeNull();
     if (!r.answer!.ok)
-      expect(CLEAN.has(r.answer!.reason!), JSON.stringify(raced)).toBe(true);
+      expect(
+        CLEAN.has(r.answer!.reason!) || also.includes(r.answer!.reason!),
+        JSON.stringify(raced),
+      ).toBe(true);
   }
 }
+
+/**
+ * A swap that lost to an extension of the same rental: the extension's new
+ * period is a later charge the swap did not price, refused under the
+ * order's row before anything is written (stage 6). Seen 2 in 20 runs. Only
+ * the swap may answer it, and only in that race.
+ */
+const SWAP_AFTER_EXTENSION = ["charges_changed"] as const;
 
 /** A rental out now on unit `unit`, from `from` to `to` minutes from now. */
 async function out(
@@ -421,7 +436,11 @@ describe("swaps (§10 item 6; products-redesign §9.19)", () => {
             call: extendCall(shop, b, old.id, day(4)),
           },
         ]);
-        settled(raced);
+        settled(raced, SWAP_AFTER_EXTENSION);
+        // The extension never answers it: it prices only its own period.
+        expect(raced[1].answer!.reason, JSON.stringify(raced)).not.toBe(
+          "charges_changed",
+        );
         expect(
           raced.some((r) => r.answer!.ok),
           JSON.stringify(raced),

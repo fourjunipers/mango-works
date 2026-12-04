@@ -13,7 +13,15 @@ const state = vi.hoisted(() => ({
   extension: vi.fn(),
   editReturn: vi.fn(),
   reprice: vi.fn(),
+  swap: vi.fn(),
   call: vi.fn(),
+  /** The rental's pickup, as the database recorded it. */
+  pickedUp: null as string | null,
+  /** Its live reservation's state. */
+  reservation: "out",
+  /** What product_orders() answers (the booking in the way). */
+  productOrders: [] as unknown[],
+  productOrdersAsked: [] as unknown[][],
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -23,7 +31,12 @@ vi.mock("@/lib/session", () => ({
   }),
 }));
 vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
-vi.mock("@/lib/order-data", () => ({ readProductOrders: async () => [] }));
+vi.mock("@/lib/order-data", () => ({
+  readProductOrders: async (...args: unknown[]) => {
+    state.productOrdersAsked.push(args);
+    return state.productOrders;
+  },
+}));
 vi.mock("@/lib/new-order-data", () => ({
   getPriceCheckProducts: async () => [],
   getPriceCheckReads: async () => null,
@@ -32,7 +45,9 @@ vi.mock("@/lib/order-calls", async (original) => ({
   ...(await original<typeof import("@/lib/order-calls")>()),
   orderCall: state.call,
 }));
-vi.mock("@/lib/order-changes", () => ({
+vi.mock("@/lib/order-changes", async (original) => ({
+  // The real "now" of a change (nowFor()): what the swap test checks.
+  nowFor: (await original<typeof import("@/lib/order-changes")>()).nowFor,
   // An order booked on the half hour; the shop's step is now an hour.
   changeContext: async () => ({
     db: {},
@@ -44,12 +59,29 @@ vi.mock("@/lib/order-changes", () => ({
     rentals: [
       {
         id: RENTAL,
+        parent_rental_id: null,
+        product_id: "00000000-0000-4000-8000-0000000000d1",
+        product_type: "vehicle",
+        status: "booked",
         starts_at: "2026-12-05T02:30:00.000Z",
         ends_at: "2026-12-06T02:30:00.000Z",
+        picked_up_at: state.pickedUp,
         returned_at: null,
       },
     ],
+    // The bike was moved to another product after booking: the reservation
+    // names the product it is on now (move_unit() takes it along).
+    reservations: [
+      {
+        id: "res-1",
+        rental_id: RENTAL,
+        state: state.reservation,
+        product_id: "00000000-0000-4000-8000-0000000000d2",
+        location_id: "00000000-0000-4000-8000-0000000000f1",
+      },
+    ],
   }),
+  swapFor: state.swap,
   extensionFor: state.extension,
   editReturnFor: state.editReturn,
   repriceBooking: state.reprice,
@@ -103,5 +135,132 @@ describe("the order page's changes after the shop changed its step (30 to 60 min
       await actions.editReturnTime("bsr", ORDER, RENTAL, HALF_PAST, "Came back then", null),
     ).toEqual({ ok: true });
     expect(state.call).toHaveBeenCalledWith(expect.anything(), "edit_return_time", expect.anything());
+  });
+});
+
+// Review of PR 106 (recorded for this follow-up): the swap is priced and
+// sent at this server's clock less the 30-second margin (nowSent()), never
+// before the rental's pickup (nowFor()); swap_rental_unit() checks that the
+// new period starts at the time it records, and refuses a time in its own
+// future. Asked at the action, so a swap action that priced at the bare
+// clock (or any other time) is caught.
+describe("a swap's time", () => {
+  const NOW = Date.parse("2026-12-05T08:00:00.000Z");
+  const UNIT = "00000000-0000-4000-8000-0000000000c1";
+  const choice = {
+    unitId: UNIT,
+    option: "remainder" as const,
+    leftover: "credit" as const,
+    repair: false,
+  };
+
+  it("is this server's clock less the margin, and the same time reaches swap_rental_unit", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      state.pickedUp = "2026-12-05T02:30:00.000Z";
+      state.swap.mockReset().mockResolvedValue({
+        ok: true,
+        preview: {},
+        request: { at: "as built" },
+      });
+      expect(await actions.swapRental("bsr", ORDER, RENTAL, choice)).toEqual({
+        ok: true,
+        refundDue: 0,
+      });
+      expect(state.swap).toHaveBeenCalledWith(
+        expect.anything(),
+        RENTAL,
+        new Date(NOW - 30_000),
+        expect.objectContaining({ unitId: UNIT }),
+      );
+      expect(state.call).toHaveBeenCalledWith(
+        expect.anything(),
+        "swap_rental_unit",
+        expect.objectContaining({ p_request: { at: "as built" } }),
+      );
+    } finally {
+      vi.useRealTimers();
+      state.pickedUp = null;
+    }
+  });
+
+  it("is never before the pickup: picked up ten seconds ago, the next millisecond after it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      state.pickedUp = new Date(NOW - 10_000).toISOString();
+      state.swap.mockReset().mockResolvedValue({ ok: true, preview: {}, request: {} });
+      await actions.swapRental("bsr", ORDER, RENTAL, choice);
+      expect(state.swap.mock.calls[0][2]).toEqual(new Date(NOW - 10_000 + 1));
+    } finally {
+      vi.useRealTimers();
+      state.pickedUp = null;
+    }
+  });
+});
+
+// Change bike before pickup (assign_order_units()): a bike another booking
+// holds is refused with that booking in words, as New order says it.
+describe("assigning a bike", () => {
+  const BIKE = "00000000-0000-4000-8000-0000000000e1";
+
+  it("sends the bike named, or null to fill a shortage; a taken one is said with the booking in the way", async () => {
+    state.reservation = "reserved";
+    try {
+      expect(await actions.assignUnit("bsr", ORDER, RENTAL, BIKE)).toEqual({ ok: true });
+      expect(state.call).toHaveBeenLastCalledWith(expect.anything(), "assign_order_units", {
+        p_tenant_id: "t1",
+        p_order_id: ORDER,
+        p_rental_id: RENTAL,
+        p_unit_ids: [BIKE],
+      });
+      await actions.assignUnit("bsr", ORDER, RENTAL, null);
+      expect(state.call.mock.lastCall?.[2]).toMatchObject({ p_unit_ids: null });
+      state.call.mockResolvedValue({ ok: false, reason: "unit_taken" });
+      state.productOrders = [
+        {
+          order_id: "o-other",
+          number: 12,
+          pickup_at: "2026-12-05T03:00:00.000Z",
+          return_at: "2026-12-08T03:00:00.000Z",
+          units: [{ unit_id: BIKE }],
+        },
+        {
+          order_id: "o-earlier",
+          number: 11,
+          pickup_at: "2026-12-04T03:00:00.000Z",
+          return_at: "2026-12-05T03:00:00.000Z",
+          units: [{ unit_id: "00000000-0000-4000-8000-0000000000e2" }],
+        },
+      ];
+      expect(await actions.assignUnit("bsr", ORDER, RENTAL, BIKE)).toMatchObject({
+        ok: false,
+        refusal: { reason: "unit_taken" },
+        // The booking holding that bike, not the first by pickup.
+        overlap: { orderId: "o-other", number: 12 },
+      });
+      // Looked up on the reservation's product, not the rental's as booked
+      // (review of PR 110).
+      expect(state.productOrdersAsked.at(-1)?.[1]).toBe("00000000-0000-4000-8000-0000000000d2");
+    } finally {
+      state.reservation = "out";
+      state.productOrders = [];
+    }
+  });
+
+  it("out with its bike (a swap's job) or a bad id: refused before the database is asked", async () => {
+    expect(await actions.assignUnit("bsr", ORDER, RENTAL, "00000000-0000-4000-8000-0000000000e1")).toMatchObject({
+      refusal: { reason: "not_assignable" },
+    });
+    state.reservation = "reserved";
+    try {
+      expect(await actions.assignUnit("bsr", ORDER, RENTAL, "not-a-uuid")).toMatchObject({
+        refusal: { reason: "invalid_request" },
+      });
+    } finally {
+      state.reservation = "out";
+    }
+    expect(state.call).not.toHaveBeenCalled();
   });
 });

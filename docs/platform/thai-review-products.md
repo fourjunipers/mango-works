@@ -2128,3 +2128,64 @@ New Thai lines on the branch `platform/phase-3-stage-10-board`. The English is f
 | --- | --- | --- |
 | `Dashboard.board.lateSince` | Due back {when} · late | ถึงกำหนดคืน {when} · เกินกำหนด |
 | `Dashboard.board.atRiskIntro` | {count, plural, one {# pickup on the board may not get its vehicle:} other {# pickups on the board may not get their vehicles:}} | {count, plural, other {การรับรถ # รายการบนกระดานอาจไม่ได้รถตามที่จอง:}} |
+
+## Order follow-ups: staff price change, Change bike, deposit to hand back (4 Dec 2026)
+
+New order's price change with its reason (shown only to members who may change a price), the order page's Change bike before pickup, and two deposit lines (more held than is asked now; an order with no rental). 18 strings. The price change's reason is optional (Mark, 4 Dec 2026).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.price.change` | Change price | เปลี่ยนราคา |
+| `NewOrderForm.price.amount` | New price | ราคาใหม่ |
+| `NewOrderForm.price.reason` | Why the price changed (optional) | เหตุผลที่เปลี่ยนราคา (ไม่บังคับ) |
+| `NewOrderForm.price.undo` | Keep the price | ใช้ราคาเดิม |
+| `NewOrderForm.price.invalid` | Type the price as a number, e.g. 450 or 450.50. | พิมพ์ราคาเป็นตัวเลข เช่น 450 หรือ 450.50 |
+| `NewOrderForm.price.was` | Was {amount} | เดิม {amount} |
+| `OrderActions.refusal.price_too_high` | A price can only be lowered here: type no more than the line comes to now. | ลดราคาได้อย่างเดียว: ใส่ราคาไม่เกินราคาของรายการนี้ตอนนี้ |
+| `OrderPage.rentalAction.assign_unit` | Change bike | เปลี่ยนรถ |
+| `OrderChanges.assign.title` | Bike for {name} | รถสำหรับ {name} |
+| `OrderChanges.assign.current` | Now: {plate} | ตอนนี้: {plate} |
+| `OrderChanges.assign.none` | No bike yet: the rental is short of one. | ยังไม่มีรถ: รายการนี้ขาดรถอยู่หนึ่งคัน |
+| `OrderChanges.assign.to` | Give it | ให้คันนี้ |
+| `OrderChanges.assign.any` | The best free one | คันที่ว่างและเหมาะที่สุด |
+| `OrderChanges.assign.noUnits` | No other bike of this model is free at this place for these dates. | ไม่มีรถรุ่นนี้คันอื่นว่างที่สาขานี้ในวันดังกล่าว |
+| `OrderChanges.assign.samePrice` | The same model costs the same: nothing is charged or credited. | รถรุ่นเดียวกันราคาเท่ากัน: ไม่มีการเรียกเก็บหรือคืนเงิน |
+| `OrderChanges.assign.confirm` | Set bike | ตั้งรถ |
+| `OrderPage.deposit.toHandBack` | {amount} to hand back | ต้องคืนลูกค้า {amount} |
+| `OrderPage.deposit.orderOwn` | This order's deposit | เงินมัดจำของออเดอร์นี้ |
+
+## Order follow-ups: a price change kept through a re-price (4 Dec 2026)
+
+After the review of PR 110: a staff price change carried by a re-price, in History. 2 strings.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.history.event.price_change_kept` | Price change kept | คงการเปลี่ยนราคาไว้ |
+| `OrderActions.history.priceChangeKept` | Price change kept ({percent} off) | คงการเปลี่ยนราคาไว้ (ลด {percent}) |
+
+## Order follow-ups: a special price made shorter, same-price swaps (4 Dec 2026)
+
+After the re-check of PR 110 (Mark's decisions of 4 Dec 2026): the choice when a rental with a special price gets shorter, the same-price swap, and a dropped change in History. 12 strings.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.special.intro` | This rental has a special price ({amount} for {days} days, {percent} off). | รายการเช่านี้มีราคาพิเศษ ({amount} สำหรับ {days} วัน ลด {percent}) |
+| `OrderChanges.special.recalculate` | Recalculate at the standard price for the days used | คิดใหม่ตามราคาปกติสำหรับวันที่ใช้จริง |
+| `OrderChanges.special.keep` | Keep the special price (the same % off) for the days used | คงราคาพิเศษ (ลดเท่าเดิม) สำหรับวันที่ใช้จริง |
+| `OrderChanges.special.new` | Set a new price | ตั้งราคาใหม่ |
+| `OrderChanges.special.amount` | New price for the days used | ราคาใหม่สำหรับวันที่ใช้จริง |
+| `OrderChanges.special.reason` | Why (optional) | เหตุผล (ไม่บังคับ) |
+| `OrderChanges.special.recalculateNote` | The special price was for the longer rental: the days used are charged at the standard price. | ราคาพิเศษใช้กับการเช่าระยะยาว: วันที่ใช้จริงคิดตามราคาปกติ |
+| `OrderChanges.special.keepNote` | The days used keep the same percentage off. | วันที่ใช้จริงได้ส่วนลดเท่าเดิม |
+| `OrderChanges.special.newNote` | A new price for the days used, kept with your name in History. | ราคาใหม่สำหรับวันที่ใช้จริง บันทึกพร้อมชื่อของคุณในประวัติ |
+| `OrderChanges.special.difference` | For the days used | สำหรับวันที่ใช้จริง |
+| `OrderChanges.swap.samePrice` | Same price: only the vehicle changes. Nothing is charged or credited. | ราคาเท่ากัน: เปลี่ยนเฉพาะรถ ไม่มีการเรียกเก็บหรือคืนเงิน |
+| `OrderActions.history.event.price_change_dropped` | Special price dropped: standard price | ยกเลิกราคาพิเศษ: คิดราคาปกติ |
+
+## Order follow-ups: a special price restored (4 Dec 2026)
+
+After the re-check of PR 110 at `c1d3396`: History when an early return that dropped a special price is undone. 1 string.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.history.event.price_change_restored` | Special price restored (early return undone) | คืนราคาพิเศษ (ยกเลิกการคืนรถก่อนกำหนด) |

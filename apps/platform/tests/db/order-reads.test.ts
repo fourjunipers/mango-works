@@ -458,6 +458,7 @@ describe("order_deposits: the deposit's own status (decision 37)", () => {
       })),
       topUp: null,
       longRental: false,
+      toHandBack: 0,
     });
     expect(status).toMatchObject({
       key: "keptPart",
@@ -1029,7 +1030,7 @@ describe("order_history: plain events for staff without audit access (S10)", () 
       },
     );
     sql(
-      `update platform.order_lines set override_reason = 'Returning customer', override_by = '${shop.members.manager.id}', list_price = 18000 where order_id = '${b.orderId}';`,
+      `update platform.order_lines set override_reason = 'Returning customer', override_by = '${shop.members.manager.id}', list_price = 18000, price_change_num = 3000, price_change_den = 18000 where order_id = '${b.orderId}';`,
     );
     await answer(pickUp(staff(shop), shop, b.orderId));
     // Picked up when the rental began, so a return can be dated any time since.

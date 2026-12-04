@@ -289,6 +289,28 @@ export function sameYear(iso: string, now: Date, timeZone: string): boolean {
   );
 }
 
+/**
+ * An order list date as the page shows it: day, month and time in the
+ * shop's zone, with the year only when it is not this year there (review
+ * of PR 109).
+ */
+export function listWhen(
+  iso: string,
+  now: Date,
+  timeZone: string,
+  locale: string,
+): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    ...(sameYear(iso, now, timeZone) ? {} : { year: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
 /** How many pages, at least one. */
 export function pageCount(a: Pick<OrderListAnswer, "total" | "page_size">) {
   // `total` is how many orders matched, not money.

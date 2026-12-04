@@ -5,6 +5,7 @@ import {
   listHref,
   pageCount,
   pageSize,
+  listWhen,
   sameYear,
   parseListQuery,
 } from "./order-list";
@@ -222,5 +223,26 @@ describe("sameYear", () => {
     expect(sameYear("2026-12-31T16:59:00Z", now, BKK)).toBe(true);
     expect(sameYear("2026-12-31T17:00:00Z", now, BKK)).toBe(false);
     expect(sameYear("2025-12-31T23:00:00Z", now, BKK)).toBe(true);
+  });
+});
+
+// Review of PR 109: the list says the year only for a date outside this one
+// (in the shop's zone); the page uses listWhen() (kills "year format
+// swapped in the page").
+describe("listWhen", () => {
+  const now = new Date("2026-12-04T05:00:00Z");
+  it("no year this year, the year for another one", () => {
+    const thisYear = listWhen("2026-03-05T03:00:00Z", now, "Asia/Bangkok", "en-GB");
+    const lastYear = listWhen("2025-03-05T03:00:00Z", now, "Asia/Bangkok", "en-GB");
+    const nextYear = listWhen("2027-01-02T03:00:00Z", now, "Asia/Bangkok", "en-GB");
+    expect(thisYear).toContain("5 Mar");
+    expect(thisYear).not.toMatch(/20\d\d/);
+    expect(lastYear).toContain("2025");
+    expect(nextYear).toContain("2027");
+  });
+
+  it("in the shop's zone: 31 Dec 17:00 UTC is next year in Bangkok", () => {
+    expect(listWhen("2026-12-31T17:00:00Z", now, "Asia/Bangkok", "en-GB")).toContain("2027");
+    expect(listWhen("2026-12-31T16:59:00Z", now, "Asia/Bangkok", "en-GB")).not.toMatch(/20\d\d/);
   });
 });

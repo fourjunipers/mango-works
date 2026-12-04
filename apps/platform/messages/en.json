@@ -2011,7 +2011,8 @@
       "change_dates": "Change dates",
       "edit_return_time": "Edit return time",
       "return_early": "Return early",
-      "cancel_rental": "Cancel rental"
+      "cancel_rental": "Cancel rental",
+      "assign_unit": "Change bike"
     },
     "customer": {
       "title": "Customer",
@@ -2143,7 +2144,9 @@
       "take": "Take deposit",
       "takeTopUp": "Take top-up {amount}",
       "apart": "Never part of the total or what is due.",
-      "settle": "Give back or keep"
+      "settle": "Give back or keep",
+      "orderOwn": "This order's deposit",
+      "toHandBack": "{amount} to hand back"
     },
     "cancel": {
       "titleOrder": "Cancel order #{number}",
@@ -2338,7 +2341,8 @@
       "server_error": "The shop's system couldn't do this. Nothing was changed; your entries are kept. Try again, and tell a manager if it happens again.",
       "no_answer": "No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept.",
       "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list.",
-      "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager."
+      "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
+      "price_too_high": "A price can only be lowered here: type no more than the line comes to now."
     },
     "working": "Working…",
     "back": "Back",
@@ -2465,9 +2469,13 @@
         "deposit_hold": "Deposit held on card",
         "deposit_release": "Deposit hold released",
         "deposit_capture": "Deposit kept",
-        "price_changed": "Price changed"
+        "price_changed": "Price changed",
+        "price_change_kept": "Price change kept",
+        "price_change_dropped": "Special price dropped: standard price",
+        "price_change_restored": "Special price restored (early return undone)"
       },
-      "returnedLateNothingToPay": "Returned late, nothing to pay"
+      "returnedLateNothingToPay": "Returned late, nothing to pay",
+      "priceChangeKept": "Price change kept ({percent} off)"
     }
   },
   "NewOrderForm": {
@@ -2510,7 +2518,15 @@
       "failed": "The customer couldn't be saved. Try again."
     },
     "results": "Products to add",
-    "monthOf": "{name}: Month {n}"
+    "monthOf": "{name}: Month {n}",
+    "price": {
+      "change": "Change price",
+      "amount": "New price",
+      "reason": "Why the price changed (optional)",
+      "undo": "Keep the price",
+      "invalid": "Type the price as a number, e.g. 450 or 450.50.",
+      "was": "Was {amount}"
+    }
   },
   "OrderChanges": {
     "rentalDates": "{from} → {to}",
@@ -2565,7 +2581,8 @@
       "laterMonths": "{count, plural, one {The later month is} other {The # later months are}} priced again for the new vehicle.",
       "depositHigher": "The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here.",
       "depositLower": "The new vehicle's deposit is {amount} lower. Nothing is moved.",
-      "confirm": "Swap"
+      "confirm": "Swap",
+      "samePrice": "Same price: only the vehicle changes. Nothing is charged or credited."
     },
     "early": {
       "title": "Return {name} early",
@@ -2619,6 +2636,28 @@
       "notApplied": "The coupon would take nothing off this order.",
       "confirm": "Use this coupon",
       "remove": "Take the coupon off"
+    },
+    "assign": {
+      "title": "Bike for {name}",
+      "current": "Now: {plate}",
+      "none": "No bike yet: the rental is short of one.",
+      "to": "Give it",
+      "any": "The best free one",
+      "noUnits": "No other bike of this model is free at this place for these dates.",
+      "samePrice": "The same model costs the same: nothing is charged or credited.",
+      "confirm": "Set bike"
+    },
+    "special": {
+      "intro": "This rental has a special price ({amount} for {days} days, {percent} off).",
+      "recalculate": "Recalculate at the standard price for the days used",
+      "keep": "Keep the special price (the same % off) for the days used",
+      "new": "Set a new price",
+      "amount": "New price for the days used",
+      "reason": "Why (optional)",
+      "recalculateNote": "The special price was for the longer rental: the days used are charged at the standard price.",
+      "keepNote": "The days used keep the same percentage off.",
+      "newNote": "A new price for the days used, kept with your name in History.",
+      "difference": "For the days used"
     }
   }
 }

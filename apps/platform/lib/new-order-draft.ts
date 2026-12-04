@@ -22,7 +22,28 @@ export type DraftLine = {
   unitId: string | null;
   /** An extra taken with an earlier vehicle line: that line's index. */
   parent: number | null;
+  /**
+   * A staff price change (§9.2 answer 8): what the line comes to instead
+   * (minor units, never above what it comes to now: a price is only ever
+   * lowered), and why, when staff say (optional, Mark, 4 Dec 2026: up to
+   * 500 characters, blank is none). Only for members who may change a
+   * price (mayChangePrice()); the server and the database check again.
+   * Absent or null: the price as quoted.
+   */
+  price?: { amount: number; reason: string } | null;
 };
+
+/** The most a typed price may be (minor units): far above any rental. */
+const MAX_PRICE = 1_000_000_000_000;
+
+/**
+ * Who may change a price on New order (§3.10 staff_can_change_price; the
+ * database's staff_may(…, 'change_price')): owners and managers always,
+ * staff when the shop allows it.
+ */
+export function mayChangePrice(role: string, staffCanChangePrice: boolean): boolean {
+  return role === "owner" || role === "manager" || (role === "staff" && staffCanChangePrice);
+}
 
 export type NewOrderDraft = {
   /** Staff orders are counter or phone orders: a read-only badge (§9.1). */
@@ -62,6 +83,13 @@ export function draftProblem(draft: NewOrderDraft): string | null {
       return "dates_invalid";
     if (l.parent !== null && (!Number.isInteger(l.parent) || l.parent < 0 || l.parent >= i))
       return "invalid_request";
+    if (l.price !== undefined && l.price !== null) {
+      if (!Number.isInteger(l.price.amount) || l.price.amount < 0 || l.price.amount > MAX_PRICE)
+        return "invalid_request";
+      // The reason is optional (Mark, 4 Dec 2026): blank is none.
+      if (typeof l.price.reason !== "string") return "invalid_request";
+      if (l.price.reason.trim().length > 500) return "invalid_request";
+    }
   }
   return null;
 }

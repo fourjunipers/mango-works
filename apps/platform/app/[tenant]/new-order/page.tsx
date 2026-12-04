@@ -6,6 +6,7 @@ import {
   getPriceCheckLocations,
   getPriceCheckProducts,
 } from "@/lib/new-order-data";
+import { mayChangePrice } from "@/lib/new-order-draft";
 import { readShopOrderSettings } from "@/lib/order-data";
 import { NewOrderForm, type NewOrderProduct, type NewOrderUnit } from "./new-order-form";
 
@@ -62,6 +63,7 @@ export default async function NewOrderPage({
       timeStepMinutes={settings.timeStepMinutes}
       holdMinutes={settings.holdMinutes}
       nowIso={new Date().toISOString()}
+      mayChangePrice={mayChangePrice(membership.role, settings.staffCanChangePrice)}
     />
   );
 }

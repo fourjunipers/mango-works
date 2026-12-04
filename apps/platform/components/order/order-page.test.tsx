@@ -457,3 +457,51 @@ describe("the product's other orders", () => {
     expect(text(html)).toContain("Other bookings");
   });
 });
+
+// A staff price change carried by a re-price (review of PR 110, S1): History
+// says it was kept and at what percentage, with its reason when there is one.
+describe("History: a price change kept", () => {
+  it("says 'Price change kept (25% off)' and the reason, in English and Thai", async () => {
+    const { HistoryCard } = await import("./history-card");
+    const entry = {
+      at: "2026-12-04T03:00:00Z",
+      event: "price_change_kept",
+      by: "Owner",
+      detail: { percent_bp: 2500, amount: 45000, reason: "Returning customer" },
+    };
+    const en = render(<HistoryCard events={[entry]} currency="THB" timeZone="Asia/Bangkok" />);
+    expect(en).toContain("Price change kept (25% off)");
+    expect(en).toContain("Returning customer");
+    const th = render(<HistoryCard events={[entry]} currency="THB" timeZone="Asia/Bangkok" />, "th");
+    expect(th).toContain("คงการเปลี่ยนราคาไว้");
+    expect(th).toContain("25%");
+  });
+});
+
+// The deposit card's test ids are unique on the page (review of PR 110).
+describe("Deposit card test ids", () => {
+  it("two entries listed with one rental (the order's own beside the rental's) get distinct ids", () => {
+    const base = reservedOrder.deposits[0] ?? {
+      rentalId: "r",
+      productName: "Bike",
+      plate: null,
+      rentalStage: "reserved" as const,
+      amount: 100,
+      mode: null,
+      events: [],
+      topUp: null,
+      longRental: false,
+      toHandBack: 0,
+    };
+    const html = render(
+      <DepositCard
+        deposits={[base, { ...base, productName: null, amount: 500000 }]}
+        currency="THB"
+        timeZone="Asia/Bangkok"
+      />,
+    );
+    const ids = [...html.matchAll(/data-testid="(deposit-[^"]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});

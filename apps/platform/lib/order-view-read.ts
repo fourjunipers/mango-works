@@ -15,11 +15,12 @@
  *     are never in either (decision 37);
  *   - the deposit: one entry per rental asking for one, with the order's
  *     deposit rows as its events. The ledger's deposit rows name no rental,
- *     so with several rentals asking for a deposit their events can't be
- *     told apart: they are shown as one deposit for those rentals together
- *     (never as owed once anything was taken); a deposit taken when no
- *     rental asks for one any more is still shown, as what is left to hand
- *     back;
+ *     so with several deposits asked (rentals' and the order's own) their
+ *     events can't be told apart: they are shown as one deposit together
+ *     (never as owed once anything was taken); more held than is asked is
+ *     shown on that entry as what is left to hand back, and a deposit
+ *     taken when nothing asks for one any more is still shown, as what is
+ *     left to hand back; an order with no rental shows its own deposit;
  *   - the actions, each only when the database would take it (the `may`
  *     flags come from staff_may() and the roles).
  *
@@ -130,6 +131,8 @@ export type OrderViewRead = {
     amount: number;
     tax_inclusive: boolean | null;
     override_reason: string | null;
+    /** A staff price change, with or without its reason (override_by set). */
+    price_changed: boolean;
     note: string | null;
     periods: { unit?: string; count?: number } | null;
     void: boolean;
@@ -338,7 +341,7 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
       // A long rental's period line is its charge's month; any other
       // period (a short rental, a swap's new bike) has no number.
       period = {
-        n: monthOf.get(l.charge_id) ?? null,
+        n: joinedIds.has(l.id) ? null : (monthOf.get(l.charge_id) ?? null),
         startsAt: l.period_start,
         endsAt: l.period_end,
       };
@@ -369,6 +372,42 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
     };
   };
 
+  // A staff price change on a long rental is shown as ONE line for the
+  // whole rental ("75 days, ฿5,000"; Mark, 4 Dec 2026, decision 1): its
+  // month lines that are not void and not closed, joined, the list price
+  // and the amount added up. Billing stays monthly (Payments keeps the
+  // months). A rental with no change keeps its months.
+  const oneLineForChange = (
+    lines: OrderViewRead["lines"],
+    rentalId: string,
+  ): OrderViewRead["lines"] => {
+    const months = lines.filter(
+      (l) =>
+        l.rental_id === rentalId &&
+        l.kind === "period" &&
+        !l.void &&
+        l.closed_at === null &&
+        l.period_start &&
+        l.period_end,
+    );
+    if (months.length < 2 || !months.some((l) => l.price_changed)) return lines;
+    const first = months[0];
+    const joined: OrderViewRead["lines"][number] = {
+      ...first,
+      period_start: months.reduce((a, l) => (l.period_start! < a ? l.period_start! : a), first.period_start!),
+      period_end: months.reduce((a, l) => (l.period_end! > a ? l.period_end! : a), first.period_end!),
+      amount: months.reduce((sum, l) => sum + l.amount, 0),
+      list_price: months.every((l) => l.list_price !== null)
+        ? months.reduce((sum, l) => sum + (l.list_price ?? 0), 0)
+        : null,
+      override_reason: months.find((l) => l.override_reason)?.override_reason ?? null,
+    };
+    // One line, numbered as no month (it is the whole rental).
+    joinedIds.add(joined.id);
+    return [joined, ...lines.filter((l) => !months.includes(l))];
+  };
+  const joinedIds = new Set<string>();
+
   const openOrder = [
     "held",
     "draft",
@@ -379,9 +418,10 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
   const anyOut = live.some((r) => r.stage === "out");
 
   const rentals: RentalView[] = top.map((r) => {
-    const lines = read.lines
-      .filter((l) => topOf(l.rental_id) === r.id)
-      .map(lineView);
+    const lines = oneLineForChange(
+      read.lines.filter((l) => topOf(l.rental_id) === r.id),
+      r.id,
+    ).map(lineView);
     const actions: RentalAction[] = [];
     if (status !== "archived" && status !== "canceled") {
       if (r.stage === "reserved") actions.push({ action: "pick_up" });
@@ -395,6 +435,11 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
           );
         actions.push({ action: "return_early" });
       }
+      // Assign or change the bike before pickup (assign_order_units(): a
+      // held or reserved rental's one live reservation; a draft holds no
+      // bike). Owners, managers and staff: the only ones who open the page.
+      if ((r.stage === "held" || r.stage === "reserved") && r.product_type === "vehicle")
+        actions.push({ action: "assign_unit" });
       if (r.stage === "held" || r.stage === "draft" || r.stage === "reserved")
         actions.push({ action: "change_dates" }, { action: "cancel_rental" });
       if (r.stage === "returned" && read.may.edit_return_time)
@@ -434,7 +479,7 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
     .map(([rateBp, amount]) => ({ rateBp, amount }));
   const keptLines = read.lines.filter((l) => !l.void);
   const changed = keptLines.filter(
-    (l) => l.override_reason !== null && l.list_price !== null,
+    (l) => l.price_changed && l.list_price !== null,
   );
   const priceChanges = changed.length
     ? changed.reduce((sum, l) => sum + l.amount - num(l.list_price), 0)
@@ -467,18 +512,27 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
     vat: p.vat,
   }));
 
-  // Deposits: per rental asking for one; the order's rows as its events.
+  // Deposits (decision 37): what is asked, per rental asking for one and
+  // the order's own; the order's deposit rows as the events. The ledger's
+  // deposit rows name no rental, so once anything was taken and more than
+  // one deposit is asked, their events can't be told apart: they are shown
+  // as one deposit together, never as owed (review of PR 107, M1: the
+  // order's own was listed apart with no events, so it showed as owed after
+  // it was taken).
   const events: DepositEvent[] = read.deposits.taken
     .flatMap((t) => t.events)
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const mode = read.deposits.taken[0]?.mode ?? null;
-  const asking = read.deposits.required.filter(
-    (d) => topOf(d.rental_id) !== null,
-  );
+  /** What is still held (money and card holds) to hand back or keep. */
+  const held = read.deposits.taken.reduce((sum, t) => sum + t.left, 0);
+  type Asked = Pick<
+    DepositView,
+    "rentalId" | "productName" | "plate" | "rentalStage" | "amount"
+  >;
   const rentalOf = (id: string) => byId.get(topOf(id) ?? id)!;
-  let deposits: DepositView[];
-  if (asking.length <= 1 || events.length === 0) {
-    deposits = asking.map((d) => {
+  const asked: Asked[] = read.deposits.required
+    .filter((d) => topOf(d.rental_id) !== null)
+    .map((d) => {
       const r = rentalOf(d.rental_id);
       return {
         rentalId: r.id,
@@ -486,60 +540,78 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
         plate: r.units[0]?.plate ?? null,
         rentalStage: r.stage,
         amount: d.amount,
-        mode,
-        events: asking.length === 1 ? events : [],
-        topUp: null,
-        longRental: monthly,
       };
     });
-  } else {
-    const first = rentalOf(asking[0].rental_id);
+  // The order's own deposit is listed with its first live rental (taken at
+  // that rental's pickup, which the Pick up dialog offers), never a
+  // cancelled one (review of PR 110, S2); with every rental cancelled (a
+  // deposit still held, nothing asked) the first rental. An order with no
+  // rental at all (a sale, a charge added by hand) lists it as the order's:
+  // no rental, no pickup (review of PR 107, M2: it was not shown at all).
+  const host = live[0] ?? top[0];
+  const orderOwn = (amount: number): Asked =>
+    host
+      ? {
+          rentalId: host.id,
+          productName: host.product_name,
+          plate: null,
+          rentalStage: host.stage,
+          amount,
+        }
+      : {
+          rentalId: o.id,
+          productName: null,
+          plate: null,
+          rentalStage: null,
+          amount,
+        };
+  if (read.deposits.order_required > 0)
+    asked.push(orderOwn(read.deposits.order_required));
+  const entry = (a: Asked, own: DepositEvent[]): DepositView => ({
+    ...a,
+    mode,
+    events: own,
+    topUp: null,
+    toHandBack: 0,
+    longRental: monthly,
+  });
+  let deposits: DepositView[];
+  if (asked.length === 0)
+    // A deposit taken when nothing asks for one any more (its rental, or
+    // the whole order, cancelled: Mark, 2 Dec 2026) is still the
+    // customer's to hand back, so it is never dropped from the page: one
+    // entry with its events, its amount what is still held. Never owed:
+    // its events are there (depositStatus()), and it is not in the totals'
+    // deposit, which is what is asked (follow-ups to PR 103).
+    deposits =
+      read.deposits.taken.length > 0 ? [entry(orderOwn(held), events)] : [];
+  else if (asked.length === 1 || events.length === 0)
+    deposits = asked.map((a) => entry(a, asked.length === 1 ? events : []));
+  else
     deposits = [
-      {
-        rentalId: first.id,
-        productName: asking
-          .map((d) => rentalOf(d.rental_id).product_name)
-          .join(", "),
-        plate: null,
-        rentalStage: first.stage,
-        amount: asking.reduce((sum, d) => sum + d.amount, 0),
-        mode,
+      entry(
+        {
+          rentalId: asked[0].rentalId,
+          productName: [
+            ...new Set(asked.map((a) => a.productName).filter((n) => n !== null)),
+          ].join(", "),
+          plate: null,
+          rentalStage: asked[0].rentalStage,
+          amount: asked.reduce((sum, a) => sum + a.amount, 0),
+        },
         events,
-        topUp: null,
-        longRental: monthly,
-      },
+      ),
     ];
-  }
-  if (read.deposits.order_required > 0 && top[0])
-    deposits.push({
-      rentalId: top[0].id,
-      productName: top[0].product_name,
-      plate: null,
-      rentalStage: top[0].stage,
-      amount: read.deposits.order_required,
-      mode,
-      events: deposits.length === 0 ? events : [],
-      topUp: null,
-      longRental: monthly,
-    });
-  // A deposit taken when no rental asks for one any more (its rental, or the
-  // whole order, cancelled: Mark, 2 Dec 2026) is still the customer's to
-  // hand back, so it is never dropped from the page: one entry with its
-  // events, its amount what is still held (money and card holds) to hand
-  // back. Never owed: its events are there (depositStatus()), and it is not
-  // in the totals' deposit, which is what is asked (follow-ups to PR 103).
-  if (deposits.length === 0 && read.deposits.taken.length > 0 && top[0])
-    deposits.push({
-      rentalId: top[0].id,
-      productName: top[0].product_name,
-      plate: null,
-      rentalStage: top[0].stage,
-      amount: read.deposits.taken.reduce((sum, t) => sum + t.left, 0),
-      mode,
-      events,
-      topUp: null,
-      longRental: monthly,
-    });
+  // More held than is asked now (a rental cancelled after its deposit was
+  // taken with the others'): the rest is the customer's to hand back, said
+  // on the entry that carries the events (review of PR 107, S2; Mark: on
+  // the remaining entry). Never owed: that entry has its events.
+  const carrying = deposits.find((d) => d.events.length > 0);
+  if (carrying)
+    carrying.toHandBack =
+      asked.length === 0
+        ? held
+        : Math.max(0, held - asked.reduce((sum, a) => sum + a.amount, 0));
 
   // Actions (§9 "actions by status", §9.2 answer 10).
   const name = (r: (typeof top)[number] | undefined) =>

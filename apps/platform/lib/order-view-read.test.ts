@@ -57,6 +57,7 @@ function line(
     amount: 90000,
     tax_inclusive: true,
     override_reason: null,
+    price_changed: false,
     note: null,
     periods: { unit: "day", count: 3 },
     void: false,
@@ -425,7 +426,9 @@ describe("orderViewFrom", () => {
     );
     expect(view.deposits).toHaveLength(1);
     expect(view.deposits[0]).toMatchObject({
-      rentalId: "r1",
+      // Listed with the rental still live (review of PR 110, S2): the
+      // ledger's deposit rows name no rental, never a cancelled host.
+      rentalId: "r2",
       amount: 2000000,
       mode: "charge",
       events: [
@@ -657,5 +660,335 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
       NOW,
     ).more.map((m) => m.action);
     expect(on).toEqual(expect.arrayContaining(["revert", "refund", "write_off"]));
+  });
+});
+
+// Review of PR 107 (the deposit follow-ups): S2, M1, M2.
+describe("deposits after the review of PR 107", () => {
+  const charged = (amount: number, left = amount) => ({
+    mode: "charge" as const,
+    left,
+    events: [{ type: "charged" as const, at: "2026-11-27T03:00:00Z", amount }],
+  });
+
+  it("S2 (probe B): two bikes at 20,000, 40,000 taken, one cancelled: the remaining entry shows 20,000 to hand back, never owed", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { stage: "out" }),
+          rental("r2", { status: "canceled", stage: "canceled" }),
+        ],
+        deposits: {
+          required: [{ rental_id: "r1", amount: 2000000 }],
+          order_required: 0,
+          required_total: 2000000,
+          taken: [charged(4000000)],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      rentalId: "r1",
+      amount: 2000000,
+      toHandBack: 2000000,
+    });
+    expect(depositOwed(view.deposits)).toBe(false);
+    expect(view.totals.deposit).toBe(2000000);
+  });
+
+  it("S2: held equal to what is asked, or less (part handed back): nothing to hand back beyond it", () => {
+    for (const left of [2000000, 500000]) {
+      const view = orderViewFrom(
+        read({
+          rentals: [rental("r1", { stage: "out" })],
+          deposits: {
+            required: [{ rental_id: "r1", amount: 2000000 }],
+            order_required: 0,
+            required_total: 2000000,
+            taken: [charged(2000000, left)],
+          },
+        }),
+        NOW,
+      );
+      expect(view.deposits[0].toHandBack, String(left)).toBe(0);
+    }
+  });
+
+  it("S2: with nothing asked any more, all that is held is to hand back", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1", { status: "canceled", stage: "canceled" })],
+        deposits: {
+          required: [],
+          order_required: 0,
+          required_total: 0,
+          taken: [charged(3000000, 2500000)],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits[0]).toMatchObject({ amount: 2500000, toHandBack: 2500000 });
+  });
+
+  it("M1 (probe C): a bike's 20,000 and the order's own 5,000, all 25,000 taken: one deposit, not owed", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1")],
+        deposits: {
+          required: [{ rental_id: "r1", amount: 2000000 }],
+          order_required: 500000,
+          required_total: 2500000,
+          taken: [charged(2500000)],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({ amount: 2500000, toHandBack: 0 });
+    expect(depositStatus(view.deposits[0])).toMatchObject({ key: "charged" });
+    expect(depositOwed(view.deposits)).toBe(false);
+    // Nothing taken yet: each asked at pickup, the order's own listed with
+    // the first rental.
+    const before = orderViewFrom(
+      read({
+        rentals: [rental("r1")],
+        deposits: {
+          required: [{ rental_id: "r1", amount: 2000000 }],
+          order_required: 500000,
+          required_total: 2500000,
+          taken: [],
+        },
+      }),
+      NOW,
+    );
+    expect(before.deposits.map((d) => [d.rentalId, d.amount])).toEqual([
+      ["r1", 2000000],
+      ["r1", 500000],
+    ]);
+    expect(before.deposits.every((d) => depositStatus(d).owed)).toBe(true);
+  });
+
+  it("M2 (probe D): an order with no rental shows its own deposit, as the order's: not taken, then taken", () => {
+    const base = read();
+    const asked = {
+      required: [],
+      order_required: 500000,
+      required_total: 500000,
+    };
+    const before = orderViewFrom(
+      read({ rentals: [], deposits: { ...asked, taken: [] } }),
+      NOW,
+    );
+    expect(before.deposits).toHaveLength(1);
+    expect(before.deposits[0]).toMatchObject({
+      rentalId: base.order.id,
+      productName: null,
+      rentalStage: null,
+      amount: 500000,
+    });
+    expect(depositStatus(before.deposits[0])).toMatchObject({ key: "notTaken" });
+    expect(before.totals.deposit).toBe(500000);
+    const after = orderViewFrom(
+      read({ rentals: [], deposits: { ...asked, taken: [charged(500000)] } }),
+      NOW,
+    );
+    expect(after.deposits).toHaveLength(1);
+    expect(depositStatus(after.deposits[0])).toMatchObject({ key: "charged" });
+    expect(depositOwed(after.deposits)).toBe(false);
+  });
+});
+
+describe("Change bike before pickup (assign_order_units)", () => {
+  const actionsOf = (more: Partial<OrderViewRead>) =>
+    orderViewFrom(read(more), NOW).rentals.map((r) =>
+      r.actions.some((a) => a.action === "assign_unit"),
+    );
+
+  it("offered on a held or reserved vehicle rental only", () => {
+    expect(
+      actionsOf({
+        rentals: [
+          rental("r1", { stage: "reserved" }),
+          rental("r2", { stage: "held" }),
+          rental("r3", { stage: "out" }),
+          rental("r4", { stage: "draft" }),
+          rental("r5", { stage: "returned" }),
+          rental("r6", { stage: "reserved", product_type: "gear" }),
+        ],
+      }),
+    ).toEqual([true, true, false, false, false, false]);
+  });
+
+  it("never on a cancelled or archived order", () => {
+    for (const status of ["canceled", "archived"] as const)
+      expect(
+        actionsOf({
+          order: { ...read().order, status, state: status },
+          rentals: [rental("r1", { stage: "reserved" })],
+        }),
+        status,
+      ).toEqual([false]);
+  });
+});
+
+// A staff price change's reason is optional (Mark, 4 Dec 2026): the page
+// knows the change by price_changed (override_by), with or without one.
+describe("a staff price change on the page", () => {
+  it("counted in the totals' price changes with no reason, and with one", () => {
+    for (const reason of [null, "Long stay"]) {
+      const view = orderViewFrom(
+        read({
+          lines: [
+            line("l1", "c1", "r1", {
+              list_price: 100000,
+              amount: 90000,
+              price_changed: true,
+              override_reason: reason,
+            }),
+          ],
+        }),
+        NOW,
+      );
+      expect(view.totals.priceChanges, String(reason)).toBe(-10000);
+      expect(view.rentals[0].lines[0]).toMatchObject({ listPrice: 100000, overrideReason: reason });
+    }
+    // A line priced below its list by a coupon or a season is not a change.
+    expect(
+      orderViewFrom(read({ lines: [line("l1", "c1", "r1", { list_price: 100000 })] }), NOW).totals
+        .priceChanges,
+    ).toBeNull();
+  });
+});
+
+// Review of PR 110: S2 and two survivors of the deposit mapper.
+describe("the order's own deposit and the combined entry (review of PR 110)", () => {
+  it("S2: the order's own deposit sits on the first live rental, never a cancelled one, and is asked at its pickup", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { status: "canceled", stage: "canceled" }),
+          rental("r2", { product_name: "Honda PCX", stage: "reserved" }),
+        ],
+        deposits: { required: [], order_required: 500000, required_total: 500000, taken: [] },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      rentalId: "r2",
+      productName: "Honda PCX",
+      rentalStage: "reserved",
+      amount: 500000,
+    });
+    // The pickup dialog takes what is owed on the rentals it picks up.
+    expect(depositStatus(view.deposits[0])).toMatchObject({ key: "requiredAtPickup", owed: true });
+  });
+
+  it("the combined entry names each product once, in order, and takes the first entry's stage", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { stage: "out" }),
+          rental("r2", { stage: "reserved" }),
+          rental("r3", { product_name: "Honda PCX", stage: "reserved" }),
+        ],
+        deposits: {
+          required: [
+            { rental_id: "r1", amount: 100000 },
+            { rental_id: "r2", amount: 100000 },
+            { rental_id: "r3", amount: 200000 },
+          ],
+          order_required: 0,
+          required_total: 400000,
+          taken: [
+            {
+              mode: "charge",
+              left: 100000,
+              events: [{ type: "charged", at: "2026-11-27T03:00:00Z", amount: 100000 }],
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      productName: "Yamaha NMAX 155, Honda PCX",
+      rentalStage: "out",
+      amount: 400000,
+    });
+  });
+});
+
+// Mark, 4 Dec 2026, decision 1: a staff price change on a long rental is
+// shown as ONE line for the whole rental ("75 days, ฿5,000"); billing stays
+// monthly (the charges keep their months).
+function charge(
+  id: string,
+  more: { kind: string; total: number; due_at?: string },
+): OrderViewRead["charges"][number] {
+  return {
+    id,
+    kind: more.kind,
+    status: "open",
+    due_at: more.due_at ?? null,
+    priced_at: "2026-11-25T03:00:00Z",
+    created_at: "2026-11-25T03:00:00Z",
+    total: more.total,
+    rate_groups: [],
+  } as OrderViewRead["charges"][number];
+}
+
+describe("a changed long rental shown as one line", () => {
+  const month = (id: string, charge: string, start: string, end: string, amount: number, list: number) =>
+    line(id, charge, "r1", {
+      period_start: start,
+      period_end: end,
+      amount,
+      list_price: list,
+      price_changed: true,
+      override_reason: "Long stay",
+    });
+
+  it("three month lines at ฿2,000 / ฿2,000 / ฿1,000 (list ฿22,500) are one line of ฿5,000 over the 75 days", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1", { starts_at: "2026-12-05T03:00:00Z", ends_at: "2027-02-18T03:00:00Z" })],
+        lines: [
+          month("l1", "c1", "2026-12-05T03:00:00Z", "2027-01-04T03:00:00Z", 200000, 900000),
+          month("l2", "c2", "2027-01-04T03:00:00Z", "2027-02-03T03:00:00Z", 200000, 900000),
+          month("l3", "c3", "2027-02-03T03:00:00Z", "2027-02-18T03:00:00Z", 100000, 450000),
+        ],
+        charges: [
+          charge("c1", { kind: "booking", total: 200000 }),
+          charge("c2", { kind: "period", total: 200000, due_at: "2027-01-04T03:00:00Z" }),
+          charge("c3", { kind: "period", total: 100000, due_at: "2027-02-03T03:00:00Z" }),
+        ],
+      }),
+      NOW,
+    );
+    const periods = view.rentals[0].lines.filter((l) => l.kind === "period");
+    expect(periods).toHaveLength(1);
+    expect(periods[0]).toMatchObject({
+      amount: 500000,
+      listPrice: 2250000,
+      overrideReason: "Long stay",
+      period: { n: null, startsAt: "2026-12-05T03:00:00Z", endsAt: "2027-02-18T03:00:00Z" },
+    });
+  });
+
+  it("a long rental with no price change keeps its months", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1")],
+        lines: [
+          line("l1", "c1", "r1", { period_end: "2026-11-28T03:00:00Z" }),
+          line("l2", "c2", "r1", { period_start: "2026-11-28T03:00:00Z" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(view.rentals[0].lines.filter((l) => l.kind === "period")).toHaveLength(2);
   });
 });

@@ -20,7 +20,7 @@ import {
   parseListQuery,
   paymentStatuses,
   quickFilters,
-  sameYear,
+  listWhen,
   sorts,
   type OrderListRow,
   type PaymentStatus,
@@ -73,23 +73,9 @@ export default async function OrdersPage({
 
   const statusWord = (s: OrderListRow["status"]) =>
     s === "mixed" ? t("mixed") : tOrder(`status.${s}`);
-  // The year only when it isn't this one (in the shop's zone).
+  // The year only when it isn't this one (in the shop's zone): listWhen().
   const now = new Date();
-  const stamp = (year: boolean) =>
-    new Intl.DateTimeFormat(locale, {
-      timeZone: tenant.timezone,
-      day: "numeric",
-      month: "short",
-      ...(year && { year: "numeric" }),
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-  const [thisYear, otherYear] = [stamp(false), stamp(true)];
-  const when = (iso: string) =>
-    (sameYear(iso, now, tenant.timezone) ? thisYear : otherYear).format(
-      new Date(iso),
-    );
+  const when = (iso: string) => listWhen(iso, now, tenant.timezone, locale);
   const more = fullFilterCount(q);
   // Hidden fields that keep the rest of the query when one form is sent.
   // `omit` names the address's own parameters (listHref's).
