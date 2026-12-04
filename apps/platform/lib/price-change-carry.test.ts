@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesToCarry, type ChangedLine } from "./price-change-carry";
+import { changesToCarry, markCarried, type ChangedLine } from "./price-change-carry";
 
 // The change in force, as the app reads it (review of PR 110 at c1d3396, S1;
 // Mark, 4 Dec 2026): a rental's most recently written period line on a live
@@ -50,6 +50,33 @@ describe("changesToCarry", () => {
       line({ charge_id: "c3", id: "c", kind: "credit", created_at: "2026-12-03T10:00:00Z", amount: -90_000 }),
     ];
     expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
+  });
+
+  // Review of PR 110 (last round): a credit line takes back part of an
+  // earlier charge; it is not a price, so it never decides the change in
+  // force, nor is it marked as carrying one.
+  it("a credit line is not a price line: a later partial credit on the rental leaves the change in force", () => {
+    const lines = [
+      changed({ charge_id: "c1", id: "a", created_at: "2026-12-01T10:00:00Z" }),
+      // Later than the changed line, on a charge being re-priced, and not
+      // taking it back whole (a different amount).
+      line({ charge_id: "c2", id: "b", kind: "credit", created_at: "2026-12-02T10:00:00Z", amount: -10_000 }),
+    ];
+    expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
+  });
+
+  it("a credit line is not a price line: one with a ratio on it carries nothing", () => {
+    const lines = [changed({ kind: "credit", amount: -60_000 })];
+    expect(carryOf(lines).size).toBe(0);
+  });
+
+  it("markCarried leaves a credit line unmarked", () => {
+    const credit: Record<string, unknown> = { kind: "credit", amount: "-10000", snapshot: { id: "l1" } };
+    const period: Record<string, unknown> = { kind: "period", amount: "45000", snapshot: { id: "l1" } };
+    markCarried([credit, period], new Map([["l1", BigInt(15_000)]]));
+    expect(credit).not.toHaveProperty("price_change_carried");
+    expect(credit).not.toHaveProperty("price_change_off");
+    expect(period).toMatchObject({ price_change_carried: true, price_change_off: "15000" });
   });
 
   it("a line on a void charge is left out", () => {
