@@ -1,0 +1,209 @@
+/**
+ * The order functions' refusals in words (Phase 3 stage 9). Every order
+ * function answers `{ ok: false, reason }` with nothing written (a hold that
+ * ran out stays settled); the screens never guess what the database would
+ * say, they show what it said. Each reason the Phase 3 migrations return is
+ * named here once, with the message key it is shown under
+ * (`OrderActions.refusal.<key>`); a reason not on the list is shown as
+ * "refused" with the reason's own code, so nothing is ever silent.
+ *
+ * The overlap refusal (§8 row 9: "This vehicle is booked from … (order
+ * #…)") needs the booking in the way. create_order() names only the line,
+ * so the screen asks the hover card's read (product_orders) which of the
+ * product's orders holds the unit over those dates: `overlapOf()`.
+ */
+
+/** Every reason an order, ledger or rental-change function answers. */
+export const refusalReasons = [
+  // Every function
+  "not_allowed",
+  "not_found",
+  "try_again",
+  "not_booked",
+  "hold_expired",
+  "stale",
+  "bookings_changed",
+  // Booking and stock
+  "unit_taken",
+  "unit_twice",
+  "unavailable",
+  "nothing_to_reserve",
+  "not_reservable",
+  "not_held",
+  "not_draft",
+  "not_assignable",
+  "too_many_lines",
+  "customer_needed",
+  "customer_not_found",
+  "coupon_not_valid",
+  "coupon_used_up",
+  "coupon_refused",
+  "cant_be_priced",
+  "not_listed",
+  "cap_reached",
+  // Status
+  "blocked",
+  "before_pickup_time",
+  "nothing_to_pick_up",
+  "location_needed",
+  "location_not_found",
+  "stock_below_zero",
+  "not_out",
+  "not_returned",
+  "in_the_future",
+  "before_pickup",
+  "late_charge_needed",
+  "late_charge",
+  "not_late",
+  "charge_has_money",
+  "open_balance",
+  "open_chargeback",
+  "credit",
+  "deposit_held",
+  "not_archived",
+  "too_early_for_no_show",
+  "unit_is_out",
+  // Edits
+  "not_editable",
+  "not_cancellable",
+  "last_rental",
+  "not_canceled",
+  "not_restorable",
+  "picked_up",
+  "pickup_moved",
+  // Rental changes
+  "not_extendable",
+  "not_later",
+  "not_early",
+  "early_return",
+  "rental_overdue",
+  "same_unit",
+  "wrong_location",
+  "unit_not_found",
+  "unit_not_active",
+  "unit_busy",
+  "unit_not_in_fleet",
+  "unchanged",
+  "charges_changed",
+  "later_periods_needed",
+  "no_later_periods",
+  "difference_needed",
+  // Ledger
+  "overpayment",
+  "order_archived",
+  "idempotency_key_required",
+  "refund_exceeds_payment",
+  "refund_credit_first",
+  "invalid_payment",
+  "invalid_charge",
+  "invalid_deposit",
+  "deposit_exceeded",
+  "no_credit",
+  "already_charged_back",
+  "already_reversed",
+  "chargeback_exceeds_payment",
+  "write_off_not_kept",
+  "credit_refunded",
+  // An error the database raised, and an answer lost on the way
+  "server_error",
+  "no_answer",
+  "off_step",
+  // A return dated before now (20261207000100)
+  "back_dated_not_allowed",
+  "reason_needed",
+  // A manual swap price without staff_can_change_price (the deposit
+  // follow-up's swap_rental_unit; words here first, re-check of PR 106)
+  "price_change_not_allowed",
+  // Checked before anything is sent
+  "dates_invalid",
+  "invalid_request",
+  "invalid_customer",
+] as const;
+export type RefusalReason = (typeof refusalReasons)[number];
+
+export function isKnownRefusal(reason: string): reason is RefusalReason {
+  return (refusalReasons as readonly string[]).includes(reason);
+}
+
+/**
+ * What the screen shows for a refusal: a known reason's own message, with
+ * the values the answer carried that the message uses; anything else as
+ * "refused (reason)".
+ */
+export type RefusalWords =
+  | { key: RefusalReason; values: Record<string, string | number> }
+  | { key: "unknown"; values: { reason: string } };
+
+/**
+ * A refusal answer, as the order functions return it (extra keys are the
+ * reason's own details: "late_from", "open", "left", "blockers", …).
+ */
+export type RefusalAnswer = { ok: false; reason: string } & Record<
+  string,
+  unknown
+>;
+
+/** The details a message shows, already formatted by the caller where they are times or money. */
+export function refusalWords(
+  answer: RefusalAnswer,
+  format: {
+    time: (iso: string) => string;
+    money: (minor: number) => string;
+  },
+): RefusalWords {
+  const { reason } = answer;
+  if (!isKnownRefusal(reason)) return { key: "unknown", values: { reason } };
+  const values: Record<string, string | number> = {};
+  if (typeof answer.late_from === "string")
+    values.time = format.time(answer.late_from);
+  for (const key of ["open", "left", "amount"] as const) {
+    const v = answer[key];
+    if (typeof v === "number" || (typeof v === "string" && /^-?\d+$/.test(v)))
+      values[key] = format.money(Number(v));
+  }
+  if (typeof answer.order_number === "number")
+    values.number = answer.order_number;
+  return { key: reason, values };
+}
+
+// ------------------------------------------------------------ the overlap
+
+/** One of the product's orders over the line's dates (product_orders). */
+export type OverlapCandidate = {
+  order_id: string;
+  number: number | null;
+  pickup_at: string;
+  return_at: string;
+  units: { unit_id: string; plate?: string | null }[];
+};
+
+export type Overlap = {
+  orderId: string;
+  number: number | null;
+  startsAt: string;
+  endsAt: string;
+};
+
+/**
+ * The booking in the way of a line refused as taken. product_orders()
+ * already answers only the orders whose blocks (buffers included) overlap
+ * the dates asked, so this picks among them: the order holding the named
+ * unit when one was named, else the first by pickup. Null when there is
+ * none (the unit may be in downtime, or the other booking ended meanwhile).
+ */
+export function overlapOf(
+  candidates: readonly OverlapCandidate[],
+  unitId?: string | null,
+): Overlap | null {
+  const first = candidates
+    .filter((c) => !unitId || c.units.some((u) => u.unit_id === unitId))
+    .sort((a, b) => Date.parse(a.pickup_at) - Date.parse(b.pickup_at))[0];
+  return first
+    ? {
+        orderId: first.order_id,
+        number: first.number,
+        startsAt: first.pickup_at,
+        endsAt: first.return_at,
+      }
+    : null;
+}

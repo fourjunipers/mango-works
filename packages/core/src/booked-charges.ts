@@ -225,16 +225,24 @@ export function planBookedCharges(request: DiscountRequest): BookedPlan {
     lines: draft.lines,
     discounts: [],
     credits: index === 0 ? base.credits : [],
+    // A deposit per vehicle stays per vehicle on the first charge (stage 9):
+    // it holds the first month of every rental, so the same vehicles and
+    // quantities ask for the same amount, and each line keeps its own
+    // deposit (lineDeposits), which tells one rental's deposit from
+    // another's on the order. Any other deposit is the whole booking's,
+    // fixed on the first charge.
     deposit:
       index === 0
-        ? {
-            shop: base.deposit.shop,
-            customer: null,
-            order:
-              deposit > ZERO
-                ? { mode: "fixed_per_order", amount: deposit }
-                : { mode: "none" },
-          }
+        ? whole.deposit.setting.mode === "per_product"
+          ? base.deposit
+          : {
+              shop: base.deposit.shop,
+              customer: null,
+              order:
+                deposit > ZERO
+                  ? { mode: "fixed_per_order", amount: deposit }
+                  : { mode: "none" },
+            }
         : { shop: { mode: "none" }, customer: null, order: { mode: "none" } },
   }));
 

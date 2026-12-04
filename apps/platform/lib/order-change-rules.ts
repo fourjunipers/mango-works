@@ -1,0 +1,304 @@
+/**
+ * The pure rules behind the order page's priced changes (Phase 3 stage 9;
+ * lib/order-changes.ts builds the requests with them). No database, no
+ * price: which time is late, where an extension's month charges start and
+ * end, which charges a date change or a cancel re-prices, and what a swap's
+ * pricing option charges for the new bike. Every amount is `bigint` minor
+ * units; every time a Date.
+ */
+import { LONG_RENTAL_DAYS } from "@mango/core/booked-charges";
+import { divideHalfUp } from "@mango/core/price-list";
+import { vatFor, type DepositSetting } from "@mango/core/quote";
+import type { Json } from "@mango/core/quote-snapshot";
+import type { SentCharge } from "@mango/booking/order-edits";
+import { rentalDays } from "@mango/core/rental-days";
+import type { SwapAmounts } from "@mango/core/rental-period";
+import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
+
+const ZERO = BigInt(0);
+
+/**
+ * Late = the recorded return is after the booked end plus the shop's grace
+ * (return_rental(), edit_return_time(): `late_return_grace_minutes`).
+ */
+export function isLate(
+  endsAt: Date,
+  returnedAt: Date,
+  graceMinutes: number,
+): boolean {
+  return returnedAt.getTime() > endsAt.getTime() + graceMinutes * 60_000;
+}
+
+/** When a return becomes late. */
+export function lateFrom(endsAt: Date, graceMinutes: number): Date {
+  return new Date(endsAt.getTime() + graceMinutes * 60_000);
+}
+
+/**
+ * The periods an extension bills, one charge each (plan §6.1, decisions 3
+ * and 17): a rental that comes to more than 30 days runs in month periods
+ * date to date from its own pickup, so the added time is cut at each month
+ * boundary it crosses; a shorter rental's extension is one period. Each
+ * runs from the end before it, the first from the old end.
+ */
+export function extensionPeriods(input: {
+  rentalStart: Date;
+  wasEnd: Date;
+  newEnd: Date;
+  timeZone: string;
+}): { start: Date; end: Date }[] {
+  const { rentalStart, wasEnd, newEnd, timeZone } = input;
+  if (newEnd.getTime() <= wasEnd.getTime())
+    throw new RangeError("An extension ends after the rental's end");
+  const long =
+    rentalDays(rentalStart, newEnd, { timeZone }) > LONG_RENTAL_DAYS;
+  if (!long) return [{ start: wasEnd, end: newEnd }];
+  const wall = toWallClock(rentalStart, timeZone);
+  const cuts: Date[] = [];
+  for (let month = 1; month <= 1200; month++) {
+    const at = fromWallClock(addWallMonths(wall, month), timeZone);
+    if (at.getTime() >= newEnd.getTime()) break;
+    if (at.getTime() > wasEnd.getTime()) cuts.push(at);
+  }
+  const edges = [wasEnd, ...cuts, newEnd];
+  return edges.slice(0, -1).map((start, i) => ({ start, end: edges[i + 1] }));
+}
+
+/** A charge as an edit sees it: its kind, and the rentals its lines bill. */
+export type ChargeBilling = {
+  id: string;
+  kind: string;
+  rentalIds: readonly (string | null)[];
+};
+
+/** The charge kinds that bill a booking's rentals before pickup. */
+export const repricedKinds = [
+  "booking",
+  "period",
+  "addition",
+  "difference",
+] as const;
+
+/**
+ * The charges an edit re-prices and the rentals it prices again (stage 5's
+ * edits: change_rental_dates, cancel_rental, swap_order_coupon): every
+ * booking, period, addition or difference charge with a line on one of the
+ * rentals changed, and, since such a charge also bills other rentals, every
+ * charge billing those, until nothing new is found. The edit's new quote is
+ * then of exactly those rentals (less the cancelled ones), so a charge is
+ * never half re-priced. Extension, late, swap and early-return charges are
+ * never re-priced here: they come after pickup, which an edit is before.
+ */
+export function repricedSet(
+  charges: readonly ChargeBilling[],
+  changed: readonly string[],
+): { chargeIds: string[]; rentalIds: string[] } {
+  const kinds = repricedKinds as readonly string[];
+  const billing = charges.filter((c) => kinds.includes(c.kind));
+  const rentals = new Set(changed);
+  const chosen = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const c of billing) {
+      if (chosen.has(c.id)) continue;
+      if (c.rentalIds.some((r) => r !== null && rentals.has(r))) {
+        chosen.add(c.id);
+        grew = true;
+        for (const r of c.rentalIds) if (r !== null) rentals.add(r);
+      }
+    }
+  }
+  return {
+    chargeIds: billing.filter((c) => chosen.has(c.id)).map((c) => c.id),
+    rentalIds: [...rentals],
+  };
+}
+
+/** A swap's pricing option, as the shop allows (products-redesign §9.19). */
+export type SwapOption = "remainder" | "prorated" | "no_charge" | "manual";
+
+/**
+ * What the new bike's period is charged before the old bike's unused part
+ * is set against it (settleSwap): "remainder" the new bike's remainder (at
+ * the customer's discount when the shop keeps it), "prorated" the unused
+ * part plus the prorated difference, "no charge" just the unused part (the
+ * customer pays nothing more), "manual" the unused part plus what staff
+ * typed (the extra, which may be below 0). Never below 0.
+ */
+export function swapNewCharged(
+  amounts: Pick<
+    SwapAmounts,
+    "unusedCharged" | "remainder" | "proratedDifference"
+  >,
+  option: SwapOption,
+  keepDiscount: boolean,
+  manualExtra: bigint = ZERO,
+): bigint {
+  let charged: bigint;
+  switch (option) {
+    case "remainder":
+      charged = keepDiscount
+        ? amounts.remainder.keepDiscount.newCharged
+        : amounts.remainder.fullPrice.newCharged;
+      break;
+    case "prorated":
+      charged = amounts.unusedCharged + amounts.proratedDifference.amount;
+      break;
+    case "no_charge":
+      charged = amounts.unusedCharged;
+      break;
+    case "manual":
+      charged = amounts.unusedCharged + manualExtra;
+      break;
+  }
+  return charged < ZERO ? ZERO : charged;
+}
+
+/**
+ * The staff discount that brings a line priced at `list` down to `target`:
+ * 0 when the target is the list price or above (a discount never raises a
+ * price; the line is then charged at its list).
+ */
+export function discountTo(list: bigint, target: bigint): bigint {
+  return target < list ? list - target : ZERO;
+}
+
+/**
+ * The deposit of charges added to an order that already asked its own
+ * (an addition, or a re-priced charge that is not the booking charge),
+ * by the setting in force (Mark, 3 Dec 2026; plan §6.4, decision 37: a
+ * deposit is asked once):
+ *  - none, or a fixed amount per order: nothing (the order asked it once,
+ *    on its booking charge);
+ *  - per vehicle: the new vehicles' own deposits (the setting as it is,
+ *    which puts each on its vehicle's line);
+ *  - a percentage: that percentage of the added vehicles' price only (what
+ *    each comes to, VAT included); nothing when only gear or services are
+ *    added.
+ * Returned as the deposit setting to price the added charge with.
+ */
+export function addedDeposit(
+  setting: DepositSetting,
+  vehicles: readonly { amount: bigint; taxRateBp: number | null }[],
+  taxInclusive: boolean,
+): DepositSetting {
+  switch (setting.mode) {
+    case "none":
+    case "fixed_per_order":
+      return { mode: "none" };
+    case "per_product":
+      return setting;
+    case "percent_of_order": {
+      const gross = vehicles.reduce(
+        (sum, v) =>
+          sum +
+          (taxInclusive || v.taxRateBp === null
+            ? v.amount
+            : vatFor(v.amount, v.taxRateBp, false).gross),
+        ZERO,
+      );
+      const amount = divideHalfUp(gross * BigInt(setting.percentBp), BigInt(10_000));
+      return amount > ZERO
+        ? { mode: "fixed_per_order", amount }
+        : { mode: "none" };
+    }
+  }
+}
+
+/**
+ * How far back "now" is sent (re-check of PR 106, Mark 3 Dec 2026): 30
+ * seconds, well inside the database's allowance below, so the time a
+ * request takes to arrive never carries it over that line.
+ */
+export const NOW_MARGIN_MS = 30_000;
+
+/**
+ * How far back a return needs no permission and no reason: the database's
+ * allowance (migration 20261207000100, `v_now - interval '2 minutes'`).
+ * The Return dialog asks a reason for a time picked further back.
+ */
+export const BACK_DATED_AFTER_MS = 120_000;
+
+/** "Now" as it is priced and sent: this clock less the margin. */
+export const nowSent = (now: Date = new Date()): Date =>
+  new Date(now.getTime() - NOW_MARGIN_MS);
+
+/**
+ * return_rental()'s request (the Return dialog). `asNow`: staff kept the
+ * dialog's "now", priced at `at` = now less the margin (nowSent()), which
+ * the database never sees as its future nor as back-dated.
+ *  - Now and on time even a margin from now: no time is sent and the
+ *    database records its own now (never before a pickup made a minute ago).
+ *  - Otherwise the time priced is sent, so both sides judge "late" on the
+ *    same moment: "now" in the margin before the grace runs out is then
+ *    on time at the time sent, never late_charge_needed for a charge the
+ *    dialog did not price.
+ *  - A time staff picked carries their reason (a return dated before now
+ *    needs one, and staff_can_edit_return_time).
+ *  - Late: the charge priced, or waived with a reason. Late with the late
+ *    time priced at 0 (`amount` 0: a few hours booked are billed a whole
+ *    day): `no_late_charge`, never a 0 charge or a waiver, whoever returns
+ *    it (Mark, 3 Dec 2026; migration 20261207000100).
+ */
+export function returnRequest(input: {
+  asNow: boolean;
+  at: Date;
+  now: Date;
+  lateFrom: Date;
+  late: boolean;
+  charge: unknown | null;
+  /** The late charge priced (minor units); 0: nothing to pay. */
+  amount?: number | null;
+  waiveReason: string | null;
+  reason: string | null;
+}): Record<string, unknown> {
+  const request: Record<string, unknown> = {};
+  const lateSoon = input.now.getTime() + NOW_MARGIN_MS > input.lateFrom.getTime();
+  if (!input.asNow || input.late || lateSoon)
+    request.returned_at = input.at.toISOString();
+  const reason = input.reason?.trim();
+  if (!input.asNow && reason) request.reason = reason;
+  if (input.late && input.amount === 0) {
+    request.no_late_charge = true;
+  } else if (input.late) {
+    const waive = input.waiveReason?.trim();
+    if (waive) request.waive_reason = waive;
+    else if (input.charge) request.late_charge = input.charge;
+  }
+  return request;
+}
+
+/**
+ * Charges as one, for editCharges()' comparison: their totals, VAT and
+ * deposits added, their rate groups added by rate, their lines together.
+ * Each figure is what store_charges() would keep for them separately.
+ */
+export function mergedCharge(
+  charges: readonly { total: string; tax_total: string; deposit?: string; rate_groups: Json; snapshot: Json; lines: Record<string, Json>[] }[],
+): SentCharge {
+  const big = (v: Json | undefined) => BigInt(typeof v === "string" || typeof v === "number" ? v : 0);
+  const groups = new Map<number | null, Record<string, bigint>>();
+  for (const c of charges)
+    for (const g of (c.rate_groups ?? []) as Record<string, Json>[]) {
+      const rate = typeof g.rate_bp === "number" ? g.rate_bp : null;
+      const at = groups.get(rate) ?? { base: ZERO, net: ZERO, vat: ZERO, gross: ZERO };
+      for (const k of ["base", "net", "vat", "gross"]) at[k] += big(g[k]);
+      groups.set(rate, at);
+    }
+  return {
+    kind: "booking",
+    priced_at: "",
+    total: charges.reduce((s, c) => s + BigInt(c.total), ZERO).toString(),
+    tax_total: charges.reduce((s, c) => s + BigInt(c.tax_total), ZERO).toString(),
+    deposit: charges.reduce((s, c) => s + BigInt(c.deposit ?? "0"), ZERO).toString(),
+    rate_groups: [...groups].map(([rate_bp, g]) => ({
+      rate_bp,
+      base: g.base.toString(),
+      net: g.net.toString(),
+      vat: g.vat.toString(),
+      gross: g.gross.toString(),
+    })),
+    snapshot: charges[0]?.snapshot ?? {},
+    lines: charges.flatMap((c) => c.lines),
+  };
+}

@@ -6,7 +6,8 @@ import { writeFakeCamera } from "./e2e/fake-camera";
 // workflow's environment in CI.
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-const port = 3300;
+// E2E_PORT: a worktree with its own server (another worktree may hold 3300).
+const port = Number(process.env.E2E_PORT ?? 3300);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${port}`;
 
 // A deployed preview (PLAYWRIGHT_BASE_URL) is reached over the internet and

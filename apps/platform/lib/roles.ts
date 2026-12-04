@@ -18,7 +18,16 @@ export const staffTabs = [
   "new-order",
   "maintenance",
 ] as const;
-export type StaffTab = (typeof staffTabs)[number];
+
+/**
+ * Every staff page reached as a tab. The Price check (Phase 2 stage 11)
+ * stays after Phase 3 as a quick-quote tool (docs/phase-3-plan.md §9.1); it
+ * moved to /price-check when New order took /new-order (stage 9). It is a
+ * tab for mechanics and drivers (counts only), and a link from New order
+ * for everyone else.
+ */
+export const staffPages = [...staffTabs, "price-check"] as const;
+export type StaffTab = (typeof staffPages)[number];
 
 /** Desktop-admin areas beside the tabs. */
 export type AdminArea =
@@ -38,12 +47,12 @@ const tabsByRole: Record<Role, readonly StaffTab[]> = {
   manager: staffTabs,
   staff: staffTabs,
   // Mechanics work on bikes: maintenance, plus what's due today, and what
-  // is free for some dates (the Price check, route /new-order, counts only; Phase 2
+  // is free for some dates (the Price check, route /price-check, counts only; Phase 2
   // stage 11, the owner's answer of 20 Nov 2026).
-  mechanic: ["dashboard", "new-order", "maintenance"],
+  mechanic: ["dashboard", "price-check", "maintenance"],
   // Drivers: today's deliveries and collections, the orders behind them,
   // and what is free (counts only).
-  driver: ["dashboard", "orders", "new-order"],
+  driver: ["dashboard", "orders", "price-check"],
 };
 
 /** The tabs a role sees, in tab-bar order. */
@@ -57,6 +66,8 @@ export function homeTab(role: Role): StaffTab {
 }
 
 export function canSeeTab(role: Role, tab: string): tab is StaffTab {
+  // Every role may open the Price check (owners, managers and staff from New order).
+  if (tab === "price-check") return true;
   return (tabsByRole[role] as readonly string[]).includes(tab);
 }
 

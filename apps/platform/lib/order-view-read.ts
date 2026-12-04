@@ -579,6 +579,10 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
         : { action: "write_off", disabledReason: "no_credit" },
     );
   if (openOrder) more.push({ action: "add_products" });
+  // The coupon changes only on a held or draft order (swap_order_coupon).
+  if (status === "held" || status === "draft") more.push({ action: "coupon" });
+  if (status === "archived" && read.may.archive)
+    more.push({ action: "unarchive" });
   if (status === "reserved") more.push({ action: "unreserve" });
   if (
     read.may.revert &&

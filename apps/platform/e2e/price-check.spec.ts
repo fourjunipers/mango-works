@@ -1,5 +1,5 @@
 /**
- * The Price check tab (route /new-order), at 375 px and 1280 px: Phase 2
+ * The Price check tab (route /price-check), at 375 px and 1280 px: Phase 2
  * stage 11, in its compact layout (20 Nov 2026).
  *
  *  - One card: the dates, the location and the channel on top, one search
@@ -107,7 +107,7 @@ async function check(
   channel: Channel,
   product: string,
 ) {
-  await page.goto("/bsr/new-order");
+  await page.goto("/bsr/price-check");
   await page.getByLabel("Pickup", { exact: true }).fill(pickup);
   await page.getByLabel("Return", { exact: true }).fill(dropoff);
   await page.getByLabel("Booked from").selectOption({ label: channel });
@@ -153,7 +153,7 @@ test("one compact card: it says it books nothing, fits the screen, and the free 
     expect(short, "the seed's shortage").toBeTruthy();
 
     await signIn(page, demo.bsrOwner);
-    await page.goto("/bsr/new-order");
+    await page.goto("/bsr/price-check");
     await expect(
       page.getByRole("heading", { level: 1, name: "Price check" }),
     ).toBeVisible();
@@ -221,7 +221,7 @@ test("the search finds by name, kind or category, keeps recent ones as chips, an
   const second = booked.find((b) => b.name !== first)!.name;
 
   await signIn(page, demo.bsrOwner);
-  await page.goto("/bsr/new-order");
+  await page.goto("/bsr/price-check");
   const box = await searchBox(page);
 
   // By kind: every match is a motorbike.
@@ -245,13 +245,13 @@ test("the search finds by name, kind or category, keeps recent ones as chips, an
   await expect(result(page, first)).toBeVisible();
 
   // Without the scripts (or Enter with nothing picked), the text goes as q.
-  await page.goto(`/bsr/new-order?q=${encodeURIComponent(first)}`);
+  await page.goto(`/bsr/price-check?q=${encodeURIComponent(first)}`);
   await expect(result(page, first)).toBeVisible();
-  await page.goto("/bsr/new-order?q=motorbike");
+  await page.goto("/bsr/price-check?q=motorbike");
   await expect(
     page.locator("[data-result]").getByRole("link").first(),
   ).toBeVisible();
-  await page.goto("/bsr/new-order?q=zzzz-nothing");
+  await page.goto("/bsr/price-check?q=zzzz-nothing");
   await expect(page.locator("[data-result]")).toContainText(
     "Nothing matches “zzzz-nothing”.",
   );
@@ -385,7 +385,7 @@ for (const who of ["bsrMechanic", "bsrDriver"] as const) {
     const { booked } = await seeded();
     const name = booked[0].name;
     await signIn(page, demo[who]);
-    await page.goto("/bsr/new-order");
+    await page.goto("/bsr/price-check");
     await expect(page.locator("[data-result]")).toContainText(
       "Find a product to see how many are free for these dates.",
     );
@@ -412,7 +412,7 @@ test("the owner's page as the server sends it does hold the price (so the check 
 }) => {
   const { booked } = await seeded();
   await signIn(page, demo.bsrOwner);
-  await page.goto("/bsr/new-order");
+  await page.goto("/bsr/price-check");
   await pick(page, booked[0].name);
   const sent = await (await page.request.get(page.url())).text();
   for (const marker of priceMarkers) expect(sent, marker).toContain(marker);

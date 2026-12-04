@@ -23,6 +23,7 @@ import {
   type CouponSettings,
   type CouponUses,
   type DiscountDecision,
+  type DiscountRequest,
   type ReturningCustomerSettings,
 } from "@mango/core/discounts";
 import type { BookingChannel } from "@mango/core/booking-rules";
@@ -231,11 +232,27 @@ export type DiscountsDecided = {
  * booking, an online booking and a price check are all judged the same way.
  */
 export function decideFor(asked: DiscountsAsked): DiscountsDecided {
+  const decision = decideDiscounts(discountRequestOf(asked));
+  return {
+    decision,
+    quote:
+      decision.outcome === "cant_price"
+        ? asked.quote
+        : { ...asked.quote, discounts: decision.discounts },
+  };
+}
+
+/**
+ * decideDiscounts()'s request for an invoice, as decideFor() asks it. Also
+ * what planBookedCharges() takes (stage 9: a booking made at the counter is
+ * split into month charges the same way it is judged).
+ */
+export function discountRequestOf(asked: DiscountsAsked): DiscountRequest {
   const types = new Map(
     asked.pricing.products.map((row) => [row.product_id, row.product_type]),
   );
   const found = couponFoundOf(asked.coupon ?? null);
-  const decision = decideDiscounts({
+  return {
     quote: asked.quote,
     productTypes: Object.fromEntries(
       asked.quote.lines.flatMap((line) => {
@@ -251,13 +268,6 @@ export function decideFor(asked: DiscountsAsked): DiscountsDecided {
     coupon: codeGiven(asked.code) ? { code: asked.code, found } : null,
     returningCustomer: returningCustomerOf(asked.pricing.settings),
     completedRentals: asked.completedRentals ?? 0,
-  });
-  return {
-    decision,
-    quote:
-      decision.outcome === "cant_price"
-        ? asked.quote
-        : { ...asked.quote, discounts: decision.discounts },
   };
 }
 

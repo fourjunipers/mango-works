@@ -151,6 +151,7 @@ export function OrderHeader({
           <Button
             className="h-11 flex-1 px-4 sm:h-9 sm:flex-none"
             variant={main.action === "restore" ? "outline" : "default"}
+            data-testid="main-action"
             onClick={() => onMainAction?.(main)}
           >
             {mainLabel}

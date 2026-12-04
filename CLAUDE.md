@@ -102,6 +102,8 @@ A booking reads prices before its transaction and never locks a pricing row, a p
 | Staging | Separate free project | Branches under test, pushed by hand |
 | Live | Today's Bike-Booking project (also runs the marketplace) | Only from `main` |
 
+Local Supabase stacks: a build chat stops its stack once its PR is merged; a review chat stops its stack when it gives its final MERGE verdict. Idle stacks keep running and use RAM (Mark, 3 Dec 2026).
+
 Never push migrations to live from a branch. Stripe stays in test mode until the owner says otherwise. Never commit secrets: keys live in each app's `.env.local` (git-ignored), and each app's `.env.example` lists every variable.
 
 ## Not tied to Supabase: the Neon move

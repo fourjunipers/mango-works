@@ -188,3 +188,19 @@ export async function chooseDeposit(
     page.off("dialog", accept);
   }
 }
+
+/**
+ * The service role's client on the platform schema, for the few browser
+ * test set-ups no screen offers (stage 9: a hold run out, a provider's
+ * deposit rows, giving test orders back). Null without the key (a deploy
+ * preview): the
+ * tests that need it skip themselves.
+ */
+export function serviceDb() {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key || process.env.PLAYWRIGHT_BASE_URL) return null;
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
+    db: { schema: "platform" },
+    auth: { persistSession: false },
+  });
+}

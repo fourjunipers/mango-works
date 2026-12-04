@@ -1,0 +1,310 @@
+/**
+ * Phase 3 stage 9's pure rules: a refusal in words (lib/order-refusals.ts),
+ * the booking in the way of an overlap, New order's draft
+ * (lib/new-order-draft.ts) and the order page's dialogs (lib/order-page.ts).
+ */
+import { describe, expect, it } from "vitest";
+import {
+  applyToAll,
+  defaultDates,
+  draftProblem,
+  newLineDates,
+  pricedDraftOf,
+  stepOf,
+  type DraftLine,
+  type NewOrderDraft,
+} from "./new-order-draft";
+import {
+  depositSourcesOf,
+  holdRanOut,
+  revertChoices,
+} from "./order-page";
+import {
+  isKnownRefusal,
+  overlapOf,
+  refusalReasons,
+  refusalWords,
+} from "./order-refusals";
+import type { RentalView } from "./order-view";
+import en from "../messages/en.json";
+import th from "../messages/th.json";
+
+const fmt = { time: (iso: string) => `T(${iso})`, money: (m: number) => `M(${m})` };
+const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+describe("refusals in words", () => {
+  it("has English and Thai words for every reason the functions answer", () => {
+    for (const reason of refusalReasons) {
+      expect(en.OrderActions.refusal, reason).toHaveProperty(reason);
+      expect(th.OrderActions.refusal, reason).toHaveProperty(reason);
+    }
+    for (const key of ["overlap", "overlapHeld", "unknown"])
+      expect(th.OrderActions.refusal).toHaveProperty(key);
+  });
+
+  it("shows an unknown reason by its code, never silently", () => {
+    expect(isKnownRefusal("something_new")).toBe(false);
+    expect(refusalWords({ ok: false, reason: "something_new" }, fmt)).toEqual({
+      key: "unknown",
+      values: { reason: "something_new" },
+    });
+  });
+
+  it("carries the details a message uses, formatted", () => {
+    expect(
+      refusalWords(
+        { ok: false, reason: "late_charge_needed", late_from: "2026-12-02T05:00:00Z" },
+        fmt,
+      ),
+    ).toEqual({ key: "late_charge_needed", values: { time: "T(2026-12-02T05:00:00Z)" } });
+    expect(refusalWords({ ok: false, reason: "overpayment", open: 50000 }, fmt).values).toEqual({
+      open: "M(50000)",
+    });
+    expect(refusalWords({ ok: false, reason: "deposit_exceeded", left: "2000" }, fmt).values).toEqual({
+      left: "M(2000)",
+    });
+  });
+});
+
+describe("the booking in the way", () => {
+  const rows = [
+    {
+      order_id: "b",
+      number: 12,
+      pickup_at: "2026-12-05T03:00:00Z",
+      return_at: "2026-12-07T03:00:00Z",
+      units: [{ unit_id: "u2", plate: "2กข" }],
+    },
+    {
+      order_id: "a",
+      number: 11,
+      pickup_at: "2026-12-04T03:00:00Z",
+      return_at: "2026-12-06T03:00:00Z",
+      units: [{ unit_id: "u1", plate: "1กข" }],
+    },
+  ];
+
+  it("is the order holding the named unit", () => {
+    expect(overlapOf(rows, "u2")).toEqual({
+      orderId: "b",
+      number: 12,
+      startsAt: "2026-12-05T03:00:00Z",
+      endsAt: "2026-12-07T03:00:00Z",
+    });
+  });
+
+  it("is the first by pickup when no unit was named, and none when the read has none", () => {
+    expect(overlapOf(rows)?.number).toBe(11);
+    expect(overlapOf(rows, "u9")).toBeNull();
+    expect(overlapOf([])).toBeNull();
+  });
+});
+
+const line = (more: Partial<DraftLine> = {}): DraftLine => ({
+  productId: ID(1),
+  pickupAt: "2026-12-05T03:00:00.000Z",
+  returnAt: "2026-12-06T03:00:00.000Z",
+  quantity: 1,
+  unitId: null,
+  parent: null,
+  ...more,
+});
+
+const draft = (more: Partial<NewOrderDraft> = {}): NewOrderDraft => ({
+  channel: "walk_in",
+  locationId: ID(9),
+  customerId: null,
+  notes: null,
+  couponCode: null,
+  lines: [line()],
+  ...more,
+});
+
+describe("New order's draft", () => {
+  it("is sendable when every line has a product, a return after its pickup and a quantity", () => {
+    expect(draftProblem(draft())).toBeNull();
+    expect(draftProblem(draft({ lines: [] }))).toBe("nothing_to_reserve");
+    expect(draftProblem(draft({ locationId: "x" }))).toBe("location_needed");
+    expect(
+      draftProblem(draft({ lines: [line({ returnAt: "2026-12-05T03:00:00.000Z" })] })),
+    ).toBe("dates_invalid");
+    expect(draftProblem(draft({ lines: [line({ quantity: 0 })] }))).toBe("invalid_request");
+    expect(draftProblem(draft({ lines: [line({ quantity: 1001 })] }))).toBe("invalid_request");
+    expect(draftProblem(draft({ lines: Array.from({ length: 201 }, () => line()) }))).toBe(
+      "too_many_lines",
+    );
+  });
+
+  it("lets an extra name only an earlier line", () => {
+    expect(draftProblem(draft({ lines: [line(), line({ parent: 0 })] }))).toBeNull();
+    expect(draftProblem(draft({ lines: [line({ parent: 0 })] }))).toBe("invalid_request");
+    expect(draftProblem(draft({ lines: [line(), line({ parent: 1 })] }))).toBe("invalid_request");
+  });
+
+  it("copies one line's dates to every line with apply to all, keeping the rest", () => {
+    const lines = [
+      line({ pickupAt: "2026-12-10T03:00:00.000Z", returnAt: "2026-12-12T03:00:00.000Z" }),
+      line({ productId: ID(2), quantity: 3 }),
+    ];
+    const all = applyToAll(lines, 0);
+    expect(all.map((l) => [l.pickupAt, l.returnAt])).toEqual([
+      ["2026-12-10T03:00:00.000Z", "2026-12-12T03:00:00.000Z"],
+      ["2026-12-10T03:00:00.000Z", "2026-12-12T03:00:00.000Z"],
+    ]);
+    expect(all[1]).toMatchObject({ productId: ID(2), quantity: 3 });
+  });
+
+  it("gives a new line the first line's dates", () => {
+    const fallback = { pickupAt: "A", returnAt: "B" };
+    expect(newLineDates([], fallback)).toEqual(fallback);
+    expect(newLineDates([line()], fallback)).toEqual({
+      pickupAt: "2026-12-05T03:00:00.000Z",
+      returnAt: "2026-12-06T03:00:00.000Z",
+    });
+  });
+
+  it("starts the first line on the next step of the shop's clock, in its time zone", () => {
+    // 09:07 in Bangkok (02:07 UTC).
+    const now = new Date("2026-12-02T02:07:00Z");
+    expect(defaultDates(now, "Asia/Bangkok", 15)).toEqual({
+      pickupAt: "2026-12-02T02:15:00.000Z",
+      returnAt: "2026-12-03T02:15:00.000Z",
+    });
+    expect(defaultDates(now, "Asia/Bangkok", 60).pickupAt).toBe("2026-12-02T03:00:00.000Z");
+    expect(defaultDates(now, "Asia/Bangkok", 1).pickupAt).toBe("2026-12-02T02:08:00.000Z");
+    // New York, across the end of daylight saving (1 Nov 2026, 02:00).
+    const ny = defaultDates(new Date("2026-10-31T16:00:00Z"), "America/New_York", 30);
+    expect(ny.pickupAt).toBe("2026-10-31T16:30:00.000Z");
+    expect(ny.returnAt).toBe("2026-11-01T17:30:00.000Z");
+  });
+
+  it("uses only the listed time steps", () => {
+    expect([1, 5, 10, 15, 30, 60].map(stepOf)).toEqual([1, 5, 10, 15, 30, 60]);
+    expect(stepOf(7)).toBe(15);
+    expect(stepOf(0)).toBe(15);
+  });
+
+  it("shows what will be stored: the planned charges added up, the deposit apart, each long rental's months its own", () => {
+    const priced = (total: number, deposit = 0) => ({
+      ok: true as const,
+      lines: [
+        {
+          id: "0",
+          productId: ID(1),
+          quantity: 1,
+          parentLineId: null,
+          includedQuantity: 0,
+          chargedQuantity: 1,
+          unit: { amount: BigInt(total), basis: { kind: "flat" } } as never,
+          listPrice: BigInt(total + 100),
+          seasons: [],
+          seasonPrice: BigInt(total + 100),
+          discounts: [],
+          discount: BigInt(100),
+          amount: BigInt(total),
+          taxRateBp: 700,
+        },
+      ],
+      taxGroups: [{ rateBp: 700, base: BigInt(total), net: BigInt(total - 70), vat: BigInt(70), gross: BigInt(total) }],
+      nonTaxable: BigInt(0),
+      totals: {
+        listPrice: BigInt(total + 100),
+        seasons: BigInt(0),
+        discount: BigInt(100),
+        credit: BigInt(0),
+        net: BigInt(total - 70),
+        vat: BigInt(70),
+        total: BigInt(total),
+      },
+      deposit: { amount: BigInt(deposit), setting: { mode: "none" as const }, from: "shop" as const },
+    });
+    const shown = pricedDraftOf(
+      {
+        // One quote of the whole booking rounds differently: never shown.
+        quote: priced(3001, 500000),
+        priced: [
+          { kind: "booking", dueAt: new Date("2026-12-05T03:00:00Z"), quote: priced(1000, 500000), rentalLineId: null },
+          { kind: "period", dueAt: new Date("2027-01-05T03:00:00Z"), quote: priced(2000), rentalLineId: "0" },
+          { kind: "period", dueAt: new Date("2027-01-09T03:00:00Z"), quote: priced(2000), rentalLineId: "1" },
+          { kind: "period", dueAt: new Date("2027-02-05T03:00:00Z"), quote: priced(2000), rentalLineId: "0" },
+        ],
+        coupon: { applied: true },
+        couponUse: { amount: BigInt(100) },
+        taxInclusive: true,
+      },
+      { lines: [line()] },
+    );
+    expect(shown).toEqual({
+      lines: [{ amount: 7000, listPrice: 7400, discount: 400 }],
+      total: 7000,
+      net: 7000 - 4 * 70,
+      vat: [{ rateBp: 700, amount: 4 * 70 }],
+      taxInclusive: true,
+      deposit: 500000,
+      charges: [
+        { kind: "booking", dueAt: "2026-12-05T03:00:00.000Z", total: 1000, line: null, month: null },
+        { kind: "period", dueAt: "2027-01-05T03:00:00.000Z", total: 2000, line: 0, month: 2 },
+        { kind: "period", dueAt: "2027-01-09T03:00:00.000Z", total: 2000, line: 1, month: 2 },
+        { kind: "period", dueAt: "2027-02-05T03:00:00.000Z", total: 2000, line: 0, month: 3 },
+      ],
+      coupon: { applied: true, amount: 100 },
+    });
+  });
+});
+
+const rentalView = (id: string, stage: RentalView["stage"]): RentalView => ({
+  id,
+  productId: "p",
+  productName: `Bike ${id}`,
+  plate: `P-${id}`,
+  stage,
+  overdue: false,
+  atRisk: false,
+  shortage: false,
+  pickupAt: "2026-12-05T03:00:00Z",
+  returnAt: "2026-12-06T03:00:00Z",
+  pickedUpAt: null,
+  returnedAt: null,
+  days: 1,
+  lines: [],
+  total: 0,
+  actions: [],
+});
+
+describe("the order page's dialogs", () => {
+  it("draws a deposit return or keep on what is left of each deposit taken", () => {
+    const rows = [
+      { id: "in1", kind: "deposit_in", amount: 5000, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+      { id: "out1", kind: "deposit_out", amount: 2000, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "cap1", kind: "deposit_capture", amount: 1000, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "in2", kind: "deposit_in", amount: 3000, deposit_source_id: null, received_at: "2026-12-03T00:00:00Z" },
+      { id: "out2", kind: "deposit_out", amount: 3000, deposit_source_id: "in2", received_at: "2026-12-04T00:00:00Z" },
+      { id: "pay", kind: "payment", amount: 9999, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+    ];
+    expect(depositSourcesOf(rows)).toEqual([
+      { id: "in1", amount: 5000, left: 2000, at: "2026-12-01T00:00:00Z" },
+    ]);
+  });
+
+  it("undoes a pickup on a rental that is out and a return on one returned, nothing else", () => {
+    expect(
+      revertChoices([
+        rentalView("a", "reserved"),
+        rentalView("b", "out"),
+        rentalView("c", "returned"),
+        rentalView("d", "canceled"),
+      ]).map((c) => [c.rentalId, c.step]),
+    ).toEqual([
+      ["b", "pickup"],
+      ["c", "return"],
+    ]);
+  });
+
+  it("says a hold has run out only for a held order past its expiry", () => {
+    const now = new Date("2026-12-02T05:00:00Z");
+    expect(holdRanOut({ status: "held", holdExpiresAt: "2026-12-02T04:59:00Z" }, now)).toBe(true);
+    expect(holdRanOut({ status: "held", holdExpiresAt: "2026-12-02T05:01:00Z" }, now)).toBe(false);
+    expect(holdRanOut({ status: "draft", holdExpiresAt: "2026-12-02T04:59:00Z" }, now)).toBe(false);
+    expect(holdRanOut({ status: "held", holdExpiresAt: null }, now)).toBe(false);
+  });
+});

@@ -1,0 +1,732 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@mango/db/platform-server";
+import type { LeftoverChoice } from "@mango/core/rental-period";
+import {
+  orderCall,
+  refused,
+  type ActionResult,
+  type Answer,
+  type Db,
+} from "@/lib/order-calls";
+import {
+  additionFor,
+  changeContext,
+  earlyReturnFor,
+  editReturnFor,
+  extensionFor,
+  lateChargeFor,
+  nowFor,
+  readChangeSettings,
+  repriceBooking,
+  returnFor,
+  swapFor,
+  swapUnitsFor,
+  type ChangeContext,
+  type EarlyPreview,
+  type EditReturnPreview,
+  type ExtensionPreview,
+  type LatePreview,
+  type SwapChoice,
+  type SwapPreview,
+  type SwapUnit,
+} from "@/lib/order-changes";
+import { readProductOrders } from "@/lib/order-data";
+import {
+  getPriceCheckProducts,
+  getPriceCheckReads,
+} from "@/lib/new-order-data";
+import { nowSent } from "@/lib/order-change-rules";
+import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
+import { requireMembership } from "@/lib/session";
+
+/**
+ * The order page's priced changes (Phase 3 stage 9): Return with its late
+ * charge, Extend, Swap, Return early, Edit return time, Change dates,
+ * Cancel rental, Add products and the coupon. Each preview prices the
+ * change on the server (lib/order-changes.ts) and shows its figures; each
+ * action prices it again from what the database holds now and sends it to
+ * the order function as the signed-in member, who the database checks. The
+ * browser sends ids, times, choices and reasons, never an amount (but a
+ * manual swap amount, which is the staff's own figure, with a reason).
+ */
+
+type Ctx = { db: Db; tenantId: string; ctx: ChangeContext };
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * A time a dialog sent. "now" (Return, Return early, until staff pick a
+ * time) is this server's clock less the 30-second margin (nowSent()): the
+ * database refuses a time in its own future, and takes one up to two
+ * minutes back as now (re-check of PR 106). A return on time sends no time
+ * at all (returnRequest()), so the database records its own now.
+ */
+function instant(iso: string): Date | null {
+  if (iso === "now") return nowSent();
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * A swap happens now, priced and sent at this server's clock less the
+ * margin: swap_rental_unit() checks that the new period's charge starts at
+ * the swap time it records, so the time can't be left to the database (as
+ * an on-time return's is), and the database refuses a time in its own
+ * future (review of PR 106) or before the pickup (nowFor(), re-check).
+ */
+const swapNow = (o: Ctx, rentalId: string) => nowFor(o.ctx, rentalId);
+
+/** A time a dialog sent for a rental that is out: "now" is nowFor() (never before its pickup). */
+const outAt = (o: Ctx, rentalId: string, iso: string, at: Date) =>
+  iso === "now" ? nowFor(o.ctx, rentalId) : at;
+
+/*
+ * No time-step check here (Mark, 3 Dec 2026, re-check of PR 106): the
+ * order page's pickers offer the shop's step, but an order made before the
+ * shop changed its step (30 to 60 minutes) has times off the new one, and
+ * staff must still extend or move it. New order's action checks the step.
+ */
+
+const bad = (reason = "invalid_request"): { ok: false; refusal: RefusalAnswer } =>
+  refused({ ok: false, reason });
+
+async function open(
+  slug: string,
+  orderId: string,
+): Promise<Ctx | { ok: false; refusal: RefusalAnswer }> {
+  if (!UUID.test(orderId)) return bad("not_found");
+  const { membership } = await requireMembership(slug);
+  const db = await createClient();
+  const ctx = await changeContext(db, membership.tenant.id, orderId);
+  if ("ok" in ctx && ctx.ok === false) return refused(ctx);
+  return { db, tenantId: membership.tenant.id, ctx: ctx as ChangeContext };
+}
+
+const isRefusal = (
+  x: Ctx | { ok: false; refusal: RefusalAnswer },
+): x is { ok: false; refusal: RefusalAnswer } => "refusal" in x;
+
+function done(slug: string, orderId: string, answer: Answer) {
+  revalidatePath(`/${slug}/orders/${orderId}`);
+  return answer;
+}
+
+/** The booking in the way of a product over some dates (the overlap's words). */
+async function overlapFor(
+  tenantId: string,
+  orderId: string,
+  productId: string,
+  start: Date,
+  end: Date,
+): Promise<Overlap | null> {
+  const rows = await readProductOrders(
+    tenantId,
+    productId,
+    start.toISOString(),
+    end.toISOString(),
+    orderId,
+  );
+  return overlapOf(rows);
+}
+
+// ------------------------------------------------------------ return
+
+export async function previewReturn(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  returnedAt: string,
+): Promise<ActionResult<{ preview: LatePreview }>> {
+  const at = instant(returnedAt);
+  if (!at) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await lateChargeFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at));
+  if (!built.ok) return refused(built);
+  return { ok: true, preview: built.preview };
+}
+
+/**
+ * return_rental(): back at `returnedAt` (not in the future), with the late
+ * charge priced here when late, or waived with a reason (the database
+ * checks staff_can_waive_late_charge).
+ */
+export async function returnRental(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  returnedAt: string,
+  waiveReason: string | null,
+  reason: string | null = null,
+): Promise<ActionResult> {
+  const at = instant(returnedAt);
+  if (!at) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  // A time picked before now needs staff_can_edit_return_time and a reason:
+  // the database decides (back_dated_not_allowed, reason_needed).
+  const built = await returnFor(
+    o.ctx,
+    rentalId,
+    returnedAt === "now" ? "now" : at,
+    waiveReason,
+    reason,
+  );
+  if (!built.ok) return refused(built);
+  const request = built.request;
+  const answer = await orderCall(o.db, "return_rental", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_request: request,
+  });
+  done(slug, orderId, answer);
+  return answer.ok ? { ok: true } : refused(answer);
+}
+
+// ------------------------------------------------------------ extend
+
+export async function previewExtend(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  endsAt: string,
+): Promise<ActionResult<{ preview: ExtensionPreview }>> {
+  const end = instant(endsAt);
+  if (!end) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await extensionFor(o.ctx, rentalId, end);
+  if (!built.ok) return refused(built);
+  return { ok: true, preview: built.preview };
+}
+
+export async function extendRental(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  endsAt: string,
+): Promise<ActionResult> {
+  const end = instant(endsAt);
+  if (!end) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await extensionFor(o.ctx, rentalId, end);
+  if (!built.ok) return refused(built);
+  const answer = await orderCall(o.db, "extend_rental", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_request: built.request,
+  });
+  done(slug, orderId, answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unit_taken" && typeof answer.order_number === "number")
+    return refused(answer, {
+      orderId: String(answer.order_id ?? ""),
+      number: answer.order_number,
+      startsAt: built.request.was_ends_at,
+      endsAt: built.request.ends_at,
+    });
+  return refused(answer);
+}
+
+// ------------------------------------------------------------ swap
+
+export async function swapOptions(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+): Promise<
+  ActionResult<{
+    units: SwapUnit[];
+    options: SwapPreview["options"];
+    option: SwapPreview["option"];
+    leftoverOptions: LeftoverChoice[];
+    leftover: LeftoverChoice;
+  }>
+> {
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const [units, settings] = await Promise.all([
+    swapUnitsFor(o.ctx, rentalId, swapNow(o, rentalId)),
+    readChangeSettings(o.ctx),
+  ]);
+  return {
+    ok: true,
+    units,
+    options: settings.swapOptions,
+    option: settings.swapDefault,
+    leftoverOptions: settings.leftoverOptions,
+    leftover: settings.leftoverDefault,
+  };
+}
+
+function swapChoiceOf(choice: SwapChoice): SwapChoice | null {
+  if (!UUID.test(choice.unitId)) return null;
+  if (!["remainder", "prorated", "no_charge", "manual"].includes(choice.option))
+    return null;
+  if (!["credit", "refund", "no_charge"].includes(choice.leftover)) return null;
+  const manualExtra =
+    choice.option === "manual" ? Math.trunc(Number(choice.manualExtra ?? 0)) : 0;
+  if (!Number.isFinite(manualExtra)) return null;
+  return {
+    unitId: choice.unitId,
+    option: choice.option,
+    manualExtra,
+    manualReason:
+      choice.option === "manual" ? (choice.manualReason ?? "").trim().slice(0, 500) : null,
+    leftover: choice.leftover,
+    repair: Boolean(choice.repair),
+  };
+}
+
+export async function previewSwap(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  choice: SwapChoice,
+): Promise<ActionResult<{ preview: SwapPreview }>> {
+  const clean = swapChoiceOf(choice);
+  if (!clean) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await swapFor(o.ctx, rentalId, swapNow(o, rentalId), clean);
+  if (!built.ok) return refused(built);
+  return { ok: true, preview: built.preview };
+}
+
+/**
+ * swap_rental_unit() now. Answered charges_changed (a payment landed on a
+ * later month between the read and the call): priced again and sent once
+ * more.
+ */
+export async function swapRental(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  choice: SwapChoice,
+): Promise<ActionResult<{ refundDue: number }>> {
+  const clean = swapChoiceOf(choice);
+  if (!clean) return bad();
+  if (clean.option === "manual" && !clean.manualReason) return bad();
+  let answer: Answer = { ok: false, reason: "try_again" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const o = await open(slug, orderId);
+    if (isRefusal(o)) return o;
+    const built = await swapFor(o.ctx, rentalId, swapNow(o, rentalId), clean);
+    if (!built.ok) return refused(built);
+    answer = await orderCall(o.db, "swap_rental_unit", {
+      p_tenant_id: o.tenantId,
+      p_order_id: orderId,
+      p_rental_id: rentalId,
+      p_request: built.request,
+    });
+    if (answer.ok || answer.reason !== "charges_changed") break;
+  }
+  done(slug, orderId, answer);
+  return answer.ok
+    ? { ok: true, refundDue: Number(answer.refund_due ?? 0) }
+    : refused(answer);
+}
+
+// ------------------------------------------------------------ return early
+
+export async function previewReturnEarly(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  returnedAt: string,
+  leftover: LeftoverChoice | null,
+): Promise<ActionResult<{ preview: EarlyPreview }>> {
+  const at = instant(returnedAt);
+  if (!at) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const settings = await readChangeSettings(o.ctx);
+  const choice =
+    leftover && settings.leftoverOptions.includes(leftover)
+      ? leftover
+      : settings.leftoverDefault;
+  const built = await earlyReturnFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at), choice);
+  if (!built.ok) return refused(built);
+  return {
+    ok: true,
+    preview: { ...built.preview, options: settings.leftoverOptions },
+  };
+}
+
+export async function returnEarly(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  returnedAt: string,
+  leftover: LeftoverChoice,
+): Promise<ActionResult<{ refundDue: number }>> {
+  const at = instant(returnedAt);
+  if (!at || !["credit", "refund", "no_charge"].includes(leftover)) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await earlyReturnFor(
+    o.ctx,
+    rentalId,
+    outAt(o, rentalId, returnedAt, at),
+    leftover,
+  );
+  if (!built.ok) return refused(built);
+  const answer = await orderCall(o.db, "return_early", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_request: built.request,
+  });
+  done(slug, orderId, answer);
+  return answer.ok
+    ? { ok: true, refundDue: Number(answer.refund_due ?? 0) }
+    : refused(answer);
+}
+
+// ------------------------------------------------------------ edit return time
+
+export async function previewEditReturn(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  returnedAt: string,
+  waive: boolean,
+): Promise<ActionResult<{ preview: EditReturnPreview }>> {
+  const at = instant(returnedAt);
+  if (!at) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await editReturnFor(o.ctx, rentalId, at, "preview", waive ? "preview" : null);
+  if (!built.ok) return refused(built);
+  return { ok: true, preview: built.preview };
+}
+
+/** edit_return_time(): a reason always; a waiver needs its own reason. */
+export async function editReturnTime(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  returnedAt: string,
+  reason: string,
+  waiveReason: string | null,
+): Promise<ActionResult> {
+  const at = instant(returnedAt);
+  const why = reason.trim().slice(0, 500);
+  if (!at || !why) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await editReturnFor(
+    o.ctx,
+    rentalId,
+    at,
+    why,
+    waiveReason?.trim().slice(0, 500) || null,
+  );
+  if (!built.ok) return refused(built);
+  const answer = await orderCall(o.db, "edit_return_time", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_request: built.request,
+  });
+  done(slug, orderId, answer);
+  return answer.ok ? { ok: true } : refused(answer);
+}
+
+// ------------------------------------------------------------ change dates
+
+export type DatesAsked = { rentalId: string; startsAt: string; endsAt: string };
+
+function datesOf(asked: readonly DatesAsked[]) {
+  const map = new Map<string, { start: Date; end: Date }>();
+  for (const a of asked) {
+    const start = instant(a.startsAt);
+    const end = instant(a.endsAt);
+    if (!UUID.test(a.rentalId) || !start || !end || end <= start) return null;
+    map.set(a.rentalId, { start, end });
+  }
+  return map.size > 0 ? map : null;
+}
+
+export async function previewChangeDates(
+  slug: string,
+  orderId: string,
+  asked: DatesAsked[],
+): Promise<ActionResult<{ total: number; was: number }>> {
+  const dates = datesOf(asked);
+  if (!dates) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await repriceBooking(o.ctx, { dates });
+  if (!built.ok) return refused(built);
+  return { ok: true, total: built.repriced.total, was: built.repriced.was };
+}
+
+/**
+ * change_rental_dates(): new dates for rentals not yet picked up, the
+ * booking re-priced and the coupon decided again. Taken or none free: the
+ * booking in the way, by the hover card's read.
+ */
+export async function changeDates(
+  slug: string,
+  orderId: string,
+  asked: DatesAsked[],
+): Promise<ActionResult> {
+  const dates = datesOf(asked);
+  if (!dates) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await repriceBooking(o.ctx, { dates });
+  if (!built.ok) return refused(built);
+  const { replace, charges, couponAmount } = built.repriced;
+  const answer = await orderCall(o.db, "change_rental_dates", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_request: {
+      rentals: [...dates].map(([rental_id, d]) => ({
+        rental_id,
+        starts_at: d.start.toISOString(),
+        ends_at: d.end.toISOString(),
+      })),
+      replace,
+      charges,
+      ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+    },
+  });
+  done(slug, orderId, answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unavailable" || answer.reason === "unit_taken") {
+    const rentalId =
+      typeof answer.rental_id === "string" ? answer.rental_id : [...dates.keys()][0];
+    const rental = o.ctx.rentals.find((r) => r.id === rentalId);
+    const d = dates.get(rentalId);
+    if (rental && d)
+      return refused(
+        answer,
+        await overlapFor(o.tenantId, orderId, rental.product_id, d.start, d.end),
+      );
+  }
+  return refused(answer);
+}
+
+// ------------------------------------------------------------ cancel rental
+
+/**
+ * cancel_rental(): the rental and its extras cancelled, the booking
+ * re-priced on what is left (a paid charge stays beside a difference,
+ * which is then credit) and the coupon decided again (null gives its use
+ * back).
+ */
+export async function cancelRental(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+): Promise<ActionResult> {
+  if (!UUID.test(rentalId)) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const cancel = [
+    rentalId,
+    ...o.ctx.rentals
+      .filter((r) => r.parent_rental_id === rentalId)
+      .map((r) => r.id),
+  ];
+  const built = await repriceBooking(o.ctx, { cancel });
+  if (!built.ok) return refused(built);
+  const { replace, charges, couponAmount } = built.repriced;
+  const answer = await orderCall(o.db, "cancel_rental", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_request: {
+      replace,
+      charges,
+      ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+    },
+  });
+  done(slug, orderId, answer);
+  return answer.ok ? { ok: true } : refused(answer);
+}
+
+// ------------------------------------------------------------ coupon
+
+export async function previewCoupon(
+  slug: string,
+  orderId: string,
+  code: string,
+): Promise<ActionResult<{ total: number; was: number; applied: boolean }>> {
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await repriceBooking(o.ctx, { couponCode: code.trim() });
+  if (!built.ok) return refused(built);
+  return {
+    ok: true,
+    total: built.repriced.total,
+    was: built.repriced.was,
+    applied: Boolean(built.repriced.coupon),
+  };
+}
+
+/** swap_order_coupon(): another coupon (or none, an empty code) on a held or draft order. */
+export async function swapCoupon(
+  slug: string,
+  orderId: string,
+  code: string,
+): Promise<ActionResult> {
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await repriceBooking(o.ctx, { couponCode: code.trim() });
+  if (!built.ok) return refused(built);
+  const { replace, charges, coupon } = built.repriced;
+  const answer = await orderCall(o.db, "swap_order_coupon", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_request: { coupon: coupon ?? null, replace, charges },
+  });
+  done(slug, orderId, answer);
+  return answer.ok ? { ok: true } : refused(answer);
+}
+
+// ------------------------------------------------------------ add products
+
+export type AddOption = {
+  productId: string;
+  name: string;
+  type: "vehicle" | "gear" | "service";
+  /** Free over the dates; null: a service (nothing to count). */
+  free: number | null;
+};
+
+/** The order's place: where its live rentals are, else where the first was booked. */
+function placeOf(ctx: ChangeContext): string | null {
+  return ctx.reservations[0]?.location_id ?? ctx.rentals[0]?.location_id ?? null;
+}
+
+/** The shop's rentable products with what is free over the dates at the order's place. */
+export async function addOptions(
+  slug: string,
+  orderId: string,
+  startsAt: string,
+  endsAt: string,
+): Promise<ActionResult<{ products: AddOption[] }>> {
+  const start = instant(startsAt);
+  const end = instant(endsAt);
+  if (!start || !end || end <= start) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const place = placeOf(o.ctx);
+  if (!place) return bad("location_needed");
+  const products = await getPriceCheckProducts(o.tenantId);
+  const reads = await getPriceCheckReads(
+    o.tenantId,
+    place,
+    products.map((p) => p.id),
+    { start, end },
+  );
+  const free = new Map(
+    (reads?.rows ?? []).map((r) => [
+      r.product_id,
+      r.unlimited ? null : (r.available ?? 0),
+    ]),
+  );
+  return {
+    ok: true,
+    products: products.map((p) => ({
+      productId: p.id,
+      name: p.name,
+      type: p.type,
+      free: free.has(p.id) ? (free.get(p.id) ?? null) : p.type === "service" ? null : 0,
+    })),
+  };
+}
+
+export type AddAsked = {
+  productId: string;
+  quantity: number;
+  startsAt: string;
+  endsAt: string;
+};
+
+function addedOf(asked: readonly AddAsked[]) {
+  const out = [];
+  for (const a of asked) {
+    const start = instant(a.startsAt);
+    const end = instant(a.endsAt);
+    const quantity = Math.trunc(Number(a.quantity));
+    if (
+      !UUID.test(a.productId) ||
+      !start ||
+      !end ||
+      end <= start ||
+      !(quantity >= 1 && quantity <= 200)
+    )
+      return null;
+    out.push({ productId: a.productId, quantity, start, end });
+  }
+  return out.length > 0 ? out : null;
+}
+
+export async function previewAdd(
+  slug: string,
+  orderId: string,
+  asked: AddAsked[],
+): Promise<ActionResult<{ total: number; deposit: number }>> {
+  const added = addedOf(asked);
+  if (!added) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const place = placeOf(o.ctx);
+  if (!place) return bad("location_needed");
+  const built = await additionFor(o.ctx, place, added);
+  if (!built.ok) return refused(built);
+  return { ok: true, total: built.total, deposit: built.deposit };
+}
+
+/**
+ * Lines added: to a booked order through add_to_order() (reserved at
+ * once, whether or not something is out), to a draft or a held order
+ * through save_order() (a draft's as drafts, a held order's held to its
+ * own expiry), each with its addition charge.
+ */
+export async function addProducts(
+  slug: string,
+  orderId: string,
+  asked: AddAsked[],
+): Promise<ActionResult> {
+  const added = addedOf(asked);
+  if (!added) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const place = placeOf(o.ctx);
+  if (!place) return bad("location_needed");
+  const built = await additionFor(o.ctx, place, added);
+  if (!built.ok) return refused(built);
+  const booked = o.ctx.read.order.status === "booked";
+  const answer = await orderCall(o.db, booked ? "add_to_order" : "save_order", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_request: { lines: built.lines, charges: [built.charge] },
+  });
+  done(slug, orderId, answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unit_taken" || answer.reason === "unavailable") {
+    const sent = built.lines[typeof answer.line === "number" ? answer.line : 0];
+    if (sent)
+      return refused(
+        answer,
+        await overlapFor(
+          o.tenantId,
+          orderId,
+          String(sent.product_id),
+          new Date(String(sent.starts_at)),
+          new Date(String(sent.ends_at)),
+        ),
+      );
+  }
+  return refused(answer);
+}

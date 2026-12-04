@@ -1,0 +1,1140 @@
+"use client";
+
+import { useEffect, useId, useMemo, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import type { LeftoverChoice } from "@mango/core/rental-period";
+import {
+  addOptions,
+  addProducts,
+  changeDates,
+  editReturnTime,
+  extendRental,
+  previewAdd,
+  previewChangeDates,
+  previewCoupon,
+  previewEditReturn,
+  previewExtend,
+  previewReturn,
+  previewReturnEarly,
+  previewSwap,
+  returnEarly,
+  returnRental,
+  swapCoupon,
+  swapOptions,
+  swapRental,
+  type AddOption,
+} from "@/app/[tenant]/orders/[id]/change-actions";
+import { inputClass } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import type { ActionResult } from "@/lib/order-calls";
+import type {
+  EarlyPreview,
+  EditReturnPreview,
+  ExtensionPreview,
+  LatePreview,
+  SwapPreview,
+  SwapUnit,
+} from "@/lib/order-changes";
+import { BACK_DATED_AFTER_MS, type SwapOption } from "@/lib/order-change-rules";
+import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
+import type { OrderViewRead } from "@/lib/order-view-read";
+import type { Overlap, RefusalAnswer } from "@/lib/order-refusals";
+import { parseMoney } from "@/lib/money";
+import { searchKeys } from "@/lib/list-keys";
+import { answered, NO_ANSWER } from "@/lib/no-answer";
+import { cn } from "@/lib/utils";
+import { Plate } from "./bits";
+import { DateTimePicker } from "./date-time-picker";
+import { useOrderFormat, type OrderFormat } from "./format";
+import { RefusalMessage } from "./refusal";
+import { OrderSheet } from "./sheet";
+
+/**
+ * The order page's priced changes (Phase 3 stage 9): Return (with the late
+ * charge), Extend, Swap, Return early, Edit return time, Change dates, Add
+ * products and the coupon. Each is priced on the server
+ * (lib/order-changes.ts, through app/[tenant]/orders/[id]/change-actions.ts)
+ * and sent through the order functions; the dialog shows the server's
+ * figures and the database's refusal in words. "cancel_rental" is the
+ * page's CancelDialog (its rental path calls cancelRental()), so it opens
+ * nothing here.
+ */
+export type ChangeKind =
+  | "return"
+  | "extend"
+  | "swap"
+  | "return_early"
+  | "edit_return_time"
+  | "change_dates"
+  | "cancel_rental"
+  | "add_products"
+  | "coupon";
+
+export type ChangeOpen = { kind: ChangeKind; rentalId: string | null };
+
+export type ChangeDialogsProps = {
+  open: ChangeOpen | null;
+  onClose: () => void;
+  /** After a change the database took: the page reads the order again. */
+  onDone: () => void;
+  slug: string;
+  order: OrderView;
+  read: OrderViewRead;
+  timeStepMinutes: number;
+  now: Date;
+};
+
+type Refusal = { refusal: RefusalAnswer; overlap?: Overlap | null };
+
+type Inner = ChangeDialogsProps & {
+  rental: RentalView | null;
+  f: OrderFormat;
+  refusal: Refusal | null;
+  setRefusal: (r: Refusal | null) => void;
+  /** Runs an action: done → onDone; refused → shown. */
+  submit: (run: () => Promise<ActionResult<object>>, after?: (r: Record<string, unknown>) => void) => void;
+  busy: boolean;
+};
+
+const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
+  return: "return.title",
+  extend: "extend.title",
+  swap: "swap.title",
+  return_early: "early.title",
+  edit_return_time: "editReturn.title",
+  change_dates: "dates.title",
+  add_products: "add.title",
+  coupon: "coupon.title",
+};
+
+export function ChangeDialogs(props: ChangeDialogsProps) {
+  const t = useTranslations("OrderChanges");
+  const f = useOrderFormat(props.order.currency, props.order.timeZone);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [busy, start] = useTransition();
+  const kind = props.open?.kind;
+  const rental =
+    props.order.rentals.find((r) => r.id === props.open?.rentalId) ?? null;
+  // A fresh dialog starts with no refusal.
+  const key = `${kind}:${props.open?.rentalId ?? ""}`;
+  const [shown, setShown] = useState(key);
+  if (shown !== key) {
+    setShown(key);
+    setRefusal(null);
+  }
+  if (!props.open || kind === "cancel_rental" || !kind) return null;
+
+  const submit: Inner["submit"] = (run, after) =>
+    start(async () => {
+      setRefusal(null);
+      const result = await answered(run, NO_ANSWER);
+      if (result.ok) {
+        after?.(result as Record<string, unknown>);
+        props.onDone();
+      } else setRefusal({ refusal: result.refusal, overlap: result.overlap });
+    });
+  const inner: Inner = { ...props, rental, f, refusal, setRefusal, submit, busy };
+  const title = t(titleKey[kind] as "return.title", {
+    name: rental?.productName ?? "",
+  });
+
+  return (
+    <OrderSheet open onClose={props.onClose} title={title}>
+      <div data-testid={`change-${kind}`} className="flex flex-col gap-3">
+        {rental && (
+          <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+            {rental.productName}
+            {rental.plate && <Plate>{rental.plate}</Plate>}
+            {t("rentalDates", {
+              from: f.short(rental.pickupAt),
+              to: f.short(rental.returnAt),
+            })}
+          </p>
+        )}
+        {kind === "return" && rental && <ReturnBody {...inner} rental={rental} />}
+        {kind === "extend" && rental && <ExtendBody {...inner} rental={rental} />}
+        {kind === "swap" && rental && <SwapBody {...inner} rental={rental} />}
+        {kind === "return_early" && rental && <EarlyBody {...inner} rental={rental} />}
+        {kind === "edit_return_time" && rental && (
+          <EditReturnBody {...inner} rental={rental} />
+        )}
+        {kind === "change_dates" && <DatesBody {...inner} />}
+        {kind === "add_products" && <AddBody {...inner} />}
+        {kind === "coupon" && <CouponBody {...inner} />}
+        {refusal && (
+          <RefusalMessage
+            refusal={refusal.refusal}
+            overlap={refusal.overlap}
+            currency={props.order.currency}
+            timeZone={props.order.timeZone}
+          />
+        )}
+      </div>
+    </OrderSheet>
+  );
+}
+
+// ------------------------------------------------------------ shared bits
+
+function Footer({
+  label,
+  busy,
+  disabled,
+  onConfirm,
+  onBack,
+  testId,
+}: {
+  label: string;
+  busy: boolean;
+  disabled?: boolean;
+  onConfirm: () => void;
+  onBack: () => void;
+  testId: string;
+}) {
+  const t = useTranslations("OrderChanges");
+  return (
+    <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onBack}>
+        {t("back")}
+      </Button>
+      <Button
+        type="button"
+        className="h-11 sm:h-9"
+        disabled={busy || disabled}
+        onClick={onConfirm}
+        data-testid={testId}
+      >
+        {busy ? t("working") : label}
+      </Button>
+    </div>
+  );
+}
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={cn("flex justify-between gap-3 text-sm", strong && "font-semibold")}>
+      <span>{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  children,
+  htmlFor,
+}: {
+  label: string;
+  htmlFor: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={htmlFor} className="text-sm font-medium">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Calls a preview whenever its inputs change. An answer counts only for
+ * the inputs it was asked with, so a stale figure is never shown (nor
+ * lets a dialog confirm) once something changed.
+ */
+function usePreview<T>(
+  run: (() => Promise<ActionResult<T & object>>) | null,
+  deps: unknown[],
+): { value: (T & { ok: true }) | null; refusal: Refusal | null } {
+  const key = JSON.stringify(deps);
+  const [state, setState] = useState<{
+    key: string;
+    value: (T & { ok: true }) | null;
+    refusal: Refusal | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!run) return;
+    let live = true;
+    answered(run, NO_ANSWER as unknown as ActionResult<T & object>).then((result) => {
+      if (!live) return;
+      if (result.ok)
+        setState({ key, value: result as T & { ok: true }, refusal: null });
+      else
+        setState({
+          key,
+          value: null,
+          refusal: { refusal: result.refusal, overlap: result.overlap },
+        });
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, run === null]);
+  return run && state?.key === key
+    ? { value: state.value, refusal: state.refusal }
+    : { value: null, refusal: null };
+}
+
+function PreviewRefusal({ p, order }: { p: { refusal: Refusal | null }; order: OrderView }) {
+  return p.refusal ? (
+    <RefusalMessage
+      refusal={p.refusal.refusal}
+      overlap={p.refusal.overlap}
+      currency={order.currency}
+      timeZone={order.timeZone}
+    />
+  ) : null;
+}
+
+const leftovers: LeftoverChoice[] = ["credit", "refund", "no_charge"];
+
+/** The leftover choices the shop allows and the caller may make (a refund needs staff_can_refund). */
+function leftoverChoices(options: LeftoverChoice[], may: { refund: boolean }) {
+  return leftovers.filter((l) => options.includes(l) && (l !== "refund" || may.refund));
+}
+
+const mayOf = (read: OrderViewRead) =>
+  read.ok
+    ? read.may
+    : {
+        change_price: false,
+        waive_late_charge: false,
+        edit_return_time: false,
+        revert: false,
+        refund: false,
+        write_off_credit: false,
+        archive: false,
+      };
+
+// ------------------------------------------------------------ return
+
+function ReturnBody(p: Inner & { rental: RentalView }) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const may = mayOf(p.read);
+  // Shown as now; sent as "now" until staff pick a time, so the server
+  // takes its own clock (never before a pickup made minutes ago, never
+  // ahead of the database's clock).
+  const [picked, setAt] = useState<string | null>(null);
+  const at = picked ?? "now";
+  const shownAt = picked ?? p.now.toISOString();
+  const [waive, setWaive] = useState(false);
+  const [why, setWhy] = useState("");
+  // A time before now is a correction (migration 20261207000100): only a
+  // member who may edit a return time picks one, with a reason.
+  const [because, setBecause] = useState("");
+  const backDated = picked !== null && Date.parse(picked) < p.now.getTime() - BACK_DATED_AFTER_MS;
+  const preview = usePreview<{ preview: LatePreview }>(
+    () => previewReturn(p.slug, p.order.id, p.rental.id, at),
+    [at],
+  );
+  const late = preview.value?.preview;
+  // Late with the late time priced at 0 (a few hours booked are billed a
+  // whole day): nothing to pay and nothing to waive (Mark, 3 Dec 2026).
+  const nothingToPay = late?.late === true && late.amount === 0;
+  const waiving = waive && !nothingToPay;
+  return (
+    <>
+      {may.edit_return_time ? (
+        <>
+          <DateTimePicker
+            id={`${ids}-at`}
+            label={t("return.at")}
+            value={shownAt}
+            timeZone={p.order.timeZone}
+            stepMinutes={p.timeStepMinutes}
+            onChange={setAt}
+          />
+          {backDated && (
+            <Field label={t("return.reason")} htmlFor={`${ids}-because`}>
+              <input
+                id={`${ids}-because`}
+                className={inputClass}
+                value={because}
+                maxLength={500}
+                onChange={(e) => setBecause(e.target.value)}
+              />
+            </Field>
+          )}
+        </>
+      ) : (
+        <p className="text-sm" data-testid="return-now">
+          {t("return.now", { time: p.f.when(p.now.toISOString()) })}
+        </p>
+      )}
+      <div data-testid="late-preview" className="rounded-lg border p-3 text-sm">
+        {!late ? (
+          <span className="text-muted-foreground">{t("pricing")}</span>
+        ) : late.late ? (
+          <>
+            <p className="font-medium text-destructive">
+              {t("return.late", { time: p.f.when(late.lateFrom) })}
+            </p>
+            {nothingToPay ? (
+              <p data-testid="late-nothing-to-pay">{t("return.nothingToPay")}</p>
+            ) : (
+              !waive &&
+              late.amount !== null && (
+                <Row label={t("return.lateCharge")} value={p.f.money(late.amount)} strong />
+              )
+            )}
+          </>
+        ) : (
+          <p>{t("return.onTime", { time: p.f.when(late.lateFrom) })}</p>
+        )}
+      </div>
+      {late?.late && !nothingToPay && may.waive_late_charge && (
+        <>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-5"
+              checked={waive}
+              onChange={(e) => setWaive(e.target.checked)}
+            />
+            {t("return.waive")}
+          </label>
+          {waive && (
+            <Field label={t("return.waiveReason")} htmlFor={`${ids}-why`}>
+              <input
+                id={`${ids}-why`}
+                className={inputClass}
+                value={why}
+                maxLength={500}
+                onChange={(e) => setWhy(e.target.value)}
+              />
+            </Field>
+          )}
+        </>
+      )}
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={t("return.confirm")}
+        busy={p.busy}
+        disabled={
+          !late || (waiving && why.trim() === "") || (backDated && because.trim() === "")
+        }
+        testId="return-confirm"
+        onBack={p.onClose}
+        onConfirm={() =>
+          p.submit(() =>
+            returnRental(
+              p.slug,
+              p.order.id,
+              p.rental.id,
+              at,
+              waiving ? why : null,
+              backDated ? because : null,
+            ),
+          )
+        }
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ extend
+
+function ExtendBody(p: Inner & { rental: RentalView }) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const [end, setEnd] = useState(
+    () => new Date(Date.parse(p.rental.returnAt) + 86_400_000).toISOString(),
+  );
+  const later = Date.parse(end) > Date.parse(p.rental.returnAt);
+  const preview = usePreview<{ preview: ExtensionPreview }>(
+    later ? () => previewExtend(p.slug, p.order.id, p.rental.id, end) : null,
+    [end],
+  );
+  const ext = preview.value?.preview;
+  return (
+    <>
+      <DateTimePicker
+        id={`${ids}-end`}
+        label={t("extend.newEnd")}
+        value={end}
+        timeZone={p.order.timeZone}
+        stepMinutes={p.timeStepMinutes}
+        onChange={setEnd}
+      />
+      {!later && <p className="text-sm text-destructive">{t("extend.notLater")}</p>}
+      {later && (
+        <div data-testid="extend-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+          {!ext ? (
+            <span className="text-sm text-muted-foreground">{t("pricing")}</span>
+          ) : (
+            <>
+              {ext.periods.length > 1 &&
+                ext.periods.map((x) => (
+                  <Row
+                    key={x.start}
+                    label={t("extend.period", { from: p.f.date(x.start), to: p.f.date(x.end) })}
+                    value={p.f.money(x.total)}
+                  />
+                ))}
+              <Row label={t("extend.total")} value={p.f.money(ext.total)} strong />
+              <p className="text-xs text-muted-foreground">{t("extend.due")}</p>
+            </>
+          )}
+        </div>
+      )}
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={t("extend.confirm")}
+        busy={p.busy}
+        disabled={!ext || !later}
+        testId="extend-confirm"
+        onBack={p.onClose}
+        onConfirm={() => p.submit(() => extendRental(p.slug, p.order.id, p.rental.id, end))}
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ swap
+
+function SwapBody(p: Inner & { rental: RentalView }) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const may = mayOf(p.read);
+  const setup = usePreview<{
+    units: SwapUnit[];
+    options: SwapOption[];
+    option: SwapOption;
+    leftoverOptions: LeftoverChoice[];
+    leftover: LeftoverChoice;
+  }>(() => swapOptions(p.slug, p.order.id, p.rental.id), []);
+  const s = setup.value;
+  const [unitId, setUnitId] = useState<string | null>(null);
+  const [option, setOption] = useState<SwapOption | null>(null);
+  const [leftover, setLeftover] = useState<LeftoverChoice | null>(null);
+  const [manual, setManual] = useState("");
+  const [manualReason, setManualReason] = useState("");
+  const [repair, setRepair] = useState(false);
+  const chosenOption = option ?? s?.option ?? "remainder";
+  const allowedLeftovers = s ? leftoverChoices(s.leftoverOptions, may) : [];
+  const chosenLeftover =
+    leftover ??
+    (s && allowedLeftovers.includes(s.leftover) ? s.leftover : allowedLeftovers[0]) ??
+    "credit";
+  const manualMinor = chosenOption === "manual" ? parseMoney(manual, p.order.currency) : 0;
+  const choice = unitId
+    ? {
+        unitId,
+        option: chosenOption,
+        manualExtra: manualMinor ?? 0,
+        manualReason,
+        leftover: chosenLeftover,
+        repair,
+      }
+    : null;
+  const preview = usePreview<{ preview: SwapPreview }>(
+    choice ? () => previewSwap(p.slug, p.order.id, p.rental.id, choice) : null,
+    [unitId, chosenOption, manual, chosenLeftover, repair],
+  );
+  const x = preview.value?.preview;
+  return (
+    <>
+      {!s ? (
+        <p className="text-sm text-muted-foreground">{t("pricing")}</p>
+      ) : s.units.length === 0 ? (
+        <p className="text-sm">{t("swap.noUnits")}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 text-sm font-medium">{t("swap.to")}</legend>
+          {s.units.map((u) => (
+            <label
+              key={u.unitId}
+              className="flex min-h-11 items-center gap-2 rounded-md border px-2 text-sm"
+            >
+              <input
+                type="radio"
+                name={`${ids}-unit`}
+                checked={unitId === u.unitId}
+                onChange={() => setUnitId(u.unitId)}
+              />
+              <span className="flex-1">{u.productName}</span>
+              {u.plate && <Plate>{u.plate}</Plate>}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {s && s.options.length > 1 && (
+        <Field label={t("swap.option")} htmlFor={`${ids}-option`}>
+          <select
+            id={`${ids}-option`}
+            className={inputClass}
+            value={chosenOption}
+            onChange={(e) => setOption(e.target.value as SwapOption)}
+          >
+            {s.options.map((o) => (
+              <option key={o} value={o}>
+                {t(`swap.options.${o}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {chosenOption === "manual" && (
+        <>
+          <Field label={t("swap.manualAmount")} htmlFor={`${ids}-manual`}>
+            <input
+              id={`${ids}-manual`}
+              className={inputClass}
+              inputMode="decimal"
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+            />
+          </Field>
+          <Field label={t("swap.manualReason")} htmlFor={`${ids}-manual-why`}>
+            <input
+              id={`${ids}-manual-why`}
+              className={inputClass}
+              maxLength={500}
+              value={manualReason}
+              onChange={(e) => setManualReason(e.target.value)}
+            />
+          </Field>
+        </>
+      )}
+      {allowedLeftovers.length > 1 && (
+        <Field label={t("swap.leftover")} htmlFor={`${ids}-leftover`}>
+          <select
+            id={`${ids}-leftover`}
+            className={inputClass}
+            value={chosenLeftover}
+            onChange={(e) => setLeftover(e.target.value as LeftoverChoice)}
+          >
+            {allowedLeftovers.map((l) => (
+              <option key={l} value={l}>
+                {t(`leftover.${l}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="size-5"
+          checked={repair}
+          onChange={(e) => setRepair(e.target.checked)}
+        />
+        {t("swap.repair")}
+      </label>
+      {x && (
+        <div data-testid="swap-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+          <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
+          <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
+          <Row label={t("swap.total")} value={p.f.money(x.total)} strong />
+          {x.laterMonths > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {t("swap.laterMonths", { count: x.laterMonths })}
+            </p>
+          )}
+          {x.depositDifference !== 0 && (
+            <p className="text-xs text-muted-foreground">
+              {t(x.depositDifference > 0 ? "swap.depositHigher" : "swap.depositLower", {
+                amount: p.f.money(Math.abs(x.depositDifference)),
+              })}
+            </p>
+          )}
+        </div>
+      )}
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={t("swap.confirm")}
+        busy={p.busy}
+        disabled={
+          !x ||
+          (chosenOption === "manual" && (manualMinor === null || manualReason.trim() === ""))
+        }
+        testId="swap-confirm"
+        onBack={p.onClose}
+        onConfirm={() =>
+          choice && p.submit(() => swapRental(p.slug, p.order.id, p.rental.id, choice))
+        }
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ return early
+
+function EarlyBody(p: Inner & { rental: RentalView }) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const may = mayOf(p.read);
+  // Shown as now; sent as "now" until staff pick a time, so the server
+  // takes its own clock (never before a pickup made minutes ago, never
+  // ahead of the database's clock).
+  const [picked, setAt] = useState<string | null>(null);
+  const at = picked ?? "now";
+  const shownAt = picked ?? p.now.toISOString();
+  const [leftover, setLeftover] = useState<LeftoverChoice | null>(null);
+  const preview = usePreview<{ preview: EarlyPreview }>(
+    () => previewReturnEarly(p.slug, p.order.id, p.rental.id, at, leftover),
+    [at, leftover],
+  );
+  const x = preview.value?.preview;
+  const allowed = x ? leftoverChoices(x.options, may) : [];
+  const chosen = leftover ?? (x && allowed.includes(x.leftover) ? x.leftover : allowed[0]);
+  return (
+    <>
+      <DateTimePicker
+        id={`${ids}-at`}
+        label={t("early.at")}
+        value={shownAt}
+        timeZone={p.order.timeZone}
+        stepMinutes={p.timeStepMinutes}
+        onChange={setAt}
+      />
+      {allowed.length > 1 && (
+        <Field label={t("early.leftover")} htmlFor={`${ids}-leftover`}>
+          <select
+            id={`${ids}-leftover`}
+            className={inputClass}
+            value={chosen}
+            onChange={(e) => setLeftover(e.target.value as LeftoverChoice)}
+          >
+            {allowed.map((l) => (
+              <option key={l} value={l}>
+                {t(`leftover.${l}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <div data-testid="early-preview" className="rounded-lg border p-3">
+        {!x ? (
+          <span className="text-sm text-muted-foreground">{t("pricing")}</span>
+        ) : (
+          <>
+            <Row label={t("early.unused")} value={p.f.money(x.credit)} strong />
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(`early.then.${chosen ?? "credit"}`)}
+            </p>
+          </>
+        )}
+      </div>
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={t("early.confirm")}
+        busy={p.busy}
+        disabled={!x || !chosen}
+        testId="early-confirm"
+        onBack={p.onClose}
+        onConfirm={() =>
+          chosen &&
+          p.submit(() => returnEarly(p.slug, p.order.id, p.rental.id, at, chosen))
+        }
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ edit return time
+
+function EditReturnBody(p: Inner & { rental: RentalView }) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const may = mayOf(p.read);
+  const [at, setAt] = useState(() => p.rental.returnedAt ?? p.now.toISOString());
+  const [why, setWhy] = useState("");
+  const [waive, setWaive] = useState(false);
+  const [waiveWhy, setWaiveWhy] = useState("");
+  const preview = usePreview<{ preview: EditReturnPreview }>(
+    may.edit_return_time
+      ? () => previewEditReturn(p.slug, p.order.id, p.rental.id, at, waive)
+      : null,
+    [at, waive],
+  );
+  const x = preview.value?.preview;
+  if (!may.edit_return_time)
+    return <p className="text-sm text-destructive">{t("editReturn.notAllowed")}</p>;
+  return (
+    <>
+      <DateTimePicker
+        id={`${ids}-at`}
+        label={t("editReturn.at")}
+        value={at}
+        timeZone={p.order.timeZone}
+        stepMinutes={p.timeStepMinutes}
+        onChange={setAt}
+      />
+      <Field label={t("editReturn.reason")} htmlFor={`${ids}-why`}>
+        <input
+          id={`${ids}-why`}
+          className={inputClass}
+          maxLength={500}
+          value={why}
+          onChange={(e) => setWhy(e.target.value)}
+        />
+      </Field>
+      {x?.late && may.waive_late_charge && (
+        <>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-5"
+              checked={waive}
+              onChange={(e) => setWaive(e.target.checked)}
+            />
+            {t("return.waive")}
+          </label>
+          {waive && (
+            <Field label={t("return.waiveReason")} htmlFor={`${ids}-waive`}>
+              <input
+                id={`${ids}-waive`}
+                className={inputClass}
+                maxLength={500}
+                value={waiveWhy}
+                onChange={(e) => setWaiveWhy(e.target.value)}
+              />
+            </Field>
+          )}
+        </>
+      )}
+      <div data-testid="edit-return-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+        {!x ? (
+          <span className="text-sm text-muted-foreground">{t("pricing")}</span>
+        ) : (
+          <>
+            <p className="text-sm">
+              {x.late
+                ? t("return.late", { time: p.f.when(x.lateFrom) })
+                : t("return.onTime", { time: p.f.when(x.lateFrom) })}
+            </p>
+            {x.late && x.amount !== null && !waive && (
+              <Row label={t("return.lateCharge")} value={p.f.money(x.amount)} />
+            )}
+            {x.difference !== null && (
+              <Row label={t("editReturn.difference")} value={p.f.money(x.difference)} strong />
+            )}
+          </>
+        )}
+      </div>
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={t("editReturn.confirm")}
+        busy={p.busy}
+        disabled={!x || why.trim() === "" || (waive && waiveWhy.trim() === "")}
+        testId="edit-return-confirm"
+        onBack={p.onClose}
+        onConfirm={() =>
+          p.submit(() =>
+            editReturnTime(p.slug, p.order.id, p.rental.id, at, why, waive ? waiveWhy : null),
+          )
+        }
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ change dates
+
+function DatesBody(p: Inner) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const editable = p.order.rentals.filter(
+    (r) => datesEditable(r.stage) && (p.rental === null || r.id === p.rental.id),
+  );
+  const [dates, setDates] = useState(() =>
+    Object.fromEntries(
+      editable.map((r) => [r.id, { startsAt: r.pickupAt, endsAt: r.returnAt }]),
+    ),
+  );
+  const asked = editable
+    .map((r) => ({ rentalId: r.id, ...dates[r.id] }))
+    .filter((d) => {
+      const r = editable.find((x) => x.id === d.rentalId)!;
+      return d.startsAt !== r.pickupAt || d.endsAt !== r.returnAt;
+    });
+  const valid = asked.every((d) => Date.parse(d.endsAt) > Date.parse(d.startsAt));
+  const preview = usePreview<{ total: number; was: number }>(
+    asked.length > 0 && valid
+      ? () => previewChangeDates(p.slug, p.order.id, asked)
+      : null,
+    [JSON.stringify(asked)],
+  );
+  const x = preview.value;
+  return (
+    <>
+      {editable.map((r, i) => (
+        <div key={r.id} className="flex flex-col gap-2 border-b pb-3 last:border-b-0">
+          {editable.length > 1 && <p className="text-sm font-medium">{r.productName}</p>}
+          <div className="flex flex-wrap gap-3">
+            <DateTimePicker
+              id={`${ids}-${r.id}-start`}
+              label={t("dates.pickup")}
+              value={dates[r.id].startsAt}
+              timeZone={p.order.timeZone}
+              stepMinutes={p.timeStepMinutes}
+              onChange={(startsAt) =>
+                setDates((d) => ({ ...d, [r.id]: { ...d[r.id], startsAt } }))
+              }
+            />
+            <DateTimePicker
+              id={`${ids}-${r.id}-end`}
+              label={t("dates.return")}
+              value={dates[r.id].endsAt}
+              timeZone={p.order.timeZone}
+              stepMinutes={p.timeStepMinutes}
+              onChange={(endsAt) =>
+                setDates((d) => ({ ...d, [r.id]: { ...d[r.id], endsAt } }))
+              }
+            />
+          </div>
+          {i === 0 && editable.length > 1 && (
+            <Button
+              type="button"
+              variant="link"
+              className="h-11 self-start px-0 sm:h-8"
+              onClick={() =>
+                setDates((d) =>
+                  Object.fromEntries(editable.map((x) => [x.id, { ...d[r.id] }])),
+                )
+              }
+            >
+              {t("dates.applyToAll")}
+            </Button>
+          )}
+        </div>
+      ))}
+      {!valid && <p className="text-sm text-destructive">{t("dates.endAfterStart")}</p>}
+      {x && (
+        <div data-testid="dates-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+          <Row label={t("dates.was")} value={p.f.money(x.was)} />
+          <Row label={t("dates.now")} value={p.f.money(x.total)} strong />
+        </div>
+      )}
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={t("dates.confirm")}
+        busy={p.busy}
+        disabled={asked.length === 0 || !valid || !x}
+        testId="dates-confirm"
+        onBack={p.onClose}
+        onConfirm={() => p.submit(() => changeDates(p.slug, p.order.id, asked))}
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ add products
+
+type Chosen = { productId: string; name: string; type: AddOption["type"]; quantity: number };
+
+function AddBody(p: Inner) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const addKeys = searchKeys(`${ids}-results`);
+  const first = p.order.rentals.find((r) => r.stage !== "canceled") ?? p.order.rentals[0];
+  const [startsAt, setStart] = useState(first?.pickupAt ?? p.now.toISOString());
+  const [endsAt, setEnd] = useState(
+    first?.returnAt ?? new Date(p.now.getTime() + 86_400_000).toISOString(),
+  );
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState<Chosen[]>([]);
+  const valid = Date.parse(endsAt) > Date.parse(startsAt);
+  const options = usePreview<{ products: AddOption[] }>(
+    valid ? () => addOptions(p.slug, p.order.id, startsAt, endsAt) : null,
+    [startsAt, endsAt],
+  );
+  const asked = chosen.map((c) => ({
+    productId: c.productId,
+    quantity: c.quantity,
+    startsAt,
+    endsAt,
+  }));
+  const preview = usePreview<{ total: number; deposit: number }>(
+    asked.length > 0 && valid ? () => previewAdd(p.slug, p.order.id, asked) : null,
+    [JSON.stringify(asked)],
+  );
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (options.value?.products ?? []).filter(
+      (o) => q === "" || o.name.toLowerCase().includes(q),
+    );
+  }, [options.value, search]);
+  const add = (o: AddOption) =>
+    setChosen((c) =>
+      c.some((x) => x.productId === o.productId)
+        ? c.map((x) => (x.productId === o.productId ? { ...x, quantity: x.quantity + 1 } : x))
+        : [...c, { productId: o.productId, name: o.name, type: o.type, quantity: 1 }],
+    );
+  return (
+    <>
+      <div className="flex flex-wrap gap-3">
+        <DateTimePicker
+          id={`${ids}-start`}
+          label={t("dates.pickup")}
+          value={startsAt}
+          timeZone={p.order.timeZone}
+          stepMinutes={p.timeStepMinutes}
+          onChange={setStart}
+        />
+        <DateTimePicker
+          id={`${ids}-end`}
+          label={t("dates.return")}
+          value={endsAt}
+          timeZone={p.order.timeZone}
+          stepMinutes={p.timeStepMinutes}
+          onChange={setEnd}
+        />
+      </div>
+      {!valid && <p className="text-sm text-destructive">{t("dates.endAfterStart")}</p>}
+      <Field label={t("add.search")} htmlFor={`${ids}-search`}>
+        <input
+          id={`${ids}-search`}
+          type="search"
+          className={inputClass}
+          value={search}
+          placeholder={t("add.searchPlaceholder")}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={addKeys.onInputKeyDown}
+        />
+      </Field>
+      <ul
+        id={`${ids}-results`}
+        className="flex max-h-56 flex-col gap-1 overflow-y-auto"
+        aria-label={t("add.results")}
+        onKeyDown={(e) =>
+          addKeys.onListKeyDown(
+            e,
+            document.getElementById(`${ids}-search`) as HTMLInputElement | null,
+          )
+        }
+      >
+        {shown.map((o) => (
+          <li key={o.productId}>
+            <button
+              type="button"
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md border px-2 text-left text-sm hover:bg-muted disabled:opacity-50"
+              disabled={o.free !== null && o.free < 1}
+              onClick={() => add(o)}
+            >
+              <span>{o.name}</span>
+              <span className="text-xs text-muted-foreground">
+                {o.free === null ? t("add.service") : t("add.free", { count: o.free })}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {chosen.length > 0 && (
+        <ul className="flex flex-col gap-1" aria-label={t("add.chosen")}>
+          {chosen.map((c) => (
+            <li key={c.productId} className="flex items-center gap-2 text-sm">
+              <span className="flex-1">{c.name}</span>
+              <label className="sr-only" htmlFor={`${ids}-q-${c.productId}`}>
+                {t("add.quantity", { name: c.name })}
+              </label>
+              <input
+                id={`${ids}-q-${c.productId}`}
+                type="number"
+                min={1}
+                max={200}
+                className={cn(inputClass, "w-20")}
+                value={c.quantity}
+                onChange={(e) => {
+                  const n = Math.max(1, Math.min(200, Math.trunc(Number(e.target.value)) || 1));
+                  setChosen((all) =>
+                    all.map((x) => (x.productId === c.productId ? { ...x, quantity: n } : x)),
+                  );
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11 sm:h-8"
+                onClick={() => setChosen((all) => all.filter((x) => x.productId !== c.productId))}
+              >
+                {t("add.remove")}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {preview.value && (
+        <div data-testid="add-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+          <Row label={t("add.total")} value={p.f.money(preview.value.total)} strong />
+          {preview.value.deposit > 0 && (
+            <Row label={t("add.deposit")} value={p.f.money(preview.value.deposit)} />
+          )}
+        </div>
+      )}
+      <PreviewRefusal p={preview} order={p.order} />
+      <PreviewRefusal p={options} order={p.order} />
+      <Footer
+        label={t("add.confirm")}
+        busy={p.busy}
+        disabled={!preview.value || !valid}
+        testId="add-confirm"
+        onBack={p.onClose}
+        onConfirm={() => p.submit(() => addProducts(p.slug, p.order.id, asked))}
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ coupon
+
+function CouponBody(p: Inner) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const [code, setCode] = useState("");
+  const [asked, setAsked] = useState<string | null>(null);
+  const preview = usePreview<{ total: number; was: number; applied: boolean }>(
+    asked !== null ? () => previewCoupon(p.slug, p.order.id, asked) : null,
+    [asked],
+  );
+  const x = preview.value;
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{t("coupon.help")}</p>
+      <Field label={t("coupon.code")} htmlFor={`${ids}-code`}>
+        <div className="flex gap-2">
+          <input
+            id={`${ids}-code`}
+            className={cn(inputClass, "flex-1 uppercase")}
+            value={code}
+            autoComplete="off"
+            onChange={(e) => {
+              setCode(e.target.value);
+              setAsked(null);
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 sm:h-9"
+            onClick={() => setAsked(code)}
+          >
+            {t("coupon.check")}
+          </Button>
+        </div>
+      </Field>
+      {x && (
+        <div data-testid="coupon-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+          <Row label={t("dates.was")} value={p.f.money(x.was)} />
+          <Row label={t("dates.now")} value={p.f.money(x.total)} strong />
+          {!x.applied && code.trim() !== "" && (
+            <p className="text-xs text-muted-foreground">{t("coupon.notApplied")}</p>
+          )}
+        </div>
+      )}
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={code.trim() === "" ? t("coupon.remove") : t("coupon.confirm")}
+        busy={p.busy}
+        disabled={asked === null || asked !== code || !x}
+        testId="coupon-confirm"
+        onBack={p.onClose}
+        onConfirm={() => p.submit(() => swapCoupon(p.slug, p.order.id, code))}
+      />
+    </>
+  );
+}

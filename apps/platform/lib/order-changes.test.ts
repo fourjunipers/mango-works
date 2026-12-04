@@ -1,0 +1,179 @@
+/**
+ * The pure rules behind the order page's priced changes
+ * (lib/order-change-rules.ts; lib/order-changes.ts builds the requests
+ * with them): late or not, an extension's month periods, which charges an
+ * edit re-prices, and a swap option's charge for the new bike.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  discountTo,
+  extensionPeriods,
+  isLate,
+  lateFrom,
+  repricedSet,
+  swapNewCharged,
+} from "./order-change-rules";
+
+const big = (n: number) => BigInt(n);
+
+describe("late or not (the shop's grace)", () => {
+  const end = new Date("2027-01-10T10:00:00Z");
+  it("is late only after the end plus the grace", () => {
+    expect(isLate(end, new Date("2027-01-10T10:59:00Z"), 60)).toBe(false);
+    expect(isLate(end, new Date("2027-01-10T11:00:00Z"), 60)).toBe(false);
+    expect(isLate(end, new Date("2027-01-10T11:00:01Z"), 60)).toBe(true);
+    expect(isLate(end, new Date("2027-01-10T10:00:01Z"), 0)).toBe(true);
+  });
+  it("says when it becomes late", () => {
+    expect(lateFrom(end, 90).toISOString()).toBe("2027-01-10T11:30:00.000Z");
+  });
+});
+
+describe("extensionPeriods(): one charge per month period added", () => {
+  it("a rental that stays at 30 days or less is one period", () => {
+    expect(
+      extensionPeriods({
+        rentalStart: new Date("2027-01-01T03:00:00Z"),
+        wasEnd: new Date("2027-01-05T03:00:00Z"),
+        newEnd: new Date("2027-01-12T03:00:00Z"),
+        timeZone: "Asia/Bangkok",
+      }),
+    ).toEqual([
+      {
+        start: new Date("2027-01-05T03:00:00Z"),
+        end: new Date("2027-01-12T03:00:00Z"),
+      },
+    ]);
+  });
+
+  it("a long rental is cut at each month from its own pickup", () => {
+    const periods = extensionPeriods({
+      rentalStart: new Date("2027-01-11T03:00:00Z"),
+      wasEnd: new Date("2027-02-11T03:00:00Z"),
+      newEnd: new Date("2027-04-01T03:00:00Z"),
+      timeZone: "Asia/Bangkok",
+    });
+    expect(periods.map((p) => [p.start.toISOString(), p.end.toISOString()])).toEqual([
+      ["2027-02-11T03:00:00.000Z", "2027-03-11T03:00:00.000Z"],
+      ["2027-03-11T03:00:00.000Z", "2027-04-01T03:00:00.000Z"],
+    ]);
+  });
+
+  it("follows the wall clock across daylight saving (New York)", () => {
+    const periods = extensionPeriods({
+      // 9:00 on 10 Feb, before the clocks go forward on 14 Mar 2027.
+      rentalStart: new Date("2027-02-10T14:00:00Z"),
+      wasEnd: new Date("2027-03-05T14:00:00Z"),
+      newEnd: new Date("2027-04-20T13:00:00Z"),
+      timeZone: "America/New_York",
+    });
+    expect(periods.map((p) => p.end.toISOString())).toEqual([
+      "2027-03-10T14:00:00.000Z",
+      "2027-04-10T13:00:00.000Z",
+      "2027-04-20T13:00:00.000Z",
+    ]);
+  });
+
+  it("an extension that ends at a month boundary has no empty period", () => {
+    const periods = extensionPeriods({
+      rentalStart: new Date("2027-01-11T03:00:00Z"),
+      wasEnd: new Date("2027-02-11T03:00:00Z"),
+      newEnd: new Date("2027-03-11T03:00:00Z"),
+      timeZone: "Asia/Bangkok",
+    });
+    expect(periods).toHaveLength(1);
+  });
+
+  it("refuses an end that is not later", () => {
+    expect(() =>
+      extensionPeriods({
+        rentalStart: new Date("2027-01-01T00:00:00Z"),
+        wasEnd: new Date("2027-01-05T00:00:00Z"),
+        newEnd: new Date("2027-01-05T00:00:00Z"),
+        timeZone: "UTC",
+      }),
+    ).toThrow(RangeError);
+  });
+});
+
+describe("repricedSet(): which charges an edit re-prices", () => {
+  const charges = [
+    { id: "booking", kind: "booking", rentalIds: ["a", "b"] },
+    { id: "month2", kind: "period", rentalIds: ["a"] },
+    { id: "added", kind: "addition", rentalIds: ["c"] },
+    { id: "diff", kind: "difference", rentalIds: ["b", null] },
+    { id: "late", kind: "late_return", rentalIds: ["a"] },
+    { id: "ext", kind: "extension", rentalIds: ["b"] },
+  ];
+
+  it("takes every charge billing the rental changed, and every rental those bill", () => {
+    expect(repricedSet(charges, ["b"])).toEqual({
+      chargeIds: ["booking", "month2", "diff"],
+      rentalIds: ["b", "a"],
+    });
+  });
+
+  it("leaves another booking's addition alone", () => {
+    expect(repricedSet(charges, ["c"])).toEqual({
+      chargeIds: ["added"],
+      rentalIds: ["c"],
+    });
+  });
+
+  it("never re-prices a late, extension, swap or early-return charge", () => {
+    const set = repricedSet(charges, ["a", "b", "c"]);
+    expect(set.chargeIds).not.toContain("late");
+    expect(set.chargeIds).not.toContain("ext");
+  });
+
+  it("a rental with no billing charge is priced alone", () => {
+    expect(repricedSet(charges, ["z"])).toEqual({ chargeIds: [], rentalIds: ["z"] });
+  });
+});
+
+describe("swapNewCharged(): the new bike's period by the option chosen", () => {
+  const amounts = {
+    unusedCharged: big(1500),
+    remainder: {
+      keepDiscount: { newCharged: big(2500), extra: big(1000) },
+      fullPrice: { newCharged: big(3000), extra: big(1500) },
+    },
+    proratedDifference: { amount: big(400), remainingDays: 15, periodDays: 30 },
+  };
+
+  it("remainder: at the customer's discount when the shop keeps it", () => {
+    expect(swapNewCharged(amounts, "remainder", true)).toBe(big(2500));
+    expect(swapNewCharged(amounts, "remainder", false)).toBe(big(3000));
+  });
+
+  it("prorated: the unused part plus the prorated difference", () => {
+    expect(swapNewCharged(amounts, "prorated", true)).toBe(big(1900));
+  });
+
+  it("no charge: just the unused part (nothing more to pay)", () => {
+    expect(swapNewCharged(amounts, "no_charge", true)).toBe(big(1500));
+  });
+
+  it("manual: the unused part plus the staff's figure, never below 0", () => {
+    expect(swapNewCharged(amounts, "manual", true, big(200))).toBe(big(1700));
+    expect(swapNewCharged(amounts, "manual", true, big(-5000))).toBe(big(0));
+  });
+
+  it("a cheaper bike's prorated difference below the unused part stays at 0 or above", () => {
+    expect(
+      swapNewCharged(
+        { ...amounts, proratedDifference: { amount: big(-2000), remainingDays: 15, periodDays: 30 } },
+        "prorated",
+        true,
+      ),
+    ).toBe(big(0));
+  });
+});
+
+describe("discountTo()", () => {
+  it("brings a list price down to a target, never up", () => {
+    expect(discountTo(big(3000), big(2500))).toBe(big(500));
+    expect(discountTo(big(3000), big(3000))).toBe(big(0));
+    expect(discountTo(big(3000), big(3500))).toBe(big(0));
+  });
+});
