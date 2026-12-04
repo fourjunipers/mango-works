@@ -2471,7 +2471,8 @@
         "deposit_capture": "Deposit kept",
         "price_changed": "Price changed",
         "price_change_kept": "Price change kept",
-        "price_change_dropped": "Special price dropped: standard price"
+        "price_change_dropped": "Special price dropped: standard price",
+        "price_change_restored": "Special price restored (early return undone)"
       },
       "returnedLateNothingToPay": "Returned late, nothing to pay",
       "priceChangeKept": "Price change kept ({percent} off)"

@@ -19,53 +19,81 @@ export type Ratio = { num: bigint; den: bigint };
 
 const ZERO = BigInt(0);
 
-/** A changed line as the database keeps it (order_lines). */
+/** A line as the database keeps it (order_lines), for the change in force. */
 export type ChangedLine = {
   rental_id: string | null;
   charge_id: string;
+  kind: string;
+  period_start: string | null;
+  period_end: string | null;
+  amount: number;
   price_change_num: number | null;
   price_change_den: number | null;
   created_at: string;
   id: string;
+  /** Its charge is not void. */
+  live: boolean;
 };
 
 /**
- * The changes a re-price of `replaced` must carry: each rental with a
- * changed line on one of those charges, by its line id on the order (its
- * position), with its latest change's ratio, as store_charges() reads it
- * (the latest changed line of the rental, any charge).
+ * The changes a call must carry, by each rental's line id on the call: a
+ * rental's change in force is its most recently written period (or extra)
+ * line on a live charge in `charges` (the charges a re-price replaces, or
+ * the order's live ones), leaving out a line a later credit line took back
+ * whole (the same period, minus the same amount: a re-price beside a paid
+ * charge, or a revert). If that line has no change, the rental has none:
+ * a change dropped stays dropped (review of PR 110, S1; Mark, 4 Dec 2026).
+ * As the database reads it (price_change_rules_for()).
  */
 export function changesToCarry(
-  changed: readonly ChangedLine[],
-  replaced: readonly string[],
+  lines: readonly ChangedLine[],
+  charges: readonly string[],
   lineIdOf: (rentalId: string) => string,
 ): Map<string, Ratio> {
   const carry = new Map<string, Ratio>();
-  const rows = changed
-    .filter(
-      (l) =>
-        l.rental_id !== null &&
-        l.price_change_num !== null &&
-        l.price_change_den !== null,
-    )
-    .sort(
-      (a, b) =>
-        Date.parse(b.created_at) - Date.parse(a.created_at) ||
-        (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+  const live = lines.filter((l) => l.live);
+  const takenBack = (l: ChangedLine) =>
+    live.some(
+      (t) =>
+        t.kind === "credit" &&
+        t.rental_id === l.rental_id &&
+        t.period_start === l.period_start &&
+        t.period_end === l.period_end &&
+        Number(t.amount) === -Number(l.amount),
     );
-  const held = new Set(
-    rows.filter((l) => replaced.includes(l.charge_id)).map((l) => l.rental_id!),
-  );
-  for (const l of rows) {
-    if (!held.has(l.rental_id!)) continue;
-    const key = lineIdOf(l.rental_id!);
-    if (carry.has(key)) continue;
-    carry.set(key, {
-      num: BigInt(l.price_change_num!),
-      den: BigInt(l.price_change_den!),
-    });
+  const latest = new Map<string, ChangedLine>();
+  for (const l of live) {
+    if (l.rental_id === null || (l.kind !== "period" && l.kind !== "extra")) continue;
+    if (!charges.includes(l.charge_id) || takenBack(l)) continue;
+    const now = latest.get(l.rental_id);
+    if (
+      !now ||
+      Date.parse(l.created_at) > Date.parse(now.created_at) ||
+      (Date.parse(l.created_at) === Date.parse(now.created_at) && l.id > now.id)
+    )
+      latest.set(l.rental_id, l);
+  }
+  for (const [rentalId, l] of latest) {
+    if (l.price_change_num === null || l.price_change_den === null) continue;
+    const key = lineIdOf(rentalId);
+    if (key === "") continue;
+    carry.set(key, { num: BigInt(l.price_change_num), den: BigInt(l.price_change_den) });
   }
   return carry;
+}
+
+/** Whether a line was taken back whole by a live credit line (as above). */
+export function isTakenBack(
+  line: { rental_id: string | null; period_start: string | null; period_end: string | null; amount: number },
+  credits: readonly { rental_id: string | null; period_start: string | null; period_end: string | null; amount: number }[],
+): boolean {
+  return credits.some(
+    (t) =>
+      t.rental_id === line.rental_id &&
+      t.period_start === line.period_start &&
+      t.period_end === line.period_end &&
+      Number(t.amount) === -Number(line.amount),
+  );
 }
 
 /**

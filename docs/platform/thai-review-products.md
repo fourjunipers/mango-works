@@ -2181,3 +2181,11 @@ After the re-check of PR 110 (Mark's decisions of 4 Dec 2026): the choice when a
 | `OrderChanges.special.difference` | For the days used | สำหรับวันที่ใช้จริง |
 | `OrderChanges.swap.samePrice` | Same price: only the vehicle changes. Nothing is charged or credited. | ราคาเท่ากัน: เปลี่ยนเฉพาะรถ ไม่มีการเรียกเก็บหรือคืนเงิน |
 | `OrderActions.history.event.price_change_dropped` | Special price dropped: standard price | ยกเลิกราคาพิเศษ: คิดราคาปกติ |
+
+## Order follow-ups: a special price restored (4 Dec 2026)
+
+After the re-check of PR 110 at `c1d3396`: History when an early return that dropped a special price is undone. 1 string.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.history.event.price_change_restored` | Special price restored (early return undone) | คืนราคาพิเศษ (ยกเลิกการคืนรถก่อนกำหนด) |

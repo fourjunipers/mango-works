@@ -248,6 +248,31 @@ Checks after the merge (636xx, Next on 3360): unit suites platform 950 (plus the
 - Playwright `e2e/orders.spec.ts`, `e2e/board.spec.ts` and `e2e/order-follow-ups.spec.ts`: 42 passed, 10 skipped.
 - The full database suite is CI's.
 
+**After the Fable re-check of PR 110 at `c1d3396`** (fix first on decision 2's money holes; Mark's decisions of 4 Dec 2026, plan §14). Each fix had its test written first and seen red. Migration 12 was edited in place (local only).
+
+- **S1, the change in force.** It is the rental's most recently written period or extra line on a charge that is not void, leaving out a line a later credit took back whole. If that line has no change, there is none, so a dropped special price stays dropped. The database reads it in `platform_private.price_change_rules_for()`, used by `set_price_change_rules()`. The app reads it in `changesToCarry()` (`lib/price-change-carry.ts`), used by `extensionFor()`, `swapFor()` and `earlyReturnFor()`. The extension's "last period's discount" (`lastPeriodOf()`) and Return early's billed lines (`billedLines()`) leave out lines taken back too. The early-return credit had the same cause: it could credit a superseded line, more than was billed. Test: the reviewer's case. The owner books 4 days at ฿1,200 changed to ฿600 and it is paid; staff shorten it to 3 days with recalculate (฿900, "dropped" in History). An extension is then ฿300 at list with nothing kept, and the early-return preview shows no special price and credits at most ฿900.
+- **S2, revert after Return early.** `revert_return()` is re-created behind the MD5 guard. It takes back the return's difference charge: voided when no money is allocated to it, and when money is, a credit charge beside it that mirrors its lines. The special price is whole again and History says "Special price restored (early return undone)" (`price_change_restored`). Tests: the 75-day ฿22,500→฿5,000 rental returned early with recalculate, with a new price and with keep. Each revert leaves ฿5,000 live, and a later extension carries the change. A paid difference charge gets its credit beside it, and an extension then carries the change.
+- **Shorter means fewer rental days** (`ceil` of the length in days, database and app). Test: moving the end or the start of a 2-day rental by a minute asks nothing and carries the change.
+- **L1.** `extend_rental()` and `swap_rental_unit()` read the change in force again under the order's row and answer `try_again` if it differs (`price_change_rules_moved()`). Forcing tests: a gate session holds the order's row and writes a later line without a change; the call, seen waiting for the lock, answers `try_again`.
+- **N1.** A different-price swap writes "kept" once (one `price_change_kept` per rental per transaction).
+- **Survivor tests:** a voided charge's change is not in force (the S2 reverts); a kept line is never the whole price (a ฿0.49 a day product changed to 1 satang for 2 days, extended a day: 1 satang); a recalculate line not marked dropped is `invalid_charge`; `same_price` sent with charges is `invalid_request`.
+- **Known, not fixed (Mark, plan §14):** L2, N2, N3. **Open item:** the PR 102 flake (`rental-changes.test.ts:221`).
+
+**Mutations after the re-check at `c1d3396`: 85 of 85 killed.** The earlier set was re-run on this code. r2 and r8 were brought up to date; the runner now re-creates this round's new functions with `create or replace`. New for this round:
+- n1 to n11: the change in force (the void filter, the taken-back filter, the latest line), shorter by days, the two L1 reads, the revert, N1, the cap, the recalculate marker, `same_price` with a charge.
+- a8 to a12: the app's taken-back filters, `changesToCarry()`'s latest line, shorter by days.
+
+Five first survived or were broken:
+- r8, n3 and a10 (the latest line, not the latest changed line). The S1 test alone could not tell them apart, because its older line is taken back whole. r8 and n3 are killed by the L1 tests. a10 is killed by a new unit file, `lib/price-change-carry.test.ts` (5 tests: a later line with no change beside an older changed one carries nothing).
+- n2: the mutation's SQL was broken; it was rewritten and is killed.
+- n4: the database's own "fewer days" rule had no test. The days test now also sends a dropped line on a minute-shorter move by staff: `price_change_not_allowed`.
+
+**Checks after the re-check at `c1d3396`** (636xx, Next on 3360):
+- Unit tests: platform 961, `@mango/core` 767, `@mango/booking` 53. Typecheck and lint clean.
+- The database files this round touches, 17 files: 389 of 389. Then the S2 and days tests again after their additions.
+- Playwright `e2e/orders.spec.ts` and `e2e/order-follow-ups.spec.ts` on a fresh reset and seed: 30 passed, 4 skipped.
+- The full database suite is CI's.
+
 **Local set-up.** This worktree (`.claude/worktrees/order-follow-ups`) has its own stack, `Bike_Booking_order_followups`, on ports 636xx (API 63621, database 63622, shadow 63620, Studio 63623, mail 63624, analytics 63627, pooler 63629, inspector 63683), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. Playwright's Next server on **port 3360** (`E2E_PORT=3360`). Stage 10's stack on 634xx and every other stack were left alone. **New Thai-facing strings:** 18, on `docs/platform/thai-review-products.md` under "Order follow-ups".
 
 **Next:** the Fable re-check of this PR (stage 10 is merged and merged in).

@@ -3,6 +3,7 @@ import { defaultOrderSettings } from "./order-settings";
 import {
   carryOnto,
   changesToCarry,
+  isTakenBack,
   markCarried,
   type ChangedLine,
 } from "./price-change-carry";
@@ -143,14 +144,18 @@ async function rows<T>(
  * the changes a re-price carries (lib/price-change-carry.ts).
  */
 async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
-  return rows<ChangedLine>(
+  const voided = new Set(ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id));
+  const found = await rows<Omit<ChangedLine, "live">>(
     ctx.db
       .from("order_lines")
-      .select("rental_id, charge_id, price_change_num, price_change_den, created_at, id")
+      .select(
+        "rental_id, charge_id, kind, period_start, period_end, amount, price_change_num, price_change_den, created_at, id",
+      )
       .eq("tenant_id", ctx.tenantId)
       .eq("order_id", ctx.orderId)
-      .not("override_by", "is", null),
+      .in("kind", ["period", "extra", "credit"]),
   );
+  return found.map((l) => ({ ...l, live: !voided.has(l.charge_id) }));
 }
 
 /** What every builder reads first: the order as the page reads it, its rentals and live reservations. */
@@ -414,12 +419,13 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
     amount: number;
     season_total: number | null;
     list_price: number | null;
+    period_start: string | null;
     period_end: string | null;
     charge_id: string;
   }>(
     ctx.db
       .from("order_lines")
-      .select("amount, season_total, list_price, period_end, charge_id")
+      .select("amount, season_total, list_price, period_start, period_end, charge_id")
       .eq("tenant_id", ctx.tenantId)
       .eq("order_id", ctx.orderId)
       .eq("rental_id", rentalId)
@@ -429,7 +435,16 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
   const voided = new Set(
     ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
   );
-  const last = lines.find((l) => !voided.has(l.charge_id));
+  // Not a line taken back whole by a later credit (a re-price beside a paid
+  // charge, a revert): the line written in its place is the last period
+  // (review of PR 110: an extension after a dropped special price kept the
+  // superseded line's discount).
+  const credits = (await changedLines(ctx)).filter((l) => l.live && l.kind === "credit");
+  const last = lines.find(
+    (l) =>
+      !voided.has(l.charge_id) &&
+      !isTakenBack({ ...l, rental_id: rentalId, period_start: l.period_start }, credits),
+  );
   if (!last) return null;
   const charged = BigInt(last.amount);
   // The price after seasons and before any discount: the list price plus
@@ -597,7 +612,26 @@ async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
       .in("kind", ["period", "extra"])
       .is("closed_at", null),
   );
-  return found.filter((l) => !voided.has(l.charge_id));
+  // A line a later credit line took back whole (a re-price beside a paid
+  // charge, a revert) is billed no more: the line written in its place is
+  // (review of PR 110: Return early credited both).
+  const credits = await rows<{
+    charge_id: string;
+    rental_id: string | null;
+    period_start: string | null;
+    period_end: string | null;
+    amount: number;
+  }>(
+    ctx.db
+      .from("order_lines")
+      .select("charge_id, rental_id, period_start, period_end, amount")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .in("rental_id", rentalIds)
+      .eq("kind", "credit"),
+  );
+  const live = credits.filter((c) => !voided.has(c.charge_id));
+  return found.filter((l) => !voided.has(l.charge_id) && !isTakenBack(l, live));
 }
 
 // ------------------------------------------------------------ return early
@@ -1614,8 +1648,12 @@ export async function repriceBooking(
     const ratio = carry.get(id);
     const asked = change.dates?.get(r.id);
     if (!ratio || !asked) continue;
+    // Fewer rental days (Mark, 4 Dec 2026): whole days of 24 hours counted
+    // up, as edit_charges() counts them; a move within the same number of
+    // days carries the price without asking.
+    const daysOf = (ms: number) => Math.ceil(ms / 86_400_000);
     const was = Date.parse(r.ends_at) - Date.parse(r.starts_at);
-    if (asked.end.getTime() - asked.start.getTime() >= was) continue;
+    if (daysOf(asked.end.getTime() - asked.start.getTime()) >= daysOf(was)) continue;
     const lines = current.flatMap((c) => c.lines).filter((l) => l.rental_id === r.id && l.kind === "period");
     special.push({
       rentalId: r.id,

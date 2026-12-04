@@ -2471,7 +2471,8 @@
         "deposit_capture": "หักเงินมัดจำ",
         "price_changed": "เปลี่ยนราคา",
         "price_change_kept": "คงการเปลี่ยนราคาไว้",
-        "price_change_dropped": "ยกเลิกราคาพิเศษ: คิดราคาปกติ"
+        "price_change_dropped": "ยกเลิกราคาพิเศษ: คิดราคาปกติ",
+        "price_change_restored": "คืนราคาพิเศษ (ยกเลิกการคืนรถก่อนกำหนด)"
       },
       "returnedLateNothingToPay": "คืนรถเกินเวลา ไม่มีค่าใช้จ่าย",
       "priceChangeKept": "คงการเปลี่ยนราคาไว้ (ลด {percent})"
