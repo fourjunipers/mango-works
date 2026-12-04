@@ -26,11 +26,7 @@ import {
   type CouponDb,
   type CouponListDb,
 } from "@mango/booking/coupons";
-import {
-  editCharges,
-  type SentCharge,
-  type StoredCharge,
-} from "@mango/booking/order-edits";
+import { editCharges, type SentCharge, type StoredCharge } from "@mango/booking/order-edits";
 import {
   earlyReturnChargeOf,
   extensionChargesOf,
@@ -211,11 +207,7 @@ const isOut = (ctx: ChangeContext) => (r: RentalRow) =>
  * of the re-check of PR 106). A pickup time is the database's own, so never
  * in its future.
  */
-export function nowFor(
-  ctx: ChangeContext,
-  rentalId: string,
-  now: Date = new Date(),
-): Date {
+export function nowFor(ctx: ChangeContext, rentalId: string, now: Date = new Date()): Date {
   const sent = nowSent(now).getTime();
   // The database keeps microseconds and a Date milliseconds: the next
   // whole millisecond, so a pickup at .123456 is never after the time sent.
@@ -271,35 +263,23 @@ export async function readChangeSettings(
     swapOptions: (row?.swap_options ?? d.swap_options) as SwapOption[],
     swapDefault: (row?.swap_default ?? d.swap_default) as SwapOption,
     swapKeepDiscount: row?.swap_keep_discount ?? d.swap_keep_discount,
-    leftoverOptions: (row?.leftover_options ??
-      d.leftover_options) as LeftoverChoice[],
-    leftoverDefault: (row?.leftover_default ??
-      d.leftover_default) as LeftoverChoice,
+    leftoverOptions: (row?.leftover_options ?? d.leftover_options) as LeftoverChoice[],
+    leftoverDefault: (row?.leftover_default ?? d.leftover_default) as LeftoverChoice,
   };
 }
 
-const span = (
-  ctx: ChangeContext,
-  start: Date | string,
-  end: Date | string,
-) => ({
+const span = (ctx: ChangeContext, start: Date | string, end: Date | string) => ({
   start: new Date(start),
   end: new Date(end),
   timeZone: ctx.timeZone,
 });
 
 /** A quote, or the line it can't price. */
-function priced(
-  input: QuoteInput,
-): Extract<Quote, { ok: true }> | BuildRefused {
+function priced(input: QuoteInput): Extract<Quote, { ok: true }> | BuildRefused {
   const q = quote(input);
   return q.ok
     ? q
-    : {
-        ok: false,
-        reason: "cant_be_priced",
-        line: Number(q.unpriced[0].lineId),
-      };
+    : { ok: false, reason: "cant_be_priced", line: Number(q.unpriced[0].lineId) };
 }
 
 // ------------------------------------------------------------ return (late charge)
@@ -348,10 +328,7 @@ export async function lateChargeFor(
     rentalStart: new Date(r.starts_at),
     extraOf: k > 0 && billed[0] === main ? "0" : null,
   }));
-  const pricing = await readPricing(
-    ctx,
-    billed.map((r) => r.product_id),
-  );
+  const pricing = await readPricing(ctx, billed.map((r) => r.product_id));
   const input = quoteInputFor(pricing, lines);
   const q = priced(input);
   if (!q.ok) return q;
@@ -459,11 +436,7 @@ export async function extensionFor(
 ): Promise<
   | Built<{
       preview: ExtensionPreview;
-      request: {
-        ends_at: string;
-        was_ends_at: string;
-        charges: RentalChargeRequest[];
-      };
+      request: { ends_at: string; was_ends_at: string; charges: RentalChargeRequest[] };
     }>
   | BuildRefused
 > {
@@ -475,14 +448,10 @@ export async function extensionFor(
   const live = (r: RentalRow) =>
     r.ends_at === main.ends_at &&
     ctx.reservations.some(
-      (x) =>
-        x.rental_id === r.id && (x.state === "reserved" || x.state === "out"),
+      (x) => x.rental_id === r.id && (x.state === "reserved" || x.state === "out"),
     );
   const group = withExtras(ctx, rentalId, live);
-  const pricing = await readPricing(
-    ctx,
-    group.map((r) => r.product_id),
-  );
+  const pricing = await readPricing(ctx, group.map((r) => r.product_id));
   const last = await lastPeriodOf(ctx, rentalId);
   const periods = extensionPeriods({
     rentalStart: new Date(main.starts_at),
@@ -490,8 +459,7 @@ export async function extensionFor(
     newEnd,
     timeZone: ctx.timeZone,
   });
-  const built: { snapshot: ReturnType<typeof snapshotQuote>; dueAt: string }[] =
-    [];
+  const built: { snapshot: ReturnType<typeof snapshotQuote>; dueAt: string }[] = [];
   const preview: ExtensionPreview = { periods: [], total: 0 };
   for (const p of periods) {
     const lines: LineRequest[] = group.map((r, k) => ({
@@ -619,12 +587,7 @@ export async function earlyReturnFor(
   if (!main) return { ok: false, reason: "not_found" };
   if (at.getTime() >= new Date(main.ends_at).getTime())
     return { ok: false, reason: "not_early" };
-  const lines = (
-    await billedLines(
-      ctx,
-      group.map((r) => r.id),
-    )
-  ).filter(
+  const lines = (await billedLines(ctx, group.map((r) => r.id))).filter(
     (l) =>
       l.period_end !== null &&
       l.period_start !== null &&
@@ -744,10 +707,7 @@ export async function editReturnFor(
       rentalStart: new Date(r.starts_at),
       extraOf: k > 0 && billed[0] === main ? "0" : null,
     }));
-    const pricing = await readPricing(
-      ctx,
-      billed.map((r) => r.product_id),
-    );
+    const pricing = await readPricing(ctx, billed.map((r) => r.product_id));
     const input = {
       ...quoteInputFor(pricing, lines),
       deposit: { shop: { mode: "none" as const } },
@@ -755,10 +715,7 @@ export async function editReturnFor(
     const q = priced(input);
     if (!q.ok) return q;
     charge = lateChargeOf(
-      snapshotQuote(
-        input,
-        snapshotContextFor(pricing, lines, { pricedAt: ctx.now }),
-      ),
+      snapshotQuote(input, snapshotContextFor(pricing, lines, { pricedAt: ctx.now })),
       (id) => Number(id),
     );
   }
@@ -775,13 +732,8 @@ export async function editReturnFor(
   const returnCharge = stored.find((c) => c.id === main.return_charge_id);
   const beside = stored.filter((c) => {
     if (c.kind !== "difference") return false;
-    const of = (c.snapshot as { difference_of?: string[] } | null)
-      ?.difference_of;
-    return (
-      Array.isArray(of) &&
-      main.return_charge_id !== null &&
-      of.includes(main.return_charge_id)
-    );
+    const of = (c.snapshot as { difference_of?: string[] } | null)?.difference_of;
+    return Array.isArray(of) && main.return_charge_id !== null && of.includes(main.return_charge_id);
   });
   const withMoney =
     main.late_charged !== null ||
@@ -852,7 +804,9 @@ async function outBlock(ctx: ChangeContext, rentalId: string) {
       .eq("tenant_id", ctx.tenantId)
       .eq("reservation_id", reservation.id),
   );
-  return blocks[0] ? { reservation, unitId: blocks[0].unit_id } : null;
+  return blocks[0]
+    ? { reservation, unitId: blocks[0].unit_id }
+    : null;
 }
 
 /**
@@ -955,11 +909,7 @@ export async function swapFor(
   if (at.getTime() >= new Date(main.ends_at).getTime())
     return { ok: false, reason: "rental_overdue" };
   const settings = await readChangeSettings(ctx);
-  const units = await rows<{
-    id: string;
-    product_id: string;
-    location_id: string;
-  }>(
+  const units = await rows<{ id: string; product_id: string; location_id: string }>(
     ctx.db
       .from("units")
       .select("id, product_id, location_id")
@@ -976,14 +926,9 @@ export async function swapFor(
         new Date(l.period_start!).getTime() <= at.getTime() &&
         new Date(l.period_end!).getTime() > at.getTime(),
     )
-    .sort(
-      (a, b) => Date.parse(b.period_start!) - Date.parse(a.period_start!),
-    )[0];
+    .sort((a, b) => Date.parse(b.period_start!) - Date.parse(a.period_start!))[0];
   const periodEnd = new Date(current?.period_end ?? main.ends_at);
-  const pricing = await readPricing(ctx, [
-    out.reservation.product_id,
-    unit.product_id,
-  ]);
+  const pricing = await readPricing(ctx, [out.reservation.product_id, unit.product_id]);
   const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
   const oldPricing = pricingOf(byProduct.get(out.reservation.product_id));
   const newPricing = pricingOf(byProduct.get(unit.product_id));
@@ -1034,15 +979,14 @@ export async function swapFor(
   const plain = priced(base);
   if (!plain.ok) return plain;
   const off = discountTo(plain.lines[0].amount, target);
-  const discounted: QuoteInput =
-    off > ZERO
-      ? {
-          ...base,
-          discounts: [
-            { id: "swap_option", source: "staff", lines: ["0"], amount: off },
-          ],
-        }
-      : base;
+  const discounted: QuoteInput = off > ZERO
+    ? {
+        ...base,
+        discounts: [
+          { id: "swap_option", source: "staff", lines: ["0"], amount: off },
+        ],
+      }
+    : base;
   const before = priced(discounted);
   if (!before.ok) return before;
   const newCharged = before.lines[0].amount;
@@ -1053,11 +997,7 @@ export async function swapFor(
       ? {
           ...discounted,
           credits: [
-            {
-              id: "from_old_vehicle",
-              amount: settled.creditApplied,
-              taxRateBp: taxRate,
-            },
+            { id: "from_old_vehicle", amount: settled.creditApplied, taxRateBp: taxRate },
           ],
         }
       : discounted;
@@ -1083,9 +1023,7 @@ export async function swapFor(
       ...(choice.option === "manual"
         ? { manual_reason: choice.manualReason ?? "" }
         : {}),
-      ...(rest > ZERO || settled.forgone > ZERO
-        ? { leftover: choice.leftover }
-        : {}),
+      ...(rest > ZERO || settled.forgone > ZERO ? { leftover: choice.leftover } : {}),
       inputs: {
         at: at.toISOString(),
         unused_charged: unusedCredit.toString(),
@@ -1115,8 +1053,7 @@ export async function swapFor(
     );
     if (!own?.period_start || !own.period_end) continue;
     const extras = old.lines.filter(
-      (l) =>
-        l.kind === "extra" && l.rental_id !== null && l.product_id !== null,
+      (l) => l.kind === "extra" && l.rental_id !== null && l.product_id !== null,
     );
     const laterLines: LineRequest[] = [
       {
@@ -1132,8 +1069,7 @@ export async function swapFor(
         quantity: l.quantity,
         span: span(ctx, l.period_start!, l.period_end!),
         rentalStart: new Date(
-          ctx.rentals.find((r) => r.id === l.rental_id)?.starts_at ??
-            main.starts_at,
+          ctx.rentals.find((r) => r.id === l.rental_id)?.starts_at ?? main.starts_at,
         ),
         extraOf: String(rentalIndexOf(ctx, rentalId)),
       })),
@@ -1200,9 +1136,7 @@ export async function swapFor(
 /** What a booking edit sends beside its own keys. */
 export type Repriced = {
   replace: { charge_id: string; allocated: string }[];
-  charges: (
-    SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest
-  )[];
+  charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
   /** The coupon's new amount (undefined: the order has no coupon). Null: it no longer applies. */
   couponAmount?: string | null;
   /** For swap_order_coupon: the coupon and what it took, or null for none. */
@@ -1289,12 +1223,7 @@ export async function repriceBooking(
   const hadCoupon = Boolean(order?.coupon_id);
 
   if (priceable.length === 0) {
-    const edit = editCharges(
-      current,
-      null,
-      (id) => rentalIndexOf(ctx, id),
-      ctx.now.toISOString(),
-    );
+    const edit = editCharges(current, null, (id) => rentalIndexOf(ctx, id), ctx.now.toISOString());
     return {
       ok: true,
       repriced: {
@@ -1325,10 +1254,7 @@ export async function repriceBooking(
       extraOf: parent,
     };
   });
-  const pricing = await readPricing(
-    ctx,
-    priceable.map((r) => r.product_id),
-  );
+  const pricing = await readPricing(ctx, priceable.map((r) => r.product_id));
   const coupon = codeGiven(code)
     ? await readCoupon(ctx.db as unknown as CouponDb, ctx.tenantId, code, {
         bookingId: ctx.orderId,
@@ -1353,14 +1279,9 @@ export async function repriceBooking(
   // asks only what an addition would (addedDeposit()); re-pricing the
   // booking charge asks the order's deposit again in its place.
   if (!current.some((c) => c.kind === "booking")) {
-    const plain = priced({
-      ...request.quote,
-      deposit: { shop: { mode: "none" } },
-    });
+    const plain = priced({ ...request.quote, deposit: { shop: { mode: "none" } } });
     if (!plain.ok) return plain;
-    const types = new Map(
-      pricing.products.map((p) => [p.product_id, p.product_type]),
-    );
+    const types = new Map(pricing.products.map((p) => [p.product_id, p.product_type]));
     request.quote = {
       ...request.quote,
       deposit: {
@@ -1457,10 +1378,7 @@ export async function repriceBooking(
 
 // ------------------------------------------------------------ add products
 
-export type AdditionCharge = Omit<
-  ReturnType<typeof bookingChargeOf>,
-  "kind"
-> & {
+export type AdditionCharge = Omit<ReturnType<typeof bookingChargeOf>, "kind"> & {
   kind: "addition";
 };
 
@@ -1493,10 +1411,7 @@ export async function additionFor(
   | BuildRefused
 > {
   if (added.length === 0) return { ok: false, reason: "nothing_to_reserve" };
-  const pricing = await readPricing(
-    ctx,
-    added.map((l) => l.productId),
-  );
+  const pricing = await readPricing(ctx, added.map((l) => l.productId));
   const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
   const offset = ctx.rentals.length;
   const sentLines: Record<string, unknown>[] = [];
