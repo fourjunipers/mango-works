@@ -752,6 +752,12 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
     [at, waive],
   );
   const x = preview.value?.preview;
+  // Late with the late time priced at 0: no charge and no waiver to offer
+  // (no_late_charge, Mark, 4 Dec 2026), as in the Return dialog. A preview
+  // asked with the waiver ticked prices nothing either, so that one says
+  // nothing about the time's price.
+  const nothingToPay = x?.late === true && x.amount === 0 && !waive;
+  const waiving = waive;
   if (!may.edit_return_time)
     return <p className="text-sm text-destructive">{t("editReturn.notAllowed")}</p>;
   return (
@@ -773,7 +779,7 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
           onChange={(e) => setWhy(e.target.value)}
         />
       </Field>
-      {x?.late && may.waive_late_charge && (
+      {x?.late && !nothingToPay && may.waive_late_charge && (
         <>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
@@ -807,8 +813,14 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
                 ? t("return.late", { time: p.f.when(x.lateFrom) })
                 : t("return.onTime", { time: p.f.when(x.lateFrom) })}
             </p>
-            {x.late && x.amount !== null && !waive && (
-              <Row label={t("return.lateCharge")} value={p.f.money(x.amount)} />
+            {nothingToPay ? (
+              <p className="text-sm" data-testid="edit-late-nothing-to-pay">
+                {t("return.nothingToPay")}
+              </p>
+            ) : (
+              x.late &&
+              x.amount !== null &&
+              !waive && <Row label={t("return.lateCharge")} value={p.f.money(x.amount)} />
             )}
             {x.difference !== null && (
               <Row label={t("editReturn.difference")} value={p.f.money(x.difference)} strong />
@@ -820,12 +832,12 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
       <Footer
         label={t("editReturn.confirm")}
         busy={p.busy}
-        disabled={!x || why.trim() === "" || (waive && waiveWhy.trim() === "")}
+        disabled={!x || why.trim() === "" || (waiving && waiveWhy.trim() === "")}
         testId="edit-return-confirm"
         onBack={p.onClose}
         onConfirm={() =>
           p.submit(() =>
-            editReturnTime(p.slug, p.order.id, p.rental.id, at, why, waive ? waiveWhy : null),
+            editReturnTime(p.slug, p.order.id, p.rental.id, at, why, waiving ? waiveWhy : null),
           )
         }
       />

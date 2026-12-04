@@ -790,6 +790,37 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       });
     });
 
+  // Mark, 4 Dec 2026: edit_return_time() takes no_late_charge too, so a
+  // return recorded late with nothing to pay can be corrected to another
+  // late time with nothing to pay, without a waiver.
+  it("edit return time from late with nothing to pay to another late time with nothing to pay: no_late_charge sent, taken by staff who may not waive", async () => {
+    permissions(true);
+    await settings({ deposit_mode: "none" });
+    // Three hours booked (billed a whole day), back two hours late.
+    const o = await book([{ product: own.id, start: minutes(-300), end: minutes(-120) }]);
+    await pickUp(o.orderId);
+    expect((await sendNow("staff", o.orderId, o.rentalIds[0])).answer).toMatchObject({
+      ok: true,
+      late: true,
+    });
+    const ctx = await ctxOf(o.orderId, staff());
+    // An hour after the end: past the 60 minutes' grace, still in the day paid.
+    const built = await editReturnFor(ctx, o.rentalIds[0], minutes(-50), "Typed the wrong time", null);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ late: true, amount: 0, difference: null });
+    expect(built.request).toMatchObject({ no_late_charge: true });
+    expect(built.request).not.toHaveProperty("late_charge");
+    expect(built.request).not.toHaveProperty("waive_reason");
+    const answer = await call("edit_return_time", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer).toMatchObject({ ok: true, late: true, charge_id: null });
+    expect(charges(o.orderId).map((c) => c.kind)).toEqual(["booking"]);
+    permissions(false);
+  });
+
   for (const role of ["staff", "owner"] as const)
     it(`late with something to pay, by ${role}: no charge and no waiver is still late_charge_needed`, async () => {
       permissions(false);

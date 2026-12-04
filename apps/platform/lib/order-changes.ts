@@ -661,7 +661,8 @@ export type EditReturnPreview = LatePreview & {
 };
 
 /**
- * edit_return_time()'s request (§6.3): the new late charge (or a waiver),
+ * edit_return_time()'s request (§6.3): the new late charge (or a waiver,
+ * or no_late_charge when the late time prices at 0),
  * and when the return's late charge holds money (or a difference was
  * stored beside it before) the difference against what it comes to now
  * (lateDifferenceOf: every charge of that return, paid or not).
@@ -715,6 +716,13 @@ export async function editReturnFor(
       (id) => Number(id),
     );
   }
+  // Late with the late time priced at 0 (a few hours booked are billed a
+  // whole day): no_late_charge, never a 0 charge or a waiver, as the Return
+  // dialog sends it (returnRequest(); Mark, 4 Dec 2026, migration
+  // 20261208000100). Against a late charge with money it is a new late
+  // amount of 0: the difference below credits what that charge holds.
+  if (charge && BigInt(charge.total) === ZERO) charge = null;
+  const free = late && !waiveReason && charge === null;
   const request: Record<string, unknown> = {
     returned_at: returnedAt.toISOString(),
     was_returned_at: main.returned_at,
@@ -722,6 +730,7 @@ export async function editReturnFor(
   };
   if (charge) request.late_charge = charge;
   if (late && waiveReason) request.waive_reason = waiveReason;
+  if (free) request.no_late_charge = true;
 
   // The return's charges: its late charge and the differences beside it.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
