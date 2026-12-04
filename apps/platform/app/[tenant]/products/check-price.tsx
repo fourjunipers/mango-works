@@ -52,6 +52,7 @@ export function CheckPrice({
   priced,
   inputs,
   timeZone,
+  stepMinutes,
   currency,
   pickup: firstPickup,
   dropoff: firstDropoff,
@@ -78,6 +79,11 @@ export function CheckPrice({
     | { kind: "saved"; type: ProductType; row: ProductPricingRow | null };
   inputs: PricingInputs;
   timeZone: string;
+  /**
+   * The shop's time step (Settings › Orders, plan §9.1): the pickup and
+   * return boxes step by it. The compact layout has no boxes of its own.
+   */
+  stepMinutes?: number;
   currency: string;
   pickup: string;
   /** A return to start from: the sample is then "by dates". */
@@ -512,6 +518,7 @@ export function CheckPrice({
             <input
               id="check-pickup"
               type="datetime-local"
+              step={stepMinutes ? stepMinutes * 60 : undefined}
               className={inputClass}
               value={pickup}
               onChange={(e) => setPickup(e.target.value)}
@@ -535,6 +542,7 @@ export function CheckPrice({
               <input
                 id="check-return"
                 type="datetime-local"
+                step={stepMinutes ? stepMinutes * 60 : undefined}
                 className={inputClass}
                 value={dropoff}
                 onChange={(e) => setDropoff(e.target.value)}

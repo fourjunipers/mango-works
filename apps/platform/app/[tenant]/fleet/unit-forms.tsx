@@ -346,7 +346,19 @@ export function SetStatusButton({
   );
 }
 
-export function DowntimeForm({ slug, id }: { slug: string; id: string }) {
+/**
+ * Downtime from and until. The boxes step by the shop's time step
+ * (Settings › Orders, plan §9.1), like every date-and-time picker.
+ */
+export function DowntimeForm({
+  slug,
+  id,
+  stepMinutes,
+}: {
+  slug: string;
+  id: string;
+  stepMinutes: number;
+}) {
   const t = useTranslations("Fleet.downtime");
   return (
     <ActionForm
@@ -362,12 +374,14 @@ export function DowntimeForm({ slug, id }: { slug: string; id: string }) {
           // page opened would be stale by then.
           help={t("fromHelp")}
           type="datetime-local"
+          step={stepMinutes * 60}
         />
         <TextInput
           name="until"
           label={t("until")}
           help={t("untilHelp")}
           type="datetime-local"
+          step={stepMinutes * 60}
         />
       </div>
       <TextInput name="note" label={t("note")} maxLength={500} />

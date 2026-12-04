@@ -1,3 +1,4 @@
+import { readShopOrderSettings } from "@/lib/order-data";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -89,6 +90,7 @@ export default async function UnitPage({
     origin,
     upcomingBookings,
     bookings,
+    orderSettings,
   ] = await Promise.all([
     getTranslations("Fleet"),
     getTranslations("Fleet.unit"),
@@ -103,6 +105,7 @@ export default async function UnitPage({
     siteOrigin(),
     manage ? countUnitUpcomingBookings(tenant.id, id) : 0,
     getUnitBookings(tenant.id, id, new Date()),
+    readShopOrderSettings(tenant.id),
   ]);
   if (!unit) notFound();
   const model = fleet.find((m) => m.id === unit.product_id);
@@ -368,7 +371,11 @@ export default async function UnitPage({
             )}
             {work && !gone && (
               <div className="mt-5 border-t pt-5">
-                <DowntimeForm slug={slug} id={unit.id} />
+                <DowntimeForm
+                  slug={slug}
+                  id={unit.id}
+                  stepMinutes={orderSettings.timeStepMinutes}
+                />
               </div>
             )}
             {past.length > 0 && (
