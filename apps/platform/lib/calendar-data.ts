@@ -74,7 +74,9 @@ export async function readTimeline(
 
   const ids = [
     ...new Set(
-      answer.units.flatMap((u) =>
+      answer.units
+        .filter((u) => u.product_type === "vehicle")
+        .flatMap((u) =>
         u.blocks.flatMap((b) => (b.reservation_id ? [b.reservation_id] : [])),
       ),
     ),
@@ -90,7 +92,10 @@ export async function readTimeline(
     for (const r of rows ?? []) times.set(r.id, r);
   }
 
-  const rows: GanttRow[] = answer.units.map((u) => ({
+  // Vehicles only: a row per vehicle (plan §9). Gear goes out with its
+  // vehicle and is changed on the order page.
+  const vehicles = answer.units.filter((u) => u.product_type === "vehicle");
+  const rows: GanttRow[] = vehicles.map((u) => ({
     unitId: u.unit_id,
     productId: u.product_id,
     productName: u.product_name,

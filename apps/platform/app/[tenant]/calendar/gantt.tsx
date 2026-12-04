@@ -141,12 +141,19 @@ export function Gantt(props: GanttProps) {
     minute: "2-digit",
     hourCycle: "h23",
   });
+  // "Fri 28" across; the month named on the first column and on each 1st.
   const dayFmt = new Intl.DateTimeFormat(locale, {
     timeZone: "UTC",
     weekday: "short",
     day: "numeric",
-    month: "short",
   });
+  const monthFmt = new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "short" });
+  const dayLabel = (day: string, i: number) => {
+    const d = new Date(`${day}T00:00:00Z`);
+    return i === 0 || d.getUTCDate() === 1
+      ? `${dayFmt.format(d)} ${monthFmt.format(d)}`
+      : dayFmt.format(d);
+  };
   const fmt = (iso: string) => when.format(new Date(iso));
 
   const orderHref = (orderId: string | null) =>
@@ -198,6 +205,7 @@ export function Gantt(props: GanttProps) {
   ) => {
     if (!editable || !draggable(bar, props.canEdit) || e.button !== 0) return;
     e.stopPropagation();
+    justDragged.current = false;
     const track = (e.currentTarget.closest("[data-track]") as HTMLElement | null)
       ?.getBoundingClientRect();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -427,17 +435,21 @@ export function Gantt(props: GanttProps) {
       <div className="overflow-x-auto rounded-lg border bg-card" data-testid="gantt">
         <div className="min-w-[56rem]">
           <div className="flex border-b bg-muted/40 text-xs">
-            <div className="sticky left-0 z-20 w-40 shrink-0 border-r bg-muted px-2 py-2 font-medium">
+            <div className="sticky left-0 z-20 w-28 shrink-0 sm:w-40 border-r bg-muted px-2 py-2 font-medium">
               {t("vehicle")}
             </div>
             <div className="relative h-8 flex-1">
-              {props.days.map((d) => (
+              {props.days.map((d, i) => (
                 <span
                   key={d.day}
+                  data-testid={`day-head-${d.day}`}
                   className="absolute top-2 truncate pl-1"
-                  style={{ left: `${percentOf(d.start, props.from, props.to)}%` }}
+                  style={{
+                    left: `${percentOf(d.start, props.from, props.to)}%`,
+                    maxWidth: `${100 / props.days.length}%`,
+                  }}
                 >
-                  {dayFmt.format(new Date(`${d.day}T00:00:00Z`))}
+                  {dayLabel(d.day, i)}
                 </span>
               ))}
               {nowPct !== null && (
@@ -452,7 +464,7 @@ export function Gantt(props: GanttProps) {
           </div>
           {unassigned.length > 0 && (
             <div className="flex" data-testid="gantt-unassigned">
-              <div className="sticky left-0 z-20 w-40 shrink-0 border-r border-b bg-card px-2 py-1 text-xs font-medium">
+              <div className="sticky left-0 z-20 w-28 shrink-0 sm:w-40 border-r border-b bg-card px-2 py-1 text-xs font-medium">
                 {t("unassigned")}
               </div>
               <div className="flex-1">
@@ -495,7 +507,7 @@ export function Gantt(props: GanttProps) {
           {rows.map((row) => {
             return (
               <div key={row.unitId} className="flex" data-testid={`row-${row.plate ?? row.unitId}`}>
-                <div className="sticky left-0 z-20 flex w-40 shrink-0 flex-col justify-center border-r border-b bg-card px-2 text-xs">
+                <div className="sticky left-0 z-20 flex w-28 shrink-0 sm:w-40 flex-col justify-center border-r border-b bg-card px-2 text-xs">
                   <span className="flex items-center gap-1">
                     {row.plate ? <Plate>{row.plate}</Plate> : "?"}
                     {row.status !== "active" && (

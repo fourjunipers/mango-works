@@ -22,6 +22,7 @@ import {
   dayAfter,
   farDay,
   FAZZIO,
+  FAZZIO_NOW_LOCK,
   HELMET,
   made,
   newCustomer,
@@ -471,6 +472,11 @@ test("actions the database would refuse are hidden, and its refusal is said if r
   const release = await acquireFileLock(
     join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
   );
+  // BSR's one Fazzio is booked from now on the phone: calendar.spec.ts's
+  // swap books it now too, under the same lock.
+  const releaseFazzio = isPhone(info.project.name)
+    ? await acquireFileLock(join(tmpdir(), FAZZIO_NOW_LOCK))
+    : () => {};
   const owner = await ownerClient(demo.bsrOwner, BSR);
   const permit = async (revert: boolean, editReturnTime = true) => {
     const { error } = await owner.db.rpc("save_staff_permissions", {
@@ -572,6 +578,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     );
   } finally {
     await permit(false, true);
+    releaseFazzio();
     release();
   }
 });
