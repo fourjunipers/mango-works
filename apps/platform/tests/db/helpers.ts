@@ -9,7 +9,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { afterAll, afterEach } from "vitest";
+import { afterAll, afterEach, beforeAll } from "vitest";
 import type { Database } from "@mango/db/database.types";
 import type { Role } from "@/lib/roles";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
@@ -1213,29 +1213,49 @@ export const BOOKING_JOBS = [
 ] as const;
 
 /** What a running instance of one of BOOKING_JOBS calls. */
-const BOOKING_JOB_CALLS = [
+export const BOOKING_JOB_CALLS = [
   "release_expired_holds",
   "close_expired_holds_on_orders",
   "archive_settled_orders",
-];
+] as const;
 
 /**
- * Pauses `jobs` (each left as it was if pg_cron is not installed), then
- * waits until no run of one is still going (one may have started just
- * before), and answers a function that puts each job back as it was found
- * (so a pause inside another one, as withJobPaused() in order-jobs.ts,
- * stays paused). Call the answer in a finally, or in the afterAll of the
- * beforeAll that held them.
+ * How long holdJobsOff()'s `idle` waits for a run in flight to end. A hook
+ * that awaits it needs a longer limit of its own (JOBS_HELD_HOOK_TIMEOUT).
  */
-export async function holdJobsOff(
-  jobs: readonly string[] = BOOKING_JOBS,
-): Promise<() => void> {
+export const JOBS_IDLE_WITHIN = 120_000;
+/** A beforeAll that awaits `idle`: the wait, the pause before it, and room. */
+export const JOBS_HELD_HOOK_TIMEOUT = JOBS_IDLE_WITHIN + 30_000;
+/**
+ * pg_cron reads its job list again within a second of a change: a run it
+ * starts in that second, from the list as it was, is waited out too.
+ */
+export const JOBS_SETTLE_MS = 1_500;
+
+export type JobsHeld = {
+  /** Puts each job back as it was found. Safe to call more than once. */
+  restore: () => void;
+  /** Settles once no run of a job is still going (rejects after JOBS_IDLE_WITHIN). */
+  idle: Promise<void>;
+};
+
+/**
+ * Pauses `jobs` (each left as it was if pg_cron is not installed) and
+ * answers at once with `restore`, which puts each job back as it was found
+ * (so a pause inside another one, as withJobPaused() in order-jobs.ts,
+ * stays paused), and `idle`, which waits until no run of one is still going
+ * (one may have started just before). `restore` is handed back before the
+ * wait (review of PR 107, S1): a hook that times out while awaiting `idle`
+ * has `restore` already, so its afterAll puts the jobs back. Files use
+ * holdJobsOffForFile(); a single test, withJobsHeldOff().
+ */
+export function holdJobsOff(jobs: readonly string[] = BOOKING_JOBS): JobsHeld {
   const names = jobs.map((j) => `'${j}'`).join(", ");
   const found = sql(`
     select coalesce(string_agg(j.jobname || '=' || j.active, ',' order by j.jobname), '')
     from cron.job j where j.jobname in (${names});`);
   // No pg_cron (a stack without it): nothing runs on a schedule.
-  if (found.failed) return () => {};
+  if (found.failed) return { restore: () => {}, idle: Promise.resolve() };
   const was = new Map(
     found.out
       .split(",")
@@ -1257,26 +1277,49 @@ export async function holdJobsOff(
     if (done.failed) throw new Error(done.failed);
   };
   set([...was.keys()].map((jobname) => [jobname, false]));
-  // pg_cron reads its job list again within a second of a change; a run it
-  // started before that, or one already going, is waited out.
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
-  await until(
-    `select case when count(*) = 0 then 'idle' else '' end
-     from pg_stat_activity a
-     where a.state = 'active' and a.pid <> pg_backend_pid()
-       and (${BOOKING_JOB_CALLS.map((c) => `a.query like '%${c}%'`).join(" or ")});`,
-    120_000,
-  );
-  return () =>
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
     set([...was].map(([jobname, active]) => [jobname, active === "true"]));
+  };
+  const idle = (async () => {
+    await new Promise((resolve) => setTimeout(resolve, JOBS_SETTLE_MS));
+    await until(
+      `select case when count(*) = 0 then 'idle' else '' end
+       from pg_stat_activity a
+       where a.state = 'active' and a.pid <> pg_backend_pid()
+         and (${BOOKING_JOB_CALLS.map((c) => `a.query like '%${c}%'`).join(" or ")});`,
+      JOBS_IDLE_WITHIN,
+    );
+  })();
+  // Awaited by the caller; never an unhandled rejection if it is not.
+  idle.catch(() => {});
+  return { restore, idle };
 }
 
-/** Runs `fn` with BOOKING_JOBS held off (holdJobsOff()), put back after, even when it throws. */
+/**
+ * For a file whose checks need the jobs out for all of it: holds them off
+ * in a beforeAll (its limit above the wait) and puts them back in an
+ * afterAll, which runs even when the beforeAll timed out or threw.
+ */
+export function holdJobsOffForFile(jobs: readonly string[] = BOOKING_JOBS) {
+  let restore = () => {};
+  beforeAll(async () => {
+    const held = holdJobsOff(jobs);
+    restore = held.restore;
+    await held.idle;
+  }, JOBS_HELD_HOOK_TIMEOUT);
+  afterAll(() => restore());
+}
+
+/** Runs `fn` with BOOKING_JOBS held off (holdJobsOff()), put back after, even when it or the wait throws. */
 export async function withJobsHeldOff<T>(fn: () => Promise<T>): Promise<T> {
-  const restore = await holdJobsOff();
+  const held = holdJobsOff();
   try {
+    await held.idle;
     return await fn();
   } finally {
-    restore();
+    held.restore();
   }
 }
