@@ -2,7 +2,8 @@
  * Dashboard tabs (SPEC › Staff app 1): Today, Tomorrow, Upcoming (the next 7
  * days after tomorrow) and Late. Each item lands in exactly one tab and one
  * section. Dates are calendar dates in the shop's time zone (lib/shop-time).
- * Phase 0 has no items yet; each phase feeds its own kinds in here.
+ * Each phase feeds its own kinds in here: renewals (Phase 1a), and from
+ * Phase 3 stage 10 the Today board's pickups and returns (lib/today-board.ts).
  */
 import { addCalendarDays, type CalendarDate } from "./shop-time";
 
@@ -26,6 +27,20 @@ export type DashboardItem = {
   title: string;
   /** The order or bike the item opens. */
   href: string;
+  /**
+   * Where it goes, when its source decided already (the Today board's
+   * orders, judged against now by today_board()); else placeItem() by date.
+   */
+  place?: { tab: DashboardTab; section: DashboardSection };
+  /** The exact moment, to sort items of one day (an ISO instant). */
+  at?: string;
+  /** A line under the title: its time, how late. */
+  when?: string;
+  /** Who it is for (the customer); never shown to mechanics or drivers. */
+  who?: string;
+  flags?: ("atRisk" | "shortage")[];
+  /** Why it is at risk (lib/today-board.ts riskReasons). */
+  risks?: string[];
 };
 
 export type DashboardSection =
@@ -157,7 +172,8 @@ export type DashboardBoard = Record<
 
 /**
  * Sorts items into the four tabs, each item once (a repeated id is kept the
- * first time only). Within a section: by date, undated first, then by title.
+ * first time only). Within a section: by moment when both have one, then by
+ * date, undated first, then by title.
  */
 export function buildBoard(
   items: readonly DashboardItem[],
@@ -170,7 +186,7 @@ export function buildBoard(
 
   for (const item of items) {
     if (seen.has(item.id)) continue;
-    const place = placeItem(item, today);
+    const place = item.place ?? placeItem(item, today);
     if (!place) continue;
     seen.add(item.id);
     const tab = board[place.tab];
@@ -182,13 +198,15 @@ export function buildBoard(
     for (const list of Object.values(board[tab].sections)) {
       list.sort(
         (a, b) =>
+          (a.at && b.at ? Date.parse(a.at) - Date.parse(b.at) : 0) ||
           (a.date && b.date
             ? compareDates(a.date, b.date)
             : a.date
               ? 1
               : b.date
                 ? -1
-                : 0) || a.title.localeCompare(b.title),
+                : 0) ||
+          a.title.localeCompare(b.title),
       );
     }
   }

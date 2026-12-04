@@ -14,6 +14,16 @@ import {
 } from "@/lib/fleet-data";
 import { getOverdueAlerts } from "@/lib/overdue-alerts-data";
 import { overdueItems } from "@/lib/overdue-alerts";
+import { canBooking } from "@/lib/booking-permissions";
+import { Chip } from "@/components/order/bits";
+import { getTodayBoard } from "@/lib/today-board-data";
+import {
+  atRiskPickups,
+  boardItems,
+  reasonsOf,
+  type BoardItem,
+  type RiskReason,
+} from "@/lib/today-board";
 import {
   parseIsoDate,
   renewalsOnDashboard,
@@ -37,6 +47,20 @@ import {
 } from "@/lib/shop-time";
 import { DashboardTabs, type DashboardTabView } from "./dashboard-tabs";
 
+/**
+ * Sections whose items are built: an empty one is good news ("Nothing
+ * due."), not "arrives later". Pickups, returns, late returns and missed
+ * pickups from the Today board (Phase 3 stage 10); renewals (Phase 1a).
+ */
+const builtSections = new Set<string>([
+  "pickups",
+  "returns",
+  "overdueBikes",
+  "missed",
+  "renewalsDue",
+  "overdueMaintenance",
+]);
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Nav");
   return { title: t("dashboard") };
@@ -44,7 +68,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Dashboard tab (SPEC › Staff app 1): Today, Tomorrow, Upcoming and Late, in
- * the shop's time zone. A section not built yet says it comes in a later
+ * the shop's time zone, with counts; Late highlighted when it isn't empty.
+ * From Phase 3 stage 10 the orders' pickups and returns come from the Today
+ * board (platform.today_board(), lib/today-board.ts), with the bookings at
+ * risk above the tabs. A section not built yet says it comes in a later
  * update (lib/dashboard.ts keeps which phase fills each).
  */
 export default async function DashboardPage({
@@ -54,7 +81,7 @@ export default async function DashboardPage({
   const [{ tenant: slug }, query] = await Promise.all([params, searchParams]);
   const { membership } = await requireTab(slug, "dashboard");
   const { tenant } = membership;
-  const [t, tFleet, locale, fleet, renewals, reminders, overdue] =
+  const [t, tFleet, locale, fleet, renewals, reminders, overdue, todayBoard] =
     await Promise.all([
       getTranslations("Dashboard"),
       getTranslations("Fleet"),
@@ -63,7 +90,12 @@ export default async function DashboardPage({
       getFleetRenewals(tenant.id),
       getReminderSettings(tenant.id),
       getOverdueAlerts(tenant.id),
+      getTodayBoard(tenant.id),
     ]);
+  // Owners, managers and staff open orders; mechanics and drivers see units
+  // and dates only (the read leaves the customer out for them), and an item
+  // opens its vehicle instead.
+  const readsOrders = canBooking(membership.role, "orders");
 
   // Rendered on the server only, in the shop's zone, so it can't mismatch.
   const now = new Date();
@@ -97,11 +129,65 @@ export default async function DashboardPage({
     title: `${bikes.get(renewal.unit_id)?.plate ?? tFleet("noPlate")} · ${tFleet(`renewals.kind.${renewal.kind}`)}`,
     href: `/${slug}/fleet/units/${renewal.unit_id}`,
   }));
-  // Late rentals (Phase 3 stage 8): out past their end plus the shop's grace.
-  const lateItems = overdueItems(overdue, slug, (alert, item) =>
-    t("overdue", { item, number: alert.order_number, days: alert.days_late }),
-  );
-  const board = buildBoard([...lateItems, ...renewalItems], today);
+  // The Today board (Phase 3 stage 10): pickups and returns in each tab,
+  // late returns and missed pickups under Late, judged against now by
+  // today_board(); a late return past the grace says how many days late
+  // (stage 8's overdue_alerts()). A shop with no place yet has no board:
+  // its late rentals alone, as before.
+  const boardZone = todayBoard?.time_zone ?? tenant.timezone;
+  const timeOf = (iso: string) =>
+    new Intl.DateTimeFormat(locale, {
+      timeZone: boardZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(iso));
+  const dayTimeOf = (iso: string) =>
+    new Intl.DateTimeFormat(locale, {
+      timeZone: boardZone,
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(iso));
+  const orderItems = todayBoard
+    ? boardItems(todayBoard, overdue, slug, {
+        title: ({ product, number }) =>
+          t("board.title", { item: product, number }),
+        when: (item, daysLate) => {
+          if (item.kind === "pickup")
+            return item.tab === "late"
+              ? t("board.missedAt", { when: dayTimeOf(item.starts_at) })
+              : t("board.pickupAt", { time: timeOf(item.starts_at) });
+          if (item.tab !== "late")
+            return t("board.returnAt", { time: timeOf(item.ends_at) });
+          return daysLate === null
+            ? t("board.lateInGrace", { when: dayTimeOf(item.ends_at) })
+            : t("board.lateBy", {
+                when: dayTimeOf(item.ends_at),
+                days: daysLate,
+              });
+        },
+        who: (item) =>
+          [item.customer_name, item.customer_phone].filter(Boolean).join(" · "),
+      }).map((item, i) =>
+        readsOrders ? item : { ...item, href: unitHref(todayBoard.items[i]) },
+      )
+    : overdueItems(overdue, slug, (alert, item) =>
+        t("overdue", {
+          item,
+          number: alert.order_number,
+          days: alert.days_late,
+        }),
+      );
+  function unitHref(item: BoardItem): string {
+    const unit = item.units[0];
+    return unit ? `/${slug}/fleet/units/${unit.unit_id}` : "";
+  }
+  const atRisk = todayBoard ? atRiskPickups(todayBoard) : [];
+  const board = buildBoard([...orderItems, ...renewalItems], today);
 
   const shortDate = (date: CalendarDate) =>
     new Intl.DateTimeFormat(locale, {
@@ -144,14 +230,10 @@ export default async function DashboardPage({
             {sectionsByTab[key].map(({ section }) => {
               const list = sections[section] ?? [];
               const title = t(`sections.${section}`);
-              // Renewals are built (Phase 1a follow-up): an empty list is
-              // good news, not "arrives later". Overdue services join the
-              // same Late section in Phase 1b, so that card says "Nothing
-              // due." for renewals and keeps a line for services.
-              if (
-                list.length === 0 &&
-                (section === "renewalsDue" || section === "overdueMaintenance")
-              )
+              // A built section (builtSections) that is empty says "Nothing
+              // due.". Overdue services join the same Late section in Phase
+              // 1b, so that card keeps a line for services.
+              if (list.length === 0 && builtSections.has(section))
                 return (
                   <section
                     key={section}
@@ -177,8 +259,8 @@ export default async function DashboardPage({
                   aria-label={title}
                   className={
                     key === "late"
-                      ? "rounded-lg border border-highlight-border bg-highlight p-4 text-highlight-foreground"
-                      : "rounded-lg border bg-card p-4"
+                      ? "min-w-0 rounded-lg border border-highlight-border bg-highlight p-4 text-highlight-foreground"
+                      : "min-w-0 rounded-lg border bg-card p-4"
                   }
                 >
                   <h3 className="font-medium">
@@ -192,22 +274,71 @@ export default async function DashboardPage({
                       </p>
                     )}
                   <ul className="mt-2 divide-y">
-                    {list.map((item) => (
-                      <li key={item.id}>
-                        <Link
-                          href={item.href}
-                          className="flex min-h-11 items-center justify-between gap-3 py-2 hover:underline"
-                        >
-                          <span className="min-w-0 truncate">{item.title}</span>
+                    {list.map((item) => {
+                      const body = (
+                        <>
+                          <span className="min-w-0">
+                            <span className="block [overflow-wrap:anywhere]">
+                              {item.title}
+                            </span>
+                            {(item.when || item.who) && (
+                              <span className="block text-sm [overflow-wrap:anywhere] opacity-80">
+                                {[item.when, item.who]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            )}
+                            {(item.flags?.length ?? 0) > 0 && (
+                              <span className="mt-1 flex flex-wrap gap-1">
+                                {item.flags?.includes("atRisk") && (
+                                  <Chip
+                                    tone="bad"
+                                    title={item.risks
+                                      ?.map((r) =>
+                                        t(`board.reasons.${r as RiskReason}`),
+                                      )
+                                      .join(", ")}
+                                  >
+                                    {t("board.flags.atRisk")}
+                                  </Chip>
+                                )}
+                                {item.flags?.includes("shortage") && (
+                                  <Chip tone="highlight">
+                                    {t("board.flags.shortage")}
+                                  </Chip>
+                                )}
+                              </span>
+                            )}
+                          </span>
                           {item.date &&
                             (key === "upcoming" || key === "late") && (
                               <span className="shrink-0 text-sm">
                                 {shortDate(item.date)}
                               </span>
                             )}
-                        </Link>
-                      </li>
-                    ))}
+                        </>
+                      );
+                      const row =
+                        "flex min-h-11 items-center justify-between gap-3 py-2";
+                      return (
+                        <li
+                          key={item.id}
+                          data-testid="board-item"
+                          data-kind={item.kind}
+                        >
+                          {item.href ? (
+                            <Link
+                              href={item.href}
+                              className={`${row} hover:underline`}
+                            >
+                              {body}
+                            </Link>
+                          ) : (
+                            <div className={row}>{body}</div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               );
@@ -256,6 +387,31 @@ export default async function DashboardPage({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {atRisk.length > 0 && (
+        <section
+          aria-labelledby="board-at-risk"
+          data-testid="board-at-risk"
+          className="mb-5 rounded-lg border border-destructive/40 bg-destructive/5 p-4"
+        >
+          <h2 id="board-at-risk" className="font-semibold">
+            {t("board.atRiskTitle")} · {atRisk.length}
+          </h2>
+          <p className="mt-1 text-sm">
+            {t("board.atRiskIntro", { count: atRisk.length })}{" "}
+            {reasonsOf(atRisk)
+              .map((r) => t(`board.reasons.${r}`))
+              .join(", ")}
+          </p>
+          {readsOrders && (
+            <Link
+              href={`/${slug}/orders?atRisk=1`}
+              className="mt-2 inline-flex min-h-11 items-center text-sm font-medium underline"
+            >
+              {t("board.atRiskOpen")}
+            </Link>
+          )}
         </section>
       )}
       <DashboardTabs
