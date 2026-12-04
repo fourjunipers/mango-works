@@ -378,6 +378,7 @@ test.describe("on a desktop", () => {
       await expect(bar(page, a.rentalId)).not.toHaveAttribute("data-ends", before);
       const end = Date.parse((await bar(page, a.rentalId).getAttribute("data-ends"))!);
       expect(end).toBeGreaterThan(Date.parse(before));
+      await shot(page, "calendar-timeline-today", "desktop");
 
       // A Click free from now to well past the end: a swap to another model.
       const now = Date.now();

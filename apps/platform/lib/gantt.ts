@@ -259,8 +259,9 @@ export function planResize(input: {
   const before = b.state === "held" || b.state === "reserved";
   if (!before && b.state !== "out") return refuse({ reason: "not_movable" });
   const end = Date.parse(bar.endsAt) + deltaMs;
-  if (end <= Date.parse(bar.startsAt)) return refuse({ reason: "end_before_start" });
+  // An out rental is never shortened by drag, however far back it goes.
   if (b.state === "out" && deltaMs < 0) return refuse({ reason: "out_shorter" });
+  if (end <= Date.parse(bar.startsAt)) return refuse({ reason: "end_before_start" });
   if (deltaMs > 0) {
     const after = Math.max(0, Date.parse(bar.blockEnd) - Date.parse(bar.endsAt));
     const inWay = blockInWay(row, Date.parse(bar.blockEnd), end + after, bar);

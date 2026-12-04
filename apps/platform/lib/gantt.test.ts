@@ -281,6 +281,12 @@ describe("drag the end (extend or shorten)", () => {
     ).toEqual({ ok: false, refusal: { reason: "out_shorter" } });
   });
 
+  it("out, dragged back past its own pickup: still out_shorter (a return, not a date change)", () => {
+    expect(
+      planResize({ bar: block({ state: "out" }), row: row(), deltaMs: -2 * D, canEdit: true }),
+    ).toEqual({ ok: false, refusal: { reason: "out_shorter" } });
+  });
+
   it("to or before the pickup: refused", () => {
     expect(planResize({ bar: block(), row: row(), deltaMs: -2 * D, canEdit: true })).toEqual({
       ok: false,
