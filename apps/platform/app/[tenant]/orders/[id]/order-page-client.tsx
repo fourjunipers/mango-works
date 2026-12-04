@@ -67,6 +67,7 @@ const changeKinds: Record<string, ChangeKind> = {
   change_dates: "change_dates",
   edit_return_time: "edit_return_time",
   return_early: "return_early",
+  assign_unit: "assign_unit",
 };
 
 /**

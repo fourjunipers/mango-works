@@ -91,7 +91,9 @@ export type RentalActionKey =
   | "change_dates"
   | "edit_return_time"
   | "return_early"
-  | "cancel_rental";
+  | "cancel_rental"
+  /** Before pickup: assign a bike, or change it for another of the same product. */
+  | "assign_unit";
 
 export type RentalAction = {
   action: RentalActionKey;

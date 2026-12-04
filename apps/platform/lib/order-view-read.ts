@@ -396,6 +396,11 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
           );
         actions.push({ action: "return_early" });
       }
+      // Assign or change the bike before pickup (assign_order_units(): a
+      // held or reserved rental's one live reservation; a draft holds no
+      // bike). Owners, managers and staff: the only ones who open the page.
+      if ((r.stage === "held" || r.stage === "reserved") && r.product_type === "vehicle")
+        actions.push({ action: "assign_unit" });
       if (r.stage === "held" || r.stage === "draft" || r.stage === "reserved")
         actions.push({ action: "change_dates" }, { action: "cancel_rental" });
       if (r.stage === "returned" && read.may.edit_return_time)

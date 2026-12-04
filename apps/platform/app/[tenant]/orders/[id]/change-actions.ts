@@ -33,6 +33,7 @@ import {
   type SwapUnit,
 } from "@/lib/order-changes";
 import { readProductOrders } from "@/lib/order-data";
+import { assignable, assignOptionsFor, type AssignOptions } from "@/lib/order-assign";
 import {
   getPriceCheckProducts,
   getPriceCheckReads,
@@ -120,6 +121,8 @@ async function overlapFor(
   productId: string,
   start: Date,
   end: Date,
+  /** The bike asked for: the booking that holds it (else the first one). */
+  unitId: string | null = null,
 ): Promise<Overlap | null> {
   const rows = await readProductOrders(
     tenantId,
@@ -128,7 +131,7 @@ async function overlapFor(
     end.toISOString(),
     orderId,
   );
-  return overlapOf(rows);
+  return overlapOf(rows, unitId);
 }
 
 // ------------------------------------------------------------ return
@@ -330,6 +333,66 @@ export async function swapRental(
   return answer.ok
     ? { ok: true, refundDue: Number(answer.refund_due ?? 0) }
     : refused(answer);
+}
+
+// ------------------------------------------------------------ assign a bike
+
+/**
+ * The bikes a held or reserved rental can be given (lib/order-assign.ts):
+ * the one it has, and the free ones of the same product at its place.
+ */
+export async function assignOptions(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+): Promise<ActionResult<AssignOptions>> {
+  if (!UUID.test(rentalId)) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const options = await assignOptionsFor(o.ctx, rentalId);
+  if (!options.ok) return refused(options);
+  return { ok: true, current: options.current, units: options.units };
+}
+
+/**
+ * assign_order_units(): the rental's bike set to `unitId` (the same
+ * product, free), or, with null, its shortage filled with the best free
+ * one. No money moves: the same product costs the same. A bike that is
+ * taken is said with the booking in the way ("This vehicle is booked from
+ * … (order #…)"), as New order says it.
+ */
+export async function assignUnit(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  unitId: string | null,
+): Promise<ActionResult> {
+  if (!UUID.test(rentalId) || (unitId !== null && !UUID.test(unitId))) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const found = assignable(o.ctx, rentalId);
+  if (!found) return bad("not_assignable");
+  const answer = await orderCall(o.db, "assign_order_units", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_unit_ids: unitId === null ? null : [unitId],
+  });
+  done(slug, orderId, answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unit_taken" || answer.reason === "unavailable")
+    return refused(
+      answer,
+      await overlapFor(
+        o.tenantId,
+        orderId,
+        found.rental.product_id,
+        new Date(found.rental.starts_at),
+        new Date(found.rental.ends_at),
+        unitId,
+      ),
+    );
+  return refused(answer);
 }
 
 // ------------------------------------------------------------ return early

@@ -6,6 +6,8 @@ import type { LeftoverChoice } from "@mango/core/rental-period";
 import {
   addOptions,
   addProducts,
+  assignOptions,
+  assignUnit,
   changeDates,
   editReturnTime,
   extendRental,
@@ -38,6 +40,7 @@ import type {
 import { BACK_DATED_AFTER_MS, type SwapOption } from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
+import type { AssignOptions } from "@/lib/order-assign";
 import type { Overlap, RefusalAnswer } from "@/lib/order-refusals";
 import { parseMoney } from "@/lib/money";
 import { searchKeys } from "@/lib/list-keys";
@@ -68,7 +71,8 @@ export type ChangeKind =
   | "change_dates"
   | "cancel_rental"
   | "add_products"
-  | "coupon";
+  | "coupon"
+  | "assign_unit";
 
 export type ChangeOpen = { kind: ChangeKind; rentalId: string | null };
 
@@ -105,6 +109,7 @@ const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
   change_dates: "dates.title",
   add_products: "add.title",
   coupon: "coupon.title",
+  assign_unit: "assign.title",
 };
 
 export function ChangeDialogs(props: ChangeDialogsProps) {
@@ -161,6 +166,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         {kind === "change_dates" && <DatesBody {...inner} />}
         {kind === "add_products" && <AddBody {...inner} />}
         {kind === "coupon" && <CouponBody {...inner} />}
+        {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
         {refusal && (
           <RefusalMessage
             refusal={refusal.refusal}
@@ -729,6 +735,93 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
         onConfirm={() =>
           chosen &&
           p.submit(() => returnEarly(p.slug, p.order.id, p.rental.id, at, chosen))
+        }
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ assign a bike
+
+/**
+ * Assign or change the bike before pickup (assign_order_units()): a free
+ * bike of the same product at the same place, or, when the rental is short
+ * of one, the best free one. No money moves (the same product costs the
+ * same); a bike taken meanwhile is refused in words with the booking in
+ * the way.
+ */
+function AssignBody(p: Inner & { rental: RentalView }) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const setup = usePreview<AssignOptions>(
+    () => assignOptions(p.slug, p.order.id, p.rental.id),
+    [],
+  );
+  const s = setup.value;
+  // "" is "the best free one" (a shortage filled); else a bike's id.
+  const [unitId, setUnitId] = useState<string | null>(null);
+  const fill = s?.current === null;
+  const chosen = unitId ?? (fill ? "" : null);
+  return (
+    <>
+      {!s ? (
+        <p className="text-sm text-muted-foreground">{t("pricing")}</p>
+      ) : (
+        <>
+          <p className="text-sm" data-testid="assign-current">
+            {s.current
+              ? t("assign.current", { plate: s.current.plate ?? "?" })
+              : t("assign.none")}
+          </p>
+          {s.units.length === 0 && !fill ? (
+            <p className="text-sm">{t("assign.noUnits")}</p>
+          ) : (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-sm font-medium">{t("assign.to")}</legend>
+              {fill && (
+                <label className="flex min-h-11 items-center gap-2 rounded-md border px-2 text-sm">
+                  <input
+                    type="radio"
+                    name={`${ids}-unit`}
+                    checked={chosen === ""}
+                    onChange={() => setUnitId("")}
+                  />
+                  <span className="flex-1">{t("assign.any")}</span>
+                </label>
+              )}
+              {s.units.map((u) => (
+                <label
+                  key={u.unitId}
+                  className="flex min-h-11 items-center gap-2 rounded-md border px-2 text-sm"
+                  data-testid={`assign-unit-${u.unitId}`}
+                >
+                  <input
+                    type="radio"
+                    name={`${ids}-unit`}
+                    checked={chosen === u.unitId}
+                    onChange={() => setUnitId(u.unitId)}
+                  />
+                  <span className="flex-1">
+                    {u.plate ? <Plate>{u.plate}</Plate> : "?"}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <p className="text-xs text-muted-foreground">{t("assign.samePrice")}</p>
+        </>
+      )}
+      <PreviewRefusal p={setup} order={p.order} />
+      <Footer
+        label={t("assign.confirm")}
+        busy={p.busy}
+        disabled={chosen === null}
+        testId="assign-confirm"
+        onBack={p.onClose}
+        onConfirm={() =>
+          p.submit(() =>
+            assignUnit(p.slug, p.order.id, p.rental.id, chosen === "" ? null : chosen),
+          )
         }
       />
     </>

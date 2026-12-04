@@ -795,3 +795,36 @@ describe("deposits after the review of PR 107", () => {
     expect(depositOwed(after.deposits)).toBe(false);
   });
 });
+
+describe("Change bike before pickup (assign_order_units)", () => {
+  const actionsOf = (more: Partial<OrderViewRead>) =>
+    orderViewFrom(read(more), NOW).rentals.map((r) =>
+      r.actions.some((a) => a.action === "assign_unit"),
+    );
+
+  it("offered on a held or reserved vehicle rental only", () => {
+    expect(
+      actionsOf({
+        rentals: [
+          rental("r1", { stage: "reserved" }),
+          rental("r2", { stage: "held" }),
+          rental("r3", { stage: "out" }),
+          rental("r4", { stage: "draft" }),
+          rental("r5", { stage: "returned" }),
+          rental("r6", { stage: "reserved", product_type: "gear" }),
+        ],
+      }),
+    ).toEqual([true, true, false, false, false, false]);
+  });
+
+  it("never on a cancelled or archived order", () => {
+    for (const status of ["canceled", "archived"] as const)
+      expect(
+        actionsOf({
+          order: { ...read().order, status, state: status },
+          rentals: [rental("r1", { stage: "reserved" })],
+        }),
+        status,
+      ).toEqual([false]);
+  });
+});
