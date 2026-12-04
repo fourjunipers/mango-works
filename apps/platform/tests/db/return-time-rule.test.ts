@@ -188,6 +188,31 @@ describe("a return dated before now", () => {
     expect(taken).toMatchObject({ ok: true, late: false });
   });
 
+  it("no_late_charge (a late time priced at ฿0, Mark 3 Dec 2026): true only, with the time priced, never with a charge or a waiver; on time it is not_late", async () => {
+    editReturnTime(true);
+    const booked = await lateOut();
+    const at = minutes(-1).toISOString();
+    for (const request of [
+      { returned_at: at, no_late_charge: false },
+      { returned_at: at, no_late_charge: "yes" },
+      { no_late_charge: true },
+      { returned_at: at, no_late_charge: true, waive_reason: "x" },
+      { returned_at: at, no_late_charge: true, late_charge: { kind: "late_return" } },
+    ]) {
+      const sent = await returnRental(shop.members.owner.db, shop, booked.orderId, booked.rentalIds[0], request);
+      expect(sent.error?.message, JSON.stringify(request)).toBe("invalid_request");
+    }
+    const onTime = await onTimeOut();
+    expect(
+      await answer(
+        returnRental(shop.members.staff.db, shop, onTime.orderId, onTime.rentalIds[0], {
+          returned_at: minutes(-1).toISOString(),
+          no_late_charge: true,
+        }),
+      ),
+    ).toEqual({ ok: false, reason: "not_late" });
+  });
+
   it("refuses a reason that is not text or is too long", async () => {
     editReturnTime(true);
     const booked = await lateOut();

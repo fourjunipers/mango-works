@@ -18,6 +18,18 @@
 -- changes. "Now" (no time, or one within two minutes) needs neither. Late
 -- is judged on the time recorded, as before.
 --
+-- A late return with nothing to pay (Mark, 3 Dec 2026, after the re-check
+-- of PR 106): a few hours booked are billed a whole day, so a return a few
+-- hours late can price its late time at 0, which a late charge may not be.
+-- The app then sends "no_late_charge": true with the time it priced; the
+-- return is recorded late, no charge row is written (rentals.late_charged
+-- stays empty), and the audit event says late with with_money false, which
+-- order_history() already shows ("returned late, nothing to pay"). Without
+-- it, a late return with no charge is still late_charge_needed. The
+-- database can't check the 0 itself (the price comes from the app), the
+-- same limit as the price trust and the one-unit late charge recorded in
+-- plan §14, closed at the Neon move (neon-move-plan §8).
+--
 -- Only return_rental() is re-created (its body checked first, as earlier
 -- migrations do); its locks, its lock order (root CLAUDE.md) and its
 -- 6-second lock timeout are unchanged, and it writes order_charges under
@@ -58,6 +70,10 @@ $guard$;
 --                   the reason (§6.3).
 --   "reason":       why a return is dated more than two minutes before now
 --                   (needed then, with staff_can_edit_return_time).
+--   "no_late_charge": true: late, and the late time priced at 0 by the app
+--                   (20261207000100): recorded late with no charge. Needs
+--                   "returned_at"; never with "late_charge" or
+--                   "waive_reason"; a return in time with it is not_late.
 -- }
 -- Late = the recorded time is after the rental's end plus the shop's grace
 -- (late_return_grace_minutes, 60 by default). Not late: no charge is taken.
@@ -72,8 +88,8 @@ $guard$;
 --
 -- Reasons: not_out, in_the_future, before_pickup, back_dated_not_allowed,
 -- reason_needed, late_charge_needed (with
--- "late_from": the end plus the grace), not_late (a charge or a waiver for
--- a return in time), not_found.
+-- "late_from": the end plus the grace), not_late (a charge, a waiver or
+-- no_late_charge for a return in time), not_found.
 create or replace function platform.return_rental(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -94,6 +110,7 @@ declare
   v_charge jsonb;
   v_waive text;
   v_reason text;
+  v_free boolean := false;
   v_rentals uuid[];
   v_locked uuid[];
   v_target uuid[];
@@ -122,7 +139,7 @@ begin
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   for v_key in select jsonb_object_keys(v_request) loop
-    if v_key not in ('returned_at', 'late_charge', 'waive_reason', 'reason') then
+    if v_key not in ('returned_at', 'late_charge', 'waive_reason', 'reason', 'no_late_charge') then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
   end loop;
@@ -150,6 +167,16 @@ begin
       raise exception 'invalid_request' using errcode = '22023';
     end if;
     v_reason := nullif(btrim(v_request ->> 'reason'), '');
+  end if;
+  -- A late time priced at 0 (20261207000100): true only, with the time
+  -- priced, never beside a charge or a waiver.
+  if v_request ? 'no_late_charge' then
+    if v_request -> 'no_late_charge' is distinct from 'true'::jsonb
+      or v_sent_at is null or v_charge is not null or v_waive is not null
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+    v_free := true;
   end if;
   if not exists (
     select 1 from platform.rentals n
@@ -246,7 +273,7 @@ begin
   select t.late_return_grace_minutes into v_grace from platform.tenants t where t.id = p_tenant_id;
   v_late := v_at > v_main.ends_at + make_interval(mins => v_grace);
 
-  if not v_late and (v_charge is not null or v_waive is not null) then
+  if not v_late and (v_charge is not null or v_waive is not null or v_free) then
     return jsonb_build_object('ok', false, 'reason', 'not_late');
   end if;
   if v_late and v_waive is not null
@@ -254,7 +281,7 @@ begin
   then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
-  if v_late and v_charge is null and v_waive is null then
+  if v_late and v_charge is null and v_waive is null and not v_free then
     return jsonb_build_object(
       'ok', false, 'reason', 'late_charge_needed',
       'late_from', v_main.ends_at + make_interval(mins => v_grace),
@@ -356,6 +383,9 @@ begin
         'rental_ids', to_jsonb(v_rentals), 'reservation_ids', to_jsonb(v_target),
         'returned_at', v_at, 'late', v_late, 'charge_id', v_charge_id,
         'waived', v_waive is not null, 'waive_reason', v_waive, 'reason', v_reason,
+        -- Late and not waived: whether a charge was stored (false: the late
+        -- time priced at 0, nothing to pay).
+        'with_money', case when v_late and v_waive is null then v_charge is not null end,
         'clipped_unit_ids', to_jsonb(v_clipped)));
   exception
     when sqlstate 'P0001' then

@@ -678,7 +678,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
   // Bikes of its own: earlier cases leave bikes of `bike` out and overdue.
   let own: { id: string; units: string[] };
   beforeAll(async () => {
-    own = await vehicle(shop, 5);
+    own = await vehicle(shop, 12);
     await price(own.id, thb(300));
   }, 120_000);
   const permissions = (on: boolean) =>
@@ -751,6 +751,68 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
     expect(answer).toMatchObject({ ok: true, late: false });
     expect(open(o.orderId).map((c) => c.kind)).toEqual(["booking"]);
   });
+
+  // Mark, 3 Dec 2026: a late return whose late time prices at ฿0 (a few
+  // hours booked are billed a whole day) is late with no charge stored.
+  /** The return's History entry (order_history), as the order page reads it. */
+  async function returnEntry(orderId: string, db = staff()) {
+    const { data, error } = await db.rpc("order_history", {
+      p_tenant_id: shop.id,
+      p_order_id: orderId,
+    });
+    if (error) throw new Error(error.message);
+    return (data as unknown as {
+      events: { event: string; detail: Record<string, unknown> }[];
+    }).events.find((e) => e.event === "return");
+  }
+
+  for (const role of ["staff", "owner"] as const)
+    it(`late with nothing to pay, by ${role === "staff" ? "staff who may not waive" : "the owner"}: taken, late, no charge stored, History says so`, async () => {
+      permissions(false);
+      await settings({ deposit_mode: "none" });
+      // Three hours booked (billed a whole day), back two hours late.
+      const o = await book([{ product: own.id, start: minutes(-300), end: minutes(-120) }]);
+      await pickUp(o.orderId);
+      const { built, answer } = await sendNow(role, o.orderId, o.rentalIds[0]);
+      expect(built.preview).toMatchObject({ late: true, amount: 0 });
+      expect(built.request).toMatchObject({ no_late_charge: true });
+      expect(built.request).not.toHaveProperty("late_charge");
+      expect(built.request).not.toHaveProperty("waive_reason");
+      expect(answer).toMatchObject({ ok: true, late: true, charge_id: null });
+      expect(charges(o.orderId).map((c) => c.kind)).toEqual(["booking"]);
+      const late = sql(
+        `select coalesce(late_charged::text, 'null') from platform.rentals where id = '${o.rentalIds[0]}';`,
+      ).out.split(/\s+/).pop();
+      expect(late).toBe("null");
+      expect((await returnEntry(o.orderId))?.detail).toMatchObject({
+        late: true,
+        with_money: false,
+      });
+    });
+
+  for (const role of ["staff", "owner"] as const)
+    it(`late with something to pay, by ${role}: no charge and no waiver is still late_charge_needed`, async () => {
+      permissions(false);
+      await settings({ deposit_mode: "none" });
+      const o = await book([
+        { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+      ]);
+      await pickUp(o.orderId);
+      const built = await returnFor(await ctxOf(o.orderId), o.rentalIds[0], "now", null, null);
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.preview.amount).toBeGreaterThan(0);
+      expect(built.request).not.toHaveProperty("no_late_charge");
+      const answer = await call(
+        "return_rental",
+        {
+          p_order_id: o.orderId,
+          p_rental_id: o.rentalIds[0],
+          p_request: { returned_at: built.request.returned_at },
+        },
+        shop.members[role].db,
+      );
+      expect(answer).toMatchObject({ ok: false, reason: "late_charge_needed" });
+    });
 });
 
 describe("thin spots the re-check of PR 106 found", () => {

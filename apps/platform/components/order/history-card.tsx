@@ -93,7 +93,13 @@ export function HistoryCard({
                 data-event={e.event}
               >
                 <span>
-                  {isEvent(e.event) ? t(`event.${e.event}`) : e.event}
+                  {e.event === "return" &&
+                  e.detail.late === true &&
+                  e.detail.with_money === false
+                    ? t("returnedLateNothingToPay")
+                    : isEvent(e.event)
+                      ? t(`event.${e.event}`)
+                      : e.event}
                   {amount !== null && ` · ${f.money(amount)}`}
                   {reason && (
                     <span className="text-muted-foreground"> · {reason}</span>

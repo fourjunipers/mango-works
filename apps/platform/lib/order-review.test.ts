@@ -266,6 +266,16 @@ describe("the Return dialog's request", () => {
       waive_reason: "Regular",
     });
   });
+  it("late, priced at ฿0: no_late_charge with the time, never a ฿0 charge or a waiver (Mark, 3 Dec 2026)", () => {
+    const late = { ...base, late: true, lateFrom: new Date(now.getTime() - 3_600_000), amount: 0 };
+    expect(returnRequest({ ...late, charge: { kind: "late_return", total: "0" } })).toEqual({
+      returned_at: at.toISOString(),
+      no_late_charge: true,
+    });
+    expect(
+      returnRequest({ ...late, charge: { kind: "late_return", total: "0" }, waiveReason: "Regular" }),
+    ).toEqual({ returned_at: at.toISOString(), no_late_charge: true });
+  });
   it("a time staff picked carries their reason; now never does", () => {
     const picked = new Date("2026-12-03T07:00:00Z");
     expect(

@@ -235,7 +235,10 @@ export const nowSent = (now: Date = new Date()): Date =>
  *    dialog did not price.
  *  - A time staff picked carries their reason (a return dated before now
  *    needs one, and staff_can_edit_return_time).
- *  - Late: the charge priced, or waived with a reason.
+ *  - Late: the charge priced, or waived with a reason. Late with the late
+ *    time priced at 0 (`amount` 0: a few hours booked are billed a whole
+ *    day): `no_late_charge`, never a 0 charge or a waiver, whoever returns
+ *    it (Mark, 3 Dec 2026; migration 20261207000100).
  */
 export function returnRequest(input: {
   asNow: boolean;
@@ -244,6 +247,8 @@ export function returnRequest(input: {
   lateFrom: Date;
   late: boolean;
   charge: unknown | null;
+  /** The late charge priced (minor units); 0: nothing to pay. */
+  amount?: number | null;
   waiveReason: string | null;
   reason: string | null;
 }): Record<string, unknown> {
@@ -253,7 +258,9 @@ export function returnRequest(input: {
     request.returned_at = input.at.toISOString();
   const reason = input.reason?.trim();
   if (!input.asNow && reason) request.reason = reason;
-  if (input.late) {
+  if (input.late && input.amount === 0) {
+    request.no_late_charge = true;
+  } else if (input.late) {
     const waive = input.waiveReason?.trim();
     if (waive) request.waive_reason = waive;
     else if (input.charge) request.late_charge = input.charge;

@@ -368,6 +368,7 @@ export async function returnFor(
       lateFrom: new Date(built.preview.lateFrom),
       late: built.preview.late,
       charge: built.charge,
+      amount: built.preview.amount,
       waiveReason,
       reason,
     }),

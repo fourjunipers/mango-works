@@ -2310,7 +2310,8 @@
         "deposit_release": "Deposit hold released",
         "deposit_capture": "Deposit kept",
         "price_changed": "Price changed"
-      }
+      },
+      "returnedLateNothingToPay": "Returned late, nothing to pay"
     }
   },
   "NewOrderForm": {
@@ -2375,7 +2376,8 @@
       "waiveReason": "Why it is waived",
       "confirm": "Return",
       "reason": "Why it is dated before now",
-      "now": "Returned now ({time})."
+      "now": "Returned now ({time}).",
+      "nothingToPay": "Late, but nothing more to pay: the time is already paid for."
     },
     "extend": {
       "title": "Extend {name}",

@@ -331,6 +331,10 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
     [at],
   );
   const late = preview.value?.preview;
+  // Late with the late time priced at 0 (a few hours booked are billed a
+  // whole day): nothing to pay and nothing to waive (Mark, 3 Dec 2026).
+  const nothingToPay = late?.late === true && late.amount === 0;
+  const waiving = waive && !nothingToPay;
   return (
     <>
       {may.edit_return_time ? (
@@ -368,15 +372,20 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
             <p className="font-medium text-destructive">
               {t("return.late", { time: p.f.when(late.lateFrom) })}
             </p>
-            {!waive && late.amount !== null && (
-              <Row label={t("return.lateCharge")} value={p.f.money(late.amount)} strong />
+            {nothingToPay ? (
+              <p data-testid="late-nothing-to-pay">{t("return.nothingToPay")}</p>
+            ) : (
+              !waive &&
+              late.amount !== null && (
+                <Row label={t("return.lateCharge")} value={p.f.money(late.amount)} strong />
+              )
             )}
           </>
         ) : (
           <p>{t("return.onTime", { time: p.f.when(late.lateFrom) })}</p>
         )}
       </div>
-      {late?.late && may.waive_late_charge && (
+      {late?.late && !nothingToPay && may.waive_late_charge && (
         <>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
@@ -405,7 +414,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         label={t("return.confirm")}
         busy={p.busy}
         disabled={
-          !late || (waive && why.trim() === "") || (backDated && because.trim() === "")
+          !late || (waiving && why.trim() === "") || (backDated && because.trim() === "")
         }
         testId="return-confirm"
         onBack={p.onClose}
@@ -416,7 +425,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
               p.order.id,
               p.rental.id,
               at,
-              waive ? why : null,
+              waiving ? why : null,
               backDated ? because : null,
             ),
           )

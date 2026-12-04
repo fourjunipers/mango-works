@@ -1972,3 +1972,12 @@ The refusal a swap answers when staff type their own price without the permissio
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.price_change_not_allowed` | Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager. | การเปลี่ยนราคาต้องมีสิทธิ์เปลี่ยนราคา โปรดเลือกตัวเลือกของร้าน หรือติดต่อผู้จัดการ |
+
+## Phase 3 stage 9: a late return with nothing more to pay (Mark, 3 Dec 2026)
+
+A return a few hours late of a booking billed a whole day: late, but the time is already paid for.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.return.nothingToPay` | Late, but nothing more to pay: the time is already paid for. | คืนรถเกินเวลา แต่ไม่มีค่าใช้จ่ายเพิ่ม เพราะเวลานั้นชำระแล้ว |
+| `OrderActions.history.returnedLateNothingToPay` | Returned late, nothing to pay | คืนรถเกินเวลา ไม่มีค่าใช้จ่าย |
