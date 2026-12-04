@@ -2006,3 +2006,12 @@ New order's price change with its reason (shown only to members who may change a
 | `OrderChanges.assign.confirm` | Set bike | ตั้งรถ |
 | `OrderPage.deposit.toHandBack` | {amount} to hand back | ต้องคืนลูกค้า {amount} |
 | `OrderPage.deposit.orderOwn` | This order's deposit | เงินมัดจำของออเดอร์นี้ |
+
+## Order follow-ups: a price change kept through a re-price (4 Dec 2026)
+
+After the review of PR 110: a staff price change carried by a re-price, in History. 2 strings.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.history.event.price_change_kept` | Price change kept | คงการเปลี่ยนราคาไว้ |
+| `OrderActions.history.priceChangeKept` | Price change kept ({percent} off) | คงการเปลี่ยนราคาไว้ (ลด {percent}) |
