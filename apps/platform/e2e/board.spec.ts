@@ -145,12 +145,8 @@ async function giveBack(urls: (string | undefined)[]) {
   }
 }
 
-/**
- * Minutes ago that a free hour on the bike ends: the latest end, 3 hours
- * ago or earlier on the half hour, with no block of the bike in the hour
- * before it. Read with the service key (local or CI).
- */
-async function freePastHour(plate: string): Promise<number> {
+/** A bike's blocks, as instants (ms), with its id. Read with the service key (local or CI). */
+async function takenOf(plate: string) {
   const db = service();
   const unit = await db.from("units").select("id").eq("plate", plate);
   if (unit.error || unit.data.length !== 1)
@@ -175,16 +171,43 @@ async function freePastHour(plate: string): Promise<number> {
       );
     return { from, to };
   });
-  const at = (minutesAgo: number) => {
-    const { date, time } = bangkokNow(30, -minutesAgo);
-    return Date.parse(`${date}T${time}:00+07:00`);
-  };
-  for (let ago = 180; ago < 14 * 24 * 60; ago += 30) {
-    const end = at(ago);
-    const start = at(ago + 60);
-    if (taken.every((b) => b.to <= start || b.from >= end)) return ago;
-  }
+  return { id: unit.data[0].id as string, taken };
+}
+
+const free = (
+  taken: { from: number; to: number }[],
+  start: number,
+  end: number,
+) => taken.every((b) => b.to <= start || b.from >= end);
+
+/** A Bangkok wall-clock time as an instant (ms). */
+const bangkok = ({ date, time }: { date: string; time: string }) =>
+  Date.parse(`${date}T${time}:00+07:00`);
+
+/**
+ * Minutes ago that a free hour on the bike ends: the latest end, 3 hours
+ * ago or earlier on the half hour, with no block of the bike in the hour
+ * before it.
+ */
+async function freePastHour(plate: string): Promise<number> {
+  const { taken } = await takenOf(plate);
+  const at = (minutesAgo: number) => bangkok(bangkokNow(30, -minutesAgo));
+  for (let ago = 180; ago < 14 * 24 * 60; ago += 30)
+    if (free(taken, at(ago + 60), at(ago))) return ago;
   throw new Error(`no free past hour on ${plate}`);
+}
+
+/** The first of these bikes free over [from, to) (Bangkok wall clock), with its id. */
+async function freeBike(
+  plates: string[],
+  from: { date: string; time: string },
+  to: { date: string; time: string },
+): Promise<{ plate: string; id: string }> {
+  for (const plate of plates) {
+    const { id, taken } = await takenOf(plate);
+    if (free(taken, bangkok(from), bangkok(to))) return { plate, id };
+  }
+  throw new Error(`none of ${plates.join(", ")} is free`);
 }
 
 /** The order number on an order page. */
@@ -298,20 +321,130 @@ test("the Today board: tabs with counts, Late highlighted, a late return and a b
 
 test("a mechanic sees the board with no customer, each item opening its bike", async ({
   page,
+  browser,
 }, info) => {
   test.skip(isPhone(info.project.name), "one width is enough");
-  await signInAs(page, demo.bsrMechanic, `/${BSR}/dashboard`);
-  await expect(page.getByRole("tablist", { name: "When" })).toBeVisible();
-  // The demo's bookings are on the board; none of them shows a phone.
-  await expect(page.getByText("+66")).toHaveCount(0);
-  const links = page.getByTestId("board-item").getByRole("link");
-  for (const href of await links.evaluateAll((as) =>
-    as.map((a) => a.getAttribute("href")),
-  ))
-    expect(href).not.toMatch(/\/orders\//);
-  await expect(
-    page.getByRole("link", { name: /See all bookings at risk/ }),
-  ).toHaveCount(0);
+  test.setTimeout(3 * 60_000);
+  // A booking tomorrow, made by staff, so the mechanic's board has an item
+  // of this test's own to look at.
+  await price("Honda Giorno", 500);
+  const tomorrow = dayAfter(bangkokNow(30).date);
+  const from = { date: tomorrow, time: "14:00" };
+  const to = { date: dayAfter(tomorrow), time: "14:00" };
+  const bike = await freeBike(["DEMO-016"], from, to);
+  const staffContext = await browser.newContext({
+    baseURL: info.project.use.baseURL,
+  });
+  const staffPage = await staffContext.newPage();
+  try {
+    await signInAs(staffPage, demo.bsrStaff, `/${BSR}/new-order`);
+    const customer = who("Mechanic view");
+    await reserve(staffPage, "Honda Giorno", bike.plate, from, to, customer);
+    const number = await numberOf(staffPage);
+
+    await signInAs(page, demo.bsrMechanic, `/${BSR}/dashboard`);
+    await page.getByRole("tab", { name: /Tomorrow/ }).click();
+    const item = page
+      .getByRole("tabpanel")
+      .getByTestId("board-item")
+      .filter({ hasText: `order #${number}` });
+    await expect(item).toContainText(bike.plate);
+    await expect(item).toContainText("Pickup 14:00");
+    // No customer, no phone, and the item opens the bike, not the order.
+    await expect(item).not.toContainText(customer);
+    await expect(item).not.toContainText("+66");
+    await expect(item.getByRole("link")).toHaveAttribute(
+      "href",
+      `/${BSR}/fleet/units/${bike.id}`,
+    );
+    // A one-place shop names no place on its items.
+    await expect(item).not.toContainText("BSR Bike Shop");
+    await expect(page.getByText("+66")).toHaveCount(0);
+    for (const href of await page
+      .getByTestId("board-item")
+      .getByRole("link")
+      .evaluateAll((as) => as.map((a) => a.getAttribute("href"))))
+      expect(href).not.toMatch(/\/orders\//);
+    await expect(
+      page.getByRole("link", { name: /See all bookings at risk/ }),
+    ).toHaveCount(0);
+  } finally {
+    await staffContext.close();
+  }
+});
+
+test("a swap offers 'Manual amount' to staff only with 'Change a price' on", async ({
+  page,
+}, info) => {
+  test.skip(isPhone(info.project.name), "one width is enough");
+  test.setTimeout(4 * 60_000);
+  const release = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
+  );
+  // The shop's step stays 15 minutes meanwhile: the pickup is the current
+  // quarter hour, so a second run on one day finds a bike free from it.
+  const releaseStep = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-time-step-bsr.lock"),
+  );
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  const permit = async (on: boolean) => {
+    const { error } = await owner.db.rpc("save_staff_permissions", {
+      p_tenant_id: owner.tenantId,
+      p_permissions: { staff_can_change_price: on },
+    });
+    if (error) throw error;
+  };
+  try {
+    // A bike out now is needed to swap; a cancelled one keeps its block up
+    // to the moment it was given back, so any of three may be the free one.
+    const bikes = [
+      { plate: "DEMO-017", name: "Honda NX500", search: "Honda NX500" },
+      { plate: "DEMO-018", name: "Honda NX500", search: "Honda NX500" },
+      {
+        plate: "DEMO-019",
+        name: "Honda CB500X (2022-2023)",
+        search: "Honda CB500X",
+      },
+    ];
+    const from = bangkokNow(15);
+    const to = { date: dayAfter(from.date, 2), time: "10:00" };
+    const { plate } = await freeBike(
+      bikes.map((b) => b.plate),
+      from,
+      to,
+    );
+    const bike = bikes.find((b) => b.plate === plate)!;
+    await price(bike.name, 600);
+    await permit(false);
+    await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+    await reserve(page, bike.search, bike.plate, from, to);
+    await pickUp(page);
+
+    const options = async () => {
+      await page.getByRole("button", { name: "Swap vehicle" }).click();
+      const dialog = page.getByRole("dialog");
+      const choice = dialog.getByLabel("How the new vehicle is charged");
+      await expect(choice).toBeVisible();
+      const texts = await choice.locator("option").allTextContents();
+      await dialog.getByRole("button", { name: "Back" }).click();
+      return texts;
+    };
+    // Off: every other choice the shop allows, but no manual amount.
+    const off = await options();
+    expect(off).toContain("Remainder of the period");
+    expect(off).not.toContain("Manual amount");
+    // On: offered.
+    await permit(true);
+    await page.reload();
+    expect(await options()).toContain("Manual amount");
+  } finally {
+    try {
+      await permit(true);
+    } finally {
+      releaseStep();
+      release();
+    }
+  }
 });
 
 test("the order list: search by plate, phone and number, filters and paging links", async ({
@@ -499,6 +632,22 @@ test("Settings › Orders: the time step saved here is followed by every picker"
     if (unit.error || !unit.data[0]) throw unit.error ?? new Error("DEMO-019");
     await page.goto(`/${BSR}/fleet/units/${unit.data[0].id}`);
     await expect(page.getByLabel(/^From/)).toHaveAttribute("step", "1800");
+    // The Pricing tab's price check too.
+    const click = await owner.db
+      .from("products")
+      .select("id")
+      .eq("tenant_id", owner.tenantId)
+      .eq("name", CLICK);
+    if (click.error || !click.data[0]) throw click.error ?? new Error(CLICK);
+    await page.goto(`/${BSR}/products/${click.data[0].id}?tab=pricing`);
+    const boxes = page.locator('input[type="datetime-local"]');
+    await expect(boxes.first()).toBeVisible();
+    // "By days" shows the pickup box only; "by dates" the return too.
+    const steps = await boxes.evaluateAll((els) =>
+      els.map((e) => e.getAttribute("step")),
+    );
+    expect(steps.length).toBeGreaterThan(0);
+    expect(new Set(steps)).toEqual(new Set(["1800"]));
   } finally {
     try {
       await restore();

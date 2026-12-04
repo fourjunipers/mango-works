@@ -2119,3 +2119,12 @@ New Thai lines on the branch `platform/phase-3-stage-10-board`. The English is f
 | `Settings.orders.errors.ownerOrManager` | Only an owner or a manager can change the order settings. | เฉพาะเจ้าของหรือผู้จัดการเท่านั้นที่เปลี่ยนการตั้งค่าออเดอร์ได้ |
 | `Settings.orders.errors.tryAgain` | Someone else is saving at the same moment. Nothing was saved: try again. | มีผู้อื่นกำลังบันทึกในเวลาเดียวกัน ยังไม่ได้บันทึก กรุณาลองอีกครั้ง |
 | `Settings.orders.errors.saveFailed` | Could not save. Nothing was changed: try again. | บันทึกไม่สำเร็จ ไม่มีการเปลี่ยนแปลง กรุณาลองอีกครั้ง |
+
+### After the review of PR 109 (4 Dec 2026)
+
+`Dashboard.board.lateSince` is new (a late return with no day count yet). `Dashboard.board.atRiskIntro` changed: it now counts pickups on the board (missed ones included), as การรับรถ # รายการบนกระดาน; please check that กระดาน (board) reads naturally for the Dashboard.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Dashboard.board.lateSince` | Due back {when} · late | ถึงกำหนดคืน {when} · เกินกำหนด |
+| `Dashboard.board.atRiskIntro` | {count, plural, one {# pickup on the board may not get its vehicle:} other {# pickups on the board may not get their vehicles:}} | {count, plural, other {การรับรถ # รายการบนกระดานอาจไม่ได้รถตามที่จอง:}} |
