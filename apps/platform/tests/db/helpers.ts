@@ -1304,13 +1304,28 @@ export function holdJobsOff(jobs: readonly string[] = BOOKING_JOBS): JobsHeld {
  * afterAll, which runs even when the beforeAll timed out or threw.
  */
 export function holdJobsOffForFile(jobs: readonly string[] = BOOKING_JOBS) {
+  const hooks = jobsHeldHooks(jobs);
+  beforeAll(() => hooks.before(), JOBS_HELD_HOOK_TIMEOUT);
+  afterAll(() => hooks.after());
+}
+
+/**
+ * holdJobsOffForFile()'s two hooks, apart so a test can run them (S1):
+ * `before` keeps `restore` the moment the jobs are paused, before it waits,
+ * so `after` puts them back even when `before` timed out or threw.
+ */
+export function jobsHeldHooks(jobs: readonly string[] = BOOKING_JOBS) {
   let restore = () => {};
-  beforeAll(async () => {
-    const held = holdJobsOff(jobs);
-    restore = held.restore;
-    await held.idle;
-  }, JOBS_HELD_HOOK_TIMEOUT);
-  afterAll(() => restore());
+  return {
+    async before() {
+      const held = holdJobsOff(jobs);
+      restore = held.restore;
+      await held.idle;
+    },
+    after() {
+      restore();
+    },
+  };
 }
 
 /** Runs `fn` with BOOKING_JOBS held off (holdJobsOff()), put back after, even when it or the wait throws. */

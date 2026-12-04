@@ -514,6 +514,32 @@ describe("3. swap_rental_unit: the new bike's stale view (review of PR 107)", ()
     });
   });
 
+  it("1: a price-change reason on a credit line (what a swap takes back) is invalid_charge, even from the owner", async () => {
+    const s = await swapScene();
+    const at = new Date(Date.now() - 1000);
+    const charge = swapCharge(s.b.id, s.a.id, at, s.endsAt, 1500, 1500, { option: "remainder" });
+    charge.lines[1].override_reason = "Goodwill";
+    const sent = await swapUnit(shop.members.owner.db, shop, s.r.orderId, s.r.rentalIds[0], {
+      unit_id: s.b.units[0],
+      was_unit_id: s.a.units[0],
+      at: at.toISOString(),
+      charge,
+    });
+    expect(sent.error?.message, JSON.stringify(sent.data)).toBe("invalid_charge");
+    // Without it the same swap is taken.
+    delete charge.lines[1].override_reason;
+    expect(
+      await answer(
+        swapUnit(shop.members.owner.db, shop, s.r.orderId, s.r.rentalIds[0], {
+          unit_id: s.b.units[0],
+          was_unit_id: s.a.units[0],
+          at: at.toISOString(),
+          charge,
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
   it("s5: an update that changed no product after the move (the unit into maintenance and back) does not hide the move", async () => {
     const s = await swapScene();
     const other = await vehicle(shop, 0);

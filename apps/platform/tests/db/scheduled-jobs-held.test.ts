@@ -21,6 +21,7 @@ import {
   JOBS_HELD_HOOK_TIMEOUT,
   JOBS_IDLE_WITHIN,
   JOBS_SETTLE_MS,
+  jobsHeldHooks,
   sql,
   sqlBackground,
   type TestTenant,
@@ -189,24 +190,20 @@ select pg_sleep(4) /* release_expired_holds */;`,
        where state = 'active' and query like 'select pg_sleep(8) /* release_expired_holds */;';`,
       30_000,
     );
-    // What holdJobsOffForFile() does, with the hook's limit cut to 2 s.
-    let restoreJobs = () => {};
-    const hook = (async () => {
-      const held = holdJobsOff();
-      restoreJobs = held.restore;
-      await held.idle;
-    })();
+    // holdJobsOffForFile()'s own hooks, the beforeAll's limit cut to 2 s.
+    const hooks = jobsHeldHooks();
+    const hook = hooks.before();
     const timedOut = await Promise.race([
       hook.then(() => false),
       new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 2_000)),
     ]);
     expect(timedOut).toBe(true);
     expect(active()).not.toContain("=true");
-    restoreJobs(); // the afterAll
+    hooks.after(); // the afterAll, which vitest runs after a failed beforeAll
     expect(active()).not.toContain("=false");
     // The wait ends with the run; putting back again changes nothing.
     await hook;
-    restoreJobs();
+    hooks.after();
     expect(active()).not.toContain("=false");
     expect((await run).failed).toBe("");
   });
