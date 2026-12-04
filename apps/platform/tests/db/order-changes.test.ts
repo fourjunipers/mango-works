@@ -2038,6 +2038,207 @@ describe("a price change kept through a re-price (S1)", () => {
     expect(openLines(o.orderId).some((l) => l.price_change_carried)).toBe(true);
   });
 
+  // ---- Last review of PR 110: what revert_return() touches (test gaps) ----
+
+  type ChargeJson = { id: string; status: string; total: number; snapshot: Record<string, unknown> } & Record<
+    string,
+    unknown
+  >;
+  /** The order's difference charges, whole rows, oldest first. */
+  const differences = (orderId: string): ChargeJson[] =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(to_jsonb(c) order by c.created_at, c.id), '[]') from platform.order_charges c where c.order_id = '${orderId}' and c.kind = 'difference';`,
+      ).out,
+    ) as ChargeJson[];
+  /** An early return's difference (written by return_early(): "price_change" in its snapshot). */
+  const earlyDifferences = (orderId: string) => differences(orderId).filter((c) => "price_change" in c.snapshot);
+  /** Credits revert_return() wrote, by the charge each takes back. */
+  const takenBackBy = (orderId: string, chargeId: string) =>
+    differences(orderId).filter(
+      (c) => c.snapshot.taken_back_by === "revert_return" && JSON.stringify(c.snapshot.difference_of) === JSON.stringify([chargeId]),
+    );
+  /** A charge's lines, whole rows, in order. */
+  const linesOf = (chargeId: string) =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(to_jsonb(l) order by l.position, l.id), '[]') from platform.order_lines l where l.charge_id = '${chargeId}';`,
+      ).out,
+    ) as Record<string, unknown>[];
+  /** A charge's allocations, whole rows. */
+  const allocationsOf = (chargeId: string) =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(to_jsonb(a) order by a.id), '[]') from platform.payment_allocations a where a.charge_id = '${chargeId}';`,
+      ).out,
+    ) as Record<string, unknown>[];
+  /** revert_return()'s "price_change_restored" audit entries (the charges each took back), oldest first. */
+  const restoredCharges = (orderId: string) =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(a.after -> 'charges' order by a.at, a.id), '[]') from platform.audit_events a where a.entity = 'bookings' and a.entity_id = '${orderId}' and a.action = 'price_change_restored';`,
+      ).out,
+    ) as { charge_id: string; voided: boolean; credit_charge_id?: string }[][];
+  /** Money on a charge (a credit set against it is not money, as revert_return() counts it). */
+  const moneyOn = (chargeId: string) =>
+    Number(
+      sql(
+        `select coalesce(sum(a.amount), 0) from platform.payment_allocations a join platform.payments f on f.id = a.payment_id and f.kind <> 'credit_applied' where a.charge_id = '${chargeId}';`,
+      ).out.split(/\s+/).pop(),
+    );
+
+  it("revert_return takes back only THIS return's difference: two rentals on one order, each returned early, a revert of the first leaves the second's difference as it was", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = minutes(-31 * 24 * 60);
+    const end = new Date(start.getTime() + 75 * DAY);
+    // Two bikes on one order, each ฿22,500 changed to ฿5,000 by the owner.
+    const booked = await bookAsStaff(shop.members.owner.db as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: await customer(shop),
+      lines: [
+        { productId: bike.id, start, end, quantity: 1 },
+        { productId: bike.id, start, end, quantity: 1 },
+      ],
+      priceChanges: [
+        { line: 0, amount: BigInt(thb(5_000)), reason: "Long stay" },
+        { line: 1, amount: BigInt(thb(5_000)), reason: "Long stay" },
+      ],
+      idempotencyKey: randomUUID(),
+    });
+    if (!booked.ok) throw new Error(`book: ${JSON.stringify(booked)}`);
+    const orderId = booked.booking_id;
+    const [first, second] = booked.lines.flatMap((l) => l.rental_ids);
+    expect(live(orderId)).toBe(thb(10_000));
+    await pickUp(orderId);
+    // Two returns, one per rental, each recalculating: two differences.
+    for (const rentalId of [first, second]) {
+      const back = await returnEarlyAs(orderId, rentalId, "recalculate");
+      expect(back.data, JSON.stringify(back)).toMatchObject({ ok: true });
+    }
+    const [mine, theirs] = earlyDifferences(orderId);
+    expect(earlyDifferences(orderId)).toHaveLength(2);
+    // Each difference is the return's own: its lines name its rental only.
+    expect(new Set(linesOf(mine.id).map((l) => l.rental_id))).toEqual(new Set([first]));
+    expect(new Set(linesOf(theirs.id).map((l) => l.rental_id))).toEqual(new Set([second]));
+    const theirsBefore = { row: theirs, lines: linesOf(theirs.id), allocations: allocationsOf(theirs.id) };
+    const liveBefore = live(orderId);
+
+    // Revert the first rental's return.
+    const reverted = await revertReturn(orderId, first);
+    expect(reverted.data, JSON.stringify(reverted)).toMatchObject({ ok: true });
+    // Its own difference is voided (no money on it); the other's is untouched
+    // (row, lines and allocations as they were), and no credit was written.
+    const after = differences(orderId);
+    expect(after.find((c) => c.id === mine.id)?.status).toBe("void");
+    expect(after.find((c) => c.id === theirs.id)).toEqual(theirsBefore.row);
+    expect(linesOf(theirs.id)).toEqual(theirsBefore.lines);
+    expect(allocationsOf(theirs.id)).toEqual(theirsBefore.allocations);
+    expect(after.filter((c) => c.snapshot.taken_back_by === "revert_return")).toEqual([]);
+    // History says it once, and the audit names the first's difference only.
+    expect((await historyOf(orderId)).filter((e) => e.event === "price_change_restored")).toHaveLength(1);
+    expect(restoredCharges(orderId)).toEqual([[{ charge_id: mine.id, voided: true }]]);
+    // The money moved is the first's difference only (its return's own
+    // charge voided too; the second return is left whole).
+    expect(live(orderId)).not.toBe(liveBefore);
+    const secondReturn = JSON.parse(
+      sql(
+        `select json_build_object('return_id', return_id, 'return_charge_id', return_charge_id) from platform.rentals where id = '${second}';`,
+      ).out,
+    ) as { return_id: string | null; return_charge_id: string | null };
+    expect(secondReturn.return_id).not.toBeNull();
+    expect(
+      sql(`select status from platform.order_charges where id = '${secondReturn.return_charge_id}';`).out,
+    ).toBe("open");
+
+    // Then the second's: its own difference goes; the order is whole again.
+    const revertedToo = await revertReturn(orderId, second);
+    expect(revertedToo.data, JSON.stringify(revertedToo)).toMatchObject({ ok: true });
+    expect(differences(orderId).find((c) => c.id === theirs.id)?.status).toBe("void");
+    expect(live(orderId)).toBe(thb(10_000));
+  });
+
+  it("revert_return takes back only THIS return's difference: an earlier return's paid difference (and its credit) on the same rental is not touched or counted again", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const o = await reviewersRental(minutes(-31 * 24 * 60));
+    await pickUp(o.orderId);
+    // Return 1, recalculate, paid; reverted: its difference stays, a credit beside it.
+    expect((await returnEarlyAs(o.orderId, o.rentalIds[0], "recalculate")).data).toMatchObject({ ok: true });
+    await pay(o.orderId, live(o.orderId));
+    const [earlier] = earlyDifferences(o.orderId);
+    expect(moneyOn(earlier.id)).toBeGreaterThan(0);
+    expect((await revertReturn(o.orderId, o.rentalIds[0])).data).toMatchObject({ ok: true });
+    const [credit] = takenBackBy(o.orderId, earlier.id);
+    expect(credit).toBeDefined();
+    const before = {
+      earlier: differences(o.orderId).find((c) => c.id === earlier.id),
+      earlierLines: linesOf(earlier.id),
+      earlierAllocations: allocationsOf(earlier.id),
+      credit: differences(o.orderId).find((c) => c.id === credit.id),
+      creditLines: linesOf(credit.id),
+    };
+    expect(live(o.orderId)).toBe(thb(5_000));
+
+    // Return 2 on the same rental, recalculate: a second difference.
+    expect((await returnEarlyAs(o.orderId, o.rentalIds[0], "recalculate")).data).toMatchObject({ ok: true });
+    const later = earlyDifferences(o.orderId).find((c) => c.id !== earlier.id && c.status !== "void")!;
+    expect(later).toBeDefined();
+    // Revert 2: the later difference holds no money of its own (the
+    // credit set against it is not money), so it is voided...
+    expect(moneyOn(later.id)).toBe(0);
+    const reverted = await revertReturn(o.orderId, o.rentalIds[0]);
+    expect(reverted.data, JSON.stringify(reverted)).toMatchObject({ ok: true });
+    expect(differences(o.orderId).find((c) => c.id === later.id)?.status).toBe("void");
+    expect(takenBackBy(o.orderId, later.id)).toEqual([]);
+    // ...and the earlier difference and its credit are as they were: not
+    // voided, not credited a second time, lines and money unchanged.
+    expect(differences(o.orderId).find((c) => c.id === earlier.id)).toEqual(before.earlier);
+    expect(linesOf(earlier.id)).toEqual(before.earlierLines);
+    expect(allocationsOf(earlier.id)).toEqual(before.earlierAllocations);
+    expect(takenBackBy(o.orderId, earlier.id)).toHaveLength(1);
+    expect(differences(o.orderId).find((c) => c.id === credit.id)).toEqual(before.credit);
+    expect(linesOf(credit.id)).toEqual(before.creditLines);
+    // The second revert's audit names the later difference only.
+    expect(restoredCharges(o.orderId)).toEqual([
+      [{ charge_id: earlier.id, voided: false, credit_charge_id: credit.id }],
+      [{ charge_id: later.id, voided: true }],
+    ]);
+    expect(live(o.orderId)).toBe(thb(5_000));
+  });
+
+  it("revert_return with a paid difference: the paid charge stays as it was (not edited, deleted, voided or reduced) and a credit beside it mirrors it line by line", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const o = await reviewersRental(minutes(-31 * 24 * 60));
+    await pickUp(o.orderId);
+    expect((await returnEarlyAs(o.orderId, o.rentalIds[0], "recalculate")).data).toMatchObject({ ok: true });
+    await pay(o.orderId, live(o.orderId));
+    const [paid] = earlyDifferences(o.orderId);
+    const paidMoney = moneyOn(paid.id);
+    expect(paidMoney).toBeGreaterThan(0);
+    const before = { row: paid, lines: linesOf(paid.id), allocations: allocationsOf(paid.id) };
+
+    const reverted = await revertReturn(o.orderId, o.rentalIds[0]);
+    expect(reverted.data, JSON.stringify(reverted)).toMatchObject({ ok: true });
+
+    // The paid charge: the same row (status, total, VAT, snapshot, every
+    // column), the same lines, the same allocations; its money stays on it.
+    expect(differences(o.orderId).find((c) => c.id === paid.id)).toEqual(before.row);
+    expect(before.row.status).toBe("open");
+    expect(linesOf(paid.id)).toEqual(before.lines);
+    expect(allocationsOf(paid.id)).toEqual(before.allocations);
+    expect(moneyOn(paid.id)).toBe(paidMoney);
+    // One credit beside it: the paid charge's total and VAT negated, its
+    // lines mirrored (each line's period and amount, negated).
+    const credits = takenBackBy(o.orderId, paid.id);
+    expect(credits).toHaveLength(1);
+    const [credit] = credits;
+    // (0 - x, not -x: -0 is not 0 to toEqual.)
+    expect(credit).toMatchObject({ status: "open", total: 0 - paid.total, tax_total: 0 - (paid.tax_total as number) });
+    const mirrored = linesOf(credit.id).map((l) => [l.rental_id, l.period_start, l.period_end, l.amount]);
+    expect(mirrored).toEqual(before.lines.map((l) => [l.rental_id, l.period_start, l.period_end, 0 - (l.amount as number)]));
+    expect(live(o.orderId)).toBe(thb(5_000));
+  });
+
   it("'Shorter' is fewer rental days: a 2-day rental moved a minute (end earlier, or start later) asks nothing and keeps the change", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     for (const shift of ["end", "start"] as const) {

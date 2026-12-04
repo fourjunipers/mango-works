@@ -125,13 +125,16 @@ describe("extend_rental (§6.1)", () => {
 
   it("refused unit_taken naming the booking of the next days; nothing changed; up to its buffer it fits", async () => {
     const r = await outRental(-120, 3 * 24 * 60, { after: 60 });
-    const next = await order(shop, [{ product: r.bike.id, from: day(4), to: day(5), unit: r.bike.units[0] }]);
+    // The clock read once: the end sent and the charge's end must be one
+    // instant (two reads failed here with invalid_charge, the PR 102 flake).
+    const nextStart = day(4);
+    const next = await order(shop, [{ product: r.bike.id, from: nextStart, to: day(5), unit: r.bike.units[0] }]);
     const number = sql(`select number from platform.orders where id = '${next.orderId}';`).out;
     const refused = await answer(
       extendRental(staff(), shop, r.orderId, r.rentalIds[0], {
-        ends_at: t(day(4)),
+        ends_at: t(nextStart),
         was_ends_at: t(r.endsAt),
-        charges: extension(r.bike.id, r.endsAt, day(4), 300),
+        charges: extension(r.bike.id, r.endsAt, nextStart, 300),
       }),
     );
     expect(refused).toMatchObject({
@@ -145,7 +148,7 @@ describe("extend_rental (§6.1)", () => {
     expect(chargesOf(r.orderId)).toHaveLength(1);
     // Ending well before the next booking (its before-buffer and this
     // rental's after-buffer between them) fits.
-    const fits = new Date(day(4).getTime() - 6 * 60 * 60_000);
+    const fits = new Date(nextStart.getTime() - 6 * 60 * 60_000);
     expect(
       await answer(
         extendRental(staff(), shop, r.orderId, r.rentalIds[0], {
@@ -207,11 +210,14 @@ describe("extend_rental (§6.1)", () => {
       });
     expect(await answer(ask(r.endsAt, r.endsAt))).toMatchObject({ reason: "not_later" });
     expect(await answer(ask(minutes(900), minutes(700)))).toMatchObject({ reason: "try_again" });
+    // The clock read once: the end sent and the charge's end are one instant
+    // (two reads can straddle a second or a day; the PR 102 flake).
+    const later = minutes(900);
     const mechanic = await answer(
       extendRental(shop.members.mechanic.db, shop, r.orderId, r.rentalIds[0], {
-        ends_at: t(minutes(900)),
+        ends_at: t(later),
         was_ends_at: t(r.endsAt),
-        charges: extension(r.bike.id, r.endsAt, minutes(900), 100),
+        charges: extension(r.bike.id, r.endsAt, later, 100),
       }),
     );
     expect(mechanic).toMatchObject({ ok: false, reason: "not_allowed" });
@@ -222,11 +228,14 @@ describe("extend_rental (§6.1)", () => {
   it("a unit marked lost while out can't be extended (unit_not_in_fleet); nothing changed", async () => {
     const r = await outRental(-120, 600);
     expect(sql(`update platform.units set status = 'lost' where id = '${r.bike.units[0]}';`).failed).toBe("");
+    // The clock read once (the PR 102 flake: two reads, one for the end sent
+    // and one for the charge's end, could fall either side of a second).
+    const later = minutes(900);
     const refused = await answer(
       extendRental(staff(), shop, r.orderId, r.rentalIds[0], {
-        ends_at: t(minutes(900)),
+        ends_at: t(later),
         was_ends_at: t(r.endsAt),
-        charges: extension(r.bike.id, r.endsAt, minutes(900), 100),
+        charges: extension(r.bike.id, r.endsAt, later, 100),
       }),
     );
     expect(refused).toMatchObject({ ok: false, reason: "unit_not_in_fleet" });
@@ -320,14 +329,15 @@ describe("swap_rental_unit (§6.2, products-redesign §9.19)", () => {
     ).toMatchObject({ ok: false, reason: "rental_overdue" });
     expect(rentalReservations(late.rentalIds[0])).toBe(`out:${a.units[0]}`);
     const c = await vehicle(shop);
-    const reserved = await order(shop, [{ product: c.id, from: day(20), to: day(21), unit: c.units[0] }]);
+    const reservedEnd = day(21); // read once: the booking's end and the charge's
+    const reserved = await order(shop, [{ product: c.id, from: day(20), to: reservedEnd, unit: c.units[0] }]);
     expect(
       await answer(
         swapUnit(staff(), shop, reserved.orderId, reserved.rentalIds[0], {
           unit_id: b.units[0],
           was_unit_id: c.units[0],
           at: t(at),
-          charge: swapCharge(b.id, c.id, at, day(21), 100, 0),
+          charge: swapCharge(b.id, c.id, at, reservedEnd, 100, 0),
         }),
       ),
     ).toMatchObject({ ok: false, reason: "not_out" });
