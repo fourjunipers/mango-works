@@ -29,7 +29,7 @@ vi.mock("@/lib/order-data", () => ({
   readShopOrderSettings: async () => ({
     timeStepMinutes: state.step,
     holdMinutes: 60,
-    staffCanChangePrice: true,
+    lateReturnGraceMinutes: 60,
   }),
 }));
 vi.mock("@/lib/new-order-data", () => ({

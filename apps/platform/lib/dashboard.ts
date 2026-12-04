@@ -36,6 +36,8 @@ export type DashboardItem = {
   at?: string;
   /** A line under the title: its time, how late. */
   when?: string;
+  /** The place's name, in a shop with several places. */
+  where?: string;
   /** Who it is for (the customer); never shown to mechanics or drivers. */
   who?: string;
   flags?: ("atRisk" | "shortage")[];
@@ -211,6 +213,11 @@ export function buildBoard(
     }
   }
   return board;
+}
+
+/** A tab shown in the highlight colours: Late, while it has something in it (SPEC › Staff app 1). */
+export function tabAlert(tab: DashboardTab, count: number): boolean {
+  return tab === "late" && count > 0;
 }
 
 /** The tab named in `?view=`, or Today. */

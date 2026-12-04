@@ -94,10 +94,50 @@ export type BoardWords = {
   /** "Honda Click 160 (DEMO-008) · order #12" */
   title: (item: { product: string; number: number }) => string;
   /** The item's time: "out 10:30", "back 18:00", "due back 18:00 · 2 days late". */
-  when: (item: BoardItem, daysLate: number | null) => string;
+  when: (item: BoardItem, late: Lateness) => string;
   /** "Somchai · +66 81 …"; empty for mechanics and drivers. */
   who: (item: BoardItem) => string;
 };
+
+/**
+ * How late a late return is: whole days late (overdue_alerts()), still
+ * inside the shop's grace, or late with no day count; null for anything
+ * that isn't a late return.
+ */
+export type Lateness = { days: number } | "grace" | "late" | null;
+
+/** What the board needs beside the read: the clock, the shop's grace and its places. */
+export type BoardOptions = {
+  now: Date;
+  /** tenants.late_return_grace_minutes. */
+  graceMinutes: number;
+  /** The shop's places by id; named on each item only when there are several. */
+  places?: ReadonlyMap<string, string>;
+};
+
+/**
+ * How late a late return is. Its own alert first; else the alert of the
+ * same order with the same booked end: overdue_alerts() leaves extras out,
+ * and an extra comes back with its vehicle, so a helmet is as late as its
+ * bike. With no alert, "within the grace" only while the clock says so.
+ */
+export function latenessOf(
+  item: BoardItem,
+  alerts: readonly OverdueAlert[],
+  opts: BoardOptions,
+): Lateness {
+  if (item.kind !== "return" || !item.overdue) return null;
+  const end = Date.parse(item.ends_at);
+  const alert =
+    alerts.find((a) => a.rental_id === item.rental_id) ??
+    alerts.find(
+      (a) => a.order_id === item.order_id && Date.parse(a.ends_at) === end,
+    );
+  if (alert) return { days: alert.days_late };
+  return opts.now.getTime() < end + opts.graceMinutes * 60_000
+    ? "grace"
+    : "late";
+}
 
 /** "Click 160 (DEMO-008, DEMO-009)", or "Demo helmet × 2". */
 export function itemName(item: BoardItem): string {
@@ -134,22 +174,19 @@ export const itemMoment = (
 /**
  * The board's items as Dashboard items: each opens its order, dated in the
  * board's time zone, placed in the read's tab, flagged at risk, short or
- * late. A late return past the grace is worded with its days late (stage
- * 8's overdue_alerts(), by rental).
+ * late. A late return is worded by latenessOf(). With several places,
+ * each item names its place (Mark, 4 Dec 2026).
  */
 export function boardItems(
   board: TodayBoard,
   alerts: readonly OverdueAlert[],
   slug: string,
   words: BoardWords,
+  opts: BoardOptions,
 ): DashboardItem[] {
-  const late = new Map(alerts.map((a) => [a.rental_id, a.days_late]));
+  const named = opts.places && opts.places.size > 1 ? opts.places : null;
   return board.items.map((item) => {
     const moment = itemMoment(item);
-    const daysLate =
-      item.kind === "return" && item.overdue
-        ? (late.get(item.rental_id) ?? null)
-        : null;
     const flags: NonNullable<DashboardItem["flags"]> = [];
     if (item.kind === "pickup" && item.at_risk.length > 0) flags.push("atRisk");
     if (item.shortage > 0) flags.push("shortage");
@@ -160,7 +197,8 @@ export function boardItems(
       at: moment,
       place: boardPlace(item),
       title: words.title({ product: itemName(item), number: item.number }),
-      when: words.when(item, daysLate),
+      when: words.when(item, latenessOf(item, alerts, opts)),
+      where: named?.get(item.location_id),
       who: words.who(item) || undefined,
       flags,
       risks: item.kind === "pickup" ? item.at_risk.map((r) => r.reason) : [],

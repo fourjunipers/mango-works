@@ -17,6 +17,8 @@ import { overdueItems } from "@/lib/overdue-alerts";
 import { canBooking } from "@/lib/booking-permissions";
 import { Chip } from "@/components/order/bits";
 import { getTodayBoard } from "@/lib/today-board-data";
+import { readShopOrderSettings } from "@/lib/order-data";
+import { getPlaces } from "@/lib/order-list-data";
 import {
   atRiskPickups,
   boardItems,
@@ -35,6 +37,7 @@ import {
   dashboardTabs,
   parseDashboardTab,
   sectionsByTab,
+  tabAlert,
   upcomingRange,
   type DashboardItem,
   type DashboardTab,
@@ -81,17 +84,29 @@ export default async function DashboardPage({
   const [{ tenant: slug }, query] = await Promise.all([params, searchParams]);
   const { membership } = await requireTab(slug, "dashboard");
   const { tenant } = membership;
-  const [t, tFleet, locale, fleet, renewals, reminders, overdue, todayBoard] =
-    await Promise.all([
-      getTranslations("Dashboard"),
-      getTranslations("Fleet"),
-      getLocale(),
-      getFleet(tenant.id),
-      getFleetRenewals(tenant.id),
-      getReminderSettings(tenant.id),
-      getOverdueAlerts(tenant.id),
-      getTodayBoard(tenant.id),
-    ]);
+  const [
+    t,
+    tFleet,
+    locale,
+    fleet,
+    renewals,
+    reminders,
+    overdue,
+    todayBoard,
+    orderSettings,
+    places,
+  ] = await Promise.all([
+    getTranslations("Dashboard"),
+    getTranslations("Fleet"),
+    getLocale(),
+    getFleet(tenant.id),
+    getFleetRenewals(tenant.id),
+    getReminderSettings(tenant.id),
+    getOverdueAlerts(tenant.id),
+    getTodayBoard(tenant.id),
+    readShopOrderSettings(tenant.id),
+    getPlaces(tenant.id),
+  ]);
   // Owners, managers and staff open orders; mechanics and drivers see units
   // and dates only (the read leaves the customer out for them), and an item
   // opens its vehicle instead.
@@ -153,26 +168,40 @@ export default async function DashboardPage({
       hourCycle: "h23",
     }).format(new Date(iso));
   const orderItems = todayBoard
-    ? boardItems(todayBoard, overdue, slug, {
-        title: ({ product, number }) =>
-          t("board.title", { item: product, number }),
-        when: (item, daysLate) => {
-          if (item.kind === "pickup")
-            return item.tab === "late"
-              ? t("board.missedAt", { when: dayTimeOf(item.starts_at) })
-              : t("board.pickupAt", { time: timeOf(item.starts_at) });
-          if (item.tab !== "late")
-            return t("board.returnAt", { time: timeOf(item.ends_at) });
-          return daysLate === null
-            ? t("board.lateInGrace", { when: dayTimeOf(item.ends_at) })
-            : t("board.lateBy", {
-                when: dayTimeOf(item.ends_at),
-                days: daysLate,
-              });
+    ? boardItems(
+        todayBoard,
+        overdue,
+        slug,
+        {
+          title: ({ product, number }) =>
+            t("board.title", { item: product, number }),
+          when: (item, late) => {
+            if (item.kind === "pickup")
+              return item.tab === "late"
+                ? t("board.missedAt", { when: dayTimeOf(item.starts_at) })
+                : t("board.pickupAt", { time: timeOf(item.starts_at) });
+            if (item.tab !== "late")
+              return t("board.returnAt", { time: timeOf(item.ends_at) });
+            if (late === "grace")
+              return t("board.lateInGrace", { when: dayTimeOf(item.ends_at) });
+            if (late === "late" || late === null)
+              return t("board.lateSince", { when: dayTimeOf(item.ends_at) });
+            return t("board.lateBy", {
+              when: dayTimeOf(item.ends_at),
+              days: late.days,
+            });
+          },
+          who: (item) =>
+            [item.customer_name, item.customer_phone]
+              .filter(Boolean)
+              .join(" · "),
         },
-        who: (item) =>
-          [item.customer_name, item.customer_phone].filter(Boolean).join(" · "),
-      }).map((item, i) =>
+        {
+          now,
+          graceMinutes: orderSettings.lateReturnGraceMinutes,
+          places: new Map(places.map((p) => [p.id, p.name])),
+        },
+      ).map((item, i) =>
         readsOrders ? item : { ...item, href: unitHref(todayBoard.items[i]) },
       )
     : overdueItems(overdue, slug, (alert, item) =>
@@ -222,7 +251,7 @@ export default async function DashboardPage({
       label: t(key),
       count,
       countLabel: t("count", { count }),
-      alert: key === "late" && count > 0,
+      alert: tabAlert(key, count),
       panel: (
         <>
           <p className="mb-3 text-sm text-muted-foreground">{when[key]}</p>
@@ -281,9 +310,9 @@ export default async function DashboardPage({
                             <span className="block [overflow-wrap:anywhere]">
                               {item.title}
                             </span>
-                            {(item.when || item.who) && (
+                            {(item.when || item.where || item.who) && (
                               <span className="block text-sm [overflow-wrap:anywhere] opacity-80">
-                                {[item.when, item.who]
+                                {[item.when, item.where, item.who]
                                   .filter(Boolean)
                                   .join(" · ")}
                               </span>

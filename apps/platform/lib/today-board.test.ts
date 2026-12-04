@@ -8,8 +8,13 @@ import {
   itemName,
   reasonsOf,
   type BoardItem,
+  type Lateness,
   type TodayBoard,
 } from "./today-board";
+
+// The board's clock in these tests: 4 Dec 2026, 12:00 in Bangkok.
+const NOW = new Date("2026-12-04T05:00:00Z");
+const opts = { now: NOW, graceMinutes: 60 };
 
 const BKK = "Asia/Bangkok";
 
@@ -54,8 +59,8 @@ function board(items: BoardItem[]): TodayBoard {
 const words = {
   title: ({ product, number }: { product: string; number: number }) =>
     `${product} · #${number}`,
-  when: (i: BoardItem, daysLate: number | null) =>
-    `${i.kind}:${daysLate ?? "-"}`,
+  when: (i: BoardItem, late: Lateness) =>
+    `${i.kind}:${late === null ? "-" : typeof late === "object" ? late.days : late}`,
   who: (i: BoardItem) => i.customer_name ?? "",
 };
 
@@ -109,7 +114,7 @@ describe("boardItems", () => {
   const alerts = [{ rental_id: "n-late", days_late: 3 } as OverdueAlert];
 
   it("each reservation once, opening its order, dated in the board's zone", () => {
-    const [one] = boardItems(board([item({})]), [], "bsr", words);
+    const [one] = boardItems(board([item({})]), [], "bsr", words, opts);
     expect(one).toMatchObject({
       id: "board-pickup-r1",
       kind: "pickup",
@@ -124,7 +129,7 @@ describe("boardItems", () => {
     });
   });
 
-  it("a late return past the grace has its days late; inside the grace none", () => {
+  it("a late return with its own alert has its days late; one with none is late, not within the grace", () => {
     const items = boardItems(
       board([
         item({
@@ -134,6 +139,7 @@ describe("boardItems", () => {
           overdue: true,
           rental_id: "n-late",
           reservation_id: "r-late",
+          ends_at: "2026-12-01T03:00:00Z",
         }),
         item({
           tab: "late",
@@ -142,13 +148,17 @@ describe("boardItems", () => {
           overdue: true,
           rental_id: "n-grace",
           reservation_id: "r-grace",
+          ends_at: "2026-12-01T03:00:00Z",
         }),
       ]),
       alerts,
       "bsr",
       words,
+      opts,
     );
-    expect(items.map((i) => i.when)).toEqual(["return:3", "return:-"]);
+    // n-grace has no alert and its own order's alert is for another end:
+    // past the grace by the clock, it is "late", never "within the grace".
+    expect(items.map((i) => i.when)).toEqual(["return:3", "return:late"]);
     expect(items.every((i) => i.place?.section === "overdueBikes")).toBe(true);
   });
 
@@ -175,6 +185,7 @@ describe("boardItems", () => {
       [],
       "bsr",
       words,
+      opts,
     );
     expect(pickup.flags).toEqual(["atRisk", "shortage"]);
     expect(pickup.risks).toEqual(["overdue"]);
@@ -187,6 +198,7 @@ describe("boardItems", () => {
       [],
       "bsr",
       words,
+      opts,
     );
     expect(one.who).toBeUndefined();
   });
@@ -215,6 +227,7 @@ describe("boardItems", () => {
         [],
         "bsr",
         words,
+        opts,
       ),
       { year: 2026, month: 12, day: 4 },
     );
@@ -226,6 +239,115 @@ describe("boardItems", () => {
     expect(b.late.count).toBe(1);
     expect(b.late.sections.overdueBikes?.[0].id).toBe("board-return-c");
     expect(b.upcoming.count).toBe(1);
+  });
+});
+
+describe("a late return's wording (review of PR 109)", () => {
+  const ends = "2026-12-01T03:00:00Z"; // three days before NOW
+  const late = (change: Partial<BoardItem>) =>
+    item({
+      tab: "late",
+      kind: "return",
+      state: "out",
+      overdue: true,
+      ends_at: ends,
+      ...change,
+    });
+
+  it("a late bike's helmet has the bike's days late (overdue_alerts() leaves extras out)", () => {
+    const items = boardItems(
+      board([
+        late({ reservation_id: "bike", rental_id: "n-bike" }),
+        late({
+          reservation_id: "helmet",
+          rental_id: "n-helmet",
+          product_name: "Demo helmet",
+          product_type: "gear",
+          units: [],
+        }),
+      ]),
+      [
+        {
+          rental_id: "n-bike",
+          order_id: "o1",
+          ends_at: ends,
+          days_late: 2,
+        } as OverdueAlert,
+      ],
+      "bsr",
+      words,
+      opts,
+    );
+    expect(items.map((i) => i.when)).toEqual(["return:2", "return:2"]);
+  });
+
+  it("another order's alert, or one for another end, is not borrowed", () => {
+    const items = boardItems(
+      board([late({ reservation_id: "x", rental_id: "n-x" })]),
+      [
+        {
+          rental_id: "n-1",
+          order_id: "o2",
+          ends_at: ends,
+          days_late: 5,
+        } as OverdueAlert,
+        {
+          rental_id: "n-2",
+          order_id: "o1",
+          ends_at: "2026-11-30T03:00:00Z",
+          days_late: 6,
+        } as OverdueAlert,
+      ],
+      "bsr",
+      words,
+      opts,
+    );
+    expect(items[0].when).toBe("return:late");
+  });
+
+  it("with no alert, 'within the grace' only while it is", () => {
+    const due = (minutesAgo: number) =>
+      new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
+    const items = boardItems(
+      board([
+        late({ reservation_id: "a", rental_id: "n-a", ends_at: due(30) }),
+        late({ reservation_id: "b", rental_id: "n-b", ends_at: due(60) }),
+        late({ reservation_id: "c", rental_id: "n-c", ends_at: due(90) }),
+      ]),
+      [],
+      "bsr",
+      words,
+      opts,
+    );
+    expect(items.map((i) => i.when)).toEqual([
+      "return:grace",
+      "return:late",
+      "return:late",
+    ]);
+  });
+});
+
+describe("the place on each item (Mark, 4 Dec 2026)", () => {
+  const two = new Map([
+    ["l1", "Old Town"],
+    ["l2", "Beach"],
+  ]);
+  it("named when the shop has more than one place", () => {
+    const items = boardItems(
+      board([item({}), item({ reservation_id: "r2", location_id: "l2" })]),
+      [],
+      "bsr",
+      words,
+      { ...opts, places: two },
+    );
+    expect(items.map((i) => i.where)).toEqual(["Old Town", "Beach"]);
+  });
+  it("not named for a one-place shop", () => {
+    const items = boardItems(board([item({})]), [], "bsr", words, {
+      ...opts,
+      places: new Map([["l1", "Old Town"]]),
+    });
+    expect(items[0].where).toBeUndefined();
   });
 });
 

@@ -118,7 +118,7 @@
       "lateInGrace": "Due back {when}, within the grace time",
       "lateBy": "Due back {when} · {days, plural, =0 {late today} one {# day late} other {# days late}}",
       "atRiskTitle": "Bookings at risk",
-      "atRiskIntro": "{count, plural, one {# booking in the next 9 days may not get its vehicle:} other {# bookings in the next 9 days may not get their vehicles:}}",
+      "atRiskIntro": "{count, plural, one {# pickup on the board may not get its vehicle:} other {# pickups on the board may not get their vehicles:}}",
       "atRiskOpen": "See all bookings at risk in Orders",
       "flags": {
         "atRisk": "At risk",
@@ -131,7 +131,8 @@
         "overdue": "vehicle still out on an overdue rental",
         "turnaround_short": "short turnaround after a late return",
         "extra_elsewhere": "its vehicle is now at another place"
-      }
+      },
+      "lateSince": "Due back {when} · late"
     }
   },
   "Orders": {
