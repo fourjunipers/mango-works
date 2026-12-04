@@ -109,12 +109,35 @@
       "added": "Added to the Moto Mangos list",
       "notAdded": "Not added: see why"
     },
-    "overdue": "{item} · order #{number} · {days, plural, =0 {late today} one {# day late} other {# days late}}"
+    "overdue": "{item} · order #{number} · {days, plural, =0 {late today} one {# day late} other {# days late}}",
+    "board": {
+      "title": "{item} · order #{number}",
+      "pickupAt": "Pickup {time}",
+      "returnAt": "Back {time}",
+      "missedAt": "Pickup was due {when}",
+      "lateInGrace": "Due back {when}, within the grace time",
+      "lateBy": "Due back {when} · {days, plural, =0 {late today} one {# day late} other {# days late}}",
+      "atRiskTitle": "Bookings at risk",
+      "atRiskIntro": "{count, plural, one {# booking in the next 9 days may not get its vehicle:} other {# bookings in the next 9 days may not get their vehicles:}}",
+      "atRiskOpen": "See all bookings at risk in Orders",
+      "flags": {
+        "atRisk": "At risk",
+        "shortage": "No vehicle yet"
+      },
+      "reasons": {
+        "repair": "vehicle in repair",
+        "lost": "vehicle marked lost",
+        "not_in_fleet": "vehicle sold or retired",
+        "overdue": "vehicle still out on an overdue rental",
+        "turnaround_short": "short turnaround after a late return",
+        "extra_elsewhere": "its vehicle is now at another place"
+      }
+    }
   },
   "Orders": {
     "title": "Orders",
     "searchLabel": "Find an order",
-    "searchPlaceholder": "Order number, name, phone, passport or plate",
+    "searchPlaceholder": "Order number, name, phone or plate",
     "filters": "Quick filters",
     "all": "All",
     "today": "Today",
@@ -122,8 +145,64 @@
     "outNow": "Out now",
     "overdue": "Overdue",
     "unpaid": "Unpaid",
-    "noResults": "Orders come in a later update. Your search and filter are kept in the address, so you can bookmark them.",
-    "searchingFor": "Searching for “{query}”"
+    "newOrder": "New order",
+    "count": "{count, plural, =0 {No orders} one {# order} other {# orders}}",
+    "countFor": "{count, plural, =0 {No orders} one {# order} other {# orders}} for “{query}”",
+    "noMatch": "No orders match. Try fewer filters, or search by order number, name, phone or plate.",
+    "notAllowed": "The order list is for owners, managers and staff: it shows customers and money.",
+    "invalid": "That search or filter could not be read. Clear the filters and try again.",
+    "mixed": "Mixed",
+    "noCustomer": "No customer",
+    "moreFilters": "More filters",
+    "moreFiltersCount": "More filters ({count} on)",
+    "full": {
+      "status": "Status",
+      "payment": "Payment",
+      "channel": "Booked from",
+      "flags": "Needs attention",
+      "place": "Place",
+      "anyPlace": "Any place",
+      "from": "Rentals from",
+      "to": "Rentals to",
+      "datesHelp": "Dates show orders with a rental on any of those days, in the shop’s time zone.",
+      "sort": "Sort by",
+      "direction": "Order",
+      "apply": "Apply filters",
+      "clear": "Clear filters"
+    },
+    "sort": {
+      "default": "Default",
+      "created_at": "Date made",
+      "number": "Order number",
+      "pickup": "Pickup",
+      "return": "Return",
+      "asc": "Earliest first",
+      "desc": "Latest first"
+    },
+    "payment": {
+      "none": "Nothing charged",
+      "unpaid": "Unpaid",
+      "partly_paid": "Part paid",
+      "paid": "Paid",
+      "credit": "Credit"
+    },
+    "owing": "{status}: {amount} due",
+    "flags": {
+      "atRisk": "At risk",
+      "shortage": "Short",
+      "overdue": "Overdue"
+    },
+    "col": {
+      "order": "Order",
+      "customer": "Customer",
+      "dates": "Pickup → return",
+      "vehicles": "Vehicles",
+      "money": "Total"
+    },
+    "pages": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "pageOf": "Page {page} of {pages}"
   },
   "NewOrder": {
     "title": "Price check",
@@ -243,7 +322,8 @@
       "priceLists": "Price lists",
       "extras": "Extras",
       "coupons": "Coupons",
-      "bookingRules": "Booking rules"
+      "bookingRules": "Booking rules",
+      "orders": "Orders"
     },
     "pricing": {
       "title": "Pricing and tax",
@@ -520,6 +600,81 @@
         "none": "No vehicle products yet.",
         "advance": "Booked ahead (days)",
         "walkin": "Walk-in (days)"
+      }
+    },
+    "orders": {
+      "title": "Orders",
+      "intro": "How orders run in your shop: the time steps staff pick from, late returns and their alerts, archiving, swaps, and what staff may do.",
+      "saveSettings": "Save order settings",
+      "savePermissions": "Save staff permissions",
+      "step": {
+        "minutes": "{minutes, plural, one {Every minute} other {Every # minutes}}",
+        "hour": "Every hour"
+      },
+      "times": {
+        "title": "Times",
+        "intro": "Applies to every new choice. Times already saved are kept as they are.",
+        "step": "Time step for pickup and return times",
+        "stepHelp": "Every date-and-time picker lists times this far apart: New order, the order page and the price checks.",
+        "grace": "Grace time for late returns (minutes)",
+        "graceHelp": "A vehicle back within this time after its return time has no late charge, and no overdue alert is sent. 0 to 1,440."
+      },
+      "alerts": {
+        "title": "Overdue alerts and emails",
+        "intro": "A vehicle not back on time is on the Dashboard at once. Alerts then repeat on the days you choose, counted from the end of the grace time.",
+        "staffDays": "Alert the shop after (days)",
+        "staffDaysHelp": "Days overdue, separated by commas, e.g. 1, 3, 15, 30. Up to 10 days, each 1 to 365. Blank: no repeat alerts.",
+        "customerDays": "Remind the customer after (days)",
+        "customerDaysHelp": "Optional, in the same way. Blank: customers get no overdue reminders.",
+        "endOfRental": "Email the customer when a rental ends and the vehicle is not back",
+        "endOfRentalHelp": "Sent to customers with an email address, in their language.",
+        "sendingOff": "Emails are not sent yet: until they are switched on in a later update, alerts show on the Dashboard only."
+      },
+      "archive": {
+        "title": "Archiving",
+        "intro": "Finished orders leave the everyday lists on their own once everything is back and settled.",
+        "days": "Archive settled orders after (days)",
+        "daysHelp": "Days after the last return, 1 to 365. An order with money owed or credit left is never archived on its own."
+      },
+      "swap": {
+        "title": "Swapping a vehicle mid-rental",
+        "intro": "The choices staff get when they swap a vehicle that is out, and which is picked first.",
+        "options": "How the new vehicle may be charged",
+        "default": "Picked first",
+        "keepDiscount": "Keep the order’s discount on the new vehicle",
+        "keepDiscountHelp": "Off: the new vehicle is charged at its own price.",
+        "leftover": "If the new vehicle costs less, the difference may be",
+        "leftoverHelp": "Also used when a vehicle comes back early. A refund needs the staff permission below.",
+        "leftoverDefault": "Picked first for the difference"
+      },
+      "permissions": {
+        "title": "Staff permissions",
+        "intro": "What staff may do beyond everyday orders. Owners and managers can always do all of these. Each change is recorded.",
+        "staff_can_change_price": "Change a price",
+        "staff_can_change_price_help": "Always with a reason, kept on the order.",
+        "staff_can_waive_late_charge": "Waive a late-return charge",
+        "staff_can_waive_late_charge_help": "With a reason.",
+        "staff_can_edit_return_time": "Edit a recorded return time",
+        "staff_can_edit_return_time_help": "Also needed to record a return at a time before now, with a reason.",
+        "staff_can_revert": "Undo the last step of an order",
+        "staff_can_revert_help": "Back from picked up to reserved, or from returned to picked up.",
+        "staff_can_refund": "Refund money",
+        "staff_can_refund_help": "Off: an early return or a cheaper swap by staff leaves a credit for a manager to refund.",
+        "staff_can_write_off_credit": "Write off a credit",
+        "staff_can_write_off_credit_help": "Close an order’s leftover credit without paying it back."
+      },
+      "errors": {
+        "timeStep": "Choose one of the listed steps.",
+        "grace": "Enter whole minutes from 0 to 1,440.",
+        "dayList": "Enter up to 10 whole days from 1 to 365, separated by commas, or leave it blank.",
+        "archive": "Enter whole days from 1 to 365.",
+        "swapNone": "Keep at least one way to charge a swap.",
+        "swapDefault": "The choice picked first must be one of those ticked.",
+        "leftoverNone": "Keep at least one choice for the difference.",
+        "leftoverDefault": "The choice picked first must be one of those ticked.",
+        "ownerOrManager": "Only an owner or a manager can change the order settings.",
+        "tryAgain": "Someone else is saving at the same moment. Nothing was saved: try again.",
+        "saveFailed": "Could not save. Nothing was changed: try again."
       }
     }
   },

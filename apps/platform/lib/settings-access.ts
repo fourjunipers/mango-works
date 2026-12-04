@@ -21,6 +21,7 @@ export const settingsSections = [
   "coupons",
   "extras",
   "bookingRules",
+  "orders",
 ] as const;
 export type SettingsSection = (typeof settingsSections)[number];
 
