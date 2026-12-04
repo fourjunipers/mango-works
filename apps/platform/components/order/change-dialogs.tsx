@@ -37,7 +37,11 @@ import type {
   SwapPreview,
   SwapUnit,
 } from "@/lib/order-changes";
-import { BACK_DATED_AFTER_MS, type SwapOption } from "@/lib/order-change-rules";
+import {
+  BACK_DATED_AFTER_MS,
+  swapChoicesFor,
+  type SwapOption,
+} from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import type { AssignOptions } from "@/lib/order-assign";
@@ -512,7 +516,12 @@ function SwapBody(p: Inner & { rental: RentalView }) {
     leftoverOptions: LeftoverChoice[];
     leftover: LeftoverChoice;
   }>(() => swapOptions(p.slug, p.order.id, p.rental.id), []);
-  const s = setup.value;
+  // The server already leaves "manual" out without the permission; the
+  // dialog holds to the same rule with the page's own `may`.
+  const s = setup.value && {
+    ...setup.value,
+    ...swapChoicesFor(setup.value.options, setup.value.option, may),
+  };
   const [unitId, setUnitId] = useState<string | null>(null);
   const [option, setOption] = useState<SwapOption | null>(null);
   const [leftover, setLeftover] = useState<LeftoverChoice | null>(null);

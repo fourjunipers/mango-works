@@ -14,12 +14,14 @@ const paths: Record<SettingsSection, string> = {
   coupons: "/coupons",
   extras: "/extras",
   bookingRules: "/booking-rules",
+  orders: "/orders",
 };
 
 /**
  * Settings' sections (stage D6; Extras in Phase 2 stage 6, Coupons in
- * stage 9): the shop, Pricing and tax, Seasons, Price lists, Coupons and
- * Extras, as many as the role
+ * stage 9, Booking rules in stage 11, Orders in Phase 3 stage 10): the
+ * shop, Pricing and tax, Seasons, Price lists, Coupons, Extras, Booking
+ * rules and Orders, as many as the role
  * opens. One row that scrolls sideways on a phone; the open section is
  * marked for screen readers too.
  */

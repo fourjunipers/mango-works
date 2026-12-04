@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  tabAlert,
   buildBoard,
   compareDates,
   parseDashboardTab,
@@ -193,5 +194,14 @@ describe("helpers", () => {
       "failedCharges",
       "unpaid",
     ]);
+  });
+});
+
+describe("tabAlert", () => {
+  it("Late is highlighted only while it has something in it", () => {
+    expect(tabAlert("late", 1)).toBe(true);
+    expect(tabAlert("late", 0)).toBe(false);
+    for (const tab of ["today", "tomorrow", "upcoming"] as const)
+      expect(tabAlert(tab, 5)).toBe(false);
   });
 });

@@ -38,7 +38,7 @@ import {
   getPriceCheckProducts,
   getPriceCheckReads,
 } from "@/lib/new-order-data";
-import { nowSent } from "@/lib/order-change-rules";
+import { nowSent, swapChoicesFor } from "@/lib/order-change-rules";
 import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { requireMembership } from "@/lib/session";
 
@@ -257,11 +257,16 @@ export async function swapOptions(
     swapUnitsFor(o.ctx, rentalId, swapNow(o, rentalId)),
     readChangeSettings(o.ctx),
   ]);
+  const swap = swapChoicesFor(
+    settings.swapOptions,
+    settings.swapDefault,
+    o.ctx.read.may,
+  );
   return {
     ok: true,
     units,
-    options: settings.swapOptions,
-    option: settings.swapDefault,
+    options: swap.options,
+    option: swap.option,
     leftoverOptions: settings.leftoverOptions,
     leftover: settings.leftoverDefault,
   };

@@ -1982,6 +1982,153 @@ A return a few hours late of a booking billed a whole day: late, but the time is
 | `OrderChanges.return.nothingToPay` | Late, but nothing more to pay: the time is already paid for. | คืนรถเกินเวลา แต่ไม่มีค่าใช้จ่ายเพิ่ม เพราะเวลานั้นชำระแล้ว |
 | `OrderActions.history.returnedLateNothingToPay` | Returned late, nothing to pay | คืนรถเกินเวลา ไม่มีค่าใช้จ่าย |
 
+## Phase 3 stage 10: the Today board, the order list and Settings › Orders (4 Dec 2026)
+
+New Thai lines on the branch `platform/phase-3-stage-10-board`. The English is final. **The Thai is Claude's provisional line; please check.** Words kept from the order page and the Dashboard: ออเดอร์ (order), รับรถ / คืนรถ (pickup / return), เกินกำหนด (overdue), เวลาผ่อนผัน (grace), สาขา (place). "At risk" is มีความเสี่ยง; please say if a shop would say it another way. `Orders.searchPlaceholder` changed: the passport is gone (the list doesn't search one). `Orders.noResults` and `Orders.searchingFor` are gone.
+
+**Questions for Korn:**
+
+1. `Settings.orders.step.minutes` is `{minutes, plural, other {ทุก # นาที}}` ("every # minutes"); is ทุก right for a picker's step, or would ช่วงละ # นาที read better?
+2. `Dashboard.board.atRiskIntro` says "may not get their vehicles" as อาจไม่ได้รถตามที่จอง (may not get the vehicle as booked). Does that carry it?
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Dashboard.board.title` | {item} · order #{number} | {item} · ออเดอร์ #{number} |
+| `Dashboard.board.pickupAt` | Pickup {time} | รับรถ {time} |
+| `Dashboard.board.returnAt` | Back {time} | คืนรถ {time} |
+| `Dashboard.board.missedAt` | Pickup was due {when} | ถึงเวลารับรถตั้งแต่ {when} |
+| `Dashboard.board.lateInGrace` | Due back {when}, within the grace time | ถึงกำหนดคืน {when} ยังอยู่ในเวลาผ่อนผัน |
+| `Dashboard.board.lateBy` | Due back {when} · {days, plural, =0 {late today} one {# day late} other {# days late}} | ถึงกำหนดคืน {when} · {days, plural, =0 {เกินกำหนดวันนี้} other {เกินกำหนด # วัน}} |
+| `Dashboard.board.atRiskTitle` | Bookings at risk | การจองที่มีความเสี่ยง |
+| `Dashboard.board.atRiskIntro` | {count, plural, one {# booking in the next 9 days may not get its vehicle:} other {# bookings in the next 9 days may not get their vehicles:}} | {count, plural, other {# การจองใน 9 วันข้างหน้าอาจไม่ได้รถตามที่จอง:}} |
+| `Dashboard.board.atRiskOpen` | See all bookings at risk in Orders | ดูการจองที่มีความเสี่ยงทั้งหมดในหน้าออเดอร์ |
+| `Dashboard.board.flags.atRisk` | At risk | มีความเสี่ยง |
+| `Dashboard.board.flags.shortage` | No vehicle yet | ยังไม่มีรถ |
+| `Dashboard.board.reasons.repair` | vehicle in repair | รถอยู่ระหว่างซ่อม |
+| `Dashboard.board.reasons.lost` | vehicle marked lost | รถถูกแจ้งว่าสูญหาย |
+| `Dashboard.board.reasons.not_in_fleet` | vehicle sold or retired | รถขายหรือปลดระวางแล้ว |
+| `Dashboard.board.reasons.overdue` | vehicle still out on an overdue rental | รถยังไม่คืนจากการเช่าที่เกินกำหนด |
+| `Dashboard.board.reasons.turnaround_short` | short turnaround after a late return | เวลาเตรียมรถไม่พอหลังคืนช้า |
+| `Dashboard.board.reasons.extra_elsewhere` | its vehicle is now at another place | รถหลักอยู่อีกสาขาแล้ว |
+| `Orders.searchPlaceholder` | Order number, name, phone or plate | เลขออเดอร์ ชื่อ เบอร์โทร หรือทะเบียนรถ |
+| `Orders.newOrder` | New order | ออเดอร์ใหม่ |
+| `Orders.count` | {count, plural, =0 {No orders} one {# order} other {# orders}} | {count, plural, =0 {ไม่มีออเดอร์} other {# ออเดอร์}} |
+| `Orders.countFor` | {count, plural, =0 {No orders} one {# order} other {# orders}} for “{query}” | {count, plural, =0 {ไม่มีออเดอร์} other {# ออเดอร์}} ที่ตรงกับ “{query}” |
+| `Orders.noMatch` | No orders match. Try fewer filters, or search by order number, name, phone or plate. | ไม่พบออเดอร์ที่ตรงกัน ลองลดตัวกรอง หรือค้นหาด้วยเลขออเดอร์ ชื่อ เบอร์โทร หรือทะเบียนรถ |
+| `Orders.notAllowed` | The order list is for owners, managers and staff: it shows customers and money. | รายการออเดอร์สำหรับเจ้าของ ผู้จัดการ และพนักงานเท่านั้น เพราะแสดงข้อมูลลูกค้าและยอดเงิน |
+| `Orders.invalid` | That search or filter could not be read. Clear the filters and try again. | อ่านคำค้นหาหรือตัวกรองนี้ไม่ได้ กรุณาล้างตัวกรองแล้วลองอีกครั้ง |
+| `Orders.mixed` | Mixed | หลายสถานะ |
+| `Orders.noCustomer` | No customer | ไม่มีลูกค้า |
+| `Orders.moreFilters` | More filters | ตัวกรองเพิ่มเติม |
+| `Orders.moreFiltersCount` | More filters ({count} on) | ตัวกรองเพิ่มเติม (ใช้อยู่ {count}) |
+| `Orders.full.status` | Status | สถานะ |
+| `Orders.full.payment` | Payment | การชำระเงิน |
+| `Orders.full.channel` | Booked from | จองผ่าน |
+| `Orders.full.flags` | Needs attention | ต้องดูแล |
+| `Orders.full.place` | Place | สาขา |
+| `Orders.full.anyPlace` | Any place | ทุกสาขา |
+| `Orders.full.from` | Rentals from | เช่าตั้งแต่ |
+| `Orders.full.to` | Rentals to | เช่าถึง |
+| `Orders.full.datesHelp` | Dates show orders with a rental on any of those days, in the shop’s time zone. | วันที่จะแสดงออเดอร์ที่มีการเช่าในวันใดวันหนึ่งในช่วงนั้น ตามเขตเวลาของร้าน |
+| `Orders.full.sort` | Sort by | เรียงตาม |
+| `Orders.full.direction` | Order | ลำดับ |
+| `Orders.full.apply` | Apply filters | ใช้ตัวกรอง |
+| `Orders.full.clear` | Clear filters | ล้างตัวกรอง |
+| `Orders.sort.default` | Default | ค่าเริ่มต้น |
+| `Orders.sort.created_at` | Date made | วันที่สร้าง |
+| `Orders.sort.number` | Order number | เลขออเดอร์ |
+| `Orders.sort.pickup` | Pickup | วันรับรถ |
+| `Orders.sort.return` | Return | วันคืนรถ |
+| `Orders.sort.asc` | Earliest first | เก่าไปใหม่ |
+| `Orders.sort.desc` | Latest first | ใหม่ไปเก่า |
+| `Orders.payment.none` | Nothing charged | ไม่มียอดเรียกเก็บ |
+| `Orders.payment.unpaid` | Unpaid | ยังไม่ชำระ |
+| `Orders.payment.partly_paid` | Part paid | ชำระบางส่วน |
+| `Orders.payment.paid` | Paid | ชำระแล้ว |
+| `Orders.payment.credit` | Credit | มีเครดิต |
+| `Orders.owing` | {status}: {amount} due | {status}: ค้าง {amount} |
+| `Orders.flags.atRisk` | At risk | มีความเสี่ยง |
+| `Orders.flags.shortage` | Short | ขาดรถ |
+| `Orders.flags.overdue` | Overdue | เกินกำหนด |
+| `Orders.col.order` | Order | ออเดอร์ |
+| `Orders.col.customer` | Customer | ลูกค้า |
+| `Orders.col.dates` | Pickup → return | รับรถ → คืนรถ |
+| `Orders.col.vehicles` | Vehicles | รถ |
+| `Orders.col.money` | Total | ยอดรวม |
+| `Orders.pages` | Pages | หน้า |
+| `Orders.previous` | Previous | ก่อนหน้า |
+| `Orders.next` | Next | ถัดไป |
+| `Orders.pageOf` | Page {page} of {pages} | หน้า {page} จาก {pages} |
+| `Settings.nav.orders` | Orders | ออเดอร์ |
+| `Settings.orders.title` | Orders | ออเดอร์ |
+| `Settings.orders.intro` | How orders run in your shop: the time steps staff pick from, late returns and their alerts, archiving, swaps, and what staff may do. | การทำงานของออเดอร์ในร้าน: ช่วงเวลาที่พนักงานเลือกได้ การคืนรถช้าและการแจ้งเตือน การเก็บเข้าคลัง การเปลี่ยนรถ และสิ่งที่พนักงานทำได้ |
+| `Settings.orders.saveSettings` | Save order settings | บันทึกการตั้งค่าออเดอร์ |
+| `Settings.orders.savePermissions` | Save staff permissions | บันทึกสิทธิ์ของพนักงาน |
+| `Settings.orders.step.minutes` | {minutes, plural, one {Every minute} other {Every # minutes}} | {minutes, plural, other {ทุก # นาที}} |
+| `Settings.orders.step.hour` | Every hour | ทุกชั่วโมง |
+| `Settings.orders.times.title` | Times | เวลา |
+| `Settings.orders.times.intro` | Applies to every new choice. Times already saved are kept as they are. | มีผลกับการเลือกครั้งใหม่ทุกครั้ง เวลาที่บันทึกไว้แล้วจะคงเดิม |
+| `Settings.orders.times.step` | Time step for pickup and return times | ช่วงเวลาสำหรับเวลารับและคืนรถ |
+| `Settings.orders.times.stepHelp` | Every date-and-time picker lists times this far apart: New order, the order page and the price checks. | ตัวเลือกวันและเวลาทุกจุดจะแสดงเวลาตามช่วงนี้: ออเดอร์ใหม่ หน้าออเดอร์ และการเช็กราคา |
+| `Settings.orders.times.grace` | Grace time for late returns (minutes) | เวลาผ่อนผันเมื่อคืนรถช้า (นาที) |
+| `Settings.orders.times.graceHelp` | A vehicle back within this time after its return time has no late charge, and no overdue alert is sent. 0 to 1,440. | รถที่คืนภายในเวลานี้หลังเวลาคืนจะไม่มีค่าปรับคืนช้า และไม่มีการแจ้งเตือนเกินกำหนด 0 ถึง 1,440 |
+| `Settings.orders.alerts.title` | Overdue alerts and emails | การแจ้งเตือนเกินกำหนดและอีเมล |
+| `Settings.orders.alerts.intro` | A vehicle not back on time is on the Dashboard at once. Alerts then repeat on the days you choose, counted from the end of the grace time. | รถที่ไม่คืนตามเวลาจะขึ้นที่แดชบอร์ดทันที จากนั้นจะแจ้งเตือนซ้ำตามวันที่เลือก นับจากสิ้นสุดเวลาผ่อนผัน |
+| `Settings.orders.alerts.staffDays` | Alert the shop after (days) | แจ้งเตือนร้านหลังจาก (วัน) |
+| `Settings.orders.alerts.staffDaysHelp` | Days overdue, separated by commas, e.g. 1, 3, 15, 30. Up to 10 days, each 1 to 365. Blank: no repeat alerts. | จำนวนวันที่เกินกำหนด คั่นด้วยจุลภาค เช่น 1, 3, 15, 30 ได้สูงสุด 10 ค่า ค่าละ 1 ถึง 365 เว้นว่าง: ไม่แจ้งเตือนซ้ำ |
+| `Settings.orders.alerts.customerDays` | Remind the customer after (days) | เตือนลูกค้าหลังจาก (วัน) |
+| `Settings.orders.alerts.customerDaysHelp` | Optional, in the same way. Blank: customers get no overdue reminders. | ไม่บังคับ ใส่แบบเดียวกัน เว้นว่าง: ลูกค้าจะไม่ได้รับการเตือนเกินกำหนด |
+| `Settings.orders.alerts.endOfRental` | Email the customer when a rental ends and the vehicle is not back | ส่งอีเมลถึงลูกค้าเมื่อหมดเวลาเช่าแต่ยังไม่คืนรถ |
+| `Settings.orders.alerts.endOfRentalHelp` | Sent to customers with an email address, in their language. | ส่งถึงลูกค้าที่มีอีเมล เป็นภาษาของลูกค้า |
+| `Settings.orders.alerts.sendingOff` | Emails are not sent yet: until they are switched on in a later update, alerts show on the Dashboard only. | ยังไม่มีการส่งอีเมล จนกว่าจะเปิดใช้ในการอัปเดตครั้งต่อไป การแจ้งเตือนจะแสดงที่แดชบอร์ดเท่านั้น |
+| `Settings.orders.archive.title` | Archiving | การเก็บเข้าคลัง |
+| `Settings.orders.archive.intro` | Finished orders leave the everyday lists on their own once everything is back and settled. | ออเดอร์ที่เสร็จแล้วจะออกจากรายการประจำวันเองเมื่อคืนรถครบและชำระเงินเรียบร้อย |
+| `Settings.orders.archive.days` | Archive settled orders after (days) | เก็บออเดอร์ที่ชำระครบเข้าคลังหลังจาก (วัน) |
+| `Settings.orders.archive.daysHelp` | Days after the last return, 1 to 365. An order with money owed or credit left is never archived on its own. | จำนวนวันหลังคืนรถครั้งสุดท้าย 1 ถึง 365 ออเดอร์ที่ยังค้างชำระหรือมีเครดิตเหลือจะไม่ถูกเก็บเข้าคลังเอง |
+| `Settings.orders.swap.title` | Swapping a vehicle mid-rental | การเปลี่ยนรถระหว่างเช่า |
+| `Settings.orders.swap.intro` | The choices staff get when they swap a vehicle that is out, and which is picked first. | ตัวเลือกที่พนักงานใช้ได้เมื่อเปลี่ยนรถที่ออกไปแล้ว และตัวเลือกที่เลือกไว้ก่อน |
+| `Settings.orders.swap.options` | How the new vehicle may be charged | วิธีคิดเงินรถคันใหม่ที่ใช้ได้ |
+| `Settings.orders.swap.default` | Picked first | เลือกไว้ก่อน |
+| `Settings.orders.swap.keepDiscount` | Keep the order’s discount on the new vehicle | คงส่วนลดของออเดอร์ไว้กับรถคันใหม่ |
+| `Settings.orders.swap.keepDiscountHelp` | Off: the new vehicle is charged at its own price. | ปิด: คิดราคารถคันใหม่ตามราคาของรถคันนั้น |
+| `Settings.orders.swap.leftover` | If the new vehicle costs less, the difference may be | หากรถคันใหม่ราคาถูกกว่า ส่วนต่างสามารถ |
+| `Settings.orders.swap.leftoverHelp` | Also used when a vehicle comes back early. A refund needs the staff permission below. | ใช้กับการคืนรถก่อนกำหนดด้วย การคืนเงินต้องมีสิทธิ์ของพนักงานด้านล่าง |
+| `Settings.orders.swap.leftoverDefault` | Picked first for the difference | ส่วนต่างเลือกไว้ก่อน |
+| `Settings.orders.permissions.title` | Staff permissions | สิทธิ์ของพนักงาน |
+| `Settings.orders.permissions.intro` | What staff may do beyond everyday orders. Owners and managers can always do all of these. Each change is recorded. | สิ่งที่พนักงานทำได้นอกเหนือจากงานออเดอร์ประจำวัน เจ้าของและผู้จัดการทำได้ทุกข้อเสมอ ทุกการเปลี่ยนแปลงจะถูกบันทึก |
+| `Settings.orders.permissions.staff_can_change_price` | Change a price | เปลี่ยนราคา |
+| `Settings.orders.permissions.staff_can_change_price_help` | Always with a reason, kept on the order. | ต้องระบุเหตุผลทุกครั้ง และเก็บไว้ในออเดอร์ |
+| `Settings.orders.permissions.staff_can_waive_late_charge` | Waive a late-return charge | ยกเว้นค่าปรับคืนรถช้า |
+| `Settings.orders.permissions.staff_can_waive_late_charge_help` | With a reason. | ต้องระบุเหตุผล |
+| `Settings.orders.permissions.staff_can_edit_return_time` | Edit a recorded return time | แก้ไขเวลาคืนรถที่บันทึกไว้ |
+| `Settings.orders.permissions.staff_can_edit_return_time_help` | Also needed to record a return at a time before now, with a reason. | จำเป็นสำหรับการบันทึกการคืนรถย้อนหลังด้วย โดยต้องระบุเหตุผล |
+| `Settings.orders.permissions.staff_can_revert` | Undo the last step of an order | ย้อนขั้นตอนล่าสุดของออเดอร์ |
+| `Settings.orders.permissions.staff_can_revert_help` | Back from picked up to reserved, or from returned to picked up. | ย้อนจากรับรถแล้วเป็นจองแล้ว หรือจากคืนรถแล้วเป็นรับรถแล้ว |
+| `Settings.orders.permissions.staff_can_refund` | Refund money | คืนเงิน |
+| `Settings.orders.permissions.staff_can_refund_help` | Off: an early return or a cheaper swap by staff leaves a credit for a manager to refund. | ปิด: การคืนรถก่อนกำหนดหรือเปลี่ยนเป็นรถที่ถูกกว่าโดยพนักงานจะเก็บเป็นเครดิตไว้ให้ผู้จัดการคืนเงิน |
+| `Settings.orders.permissions.staff_can_write_off_credit` | Write off a credit | ตัดเครดิตทิ้ง |
+| `Settings.orders.permissions.staff_can_write_off_credit_help` | Close an order’s leftover credit without paying it back. | ปิดเครดิตที่เหลือของออเดอร์โดยไม่คืนเงิน |
+| `Settings.orders.errors.timeStep` | Choose one of the listed steps. | กรุณาเลือกช่วงเวลาจากรายการ |
+| `Settings.orders.errors.grace` | Enter whole minutes from 0 to 1,440. | กรุณาใส่จำนวนนาทีเต็ม 0 ถึง 1,440 |
+| `Settings.orders.errors.dayList` | Enter up to 10 whole days from 1 to 365, separated by commas, or leave it blank. | กรุณาใส่จำนวนวันเต็ม 1 ถึง 365 ได้สูงสุด 10 ค่า คั่นด้วยจุลภาค หรือเว้นว่าง |
+| `Settings.orders.errors.archive` | Enter whole days from 1 to 365. | กรุณาใส่จำนวนวันเต็ม 1 ถึง 365 |
+| `Settings.orders.errors.swapNone` | Keep at least one way to charge a swap. | ต้องเลือกวิธีคิดเงินการเปลี่ยนรถอย่างน้อยหนึ่งวิธี |
+| `Settings.orders.errors.swapDefault` | The choice picked first must be one of those ticked. | ตัวเลือกที่เลือกไว้ก่อนต้องเป็นหนึ่งในตัวเลือกที่ติ๊กไว้ |
+| `Settings.orders.errors.leftoverNone` | Keep at least one choice for the difference. | ต้องเลือกวิธีจัดการส่วนต่างอย่างน้อยหนึ่งวิธี |
+| `Settings.orders.errors.leftoverDefault` | The choice picked first must be one of those ticked. | ตัวเลือกที่เลือกไว้ก่อนต้องเป็นหนึ่งในตัวเลือกที่ติ๊กไว้ |
+| `Settings.orders.errors.ownerOrManager` | Only an owner or a manager can change the order settings. | เฉพาะเจ้าของหรือผู้จัดการเท่านั้นที่เปลี่ยนการตั้งค่าออเดอร์ได้ |
+| `Settings.orders.errors.tryAgain` | Someone else is saving at the same moment. Nothing was saved: try again. | มีผู้อื่นกำลังบันทึกในเวลาเดียวกัน ยังไม่ได้บันทึก กรุณาลองอีกครั้ง |
+| `Settings.orders.errors.saveFailed` | Could not save. Nothing was changed: try again. | บันทึกไม่สำเร็จ ไม่มีการเปลี่ยนแปลง กรุณาลองอีกครั้ง |
+
+### After the review of PR 109 (4 Dec 2026)
+
+`Dashboard.board.lateSince` is new (a late return with no day count yet). `Dashboard.board.atRiskIntro` changed: it now counts pickups on the board (missed ones included), as การรับรถ # รายการบนกระดาน; please check that กระดาน (board) reads naturally for the Dashboard.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Dashboard.board.lateSince` | Due back {when} · late | ถึงกำหนดคืน {when} · เกินกำหนด |
+| `Dashboard.board.atRiskIntro` | {count, plural, one {# pickup on the board may not get its vehicle:} other {# pickups on the board may not get their vehicles:}} | {count, plural, other {การรับรถ # รายการบนกระดานอาจไม่ได้รถตามที่จอง:}} |
+
 ## Order follow-ups: staff price change, Change bike, deposit to hand back (4 Dec 2026)
 
 New order's price change with its reason (shown only to members who may change a price), the order page's Change bike before pickup, and two deposit lines (more held than is asked now; an order with no rental). 18 strings. The price change's reason is optional (Mark, 4 Dec 2026).

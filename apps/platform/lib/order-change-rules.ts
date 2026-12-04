@@ -118,6 +118,27 @@ export function repricedSet(
 export type SwapOption = "remainder" | "prorated" | "no_charge" | "manual";
 
 /**
+ * The swap pricing options a member is offered: the shop's, less "manual"
+ * when the member may not change a price (`staff_can_change_price`, which
+ * swap_rental_unit() checks too: `price_change_not_allowed`), and the
+ * default moved to the first one left when it was "manual" (review of PR
+ * 109). As the leftover choices leave "refund" out without the refund
+ * permission. A shop that allows only "manual" leaves such a member no
+ * choice: the default stays, and the database refuses it in words.
+ */
+export function swapChoicesFor(
+  options: readonly SwapOption[],
+  fallback: SwapOption,
+  may: { change_price: boolean },
+): { options: SwapOption[]; option: SwapOption } {
+  const allowed = options.filter((o) => o !== "manual" || may.change_price);
+  return {
+    options: allowed,
+    option: allowed.includes(fallback) ? fallback : (allowed[0] ?? fallback),
+  };
+}
+
+/**
  * What the new bike's period is charged before the old bike's unused part
  * is set against it (settleSwap): "remainder" the new bike's remainder (at
  * the customer's discount when the shop keeps it), "prorated" the unused
