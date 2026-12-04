@@ -1981,3 +1981,29 @@ A return a few hours late of a booking billed a whole day: late, but the time is
 | --- | --- | --- |
 | `OrderChanges.return.nothingToPay` | Late, but nothing more to pay: the time is already paid for. | คืนรถเกินเวลา แต่ไม่มีค่าใช้จ่ายเพิ่ม เพราะเวลานั้นชำระแล้ว |
 | `OrderActions.history.returnedLateNothingToPay` | Returned late, nothing to pay | คืนรถเกินเวลา ไม่มีค่าใช้จ่าย |
+
+## Order follow-ups: staff price change, Change bike, deposit to hand back (4 Dec 2026)
+
+New order's price change with its reason (shown only to members who may change a price), the order page's Change bike before pickup, and two deposit lines (more held than is asked now; an order with no rental). 19 strings.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.price.change` | Change price | เปลี่ยนราคา |
+| `NewOrderForm.price.amount` | New price | ราคาใหม่ |
+| `NewOrderForm.price.reason` | Why the price changed | เหตุผลที่เปลี่ยนราคา |
+| `NewOrderForm.price.undo` | Keep the price | ใช้ราคาเดิม |
+| `NewOrderForm.price.invalid` | Type the price as a number, e.g. 450 or 450.50. | พิมพ์ราคาเป็นตัวเลข เช่น 450 หรือ 450.50 |
+| `NewOrderForm.price.was` | Was {amount} | เดิม {amount} |
+| `OrderActions.refusal.price_too_high` | A price can only be lowered here: type no more than the line comes to now. | ลดราคาได้อย่างเดียว: ใส่ราคาไม่เกินราคาของรายการนี้ตอนนี้ |
+| `OrderActions.refusal.price_reason_needed` | Say why the price changed. | ระบุเหตุผลที่เปลี่ยนราคา |
+| `OrderPage.rentalAction.assign_unit` | Change bike | เปลี่ยนรถ |
+| `OrderChanges.assign.title` | Bike for {name} | รถสำหรับ {name} |
+| `OrderChanges.assign.current` | Now: {plate} | ตอนนี้: {plate} |
+| `OrderChanges.assign.none` | No bike yet: the rental is short of one. | ยังไม่มีรถ: รายการนี้ขาดรถอยู่หนึ่งคัน |
+| `OrderChanges.assign.to` | Give it | ให้คันนี้ |
+| `OrderChanges.assign.any` | The best free one | คันที่ว่างและเหมาะที่สุด |
+| `OrderChanges.assign.noUnits` | No other bike of this model is free at this place for these dates. | ไม่มีรถรุ่นนี้คันอื่นว่างที่สาขานี้ในวันดังกล่าว |
+| `OrderChanges.assign.samePrice` | The same model costs the same: nothing is charged or credited. | รถรุ่นเดียวกันราคาเท่ากัน: ไม่มีการเรียกเก็บหรือคืนเงิน |
+| `OrderChanges.assign.confirm` | Set bike | ตั้งรถ |
+| `OrderPage.deposit.toHandBack` | {amount} to hand back | ต้องคืนลูกค้า {amount} |
+| `OrderPage.deposit.orderOwn` | This order's deposit | เงินมัดจำของออเดอร์นี้ |
