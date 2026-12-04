@@ -18,6 +18,7 @@ import { canPricing } from "@/lib/pricing-permissions";
 import type { Role } from "@/lib/roles";
 import { addCalendarDays, dateInZone } from "@/lib/shop-time";
 import { minorDecimal } from "@/lib/money";
+import { readShopOrderSettings } from "@/lib/order-data";
 import { PricingForm } from "./pricing-form";
 
 /**
@@ -42,13 +43,15 @@ export async function PricingTab({
   productId: string;
   type: ProductType;
 }) {
-  const [inputs, extras, shared, taxProfiles, locked] = await Promise.all([
-    getPricingInputs(tenant.id, [productId]),
-    getProductPricingExtras(tenant.id, productId),
-    getSharedLists(tenant.id),
-    getTaxProfiles(tenant.id),
-    getCurrencyLocked(tenant.id),
-  ]);
+  const [inputs, extras, shared, taxProfiles, locked, orderSettings] =
+    await Promise.all([
+      getPricingInputs(tenant.id, [productId]),
+      getProductPricingExtras(tenant.id, productId),
+      getSharedLists(tenant.id),
+      getTaxProfiles(tenant.id),
+      getCurrencyLocked(tenant.id),
+      readShopOrderSettings(tenant.id),
+    ]);
   const currency = tenant.currency;
   const row = pricingRowOf(inputs, productId);
   const settings = inputs.settings;
@@ -91,6 +94,7 @@ export async function PricingTab({
       type={type}
       currency={currency}
       timeZone={tenant.timezone}
+      timeStepMinutes={orderSettings.timeStepMinutes}
       canEdit={canPricing(role, "write")}
       fixesCurrency={!locked}
       initial={initial}

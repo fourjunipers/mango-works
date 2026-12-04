@@ -56,6 +56,7 @@ export function PricingForm({
   type,
   currency,
   timeZone,
+  timeStepMinutes,
   canEdit,
   fixesCurrency,
   initial,
@@ -72,6 +73,8 @@ export function PricingForm({
   type: ProductType;
   currency: string;
   timeZone: string;
+  /** The shop's time step (Settings › Orders): the price check's pickers follow it. */
+  timeStepMinutes: number;
   canEdit: boolean;
   /**
    * The shop's currency is not fixed yet, and the first price saved fixes
@@ -411,6 +414,7 @@ export function PricingForm({
         }}
         inputs={inputs}
         timeZone={timeZone}
+        stepMinutes={timeStepMinutes}
         currency={currency}
         pickup={pickup}
       />

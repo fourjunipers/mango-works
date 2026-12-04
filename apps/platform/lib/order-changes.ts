@@ -1,4 +1,5 @@
 import "server-only";
+import { defaultOrderSettings } from "./order-settings";
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { couponDiscountId } from "@mango/core/discounts";
 import {
@@ -255,12 +256,15 @@ export async function readChangeSettings(
       .eq("tenant_id", ctx.tenantId),
   );
   const row = found[0];
+  // A shop with no pricing settings row works by the columns' defaults,
+  // which Settings › Orders shows (lib/order-settings.ts, stage 10).
+  const d = defaultOrderSettings;
   return {
-    swapOptions: (row?.swap_options ?? ["remainder"]) as SwapOption[],
-    swapDefault: (row?.swap_default ?? "remainder") as SwapOption,
-    swapKeepDiscount: row?.swap_keep_discount ?? true,
-    leftoverOptions: (row?.leftover_options ?? ["credit"]) as LeftoverChoice[],
-    leftoverDefault: (row?.leftover_default ?? "credit") as LeftoverChoice,
+    swapOptions: (row?.swap_options ?? d.swap_options) as SwapOption[],
+    swapDefault: (row?.swap_default ?? d.swap_default) as SwapOption,
+    swapKeepDiscount: row?.swap_keep_discount ?? d.swap_keep_discount,
+    leftoverOptions: (row?.leftover_options ?? d.leftover_options) as LeftoverChoice[],
+    leftoverDefault: (row?.leftover_default ?? d.leftover_default) as LeftoverChoice,
   };
 }
 

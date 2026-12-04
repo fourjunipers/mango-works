@@ -175,18 +175,19 @@ export async function readStoredCharges(
 export async function readShopOrderSettings(tenantId: string): Promise<{
   timeStepMinutes: number;
   holdMinutes: number;
-  staffCanChangePrice: boolean;
+  /** tenants.late_return_grace_minutes: the Today board's "within the grace". */
+  lateReturnGraceMinutes: number;
 }> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tenants")
-    .select("time_step_minutes, hold_minutes, staff_can_change_price")
+    .select("time_step_minutes, hold_minutes, late_return_grace_minutes")
     .eq("id", tenantId);
   if (error) throw error;
   const row = data[0];
   return {
     timeStepMinutes: row?.time_step_minutes ?? 15,
     holdMinutes: row?.hold_minutes ?? 60,
-    staffCanChangePrice: row?.staff_can_change_price ?? true,
+    lateReturnGraceMinutes: row?.late_return_grace_minutes ?? 60,
   };
 }
