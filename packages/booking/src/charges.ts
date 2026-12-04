@@ -34,6 +34,12 @@ export type ChargeLineRequest = {
   tax_amount: string;
   deposit: string;
   snapshot: Json;
+  /**
+   * A staff price change on this line, with why (migration 20261208000100):
+   * store_charges() keeps it as order_lines.override_reason, the caller as
+   * override_by, and takes it only from a member who may change a price.
+   */
+  override_reason?: string;
 };
 
 export type ChargeRequest = {

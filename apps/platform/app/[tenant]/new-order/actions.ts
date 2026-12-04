@@ -11,6 +11,7 @@ import { refusalOfError, refused, type ActionResult } from "@/lib/order-calls";
 import { overlapOf } from "@/lib/order-refusals";
 import {
   draftProblem,
+  mayChangePrice,
   pricedDraftOf,
   stepProblem,
   type NewOrderDraft,
@@ -31,7 +32,8 @@ import {
  * in hold, draft or reserve mode). Everything is priced here by
  * @mango/core from the database's rows; the browser sends products, dates,
  * quantities, a unit when one is named, the customer and the coupon code,
- * never a price. Owners, managers and staff (booking_roles('orders')); the
+ * never a price, except a staff price change with its reason, from a
+ * member who may change a price (checked here and by the database). Owners, managers and staff (booking_roles('orders')); the
  * database checks the role again.
  */
 
@@ -62,6 +64,14 @@ async function serverProblem(m: Member, draft: NewOrderDraft): Promise<string | 
   if (!place) return "location_not_found";
   const step = stepProblem(draft, place.timezone, settings.timeStepMinutes);
   if (step) return step;
+  // A staff price change only from a member who may (§3.10): the screen
+  // shows the fields to them alone, and store_charges() refuses it anyway
+  // (price_change_not_allowed), so a refusal here costs no database call.
+  if (
+    draft.lines.some((l) => l.price) &&
+    !mayChangePrice(m.membership.role, settings.staffCanChangePrice)
+  )
+    return "price_change_not_allowed";
   if (draft.customerId) {
     const found = await m.db
       .from("customers")
@@ -81,7 +91,11 @@ function errorRefusal(error: unknown) {
 }
 
 function bookingOf(draft: NewOrderDraft): StaffBooking {
+  const priceChanges = draft.lines.flatMap((l, line) =>
+    l.price ? [{ line, amount: BigInt(l.price.amount), reason: l.price.reason.trim() }] : [],
+  );
   return {
+    ...(priceChanges.length > 0 ? { priceChanges } : {}),
     channel: draft.channel,
     locationId: draft.locationId,
     customerId: draft.customerId,

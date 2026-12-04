@@ -2,7 +2,11 @@ import type { CouponOutcome, CouponRefusal } from "@mango/core/discounts";
 import { quote, type Discount, type Quote } from "@mango/core/quote";
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { snapshotQuote } from "@mango/core/quote-snapshot";
-import { bookingChargeOf, type ChargeRequest } from "@mango/booking/charges";
+import {
+  bookingChargeOf,
+  type ChargeLineRequest,
+  type ChargeRequest,
+} from "@mango/booking/charges";
 import {
   periodChargeOf,
   type RentalChargeRequest,
@@ -254,6 +258,13 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
   /** The staff's own discounts: always last, never blocked. */
   discounts?: readonly Discount[];
   /**
+   * Staff price changes (§9.2 answer 8; migration 20261208000100): a line
+   * (its index in `lines`) brought to `amount` (minor units: what the line
+   * comes to, as the screen shows it), with why. The caller checks who may
+   * (staff_can_change_price); the database checks again.
+   */
+  priceChanges?: readonly PriceChange[];
+  /**
    * Rentals this customer has completed here, for the returning-customer
    * discount. Worked out from real orders in stage 7; an input until then.
    */
@@ -261,6 +272,11 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
   /** The moment the booking is made. */
   now?: Date;
 };
+
+export type PriceChange = { line: number; amount: bigint; reason: string };
+
+/** The id of the staff discount that brings line `line` to its changed price. */
+export const priceChangeId = (line: number) => `price_change_${line}`;
 
 export type StaffBooked =
   | (StaffReserved & {
@@ -360,6 +376,90 @@ export type StaffPlan = {
  * each later month is a `period` charge due at its start.
  */
 export async function planStaffBooking(
+  db: StaffDb,
+  tenantId: string,
+  booking: StaffBooking,
+): Promise<
+  | StaffPlan
+  | (Refused & {
+      coupon?: CouponRefusal;
+    })
+> {
+  const changes = booking.priceChanges ?? [];
+  const plain = await planOnce(db, tenantId, { ...booking, priceChanges: [] });
+  if (!plain.ok || changes.length === 0) return plain;
+  // A staff price change (§9.2 answer 8): the line brought to the price
+  // staff typed by a staff discount, as a swap's manual figure is (quote()
+  // takes no surcharge, so a price above what the line comes to now is
+  // refused, `price_too_high`). Staff discounts come after every other
+  // discount (the coupon was decided on the price before it), and
+  // planBookedCharges() places an amount over a long rental's months in
+  // order, so the line's pieces add up to exactly the price typed.
+  const extra: Discount[] = [];
+  for (const change of changes) {
+    if (
+      !Number.isInteger(change.line) ||
+      change.line < 0 ||
+      change.line >= booking.lines.length ||
+      change.amount < BigInt(0)
+    )
+      return { ok: false, reason: "invalid_request" };
+    const now = lineAmount(plain, change.line);
+    if (change.amount > now)
+      return { ok: false, reason: "price_too_high", line: change.line };
+    if (change.amount < now)
+      extra.push({
+        id: priceChangeId(change.line),
+        source: "staff",
+        lines: [String(change.line)],
+        amount: now - change.amount,
+      });
+  }
+  // The same price typed again changes nothing and is not a price change.
+  if (extra.length === 0) return plain;
+  const changed = await planOnce(db, tenantId, {
+    ...booking,
+    discounts: [...(booking.discounts ?? []), ...extra],
+    priceChanges: [],
+  });
+  if (!changed.ok) return changed;
+  for (const change of changes)
+    if (lineAmount(changed, change.line) !== change.amount)
+      return { ok: false, reason: "invalid_request", line: change.line };
+  // Each stored line the staff discount took something from carries the
+  // reason (store_charges() keeps it as override_reason, with the caller as
+  // override_by). A line of N bikes is N stored lines, each carrying it.
+  const reasons = new Map(
+    changes.map((c) => [priceChangeId(c.line), c.reason.trim()]),
+  );
+  for (const charge of changed.charges)
+    for (const line of charge.lines as ChargeLineRequest[]) {
+      // A booking's or a month's lines are period and extra lines only
+      // (bookingChargeOf(), periodChargeOf()): never a credit.
+      if (line.kind !== "period" && line.kind !== "extra") continue;
+      const taken = (
+        line.snapshot as { discounts?: { discount_id?: string; amount?: string }[] }
+      ).discounts?.find(
+        (d) =>
+          d.discount_id !== undefined &&
+          reasons.has(d.discount_id) &&
+          BigInt(d.amount ?? "0") > BigInt(0),
+      );
+      if (taken) line.override_reason = reasons.get(taken.discount_id!)!;
+    }
+  return changed;
+}
+
+/** What draft line `line` comes to over every charge of the plan. */
+function lineAmount(plan: StaffPlan, line: number): bigint {
+  return plan.priced
+    .flatMap((c) => c.quote.lines)
+    .filter((l) => l.id === String(line))
+    .reduce((sum, l) => sum + l.amount, BigInt(0));
+}
+
+/** planStaffBooking() with no price change. */
+async function planOnce(
   db: StaffDb,
   tenantId: string,
   booking: StaffBooking,

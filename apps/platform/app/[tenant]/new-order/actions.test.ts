@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   role: "staff" as string,
   timeZone: "Asia/Bangkok",
   step: 15,
+  staffCanChangePrice: true,
   customers: ["00000000-0000-4000-8000-0000000000c1"],
   booked: vi.fn(),
   planned: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock("@/lib/order-data", () => ({
   readShopOrderSettings: async () => ({
     timeStepMinutes: state.step,
     holdMinutes: 60,
-    staffCanChangePrice: true,
+    staffCanChangePrice: state.staffCanChangePrice,
   }),
 }));
 vi.mock("@/lib/new-order-data", () => ({
@@ -92,6 +93,7 @@ const draft = (more: Partial<NewOrderDraft> = {}): NewOrderDraft => ({
 beforeEach(() => {
   state.role = "staff";
   state.step = 15;
+  state.staffCanChangePrice = true;
   state.booked.mockReset();
   state.planned.mockReset();
   state.booked.mockResolvedValue({ ok: true, booking_id: "o1", number: 7, lines: [] });
@@ -175,5 +177,61 @@ describe("priceDraft()", () => {
     state.role = "driver";
     expect(await priceDraft("bsr", draft())).toEqual({ ok: false, reason: "not_allowed" });
     expect(state.planned).not.toHaveBeenCalled();
+  });
+});
+
+// A staff price change on New order (§9.2 answer 8; migration
+// 20261208000100): checked here before anything is priced or booked, and by
+// the database again (store_charges(), price_change_not_allowed).
+describe("a staff price change", () => {
+  const changed = (price: unknown) => {
+    const d = draft();
+    d.lines[0].price = price as never;
+    return d;
+  };
+
+  it("is sent with its reason, trimmed, as the line's price change", async () => {
+    expect(
+      await placeOrder("bsr", changed({ amount: 80000, reason: "  Long stay " }), "reserve", KEY),
+    ).toMatchObject({ ok: true });
+    expect(state.booked.mock.calls[0][2].priceChanges).toEqual([
+      { line: 0, amount: BigInt(80000), reason: "Long stay" },
+    ]);
+    // None asked: none sent.
+    await placeOrder("bsr", draft(), "reserve", KEY);
+    expect(state.booked.mock.calls[1][2]).not.toHaveProperty("priceChanges");
+  });
+
+  it("staff with staff_can_change_price off: refused, never priced or booked; owners and managers may", async () => {
+    state.staffCanChangePrice = false;
+    const asked = changed({ amount: 80000, reason: "Price match" });
+    expect(await placeOrder("bsr", asked, "reserve", KEY)).toMatchObject({
+      refusal: { reason: "price_change_not_allowed" },
+    });
+    expect(await priceDraft("bsr", asked)).toEqual({
+      ok: false,
+      reason: "price_change_not_allowed",
+    });
+    expect(state.booked).not.toHaveBeenCalled();
+    expect(state.planned).not.toHaveBeenCalled();
+    for (const role of ["owner", "manager"]) {
+      state.role = role;
+      expect(await placeOrder("bsr", asked, "reserve", KEY), role).toMatchObject({ ok: true });
+    }
+  });
+
+  it("needs a reason, and a whole, positive price of minor units", async () => {
+    for (const [price, reason] of [
+      [{ amount: 80000, reason: "   " }, "price_reason_needed"],
+      [{ amount: 80000, reason: "x".repeat(501) }, "invalid_request"],
+      [{ amount: 800.5, reason: "Long stay" }, "invalid_request"],
+      [{ amount: -1, reason: "Long stay" }, "invalid_request"],
+      [{ amount: 80000, reason: 42 }, "invalid_request"],
+    ] as const) {
+      expect(await placeOrder("bsr", changed(price), "reserve", KEY), JSON.stringify(price)).toMatchObject({
+        refusal: { reason },
+      });
+    }
+    expect(state.booked).not.toHaveBeenCalled();
   });
 });

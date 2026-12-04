@@ -114,6 +114,9 @@ export const refusalReasons = [
   // A manual swap price without staff_can_change_price (the deposit
   // follow-up's swap_rental_unit; words here first, re-check of PR 106)
   "price_change_not_allowed",
+  // A staff price change on New order (20261208000100)
+  "price_too_high",
+  "price_reason_needed",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",
