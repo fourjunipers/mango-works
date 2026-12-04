@@ -282,6 +282,13 @@ export type OrderListAnswer = {
   rows: OrderListRow[];
 };
 
+/** Whether an instant falls in the same calendar year as `now`, in a time zone. */
+export function sameYear(iso: string, now: Date, timeZone: string): boolean {
+  return (
+    dateInZone(new Date(iso), timeZone).year === dateInZone(now, timeZone).year
+  );
+}
+
 /** How many pages, at least one. */
 export function pageCount(a: Pick<OrderListAnswer, "total" | "page_size">) {
   // `total` is how many orders matched, not money.

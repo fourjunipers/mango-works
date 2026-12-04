@@ -5,6 +5,7 @@ import {
   listHref,
   pageCount,
   pageSize,
+  sameYear,
   parseListQuery,
 } from "./order-list";
 
@@ -61,10 +62,25 @@ describe("listFilters", () => {
   const base = parseListQuery({});
 
   it("no filter: newest first, one page of 25", () => {
-    expect(listFilters(base, now, BKK)).toEqual({
-      page: 1,
-      page_size: pageSize,
-    });
+    expect(listFilters(base, now, BKK)).toEqual({ page: 1, page_size: 25 });
+    expect(pageSize).toBe(25);
+  });
+
+  it("today is the shop's day, not UTC's (review of PR 109)", () => {
+    // 4 Dec 2026, 20:00 UTC is already 5 Dec, 03:00 in Bangkok.
+    const late = new Date("2026-12-04T20:00:00Z");
+    const f = listFilters(parseListQuery({ filter: "today" }), late, BKK);
+    expect(f.from).toBe("2026-12-04T17:00:00.000Z");
+    expect(f.to).toBe("2026-12-05T17:00:00.000Z");
+    // And the other way: 4 Dec, 02:00 UTC is still 3 Dec in New York.
+    const early = new Date("2026-12-04T02:00:00Z");
+    const g = listFilters(
+      parseListQuery({ filter: "today" }),
+      early,
+      "America/New_York",
+    );
+    expect(g.from).toBe("2026-12-03T05:00:00.000Z");
+    expect(g.to).toBe("2026-12-04T05:00:00.000Z");
   });
 
   it("the search goes as typed (plate, phone, #number, name)", () => {
@@ -197,5 +213,14 @@ describe("fullFilterCount and pageCount", () => {
     expect(pageCount({ total: 0, page_size: 25 })).toBe(1);
     expect(pageCount({ total: 25, page_size: 25 })).toBe(1);
     expect(pageCount({ total: 26, page_size: 25 })).toBe(2);
+  });
+});
+
+describe("sameYear", () => {
+  it("in the shop's zone: New Year's Eve evening in UTC is already next year in Bangkok", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    expect(sameYear("2026-12-31T16:59:00Z", now, BKK)).toBe(true);
+    expect(sameYear("2026-12-31T17:00:00Z", now, BKK)).toBe(false);
+    expect(sameYear("2025-12-31T23:00:00Z", now, BKK)).toBe(true);
   });
 });

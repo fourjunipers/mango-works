@@ -20,6 +20,7 @@ import {
   parseListQuery,
   paymentStatuses,
   quickFilters,
+  sameYear,
   sorts,
   type OrderListRow,
   type PaymentStatus,
@@ -72,14 +73,23 @@ export default async function OrdersPage({
 
   const statusWord = (s: OrderListRow["status"]) =>
     s === "mixed" ? t("mixed") : tOrder(`status.${s}`);
-  const when = new Intl.DateTimeFormat(locale, {
-    timeZone: tenant.timezone,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  // The year only when it isn't this one (in the shop's zone).
+  const now = new Date();
+  const stamp = (year: boolean) =>
+    new Intl.DateTimeFormat(locale, {
+      timeZone: tenant.timezone,
+      day: "numeric",
+      month: "short",
+      ...(year && { year: "numeric" }),
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  const [thisYear, otherYear] = [stamp(false), stamp(true)];
+  const when = (iso: string) =>
+    (sameYear(iso, now, tenant.timezone) ? thisYear : otherYear).format(
+      new Date(iso),
+    );
   const more = fullFilterCount(q);
   // Hidden fields that keep the rest of the query when one form is sent.
   // `omit` names the address's own parameters (listHref's).
@@ -408,7 +418,7 @@ export default async function OrdersPage({
                       </span>
                       <span className="text-sm tabular-nums">
                         {row.first_pickup_at && row.last_return_at
-                          ? `${when.format(new Date(row.first_pickup_at))} → ${when.format(new Date(row.last_return_at))}`
+                          ? `${when(row.first_pickup_at)} → ${when(row.last_return_at)}`
                           : "—"}
                       </span>
                       <span className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
