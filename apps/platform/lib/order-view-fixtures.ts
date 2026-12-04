@@ -207,6 +207,7 @@ export const reservedOrder: OrderView = {
       events: [],
       topUp: null,
       longRental: false,
+      toHandBack: 0,
     },
   ],
   main: { action: "pick_up", rentalId: "ren-1050-1", productName: null },
@@ -231,6 +232,7 @@ const pcxDeposit: DepositView = {
   events: [{ type: "charged", at: bkk("2026-10-26 10:05"), amount: 500000 }],
   topUp: null,
   longRental: true,
+  toHandBack: 0,
 };
 
 const month = (n: number, start: string, end: string, chargeId: string) => [
@@ -565,6 +567,7 @@ export const returnedOrder: OrderView = {
       ],
       topUp: null,
       longRental: false,
+      toHandBack: 0,
     },
     {
       rentalId: "ren-1038-2",
@@ -580,6 +583,7 @@ export const returnedOrder: OrderView = {
       ],
       topUp: null,
       longRental: false,
+      toHandBack: 0,
     },
     {
       rentalId: "ren-1038-3",
@@ -594,6 +598,7 @@ export const returnedOrder: OrderView = {
       ],
       topUp: null,
       longRental: false,
+      toHandBack: 0,
     },
   ],
   main: { action: "archive", rentalId: null, productName: null },
@@ -818,6 +823,7 @@ export const motoMangosOrder: OrderView = {
       events: [],
       topUp: null,
       longRental: false,
+      toHandBack: 0,
     },
   ],
   main: { action: "pick_up", rentalId: "ren-1047-1", productName: null },

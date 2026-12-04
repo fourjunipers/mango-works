@@ -458,6 +458,7 @@ describe("order_deposits: the deposit's own status (decision 37)", () => {
       })),
       topUp: null,
       longRental: false,
+      toHandBack: 0,
     });
     expect(status).toMatchObject({
       key: "keptPart",

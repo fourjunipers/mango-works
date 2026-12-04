@@ -659,3 +659,139 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
     expect(on).toEqual(expect.arrayContaining(["revert", "refund", "write_off"]));
   });
 });
+
+// Review of PR 107 (the deposit follow-ups): S2, M1, M2.
+describe("deposits after the review of PR 107", () => {
+  const charged = (amount: number, left = amount) => ({
+    mode: "charge" as const,
+    left,
+    events: [{ type: "charged" as const, at: "2026-11-27T03:00:00Z", amount }],
+  });
+
+  it("S2 (probe B): two bikes at 20,000, 40,000 taken, one cancelled: the remaining entry shows 20,000 to hand back, never owed", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { stage: "out" }),
+          rental("r2", { status: "canceled", stage: "canceled" }),
+        ],
+        deposits: {
+          required: [{ rental_id: "r1", amount: 2000000 }],
+          order_required: 0,
+          required_total: 2000000,
+          taken: [charged(4000000)],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      rentalId: "r1",
+      amount: 2000000,
+      toHandBack: 2000000,
+    });
+    expect(depositOwed(view.deposits)).toBe(false);
+    expect(view.totals.deposit).toBe(2000000);
+  });
+
+  it("S2: held equal to what is asked, or less (part handed back): nothing to hand back beyond it", () => {
+    for (const left of [2000000, 500000]) {
+      const view = orderViewFrom(
+        read({
+          rentals: [rental("r1", { stage: "out" })],
+          deposits: {
+            required: [{ rental_id: "r1", amount: 2000000 }],
+            order_required: 0,
+            required_total: 2000000,
+            taken: [charged(2000000, left)],
+          },
+        }),
+        NOW,
+      );
+      expect(view.deposits[0].toHandBack, String(left)).toBe(0);
+    }
+  });
+
+  it("S2: with nothing asked any more, all that is held is to hand back", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1", { status: "canceled", stage: "canceled" })],
+        deposits: {
+          required: [],
+          order_required: 0,
+          required_total: 0,
+          taken: [charged(3000000, 2500000)],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits[0]).toMatchObject({ amount: 2500000, toHandBack: 2500000 });
+  });
+
+  it("M1 (probe C): a bike's 20,000 and the order's own 5,000, all 25,000 taken: one deposit, not owed", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1")],
+        deposits: {
+          required: [{ rental_id: "r1", amount: 2000000 }],
+          order_required: 500000,
+          required_total: 2500000,
+          taken: [charged(2500000)],
+        },
+      }),
+      NOW,
+    );
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({ amount: 2500000, toHandBack: 0 });
+    expect(depositStatus(view.deposits[0])).toMatchObject({ key: "charged" });
+    expect(depositOwed(view.deposits)).toBe(false);
+    // Nothing taken yet: each asked at pickup, the order's own listed with
+    // the first rental.
+    const before = orderViewFrom(
+      read({
+        rentals: [rental("r1")],
+        deposits: {
+          required: [{ rental_id: "r1", amount: 2000000 }],
+          order_required: 500000,
+          required_total: 2500000,
+          taken: [],
+        },
+      }),
+      NOW,
+    );
+    expect(before.deposits.map((d) => [d.rentalId, d.amount])).toEqual([
+      ["r1", 2000000],
+      ["r1", 500000],
+    ]);
+    expect(before.deposits.every((d) => depositStatus(d).owed)).toBe(true);
+  });
+
+  it("M2 (probe D): an order with no rental shows its own deposit, as the order's: not taken, then taken", () => {
+    const base = read();
+    const asked = {
+      required: [],
+      order_required: 500000,
+      required_total: 500000,
+    };
+    const before = orderViewFrom(
+      read({ rentals: [], deposits: { ...asked, taken: [] } }),
+      NOW,
+    );
+    expect(before.deposits).toHaveLength(1);
+    expect(before.deposits[0]).toMatchObject({
+      rentalId: base.order.id,
+      productName: null,
+      rentalStage: null,
+      amount: 500000,
+    });
+    expect(depositStatus(before.deposits[0])).toMatchObject({ key: "notTaken" });
+    expect(before.totals.deposit).toBe(500000);
+    const after = orderViewFrom(
+      read({ rentals: [], deposits: { ...asked, taken: [charged(500000)] } }),
+      NOW,
+    );
+    expect(after.deposits).toHaveLength(1);
+    expect(depositStatus(after.deposits[0])).toMatchObject({ key: "charged" });
+    expect(depositOwed(after.deposits)).toBe(false);
+  });
+});

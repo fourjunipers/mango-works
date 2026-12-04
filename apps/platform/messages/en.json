@@ -1987,7 +1987,9 @@
       "take": "Take deposit",
       "takeTopUp": "Take top-up {amount}",
       "apart": "Never part of the total or what is due.",
-      "settle": "Give back or keep"
+      "settle": "Give back or keep",
+      "orderOwn": "This order's deposit",
+      "toHandBack": "{amount} to hand back"
     },
     "cancel": {
       "titleOrder": "Cancel order #{number}",

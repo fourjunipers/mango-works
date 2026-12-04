@@ -265,10 +265,16 @@ export type DepositEvent = {
 
 /** One rental's deposit, from stage 7's deposit status read (decision 37). */
 export type DepositView = {
+  /**
+   * The rental it is listed with; for an order with no rental, the order's
+   * own id (the order's own deposit, never a rental's).
+   */
   rentalId: string;
-  productName: string;
+  /** Null: the order's own deposit on an order with no rental. */
+  productName: string | null;
   plate: string | null;
-  rentalStage: RentalStage;
+  /** Null: no rental, so no pickup to ask for it at. */
+  rentalStage: RentalStage | null;
   /**
    * Required amount; 0 when none is asked (waived, or the product has none).
    * With no rental asking any more (cancelled) but a deposit taken: what is
@@ -283,6 +289,12 @@ export type DepositView = {
   topUp: number | null;
   /** A rental with month periods: the deposit is asked once, on the first charge. */
   longRental: boolean;
+  /**
+   * Held beyond what is asked now, the customer's to hand back (a rental
+   * cancelled after its deposit was taken with the others'; or everything
+   * held when nothing is asked any more). 0 when nothing is. Never owed.
+   */
+  toHandBack: number;
 };
 
 export type DepositStatus =

@@ -30,7 +30,9 @@ const statusTone: Record<DepositStatus["key"], Tone> = {
  * refunded ฿y"). Apart from the balance and the amount due: a released or
  * expired hold never shows as owed, and the only thing shown as required is
  * a deposit not yet taken before pickup. A long rental's deposit is listed
- * once, never per month.
+ * once, never per month. More held than is asked now shows as "… to hand
+ * back" on the entry that holds it; an order with no rental shows its own
+ * deposit as the order's.
  */
 export function DepositCard({
   deposits,
@@ -57,9 +59,11 @@ export function DepositCard({
       ) : (
         <>
           <ul>
-            {deposits.map((d) => (
+            {deposits.map((d, i) => (
               <DepositRow
-                key={d.rentalId}
+                // The order's own deposit is listed with its first rental,
+                // which may ask for its own too: the id alone may repeat.
+                key={`${d.rentalId}-${i}`}
                 d={d}
                 f={f}
                 onTake={onTake}
@@ -116,7 +120,7 @@ function DepositRow({
     >
       <div className="flex justify-between gap-2 text-sm">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {d.productName}
+          {d.productName ?? t("orderOwn")}
           {d.plate && <Plate>{d.plate}</Plate>}
         </span>
         <span className="tabular-nums">{f.money(d.amount)}</span>
@@ -132,6 +136,14 @@ function DepositRow({
       {steps.length > 1 && (
         <p className="mt-1 text-xs text-muted-foreground">
           {steps.join(" → ")}
+        </p>
+      )}
+      {d.toHandBack > 0 && (
+        <p
+          className="mt-1 text-xs text-highlight-foreground"
+          data-testid="deposit-to-hand-back"
+        >
+          {t("toHandBack", { amount: f.money(d.toHandBack) })}
         </p>
       )}
       {d.longRental && d.events.length > 0 && (
