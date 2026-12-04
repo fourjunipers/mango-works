@@ -124,37 +124,82 @@ export const made: string[] = [];
  * order functions as the server (a rental out is returned now, anything
  * else is cancelled), so a later test or run finds them free. Needs the
  * service key; against a deploy preview nothing is released.
+ *
+ * It reads `reservations` itself: `rentals` with `reservations(...)`
+ * embedded is ambiguous to the API (two relationships), which left this
+ * releasing nothing without a word (re-check of PR 106). It fails the test
+ * loudly when an order it was asked to release still holds a bike.
  */
 export async function releaseMade() {
   const db = serviceDb();
   const ids = made.splice(0);
   if (!db || ids.length === 0) return;
   const tenant = await bsrId(db);
+  const live = async (orderId: string) => {
+    const { data, error } = await db
+      .from("reservations")
+      .select("rental_id, state")
+      .eq("tenant_id", tenant)
+      .eq("booking_id", orderId)
+      .in("state", ["held", "reserved", "out"]);
+    if (error) throw new Error(`releaseMade(): ${error.message}`);
+    return data ?? [];
+  };
+  const problems: string[] = [];
   for (const orderId of ids) {
-    const { data: rentals } = await db
-      .from("rentals")
-      .select("id, status, parent_rental_id, reservations(state)")
-      .eq("order_id", orderId);
-    const out = (rentals ?? []).filter(
-      (r) =>
-        r.parent_rental_id === null &&
-        (r.reservations as { state: string }[]).some((x) => x.state === "out"),
-    );
-    for (const r of out)
-      await db.rpc("return_rental", {
-        p_tenant_id: tenant,
-        p_order_id: orderId,
-        p_rental_id: r.id,
-        p_request: { returned_at: new Date().toISOString() },
-      });
-    if (out.length === 0)
-      await db.rpc("cancel_order", {
+    const before = await live(orderId);
+    // Returned, cancelled or a draft: nothing held.
+    if (before.length === 0) continue;
+    const out = new Set(before.filter((r) => r.state === "out").map((r) => r.rental_id));
+    if (out.size > 0) {
+      const { data: rentals, error } = await db
+        .from("rentals")
+        .select("id, parent_rental_id, picked_up_at")
+        .eq("order_id", orderId)
+        .in("id", [...out]);
+      if (error) throw new Error(`releaseMade(): ${error.message}`);
+      // An extra goes back with its vehicle.
+      const firsts = (rentals ?? []).filter(
+        (r) => r.parent_rental_id === null || !out.has(r.parent_rental_id),
+      );
+      for (const r of firsts) {
+        const call = (request: Record<string, unknown> | null) =>
+          db.rpc("return_rental", {
+            p_tenant_id: tenant,
+            p_order_id: orderId,
+            p_rental_id: r.id,
+            p_request: request as never,
+          });
+        let back = await call(null);
+        // Late: the server can't waive, so a clean-up returns it with
+        // nothing to pay. The database takes the app's word for that 0
+        // (plan §14, until the Neon move): test clean-up only.
+        if ((back.data as { reason?: string } | null)?.reason === "late_charge_needed") {
+          const at = Math.max(
+            Date.now() - 30_000,
+            r.picked_up_at ? Date.parse(r.picked_up_at) + 1 : 0,
+          );
+          back = await call({ returned_at: new Date(at).toISOString(), no_late_charge: true });
+        }
+        if (back.error || !(back.data as { ok?: boolean } | null)?.ok)
+          problems.push(`return ${orderId}: ${JSON.stringify(back.error ?? back.data)}`);
+      }
+    } else {
+      const cancelled = await db.rpc("cancel_order", {
         p_tenant_id: tenant,
         p_order_id: orderId,
         p_cancelled_by: "shop",
         p_cancel_reason: "shop_request",
       });
+      if (cancelled.error || !(cancelled.data as { ok?: boolean } | null)?.ok)
+        problems.push(`cancel ${orderId}: ${JSON.stringify(cancelled.error ?? cancelled.data)}`);
+    }
+    const left = await live(orderId);
+    if (left.length > 0)
+      problems.push(`${orderId} still holds ${left.map((r) => r.state).join(", ")}`);
   }
+  if (problems.length > 0)
+    throw new Error(`releaseMade() could not release: ${problems.join("; ")}`);
 }
 
 const sessions = new Map<

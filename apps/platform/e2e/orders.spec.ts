@@ -648,30 +648,82 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
     expect(late.data?.[0]).toMatchObject({ status: "open" });
     expect(Number(late.data?.[0].total)).toBeGreaterThan(0);
   } finally {
-    // A run that stops half way leaves the bike out and late, which
-    // releaseMade() (the server, no late charge) can't return: the owner
-    // returns it with the charge waived.
-    const nmax = await owner.db
+    await permit(true);
+    release();
+  }
+});
+
+test("a late return with nothing more to pay is taken late, no charge, by staff who may not waive (Mark, 3 Dec 2026)", async ({
+  page,
+}, info) => {
+  test.setTimeout(3 * 60_000);
+  const release = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
+  );
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  const permit = async (waive: boolean) => {
+    const { error } = await owner.db.rpc("save_staff_permissions", {
+      p_tenant_id: owner.tenantId,
+      p_permissions: { staff_can_waive_late_charge: waive },
+    });
+    if (error) throw error;
+  };
+  try {
+    await permit(false);
+    // Bikes no other browser test books; the demo gives them no price.
+    const scoopy = await owner.db
       .from("products")
       .select("id")
       .eq("tenant_id", owner.tenantId)
-      .eq("name", "Yamaha NMAX");
-    const out = await service()
-      .from("reservations")
-      .select("rental_id, booking_id")
-      .eq("tenant_id", owner.tenantId)
-      .eq("product_id", nmax.data?.[0]?.id ?? "")
-      .eq("state", "out");
-    for (const r of out.data ?? []) {
-      const back = await owner.db.rpc("return_rental", {
-        p_tenant_id: owner.tenantId,
-        p_order_id: r.booking_id,
-        p_rental_id: r.rental_id,
-        p_request: { waive_reason: "Browser test clean-up" },
-      });
-      if (back.error || !(back.data as { ok?: boolean } | null)?.ok)
-        console.error("clean-up return", JSON.stringify(back.error ?? back.data));
-    }
+      .eq("name", "Honda Scoopy (New Gen)");
+    if (scoopy.error || scoopy.data.length !== 1)
+      throw scoopy.error ?? new Error("Honda Scoopy (New Gen)");
+    const priced = await owner.db.rpc("save_product_pricing", {
+      p_product_id: scoopy.data[0].id,
+      p_settings: { pricing_method: "per_period", price_amount: 30_000, price_period: "day" },
+    } as never);
+    if (priced.error) throw priced.error;
+    await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+    // Three hours, due back two hours ago: late (past the hour's grace),
+    // yet the whole day billed covers it.
+    // (Searched as "Honda Scoopy": addProduct() matches by a regular
+    // expression, which the brackets in its name would break.)
+    const url = await reserveOne(
+      page,
+      "Honda Scoopy",
+      { ...bangkokNow(30, -300), returnAt: bangkokNow(30, -120) },
+      isPhone(info.project.name) ? "DEMO-014" : "DEMO-013",
+    );
+    await page.getByTestId("main-action").click();
+    const deposit = page
+      .getByRole("dialog")
+      .getByRole("checkbox", { name: /Take the deposit now/ });
+    if (await deposit.isVisible()) await deposit.uncheck();
+    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
+    await expect(status(page)).toHaveText("Picked up");
+
+    await page.getByTestId("main-action").click();
+    const sheet = page.getByTestId("change-return");
+    await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
+    await expect(sheet.getByTestId("late-nothing-to-pay")).toHaveText(
+      "Late, but nothing more to pay: the time is already paid for.",
+    );
+    await expect(sheet.getByRole("checkbox", { name: /Waive/ })).toHaveCount(0);
+    await sheet.getByTestId("return-confirm").click();
+    await expect(
+      status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal")),
+    ).toBeVisible();
+    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+    await expect(status(page)).toHaveText("Returned");
+    await expect(page.getByTestId("history")).toContainText("Returned late, nothing to pay");
+    const late = await service()
+      .from("order_charges")
+      .select("id")
+      .eq("order_id", orderIdOf(url))
+      .eq("kind", "late_return");
+    if (late.error) throw late.error;
+    expect(late.data).toEqual([]);
+  } finally {
     await permit(true);
     release();
   }
