@@ -1,6 +1,7 @@
 import type { CouponOutcome, CouponRefusal } from "@mango/core/discounts";
 import { quote, type Discount, type Quote } from "@mango/core/quote";
 import { planBookedCharges } from "@mango/core/booked-charges";
+import { spreadPriceChange } from "@mango/core/price-change";
 import { snapshotQuote } from "@mango/core/quote-snapshot";
 import {
   bookingChargeOf,
@@ -389,14 +390,17 @@ export async function planStaffBooking(
   const changes = booking.priceChanges ?? [];
   const plain = await planOnce(db, tenantId, { ...booking, priceChanges: [] });
   if (!plain.ok || changes.length === 0) return plain;
-  // A staff price change (§9.2 answer 8): the line brought to the price
-  // staff typed by a staff discount, as a swap's manual figure is (quote()
+  // A staff price change (§9.2 answer 8), shown as one line for the whole
+  // rental and billed month by month at the SAME percentage off every
+  // month (Mark, 4 Dec 2026, decision 1: ฿22,500 changed to ฿5,000 is
+  // 77.78% off, ฿2,000 / ฿2,000 / ฿1,000), the last month taking what
+  // rounding leaves so the months add up to exactly the price typed (no
+  // month made free: @mango/core's spreadPriceChange()). Each month's part
+  // is a staff discount on that charge, after every other discount (the
+  // coupon was decided on the price before it, as on New order). quote()
   // takes no surcharge, so a price above what the line comes to now is
-  // refused, `price_too_high`). Staff discounts come after every other
-  // discount (the coupon was decided on the price before it), and
-  // planBookedCharges() places an amount over a long rental's months in
-  // order, so the line's pieces add up to exactly the price typed.
-  const extra: Discount[] = [];
+  // refused (price_too_high); the same price is no change.
+  const extra = new Map<number, Discount[]>();
   /** Each change's ratio: what it takes off the line's price before it. */
   const ratios = new Map<string, { num: bigint; den: bigint }>();
   for (const change of changes) {
@@ -407,36 +411,43 @@ export async function planStaffBooking(
       change.amount < BigInt(0)
     )
       return { ok: false, reason: "invalid_request" };
-    const now = lineAmount(plain, change.line);
+    const bases = plain.priced.map((c) =>
+      c.quote.lines
+        .filter((l) => l.id === String(change.line))
+        .reduce((sum, l) => sum + l.amount, BigInt(0)),
+    );
+    const now = bases.reduce((sum, b) => sum + b, BigInt(0));
     if (change.amount > now)
       return { ok: false, reason: "price_too_high", line: change.line };
-    if (change.amount < now) ratios.set(priceChangeId(change.line), { num: now - change.amount, den: now });
-    if (change.amount < now)
-      extra.push({
-        id: priceChangeId(change.line),
-        source: "staff",
-        lines: [String(change.line)],
-        amount: now - change.amount,
-      });
+    if (change.amount === now) continue;
+    ratios.set(priceChangeId(change.line), { num: now - change.amount, den: now });
+    const offs = spreadPriceChange(bases, now - change.amount);
+    offs.forEach((off, index) => {
+      if (off <= BigInt(0)) return;
+      extra.set(index, [
+        ...(extra.get(index) ?? []),
+        { id: priceChangeId(change.line), source: "staff", lines: [String(change.line)], amount: off },
+      ]);
+    });
   }
   // The same price typed again changes nothing and is not a price change.
-  if (extra.length === 0) return plain;
-  const changed = await planOnce(db, tenantId, {
-    ...booking,
-    discounts: [...(booking.discounts ?? []), ...extra],
-    priceChanges: [],
-  });
+  if (ratios.size === 0) return plain;
+  const changed = await planOnce(
+    db,
+    tenantId,
+    { ...booking, priceChanges: [] },
+    (index) => extra.get(index) ?? [],
+  );
   if (!changed.ok) return changed;
   for (const change of changes)
-    if (lineAmount(changed, change.line) !== change.amount)
+    if (ratios.has(priceChangeId(change.line)) && lineAmount(changed, change.line) !== change.amount)
       return { ok: false, reason: "invalid_request", line: change.line };
   // Each stored line the staff discount took something from is marked as
-  // changed, with the reason when staff gave one (optional, Mark, 4 Dec
-  // 2026): store_charges() keeps the caller as override_by and the reason
-  // as override_reason. A line of N bikes is N stored lines, each marked.
-  const reasons = new Map(
-    changes.map((c) => [priceChangeId(c.line), c.reason.trim()]),
-  );
+  // changed, with the change's ratio and the reason when staff gave one
+  // (optional, Mark, 4 Dec 2026): store_charges() keeps the caller as
+  // override_by and the reason as override_reason. A line of N bikes is N
+  // stored lines, each marked.
+  const reasons = new Map(changes.map((c) => [priceChangeId(c.line), c.reason.trim()]));
   for (const charge of changed.charges)
     for (const line of charge.lines as ChargeLineRequest[]) {
       // A booking's or a month's lines are period and extra lines only
@@ -447,7 +458,7 @@ export async function planStaffBooking(
       ).discounts?.find(
         (d) =>
           d.discount_id !== undefined &&
-          reasons.has(d.discount_id) &&
+          ratios.has(d.discount_id) &&
           BigInt(d.amount ?? "0") > BigInt(0),
       );
       if (!taken) continue;
@@ -474,6 +485,8 @@ async function planOnce(
   db: StaffDb,
   tenantId: string,
   booking: StaffBooking,
+  /** Staff discounts for the charge at this index of the plan (a price change spread over months). */
+  extraFor?: (index: number) => readonly Discount[],
 ): Promise<
   | StaffPlan
   | (Refused & {
@@ -574,7 +587,11 @@ async function planOnce(
   });
   const priced: StaffPlan["priced"] = [];
   const charges: StaffPlan["charges"] = [];
-  for (const planned of plan.charges) {
+  for (const [index, base] of plan.charges.entries()) {
+    const extra = extraFor?.(index) ?? [];
+    const planned = extra.length
+      ? { ...base, quote: { ...base.quote, discounts: [...(base.quote.discounts ?? []), ...extra] } }
+      : base;
     const one = quote(planned.quote);
     if (!one.ok) {
       return {

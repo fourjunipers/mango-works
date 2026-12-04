@@ -53,6 +53,7 @@ export const historyEvents = [
   "deposit_capture",
   "price_changed",
   "price_change_kept",
+  "price_change_dropped",
 ] as const;
 type HistoryEvent = (typeof historyEvents)[number];
 

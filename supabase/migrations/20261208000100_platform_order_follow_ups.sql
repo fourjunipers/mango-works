@@ -3,7 +3,7 @@
 -- row 12, §3.10, §4.2-4.4, §6.2, §6.3, §9.2 answer 8 and §14 (2-4 Dec 2026).
 --
 -- Builds on 20261207000100_platform_return_time_rule. No earlier migration
--- is touched. Six functions are re-created, each read from the database
+-- is touched. Eight functions are re-created, each read from the database
 -- first behind the MD5 guard below, as earlier migrations do:
 --
 --  1. store_charges(): a line may carry a staff price change (§9.2 answer
@@ -27,34 +27,45 @@
 --     block, undoes that block's writes as any refusal there does.
 --     order_lines_override_check now asks a reason only to come with who
 --     gave it (it asked a reason of every override_by).
---  1c. A price change survives a re-price as the same percentage off
---     (Mark, 4 Dec 2026; review of PR 110, S1). A change stores its ratio
---     on each line (price_change_num / price_change_den: the staff discount
---     over the rental's price before it, ฿150 / ฿600 for ฿600 to ฿450).
---     A re-price sends the rental's new lines with "price_change_carried":
---     true and "price_change_off", the staff discount it put on that line.
---     How the database tells a carried change from a new one, without
---     trusting the caller:
---       - the change carried is the rental's own latest change, read from
---         its lines (charges are never edited), never from the request;
---       - the line's staff discount must be that ratio of the line's price
---         before it (amount + price_change_off), rounded half up: the
---         percentage can't be raised or lowered (invalid_charge);
---       - carrying needs no staff_can_change_price only in a re-price of
---         the charges that hold the change: edit_charges() (every
---         re-price's dry run, before its locks) names those rentals in a
---         transaction-local setting, platform.price_change_carry; anywhere
---         else (an extension, a new order) carrying is a new change and
---         needs the permission;
---       - in such a re-price, a new line of a changed rental with neither
---         marker drops the change: price_change_not_allowed without the
---         permission (check_price_changes()).
---     A carried line keeps the source's override_by, override_reason and
---     ratio, marked price_change_carried; History says "price change kept
---     (25% off)" (order_history(), "price_change_kept", with percent_bp).
---     New columns on order_lines: price_change_num, price_change_den,
+--  1c. A price change and what later changes do to it (review of PR 110,
+--     S1; Mark's decisions of 4 Dec 2026).
+--     A change stores its ratio on each of its lines (price_change_num /
+--     price_change_den: the staff discount over the rental's price before
+--     it, ฿17,500 / ฿22,500 for ฿22,500 changed to ฿5,000); New order
+--     spreads it as the same percentage off every month (decision 1, in
+--     @mango/core). Every call that prices a rental with a change first sets
+--     its rules, set_price_change_rules(), in a transaction-local setting
+--     (platform.price_change_rules) that store_charges() reads, before its
+--     first lock: for each rental it prices, the change in force, read from
+--     the database (the latest changed line on the charges a re-price
+--     replaces, or else on the order's charges that are not void), never
+--     from the request, and whether the call makes the rental shorter.
+--     Callers: edit_charges() (every re-price: change dates, cancel a
+--     rental, unreserve, save_order, the coupon, a swap's later months; a
+--     date change to fewer days is "shorter"), extend_rental() (longer),
+--     return_early() (shorter, under its locks), and swap_rental_unit()
+--     for its own charge. Then each period or extra line of such a rental
+--     must be one of:
+--       - kept ("price_change_carried", with "price_change_off"): the staff
+--         discount the rule's ratio of the line's price before it, rounded
+--         half up, never the whole price unless the change is (no period
+--         made free): the percentage can't be raised or lowered
+--         (invalid_charge); who made it, why and the ratio are the rule's;
+--       - dropped ("price_change_dropped"): the standard price, taken
+--         without staff_can_change_price only in a call that makes the
+--         rental shorter (decision 2's "recalculate");
+--       - a new change ("price_changed"): staff_can_change_price;
+--     anything else (a line that would lose the change) needs the
+--     permission (price_change_not_allowed). A marker on a rental with no
+--     rule is invalid_charge, for anyone: nothing to keep or drop (an owner
+--     can't "keep" a change dropped earlier). History: "price_change_kept"
+--     (with percent_bp) and "price_change_dropped", once per rental per
+--     call, by whoever made the call (store_charges(), and return_early()
+--     for "keep"). A swap to a bike of the same price only changes the
+--     vehicle (decision 3: "same_price", no charge at all); a swap to
+--     another price carries the change onto its own charge too (decision
+--     4). New columns on order_lines: price_change_num, price_change_den,
 --     price_change_carried, with order_lines_price_change_check.
---     check_price_changes() is new; edit_charges() is re-created to call it.
 --  1b. order_history() and order_view() re-created (MD5-guarded) to know a
 --     price change by override_by instead of override_reason: History lists
 --     it with its reason when there is one ("price_changed"), and the page's
@@ -111,7 +122,9 @@ declare
     'platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '9bd4c9a5b4e0fcfab0fd3ad86d36160c',
     'platform.order_history(uuid,uuid)', '1882b01d97a6f922fd7a77ebb4818243',
     'platform.order_view(uuid,uuid)', 'c8ec31b3d0b81e8a8187edd1bd8c1c85',
-    'platform_private.edit_charges(uuid,uuid,jsonb,text[])', 'd7f27138b12dfe2835bfcf695a7a6a83'
+    'platform_private.edit_charges(uuid,uuid,jsonb,text[])', 'd7f27138b12dfe2835bfcf695a7a6a83',
+    'platform.extend_rental(uuid,uuid,uuid,jsonb)', '0f049ab80e1a716cdb9a8ffa5e1f600d',
+    'platform.return_early(uuid,uuid,uuid,jsonb)', '3cc905b6ad880432313fe67b4cc6f039'
   );
   v_name text;
   v_md5 text;
@@ -229,10 +242,19 @@ declare
   v_den bigint;
   v_off bigint;
   v_by uuid;
-  v_source record;
-  v_carry uuid[] := coalesce(
-    string_to_array(nullif(current_setting('platform.price_change_carry', true), ''), ',')::uuid[],
-    '{}');
+  v_dropped boolean;
+  v_expected_off bigint;
+  v_rule jsonb;
+  -- What this call may do with each rental's staff price change: set by
+  -- set_price_change_rules() (header, item 1c). { rental_id: { num, den,
+  -- by, reason, shorter } }; none for a rental means it has no change the
+  -- call re-prices.
+  v_rules jsonb := coalesce(
+    nullif(current_setting('platform.price_change_rules', true), '')::jsonb, '{}'::jsonb);
+  -- The rentals whose change this call kept or dropped (one History entry each).
+  v_kept uuid[] := '{}';
+  v_dropped_rentals uuid[] := '{}';
+  v_rental_id uuid;
 begin
   if p_charges is null or jsonb_typeof(p_charges) = 'null' then
     return;
@@ -371,7 +393,7 @@ begin
           'discount_total', 'amount', 'tax_rate_bp', 'tax_profile_id', 'tax_profile_name',
           'tax_inclusive', 'tax_amount', 'deposit', 'snapshot', 'note', 'price_changed',
           'override_reason', 'price_change_num', 'price_change_den', 'price_change_carried',
-          'price_change_off'
+          'price_change_off', 'price_change_dropped'
         ) then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
@@ -419,38 +441,47 @@ begin
       then
         raise exception 'invalid_charge' using errcode = '22023';
       end if;
-      -- A staff price change (§9.2 answer 8), new or carried (header, items
-      -- 1 and 1c). The amount is still the caller's (the database can't
-      -- price: the price-trust limit, §14); what is checked here is who may
-      -- say the price was changed by hand, and that a carried change keeps
-      -- its percentage. Checked in the dry run too, so every caller refuses
-      -- it before its first lock.
+      -- A staff price change (§9.2 answer 8): new, kept (carried) or
+      -- dropped (header, items 1 and 1c). The amount is still the caller's
+      -- (the database can't price: the price-trust limit, §14); what is
+      -- checked here is who may say a price was changed by hand, that a
+      -- kept change keeps its percentage, and that a change is dropped
+      -- only where it may be. Checked in the dry run too.
       v_changed := false;
       v_carried := false;
+      v_dropped := false;
       v_override := null;
       v_num := null;
       v_den := null;
       v_off := null;
       v_by := null;
-      -- A new change: "price_changed": true (exactly true; null or no key is
-      -- none), its ratio ("price_change_num" / "price_change_den": what the
-      -- change took off the rental's price before it), and the reason when
-      -- staff gave one (optional, Mark, 4 Dec 2026: 1 to 500 characters,
-      -- blank is none).
+      v_rental_id := case when p_rental_ids is not null and v_rental is not null
+        then p_rental_ids[v_rental + 1] end;
+      v_rule := case when v_rental_id is not null then v_rules -> v_rental_id::text end;
+      -- Each marker exactly true, null or no key being none.
       if v_line ? 'price_changed' and jsonb_typeof(v_line -> 'price_changed') <> 'null' then
         if v_line -> 'price_changed' is distinct from 'true'::jsonb then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
         v_changed := true;
       end if;
-      -- A carried change: "price_change_carried": true, with
-      -- "price_change_off", the staff discount on this line.
       if v_line ? 'price_change_carried' and jsonb_typeof(v_line -> 'price_change_carried') <> 'null' then
         if v_line -> 'price_change_carried' is distinct from 'true'::jsonb then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
         v_carried := true;
       end if;
+      if v_line ? 'price_change_dropped' and jsonb_typeof(v_line -> 'price_change_dropped') <> 'null' then
+        if v_line -> 'price_change_dropped' is distinct from 'true'::jsonb then
+          raise exception 'invalid_charge' using errcode = '22023';
+        end if;
+        v_dropped := true;
+      end if;
+      -- A new change: its ratio ("price_change_num" / "price_change_den":
+      -- what it took off the rental's price before it), and the reason when
+      -- staff gave one (optional: 1 to 500 characters, blank is none). A
+      -- kept one: "price_change_off", the staff discount on this line; its
+      -- ratio, who and why are the rule's, never the caller's.
       if v_changed then
         v_num := platform_private.json_whole(v_line, 'price_change_num', 'invalid_charge');
         v_den := platform_private.json_whole(v_line, 'price_change_den', 'invalid_charge');
@@ -471,58 +502,76 @@ begin
         end if;
         v_override := nullif(btrim(v_line ->> 'override_reason'), '');
       end if;
-      if (v_changed or v_carried) and (
-        v_line_kind = 'credit'
-        or (v_changed and v_carried)
+      if (v_changed or v_carried or v_dropped) and (
+        v_line_kind not in ('period', 'extra')
+        or (v_changed::integer + v_carried::integer + v_dropped::integer) > 1
         or (v_changed and (v_num is null or v_den is null or v_num < 1 or v_num > v_den))
         or (v_carried and (v_off is null or v_rental is null))
+        or (v_dropped and v_rental is null)
       ) then
         raise exception 'invalid_charge' using errcode = '22023';
       end if;
-      if v_changed or v_carried then
+      if v_changed or v_dropped or (v_rule is not null and v_line_kind in ('period', 'extra')) then
         if v_may_change_price is null then
           -- staff_may() answers no for the server (no role) and for anyone
           -- not an owner, manager or staff member of this shop.
           v_may_change_price := platform_private.staff_may(p_tenant_id, 'change_price');
         end if;
-        -- A new change needs the permission. A carried one needs it too,
-        -- unless the call re-prices the charges that hold the rental's
-        -- change (edit_charges() names those rentals in
-        -- platform.price_change_carry): carrying it then changes nothing.
-        if not v_may_change_price and (
-          v_changed
-          or p_rental_ids is null
-          or not (p_rental_ids[v_rental + 1] = any (v_carry))
-        ) then
-          raise exception 'price_change_not_allowed' using errcode = 'P0001';
-        end if;
       end if;
-      -- A carried change keeps the source's percentage, who made it and why:
-      -- the rental's latest changed line (any charge, any status: charges
-      -- are never edited, so its figures are as they were made). Its staff
-      -- discount must be the ratio of the line's price before it, rounded
-      -- half up as quote() rounds (a whole number of minor units).
-      if v_carried and p_rental_ids is not null then
-        select l.override_by, l.override_reason, l.price_change_num, l.price_change_den
-        into v_source
-        from platform.order_lines l
-        where l.tenant_id = p_tenant_id and l.order_id = p_order_id
-          and l.rental_id = p_rental_ids[v_rental + 1] and l.override_by is not null
-        order by l.created_at desc, l.id desc
-        limit 1;
-        if not found
-          or v_off <> ((v_amount + v_off) * v_source.price_change_num * 2 + v_source.price_change_den)
-            / (2 * v_source.price_change_den)
-        then
+      -- Keeping or dropping needs a change to keep or drop: the rental's
+      -- rule, set for this call (an owner can't "keep" a change that was
+      -- dropped earlier, nor attribute one to its first maker).
+      if (v_carried or v_dropped) and p_rental_ids is not null and v_rule is null then
+        raise exception 'invalid_charge' using errcode = '22023';
+      end if;
+      if v_changed and not v_may_change_price then
+        -- A new change, and so a new percentage: the permission.
+        raise exception 'price_change_not_allowed' using errcode = 'P0001';
+      end if;
+      if v_rule is not null and v_line_kind in ('period', 'extra') and not v_may_change_price
+        and not v_carried and not (v_dropped and (v_rule ->> 'shorter')::boolean)
+      then
+        -- A line of a rental whose change the call re-prices that neither
+        -- keeps it, nor drops it in a call that makes the rental shorter
+        -- (Mark, 4 Dec 2026, decision 2): the change would be lost, a
+        -- change of its percentage, which needs the permission.
+        raise exception 'price_change_not_allowed' using errcode = 'P0001';
+      end if;
+      -- A kept change: the staff discount must be the rule's ratio of the
+      -- line's price before it (amount + discount), rounded half up as
+      -- quote() rounds, never the whole price unless the change is (no
+      -- period made free: Mark, 4 Dec 2026, decisions 1 and 4).
+      if v_carried and v_rule is not null then
+        -- (Worked out apart: PL/pgSQL reads an IF's condition up to its
+        -- first THEN, so a CASE can't sit inside one.)
+        v_expected_off := case
+            when (v_rule ->> 'num')::bigint = (v_rule ->> 'den')::bigint then v_amount + v_off
+            when v_amount + v_off <= 0 then 0
+            else least(
+              ((v_amount + v_off) * (v_rule ->> 'num')::bigint * 2 + (v_rule ->> 'den')::bigint)
+                / (2 * (v_rule ->> 'den')::bigint),
+              v_amount + v_off - 1)
+          end;
+        if v_off <> v_expected_off then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
-        v_by := v_source.override_by;
-        v_override := v_source.override_reason;
-        v_num := v_source.price_change_num;
-        v_den := v_source.price_change_den;
+        v_by := (v_rule ->> 'by')::uuid;
+        v_override := v_rule ->> 'reason';
+        v_num := (v_rule ->> 'num')::bigint;
+        v_den := (v_rule ->> 'den')::bigint;
+        if not (v_rental_id = any (v_kept)) then
+          v_kept := v_kept || v_rental_id;
+        end if;
       elsif v_changed then
         -- Who changed it: the caller, read in the one place that reads it.
         v_by := platform_private.app_uid();
+      elsif v_rule is not null and v_line_kind in ('period', 'extra') then
+        -- Dropped (marked, or by a member who may change a price): the line
+        -- at the price it was sent at, no change on it.
+        v_carried := false;
+        if not (v_rental_id = any (v_dropped_rentals)) then
+          v_dropped_rentals := v_dropped_rentals || v_rental_id;
+        end if;
       end if;
       v_sum_line_tax := v_sum_line_tax + v_line_tax;
       -- What the line comes to in the total: its amount, and its VAT when
@@ -581,6 +630,23 @@ begin
       raise exception 'invalid_charge' using errcode = '22023';
     end if;
   end loop;
+  -- History (Mark, 4 Dec 2026): what became of each rental's change, once
+  -- per call, by whoever made the call (the audit's actor).
+  if p_store then
+    foreach v_rental_id in array v_kept loop
+      perform platform_private.audit(
+        p_tenant_id, 'bookings', p_order_id::text, 'price_change_kept', null,
+        jsonb_build_object(
+          'rental_id', v_rental_id,
+          'percent_bp', round((v_rules -> v_rental_id::text ->> 'num')::numeric * 10000
+            / (v_rules -> v_rental_id::text ->> 'den')::numeric)::integer));
+    end loop;
+    foreach v_rental_id in array v_dropped_rentals loop
+      perform platform_private.audit(
+        p_tenant_id, 'bookings', p_order_id::text, 'price_change_dropped', null,
+        jsonb_build_object('rental_id', v_rental_id));
+    end loop;
+  end if;
 end;
 $function$;
 revoke all on function platform_private.store_charges(uuid, uuid, text, jsonb, uuid[], integer, boolean, text[])
@@ -963,6 +1029,7 @@ declare
   -- The credit line names the product the caller saw for the old bike, and
   -- a move_unit() has since taken the reservation to another (below).
   v_stale boolean := false;
+  v_same boolean := false;
 begin
   if v_caller <> 'ok' then
     return jsonb_build_object('ok', false, 'reason', v_caller);
@@ -971,7 +1038,7 @@ begin
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   for v_key in select jsonb_object_keys(p_request) loop
-    if v_key not in ('unit_id', 'was_unit_id', 'at', 'repair', 'charge', 'charges', 'replace') then
+    if v_key not in ('unit_id', 'was_unit_id', 'at', 'repair', 'charge', 'charges', 'replace', 'same_price') then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
   end loop;
@@ -983,13 +1050,25 @@ begin
   end if;
   v_repair := coalesce((p_request ->> 'repair')::boolean, false);
   v_charge := p_request -> 'charge';
-  if v_new_unit is null or v_was_unit is null or jsonb_typeof(v_charge) is distinct from 'object' then
+  -- A swap to a bike of the same price only changes the vehicle (Mark, 4
+  -- Dec 2026, decision 3): "same_price": true, and no charge, no later
+  -- periods, nothing replaced. Every charge stays exactly as it is. Whether
+  -- the prices are the same is the caller's (the price-trust limit, §14).
+  if p_request ? 'same_price' and p_request -> 'same_price' is distinct from 'true'::jsonb then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_same := p_request ? 'same_price';
+  if v_new_unit is null or v_was_unit is null
+    or (v_same and (p_request ? 'charge' or p_request ? 'charges' or p_request ? 'replace'))
+    or (not v_same and jsonb_typeof(v_charge) is distinct from 'object')
+  then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   if v_new_unit = v_was_unit then
     return jsonb_build_object('ok', false, 'reason', 'same_unit');
   end if;
   select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
+  if not v_same then
   perform platform_private.store_charges(
     p_tenant_id, p_order_id, v_currency, jsonb_build_array(v_charge), null, 200, false,
     array['swap']);
@@ -1011,6 +1090,11 @@ begin
   -- shape as store_charges() and replace_charges() take them; each new
   -- period charge due at its period's start.
   perform platform_private.edit_charges(p_tenant_id, p_order_id, p_request, array['period', 'difference']);
+  -- The swap charge re-prices the rental's current period too: its change
+  -- (on its charges that are not void) is carried onto the new bike's
+  -- period line, the same percentage off (Mark, 4 Dec 2026, decision 4).
+  perform platform_private.set_price_change_rules(
+    p_tenant_id, p_order_id, array[p_rental_id], null, '{}');
   if exists (
     select 1 from jsonb_array_elements(coalesce(p_request -> 'charges', '[]'::jsonb)) c
     where c.value ->> 'kind' = 'period' and (
@@ -1039,6 +1123,7 @@ begin
     and not platform_private.staff_may(p_tenant_id, 'change_price')
   then
     return jsonb_build_object('ok', false, 'reason', 'price_change_not_allowed');
+  end if;
   end if;
 
   -- 1. Unlocked: the rental, its one live reservation (out) and its block;
@@ -1103,6 +1188,7 @@ begin
     and l.period_start <= v_at and l.period_end > v_at
   order by l.period_start desc, l.id
   limit 1;
+  if not v_same then
   for v_line in select e.value from jsonb_array_elements(v_charge -> 'lines') e loop
     if coalesce(platform_private.json_whole(v_line, 'rental', 'invalid_charge'), -1) <> 0
       or v_line ->> 'kind' not in ('period', 'credit')
@@ -1182,6 +1268,7 @@ begin
   if v_stale then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
+  end if;
 
   -- 2. Locks: the order's products and places with the new bike's, then
   -- both bikes.
@@ -1244,6 +1331,7 @@ begin
   if v_rental.ends_at <= clock_timestamp() then
     return jsonb_build_object('ok', false, 'reason', 'rental_overdue');
   end if;
+  if not v_same then
   -- A long rental's later periods, not yet started, are re-priced for the
   -- new bike (Mark, 1 Dec 2026): the call names every charge that holds one
   -- of this rental's period lines starting at or after the end of the period
@@ -1278,6 +1366,8 @@ begin
   v_reason := platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', true);
   if v_reason is not null then
     return jsonb_build_object('ok', false, 'reason', v_reason);
+  end if;
+
   end if;
 
   -- The unit rows, in id order: the old bike's for no key update without
@@ -1368,6 +1458,7 @@ begin
       where u.id = v_was_unit and u.status = 'active';
     end if;
 
+    if not v_same then
     -- The later periods with no money go first (re-check of PR 102): the
     -- swap charge's credit is applied as soon as it is stored, oldest due
     -- first, and must never land on a charge about to be replaced. Checked
@@ -1401,13 +1492,16 @@ begin
     where c.id = l.charge_id and c.status <> 'void' and c.id = any (v_later)
       and l.rental_id = p_rental_id and l.kind = 'period' and l.closed_at is null;
 
+    end if;
+
     perform platform_private.audit(
       p_tenant_id, 'bookings', p_order_id::text, 'swap', null,
       jsonb_build_object(
         'rental_id', p_rental_id, 'at', v_at, 'from_unit_id', v_was_unit, 'to_unit_id', v_new_unit,
         'from_reservation_id', v_old.id, 'to_reservation_id', v_new_res, 'repair', v_repair,
         'option', v_option, 'leftover', v_leftover, 'charge_id', v_charge_id,
-        'total', (v_charge ->> 'total'), 'closed_line_ids', to_jsonb(coalesce(v_closed, '{}'))));
+        'total', (v_charge ->> 'total'), 'closed_line_ids', to_jsonb(coalesce(v_closed, '{}')),
+        'same_price', v_same));
   exception
     when exclusion_violation then
       return jsonb_build_object('ok', false, 'reason', 'unit_taken');
@@ -1512,7 +1606,12 @@ begin
             select p.name from platform.units u
             join platform.products p on p.id = u.product_id and p.tenant_id = p_tenant_id
             where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'to_unit_id') end,
-          'repair', case when a.action = 'swap' then a.after -> 'repair' end)) as detail
+          'repair', case when a.action = 'swap' then a.after -> 'repair' end,
+          -- What became of a staff price change, by whoever made the call
+          -- (Mark, 4 Dec 2026): kept at its percentage, or dropped.
+          'percent_bp', case when a.action = 'price_change_kept' then a.after -> 'percent_bp' end,
+          'price_change', case when a.action = 'return_early' then a.after ->> 'price_change' end))
+          as detail
       from platform.audit_events a
       where a.tenant_id = p_tenant_id and a.entity = 'bookings'
         and a.entity_id = p_order_id::text
@@ -1521,7 +1620,7 @@ begin
           'cancel_rental', 'unreserve', 'restore', 'swap_coupon', 'assign', 'move',
           'pick_up', 'revert_pickup', 'return', 'revert_return', 'extend', 'swap',
           'return_early', 'edit_return_time', 'archive', 'unarchive', 'hold_expired',
-          'expire')
+          'expire', 'price_change_kept', 'price_change_dropped')
       union all
       select p.created_at, 2, p.id::text, p.recorded_by, p.kind,
         jsonb_strip_nulls(jsonb_build_object(
@@ -1530,28 +1629,22 @@ begin
       from platform.payments p
       where p.tenant_id = p_tenant_id and p.order_id = p_order_id
       union all
-      select l.created_at, 3, l.id::text, l.override_by, 'price_changed',
+      -- A new staff price change: one entry for each rental's change,
+      -- however many month lines it is spread over (Mark, 4 Dec 2026,
+      -- decision 1: one line for the whole rental), with its reason when
+      -- there is one (jsonb_strip_nulls). A kept change is said by the
+      -- audit ("price_change_kept", above), once per call.
+      select min(l.created_at), 3, min(l.id::text), l.override_by, 'price_changed',
         jsonb_strip_nulls(jsonb_build_object(
-          'product_name', pr.name, 'list_price', l.list_price, 'amount', l.amount,
-          'currency', l.currency, 'reason', l.override_reason))
+          'product_name', min(pr.name), 'list_price', sum(l.list_price),
+          'amount', sum(l.amount), 'currency', min(l.currency),
+          'reason', min(l.override_reason),
+          'percent_bp', round(min(l.price_change_num) * 10000.0 / min(l.price_change_den))::integer))
       from platform.order_lines l
       left join platform.products pr on pr.id = l.product_id and pr.tenant_id = p_tenant_id
       where l.tenant_id = p_tenant_id and l.order_id = p_order_id
-        -- A price change is a line with who changed it; its reason is
-        -- optional (Mark, 4 Dec 2026) and left out of `detail` when there
-        -- is none (jsonb_strip_nulls).
         and l.override_by is not null and not l.price_change_carried
-      union all
-      -- A change a re-price carried (review of PR 110, S1): "price change
-      -- kept (25% off)", by whoever made it, with its reason if any.
-      select l.created_at, 3, l.id::text, l.override_by, 'price_change_kept',
-        jsonb_strip_nulls(jsonb_build_object(
-          'product_name', pr.name, 'list_price', l.list_price, 'amount', l.amount,
-          'currency', l.currency, 'reason', l.override_reason,
-          'percent_bp', round(l.price_change_num * 10000.0 / l.price_change_den)::integer))
-      from platform.order_lines l
-      left join platform.products pr on pr.id = l.product_id and pr.tenant_id = p_tenant_id
-      where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.price_change_carried
+      group by l.rental_id, l.created_at, l.override_by
     ) e), '[]'::jsonb));
 end;
 $function$;
@@ -1761,29 +1854,28 @@ $function$;
 revoke all on function platform.order_view(uuid, uuid) from public, anon;
 grant execute on function platform.order_view(uuid, uuid) to authenticated, service_role;
 
--- 7. check_price_changes and edit_charges ------------------------------------------------------
--- What a re-price must do with a staff price change (review of PR 110, S1;
--- Mark, 4 Dec 2026; header, item 1c). Every re-price (change_rental_dates,
--- cancel_rental, unreserve_order, save_order, swap_order_coupon, and a
--- swap's re-issued later months) checks its "replace" and "charges" here,
--- through edit_charges(), before its first lock. The replaced charges are
--- read from the database, never from the caller, and a charge's lines are
--- never edited, so what they hold can't change under the call:
---   * the rentals whose change the replaced charges hold (a line with
---     override_by) are named in platform.price_change_carry, a
---     transaction-local setting store_charges() reads: a carried line is
---     taken without staff_can_change_price only for those rentals;
---   * each new period or extra line of such a rental must carry the change
---     ("price_change_carried") or make a new one ("price_changed"): one
---     with neither would drop it, a change of its percentage to nothing,
---     which needs staff_can_change_price (price_change_not_allowed).
--- Only these two functions set or read the setting. Each API call is its
--- own transaction, and set_config is not reachable through it, so a caller
--- can't name rentals of its own.
-create function platform_private.check_price_changes(
+-- 7. set_price_change_rules and edit_charges ----------------------------------------------------
+-- What a call may do with a rental's staff price change (review of PR 110,
+-- S1; Mark's decisions of 4 Dec 2026; header, item 1c), set once per call
+-- before its first lock, in a transaction-local setting that
+-- store_charges() reads (platform.price_change_rules). For each rental the
+-- call re-prices, its change's source, read from the database, never from
+-- the caller: the latest changed line (override_by) on `p_from_charges`
+-- (the charges a re-price replaces) or, when that is null, on the order's
+-- charges that are not void (an extension, an early return, a swap's own
+-- charge). A charge's lines are never edited, so what is read can't change
+-- under the call. "shorter": the call makes the rental shorter (an early
+-- return, or a date change to fewer days), where its change may be dropped
+-- without the permission (decision 2). Merged into what the call set
+-- before (a swap sets its own rental after edit_charges()). Only this
+-- function sets the setting; each API call is its own transaction and
+-- set_config is not reachable through it.
+create function platform_private.set_price_change_rules(
   p_tenant_id uuid,
   p_order_id uuid,
-  p_request jsonb
+  p_rentals uuid[],
+  p_from_charges uuid[],
+  p_shorter uuid[]
 )
 returns void
 language plpgsql
@@ -1791,57 +1883,41 @@ security definer
 set search_path = ''
 as $function$
 declare
-  v_rentals uuid[] := platform_private.order_rental_ids(p_tenant_id, p_order_id);
-  v_changed uuid[];
+  v_rules jsonb := coalesce(
+    nullif(current_setting('platform.price_change_rules', true), '')::jsonb, '{}'::jsonb);
   v_rental uuid;
-  v_line jsonb;
+  v_source record;
 begin
-  select coalesce(array_agg(distinct l.rental_id), '{}') into v_changed
-  from platform.order_lines l
-  where l.tenant_id = p_tenant_id and l.order_id = p_order_id
-    and l.override_by is not null and l.rental_id is not null
-    and l.charge_id in (
-      select (e.value ->> 'charge_id')::uuid
-      from jsonb_array_elements(
-        case when jsonb_typeof(p_request -> 'replace') = 'array'
-          then p_request -> 'replace' else '[]'::jsonb end) e
-      where jsonb_typeof(e.value) = 'object'
-        and e.value ->> 'charge_id' ~ '^[0-9a-fA-F-]{36}$');
-  perform set_config('platform.price_change_carry', array_to_string(v_changed, ','), true);
-  if cardinality(v_changed) = 0
-    or jsonb_typeof(p_request -> 'charges') is distinct from 'array'
-  then
-    return;
-  end if;
-  for v_line in
-    select l.value
-    from jsonb_array_elements(p_request -> 'charges') c,
-      jsonb_array_elements(
-        case when jsonb_typeof(c.value -> 'lines') = 'array' then c.value -> 'lines' else '[]'::jsonb end) l
-    where l.value ->> 'kind' in ('period', 'extra')
-  loop
-    if jsonb_typeof(v_line -> 'rental') <> 'number' then
-      continue;
-    end if;
-    v_rental := v_rentals[(v_line ->> 'rental')::numeric::integer + 1];
-    if v_rental = any (v_changed)
-      and v_line -> 'price_change_carried' is distinct from 'true'::jsonb
-      and v_line -> 'price_changed' is distinct from 'true'::jsonb
-      and not platform_private.staff_may(p_tenant_id, 'change_price')
-    then
-      raise exception 'price_change_not_allowed' using errcode = 'P0001';
+  foreach v_rental in array coalesce(p_rentals, '{}') loop
+    select l.override_by, l.override_reason, l.price_change_num, l.price_change_den
+    into v_source
+    from platform.order_lines l
+    join platform.order_charges c on c.id = l.charge_id
+    where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id = v_rental
+      and l.override_by is not null
+      and (case when p_from_charges is null then c.status <> 'void'
+        else c.id = any (p_from_charges) end)
+    -- Two changes on one rental: the latest is the one in force.
+    order by l.created_at desc, l.id desc
+    limit 1;
+    if found then
+      v_rules := v_rules || jsonb_build_object(v_rental::text, jsonb_build_object(
+        'num', v_source.price_change_num, 'den', v_source.price_change_den,
+        'by', v_source.override_by, 'reason', v_source.override_reason,
+        'shorter', v_rental = any (coalesce(p_shorter, '{}'))));
     end if;
   end loop;
+  perform set_config('platform.price_change_rules', v_rules::text, true);
 end;
 $function$;
-revoke all on function platform_private.check_price_changes(uuid, uuid, jsonb)
+revoke all on function platform_private.set_price_change_rules(uuid, uuid, uuid[], uuid[], uuid[])
   from public, anon, authenticated;
 
--- edit_charges(): as 20261202000100 left it (guard above), with the price
--- changes checked first (check_price_changes(), which also names the
--- rentals whose change the call may carry), and the dry run of the charges
--- given the order's rentals by position, so a carried line is checked
--- against its rental's change before any lock.
+-- edit_charges(): as 20261202000100 left it (guard above), with the
+-- call's price-change rules set first (set_price_change_rules(): the
+-- replaced charges' changes, and the rentals a date change makes shorter),
+-- and the dry run of the charges given the order's rentals by position, so
+-- every line is checked against its rental's rule before any lock.
 create or replace function platform_private.edit_charges(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -1855,9 +1931,36 @@ set search_path = ''
 as $function$
 declare
   v_currency text;
+  v_replaced uuid[] := '{}';
+  v_changed uuid[] := '{}';
+  v_shorter uuid[] := '{}';
 begin
   select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
-  perform platform_private.check_price_changes(p_tenant_id, p_order_id, p_request);
+  -- The replaced charges' changes, and the rentals a date change makes
+  -- shorter (fewer days than they have now: "rentals" is change_rental_dates'
+  -- list; the call reads the rentals again under its locks and answers
+  -- try_again if they moved).
+  if jsonb_typeof(p_request -> 'replace') = 'array' then
+    select coalesce(array_agg(distinct (e.value ->> 'charge_id')::uuid), '{}') into v_replaced
+    from jsonb_array_elements(p_request -> 'replace') e
+    where jsonb_typeof(e.value) = 'object' and e.value ->> 'charge_id' ~ '^[0-9a-fA-F-]{36}$';
+  end if;
+  select coalesce(array_agg(distinct l.rental_id), '{}') into v_changed
+  from platform.order_lines l
+  where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+    and l.charge_id = any (v_replaced) and l.override_by is not null and l.rental_id is not null;
+  if jsonb_typeof(p_request -> 'rentals') = 'array' then
+    select coalesce(array_agg(n.id), '{}') into v_shorter
+    from jsonb_array_elements(p_request -> 'rentals') e
+    join platform.rentals n on n.tenant_id = p_tenant_id and n.order_id = p_order_id
+      and n.id::text = e.value ->> 'rental_id'
+    where jsonb_typeof(e.value) = 'object'
+      and (e.value ->> 'ends_at') ~ '^\d{4}-' and (e.value ->> 'starts_at') ~ '^\d{4}-'
+      and (e.value ->> 'ends_at')::timestamptz - (e.value ->> 'starts_at')::timestamptz
+        < n.ends_at - n.starts_at;
+  end if;
+  perform platform_private.set_price_change_rules(
+    p_tenant_id, p_order_id, v_changed, v_replaced, v_shorter);
   perform platform_private.store_charges(
     p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
     platform_private.order_rental_ids(p_tenant_id, p_order_id), 200, false, p_kinds);
@@ -1867,3 +1970,628 @@ end;
 $function$;
 revoke all on function platform_private.edit_charges(uuid, uuid, jsonb, text[])
   from public, anon, authenticated;
+
+-- 8. extend_rental -------------------------------------------------------------------------------
+-- As 20261203000100 left it (guard above; its description is there), with
+-- the price-change rules of the rentals it extends (Mark, 4 Dec 2026,
+-- decision 2: a longer rental keeps its change, the same percentage off).
+create or replace function platform.extend_rental(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_rental_id uuid,
+  p_request jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_caller text := platform_private.status_caller(p_tenant_id, p_order_id, 'work');
+  v_key text;
+  v_new_end timestamptz;
+  v_was_end timestamptz;
+  v_charges jsonb;
+  v_charge jsonb;
+  v_line jsonb;
+  v_from timestamptz;
+  v_to timestamptz;
+  v_main_line boolean;
+  v_index bigint;
+  v_rentals uuid[];
+  v_res uuid[];
+  v_blocks uuid[];
+  v_units uuid[];
+  v_periods tstzrange[];
+  v_new_periods tstzrange[];
+  v_block_res uuid[];
+  v_products uuid[];
+  v_locations uuid[];
+  v_locked uuid[];
+  v_status text;
+  v_currency text;
+  v_in_way record;
+  v_before uuid[];
+  v_charge_ids uuid[];
+  v_i integer;
+begin
+  if v_caller <> 'ok' then
+    return jsonb_build_object('ok', false, 'reason', v_caller);
+  end if;
+  if p_rental_id is null or p_request is null or jsonb_typeof(p_request) <> 'object' then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  for v_key in select jsonb_object_keys(p_request) loop
+    if v_key not in ('ends_at', 'was_ends_at', 'charges') then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end loop;
+  v_new_end := platform_private.json_time(p_request, 'ends_at', 'invalid_request');
+  v_was_end := platform_private.json_time(p_request, 'was_ends_at', 'invalid_request');
+  v_charges := p_request -> 'charges';
+  if v_new_end is null or v_was_end is null
+    or jsonb_typeof(v_charges) is distinct from 'array'
+    or jsonb_array_length(v_charges) not between 1 and 60
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  if v_new_end <= v_was_end then
+    return jsonb_build_object('ok', false, 'reason', 'not_later');
+  end if;
+  -- The charges' shape, as store_charges() would store them.
+  select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
+  perform platform_private.store_charges(
+    p_tenant_id, p_order_id, v_currency, v_charges, null, 200, false, array['extension']);
+  -- One after another from the old end to the new, each due at its start,
+  -- every line of a charge billing that charge's period, the rental named
+  -- on each.
+  v_from := v_was_end;
+  for v_i in 0..jsonb_array_length(v_charges) - 1 loop
+    v_charge := v_charges -> v_i;
+    if jsonb_array_length(coalesce(v_charge -> 'lines', '[]'::jsonb)) = 0
+      or platform_private.json_time(v_charge, 'due_at', 'invalid_charge') is distinct from v_from
+      or coalesce(platform_private.json_whole(v_charge, 'deposit', 'invalid_charge'), 0) <> 0
+    then
+      raise exception 'invalid_charge' using errcode = '22023';
+    end if;
+    v_to := platform_private.json_time(v_charge -> 'lines' -> 0, 'period_end', 'invalid_charge');
+    v_main_line := false;
+    for v_line in select e.value from jsonb_array_elements(v_charge -> 'lines') e loop
+      if v_line ->> 'kind' not in ('period', 'extra')
+        or platform_private.json_time(v_line, 'period_start', 'invalid_charge') is distinct from v_from
+        or platform_private.json_time(v_line, 'period_end', 'invalid_charge') is distinct from v_to
+      then
+        raise exception 'invalid_charge' using errcode = '22023';
+      end if;
+      if platform_private.json_whole(v_line, 'rental', 'invalid_charge') = 0
+        and v_line ->> 'kind' = 'period'
+      then
+        v_main_line := true;
+      end if;
+    end loop;
+    if v_to is null or v_to <= v_from or not v_main_line then
+      raise exception 'invalid_charge' using errcode = '22023';
+    end if;
+    v_from := v_to;
+  end loop;
+  if v_from is distinct from v_new_end then
+    raise exception 'invalid_charge' using errcode = '22023';
+  end if;
+  if not exists (
+    select 1 from platform.rentals n
+    where n.id = p_rental_id and n.tenant_id = p_tenant_id and n.order_id = p_order_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  -- 1. Unlocked: the rental and the extras that end with it (the named one
+  -- first, then the extras by position: the charge lines' indexes), their
+  -- live reservations and blocks, and each block's new period.
+  select coalesce(array_agg(n.id order by (n.id <> p_rental_id), n.position, n.id), '{}')
+  into v_rentals
+  from platform.rentals n
+  where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
+    and (n.id = p_rental_id or (n.parent_rental_id = p_rental_id and n.ends_at = v_was_end
+      -- An extra still reserved or out: one returned on its own stays as it is
+      -- (review of PR 102).
+      and exists (
+        select 1 from platform.reservations x
+        where x.rental_id = n.id and x.state in ('reserved', 'out'))));
+  if p_rental_id <> all (v_rentals) then
+    return jsonb_build_object('ok', false, 'reason', 'not_extendable');
+  end if;
+  -- A staff price change on a rental it extends carries on, the same
+  -- percentage off the added time, without asking (Mark, 4 Dec 2026,
+  -- decision 2): each extension line of such a rental keeps it (or, with
+  -- staff_can_change_price, makes a new one); the source is the change on
+  -- its charges that are not void (header, item 1c).
+  perform platform_private.set_price_change_rules(p_tenant_id, p_order_id, v_rentals, null, '{}');
+  if exists (
+    select 1 from platform.rentals n where n.id = any (v_rentals) and n.ends_at <> v_was_end
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  if exists (
+    select 1 from unnest(v_rentals) t(id)
+    where not exists (
+      select 1 from platform.reservations r
+      where r.rental_id = t.id and r.state in ('reserved', 'out'))
+  ) or exists (
+    select 1 from platform.reservations r where r.rental_id = any (v_rentals) and r.state = 'held'
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_extendable');
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(v_charges) c, jsonb_array_elements(c.value -> 'lines') e
+    where (e.value ->> 'rental')::bigint >= cardinality(v_rentals)
+  ) then
+    raise exception 'invalid_charge' using errcode = '22023';
+  end if;
+  select coalesce(array_agg(r.id order by r.id), '{}'),
+    coalesce(array_agg(r.product_id order by r.id), '{}'),
+    coalesce(array_agg(r.location_id order by r.id), '{}')
+  into v_res, v_products, v_locations
+  from platform.reservations r
+  where r.rental_id = any (v_rentals) and r.state in ('reserved', 'out');
+  select coalesce(array_agg(b.id order by b.id), '{}'),
+    coalesce(array_agg(b.unit_id order by b.id), '{}'),
+    coalesce(array_agg(b.period order by b.id), '{}'),
+    coalesce(array_agg(tstzrange(lower(b.period), v_new_end + (upper(r.block_period) - r.ends_at), '[)')
+      order by b.id), '{}'),
+    coalesce(array_agg(b.reservation_id order by b.id), '{}')
+  into v_blocks, v_units, v_periods, v_new_periods, v_block_res
+  from platform.unit_blocks b
+  join platform.reservations r on r.id = b.reservation_id
+  where b.reservation_id = any (v_res);
+
+  -- 2. Locks: products and places, then the units of the blocks it moves.
+  v_locked := platform_private.lock_order_stock(p_tenant_id, p_order_id, '{}', '{}', '{}');
+  if v_locked is null then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  perform platform_private.lock_units(v_units);
+
+  -- 3. The order's row; settle a run-out hold (a booked order has none).
+  perform 1 from platform.orders o where o.id = p_order_id for no key update;
+  perform platform_private.settle_order_hold(p_tenant_id, p_order_id, clock_timestamp());
+  select o.status into v_status from platform.orders o where o.id = p_order_id;
+  if v_status <> 'booked' then
+    return jsonb_build_object('ok', false, 'reason', 'not_booked');
+  end if;
+
+  -- 4. Read again: everything chosen before the locks.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and r.state in ('held', 'reserved', 'out') and r.id <> all (v_locked)
+  ) or v_rentals is distinct from (
+    select coalesce(array_agg(n.id order by (n.id <> p_rental_id), n.position, n.id), '{}')
+    from platform.rentals n
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
+      and (n.id = p_rental_id or (n.parent_rental_id = p_rental_id and n.ends_at = v_was_end
+        and exists (
+          select 1 from platform.reservations x
+          where x.rental_id = n.id and x.state in ('reserved', 'out'))))
+  ) or exists (
+    select 1 from platform.rentals n where n.id = any (v_rentals) and n.ends_at <> v_was_end
+  ) or v_res is distinct from (
+    select coalesce(array_agg(r.id order by r.id), '{}') from platform.reservations r
+    where r.rental_id = any (v_rentals) and r.state in ('reserved', 'out')
+  ) or exists (
+    select 1 from platform.reservations r where r.rental_id = any (v_rentals) and r.state = 'held'
+  ) or (
+    select count(*) from platform.unit_blocks b where b.reservation_id = any (v_res)
+  ) <> cardinality(v_blocks) or exists (
+    select 1
+    from unnest(v_blocks, v_units, v_periods) t(id, u, p)
+    left join platform.unit_blocks b on b.id = t.id
+    where b.id is null or b.unit_id <> t.u or b.period <> t.p
+  ) or exists (
+    -- Under the unit locks: each unit is still the product and place its
+    -- reservation names (a move_unit() needs the unit's lock).
+    select 1
+    from unnest(v_units, v_block_res) t(u, r)
+    join platform.reservations x on x.id = t.r
+    where not exists (
+      select 1 from platform.units u
+      where u.id = t.u and u.product_id = x.product_id and u.location_id = x.location_id)
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+
+  perform 1 from platform.units u where u.id = any (v_units) order by u.id for key share;
+
+  -- 5. Write: rentals, reservations, blocks, then the charges.
+  begin
+    perform 1 from platform.rentals n where n.id = any (v_rentals) order by n.id for no key update;
+    perform 1 from platform.reservations r where r.id = any (v_res) order by r.id for update;
+    -- Holds that have run out on these products go first: their blocks would
+    -- meet the longer ones at the constraint.
+    perform platform_private.expire_holds(p_tenant_id, v_products, v_locations, now());
+    -- The booking in the way, by name: not this rental's own blocks, not a
+    -- hold that has run out.
+    select r.booking_id, o.number, b.reservation_id is null as downtime into v_in_way
+    from unnest(v_units, v_new_periods, v_blocks) t(u, p, id)
+    join platform.unit_blocks b on b.unit_id = t.u and b.period && t.p and b.id <> all (v_blocks)
+    left join platform.reservations r on r.id = b.reservation_id
+    left join platform.orders o on o.id = r.booking_id
+    where not (b.kind = 'hold' and r.state = 'held' and r.hold_expires_at <= now())
+    order by lower(b.period), b.id
+    limit 1;
+    if found then
+      return jsonb_build_object(
+        'ok', false, 'reason', 'unit_taken', 'downtime', v_in_way.downtime,
+        'order_id', v_in_way.booking_id, 'order_number', v_in_way.number);
+    end if;
+
+    update platform.rentals n set ends_at = v_new_end where n.id = any (v_rentals);
+    update platform.reservations r
+    set ends_at = v_new_end,
+      block_period = tstzrange(lower(r.block_period), v_new_end + (upper(r.block_period) - r.ends_at), '[)')
+    where r.id = any (v_res);
+    update platform.unit_blocks b set period = t.p
+    from unnest(v_blocks, v_new_periods) t(id, p)
+    where b.id = t.id;
+
+    select coalesce(array_agg(c.id), '{}') into v_before
+    from platform.order_charges c where c.tenant_id = p_tenant_id and c.order_id = p_order_id;
+    perform platform_private.store_charges(
+      p_tenant_id, p_order_id, v_currency, v_charges, v_rentals, cardinality(v_rentals), true,
+      array['extension']);
+    select coalesce(array_agg(c.id order by c.due_at, c.id), '{}') into v_charge_ids
+    from platform.order_charges c
+    where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.id <> all (v_before);
+
+    perform platform_private.audit(
+      p_tenant_id, 'bookings', p_order_id::text, 'extend', null,
+      jsonb_build_object(
+        'rental_ids', to_jsonb(v_rentals), 'reservation_ids', to_jsonb(v_res),
+        'was_ends_at', v_was_end, 'ends_at', v_new_end, 'charge_ids', to_jsonb(v_charge_ids)));
+  exception
+    when exclusion_violation then
+      return jsonb_build_object('ok', false, 'reason', 'unit_taken');
+    when sqlstate 'P0001' then
+      return jsonb_build_object('ok', false, 'reason', sqlerrm);
+  end;
+
+  return jsonb_build_object(
+    'ok', true, 'order_id', p_order_id,
+    'state', platform_private.order_state(p_tenant_id, p_order_id),
+    'rental_ids', to_jsonb(v_rentals), 'ends_at', v_new_end, 'charge_ids', to_jsonb(v_charge_ids));
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
+revoke all on function platform.extend_rental(uuid, uuid, uuid, jsonb) from public, anon;
+grant execute on function platform.extend_rental(uuid, uuid, uuid, jsonb)
+  to authenticated, service_role;
+alter function platform.extend_rental(uuid, uuid, uuid, jsonb) set lock_timeout = '6s';
+
+-- 9. return_early --------------------------------------------------------------------------------
+-- As 20261203000100 left it (guard above; its description is there), with
+-- the choice for a rental with a staff price change (Mark, 4 Dec 2026,
+-- decision 2): "price_change" keep, recalculate (the default on the page)
+-- or new, and for the last two one difference charge. A rental with a
+-- change returned early without a choice answers price_change_choice_needed.
+-- p_request: { "returned_at", "charge", "price_change", "charges" }
+create or replace function platform.return_early(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_rental_id uuid,
+  p_request jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_choice text;
+  v_difference jsonb;
+  v_has_change boolean := false;
+  v_caller text := platform_private.status_caller(p_tenant_id, p_order_id, 'work');
+  v_key text;
+  v_sent_at timestamptz;
+  v_charge jsonb;
+  v_line jsonb;
+  v_leftover text;
+  v_rentals uuid[];
+  v_target uuid[];
+  v_units uuid[];
+  v_locked uuid[];
+  v_status text;
+  v_currency text;
+  v_main record;
+  v_now timestamptz;
+  v_at timestamptz;
+  v_index bigint;
+  v_block record;
+  v_end timestamptz;
+  v_clipped uuid[] := '{}';
+  v_before uuid[];
+  v_charge_id uuid;
+  v_return_id uuid := gen_random_uuid();
+  v_closed uuid[];
+  v_credit bigint;
+begin
+  if v_caller <> 'ok' then
+    return jsonb_build_object('ok', false, 'reason', v_caller);
+  end if;
+  if p_rental_id is null or p_request is null or jsonb_typeof(p_request) <> 'object' then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  for v_key in select jsonb_object_keys(p_request) loop
+    if v_key not in ('returned_at', 'charge', 'price_change', 'charges') then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end loop;
+  v_sent_at := platform_private.json_time(p_request, 'returned_at', 'invalid_request');
+  v_charge := p_request -> 'charge';
+  -- A rental with a staff price change, returned early (Mark, 4 Dec 2026,
+  -- decision 2): "price_change" is the choice for the days used: "keep"
+  -- (the same percentage off: the early_return charge alone, as before),
+  -- "recalculate" (the standard price: a difference charge taking back
+  -- what was charged for the time used and billing it at list, its period
+  -- line marked price_change_dropped) or "new" (a new price, the same
+  -- shape with the period line a new change, needing
+  -- staff_can_change_price). "charges" is that one difference charge.
+  v_choice := p_request ->> 'price_change';
+  v_difference := p_request -> 'charges';
+  if (p_request ? 'price_change' and (jsonb_typeof(p_request -> 'price_change') <> 'string'
+      or v_choice not in ('keep', 'recalculate', 'new')))
+    or (v_difference is not null and (jsonb_typeof(v_difference) <> 'array'
+      or jsonb_array_length(v_difference) <> 1
+      or v_choice is distinct from 'recalculate' and v_choice is distinct from 'new'))
+    or (v_choice in ('recalculate', 'new') and v_difference is null)
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  if jsonb_typeof(v_charge) is distinct from 'object' then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
+  perform platform_private.store_charges(
+    p_tenant_id, p_order_id, v_currency, jsonb_build_array(v_charge), null, 200, false,
+    array['early_return']);
+  if v_difference is not null then
+    perform platform_private.store_charges(
+      p_tenant_id, p_order_id, v_currency, v_difference, null, 200, false, array['difference']);
+    -- Its lines: credits (what was charged for the time used, taken back)
+    -- and the main rental's period line for the time used, marked as the
+    -- choice says.
+    if exists (
+      select 1 from jsonb_array_elements(v_difference -> 0 -> 'lines') e
+      where e.value ->> 'kind' not in ('credit', 'period')
+        or (e.value ->> 'kind' = 'period' and (
+          e.value -> 'rental' is distinct from '0'::jsonb
+          or (v_choice = 'recalculate' and e.value -> 'price_change_dropped' is distinct from 'true'::jsonb)
+          or (v_choice = 'new' and e.value -> 'price_changed' is distinct from 'true'::jsonb)))
+    ) or (
+      select count(*) from jsonb_array_elements(v_difference -> 0 -> 'lines') e
+      where e.value ->> 'kind' = 'period') <> 1
+    then
+      raise exception 'invalid_charge' using errcode = '22023';
+    end if;
+  end if;
+  v_leftover := v_charge -> 'snapshot' -> 'rental_change' ->> 'leftover';
+  if v_leftover is null
+    or v_leftover not in ('credit', 'refund', 'no_charge')
+    or platform_private.json_int(v_charge, 'total', 'invalid_charge') > 0
+    -- "No charge": the shop keeps the unused part, so the charge is 0
+    -- (review of PR 102).
+    or (v_leftover = 'no_charge' and platform_private.json_int(v_charge, 'total', 'invalid_charge') <> 0)
+    or exists (
+      select 1 from jsonb_array_elements(coalesce(v_charge -> 'lines', '[]'::jsonb)) e
+      where e.value ->> 'kind' <> 'credit')
+  then
+    raise exception 'invalid_charge' using errcode = '22023';
+  end if;
+  if not platform_private.rental_change_allowed(p_tenant_id, 'leftover', v_leftover) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  if not exists (
+    select 1 from platform.rentals n
+    where n.id = p_rental_id and n.tenant_id = p_tenant_id and n.order_id = p_order_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  -- 1. Unlocked: the rental and its extras that are out, the named one
+  -- first, then the extras by position (the charge's line indexes).
+  select coalesce(array_agg(n.id order by (n.id <> p_rental_id), n.position, n.id), '{}')
+  into v_rentals
+  from platform.rentals n
+  where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
+    and (n.id = p_rental_id or n.parent_rental_id = p_rental_id)
+    and exists (select 1 from platform.reservations r where r.rental_id = n.id and r.state = 'out');
+
+  -- 2. Locks: products and places, then the units of the blocks it ends.
+  v_locked := platform_private.lock_order_stock(p_tenant_id, p_order_id, '{}', '{}', '{}');
+  if v_locked is null then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  select coalesce(array_agg(r.id order by r.id), '{}') into v_target
+  from platform.reservations r
+  where r.rental_id = any (v_rentals) and r.state = 'out';
+  select coalesce(array_agg(distinct b.unit_id), '{}') into v_units
+  from platform.unit_blocks b where b.reservation_id = any (v_target);
+  perform platform_private.lock_units(v_units);
+
+  -- 3. The order's row; settle a run-out hold.
+  perform 1 from platform.orders o where o.id = p_order_id for no key update;
+  perform platform_private.settle_order_hold(p_tenant_id, p_order_id, clock_timestamp());
+
+  -- 4. Read again.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and r.state in ('held', 'reserved', 'out') and r.id <> all (v_locked)
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  select o.status into v_status from platform.orders o where o.id = p_order_id;
+  if v_status <> 'booked' then
+    return jsonb_build_object('ok', false, 'reason', 'not_booked');
+  end if;
+  if v_rentals is distinct from (
+    select coalesce(array_agg(n.id order by (n.id <> p_rental_id), n.position, n.id), '{}')
+    from platform.rentals n
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
+      and (n.id = p_rental_id or n.parent_rental_id = p_rental_id)
+      and exists (
+        select 1 from platform.reservations r where r.rental_id = n.id and r.state = 'out')
+  ) or v_target is distinct from (
+    select coalesce(array_agg(r.id order by r.id), '{}') from platform.reservations r
+    where r.rental_id = any (v_rentals) and r.state = 'out'
+  ) or v_units is distinct from (
+    select coalesce(array_agg(distinct b.unit_id), '{}')
+    from platform.unit_blocks b where b.reservation_id = any (v_target)
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  if p_rental_id <> all (v_rentals) then
+    return jsonb_build_object('ok', false, 'reason', 'not_out');
+  end if;
+  -- The rentals it returns early with their changes: it makes them
+  -- shorter, so a change may be dropped there without the permission
+  -- (decision 2). The main rental's change needs the choice.
+  perform platform_private.set_price_change_rules(
+    p_tenant_id, p_order_id, v_rentals, null, v_rentals);
+  v_has_change := (
+    nullif(current_setting('platform.price_change_rules', true), '')::jsonb
+  ) ? p_rental_id::text;
+  if v_has_change and v_choice is null then
+    return jsonb_build_object('ok', false, 'reason', 'price_change_choice_needed');
+  end if;
+  if not v_has_change and v_choice is not null then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+
+  select n.ends_at, n.picked_up_at into v_main from platform.rentals n where n.id = p_rental_id;
+  v_now := clock_timestamp();
+  v_at := coalesce(v_sent_at, v_now);
+  if v_at > v_now then
+    return jsonb_build_object('ok', false, 'reason', 'in_the_future');
+  end if;
+  if exists (
+    select 1 from platform.rentals n
+    where n.id = any (v_rentals) and n.picked_up_at is not null and n.picked_up_at > v_at
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'before_pickup');
+  end if;
+  if v_at >= v_main.ends_at then
+    return jsonb_build_object('ok', false, 'reason', 'not_early');
+  end if;
+  -- Each credit line takes back part of a period of one of the rentals
+  -- returned, from the return time on.
+  for v_line in select e.value from jsonb_array_elements(coalesce(v_charge -> 'lines', '[]'::jsonb)) e loop
+    v_index := platform_private.json_whole(v_line, 'rental', 'invalid_charge');
+    if v_index is null or v_index >= cardinality(v_rentals)
+      or platform_private.json_time(v_line, 'period_start', 'invalid_charge') < v_at
+      or platform_private.json_time(v_line, 'period_end', 'invalid_charge') > (
+        select n.ends_at from platform.rentals n where n.id = v_rentals[v_index + 1])
+    then
+      raise exception 'invalid_charge' using errcode = '22023';
+    end if;
+  end loop;
+
+  perform 1 from platform.units u where u.id = any (v_units) order by u.id for key share;
+
+  -- 5. Write: rentals, reservations, blocks, then the charge.
+  begin
+    perform 1 from platform.rentals n where n.id = any (v_rentals) order by n.id for no key update;
+    perform 1 from platform.reservations r where r.id = any (v_target) order by r.id for update;
+
+    for v_block in
+      select b.id, b.unit_id, b.period, upper(r.block_period) - r.ends_at as buffer_after
+      from platform.unit_blocks b
+      join platform.reservations r on r.id = b.reservation_id
+      where b.reservation_id = any (v_target)
+      order by hashtext(b.unit_id::text), b.unit_id
+    loop
+      v_end := platform_private.block_end_at(v_block.id, v_at, v_block.buffer_after);
+      if v_end < v_at + v_block.buffer_after then
+        v_clipped := v_clipped || v_block.unit_id;
+      end if;
+      if upper_inf(v_block.period) or v_end <> upper(v_block.period) then
+        update platform.unit_blocks b set period = tstzrange(lower(b.period), v_end, '[)')
+        where b.id = v_block.id;
+      end if;
+    end loop;
+    update platform.reservations r set state = 'returned' where r.id = any (v_target);
+
+    select coalesce(array_agg(c.id), '{}') into v_before
+    from platform.order_charges c where c.tenant_id = p_tenant_id and c.order_id = p_order_id;
+    perform platform_private.store_charges(
+      p_tenant_id, p_order_id, v_currency, jsonb_build_array(v_charge), v_rentals,
+      cardinality(v_rentals), true, array['early_return']);
+    select c.id into v_charge_id
+    from platform.order_charges c
+    where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.id <> all (v_before);
+    -- The choice for the days used: the difference charge (recalculate or
+    -- new), each line checked against the rental's rule by store_charges();
+    -- "keep" is said in History here, as a kept change is elsewhere.
+    if v_difference is not null then
+      perform platform_private.store_charges(
+        p_tenant_id, p_order_id, v_currency, v_difference, v_rentals,
+        cardinality(v_rentals), true, array['difference']);
+    elsif v_choice = 'keep' then
+      perform platform_private.audit(
+        p_tenant_id, 'bookings', p_order_id::text, 'price_change_kept', null,
+        jsonb_build_object(
+          'rental_id', p_rental_id,
+          'percent_bp', round((current_setting('platform.price_change_rules', true)::jsonb
+            -> p_rental_id::text ->> 'num')::numeric * 10000
+            / (current_setting('platform.price_change_rules', true)::jsonb
+            -> p_rental_id::text ->> 'den')::numeric)::integer));
+    end if;
+
+    -- The billed periods left unused: closed at the return time
+    -- (revert_return() opens them again by that time).
+    with closed as (
+      update platform.order_lines l set closed_at = v_at
+      from platform.order_charges c
+      where c.id = l.charge_id and c.status <> 'void' and l.rental_id = any (v_rentals)
+        and l.kind in ('period', 'extra') and l.closed_at is null and l.period_end > v_at
+      returning l.id
+    )
+    select coalesce(array_agg(closed.id order by closed.id), '{}') into v_closed from closed;
+
+    update platform.rentals n
+    set returned_at = v_at, returned_by = platform_private.app_uid(),
+      return_id = v_return_id, return_charge_id = v_charge_id
+    where n.id = any (v_rentals);
+
+    perform platform_private.audit(
+      p_tenant_id, 'bookings', p_order_id::text, 'return_early', null,
+      jsonb_build_object(
+        'rental_ids', to_jsonb(v_rentals), 'reservation_ids', to_jsonb(v_target),
+        'returned_at', v_at, 'charge_id', v_charge_id, 'leftover', v_leftover,
+        'total', (v_charge ->> 'total'), 'closed_line_ids', to_jsonb(v_closed),
+        'clipped_unit_ids', to_jsonb(v_clipped), 'price_change', v_choice));
+  exception
+    when sqlstate 'P0001' then
+      return jsonb_build_object('ok', false, 'reason', sqlerrm);
+  end;
+
+  v_credit := ((platform_private.order_money_core(p_tenant_id, p_order_id)) ->> 'credit')::bigint;
+  return jsonb_build_object(
+    'ok', true, 'order_id', p_order_id,
+    'state', platform_private.order_state(p_tenant_id, p_order_id),
+    'rental_ids', to_jsonb(v_rentals), 'returned_at', v_at, 'charge_id', v_charge_id,
+    'clipped_unit_ids', to_jsonb(v_clipped),
+    'refund_due', case when v_leftover = 'refund'
+      then least(v_credit, -platform_private.json_int(v_charge, 'total', 'invalid_charge'))
+      else 0 end);
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
+revoke all on function platform.return_early(uuid, uuid, uuid, jsonb) from public, anon;
+grant execute on function platform.return_early(uuid, uuid, uuid, jsonb)
+  to authenticated, service_role;
+alter function platform.return_early(uuid, uuid, uuid, jsonb) set lock_timeout = '6s';

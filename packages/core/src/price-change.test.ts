@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { priceChangeOff } from "./price-change";
+import { priceChangeOff, spreadPriceChange } from "./price-change";
 
 const b = (n: number) => BigInt(n);
 
@@ -25,5 +25,31 @@ describe("priceChangeOff", () => {
     expect(() => priceChangeOff(b(100), { num: b(1), den: b(0) })).toThrow(
       RangeError,
     );
+  });
+});
+
+describe("never a free period (Mark, 4 Dec 2026)", () => {
+  it("a ratio that rounds to the whole price leaves one minor unit; a change of all of it takes all", () => {
+    // 1 off 1 at 99.99% rounds to 1: capped at 0 off.
+    expect(priceChangeOff(b(1), { num: b(9_999), den: b(10_000) })).toBe(b(0));
+    expect(priceChangeOff(b(3), { num: b(5), den: b(6) })).toBe(b(2));
+    expect(priceChangeOff(b(500), { num: b(1), den: b(1) })).toBe(b(500));
+  });
+});
+
+describe("spreadPriceChange (decision 1: the same percentage off each month)", () => {
+  it("฿22,500 at ฿9,000 / ฿9,000 / ฿4,500 changed to ฿5,000: ฿2,000 / ฿2,000 / ฿1,000 paid", () => {
+    const prices = [b(900_000), b(900_000), b(450_000)];
+    const offs = spreadPriceChange(prices, b(2_250_000 - 500_000));
+    expect(offs.map((o, i) => prices[i] - o)).toEqual([b(200_000), b(200_000), b(100_000)]);
+  });
+
+  it("the last month takes the rounding, the total off exact", () => {
+    const prices = [b(930_000), b(930_000), b(390_000)];
+    const off = b(2_250_000 - 500_000);
+    const offs = spreadPriceChange(prices, off);
+    expect(offs.reduce((s, o) => s + o, b(0))).toBe(off);
+    // 22.22% paid each month, rounded half up: 206,667 / 206,667 / the rest.
+    expect(prices.map((p, i) => p - offs[i])).toEqual([b(206_667), b(206_667), b(86_666)]);
   });
 });

@@ -920,3 +920,75 @@ describe("the order's own deposit and the combined entry (review of PR 110)", ()
     });
   });
 });
+
+// Mark, 4 Dec 2026, decision 1: a staff price change on a long rental is
+// shown as ONE line for the whole rental ("75 days, ฿5,000"); billing stays
+// monthly (the charges keep their months).
+function charge(
+  id: string,
+  more: { kind: string; total: number; due_at?: string },
+): OrderViewRead["charges"][number] {
+  return {
+    id,
+    kind: more.kind,
+    status: "open",
+    due_at: more.due_at ?? null,
+    priced_at: "2026-11-25T03:00:00Z",
+    created_at: "2026-11-25T03:00:00Z",
+    total: more.total,
+    rate_groups: [],
+  } as OrderViewRead["charges"][number];
+}
+
+describe("a changed long rental shown as one line", () => {
+  const month = (id: string, charge: string, start: string, end: string, amount: number, list: number) =>
+    line(id, charge, "r1", {
+      period_start: start,
+      period_end: end,
+      amount,
+      list_price: list,
+      price_changed: true,
+      override_reason: "Long stay",
+    });
+
+  it("three month lines at ฿2,000 / ฿2,000 / ฿1,000 (list ฿22,500) are one line of ฿5,000 over the 75 days", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1", { starts_at: "2026-12-05T03:00:00Z", ends_at: "2027-02-18T03:00:00Z" })],
+        lines: [
+          month("l1", "c1", "2026-12-05T03:00:00Z", "2027-01-04T03:00:00Z", 200000, 900000),
+          month("l2", "c2", "2027-01-04T03:00:00Z", "2027-02-03T03:00:00Z", 200000, 900000),
+          month("l3", "c3", "2027-02-03T03:00:00Z", "2027-02-18T03:00:00Z", 100000, 450000),
+        ],
+        charges: [
+          charge("c1", { kind: "booking", total: 200000 }),
+          charge("c2", { kind: "period", total: 200000, due_at: "2027-01-04T03:00:00Z" }),
+          charge("c3", { kind: "period", total: 100000, due_at: "2027-02-03T03:00:00Z" }),
+        ],
+      }),
+      NOW,
+    );
+    const periods = view.rentals[0].lines.filter((l) => l.kind === "period");
+    expect(periods).toHaveLength(1);
+    expect(periods[0]).toMatchObject({
+      amount: 500000,
+      listPrice: 2250000,
+      overrideReason: "Long stay",
+      period: { n: null, startsAt: "2026-12-05T03:00:00Z", endsAt: "2027-02-18T03:00:00Z" },
+    });
+  });
+
+  it("a long rental with no price change keeps its months", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [rental("r1")],
+        lines: [
+          line("l1", "c1", "r1", { period_end: "2026-11-28T03:00:00Z" }),
+          line("l2", "c2", "r1", { period_start: "2026-11-28T03:00:00Z" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(view.rentals[0].lines.filter((l) => l.kind === "period")).toHaveLength(2);
+  });
+});

@@ -25,6 +25,7 @@ import {
   swapOptions,
   swapRental,
   type AddOption,
+  type SentPriceChoice,
 } from "@/app/[tenant]/orders/[id]/change-actions";
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ import type {
   EditReturnPreview,
   ExtensionPreview,
   LatePreview,
+  SpecialPrice,
   SwapPreview,
   SwapUnit,
 } from "@/lib/order-changes";
@@ -641,6 +643,12 @@ function SwapBody(p: Inner & { rental: RentalView }) {
       </label>
       {x && (
         <div data-testid="swap-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+          {x.samePrice && (
+            // Decision 3: a bike of the same price only changes the vehicle.
+            <p className="text-sm" data-testid="swap-same-price">
+              {t("swap.samePrice")}
+            </p>
+          )}
           <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
           <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
           <Row label={t("swap.total")} value={p.f.money(x.total)} strong />
@@ -689,9 +697,13 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
   const at = picked ?? "now";
   const shownAt = picked ?? p.now.toISOString();
   const [leftover, setLeftover] = useState<LeftoverChoice | null>(null);
+  const [special, setSpecial] = useState<SpecialChoice>({ kind: "recalculate" });
+  const sentSpecial = sentChoiceOf(special, p.order.currency);
   const preview = usePreview<{ preview: EarlyPreview }>(
-    () => previewReturnEarly(p.slug, p.order.id, p.rental.id, at, leftover),
-    [at, leftover],
+    sentSpecial === null
+      ? null
+      : () => previewReturnEarly(p.slug, p.order.id, p.rental.id, at, leftover, sentSpecial),
+    [at, leftover, JSON.stringify(sentSpecial)],
   );
   const x = preview.value?.preview;
   const allowed = x ? leftoverChoices(x.options, may) : [];
@@ -722,12 +734,25 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
           </select>
         </Field>
       )}
+      {x?.special && (
+        <SpecialPriceChoice
+          special={x.special}
+          value={special}
+          onChange={setSpecial}
+          mayChangePrice={may.change_price}
+          f={p.f}
+          currency={p.order.currency}
+        />
+      )}
       <div data-testid="early-preview" className="rounded-lg border p-3">
         {!x ? (
           <span className="text-sm text-muted-foreground">{t("pricing")}</span>
         ) : (
           <>
             <Row label={t("early.unused")} value={p.f.money(x.credit)} strong />
+            {x.difference !== undefined && x.difference !== 0 && (
+              <Row label={t("special.difference")} value={p.f.money(x.difference)} />
+            )}
             <p className="mt-1 text-xs text-muted-foreground">
               {t(`early.then.${chosen ?? "credit"}`)}
             </p>
@@ -738,12 +763,15 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
       <Footer
         label={t("early.confirm")}
         busy={p.busy}
-        disabled={!x || !chosen}
+        disabled={!x || !chosen || sentSpecial === null}
         testId="early-confirm"
         onBack={p.onClose}
         onConfirm={() =>
           chosen &&
-          p.submit(() => returnEarly(p.slug, p.order.id, p.rental.id, at, chosen))
+          sentSpecial !== null &&
+          p.submit(() =>
+            returnEarly(p.slug, p.order.id, p.rental.id, at, chosen, sentSpecial),
+          )
         }
       />
     </>
@@ -967,11 +995,21 @@ function DatesBody(p: Inner) {
       return d.startsAt !== r.pickupAt || d.endsAt !== r.returnAt;
     });
   const valid = asked.every((d) => Date.parse(d.endsAt) > Date.parse(d.startsAt));
-  const preview = usePreview<{ total: number; was: number }>(
-    asked.length > 0 && valid
-      ? () => previewChangeDates(p.slug, p.order.id, asked)
+  // A shorter rental with a special price: what to do with it (decision 2),
+  // one choice per rental the preview names.
+  const [specials, setSpecials] = useState<Record<string, SpecialChoice>>({});
+  const sentSpecials: Record<string, SentPriceChoice> = {};
+  let specialsValid = true;
+  for (const [rentalId, choice] of Object.entries(specials)) {
+    const sent = sentChoiceOf(choice, p.order.currency);
+    if (sent === null) specialsValid = false;
+    else sentSpecials[rentalId] = sent;
+  }
+  const preview = usePreview<{ total: number; was: number; special: SpecialPrice[] }>(
+    asked.length > 0 && valid && specialsValid
+      ? () => previewChangeDates(p.slug, p.order.id, asked, sentSpecials)
       : null,
-    [JSON.stringify(asked)],
+    [JSON.stringify(asked), JSON.stringify(sentSpecials)],
   );
   const x = preview.value;
   return (
@@ -1018,6 +1056,17 @@ function DatesBody(p: Inner) {
         </div>
       ))}
       {!valid && <p className="text-sm text-destructive">{t("dates.endAfterStart")}</p>}
+      {x?.special.map((sp) => (
+        <SpecialPriceChoice
+          key={sp.rentalId}
+          special={sp}
+          value={specials[sp.rentalId] ?? { kind: "recalculate" }}
+          onChange={(v) => setSpecials((now) => ({ ...now, [sp.rentalId]: v }))}
+          mayChangePrice={mayOf(p.read).change_price}
+          f={p.f}
+          currency={p.order.currency}
+        />
+      ))}
       {x && (
         <div data-testid="dates-preview" className="flex flex-col gap-1 rounded-lg border p-3">
           <Row label={t("dates.was")} value={p.f.money(x.was)} />
@@ -1028,12 +1077,105 @@ function DatesBody(p: Inner) {
       <Footer
         label={t("dates.confirm")}
         busy={p.busy}
-        disabled={asked.length === 0 || !valid || !x}
+        disabled={asked.length === 0 || !valid || !x || !specialsValid}
         testId="dates-confirm"
         onBack={p.onClose}
-        onConfirm={() => p.submit(() => changeDates(p.slug, p.order.id, asked))}
+        onConfirm={() => p.submit(() => changeDates(p.slug, p.order.id, asked, sentSpecials))}
       />
     </>
+  );
+}
+
+// ------------------------------------------------------------ special price
+
+type SpecialChoice =
+  | { kind: "recalculate" }
+  | { kind: "keep" }
+  | { kind: "new"; amount: string; reason: string };
+
+/** The choice as the action takes it; null while a new price is not a number yet. */
+function sentChoiceOf(choice: SpecialChoice, currency: string): SentPriceChoice | null {
+  if (choice.kind !== "new") return choice.kind;
+  const minor = parseMoney(choice.amount, currency);
+  return minor === null ? null : { amount: minor, reason: choice.reason };
+}
+
+/**
+ * A rental with a staff price change made shorter (Mark, 4 Dec 2026,
+ * decision 2): "This rental has a special price (฿X for N days, P% off)."
+ * Recalculate at the standard price for the days used (the default), keep
+ * the same percentage off, or set a new price (members who may change a
+ * price only; a reason optional, as on New order).
+ */
+function SpecialPriceChoice({
+  special,
+  value,
+  onChange,
+  mayChangePrice,
+  f,
+  currency,
+}: {
+  special: SpecialPrice;
+  value: SpecialChoice;
+  onChange: (v: SpecialChoice) => void;
+  mayChangePrice: boolean;
+  f: OrderFormat;
+  currency: string;
+}) {
+  const t = useTranslations("OrderChanges.special");
+  const ids = useId();
+  const options: SpecialChoice["kind"][] = mayChangePrice
+    ? ["recalculate", "keep", "new"]
+    : ["recalculate", "keep"];
+  return (
+    <fieldset className="flex flex-col gap-1 rounded-lg border p-3" data-testid="special-price">
+      <legend className="px-1 text-sm font-medium">
+        {t("intro", {
+          amount: f.money(special.amount),
+          days: special.days,
+          percent: f.percent(special.percentBp),
+        })}
+      </legend>
+      {options.map((kind) => (
+        <label key={kind} className="flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name={`${ids}-special`}
+            checked={value.kind === kind}
+            onChange={() =>
+              onChange(kind === "new" ? { kind, amount: "", reason: "" } : { kind })
+            }
+          />
+          {t(kind)}
+        </label>
+      ))}
+      {value.kind === "new" && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Field label={t("amount")} htmlFor={`${ids}-amount`}>
+            <input
+              id={`${ids}-amount`}
+              inputMode="decimal"
+              className={inputClass}
+              value={value.amount}
+              onChange={(e) => onChange({ ...value, amount: e.target.value })}
+            />
+          </Field>
+          <Field label={t("reason")} htmlFor={`${ids}-reason`}>
+            <input
+              id={`${ids}-reason`}
+              className={inputClass}
+              maxLength={500}
+              value={value.reason}
+              onChange={(e) => onChange({ ...value, reason: e.target.value })}
+            />
+          </Field>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {value.kind === "recalculate" ? t("recalculateNote") : value.kind === "keep" ? t("keepNote") : t("newNote")}
+      </p>
+      <span className="sr-only">{currency}</span>
+    </fieldset>
   );
 }
 

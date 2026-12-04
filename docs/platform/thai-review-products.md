@@ -2162,3 +2162,22 @@ After the review of PR 110: a staff price change carried by a re-price, in Histo
 | --- | --- | --- |
 | `OrderActions.history.event.price_change_kept` | Price change kept | คงการเปลี่ยนราคาไว้ |
 | `OrderActions.history.priceChangeKept` | Price change kept ({percent} off) | คงการเปลี่ยนราคาไว้ (ลด {percent}) |
+
+## Order follow-ups: a special price made shorter, same-price swaps (4 Dec 2026)
+
+After the re-check of PR 110 (Mark's decisions of 4 Dec 2026): the choice when a rental with a special price gets shorter, the same-price swap, and a dropped change in History. 12 strings.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.special.intro` | This rental has a special price ({amount} for {days} days, {percent} off). | รายการเช่านี้มีราคาพิเศษ ({amount} สำหรับ {days} วัน ลด {percent}) |
+| `OrderChanges.special.recalculate` | Recalculate at the standard price for the days used | คิดใหม่ตามราคาปกติสำหรับวันที่ใช้จริง |
+| `OrderChanges.special.keep` | Keep the special price (the same % off) for the days used | คงราคาพิเศษ (ลดเท่าเดิม) สำหรับวันที่ใช้จริง |
+| `OrderChanges.special.new` | Set a new price | ตั้งราคาใหม่ |
+| `OrderChanges.special.amount` | New price for the days used | ราคาใหม่สำหรับวันที่ใช้จริง |
+| `OrderChanges.special.reason` | Why (optional) | เหตุผล (ไม่บังคับ) |
+| `OrderChanges.special.recalculateNote` | The special price was for the longer rental: the days used are charged at the standard price. | ราคาพิเศษใช้กับการเช่าระยะยาว: วันที่ใช้จริงคิดตามราคาปกติ |
+| `OrderChanges.special.keepNote` | The days used keep the same percentage off. | วันที่ใช้จริงได้ส่วนลดเท่าเดิม |
+| `OrderChanges.special.newNote` | A new price for the days used, kept with your name in History. | ราคาใหม่สำหรับวันที่ใช้จริง บันทึกพร้อมชื่อของคุณในประวัติ |
+| `OrderChanges.special.difference` | For the days used | สำหรับวันที่ใช้จริง |
+| `OrderChanges.swap.samePrice` | Same price: only the vehicle changes. Nothing is charged or credited. | ราคาเท่ากัน: เปลี่ยนเฉพาะรถ ไม่มีการเรียกเก็บหรือคืนเงิน |
+| `OrderActions.history.event.price_change_dropped` | Special price dropped: standard price | ยกเลิกราคาพิเศษ: คิดราคาปกติ |

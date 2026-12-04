@@ -341,7 +341,7 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
       // A long rental's period line is its charge's month; any other
       // period (a short rental, a swap's new bike) has no number.
       period = {
-        n: monthOf.get(l.charge_id) ?? null,
+        n: joinedIds.has(l.id) ? null : (monthOf.get(l.charge_id) ?? null),
         startsAt: l.period_start,
         endsAt: l.period_end,
       };
@@ -372,6 +372,42 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
     };
   };
 
+  // A staff price change on a long rental is shown as ONE line for the
+  // whole rental ("75 days, ฿5,000"; Mark, 4 Dec 2026, decision 1): its
+  // month lines that are not void and not closed, joined, the list price
+  // and the amount added up. Billing stays monthly (Payments keeps the
+  // months). A rental with no change keeps its months.
+  const oneLineForChange = (
+    lines: OrderViewRead["lines"],
+    rentalId: string,
+  ): OrderViewRead["lines"] => {
+    const months = lines.filter(
+      (l) =>
+        l.rental_id === rentalId &&
+        l.kind === "period" &&
+        !l.void &&
+        l.closed_at === null &&
+        l.period_start &&
+        l.period_end,
+    );
+    if (months.length < 2 || !months.some((l) => l.price_changed)) return lines;
+    const first = months[0];
+    const joined: OrderViewRead["lines"][number] = {
+      ...first,
+      period_start: months.reduce((a, l) => (l.period_start! < a ? l.period_start! : a), first.period_start!),
+      period_end: months.reduce((a, l) => (l.period_end! > a ? l.period_end! : a), first.period_end!),
+      amount: months.reduce((sum, l) => sum + l.amount, 0),
+      list_price: months.every((l) => l.list_price !== null)
+        ? months.reduce((sum, l) => sum + (l.list_price ?? 0), 0)
+        : null,
+      override_reason: months.find((l) => l.override_reason)?.override_reason ?? null,
+    };
+    // One line, numbered as no month (it is the whole rental).
+    joinedIds.add(joined.id);
+    return [joined, ...lines.filter((l) => !months.includes(l))];
+  };
+  const joinedIds = new Set<string>();
+
   const openOrder = [
     "held",
     "draft",
@@ -382,9 +418,10 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
   const anyOut = live.some((r) => r.stage === "out");
 
   const rentals: RentalView[] = top.map((r) => {
-    const lines = read.lines
-      .filter((l) => topOf(l.rental_id) === r.id)
-      .map(lineView);
+    const lines = oneLineForChange(
+      read.lines.filter((l) => topOf(l.rental_id) === r.id),
+      r.id,
+    ).map(lineView);
     const actions: RentalAction[] = [];
     if (status !== "archived" && status !== "canceled") {
       if (r.stage === "reserved") actions.push({ action: "pick_up" });

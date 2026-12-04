@@ -2470,7 +2470,8 @@
         "deposit_release": "Deposit hold released",
         "deposit_capture": "Deposit kept",
         "price_changed": "Price changed",
-        "price_change_kept": "Price change kept"
+        "price_change_kept": "Price change kept",
+        "price_change_dropped": "Special price dropped: standard price"
       },
       "returnedLateNothingToPay": "Returned late, nothing to pay",
       "priceChangeKept": "Price change kept ({percent} off)"
@@ -2579,7 +2580,8 @@
       "laterMonths": "{count, plural, one {The later month is} other {The # later months are}} priced again for the new vehicle.",
       "depositHigher": "The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here.",
       "depositLower": "The new vehicle's deposit is {amount} lower. Nothing is moved.",
-      "confirm": "Swap"
+      "confirm": "Swap",
+      "samePrice": "Same price: only the vehicle changes. Nothing is charged or credited."
     },
     "early": {
       "title": "Return {name} early",
@@ -2643,6 +2645,18 @@
       "noUnits": "No other bike of this model is free at this place for these dates.",
       "samePrice": "The same model costs the same: nothing is charged or credited.",
       "confirm": "Set bike"
+    },
+    "special": {
+      "intro": "This rental has a special price ({amount} for {days} days, {percent} off).",
+      "recalculate": "Recalculate at the standard price for the days used",
+      "keep": "Keep the special price (the same % off) for the days used",
+      "new": "Set a new price",
+      "amount": "New price for the days used",
+      "reason": "Why (optional)",
+      "recalculateNote": "The special price was for the longer rental: the days used are charged at the standard price.",
+      "keepNote": "The days used keep the same percentage off.",
+      "newNote": "A new price for the days used, kept with your name in History.",
+      "difference": "For the days used"
     }
   }
 }

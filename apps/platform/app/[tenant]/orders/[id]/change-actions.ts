@@ -31,6 +31,8 @@ import {
   type SwapChoice,
   type SwapPreview,
   type SwapUnit,
+  type PriceChoice,
+  type SpecialPrice,
 } from "@/lib/order-changes";
 import { readProductOrders } from "@/lib/order-data";
 import { assignable, assignOptionsFor, type AssignOptions } from "@/lib/order-assign";
@@ -92,6 +94,44 @@ const outAt = (o: Ctx, rentalId: string, iso: string, at: Date) =>
 
 const bad = (reason = "invalid_request"): { ok: false; refusal: RefusalAnswer } =>
   refused({ ok: false, reason });
+
+/**
+ * A shorter rental's special-price choice as the dialog sent it (Mark, 4 Dec
+ * 2026, decision 2): recalculate (the default), keep, or a new price with
+ * an optional reason. A new price is the database's to refuse to a member
+ * without staff_can_change_price (store_charges(): a new change).
+ */
+export type SentPriceChoice =
+  | "recalculate"
+  | "keep"
+  | { amount: number; reason: string };
+
+function priceChoiceOf(sent: SentPriceChoice | null | undefined): PriceChoice | null {
+  if (sent === undefined || sent === null || sent === "recalculate") return "recalculate";
+  if (sent === "keep") return "keep";
+  if (
+    typeof sent !== "object" ||
+    !Number.isInteger(sent.amount) ||
+    sent.amount < 0 ||
+    typeof sent.reason !== "string" ||
+    sent.reason.trim().length > 500
+  )
+    return null;
+  return { amount: sent.amount, reason: sent.reason.trim() };
+}
+
+function priceChoicesOf(
+  sent: Record<string, SentPriceChoice> | undefined,
+): Map<string, PriceChoice> | null {
+  const map = new Map<string, PriceChoice>();
+  for (const [rentalId, choice] of Object.entries(sent ?? {})) {
+    if (!UUID.test(rentalId)) return null;
+    const clean = priceChoiceOf(choice);
+    if (!clean) return null;
+    map.set(rentalId, clean);
+  }
+  return map;
+}
 
 async function open(
   slug: string,
@@ -410,9 +450,11 @@ export async function previewReturnEarly(
   rentalId: string,
   returnedAt: string,
   leftover: LeftoverChoice | null,
+  priceChoice?: SentPriceChoice | null,
 ): Promise<ActionResult<{ preview: EarlyPreview }>> {
   const at = instant(returnedAt);
-  if (!at) return bad();
+  const price = priceChoiceOf(priceChoice);
+  if (!at || !price) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const settings = await readChangeSettings(o.ctx);
@@ -420,7 +462,13 @@ export async function previewReturnEarly(
     leftover && settings.leftoverOptions.includes(leftover)
       ? leftover
       : settings.leftoverDefault;
-  const built = await earlyReturnFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at), choice);
+  const built = await earlyReturnFor(
+    o.ctx,
+    rentalId,
+    outAt(o, rentalId, returnedAt, at),
+    choice,
+    price,
+  );
   if (!built.ok) return refused(built);
   return {
     ok: true,
@@ -434,9 +482,11 @@ export async function returnEarly(
   rentalId: string,
   returnedAt: string,
   leftover: LeftoverChoice,
+  priceChoice?: SentPriceChoice | null,
 ): Promise<ActionResult<{ refundDue: number }>> {
   const at = instant(returnedAt);
-  if (!at || !["credit", "refund", "no_charge"].includes(leftover)) return bad();
+  const price = priceChoiceOf(priceChoice);
+  if (!at || !price || !["credit", "refund", "no_charge"].includes(leftover)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await earlyReturnFor(
@@ -444,6 +494,7 @@ export async function returnEarly(
     rentalId,
     outAt(o, rentalId, returnedAt, at),
     leftover,
+    price,
   );
   if (!built.ok) return refused(built);
   const answer = await orderCall(o.db, "return_early", {
@@ -527,14 +578,21 @@ export async function previewChangeDates(
   slug: string,
   orderId: string,
   asked: DatesAsked[],
-): Promise<ActionResult<{ total: number; was: number }>> {
+  priceChoice?: Record<string, SentPriceChoice>,
+): Promise<ActionResult<{ total: number; was: number; special: SpecialPrice[] }>> {
   const dates = datesOf(asked);
-  if (!dates) return bad();
+  const choices = priceChoicesOf(priceChoice);
+  if (!dates || !choices) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await repriceBooking(o.ctx, { dates });
+  const built = await repriceBooking(o.ctx, { dates, priceChoice: choices });
   if (!built.ok) return refused(built);
-  return { ok: true, total: built.repriced.total, was: built.repriced.was };
+  return {
+    ok: true,
+    total: built.repriced.total,
+    was: built.repriced.was,
+    special: built.repriced.special ?? [],
+  };
 }
 
 /**
@@ -546,12 +604,14 @@ export async function changeDates(
   slug: string,
   orderId: string,
   asked: DatesAsked[],
+  priceChoice?: Record<string, SentPriceChoice>,
 ): Promise<ActionResult> {
   const dates = datesOf(asked);
-  if (!dates) return bad();
+  const choices = priceChoicesOf(priceChoice);
+  if (!dates || !choices) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await repriceBooking(o.ctx, { dates });
+  const built = await repriceBooking(o.ctx, { dates, priceChoice: choices });
   if (!built.ok) return refused(built);
   const { replace, charges, couponAmount } = built.repriced;
   const answer = await orderCall(o.db, "change_rental_dates", {
