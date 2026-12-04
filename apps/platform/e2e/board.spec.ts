@@ -24,6 +24,7 @@ import {
   dayAfter,
   farDay,
   newCustomer,
+  orderIdOf,
   placeOrder,
   releaseMade,
   service,
@@ -118,6 +119,74 @@ async function pickUp(page: Page) {
   await expect(status(page)).toHaveText("Picked up");
 }
 
+/**
+ * Gives the board test's orders back as the owner: the pickup undone, then
+ * the order cancelled. A booking still ahead leaves nothing; one already
+ * started keeps the part of its block that has passed (by design), which
+ * is why the test's late hour is chosen at random.
+ */
+async function giveBack(urls: (string | undefined)[]) {
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  for (const url of urls) {
+    if (!url) continue;
+    const order = orderIdOf(url);
+    const undone = await owner.db.rpc("revert_pickup", {
+      p_tenant_id: owner.tenantId,
+      p_order_id: order,
+    } as never);
+    if (undone.error) throw undone.error;
+    const cancelled = await owner.db.rpc("cancel_order", {
+      p_tenant_id: owner.tenantId,
+      p_order_id: order,
+      p_cancelled_by: "shop",
+      p_cancel_reason: "shop_request",
+    } as never);
+    if (cancelled.error) throw cancelled.error;
+  }
+}
+
+/**
+ * Minutes ago that a free hour on the bike ends: the latest end, 3 hours
+ * ago or earlier on the half hour, with no block of the bike in the hour
+ * before it. Read with the service key (local or CI).
+ */
+async function freePastHour(plate: string): Promise<number> {
+  const db = service();
+  const unit = await db.from("units").select("id").eq("plate", plate);
+  if (unit.error || unit.data.length !== 1)
+    throw unit.error ?? new Error(plate);
+  const blocks = await db
+    .from("unit_blocks")
+    .select("period")
+    .eq("unit_id", unit.data[0].id);
+  if (blocks.error) throw blocks.error;
+  const taken = blocks.data.map(({ period }) => {
+    const [from, to] = String(period)
+      .slice(1, -1)
+      .split(",")
+      .map((t) =>
+        // "2026-12-02 01:00:00+00": Date.parse wants "T" and "+00:00".
+        Date.parse(
+          t
+            .replaceAll('"', "")
+            .replace(" ", "T")
+            .replace(/([+-]\d\d)$/, "$1:00"),
+        ),
+      );
+    return { from, to };
+  });
+  const at = (minutesAgo: number) => {
+    const { date, time } = bangkokNow(30, -minutesAgo);
+    return Date.parse(`${date}T${time}:00+07:00`);
+  };
+  for (let ago = 180; ago < 14 * 24 * 60; ago += 30) {
+    const end = at(ago);
+    const start = at(ago + 60);
+    if (taken.every((b) => b.to <= start || b.from >= end)) return ago;
+  }
+  throw new Error(`no free past hour on ${plate}`);
+}
+
 /** The order number on an order page. */
 async function numberOf(page: Page): Promise<number> {
   const text = await page.getByRole("heading", { level: 1 }).innerText();
@@ -139,80 +208,92 @@ test("the Today board: tabs with counts, Late highlighted, a late return and a b
   await price("Yamaha Aerox 155 (2nd Gen)", 300);
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
 
-  // The bike booked from tomorrow, then the two days before now on the
-  // same bike, due back three hours ago and picked up: a late return past
-  // the hour's grace, and tomorrow's booking at risk (its bike still out,
-  // overdue), as a shop's next booking is made before a bike goes late.
+  // The bike booked from tomorrow, then an hour in the past on the same
+  // bike, picked up: a late return past the hour's grace, and tomorrow's
+  // booking at risk (its bike still out, overdue), as a shop's next booking
+  // is made before a bike goes late. The past hour is the latest one the
+  // bike has free, 3 hours ago or more: a cancelled booking keeps the part
+  // of its block that has passed, so a second run on one day (a retry in
+  // CI) needs another hour.
   const today = bangkokNow(30).date;
-  await reserve(
-    page,
-    "Yamaha Aerox",
-    plate,
-    { date: dayAfter(today), time: "10:00" },
-    { date: dayAfter(today, 2), time: "10:00" },
-  );
-  const riskNumber = await numberOf(page);
-  const lateUrl = await reserve(
-    page,
-    "Yamaha Aerox",
-    plate,
-    bangkokNow(30, -(2 * 24 * 60 + 180)),
-    bangkokNow(30, -180),
-  );
-  const lateNumber = await numberOf(page);
-  await pickUp(page);
+  const endsAgo = await freePastHour(plate);
+  const urls: (string | undefined)[] = [];
+  try {
+    urls.push(
+      await reserve(
+        page,
+        "Yamaha Aerox",
+        plate,
+        { date: dayAfter(today), time: "10:00" },
+        { date: dayAfter(today, 2), time: "10:00" },
+      ),
+    );
+    const riskNumber = await numberOf(page);
+    const lateUrl = await reserve(
+      page,
+      "Yamaha Aerox",
+      plate,
+      bangkokNow(30, -(endsAgo + 60)),
+      bangkokNow(30, -endsAgo),
+    );
+    urls.push(lateUrl);
+    const lateNumber = await numberOf(page);
+    await pickUp(page);
 
-  await page.goto(`/${BSR}/dashboard`);
-  const tabs = page.getByRole("tablist", { name: "When" });
-  for (const name of ["Today", "Tomorrow", "Upcoming", "Late"])
+    await page.goto(`/${BSR}/dashboard`);
+    const tabs = page.getByRole("tablist", { name: "When" });
+    for (const name of ["Today", "Tomorrow", "Upcoming", "Late"])
+      await expect(
+        tabs.getByRole("tab", { name: new RegExp(name) }),
+      ).toBeVisible();
+    // Late is highlighted while it has something in it.
+    const late = tabs.getByRole("tab", { name: /Late/ });
+    await expect(late.locator("[data-alert]")).toBeVisible();
+    expect(
+      Number(await late.locator("[data-alert]").innerText()),
+    ).toBeGreaterThan(0);
+
+    // Bookings at risk, above the tabs, with the reason.
+    const risk = page.getByTestId("board-at-risk");
+    await expect(risk).toContainText("vehicle still out on an overdue rental");
+
+    // Tomorrow: the booking, flagged.
+    await tabs.getByRole("tab", { name: /Tomorrow/ }).click();
+    const tomorrowItem = page
+      .getByRole("tabpanel")
+      .getByTestId("board-item")
+      .filter({ hasText: `order #${riskNumber}` });
+    await expect(tomorrowItem).toContainText(plate);
+    await expect(tomorrowItem).toContainText("At risk");
+    await expect(tomorrowItem).toContainText("Pickup 10:00");
+
+    // Late: the late return, with how late, opening its order.
+    await late.click();
+    await expect(page).toHaveURL(/view=late/);
+    const lateItem = page
+      .getByRole("tabpanel")
+      .getByRole("region", { name: /Overdue vehicles/ })
+      .getByTestId("board-item")
+      .filter({ hasText: `order #${lateNumber}` });
+    await expect(lateItem).toContainText(plate);
+    await expect(lateItem).toContainText(/late today|day late|days late/);
+    expect(await noSideScroll(page)).toBe(true);
+    await shot(page, "board-late", info.project.name);
+    await lateItem.getByRole("link").click();
+    await expect(page).toHaveURL(lateUrl);
+
+    // The list's at-risk filter finds the booking (the board's link).
+    await page.goto(`/${BSR}/dashboard`);
+    await page
+      .getByRole("link", { name: "See all bookings at risk in Orders" })
+      .click();
+    await expect(page).toHaveURL(/atRisk=1/);
     await expect(
-      tabs.getByRole("tab", { name: new RegExp(name) }),
+      page.getByTestId("order-row").filter({ hasText: `#${riskNumber}` }),
     ).toBeVisible();
-  // Late is highlighted while it has something in it.
-  const late = tabs.getByRole("tab", { name: /Late/ });
-  await expect(late.locator("[data-alert]")).toBeVisible();
-  expect(
-    Number(await late.locator("[data-alert]").innerText()),
-  ).toBeGreaterThan(0);
-
-  // Bookings at risk, above the tabs, with the reason.
-  const risk = page.getByTestId("board-at-risk");
-  await expect(risk).toContainText("vehicle still out on an overdue rental");
-
-  // Tomorrow: the booking, flagged.
-  await tabs.getByRole("tab", { name: /Tomorrow/ }).click();
-  const tomorrowItem = page
-    .getByRole("tabpanel")
-    .getByTestId("board-item")
-    .filter({ hasText: `order #${riskNumber}` });
-  await expect(tomorrowItem).toContainText(plate);
-  await expect(tomorrowItem).toContainText("At risk");
-  await expect(tomorrowItem).toContainText("Pickup 10:00");
-
-  // Late: the late return, with how late, opening its order.
-  await late.click();
-  await expect(page).toHaveURL(/view=late/);
-  const lateItem = page
-    .getByRole("tabpanel")
-    .getByRole("region", { name: /Overdue vehicles/ })
-    .getByTestId("board-item")
-    .filter({ hasText: `order #${lateNumber}` });
-  await expect(lateItem).toContainText(plate);
-  await expect(lateItem).toContainText(/late today|day late|days late/);
-  expect(await noSideScroll(page)).toBe(true);
-  await shot(page, "board-late", info.project.name);
-  await lateItem.getByRole("link").click();
-  await expect(page).toHaveURL(lateUrl);
-
-  // The list's at-risk filter finds the booking (the board's link).
-  await page.goto(`/${BSR}/dashboard`);
-  await page
-    .getByRole("link", { name: "See all bookings at risk in Orders" })
-    .click();
-  await expect(page).toHaveURL(/atRisk=1/);
-  await expect(
-    page.getByTestId("order-row").filter({ hasText: `#${riskNumber}` }),
-  ).toBeVisible();
+  } finally {
+    await giveBack(urls);
+  }
 });
 
 test("a mechanic sees the board with no customer, each item opening its bike", async ({
@@ -439,60 +520,77 @@ test("Settings › Orders: a staff permission switches the order page, and the d
   );
   const plate = isPhone(info.project.name) ? "DEMO-017" : "DEMO-018";
   await price("Honda NX500", 600);
-  // The owner, in a browser of their own.
+  // The owner, in a browser of their own, switches "Write off a credit".
   const ownerContext = await browser.newContext({
     baseURL: info.project.use.baseURL,
   });
   const ownerPage = await ownerContext.newPage();
-  const setUndo = async (on: boolean) => {
+  const setWriteOff = async (on: boolean) => {
     await ownerPage.goto(`/${BSR}/settings/orders`);
-    const box = ownerPage.getByRole("checkbox", {
-      name: "Undo the last step of an order",
-    });
-    await box.setChecked(on);
+    await ownerPage
+      .getByRole("checkbox", { name: "Write off a credit" })
+      .setChecked(on);
     await ownerPage
       .getByRole("button", { name: "Save staff permissions" })
       .click();
     await expect(ownerPage.getByText("Saved", { exact: true })).toBeVisible();
   };
+  // What the database answers staff who write off this order's credit.
+  const staff = await ownerClient(demo.bsrStaff, BSR);
+  const writeOff = async (url: string) => {
+    const { data, error } = await staff.db.rpc("write_off_credit", {
+      p_tenant_id: staff.tenantId,
+      p_order_id: orderIdOf(url),
+    } as never);
+    if (error) throw error;
+    return (data as { ok: boolean; reason?: string }).reason;
+  };
+  let url: string | undefined;
   try {
     await signInAs(ownerPage, demo.bsrOwner, `/${BSR}/settings/orders`);
-    await setUndo(false);
+    await setWriteOff(false);
+    // A booking far ahead: cancelled afterwards, it leaves nothing behind.
+    const day = farDay();
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
-    await reserve(
+    url = await reserve(
       page,
       "Honda NX500",
       plate,
-      bangkokNow(30, -60),
-      bangkokNow(30, 180),
+      { date: day, time: "10:00" },
+      { date: dayAfter(day), time: "10:00" },
     );
-    await pickUp(page);
     const more = page.getByRole("button", { name: "More actions" });
+    const item = page
+      .getByRole("menu")
+      .getByRole("menuitem", { name: /Write off credit/ });
+
+    // Off: not offered, and the database refuses.
     await more.click();
     await expect(
-      page
-        .getByRole("menu")
-        .getByRole("menuitem", { name: "Undo the last step" }),
-    ).toHaveCount(0);
+      page.getByRole("menu").getByRole("menuitem", { name: "Take payment" }),
+    ).toBeVisible();
+    await expect(item).toHaveCount(0);
     await page.keyboard.press("Escape");
+    expect(await writeOff(url)).toBe("not_allowed");
 
-    // On: the order page offers it.
-    await setUndo(true);
+    // On: offered (greyed while there is no credit), and the database
+    // gets past the permission to the order itself.
+    await setWriteOff(true);
     await page.reload();
     await more.click();
-    await page.getByRole("menuitem", { name: "Undo the last step" }).click();
-    // Off again under the open page: the database refuses, in words.
-    await setUndo(false);
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Undo" })
-      .click();
-    await expect(page.getByTestId("refusal")).toHaveAttribute(
-      "data-reason",
-      "not_allowed",
-    );
-    await expect(status(page)).toHaveText("Picked up");
-    // And a staff member can't open Settings › Orders at all.
+    await expect(item).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(await writeOff(url)).not.toBe("not_allowed");
+
+    // Off again: gone from the page, refused again.
+    await setWriteOff(false);
+    await page.reload();
+    await more.click();
+    await expect(item).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    expect(await writeOff(url)).toBe("not_allowed");
+
+    // And staff can't open Settings › Orders at all.
     await page.goto(`/${BSR}/settings/orders`);
     await expect(
       page.getByRole("heading", { name: "Page not found" }),
@@ -502,7 +600,7 @@ test("Settings › Orders: a staff permission switches the order page, and the d
       const owner = await ownerClient(demo.bsrOwner, BSR);
       const { error } = await owner.db.rpc("save_staff_permissions", {
         p_tenant_id: owner.tenantId,
-        p_permissions: { staff_can_revert: false },
+        p_permissions: { staff_can_write_off_credit: false },
       });
       if (error) throw error;
     } finally {
