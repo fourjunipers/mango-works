@@ -339,14 +339,17 @@ export default async function OrdersPage({
           </details>
 
           <section aria-labelledby="order-results" className="mt-6">
-            <h2
+            {/* A line, not a heading: the page's one heading stays "Orders". */}
+            <p
               id="order-results"
+              role="status"
+              data-testid="order-count"
               className="mb-2 text-sm text-muted-foreground"
             >
               {q.q
                 ? t("countFor", { count: answer.total, query: q.q })
                 : t("count", { count: answer.total })}
-            </h2>
+            </p>
             {answer.rows.length === 0 ? (
               <p className="rounded-lg border bg-card p-4 text-sm">
                 {t("noMatch")}

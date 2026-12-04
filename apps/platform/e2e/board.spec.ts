@@ -361,7 +361,7 @@ test("the order list: search by plate, phone and number, filters and paging link
   await expect(page.getByTestId("order-row")).toHaveCount(1);
   await expect(row).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: /1 order for/ }),
+    page.getByTestId("order-count").filter({ hasText: /^1 order for/ }),
   ).toBeVisible();
 
   // A quick filter keeps the search; "Overdue" has no reserved order.
@@ -397,9 +397,7 @@ test("the order list: search by plate, phone and number, filters and paging link
   await expect(page.getByText(/No orders match/)).toBeVisible();
   await page.goto(`/${BSR}/orders`);
   const total = Number(
-    /(\d+)/.exec(
-      await page.getByRole("heading", { name: /orders?$/ }).innerText(),
-    )?.[1] ?? 0,
+    /(\d+)/.exec(await page.getByTestId("order-count").innerText())?.[1] ?? 0,
   );
   if (total > 25) {
     await page.getByRole("link", { name: "Next" }).click();

@@ -45,7 +45,10 @@ test("an owner gets all four tabs and the admin pages", async ({
   await expect(page).toHaveURL(/q=1%E0%B8%81/);
   await page.getByRole("link", { name: "Overdue" }).click();
   await expect(page).toHaveURL(/filter=overdue/);
-  await expect(page.getByText("Searching for “1กข-1234”")).toBeVisible();
+  // The search is kept with the filter (the list itself is stage 10's).
+  await expect(page.getByTestId("order-count")).toHaveText(
+    "No orders for “1กข-1234”",
+  );
 
   // New order (Phase 3 stage 9); the Price check moved to /price-check.
   await nav.getByRole("link", { name: "New order" }).click();
