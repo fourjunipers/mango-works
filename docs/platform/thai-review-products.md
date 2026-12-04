@@ -1984,18 +1984,17 @@ A return a few hours late of a booking billed a whole day: late, but the time is
 
 ## Order follow-ups: staff price change, Change bike, deposit to hand back (4 Dec 2026)
 
-New order's price change with its reason (shown only to members who may change a price), the order page's Change bike before pickup, and two deposit lines (more held than is asked now; an order with no rental). 19 strings.
+New order's price change with its reason (shown only to members who may change a price), the order page's Change bike before pickup, and two deposit lines (more held than is asked now; an order with no rental). 18 strings. The price change's reason is optional (Mark, 4 Dec 2026).
 
 | Key | English | Thai |
 | --- | --- | --- |
 | `NewOrderForm.price.change` | Change price | เปลี่ยนราคา |
 | `NewOrderForm.price.amount` | New price | ราคาใหม่ |
-| `NewOrderForm.price.reason` | Why the price changed | เหตุผลที่เปลี่ยนราคา |
+| `NewOrderForm.price.reason` | Why the price changed (optional) | เหตุผลที่เปลี่ยนราคา (ไม่บังคับ) |
 | `NewOrderForm.price.undo` | Keep the price | ใช้ราคาเดิม |
 | `NewOrderForm.price.invalid` | Type the price as a number, e.g. 450 or 450.50. | พิมพ์ราคาเป็นตัวเลข เช่น 450 หรือ 450.50 |
 | `NewOrderForm.price.was` | Was {amount} | เดิม {amount} |
 | `OrderActions.refusal.price_too_high` | A price can only be lowered here: type no more than the line comes to now. | ลดราคาได้อย่างเดียว: ใส่ราคาไม่เกินราคาของรายการนี้ตอนนี้ |
-| `OrderActions.refusal.price_reason_needed` | Say why the price changed. | ระบุเหตุผลที่เปลี่ยนราคา |
 | `OrderPage.rentalAction.assign_unit` | Change bike | เปลี่ยนรถ |
 | `OrderChanges.assign.title` | Bike for {name} | รถสำหรับ {name} |
 | `OrderChanges.assign.current` | Now: {plate} | ตอนนี้: {plate} |
