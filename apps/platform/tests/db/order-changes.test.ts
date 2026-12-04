@@ -1386,9 +1386,11 @@ describe("a price change kept through a re-price (S1)", () => {
     });
     expect(open(o.orderId).reduce((s, c) => s + c.total, 0)).toBe(thb(450));
     const { data } = await staff().rpc("order_history", { p_tenant_id: shop.id, p_order_id: o.orderId });
-    const kept = (data as unknown as { events: { event: string; detail: Record<string, unknown> }[] }).events.find(
-      (e) => e.event === "price_change_kept",
-    );
+    const events = (data as unknown as { events: { event: string; detail: Record<string, unknown> }[] })
+      .events;
+    const kept = events.find((e) => e.event === "price_change_kept");
+    // The change itself is listed once (the owner's); the re-price only kept it.
+    expect(events.filter((e) => e.event === "price_changed")).toHaveLength(1);
     expect(kept?.detail).toMatchObject({ percent_bp: 2500, amount: thb(450), reason: "Returning customer" });
   });
 

@@ -246,8 +246,9 @@ describe("1. a staff price change, its reason optional (store_charges; Mark, 4 D
       changed(42),
       changed(true),
       { override_reason: "A reason, no change" },
-      { price_changed: "yes" },
-      { price_changed: 1 },
+      // With a ratio, so only the marker itself is wrong.
+      { price_changed: "yes", price_change_num: 1, price_change_den: 5 },
+      { price_changed: 1, price_change_num: 1, price_change_den: 5 },
       { price_changed: false, override_reason: "x" },
     ]) {
       const refused = await bookChanged(shop.members.owner.db, change);
@@ -577,7 +578,10 @@ describe("3. swap_rental_unit: the new bike's stale view (review of PR 107)", ()
     const s = await swapScene();
     const at = new Date(Date.now() - 1000);
     const charge = swapCharge(s.b.id, s.a.id, at, s.endsAt, 1500, 1500, { option: "remainder" });
+    // A whole change otherwise (with its ratio): only the kind is wrong.
     charge.lines[1].price_changed = true;
+    charge.lines[1].price_change_num = 1;
+    charge.lines[1].price_change_den = 4;
     const sent = await swapUnit(shop.members.owner.db, shop, s.r.orderId, s.r.rentalIds[0], {
       unit_id: s.b.units[0],
       was_unit_id: s.a.units[0],
@@ -587,6 +591,8 @@ describe("3. swap_rental_unit: the new bike's stale view (review of PR 107)", ()
     expect(sent.error?.message, JSON.stringify(sent.data)).toBe("invalid_charge");
     // Without it the same swap is taken.
     delete charge.lines[1].price_changed;
+    delete charge.lines[1].price_change_num;
+    delete charge.lines[1].price_change_den;
     expect(
       await answer(
         swapUnit(shop.members.owner.db, shop, s.r.orderId, s.r.rentalIds[0], {

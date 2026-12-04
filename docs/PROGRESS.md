@@ -82,6 +82,70 @@ Follow-ups after stage 9 (PR 106) and the deposit follow-ups (PR 107), with the 
 - **Minor:** Change bike's "booked from …" lookup uses the reservation's current product (`change-actions.test.ts`); `order_view`'s `may.change_price` is false for the server, as `store_charges()` has it (`order-follow-ups.test.ts`); this section said three functions; the deposit card's test id is unique when the order's own deposit sits beside its rental's (`order-page.test.tsx`). **A whitespace-only reason from a direct database call is accepted as none** (stored null; the app trims): recorded as known, no change (Mark).
 - **Survivors:** `no_late_charge: null` is not taken as absent (`return-time-rule.test.ts` and `order-follow-ups.test.ts` §2: `invalid_request`); the combined deposit entry names each product once and takes the first entry's stage (`order-view-read.test.ts`).
 
+**Mutations after the review of PR 110: 57 of 57 killed** (the earlier set re-run on this code, the reason and credit-line ones rewritten for the ratio, and s1a to s1l, s2, m1 to m5 for this round; five first survived and were killed by tightening their tests: a credit line and a `price_changed` that is not true sent with a ratio, so nothing else refuses them; exactly one "Price changed" in History after a kept change).
+
+| # | Mutation | Result |
+| --- | --- | --- |
+| 1a | store_charges: the change-price permission not checked | killed (3 red) |
+| 1b | store_charges: override_by not written for a new change | killed (5 red) |
+| 1c | store_charges: the reason not kept | killed (1 red) |
+| 1d | store_charges: a reason up to 5000 characters | killed (1 red) |
+| 1e | store_charges: a change on a credit line allowed | killed (1 red) |
+| 1f | store_charges: a reason with no change taken | killed (1 red) |
+| 1g | store_charges: price_changed of any value | killed (1 red) |
+| 1h | store_charges: a blank reason kept as blank | killed (1 red) |
+| 1i | order_history: a change known by its reason again | killed (1 red) |
+| 1j | order_view: price_changed never set | killed (1 red) |
+| 2a | edit_return_time: no_late_charge not taken (late_charge_needed) | killed (2 red) |
+| 2b | edit_return_time: no_late_charge on a time in time taken | killed (1 red) |
+| 2c | edit_return_time: no_late_charge beside a waiver taken | killed (1 red) |
+| 2d | edit_return_time: no_late_charge of any truthy value | killed (1 red) |
+| 3a | swap: no window (any product the unit ever left is stale) | killed (1 red) |
+| 3b | swap: the window opens at priced_at (no two minutes) | killed (1 red) |
+| 3c | swap: the after-image instead of the before-image | killed (1 red) |
+| 3d | swap: the latest unit update only (the lookup it replaced) | killed (2 red) |
+| 4a | mapper: nothing to hand back (S2) | killed (2 red) |
+| 4b | mapper: the order's own apart once taken (M1) | killed (1 red) |
+| 4c | mapper: no entry for an order with no rental (M2) | killed (1 red) |
+| 4d | mapper: Change bike offered on an out rental | killed (1 red) |
+| 4e | mapper: a price change known by its reason again | killed (1 red) |
+| 5a | S1: the hook keeps restore only after the wait | killed (1 red) |
+| 5b | h2: no wait for a run in flight | killed (1 red) |
+| 5c | h3: the archive job not held | killed (1 red) |
+| 5d | h5: no pause for pg_cron to read its list | killed (1 red) |
+| 6a | editReturnFor: no_late_charge never sent | killed (1 red) |
+| 7a | planStaffBooking: the lines not marked as changed | killed (5 red) |
+| 7b | planStaffBooking: a price above the line taken (priced as now) | killed (1 red) |
+| 7c | planStaffBooking: the price change ignored | killed (5 red) |
+| 7d | New order action: who may change a price not checked | killed (1 red) |
+| 7e | mayChangePrice: staff always | killed (1 red) |
+| 7f | draftProblem: a reason of any length | killed (1 red) |
+| 7g | planStaffBooking: the reason dropped | killed (2 red) |
+| 8a | assignUnit: the overlap names the first booking, not the bike's | killed (1 red) |
+| 8b | assignOptionsFor: busy bikes offered | killed (1 red) |
+| 9a | swap: priced at the bare clock (the server's now) | killed (2 red) |
+| 9b | re-price: a paid booking compared with one whole quote | killed (1 red) |
+| s1a | carry: the ratio not checked | killed (1 red) |
+| s1b | carry: any rental may carry without the permission | killed (1 red) |
+| s1c | re-price: a change may be dropped without the permission | killed (1 red) |
+| s1d | carry: the carrying member kept as who changed it | killed (1 red) |
+| s1e | carry: the reason not carried | killed (1 red) |
+| s1f | History: no 'price change kept' entry | killed (1 red) |
+| s1g | History: a kept change listed as a new one too | killed (1 red) |
+| m2 | order_view: may.change_price true for the server again | killed (1 red) |
+| s1h | re-price: nothing carried | killed (1 red) |
+| s1i | re-price: carried lines not marked | killed (1 red) |
+| s1j | re-price: the swap's later months not carried | killed (1 red) |
+| s1k | New order: no ratio sent with a change | killed (5 red) |
+| s1l | core: the ratio rounded down | killed (1 red) |
+| s2 | mapper: the order's own deposit on the first rental, cancelled or not | killed (1 red) |
+| m1 | assign: the lookup on the rental's product as booked | killed (1 red) |
+| m3 | deposit card: the id repeats | killed (1 red) |
+| m4 | mapper: the combined entry's names not de-duplicated | killed (1 red) |
+| m5 | edit_return_time: no_late_charge null taken as absent | killed (1 red) |
+
+**Checks after the review of PR 110** (this PC, 636xx, Next on 3360, fresh reset and seed): unit suites platform 888, `@mango/core` +3 (`price-change.test.ts`), `@mango/booking` 53; typecheck and lint clean; the database files this round touches (`order-follow-ups`, `order-changes`, `orders`, `return-time-rule`, `order-reads`, `order-reads-review`, `deposit-follow-ups`, `charge-writers`, `lock-takers`, `default-grants`, `order-edits`, `rental-changes`, `rental-changes-money`, `swap-manual-price`): 297 of 298 in one run, the one (`order-reads` › who did what, a change written by hand with no ratio) fixed and green; `e2e/order-follow-ups.spec.ts` with `e2e/orders.spec.ts`: 30 passed, 4 skipped. The full database suite is CI's.
+
 **Local set-up.** This worktree (`.claude/worktrees/order-follow-ups`) has its own stack, `Bike_Booking_order_followups`, on ports 636xx (API 63621, database 63622, shadow 63620, Studio 63623, mail 63624, analytics 63627, pooler 63629, inspector 63683), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. Playwright's Next server on **port 3360** (`E2E_PORT=3360`). Stage 10's stack on 634xx and every other stack were left alone. **New Thai-facing strings:** 18, on `docs/platform/thai-review-products.md` under "Order follow-ups".
 
 **Next:** the Fable review; whichever of this PR and stage 10 merges second merges `main` in.
