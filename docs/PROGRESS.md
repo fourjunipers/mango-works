@@ -28,15 +28,20 @@ Follow-ups after stage 9 (PR 106) and the deposit follow-ups (PR 107), with the 
    - Recorded in plan §14: a percentage deposit stays fixed at booking (not recomputed on cancel); option-priced swaps by direct call accepted under the price-trust limit.
 5. **From the review of PR 106:** a VAT-on-top paid re-price test (฿300.50 a day: half a satang of VAT in every odd-length month) that kills "compare to one whole quote"; a swap test at the action level (`change-actions.test.ts` › "a swap's time") that kills "swap uses the server's clock".
 
-**Mutations** (`mutate.mjs` in the session's scratchpad, one change at a time, the named tests, the file put back; SQL re-created in the local database and restored after each): **32 of 32 killed.**
+**Mutations** (`mutate.mjs` in the session's scratchpad, one change at a time, the named tests, the file put back; SQL re-created in the local database and restored after each): **39 of 39 killed** (after Mark's decision of 4 Dec 2026 on the optional reason: the reason mutations rewritten for it, 1f to 1j, 4e and 7g added).
 
 | # | Mutation | Result |
 | --- | --- | --- |
 | 1a | store_charges: the change-price permission not checked | killed (3 red) |
-| 1b | store_charges: override_by not written | killed (1 red) |
+| 1b | store_charges: override_by not written | killed (4 red) |
 | 1c | store_charges: the reason not kept | killed (1 red) |
 | 1d | store_charges: a reason up to 5000 characters | killed (1 red) |
-| 1e | store_charges: a reason on a credit line allowed | killed (1 red) |
+| 1e | store_charges: a change on a credit line allowed | killed (1 red) |
+| 1f | store_charges: a reason with no change taken | killed (1 red) |
+| 1g | store_charges: price_changed of any value | killed (1 red) |
+| 1h | store_charges: a blank reason kept as blank | killed (1 red) |
+| 1i | order_history: a change known by its reason again | killed (1 red) |
+| 1j | order_view: price_changed never set | killed (1 red) |
 | 2a | edit_return_time: no_late_charge not taken (late_charge_needed) | killed (2 red) |
 | 2b | edit_return_time: no_late_charge on a time in time taken | killed (1 red) |
 | 2c | edit_return_time: no_late_charge beside a waiver taken | killed (1 red) |
@@ -49,23 +54,25 @@ Follow-ups after stage 9 (PR 106) and the deposit follow-ups (PR 107), with the 
 | 4b | mapper: the order's own apart once taken (M1) | killed (1 red) |
 | 4c | mapper: no entry for an order with no rental (M2) | killed (1 red) |
 | 4d | mapper: Change bike offered on an out rental | killed (1 red) |
+| 4e | mapper: a price change known by its reason again | killed (1 red) |
 | 5a | S1: the hook keeps restore only after the wait | killed (1 red) |
 | 5b | h2: no wait for a run in flight | killed (1 red) |
 | 5c | h3: the archive job not held | killed (1 red) |
 | 5d | h5: no pause for pg_cron to read its list | killed (1 red) |
 | 6a | editReturnFor: no_late_charge never sent | killed (1 red) |
-| 7a | planStaffBooking: the reason not put on the lines | killed (4 red) |
+| 7a | planStaffBooking: the lines not marked as changed | killed (5 red) |
 | 7b | planStaffBooking: a price above the line taken (priced as now) | killed (1 red) |
-| 7c | planStaffBooking: the price change ignored | killed (4 red) |
+| 7c | planStaffBooking: the price change ignored | killed (5 red) |
 | 7d | New order action: who may change a price not checked | killed (1 red) |
 | 7e | mayChangePrice: staff always | killed (1 red) |
-| 7f | draftProblem: no reason needed | killed (1 red) |
+| 7f | draftProblem: a reason of any length | killed (1 red) |
+| 7g | planStaffBooking: the reason dropped | killed (1 red) |
 | 8a | assignUnit: the overlap names the first booking, not the bike's | killed (1 red) |
 | 8b | assignOptionsFor: busy bikes offered | killed (1 red) |
 | 9a | swap: priced at the bare clock (the server's now) | killed (2 red) |
 | 9b | re-price: a paid booking compared with one whole quote | killed (1 red) |
 
-**Checks (local stack, 4 Dec 2026).** Unit suites platform 882, `@mango/booking` 53; typecheck and lint clean. The database files this PR touches (20 files: the new one, `order-changes`, `scheduled-jobs-held`, the eight that hold the jobs off, `deposit-follow-ups`, `swap-manual-price`, `return-time-rule`, `charge-writers`, `lock-takers`, `order-reads`, `rental-changes`, `rental-changes-money`, `default-grants`): 552 of 553 in one run, the one an S1 test edited while the run was going, then the two changed files 22 of 22. `e2e/order-follow-ups.spec.ts` 6 of 6; `e2e/orders.spec.ts` with `e2e/price-check.spec.ts` 36 passed, 4 skipped (phone-only or desktop-only cases). `rental-changes-races.test.ts` (M5) 22 of 22, once. The full database suite is CI's.
+**Checks (local stack, 4 Dec 2026).** Unit suites platform 884, `@mango/booking` 53; typecheck and lint clean. After the optional-reason change, on a fresh reset: `order-follow-ups`, `order-changes`, `order-reads`, `order-reads-review`, `deposit-follow-ups`, `charge-writers`, `lock-takers`, `default-grants` 166 of 166; `e2e/order-follow-ups.spec.ts` 6 of 6. The database files this PR touches (20 files: the new one, `order-changes`, `scheduled-jobs-held`, the eight that hold the jobs off, `deposit-follow-ups`, `swap-manual-price`, `return-time-rule`, `charge-writers`, `lock-takers`, `order-reads`, `rental-changes`, `rental-changes-money`, `default-grants`): 552 of 553 in one run, the one an S1 test edited while the run was going, then the two changed files 22 of 22. `e2e/order-follow-ups.spec.ts` 6 of 6; `e2e/orders.spec.ts` with `e2e/price-check.spec.ts` 36 passed, 4 skipped (phone-only or desktop-only cases). `rental-changes-races.test.ts` (M5) 22 of 22, once. The full database suite is CI's.
 
 **Local set-up.** This worktree (`.claude/worktrees/order-follow-ups`) has its own stack, `Bike_Booking_order_followups`, on ports 636xx (API 63621, database 63622, shadow 63620, Studio 63623, mail 63624, analytics 63627, pooler 63629, inspector 63683), started with CI's service list; `supabase/config.toml`'s change is local only (`git update-index --skip-worktree`), and `apps/platform/.env.local` names the same stack. Playwright's Next server on **port 3360** (`E2E_PORT=3360`). Stage 10's stack on 634xx and every other stack were left alone. **New Thai-facing strings:** 18, on `docs/platform/thai-review-products.md` under "Order follow-ups".
 
