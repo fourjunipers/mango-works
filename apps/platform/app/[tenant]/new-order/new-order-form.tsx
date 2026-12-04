@@ -562,9 +562,10 @@ export function NewOrderForm({
 /**
  * A staff price change on one line (§9.2 answer 8): the price the line
  * comes to instead, never above what it comes to now (the server answers
- * price_too_high), and why (1 to 500 characters: the database keeps it on
- * the line, with who changed it, and History shows it). Shown only to
- * members who may change a price. An empty price is no price change.
+ * price_too_high), and why, if staff want to say (optional, Mark, 4 Dec
+ * 2026; up to 500 characters: the database keeps it on the line with who
+ * changed it, and History shows it). Shown only to members who may change
+ * a price. An empty price is no price change.
  */
 function PriceChange({
   index,

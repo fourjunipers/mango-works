@@ -116,7 +116,6 @@ export const refusalReasons = [
   "price_change_not_allowed",
   // A staff price change on New order (20261208000100)
   "price_too_high",
-  "price_reason_needed",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",

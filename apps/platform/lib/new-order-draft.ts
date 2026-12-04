@@ -25,9 +25,10 @@ export type DraftLine = {
   /**
    * A staff price change (§9.2 answer 8): what the line comes to instead
    * (minor units, never above what it comes to now: a price is only ever
-   * lowered), and why (1 to 500 characters). Only for members who may
-   * change a price (mayChangePrice()); the server and the database check
-   * again. Absent or null: the price as quoted.
+   * lowered), and why, when staff say (optional, Mark, 4 Dec 2026: up to
+   * 500 characters, blank is none). Only for members who may change a
+   * price (mayChangePrice()); the server and the database check again.
+   * Absent or null: the price as quoted.
    */
   price?: { amount: number; reason: string } | null;
 };
@@ -85,10 +86,9 @@ export function draftProblem(draft: NewOrderDraft): string | null {
     if (l.price !== undefined && l.price !== null) {
       if (!Number.isInteger(l.price.amount) || l.price.amount < 0 || l.price.amount > MAX_PRICE)
         return "invalid_request";
+      // The reason is optional (Mark, 4 Dec 2026): blank is none.
       if (typeof l.price.reason !== "string") return "invalid_request";
-      const reason = l.price.reason.trim();
-      if (reason.length === 0) return "price_reason_needed";
-      if (reason.length > 500) return "invalid_request";
+      if (l.price.reason.trim().length > 500) return "invalid_request";
     }
   }
   return null;

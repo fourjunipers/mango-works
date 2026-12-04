@@ -1074,6 +1074,31 @@ describe("a staff price change on New order (bookAsStaff, as the screen books)",
     expect(change?.detail).toMatchObject({ reason: "Price match", list_price: thb(600), amount: thb(450) });
   });
 
+  it("with no reason (optional, Mark 4 Dec 2026): stored at the price typed, who changed it kept, no reason; History shows the change", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(3);
+    const booked = await bookChanged(
+      [{ product: bike.id, start, end: new Date(start.getTime() + DAY) }],
+      [{ line: 0, amount: thb(250), reason: "  " }],
+    );
+    if (!booked.ok) throw new Error(JSON.stringify(booked));
+    expect(linesOf(booked.booking_id)[0]).toMatchObject({
+      amount: thb(250),
+      list_price: thb(300),
+      override_reason: null,
+      override_by: shop.members.staff.id,
+    });
+    const { data } = await staff().rpc("order_history", {
+      p_tenant_id: shop.id,
+      p_order_id: booked.booking_id,
+    });
+    const change = (data as unknown as { events: { event: string; detail: Record<string, unknown> }[] }).events.find(
+      (e) => e.event === "price_changed",
+    );
+    expect(change?.detail).toMatchObject({ list_price: thb(300), amount: thb(250) });
+    expect(change?.detail).not.toHaveProperty("reason");
+  });
+
   it("a line of two bikes: both stored lines carry the reason and come to the price typed", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const start = ahead(4);

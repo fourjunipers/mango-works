@@ -260,8 +260,9 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
   /**
    * Staff price changes (§9.2 answer 8; migration 20261208000100): a line
    * (its index in `lines`) brought to `amount` (minor units: what the line
-   * comes to, as the screen shows it), with why. The caller checks who may
-   * (staff_can_change_price); the database checks again.
+   * comes to, as the screen shows it), with why when staff said (optional:
+   * blank is none). The caller checks who may (staff_can_change_price);
+   * the database checks again.
    */
   priceChanges?: readonly PriceChange[];
   /**
@@ -426,9 +427,10 @@ export async function planStaffBooking(
   for (const change of changes)
     if (lineAmount(changed, change.line) !== change.amount)
       return { ok: false, reason: "invalid_request", line: change.line };
-  // Each stored line the staff discount took something from carries the
-  // reason (store_charges() keeps it as override_reason, with the caller as
-  // override_by). A line of N bikes is N stored lines, each carrying it.
+  // Each stored line the staff discount took something from is marked as
+  // changed, with the reason when staff gave one (optional, Mark, 4 Dec
+  // 2026): store_charges() keeps the caller as override_by and the reason
+  // as override_reason. A line of N bikes is N stored lines, each marked.
   const reasons = new Map(
     changes.map((c) => [priceChangeId(c.line), c.reason.trim()]),
   );
@@ -445,7 +447,10 @@ export async function planStaffBooking(
           reasons.has(d.discount_id) &&
           BigInt(d.amount ?? "0") > BigInt(0),
       );
-      if (taken) line.override_reason = reasons.get(taken.discount_id!)!;
+      if (!taken) continue;
+      line.price_changed = true;
+      const reason = reasons.get(taken.discount_id!);
+      if (reason) line.override_reason = reason;
     }
   return changed;
 }

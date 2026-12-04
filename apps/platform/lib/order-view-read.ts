@@ -131,6 +131,8 @@ export type OrderViewRead = {
     amount: number;
     tax_inclusive: boolean | null;
     override_reason: string | null;
+    /** A staff price change, with or without its reason (override_by set). */
+    price_changed: boolean;
     note: string | null;
     periods: { unit?: string; count?: number } | null;
     void: boolean;
@@ -440,7 +442,7 @@ export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
     .map(([rateBp, amount]) => ({ rateBp, amount }));
   const keptLines = read.lines.filter((l) => !l.void);
   const changed = keptLines.filter(
-    (l) => l.override_reason !== null && l.list_price !== null,
+    (l) => l.price_changed && l.list_price !== null,
   );
   const priceChanges = changed.length
     ? changed.reduce((sum, l) => sum + l.amount - num(l.list_price), 0)

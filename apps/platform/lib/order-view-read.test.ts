@@ -57,6 +57,7 @@ function line(
     amount: 90000,
     tax_inclusive: true,
     override_reason: null,
+    price_changed: false,
     note: null,
     periods: { unit: "day", count: 3 },
     void: false,
@@ -826,5 +827,34 @@ describe("Change bike before pickup (assign_order_units)", () => {
         }),
         status,
       ).toEqual([false]);
+  });
+});
+
+// A staff price change's reason is optional (Mark, 4 Dec 2026): the page
+// knows the change by price_changed (override_by), with or without one.
+describe("a staff price change on the page", () => {
+  it("counted in the totals' price changes with no reason, and with one", () => {
+    for (const reason of [null, "Long stay"]) {
+      const view = orderViewFrom(
+        read({
+          lines: [
+            line("l1", "c1", "r1", {
+              list_price: 100000,
+              amount: 90000,
+              price_changed: true,
+              override_reason: reason,
+            }),
+          ],
+        }),
+        NOW,
+      );
+      expect(view.totals.priceChanges, String(reason)).toBe(-10000);
+      expect(view.rentals[0].lines[0]).toMatchObject({ listPrice: 100000, overrideReason: reason });
+    }
+    // A line priced below its list by a coupon or a season is not a change.
+    expect(
+      orderViewFrom(read({ lines: [line("l1", "c1", "r1", { list_price: 100000 })] }), NOW).totals
+        .priceChanges,
+    ).toBeNull();
   });
 });

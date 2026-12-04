@@ -3,26 +3,34 @@
 -- row 12, §3.10, §4.2-4.4, §6.2, §6.3, §9.2 answer 8 and §14 (2-4 Dec 2026).
 --
 -- Builds on 20261207000100_platform_return_time_rule. No earlier migration
--- is touched. Three functions are re-created, each read from the database
+-- is touched. Five functions are re-created, each read from the database
 -- first behind the MD5 guard below, as earlier migrations do:
 --
---  1. store_charges(): a line may carry "override_reason", a staff price
---     change (§9.2 answer 8, recorded 2 Dec 2026; §3.10's
---     staff_can_change_price "always with a reason"). Taken only from a
---     member staff_may(…, 'change_price') answers yes for (owners and
---     managers always, staff when the shop allows it; never the server,
---     which has no role), with a reason of 1 to 500 characters (trimmed).
---     Kept on the line as order_lines.override_reason, with override_by
---     the caller (platform_private.app_uid()), the two columns the plan
---     gave the line in migration 2 and order_history() already reads
---     ("price_changed"). Refused before anything is written:
---     price_change_not_allowed (P0001) for a caller who may not,
---     invalid_charge (22023) for a reason that is not 1-500 characters of
---     text, or one on a credit line (a credit takes back an earlier line;
---     it is not a price). The check runs in store_charges()' dry run too,
---     which its callers run on the charges they were sent before their
+--  1. store_charges(): a line may carry a staff price change (§9.2 answer
+--     8, recorded 2 Dec 2026): "price_changed": true, and "override_reason"
+--     when staff gave one. The reason is optional (Mark's decision, 4 Dec
+--     2026, which settles §3.10's "always with a reason" against answer
+--     8's "optional"): 1 to 500 characters when given, blank kept as none.
+--     Taken only from a member staff_may(…, 'change_price') answers yes for
+--     (owners and managers always, staff when the shop allows it; never the
+--     server, which has no role). Kept on the line as
+--     order_lines.override_by = the caller (platform_private.app_uid()),
+--     the mark of a price change, and override_reason (null when none),
+--     the two columns the plan gave the line in migration 2. Refused before
+--     anything is written: price_change_not_allowed (P0001) for a caller
+--     who may not; invalid_charge (22023) for a reason over 500 characters
+--     or not text, a reason with no change, price_changed anything but
+--     true, or a change on a credit line (a credit takes back an earlier
+--     line; it is not a price). The check runs in store_charges()' dry run
+--     too, which its callers run on the charges they were sent before their
 --     first lock; a refusal raised later, inside an order function's inner
 --     block, undoes that block's writes as any refusal there does.
+--     order_lines_override_check now asks a reason only to come with who
+--     gave it (it asked a reason of every override_by).
+--  1b. order_history() and order_view() re-created (MD5-guarded) to know a
+--     price change by override_by instead of override_reason: History lists
+--     it with its reason when there is one ("price_changed"), and the page's
+--     lines carry "price_changed". Nothing else in them changes.
 --  2. edit_return_time(): takes "no_late_charge": true exactly as
 --     return_rental() does since 20261207000100 (Mark, 4 Dec 2026): a late
 --     time the app priced at 0 is recorded late with no late charge and no
@@ -53,7 +61,7 @@
 --     M6  its header comment says what the stale views are now.
 --
 -- Who is calling: only through platform_private.app_uid() and app_role()
--- (store_charges' override_by and staff_may(); edit_return_time() and
+-- (store_charges' override_by and staff_may(); the reads as before; edit_return_time() and
 -- swap_rental_unit() as before). Nothing reads auth.* (caller pin 20).
 --
 -- Lock order (plan §4.2, §4.3; root CLAUDE.md): unchanged. store_charges()
@@ -64,7 +72,7 @@
 -- again as they were. The charge-writers list is unchanged: store_charges()
 -- was already on it, and no new writer of order_charges is added.
 
--- 1. The functions are as 20261203000100 and 20261206000100 left them ----------------------
+-- 1. The functions are as 20261203000100, 20261204000100 and 20261206000100 left them ---
 
 do $guard$
 declare
@@ -72,7 +80,9 @@ declare
     'platform_private.store_charges(uuid,uuid,text,jsonb,uuid[],integer,boolean,text[])',
       'a6b2d415823f31ff3b96da25c040fd55',
     'platform.edit_return_time(uuid,uuid,uuid,jsonb)', '953807ca56bb7e1fe78bb7843fa9f033',
-    'platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '9bd4c9a5b4e0fcfab0fd3ad86d36160c'
+    'platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '9bd4c9a5b4e0fcfab0fd3ad86d36160c',
+    'platform.order_history(uuid,uuid)', '1882b01d97a6f922fd7a77ebb4818243',
+    'platform.order_view(uuid,uuid)', 'c8ec31b3d0b81e8a8187edd1bd8c1c85'
   );
   v_name text;
   v_md5 text;
@@ -82,12 +92,22 @@ begin
     from pg_proc p
     where p.oid = v_name::regprocedure;
     if v_md5 is distinct from v_expected ->> v_name then
-      raise exception '% is not the body 20261203000100/20261206000100 left (md5 %, expected %)',
+      raise exception '% is not the body 20261203000100/20261204000100/20261206000100 left (md5 %, expected %)',
         v_name, v_md5, v_expected ->> v_name;
     end if;
   end loop;
 end;
 $guard$;
+
+-- 1b. A price change's reason is optional (Mark, 4 Dec 2026) ------------------------------
+-- Migration 2 asked a reason of every line with an override_by. A staff
+-- price change is now marked by override_by (who changed it) alone; a
+-- reason, when there is one, still needs who gave it. No line carries
+-- either before this migration (nothing wrote them), so nothing is checked
+-- against the new rule but what is written from now on.
+alter table platform.order_lines drop constraint order_lines_override_check;
+alter table platform.order_lines add constraint order_lines_override_check
+  check (override_reason is null or (override_by is not null and length(btrim(override_reason)) between 1 and 500));
 
 -- 2. store_charges ---------------------------------------------------------------------------
 -- As stage 6 left it (guard above), with a staff price change on a line
@@ -150,10 +170,11 @@ declare
   v_sign integer;
   v_i integer;
   v_j integer;
-  -- A staff price change on the line (header, item 1): its reason, and
-  -- whether the caller may change a price (asked once, on the first line
-  -- that carries one).
+  -- A staff price change on the line (header, item 1): whether there is
+  -- one, its reason (or none), and whether the caller may change a price
+  -- (asked once, on the first line that carries one).
   v_override text;
+  v_changed boolean;
   v_may_change_price boolean;
 begin
   if p_charges is null or jsonb_typeof(p_charges) = 'null' then
@@ -291,7 +312,8 @@ begin
           'rental', 'kind', 'product_id', 'product_type', 'period_start', 'period_end',
           'quantity', 'included_quantity', 'charged_quantity', 'list_price', 'season_total',
           'discount_total', 'amount', 'tax_rate_bp', 'tax_profile_id', 'tax_profile_name',
-          'tax_inclusive', 'tax_amount', 'deposit', 'snapshot', 'note', 'override_reason'
+          'tax_inclusive', 'tax_amount', 'deposit', 'snapshot', 'note', 'price_changed',
+          'override_reason'
         ) then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
@@ -339,19 +361,34 @@ begin
       then
         raise exception 'invalid_charge' using errcode = '22023';
       end if;
-      -- A staff price change (§9.2 answer 8; §3.10: always with a reason).
-      -- The amount is still the caller's (the database can't price: the
-      -- price-trust limit, §14); what is checked here is who may say the
-      -- price was changed by hand, and that they say why. null (or no key)
-      -- is no price change. Checked in the dry run too, so every caller
-      -- refuses it before its first lock.
+      -- A staff price change (§9.2 answer 8): "price_changed": true (exactly
+      -- true; null or no key is no change), with "override_reason" when
+      -- staff gave one (optional, Mark, 4 Dec 2026: 1 to 500 characters,
+      -- trimmed; blank is none). The amount is still the caller's (the
+      -- database can't price: the price-trust limit, §14); what is checked
+      -- here is who may say the price was changed by hand. A reason with no
+      -- change, or a change on a credit line (it takes back an earlier
+      -- line; it is not a price), is invalid_charge. Checked in the dry run
+      -- too, so every caller refuses it before its first lock.
+      v_changed := false;
       v_override := null;
+      if v_line ? 'price_changed' and jsonb_typeof(v_line -> 'price_changed') <> 'null' then
+        if v_line -> 'price_changed' is distinct from 'true'::jsonb then
+          raise exception 'invalid_charge' using errcode = '22023';
+        end if;
+        v_changed := true;
+      end if;
       if v_line ? 'override_reason' and jsonb_typeof(v_line -> 'override_reason') <> 'null' then
-        v_override := btrim(v_line ->> 'override_reason');
         if jsonb_typeof(v_line -> 'override_reason') <> 'string'
-          or length(v_override) not between 1 and 500
-          or v_line_kind = 'credit'
+          or length(btrim(v_line ->> 'override_reason')) > 500
+          or not v_changed
         then
+          raise exception 'invalid_charge' using errcode = '22023';
+        end if;
+        v_override := nullif(btrim(v_line ->> 'override_reason'), '');
+      end if;
+      if v_changed then
+        if v_line_kind = 'credit' then
           raise exception 'invalid_charge' using errcode = '22023';
         end if;
         if v_may_change_price is null then
@@ -398,7 +435,7 @@ begin
           v_position,
           -- Who changed it: the caller, read in the one place that reads it.
           v_override,
-          case when v_override is not null then platform_private.app_uid() end
+          case when v_changed then platform_private.app_uid() end
         );
       else
         -- The same reads, so a dry run refuses what storing would.
@@ -1277,3 +1314,307 @@ grant execute on function platform.swap_rental_unit(uuid, uuid, uuid, jsonb)
 -- create or replace sets the function's settings anew: the 6-second lock
 -- timeout of every booking function (§4.4) is set again.
 alter function platform.swap_rental_unit(uuid, uuid, uuid, jsonb) set lock_timeout = '6s';
+
+-- 5. order_history ---------------------------------------------------------------------------
+-- As 20261204000100 left it (guard above; its description is there), a
+-- price change known by override_by, its reason optional (header, 1b).
+create or replace function platform.order_history(p_tenant_id uuid, p_order_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+begin
+  if not platform_private.reads_orders(platform_private.read_role(p_tenant_id)) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  if not exists (
+    select 1 from platform.orders o where o.id = p_order_id and o.tenant_id = p_tenant_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  return jsonb_build_object('ok', true, 'events', coalesce((
+    select jsonb_agg(jsonb_build_object(
+        'at', e.at, 'event', e.event, 'by', platform_private.person_name(e.actor),
+        'detail', e.detail)
+      order by e.at, e.k, e.id)
+    from (
+      select a.at, 1 as k, a.id::text as id, a.actor, a.action as event,
+        jsonb_strip_nulls(jsonb_build_object(
+          'status', a.after ->> 'status',
+          'cancelled_by', a.after ->> 'cancelled_by',
+          'cancel_reason', a.after ->> 'cancel_reason',
+          'was_returned_at', a.after -> 'was_returned_at',
+          'returned_at', a.after -> 'returned_at',
+          'reason', a.after ->> 'reason',
+          'late', a.after -> 'late',
+          'waived', a.after -> 'waived',
+          'waive_reason', a.after ->> 'waive_reason',
+          'with_money', a.after -> 'with_money',
+          'customer_changed', a.after -> 'customer_changed',
+          'notes_changed', a.after -> 'notes_changed',
+          'coupon_amount', a.after -> 'coupon_amount',
+          'channel', case when a.action in ('draft', 'reserve') then a.after ->> 'channel' end,
+          'rental_ids', a.after -> 'rental_ids',
+          'rental_id', a.after -> 'rental_id',
+          -- change_dates: each rental's old and new dates.
+          'rentals', case when a.action = 'change_dates' then (
+            select jsonb_agg(jsonb_build_object(
+                'rental_id', x.value -> 'rental_id',
+                'starts_at', x.value -> 'starts_at', 'ends_at', x.value -> 'ends_at',
+                'was_starts_at', x.value -> 'was_starts_at',
+                'was_ends_at', x.value -> 'was_ends_at'))
+            from jsonb_array_elements(a.after -> 'rentals') x) end,
+          -- extend: the old and the new end.
+          'was_ends_at', case when a.action = 'extend' then a.after -> 'was_ends_at' end,
+          'ends_at', case when a.action = 'extend' then a.after -> 'ends_at' end,
+          -- swap: when, and the old and new bike by plate and product.
+          'at', case when a.action = 'swap' then a.after -> 'at' end,
+          'from_plate', case when a.action = 'swap' then (
+            select u.plate from platform.units u
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'from_unit_id') end,
+          'to_plate', case when a.action = 'swap' then (
+            select u.plate from platform.units u
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'to_unit_id') end,
+          'from_product', case when a.action = 'swap' then (
+            select p.name from platform.units u
+            join platform.products p on p.id = u.product_id and p.tenant_id = p_tenant_id
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'from_unit_id') end,
+          'to_product', case when a.action = 'swap' then (
+            select p.name from platform.units u
+            join platform.products p on p.id = u.product_id and p.tenant_id = p_tenant_id
+            where u.tenant_id = p_tenant_id and u.id::text = a.after ->> 'to_unit_id') end,
+          'repair', case when a.action = 'swap' then a.after -> 'repair' end)) as detail
+      from platform.audit_events a
+      where a.tenant_id = p_tenant_id and a.entity = 'bookings'
+        and a.entity_id = p_order_id::text
+        and a.action in (
+          'draft', 'reserve', 'add', 'confirm', 'save', 'change_dates', 'cancel',
+          'cancel_rental', 'unreserve', 'restore', 'swap_coupon', 'assign', 'move',
+          'pick_up', 'revert_pickup', 'return', 'revert_return', 'extend', 'swap',
+          'return_early', 'edit_return_time', 'archive', 'unarchive', 'hold_expired',
+          'expire')
+      union all
+      select p.created_at, 2, p.id::text, p.recorded_by, p.kind,
+        jsonb_strip_nulls(jsonb_build_object(
+          'amount', p.amount, 'currency', p.currency, 'method', p.method,
+          'source', p.source, 'received_at', p.received_at))
+      from platform.payments p
+      where p.tenant_id = p_tenant_id and p.order_id = p_order_id
+      union all
+      select l.created_at, 3, l.id::text, l.override_by, 'price_changed',
+        jsonb_strip_nulls(jsonb_build_object(
+          'product_name', pr.name, 'list_price', l.list_price, 'amount', l.amount,
+          'currency', l.currency, 'reason', l.override_reason))
+      from platform.order_lines l
+      left join platform.products pr on pr.id = l.product_id and pr.tenant_id = p_tenant_id
+      where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+        -- A price change is a line with who changed it; its reason is
+        -- optional (Mark, 4 Dec 2026) and left out of `detail` when there
+        -- is none (jsonb_strip_nulls).
+        and l.override_by is not null
+    ) e), '[]'::jsonb));
+end;
+$function$;
+
+revoke all on function platform.order_history(uuid, uuid) from public, anon;
+grant execute on function platform.order_history(uuid, uuid) to authenticated, service_role;
+
+-- 6. order_view ------------------------------------------------------------------------------
+-- As 20261204000100 left it (guard above; its description is there), each
+-- line with "price_changed" (header, 1b).
+create or replace function platform.order_view(p_tenant_id uuid, p_order_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_role text := platform_private.read_role(p_tenant_id);
+  v_service boolean;
+  v_order platform.orders;
+  v_now timestamptz := now();
+  v_tz text;
+  v_risk jsonb;
+begin
+  if not platform_private.reads_orders(v_role) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  v_service := v_role = 'service_role';
+  select * into v_order from platform.orders o
+  where o.id = p_order_id and o.tenant_id = p_tenant_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  v_tz := platform_private.order_time_zone(p_tenant_id, p_order_id);
+  -- The order's at-risk reasons, once: { rental id: [...] }.
+  select coalesce(jsonb_object_agg(k.id, k.reasons), '{}'::jsonb) into v_risk
+  from (
+    select a.rental_id::text as id, jsonb_agg(jsonb_build_object(
+        'reason', a.reason, 'unit_id', a.unit_id, 'since', a.since,
+        'other_order_id', a.other_order_id, 'short_by_minutes', a.short_by_minutes)
+      order by a.reason, a.unit_id) as reasons
+    from platform_private.at_risk(p_tenant_id, v_now, p_order_id) a
+    group by a.rental_id
+  ) k;
+
+  return jsonb_build_object(
+    'ok', true,
+    'order', jsonb_build_object(
+      'id', v_order.id, 'number', v_order.number, 'code', v_order.code,
+      'status', v_order.status,
+      'state', platform_private.order_state(p_tenant_id, p_order_id),
+      'channel', v_order.channel, 'mode', v_order.mode, 'currency', v_order.currency,
+      'time_zone', v_tz,
+      'location_name', (
+        select l.name from platform.rentals n
+        join platform.locations l on l.id = n.location_id and l.tenant_id = p_tenant_id
+        where n.tenant_id = p_tenant_id and n.order_id = p_order_id
+        order by n.position, n.id limit 1),
+      'created_at', v_order.created_at, 'created_by', v_order.created_by,
+      'created_by_name', platform_private.person_name(v_order.created_by),
+      'hold_expires_at', v_order.hold_expires_at, 'notes', v_order.notes,
+      'coupon_id', v_order.coupon_id, 'coupon_amount', v_order.coupon_amount,
+      'archived_at', v_order.archived_at, 'canceled_at', v_order.canceled_at,
+      'cancelled_by', v_order.cancelled_by, 'cancel_reason', v_order.cancel_reason,
+      'no_show', v_order.no_show,
+      'cancel_recorded_by_name', (
+        select platform_private.person_name(a.actor) from platform.audit_events a
+        where a.tenant_id = p_tenant_id and a.entity = 'bookings'
+          and a.entity_id = p_order_id::text and a.action = 'cancel'
+          and a.after ? 'cancelled_by'
+        order by a.at desc, a.id desc limit 1),
+      'payment_after_archive_at', v_order.payment_after_archive_at),
+    'customer', (
+      select jsonb_build_object(
+        'id', c.id, 'name', c.full_name, 'phone', c.phone, 'email', c.email,
+        'line_id', c.line_id, 'nationality', c.nationality, 'language', c.language,
+        'notes', c.notes,
+        'completed_rentals', platform_private.completed_rentals(p_tenant_id, c.id))
+      from platform.customers c
+      where c.id = v_order.customer_id and c.tenant_id = p_tenant_id),
+    'rentals', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', n.id, 'parent_rental_id', n.parent_rental_id, 'position', n.position,
+          'product_id', n.product_id, 'product_name', p.name, 'product_type', n.product_type,
+          'location_id', n.location_id, 'quantity', n.quantity, 'status', n.status,
+          'stage', case
+            when n.status <> 'booked' then case when n.status = 'draft' and v_order.status = 'new'
+              then 'held' else n.status end
+            else coalesce(s.stage, 'canceled') end,
+          'starts_at', n.starts_at, 'ends_at', n.ends_at,
+          'picked_up_at', n.picked_up_at, 'returned_at', n.returned_at,
+          'canceled_at', n.canceled_at,
+          'units', coalesce(uu.units, '[]'::jsonb),
+          'shortage', coalesce(s.shortage, false),
+          'overdue', coalesce(s.overdue, false),
+          'at_risk', coalesce(v_risk -> (n.id::text), '[]'::jsonb))
+        order by n.position, n.id)
+      from platform.rentals n
+      join platform.products p on p.id = n.product_id and p.tenant_id = p_tenant_id
+      left join lateral (
+        select
+          case
+            when bool_or(r.state = 'out') then 'out'
+            when bool_or(r.state = 'held') then 'held'
+            when bool_or(r.state = 'reserved') then 'reserved'
+            when bool_or(r.state = 'returned') then 'returned'
+          end as stage,
+          bool_or(r.state in ('held', 'reserved', 'out')) as live,
+          bool_or(r.state in ('held', 'reserved', 'out') and r.shortage > 0) as shortage,
+          bool_or(r.state = 'out' and r.ends_at < v_now) as overdue
+        from platform.reservations r
+        where r.tenant_id = p_tenant_id and r.rental_id = n.id
+      ) s on true
+      -- The rental's units now: those of its live reservations; once none
+      -- is live, those of the reservations it was returned from (a swap's
+      -- old one left out).
+      left join lateral (
+        select jsonb_agg(e.value order by r.created_at, r.id, e.ord) as units
+        from platform.reservations r
+        cross join lateral jsonb_array_elements(
+          platform_private.reservation_units(p_tenant_id, r.id)) with ordinality e(value, ord)
+        where r.tenant_id = p_tenant_id and r.rental_id = n.id and r.swapped_at is null
+          and case when coalesce(s.live, false) then r.state in ('held', 'reserved', 'out')
+            else r.state = 'returned' end
+      ) uu on true
+      where n.tenant_id = p_tenant_id and n.order_id = p_order_id), '[]'::jsonb),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', l.id, 'charge_id', l.charge_id, 'rental_id', l.rental_id, 'kind', l.kind,
+          'product_id', l.product_id, 'product_name', p.name, 'product_type', l.product_type,
+          'period_start', l.period_start, 'period_end', l.period_end, 'closed_at', l.closed_at,
+          'quantity', l.quantity, 'list_price', l.list_price, 'amount', l.amount,
+          'discount_total', l.discount_total, 'tax_rate_bp', l.tax_rate_bp,
+          'tax_inclusive', l.tax_inclusive, 'tax_amount', l.tax_amount, 'deposit', l.deposit,
+          'override_reason', l.override_reason, 'note', l.note, 'position', l.position,
+          -- A staff price change, with or without its reason (Mark, 4 Dec
+          -- 2026): marked by who changed it.
+          'price_changed', l.override_by is not null,
+          'periods', l.snapshot -> 'periods',
+          'void', c.status = 'void')
+        order by c.created_at, l.position, l.id)
+      from platform.order_lines l
+      join platform.order_charges c on c.id = l.charge_id and c.tenant_id = p_tenant_id
+      left join platform.products p on p.id = l.product_id and p.tenant_id = p_tenant_id
+      where l.tenant_id = p_tenant_id and l.order_id = p_order_id), '[]'::jsonb),
+    'charges', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', c.id, 'kind', c.kind, 'status', c.status, 'due_at', c.due_at,
+          'priced_at', c.priced_at, 'created_at', c.created_at, 'voided_at', c.voided_at,
+          'total', c.total, 'tax_total', c.tax_total, 'deposit', c.deposit,
+          'rate_groups', c.rate_groups,
+          'swap_at', case when c.kind = 'swap' then c.priced_at end)
+        order by coalesce(c.due_at, c.created_at), c.created_at, c.id)
+      from platform.order_charges c
+      where c.tenant_id = p_tenant_id and c.order_id = p_order_id), '[]'::jsonb),
+    'money', platform_private.order_money_core(p_tenant_id, p_order_id),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', p.id, 'kind', p.kind, 'method', p.method, 'amount', p.amount,
+          'received_at', p.received_at, 'source', p.source,
+          'recorded_by_name', platform_private.person_name(p.recorded_by),
+          'reversed', exists (
+            select 1 from platform.payments v
+            where v.tenant_id = p_tenant_id and v.kind = 'reversal'
+              and v.reverses_payment_id = p.id),
+          'vat', (
+            select sum((g ->> 'vat')::bigint) from jsonb_array_elements(
+              case when jsonb_typeof(p.rate_groups) = 'array' then p.rate_groups
+              else '[]'::jsonb end) g))
+        order by p.received_at, p.created_at, p.id)
+      from platform.payments p
+      where p.tenant_id = p_tenant_id and p.order_id = p_order_id
+        and p.kind in (
+          'payment', 'refund', 'withholding', 'reversal', 'chargeback', 'credit_write_off')),
+      '[]'::jsonb),
+    'deposits', platform_private.order_deposits(p_tenant_id, p_order_id),
+    'blockers', platform_private.pickup_blockers(
+      p_tenant_id, p_order_id,
+      array(select n.id from platform.rentals n
+        where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked')),
+    'settings', (
+      select jsonb_build_object(
+        'late_return_grace_minutes', t.late_return_grace_minutes,
+        'time_step_minutes', t.time_step_minutes)
+      from platform.tenants t where t.id = p_tenant_id),
+    'may', jsonb_build_object(
+      'work', true,
+      'change_price', v_service or platform_private.staff_may(p_tenant_id, 'change_price'),
+      'waive_late_charge', not v_service
+        and platform_private.staff_may(p_tenant_id, 'waive_late_charge'),
+      'edit_return_time', not v_service
+        and platform_private.staff_may(p_tenant_id, 'edit_return_time'),
+      'revert', not v_service and platform_private.staff_may(p_tenant_id, 'revert'),
+      'refund', v_service or platform_private.staff_may(p_tenant_id, 'refund'),
+      'write_off_credit', v_service or platform_private.staff_may(p_tenant_id, 'write_off_credit'),
+      'archive', v_service or v_role = any (platform_private.booking_roles('order_settings')::text[]))
+  );
+end;
+$function$;
+
+revoke all on function platform.order_view(uuid, uuid) from public, anon;
+grant execute on function platform.order_view(uuid, uuid) to authenticated, service_role;
+

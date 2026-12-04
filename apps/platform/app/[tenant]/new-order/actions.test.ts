@@ -220,9 +220,21 @@ describe("a staff price change", () => {
     }
   });
 
-  it("needs a reason, and a whole, positive price of minor units", async () => {
+  it("the reason is optional (Mark, 4 Dec 2026): none or blank is sent as none", async () => {
+    for (const reason of ["", "   "]) {
+      state.booked.mockClear();
+      expect(
+        await placeOrder("bsr", changed({ amount: 80000, reason }), "reserve", KEY),
+        JSON.stringify(reason),
+      ).toMatchObject({ ok: true });
+      expect(state.booked.mock.calls[0][2].priceChanges).toEqual([
+        { line: 0, amount: BigInt(80000), reason: "" },
+      ]);
+    }
+  });
+
+  it("refuses a reason over 500 characters or not text, and a price that is not a whole, positive number of minor units", async () => {
     for (const [price, reason] of [
-      [{ amount: 80000, reason: "   " }, "price_reason_needed"],
       [{ amount: 80000, reason: "x".repeat(501) }, "invalid_request"],
       [{ amount: 800.5, reason: "Long stay" }, "invalid_request"],
       [{ amount: -1, reason: "Long stay" }, "invalid_request"],

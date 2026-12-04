@@ -53,9 +53,9 @@ async function withChangePrice<T>(on: boolean, body: () => Promise<T>): Promise<
   }
 }
 
-test("a staff price change with its reason: the line at the price typed, booked, and in History", async ({
+test("a staff price change, its reason optional: the line at the price typed, booked, and in History", async ({
   page,
-}) => {
+}, info) => {
   test.setTimeout(150_000);
   await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
   await newCustomer(page, who("Price change"));
@@ -67,16 +67,17 @@ test("a staff price change with its reason: the line at the price typed, booked,
   await expect(amount).not.toHaveText("–");
   await page.getByTestId("new-line-0-change-price").click();
   await page.getByLabel("New price").fill("100");
-  // No reason yet: said in words, nothing booked.
-  await expect(page.getByText("Say why the price changed.")).toBeVisible();
-  await page.getByLabel("Why the price changed").fill("Returning customer");
+  // The reason is optional (Mark, 4 Dec 2026): given on the phone, left
+  // blank on the desktop; History shows the change either way.
+  const reason = info.project.name === "phone" ? "Returning customer" : null;
+  if (reason) await page.getByLabel("Why the price changed (optional)").fill(reason);
   await expect(amount).toHaveText(/100\.00/);
   await expect(page.getByTestId("new-total")).toHaveText(/100\.00/);
   await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
   const history = page.getByTestId("history");
   await expect(history).toContainText("Price changed");
-  await expect(history).toContainText("Returning customer");
+  if (reason) await expect(history).toContainText(reason);
 });
 
 test("the price fields are shown only to members who may change a price", async ({ page }) => {

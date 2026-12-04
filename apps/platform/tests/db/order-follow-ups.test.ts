@@ -1,11 +1,12 @@
 /**
  * Order follow-ups (migration 20261208000100_platform_order_follow_ups):
  *
- *  1. A staff price change with its reason (§9.2 answer 8, recorded 2 Dec
- *     2026; §3.10): store_charges() keeps a line's override_reason, and the
- *     caller as override_by, only for a member staff_may(…, 'change_price')
- *     answers yes for, with a reason of 1 to 500 characters. History shows
- *     it.
+ *  1. A staff price change (§9.2 answer 8; its reason optional, Mark, 4 Dec
+ *     2026): store_charges() takes a line marked price_changed only from a
+ *     member staff_may(…, 'change_price') answers yes for, keeps the caller
+ *     as override_by and the reason, when one is given (1 to 500
+ *     characters), as override_reason. History shows it, with or without
+ *     a reason.
  *  2. edit_return_time() takes "no_late_charge" as return_rental() does
  *     (Mark, 4 Dec 2026).
  *  3. swap_rental_unit()'s new-bike stale view (Fable review of PR 107: M3,
@@ -84,12 +85,12 @@ const written = () =>
 
 /**
  * create_order() with one bike whose period line was changed by hand from
- * 1,000.00 to 800.00, `reason` its override_reason (left out when
- * undefined).
+ * 1,000.00 to 800.00; `change` is merged into the line (`changed()`: a
+ * price change, with a reason or none; null: no price change).
  */
 async function bookChanged(
   client: Db,
-  reason: unknown,
+  change: Record<string, unknown> | null,
   how: { channel: string; mode: string } = { channel: "walk_in", mode: "staff" },
 ) {
   const bike = await vehicle(shop, 1);
@@ -104,8 +105,8 @@ async function bookChanged(
     period_end: to.toISOString(),
     list_price: 100_000,
     amount: 80_000,
+    ...(change ?? {}),
   };
-  if (reason !== undefined) line.override_reason = reason;
   return client.rpc("create_order", {
     p_tenant_id: shop.id,
     p_order: {
@@ -136,26 +137,32 @@ async function bookChanged(
   });
 }
 
+/** A staff price change on a line, with its reason when one is given (Mark, 4 Dec 2026: optional). */
+const changed = (reason?: unknown) => ({
+  price_changed: true,
+  ...(reason === undefined ? {} : { override_reason: reason }),
+});
+
 const orderOf = (data: unknown) => (data as { order_id: string }).order_id;
 const overrideOf = (orderId: string) =>
   sql(
     `select coalesce(override_reason, '-') || '|' || coalesce(override_by::text, '-') || '|' || list_price || '|' || amount
      from platform.order_lines where order_id = '${orderId}';`,
   ).out;
+const priceChangeIn = async (orderId: string) =>
+  (await orderHistory(shop.members.owner.db, shop, orderId)).events.find(
+    (e) => e.event === "price_changed",
+  );
 
-describe("1. a staff price change with its reason (store_charges)", () => {
-  it("staff who may change a price: the line keeps the reason and who changed it, and History shows it", async () => {
+describe("1. a staff price change, its reason optional (store_charges; Mark, 4 Dec 2026)", () => {
+  it("staff who may change a price, with a reason: the line keeps the reason and who changed it, and History shows both", async () => {
     setting("staff_can_change_price", true);
-    const made = await bookChanged(shop.members.staff.db, "  Returning customer  ");
+    const made = await bookChanged(shop.members.staff.db, changed("  Returning customer  "));
     expect(made.error, made.error?.message).toBeNull();
     const orderId = orderOf(made.data);
-    expect(overrideOf(orderId)).toBe(
-      `Returning customer|${shop.members.staff.id}|100000|80000`,
-    );
-    const history = await orderHistory(shop.members.owner.db, shop, orderId);
-    const change = history.events.find((e) => e.event === "price_changed");
-    expect(change, JSON.stringify(history)).toBeDefined();
-    expect(change!.detail).toMatchObject({
+    expect(overrideOf(orderId)).toBe(`Returning customer|${shop.members.staff.id}|100000|80000`);
+    const change = await priceChangeIn(orderId);
+    expect(change?.detail).toMatchObject({
       reason: "Returning customer",
       list_price: 100_000,
       amount: 80_000,
@@ -165,16 +172,39 @@ describe("1. a staff price change with its reason (store_charges)", () => {
     );
   });
 
-  it("staff with staff_can_change_price off: price_change_not_allowed, nothing written; owners and managers whatever the setting", async () => {
+  it("with no reason, or a blank one: taken, override_reason null, override_by the caller, and History shows the change without a reason", async () => {
+    setting("staff_can_change_price", true);
+    for (const reason of [undefined, null, "", "   "]) {
+      const made = await bookChanged(shop.members.staff.db, changed(reason));
+      expect(made.error, `${JSON.stringify(reason)}: ${made.error?.message}`).toBeNull();
+      const orderId = orderOf(made.data);
+      expect(overrideOf(orderId), JSON.stringify(reason)).toBe(
+        `-|${shop.members.staff.id}|100000|80000`,
+      );
+      const change = await priceChangeIn(orderId);
+      expect(change, JSON.stringify(reason)).toBeDefined();
+      expect(change!.detail).toMatchObject({ list_price: 100_000, amount: 80_000 });
+      expect(change!.detail).not.toHaveProperty("reason");
+      // The page's read marks it too.
+      const view = (await orderView(shop.members.staff.db, shop, orderId)) as unknown as {
+        lines: { price_changed: boolean; override_reason: string | null }[];
+      };
+      expect(view.lines.map((l) => [l.price_changed, l.override_reason])).toEqual([[true, null]]);
+    }
+  });
+
+  it("staff with staff_can_change_price off: price_change_not_allowed, nothing written, with or without a reason; owners and managers whatever the setting", async () => {
     setting("staff_can_change_price", false);
     try {
       const before = written();
-      const refused = await bookChanged(shop.members.staff.db, "Price match");
-      expect(refused.error?.message).toBe("price_change_not_allowed");
-      expect(refused.error?.code).toBe("P0001");
+      for (const change of [changed("Price match"), changed()]) {
+        const refused = await bookChanged(shop.members.staff.db, change);
+        expect(refused.error?.message).toBe("price_change_not_allowed");
+        expect(refused.error?.code).toBe("P0001");
+      }
       expect(written()).toBe(before);
       for (const role of ["owner", "manager"] as const) {
-        const made = await bookChanged(shop.members[role].db, "Long stay");
+        const made = await bookChanged(shop.members[role].db, changed("Long stay"));
         expect(made.error, `${role}: ${made.error?.message}`).toBeNull();
         expect(overrideOf(orderOf(made.data))).toBe(
           `Long stay|${shop.members[role].id}|100000|80000`,
@@ -188,7 +218,7 @@ describe("1. a staff price change with its reason (store_charges)", () => {
   it("the server (no role) may not change a price: price_change_not_allowed, nothing written", async () => {
     const before = written();
     // An online order, as bookOnline() makes one.
-    const refused = await bookChanged(service, "Online", {
+    const refused = await bookChanged(service, changed(), {
       channel: "booking_page",
       mode: "instant",
     });
@@ -196,20 +226,30 @@ describe("1. a staff price change with its reason (store_charges)", () => {
     expect(written()).toBe(before);
   });
 
-  it("a reason of 1 to 500 characters of text, else invalid_charge with nothing written; null or none is no price change", async () => {
+  it("refused as invalid_charge, nothing written: a reason over 500 characters or not text; a reason with no price change; price_changed anything but true", async () => {
     const before = written();
-    for (const reason of ["", "   ", "x".repeat(501), 42, true]) {
-      const refused = await bookChanged(shop.members.owner.db, reason);
-      expect(refused.error?.message, JSON.stringify(reason)).toBe("invalid_charge");
+    for (const change of [
+      changed("x".repeat(501)),
+      changed(42),
+      changed(true),
+      { override_reason: "A reason, no change" },
+      { price_changed: "yes" },
+      { price_changed: 1 },
+      { price_changed: false, override_reason: "x" },
+    ]) {
+      const refused = await bookChanged(shop.members.owner.db, change);
+      expect(refused.error?.message, JSON.stringify(change).slice(0, 60)).toBe("invalid_charge");
     }
     expect(written()).toBe(before);
-    const longest = await bookChanged(shop.members.staff.db, "y".repeat(500));
+    const longest = await bookChanged(shop.members.staff.db, changed("y".repeat(500)));
     expect(longest.error, longest.error?.message).toBeNull();
     expect(overrideOf(orderOf(longest.data)).split("|")[0]).toHaveLength(500);
-    for (const reason of [null, undefined]) {
-      const plain = await bookChanged(shop.members.staff.db, reason);
+    // No change at all: nothing kept, and History has no price change.
+    for (const change of [null, { price_changed: null }]) {
+      const plain = await bookChanged(shop.members.staff.db, change);
       expect(plain.error, plain.error?.message).toBeNull();
       expect(overrideOf(orderOf(plain.data))).toBe("-|-|100000|80000");
+      expect(await priceChangeIn(orderOf(plain.data))).toBeUndefined();
     }
   });
 
@@ -230,7 +270,7 @@ describe("1. a staff price change with its reason (store_charges)", () => {
       );
       const newEnd = new Date(endsAt.getTime() + 86_400_000);
       const [charge] = extension(bike.id, endsAt, newEnd, 500);
-      charge.lines[0].override_reason = "Friend of the owner";
+      charge.lines[0].price_changed = true;
       const before = written();
       const refused = await extendRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], {
         ends_at: newEnd.toISOString(),
@@ -239,8 +279,8 @@ describe("1. a staff price change with its reason (store_charges)", () => {
       });
       expect(refused.error?.message).toBe("price_change_not_allowed");
       expect(written()).toBe(before);
-      // Without the reason it is an extension like any other.
-      delete charge.lines[0].override_reason;
+      // Without the change it is an extension like any other.
+      delete charge.lines[0].price_changed;
       const taken = await answer(
         extendRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], {
           ends_at: newEnd.toISOString(),
@@ -514,11 +554,11 @@ describe("3. swap_rental_unit: the new bike's stale view (review of PR 107)", ()
     });
   });
 
-  it("1: a price-change reason on a credit line (what a swap takes back) is invalid_charge, even from the owner", async () => {
+  it("1: a price change on a credit line (what a swap takes back) is invalid_charge, even from the owner", async () => {
     const s = await swapScene();
     const at = new Date(Date.now() - 1000);
     const charge = swapCharge(s.b.id, s.a.id, at, s.endsAt, 1500, 1500, { option: "remainder" });
-    charge.lines[1].override_reason = "Goodwill";
+    charge.lines[1].price_changed = true;
     const sent = await swapUnit(shop.members.owner.db, shop, s.r.orderId, s.r.rentalIds[0], {
       unit_id: s.b.units[0],
       was_unit_id: s.a.units[0],
@@ -527,7 +567,7 @@ describe("3. swap_rental_unit: the new bike's stale view (review of PR 107)", ()
     });
     expect(sent.error?.message, JSON.stringify(sent.data)).toBe("invalid_charge");
     // Without it the same swap is taken.
-    delete charge.lines[1].override_reason;
+    delete charge.lines[1].price_changed;
     expect(
       await answer(
         swapUnit(shop.members.owner.db, shop, s.r.orderId, s.r.rentalIds[0], {

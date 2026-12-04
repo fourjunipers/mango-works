@@ -2186,8 +2186,7 @@
       "no_answer": "No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept.",
       "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list.",
       "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
-      "price_too_high": "A price can only be lowered here: type no more than the line comes to now.",
-      "price_reason_needed": "Say why the price changed."
+      "price_too_high": "A price can only be lowered here: type no more than the line comes to now."
     },
     "working": "Working…",
     "back": "Back",
@@ -2363,7 +2362,7 @@
     "price": {
       "change": "Change price",
       "amount": "New price",
-      "reason": "Why the price changed",
+      "reason": "Why the price changed (optional)",
       "undo": "Keep the price",
       "invalid": "Type the price as a number, e.g. 450 or 450.50.",
       "was": "Was {amount}"
