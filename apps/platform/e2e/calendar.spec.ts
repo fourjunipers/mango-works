@@ -136,7 +136,15 @@ async function dragToRow(page: Page, rentalId: string, plate: string) {
   await bothInView(page, b, target);
   const from = (await b.boundingBox())!;
   const to = (await target.boundingBox())!;
-  await dragBy(page, b, 0, to.y + to.height / 2 - (from.y + from.height / 2));
+  // By the bar's body, left of its end handle (10 px at the right edge).
+  const x = from.x + Math.max(3, (from.width - 10) / 2);
+  const y = from.y + from.height / 2;
+  const dy = to.y + to.height / 2 - y;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + dy / 2, { steps: 6 });
+  await page.mouse.move(x, y + dy, { steps: 6 });
+  await page.mouse.up();
 }
 
 /** The width of one day on the timeline, in pixels (two weeks across). */
@@ -335,7 +343,7 @@ test.describe("on a desktop", () => {
     await expect(bar(page, a.rentalId)).toHaveAttribute("data-ends", before!);
   });
 
-  test("an out rental: reassign by drag to another model (a swap at a different price), then extend by drag with its price", async ({
+  test("an out rental: extend by drag with its price, then reassign by drag to another model (a swap at a different price)", async ({
     page,
   }) => {
     test.setTimeout(4 * 60_000);
@@ -366,10 +374,23 @@ test.describe("on a desktop", () => {
       await expect(page.getByTestId("gantt-refusal")).toHaveAttribute("data-reason", "out_shorter");
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
-      // A Click free from now to a day past the end: a swap to another model
-      // (then extended by a day on it).
+      // Out and a day later: the order page's Extend, priced before saving
+      // (a few hours more inside the same rental day would add nothing).
+      const sheet = page.getByRole("dialog");
+      await dragEnd(page, a.rentalId, "DEMO-015", 24 * 3_600_000);
+      await expect(sheet.getByTestId("change-extend")).toBeVisible();
+      await expect(sheet.getByTestId("extend-preview")).toContainText(/Extension\D*[1-9][\d,]*\.\d\d/);
+      await sheet.getByTestId("extend-confirm").click();
+      await expect(sheet).toBeHidden();
+      await expect(bar(page, a.rentalId)).not.toHaveAttribute("data-ends", before);
+      const end = Date.parse((await bar(page, a.rentalId).getAttribute("data-ends"))!);
+      expect(end).toBeGreaterThan(Date.parse(before));
+      await shot(page, "calendar-timeline-today", "desktop");
+
+      // A Click free from now to past the new end: a swap to another model,
+      // with a charged day left, so re-priced (a swap inside the last
+      // charged day is "same price": nothing left to charge).
       const now = Date.now();
-      const until = Date.parse(before) + 27 * 3_600_000;
       let free: string | null = null;
       for (const plate of ["DEMO-008", "DEMO-007", "DEMO-006"]) {
         const spans = await row(page, plate)
@@ -377,18 +398,17 @@ test.describe("on a desktop", () => {
           .evaluateAll((els) =>
             els.map((e) => [Date.parse(e.getAttribute("data-starts")!), Date.parse(e.getAttribute("data-ends")!)]),
           );
-        if (spans.every(([s, e]) => e <= now || s >= until)) {
+        if (spans.every(([s, e]) => e <= now || s >= end + 3 * 3_600_000)) {
           free = plate;
           break;
         }
       }
       test.skip(free === null, "every Click is busy now (other tests): nothing to swap to");
-      const sheet = page.getByRole("dialog");
       await dragToRow(page, a.rentalId, free!);
       await expect(sheet.getByTestId("change-swap")).toBeVisible();
-      const target = sheet.getByRole("radio", { checked: true });
-      await expect(target).toHaveCount(1);
-      await expect(sheet.locator("label", { has: target })).toContainText(free!);
+      // The bike dropped on is the one chosen.
+      await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(1);
+      await expect(sheet.getByRole("radio", { name: new RegExp(free!) })).toBeChecked();
       await expect(sheet.getByTestId("swap-preview")).toBeVisible();
       // Fazzio ฿250 a day to Click ฿350: re-priced, not "same price".
       await expect(sheet.getByTestId("swap-same-price")).toHaveCount(0);
@@ -402,18 +422,6 @@ test.describe("on a desktop", () => {
       await sheet.getByTestId("swap-confirm").click();
       await expect(sheet).toBeHidden();
       await expect(row(page, free!).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
-
-      // Out and a day later: the order page's Extend, priced before saving
-      // (a few hours more inside the same rental day would add nothing).
-      await dragEnd(page, a.rentalId, free!, 24 * 3_600_000);
-      await expect(sheet.getByTestId("change-extend")).toBeVisible();
-      await expect(sheet.getByTestId("extend-preview")).toContainText(/Extension\D*[1-9][\d,]*\.\d\d/);
-      await sheet.getByTestId("extend-confirm").click();
-      await expect(sheet).toBeHidden();
-      await expect(bar(page, a.rentalId)).not.toHaveAttribute("data-ends", before);
-      const end = Date.parse((await bar(page, a.rentalId).getAttribute("data-ends"))!);
-      expect(end).toBeGreaterThan(Date.parse(before));
-      await shot(page, "calendar-timeline-today", "desktop");
     } finally {
       await releaseMade();
       release();

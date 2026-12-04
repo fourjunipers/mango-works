@@ -322,6 +322,9 @@ export function Gantt(props: GanttProps) {
     const style = {
       left: `${left}%`,
       width: `${width}%`,
+      // A booking of a few hours is a few pixels on two weeks: wide enough
+      // to grab its body beside the end handle (w-2.5), so it can be moved.
+      minWidth: "1.75rem",
       transform: lift ? `translateY(${lift}px)` : undefined,
     };
     const common = {
