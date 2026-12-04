@@ -2233,8 +2233,8 @@ The unit timeline (Gantt) and the month calendar: views, the refusals of a drag 
 | `Calendar.state.reserved` | reserved | จองแล้ว |
 | `Calendar.state.out` | out | ออกไปแล้ว |
 | `Calendar.state.returned` | returned | คืนแล้ว |
-| `Calendar.state.canceled` | cancelled | ยกเลิกแล้ว |
-| `Calendar.state.released` | released | ปล่อยแล้ว |
+| `Calendar.state.cancelled` | cancelled | ยกเลิกแล้ว |
+| `Calendar.state.expired` | expired | หมดเวลาแล้ว |
 | `Calendar.state.overdue` | overdue | เกินกำหนด |
 | `Calendar.state.downtime` | Off the road | งดใช้งาน |
 | `Calendar.refusal.read_only` | Bookings can't be changed here. | เปลี่ยนการจองที่นี่ไม่ได้ |

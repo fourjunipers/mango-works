@@ -2701,8 +2701,8 @@
       "reserved": "reserved",
       "out": "out",
       "returned": "returned",
-      "canceled": "cancelled",
-      "released": "released",
+      "cancelled": "cancelled",
+      "expired": "expired",
       "overdue": "overdue",
       "downtime": "Off the road"
     },

@@ -22,7 +22,7 @@
 export type BlockKind = "allocation" | "hold" | "downtime" | "transfer";
 
 /** A reservation's state, as the timeline read sends it. */
-export type BarState = "held" | "reserved" | "out" | "returned" | "canceled" | "released";
+export type BarState = "held" | "reserved" | "out" | "returned" | "cancelled" | "expired";
 
 /** One block on a unit's row: a booking (with its reservation) or downtime. */
 export type GanttBlock = {
