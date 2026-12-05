@@ -646,10 +646,16 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     returning_rentals_needed: 1,
   };
 
-  /** A rental of `who`'s picked up and returned on an order of its own. */
+  /**
+   * A rental of `who`'s picked up and returned on an order of its own, on a
+   * one-bike vehicle of its own: its block stays up to the return, and the
+   * shared `bike` is booked around now by later cases of this file.
+   */
   async function returnedOnce(who: string) {
+    const own = await vehicle(shop, 1);
+    await price(own.id, thb(300));
     const past = await book(
-      [{ product: bike.id, start: minutes(-24 * 60), end: minutes(120) }],
+      [{ product: own.id, start: minutes(-24 * 60), end: minutes(120) }],
       { customerId: who },
     );
     await pickUp(past.orderId);
