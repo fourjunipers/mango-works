@@ -1446,6 +1446,37 @@ export function tookReturningDiscountAtBooking(
   });
 }
 
+/**
+ * What a re-price that puts a coupon on the order refuses, if anything.
+ *
+ * - coupon_not_valid: the coupon's own rules refuse it (switched off,
+ *   archived, expired, used up, not these products...): planBookedCharges()
+ *   answered "refused". A coupon that is good but loses to the returning
+ *   discount is "decided", not refused.
+ * - coupon_not_combinable_with_returning (case 5, Mark, 5 Dec 2026, option
+ *   A): the booking took the returning discount, so a coupon that can't be
+ *   combined with it is refused, whichever would be bigger; the order keeps
+ *   the discount. swap_order_coupon() refuses it too. Not on a draft: it is
+ *   not a booking yet, and a draft's re-price decides again (finding 1).
+ */
+export function couponChangeRefusal(a: {
+  /** The change gives a code (a coupon swap, not a removal). */
+  couponGiven: boolean;
+  /** The coupon's rules refused it. */
+  refused: boolean;
+  draft: boolean;
+  /** The booking took the returning discount (tookReturningDiscountAtBooking()). */
+  returning: boolean;
+  /** The coupon's with_returning_discount; null when no coupon was found. */
+  combinable: boolean | null;
+}): "coupon_not_valid" | "coupon_not_combinable_with_returning" | null {
+  if (!a.couponGiven) return null;
+  if (!a.draft && a.returning && a.combinable === false)
+    return "coupon_not_combinable_with_returning";
+  if (a.refused) return "coupon_not_valid";
+  return null;
+}
+
 export type Repriced = {
   replace: { charge_id: string; allocated: string }[];
   charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
@@ -1606,19 +1637,6 @@ export async function repriceBooking(
         customerId: order?.customer_id ?? null,
       })
     : null;
-  // Case 5 (Mark, 5 Dec 2026, option A): the booking took the returning
-  // discount, so a coupon given now that can't be combined with it is
-  // refused, whichever would be bigger; the order keeps the discount.
-  // swap_order_coupon() refuses it too. Not on a draft: it is not a booking
-  // yet, and its coupon is decided when it is booked.
-  if (
-    change.couponCode !== undefined &&
-    order?.status !== "draft" &&
-    returning &&
-    coupon?.coupon &&
-    !coupon.coupon.with_returning_discount
-  )
-    return { ok: false, reason: "coupon_not_combinable_with_returning" };
   const request = discountRequestOf({
     pricing,
     quote: quoteInputFor(pricing, lines),
@@ -1666,13 +1684,17 @@ export async function repriceBooking(
   const plan = planBookedCharges(request);
   if (plan.outcome === "cant_price")
     return { ok: false, reason: "cant_be_priced" };
-  if (plan.outcome === "refused") {
-    // The code no longer applies: a date change is then refused by the
-    // database (coupon_not_valid); a cancel gives the use back; a coupon
-    // swap names the refusal.
-    if (change.couponCode !== undefined && codeGiven(change.couponCode))
-      return { ok: false, reason: "coupon_not_valid" };
-  }
+  // The code no longer applies: a date change is then refused by the
+  // database (coupon_not_valid); a cancel gives the use back; a coupon swap
+  // names the refusal (couponChangeRefusal()).
+  const refusal = couponChangeRefusal({
+    couponGiven: change.couponCode !== undefined && codeGiven(change.couponCode),
+    refused: plan.outcome === "refused",
+    draft,
+    returning,
+    combinable: coupon?.coupon ? coupon.coupon.with_returning_discount : null,
+  });
+  if (refusal) return { ok: false, reason: refusal };
   const decided =
     plan.outcome === "planned"
       ? plan
