@@ -1312,3 +1312,28 @@ describe("orders, stage 2b: the order functions, their cores and helpers", () =>
     ]);
   });
 });
+
+describe("stage 12: customer_completed_rentals()", () => {
+  it("members and the server may call it, never a signed-out visitor or PUBLIC; it runs as its owner with the search path pinned, and the private count stays closed", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname = 'customer_completed_rentals')
+         or (n.nspname = 'platform_private' and p.proname = 'completed_rentals')
+      order by 1;
+    `);
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      // The wrapper: checks the caller and the customer inside (read_role()).
+      'platform.customer_completed_rentals false true true false | true s search_path=""',
+      // The count it wraps: as stage 7 left it, granted to nobody.
+      'platform_private.completed_rentals false false false false | true s search_path=""',
+    ]);
+  });
+});
