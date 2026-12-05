@@ -31,6 +31,43 @@ The follow-up recorded under stage 11's Known (Fable review of PR 113). From `or
 
 **Local set-up.** Worktree `C:\dev\mango-works-timeline-overdue`, its own stack `Bike_Booking_timeline_overdue` on ports 637xx (API 63721, database 63722, shadow 63720, Studio 63723, mail 63724, analytics 63727, pooler 63729, inspector 63783), CI's service list; `supabase/config.toml` local only (`--skip-worktree`); `apps/platform/.env.local` names the same stack. Playwright's Next server on **port 3370** (`E2E_PORT=3370`). Stage 12's stack on 636xx was running and left alone.
 
+## Phase 3M: plan draft 4 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Fable's re-check of draft 3 (`c1dc028`) applied, with Mark's decisions on it; §14.2 of `docs/phase-3m-plan.md` lists each change. Docs only, as before.
+
+- **A swap's fee lines are copied by the database** (`replace_charges()` under `platform.carrying_fee`); no caller sends a fee amount. A remainder carries forward to later booked charges, never taking a group below 0.
+- **A date change is refused while a booked charge holds money** (`booking_has_money`). **Accept checks the total cap only**, and answers `try_again` if the order changed since the request. **A pending change writes no reservation**: it is counted from `order_date_change_rentals`, so no reader of rentals or reservations changes. A cancel ends a pending change.
+- **`settle_order_request()` takes no coupon row** (`release_coupon_use()` only). `set_fee_status` takes the customer's row before the fee record.
+- Low items: the fee line stored gross; `paymentVat` within one minor unit; the remainder on the largest group; the record's rule (with a new `rounding`) for a re-worked fee; `purge_marketplace_contacts()`; markets bounds; `volatile` clock readers.
+- **Q26 to Q28 answered by Mark the same day, as recommended:** a swap whose fee remainder no later charge can take is refused (`fee_not_carried`); a date change with a paid addition charge is refused (`booking_has_money`); contact release fills only empty fields, and contacts released for an earlier booking stay visible. §12 has no question left for Mark; K1 and K2 are still with Korn.
+- **Fable's final pass: MERGE, with four wording fixes, applied:** `marketplace_peaks()` becomes `security definer` (empty search path) in migration 8; accept after a payment answers `booking_has_money`; the swap's fee copy is made by `store_charges()` at insert, a remainder only onto charges replaced in the same call (otherwise `fee_not_carried`); a date-change request leaves its own reservations out of the total cap.
+
+## Phase 3M: plan draft 3 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Mark's answers to draft 2's §12 recorded; each moved into §1.3 of `docs/phase-3m-plan.md` (dated 5 Dec 2026), and §14.1 lists the changes. Docs only, as before.
+
+- **Agreed as recommended:** Q1 (Fable's version), Q2 to Q8, Q9a, Q10a, Q11 to Q17, Q15 with `duplicate_unpaid`, Q18 (way A unless Korn sees a tax reason against it; K2 stays a gate for stage 4a), Q19 to Q22. Q9b: ranking favours price parity (`get_shop_signals`).
+- **Renter date changes (Q10b), new §4.8 and stage 6b:** automatic when the same product is free (the `change_rental_dates` core under `platform.changing_dates`, charges and fee re-worked); otherwise a request (`platform.order_date_changes`, requested reservations counted against `request_units`, no unit held) that the shop accepts or declines, the original booking standing on decline. Shop members still can't change dates directly. Migration 8. **This amends decision 23:** the fee is fixed at booking except for a renter's date change before the fee is charged.
+- **Early return (Q10c), §3.6 rewritten:** the fee never changes and is never refunded; the refund for unridden days is between renter and shop through the shop's normal Return early.
+- **Contacts (Q23), built in 3M:** name and nationality only until the fee is paid and the cut-off has passed; phone and email are held in `public.marketplace_booking_contacts` and released then, never written to `platform.customers` before (RLS can't hide columns).
+- **Markets** gain `fee_minimum`, `fee_rounding` and `checkout_hold_minutes`. Mark then answered the two questions this raised, the same day: **Q24**, a renter's date change is refused once the fee is charged or the cancel cut-off has passed (`fee_charged`, `past_cutoff`; a pending change expires at the earlier of the two); **Q25**, "automatic when free" is a shop setting, on by default (`tenants.marketplace_auto_date_changes`, Settings › Moto Mangos). He accepted decision 23's new wording: the fee is fixed at booking, except for a renter's date change made before the fee is charged. §12 has no question left for Mark; K1 and K2 are still with Korn.
+
+## Phase 3M: plan draft 2 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Fable's critique of draft 1 (PR 115) applied in full; §14 of `docs/phase-3m-plan.md` lists each change. Docs only, as before.
+
+- **K2 is now a gate for stage 4a.** A negative fee line fails `store_charges()`'s checks as built (groups + `non_taxable` = total, `non_taxable` ≥ 0) for VAT shops. §3.4 shows two ways that keep every check: way A, fee lines split over the rate groups; way B, a ledger kind.
+- **The fee-line rule sits in `order_charges_guard`:** a charge holding one is voided only under `platform.voiding_order`, or replaced carrying the same fee lines. A deferred check holds the order's fee lines equal to its fee record.
+- **F10 corrected from the as-built callers.** Members are already refused on Moto Mangos orders in `save_order`, `change_rental_dates`, `swap_order_coupon`, `cancel_rental`, `restore_order` and `unreserve_order`; the server is not. A staff price change is a ratio ≤ 100%. Checked: the staff screens call as the member (43 session-client imports); the admin client is used only by `lib/outbox/store.ts`. 3M refuses those edits for the server too, and `restore_order` for everyone.
+- **Other changes:** `accept_request`/`decline_request` moved to `platform`, with `marketplace_api` server only (schema-wide grant test). A request past its deadline is judged by the clock and settled by the next order function. `create_booking` reads the fee rule from `markets`. Stage 4 is split into 4a and 4b. §12 now has 23 questions.
+
+## Phase 3M: plan draft 1 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+From `origin/main` at `5d5babf`. **Docs only:** no code, no migration, no local stack, nothing run against staging or live. New `docs/phase-3m-plan.md`: scope, the fee (Mark's rules restated for this plan: 10% of everything booked through Moto Mangos at booking, extras included, deposit never, later extensions arranged with the shop carry no fee, half-up to a whole unit, a standard receipt), data model and eight migrations, RLS and what a shop may do on a Moto Mangos order, Neon, lock order (no new class), thirteen stages with model and accept tests, screens, races, risks, and 18 questions for Mark.
+
+- **§2 lists 16 places where phase-3-plan §7 is out of date** against Phase 3 as built. Among them: the customer upsert inside the booking is not in the as-built lock order (a booking takes the customer row `for key share` only); request mode has no reservation state to count against the cap; `store_charges()` refuses a `marketplace_fee` line; long rentals and the fixed-coupon carry can make the booking charge smaller than the fee; members may already edit and re-price Moto Mangos orders (`order_caller()`); `orders_cancel_system_check` allows `system` only with `expired`; and the "fee not passed in" wording is superseded by Mark's 26 Nov 2026 decision. §7 itself is not edited (§13 of the new plan proposes the edits).
+- **Gates before 3M:** Phase 3 stages 11 and 12, the charge rules (SPEC: after Phase 3, before 3M; no plan yet) and the Neon cutover. Charging the fee is payments-design §9 stage 10, after 3M: the plan recommends keeping `BOOKING_ENABLED` off in production until then (question 1).
+
 ## Phase 3, stage 11: the unit timeline (Gantt) and the month calendar (branch `platform/phase-3-stage-11-gantt`, 4 Dec 2026)
 
 From `origin/main` at `65eb536` (after PR 110). Built on Opus; **an independent Fable check comes before merge**. **No migration, no RLS change**: the calendar reads stage 7's `platform.timeline()` and the reservations' own times (every member reads `reservations`), and every change goes through a path the order page already uses.
