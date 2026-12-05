@@ -2270,7 +2270,7 @@ The unit timeline (Gantt) and the month calendar: views, the refusals of a drag 
 
 ## Charge rules plan: proposed lines, not in `th.json` yet (5 Dec 2026)
 
-From `docs/platform/charge-rules-plan.md` §3.3. **Nothing here is built yet**: these are the proposed lines for the Charge rules card (Settings › Pricing and tax), the order page's late-hours wording and, if Mark splits it (plan Q3), the Moto Mangos no-show wait. They go into `th.json` in charge-rules stage CR4; please check them now so the build uses the corrected text. Words kept from earlier lines: เวลาผ่อนผัน (grace), รับรถ / คืนรถ (pickup / return), เกินกำหนด (overdue), สินค้า (product). The grace field moves from Settings › Orders to this card, so `Settings.orders.times.grace` and `graceHelp` are replaced by the two grace lines below.
+From `docs/platform/charge-rules-plan.md` §3.3. **Nothing here is built yet**: these are the proposed lines for the Charge rules card (Settings › Pricing and tax), the order page's late-hours wording and the Moto Mangos no-show wait (plan Q3, decided by Mark 5 Dec 2026). They go into `th.json` in charge-rules stage CR4; please check them now so the build uses the corrected text. Words kept from earlier lines: เวลาผ่อนผัน (grace), รับรถ / คืนรถ (pickup / return), เกินกำหนด (overdue), สินค้า (product). The grace field moves from Settings › Orders to this card, so `Settings.orders.times.grace` and `graceHelp` are replaced by the two grace lines below, and the no-show wait takes their place in Settings › Orders.
 
 **Questions for Korn:**
 
@@ -2301,5 +2301,5 @@ From `docs/platform/charge-rules-plan.md` §3.3. **Nothing here is built yet**: 
 | `OrderChanges.return.lateHoursCapped` | Late {hours, plural, one {# hour} other {# hours}}, charged as one day ({amount}) | คืนช้า {hours, plural, other {# ชั่วโมง}} คิดเป็น 1 วัน ({amount}) |
 | `OrderChanges.return.withinGrace` | Within the grace time: no late charge. | ยังอยู่ในเวลาผ่อนผัน: ไม่มีค่าคืนรถช้า |
 | `OrderView.chargeRules` | Charged by {rule}{grace, select, 0 {} other {, {grace} min grace time}}{hourly, select, true {, late hours by the hour} other {}} | คิดค่าเช่า{rule}{grace, select, 0 {} other {, ผ่อนผัน {grace} นาที}}{hourly, select, true {, คืนช้าคิดรายชั่วโมง} other {}} |
-| `Settings.orders.times.noShowWait` *(only if Q3 splits it)* | Wait before a Moto Mangos no-show (minutes) | เวลารอก่อนบันทึกว่าลูกค้า Moto Mangos ไม่มารับรถ (นาที) |
-| `Settings.orders.times.noShowWaitHelp` *(only if Q3 splits it)* | A Moto Mangos booking can be marked a no-show only once this time has passed after its pickup time. 0 to 1,440. | การจองจาก Moto Mangos จะบันทึกว่าไม่มารับรถได้ก็ต่อเมื่อเลยเวลารับรถไปแล้วเท่านี้ 0 ถึง 1,440 |
+| `Settings.orders.times.noShowWait` | Wait before a Moto Mangos no-show (minutes) | เวลารอก่อนบันทึกว่าลูกค้า Moto Mangos ไม่มารับรถ (นาที) |
+| `Settings.orders.times.noShowWaitHelp` | A Moto Mangos booking can be marked a no-show only once this time has passed after its pickup time. 0 to 1,440. | การจองจาก Moto Mangos จะบันทึกว่าไม่มารับรถได้ก็ต่อเมื่อเลยเวลารับรถไปแล้วเท่านี้ 0 ถึง 1,440 |
