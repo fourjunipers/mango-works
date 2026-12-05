@@ -65,7 +65,7 @@ describe("the coupon form: what is checked before saving", () => {
     });
   });
 
-  it("a full payload: the code as stored, the percentage in basis points, blanks as null, no uses per customer", () => {
+  it("a full payload: the code as stored, the percentage in basis points, blanks as null (uses per customer too, since stage 12)", () => {
     const result = couponPayload(draft(), "THB");
     expect(result).toEqual({
       ok: true,
@@ -83,12 +83,29 @@ describe("the coupon form: what is checked before saving", () => {
         min_days: null,
         min_spend: null,
         max_uses: null,
+        max_uses_per_customer: null,
         channels: ["staff"],
         with_returning_discount: false,
         with_season_discount: true,
       },
     });
-    expect(result.ok && "max_uses_per_customer" in result.payload).toBe(false);
+  });
+
+  it("stage 12: uses per customer is sent as a whole number, a cleared box clears it, and it is checked as total uses are", () => {
+    const sent = couponPayload(draft({ maxUsesPerCustomer: " 1 " }), "THB");
+    expect(sent.ok && sent.payload.max_uses_per_customer).toBe(1);
+    const cleared = couponPayload(draft({ maxUsesPerCustomer: "" }), "THB");
+    expect(cleared.ok && "max_uses_per_customer" in cleared.payload).toBe(true);
+    expect(cleared.ok && cleared.payload.max_uses_per_customer).toBeNull();
+    for (const typed of ["0", "-1", "1.5", "x", "2000000001"])
+      expect(couponPayload(draft({ maxUsesPerCustomer: typed }), "THB"), typed).toEqual({
+        ok: false,
+        errors: { maxUsesPerCustomer: "couponMaxUsesRange" },
+      });
+    expect(
+      couponPayload(draft({ maxUsesPerCustomer: "2000000000" }), "THB").ok,
+    ).toBe(true);
+    expect(emptyCouponDraft().maxUsesPerCustomer).toBe("");
   });
 
   it("a fixed amount and a minimum spend in the shop's currency and exponent: THB ×100, JPY ×1", () => {
@@ -245,6 +262,7 @@ describe("the coupon form: what is checked before saving", () => {
       min_days: 2,
       min_spend: "150050",
       max_uses: 50,
+      max_uses_per_customer: 2,
       channels: ["booking_page", "staff"],
       with_returning_discount: true,
       with_season_discount: false,
@@ -257,6 +275,7 @@ describe("the coupon form: what is checked before saving", () => {
       minSpend: "1500.50",
       minDays: "2",
       maxUses: "50",
+      maxUsesPerCustomer: "2",
       channels: ["staff", "booking_page"],
     });
     const again = couponPayload(shown, "THB", "c1");
@@ -267,7 +286,9 @@ describe("the coupon form: what is checked before saving", () => {
       product_ids: ["p1"],
       valid_to: null,
       pickup_to: "2027-03-01",
+      max_uses_per_customer: 2,
     });
+    expect(couponDraft({ ...row, max_uses_per_customer: null }).maxUsesPerCustomer).toBe("");
     expect(
       couponDraft({ ...row, kind: "percent", percent_bp: 1250, amount: null })
         .percent,
@@ -421,6 +442,7 @@ describe("the coupon form's numbers: a dot is the decimal point, a comma only be
       min_days: null,
       min_spend: "1000250",
       max_uses: null,
+      max_uses_per_customer: null,
       channels: ["staff"],
       with_returning_discount: false,
       with_season_discount: true,
@@ -587,10 +609,9 @@ describe("the words for every coupon answer", () => {
     expect(JSON.stringify(en.Settings.pricing)).not.toContain(
       "in a later update",
     );
-    // "Uses per customer" is not promised anywhere yet.
-    expect(JSON.stringify(en.Settings.coupons).toLowerCase()).not.toContain(
-      "per customer",
-    );
+    // "Uses per customer" is on the form since stage 12, in both languages.
+    expect(en.Settings.coupons.maxUsesPerCustomer).toBe("Uses per customer");
+    expect(th.Settings.coupons.maxUsesPerCustomer).toBeTruthy();
   });
 });
 
@@ -804,6 +825,8 @@ describe("coupon History: the buttons' words, one action a line", () => {
       "minSpendCleared",
       "maxUses",
       "maxUsesCleared",
+      "maxUsesPerCustomer",
+      "maxUsesPerCustomerCleared",
       "channels",
       "channelsNone",
       "withReturningOn",
@@ -1395,5 +1418,21 @@ describe("the Price check: a coupon judged on the channel picked (stage 11)", ()
       outcome: "refused",
       reason: "wrong_channel",
     });
+  });
+});
+
+describe("stage 12: uses per customer in History", () => {
+  it("a change says the new limit; a cleared one says no limit", () => {
+    const created = { code: "ONCE", kind: "percent", percent_bp: 1000, active: true, archived_at: null };
+    const lines = couponHistory([
+      audit(1, "2027-01-01T00:00:00Z", "insert", null, created),
+      audit(2, "2027-01-02T00:00:00Z", "update", { max_uses_per_customer: null }, { max_uses_per_customer: 1 }),
+      audit(3, "2027-01-03T00:00:00Z", "update", { max_uses_per_customer: 1 }, { max_uses_per_customer: null }),
+    ]);
+    expect(lines.map((l) => l.change)).toEqual([
+      { kind: "maxUsesPerCustomer", to: null },
+      { kind: "maxUsesPerCustomer", to: 1 },
+      expect.objectContaining({ kind: "created" }),
+    ]);
   });
 });

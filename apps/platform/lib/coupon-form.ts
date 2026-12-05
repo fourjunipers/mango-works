@@ -10,10 +10,9 @@
  * refuse it (isCouponCode), so the shop sees why before saving. The
  * database checks everything again.
  *
- * "Uses per customer" is not on the form (stage 9 brief): nothing sends a
- * customer until Phase 3, so a limit saved now would never be reached. The
- * form never names `max_uses_per_customer`, so save_coupon() leaves the
- * column as it is.
+ * "Uses per customer" is back on the form since Phase 3 stage 12 (plan
+ * §5.1): every order function passes the order's customer, so the limit is
+ * reached, and a booking with no customer is refused (`customer_needed`).
  */
 
 import { isCouponCode, normalizeCouponCode } from "@mango/core/discounts";
@@ -51,6 +50,8 @@ export type CouponDraft = {
   minDays: string;
   minSpend: string;
   maxUses: string;
+  /** Bookings one customer may use it on (stage 12). Empty: no limit. */
+  maxUsesPerCustomer: string;
   channels: CouponChannelChoice[];
   withReturningDiscount: boolean;
   withSeasonDiscount: boolean;
@@ -75,6 +76,7 @@ export type CouponRecord = {
   min_days: number | null;
   min_spend: string | null;
   max_uses: number | null;
+  max_uses_per_customer: number | null;
   channels: CouponChannelChoice[];
   with_returning_discount: boolean;
   with_season_discount: boolean;
@@ -132,6 +134,7 @@ export function emptyCouponDraft(): CouponDraft {
     minDays: "",
     minSpend: "",
     maxUses: "",
+    maxUsesPerCustomer: "",
     channels: [...couponChannels],
     withReturningDiscount: false,
     withSeasonDiscount: true,
@@ -157,6 +160,8 @@ export function couponDraft(row: CouponRecord): CouponDraft {
     minDays: row.min_days === null ? "" : String(row.min_days),
     minSpend: money(row.min_spend),
     maxUses: row.max_uses === null ? "" : String(row.max_uses),
+    maxUsesPerCustomer:
+      row.max_uses_per_customer === null ? "" : String(row.max_uses_per_customer),
     channels: couponChannels.filter((c) => row.channels.includes(c)),
     withReturningDiscount: row.with_returning_discount,
     withSeasonDiscount: row.with_season_discount,
@@ -197,8 +202,7 @@ function parseWhole(text: string, max: number): number | null | "invalid" {
 /**
  * What platform.save_coupon() is sent, or what is wrong (an error key of
  * "FormErrors" per field). Every field on the form is sent, blanks as null,
- * so a cleared box clears the setting. `max_uses_per_customer` is never
- * named (see the header).
+ * so a cleared box clears the setting.
  */
 export function couponPayload(
   draft: CouponDraft,
@@ -266,6 +270,10 @@ export function couponPayload(
   const maxUses = parseWhole(draft.maxUses, COUPON_MAX_USES_MAX);
   if (maxUses === "invalid") errors.maxUses = "couponMaxUsesRange";
 
+  const maxUsesPerCustomer = parseWhole(draft.maxUsesPerCustomer, COUPON_MAX_USES_MAX);
+  if (maxUsesPerCustomer === "invalid")
+    errors.maxUsesPerCustomer = "couponMaxUsesRange";
+
   const channels = couponChannels.filter((c) => draft.channels.includes(c));
   if (channels.length === 0) errors.channels = "couponNoChannels";
 
@@ -290,6 +298,7 @@ export function couponPayload(
       min_days: minDays as number | null,
       min_spend: typeof minSpend === "bigint" ? String(minSpend) : null,
       max_uses: maxUses as number | null,
+      max_uses_per_customer: maxUsesPerCustomer as number | null,
       channels,
       with_returning_discount: draft.withReturningDiscount,
       with_season_discount: draft.withSeasonDiscount,
