@@ -347,6 +347,16 @@ export function sql(statements: string): { out: string; failed: string } {
   return { out: run.stdout.trim(), failed: run.status === 0 ? "" : run.stderr };
 }
 
+/**
+ * Like sql(), for a set-up that needs the answer: throws psql's own error
+ * rather than answering "" (issue 120: a failed query read as "no rows").
+ */
+export function sqlValue(statements: string): string {
+  const { out, failed } = sql(statements);
+  if (failed) throw new Error(`psql failed: ${failed.trim()}`);
+  return out;
+}
+
 /** Like sql(), keeping what psql wrote to stderr (warnings) even on success. */
 export function sqlWithWarnings(statements: string): {
   out: string;
