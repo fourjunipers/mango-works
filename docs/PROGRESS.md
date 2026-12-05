@@ -13,6 +13,13 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3M: plan draft 1 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+From `origin/main` at `5d5babf`. **Docs only:** no code, no migration, no local stack, nothing run against staging or live. New `docs/phase-3m-plan.md`: scope, the fee (Mark's rules restated for this plan: 10% of everything booked through Moto Mangos at booking, extras included, deposit never, later extensions arranged with the shop carry no fee, half-up to a whole unit, a standard receipt), data model and eight migrations, RLS and what a shop may do on a Moto Mangos order, Neon, lock order (no new class), thirteen stages with model and accept tests, screens, races, risks, and 18 questions for Mark.
+
+- **§2 lists 16 places where phase-3-plan §7 is out of date** against Phase 3 as built. Among them: the customer upsert inside the booking is not in the as-built lock order (a booking takes the customer row `for key share` only); request mode has no reservation state to count against the cap; `store_charges()` refuses a `marketplace_fee` line; long rentals and the fixed-coupon carry can make the booking charge smaller than the fee; members may already edit and re-price Moto Mangos orders (`order_caller()`); `orders_cancel_system_check` allows `system` only with `expired`; and the "fee not passed in" wording is superseded by Mark's 26 Nov 2026 decision. §7 itself is not edited (§13 of the new plan proposes the edits).
+- **Gates before 3M:** Phase 3 stages 11 and 12, the charge rules (SPEC: after Phase 3, before 3M; no plan yet) and the Neon cutover. Charging the fee is payments-design §9 stage 10, after 3M: the plan recommends keeping `BOOKING_ENABLED` off in production until then (question 1).
+
 ## Platform: test gaps from the last review of PR 110, and the PR 102 flake (branch `test/pr110-review-gaps`, 4 Dec 2026)
 
 From `origin/main` at `65eb536` (PR 110 merged). **No migration.** Tests and notes only; no app or database code changed.
