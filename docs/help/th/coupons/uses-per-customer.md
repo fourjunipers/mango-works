@@ -2,7 +2,7 @@
 title: จำกัดจำนวนครั้งที่ลูกค้าหนึ่งคนใช้คูปองได้
 summary: ตั้ง "จำนวนครั้งต่อลูกค้า" เพื่อให้ลูกค้าแต่ละคนใช้คูปองได้ตามจำนวนที่กำหนด
 roles: [owner, manager]
-keywords: [uses per customer, coupon limit, จำนวนครั้งต่อลูกค้า, คูปองใช้ได้ครั้งเดียว, จำกัดการใช้คูปอง, คูปอง]
+keywords: [uses per customer, coupon limit, once per customer, one use each, coupon used up, จำนวนครั้งต่อลูกค้า, คูปองใช้ได้ครั้งเดียว, จำกัดการใช้คูปอง, คูปอง]
 screens: [/[tenant]/settings/coupons/new, /[tenant]/settings/coupons/[id], /[tenant]/new-order]
 updated: 2026-12-05
 ---

@@ -28,7 +28,7 @@ Who can do this: owners, managers and staff.
 
 The payment appears in the list, and **Due now** goes down.
 
-**Take payment** is greyed out when nothing is owed, and isn't offered on a draft, a cancelled or an archived order.
+In the **Payments** box, **Take payment** is greyed out when nothing is owed. It isn't offered on a cancelled or an archived order. On a draft it is in the **Payments** box only, not under **More actions**.
 
 ## If the customer pays too much
 

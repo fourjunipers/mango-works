@@ -2,7 +2,7 @@
 title: ดูการรับและคืนรถในปฏิทินรายเดือน
 summary: ดูการรับรถและคืนรถของแต่ละวันในเดือน ที่สาขาเดียวหรือทุกสาขา
 roles: [owner, manager, staff, mechanic, driver]
-keywords: [month calendar, pickups, returns, ปฏิทิน, รายเดือน, รับรถ, คืนรถ, เดือนนี้]
+keywords: [month calendar, monthly view, pickups, returns, this month, ปฏิทิน, รายเดือน, รับรถ, คืนรถ, เดือนนี้]
 screens: [/[tenant]/calendar]
 updated: 2026-12-05
 ---

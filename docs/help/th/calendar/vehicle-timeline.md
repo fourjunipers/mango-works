@@ -2,7 +2,7 @@
 title: ดูและเปลี่ยนการจองในตารางรายคัน
 summary: ดูการจองของรถทุกคันในสองสัปดาห์ และลากการจองเพื่อเปลี่ยนรถหรือเปลี่ยนเวลาคืน
 roles: [owner, manager, staff, mechanic, driver]
-keywords: [calendar, timeline, gantt, drag booking, ปฏิทิน, ตารางรถ, รายคัน, ลากการจอง, เปลี่ยนรถ, ขยายเวลาเช่า, ต่อเวลาเช่า]
+keywords: [calendar, timeline, gantt, vehicles, drag booking, change bike, extend by drag, move booking, ปฏิทิน, ตารางรถ, รายคัน, ลากการจอง, เปลี่ยนรถ, ขยายเวลาเช่า, ต่อเวลาเช่า]
 screens: [/[tenant]/calendar]
 updated: 2026-12-05
 ---

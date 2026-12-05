@@ -2,7 +2,7 @@
 title: ปลดระวางบริการที่อยู่ในออเดอร์
 summary: บริการที่อยู่ในออเดอร์แล้วลบไม่ได้ ให้ปลดระวางเพื่อไม่ให้จองได้อีก และนำกลับมาใช้ภายหลังได้
 roles: [owner, manager]
-keywords: [retire service, delete service, bring back, ปลดระวางบริการ, ลบบริการ, นำกลับมาใช้, บริการ]
+keywords: [retire service, delete service, service on orders, bring back, hide service, ปลดระวางบริการ, ลบบริการ, นำกลับมาใช้, บริการ]
 screens: [/[tenant]/products/[id]]
 updated: 2026-12-05
 ---

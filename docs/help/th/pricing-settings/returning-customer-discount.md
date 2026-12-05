@@ -2,7 +2,7 @@
 title: ตั้งค่าส่วนลดลูกค้าเก่า
 summary: ให้ลูกค้าที่เคยเช่ากับร้านได้ส่วนลดเป็นเปอร์เซ็นต์จากค่าเช่าโดยอัตโนมัติ
 roles: [owner, manager]
-keywords: [returning customer, loyalty discount, repeat customer, ส่วนลดลูกค้าเก่า, ลูกค้าประจำ, ส่วนลดอัตโนมัติ]
+keywords: [returning customer, repeat customer, loyalty discount, regular customer, automatic discount, ส่วนลดลูกค้าเก่า, ลูกค้าประจำ, ส่วนลดอัตโนมัติ]
 screens: [/[tenant]/settings/pricing, /[tenant]/products/[id], /[tenant]/new-order, /[tenant]/orders/[id]]
 updated: 2026-12-05
 ---

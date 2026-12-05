@@ -74,6 +74,10 @@ describe("Stage 12 accept: help articles for stages 11 and 12, in English and Th
     const thFields = frontMatter(read(`th/${path}`)).fields;
     expect(thFields.screens).toBe(enFields.screens);
     expect(thFields.roles).toBe(enFields.roles);
+    // The Thai article is found by every English search word too (Fable, PR 125).
+    const words = (list: string) => list.replace(/^\[|\]$/g, "").split(",").map((w) => w.trim());
+    for (const word of words(enFields.keywords))
+      expect(words(thFields.keywords), `th/${path} keyword "${word}"`).toContain(word);
   });
 
   it.each(STAGE_12_ARTICLES)("%s quotes the screen's own words, in each language", (path) => {

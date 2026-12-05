@@ -2289,3 +2289,7 @@ The unit timeline (Gantt) and the month calendar: views, the refusals of a drag 
 3. **Back to draft**: `OrderPage.more.unreserve` says กลับเป็นฉบับร่าง, the dialog (`OrderActions.step.unreserve`) กลับเป็นแบบร่าง.
 4. **Order** is ออเดอร์ on most screens but คำสั่งซื้อ in `OrderActions` (refusals, money dialogs) and `Nav.new-order`. The articles use ออเดอร์ in their own sentences and quote คำสั่งซื้อ where the screen says it.
 5. **Swap vehicle** (`OrderPage.rentalAction.swap`) and **Change bike** (`assign_unit`) are both เปลี่ยนรถ, so the timeline article can't tell them apart in Thai. A different word for one of them?
+6. **Archive** (Fable, PR 125): the More actions entry (`OrderPage.more.archive`) is เก็บเข้าคลัง, while the dialog (`OrderActions.step.archive`, เก็บคำสั่งซื้อถาวร / เก็บถาวร) and the refusals (`OrderActions.refusal.order_archived`, `not_archived`) say เก็บถาวร. Which one?
+7. **"Paid by" for a refund** (Fable, PR 125): the refund dialog reuses `OrderActions.money.method`, ชำระโดย, as the label for how the money is given back. For a refund it reads as if the customer pays. A separate label for refunds (such as คืนเงินโดย) would need a new key; say if you want one.
+
+Questions 1 (ตัดเครดิตทิ้ง or ตัดจำหน่าย) and 4 (ออเดอร์ in the articles, คำสั่งซื้อ in the error messages) were also raised by Fable's check of PR 125.
