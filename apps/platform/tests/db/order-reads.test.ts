@@ -1411,6 +1411,70 @@ describe("timeline: a rental still out, overdue since before the window", () => 
     ).toHaveLength(1);
   });
 
+  it("due back exactly at the window's start (00:00 today, no buffer) and still out: on today's view (Fable review of PR 117)", async () => {
+    const bike = await vehicle(shop, 1, { before: 0, after: 0 });
+    const view = todaysView();
+    const late = await order(shop, [
+      {
+        product: bike.id,
+        from: new Date(view.from.getTime() - 48 * 3_600_000),
+        to: view.from,
+        unit: bike.units[0],
+      },
+    ]);
+    await answer(pickUp(staff(shop), shop, late.orderId));
+    // No buffer: the block ends exactly where the half-open window starts,
+    // so it does not overlap it.
+    expect(
+      sql(
+        `select upper(period) = '${view.from.toISOString()}'::timestamptz
+         from platform.unit_blocks where reservation_id = '${late.reservationIds[0]}';`,
+      ).out,
+    ).toBe("t");
+    const t = (await timeline(
+      staff(shop),
+      shop,
+      view.from,
+      view.to,
+    )) as unknown as TimelineAnswer;
+    const blocks = t.units.find((u) => u.unit_id === bike.units[0])!.blocks;
+    expect(blocks.map((b) => [b.order_id, b.state, b.overdue])).toEqual([
+      [late.orderId, "out", true],
+    ]);
+  });
+
+  it("due back at the window's start with an after-buffer into the window: there once, not twice", async () => {
+    const bike = await vehicle(shop, 1, { before: 0, after: 60 });
+    const view = todaysView();
+    const late = await order(shop, [
+      {
+        product: bike.id,
+        from: new Date(view.from.getTime() - 48 * 3_600_000),
+        to: view.from,
+        unit: bike.units[0],
+      },
+    ]);
+    await answer(pickUp(staff(shop), shop, late.orderId));
+    // The buffer takes its block into the window, so it is in both of the
+    // read's branches (the window's, and the overdue rentals').
+    expect(
+      sql(
+        `select upper(period) > '${view.from.toISOString()}'::timestamptz
+         from platform.unit_blocks where reservation_id = '${late.reservationIds[0]}';`,
+      ).out,
+    ).toBe("t");
+    const t = (await timeline(
+      staff(shop),
+      shop,
+      view.from,
+      view.to,
+    )) as unknown as TimelineAnswer;
+    const blocks = t.units.find((u) => u.unit_id === bike.units[0])!.blocks;
+    expect(blocks.map((b) => [b.order_id, b.state, b.overdue])).toEqual([
+      [late.orderId, "out", true],
+    ]);
+  });
+
   it("returned rentals, cancelled orders and missed pickups booked before the window are never added", async () => {
     const bike = await vehicle(shop, 4);
     const [outU, backU, cancelU, missU] = bike.units;
