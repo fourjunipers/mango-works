@@ -60,7 +60,7 @@ grant execute on function platform.customer_completed_rentals(uuid, uuid)
 --    combines with it, removing a coupon, and any coupon on an order whose
 --    booking took no returning discount behave as before. A draft is not a
 --    booking yet ("decided at booking" doesn't apply), so the refusal is for
---    a held order only; a draft's coupon is decided when it is booked.
+--    a held order only; a draft's re-price decides the discounts again.
 --
 --    took_returning_discount(tenant, order): an open booking, month or
 --    addition charge's quote snapshot says the booking took it (an
