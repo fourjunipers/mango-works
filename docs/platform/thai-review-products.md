@@ -2189,3 +2189,21 @@ After the re-check of PR 110 at `c1d3396`: History when an early return that dro
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.history.event.price_change_restored` | Special price restored (early return undone) | คืนราคาพิเศษ (ยกเลิกการคืนรถก่อนกำหนด) |
+
+## Phase 3 stage 12 part A: customer coupons (5 Dec 2026)
+
+"Uses per customer" on the coupon form and in its History, the returning-customer discount in New order's totals, and Retire offered for a service on orders. 11 strings. ลูกค้าเก่า follows the returning-customer card already in `th.json` (`Settings.pricing.returning.*`); ปลดระวาง follows the vehicle screens.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.coupons.maxUsesPerCustomer` | Uses per customer | จำนวนครั้งต่อลูกค้า |
+| `Settings.coupons.maxUsesPerCustomerHelp` | How many bookings one customer can use it on. A booking with no customer can’t use it. A cancelled booking gives its use back. Empty: no limit. | ลูกค้าหนึ่งคนใช้คูปองนี้ได้กี่การจอง การจองที่ไม่มีชื่อลูกค้าใช้คูปองนี้ไม่ได้ การจองที่ยกเลิกจะคืนสิทธิ์การใช้ เว้นว่าง: ไม่จำกัด |
+| `Settings.coupons.history.maxUsesPerCustomer` | {who} set the uses per customer of {code} to {uses} | {who} ตั้งจำนวนครั้งต่อลูกค้าของ {code} เป็น {uses} |
+| `Settings.coupons.history.maxUsesPerCustomerCleared` | {who} set the uses per customer of {code} to no limit | {who} ตั้งจำนวนครั้งต่อลูกค้าของ {code} เป็นไม่จำกัด |
+| `NewOrderForm.returningDiscount` | Returning customer discount | ส่วนลดลูกค้าเก่า |
+| `FormErrors.serviceOnOrders` | This service is on orders, so it can't be deleted: those orders keep it. You can retire it instead: it can't be booked or offered with a vehicle any more. | บริการนี้อยู่ในออเดอร์ จึงลบไม่ได้ เพราะออเดอร์เหล่านั้นยังต้องใช้ คุณปลดระวางแทนได้: บริการจะจองไม่ได้และไม่ถูกเสนอพร้อมรถอีก |
+| `Products.retireInstead` | Retire instead | ปลดระวางแทน |
+| `Products.retireConfirm` | Retire this service? It can't be booked or offered with a vehicle any more. Orders that have it keep it, and you can bring it back later. | ปลดระวางบริการนี้? บริการจะจองไม่ได้และไม่ถูกเสนอพร้อมรถอีก ออเดอร์ที่มีบริการนี้ยังเก็บไว้เหมือนเดิม และนำกลับมาใช้ได้ภายหลัง |
+| `Products.retiredTitle` | Retired | ปลดระวางแล้ว |
+| `Products.retiredOn` | Retired on {date}. It can't be booked or offered with a vehicle. Orders that have it keep it. Find it under Show: Retired. | ปลดระวางเมื่อ {date} จองไม่ได้และไม่ถูกเสนอพร้อมรถ ออเดอร์ที่มีบริการนี้ยังเก็บไว้ ดูได้ที่ แสดง: ปลดระวาง |
+| `Products.bringBack` | Bring back | นำกลับมาใช้ |

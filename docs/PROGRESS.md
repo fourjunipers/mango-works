@@ -13,6 +13,59 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Platform: Phase 3 stage 12 part A, customer coupons (branch `platform/phase-3-stage-12-coupons`, 5 Dec 2026)
+
+Plan §8 row 12 and §5.1, the customer-coupon part only. From `origin/main` at `5d5babf`. **Part B is left for later**: the demo seed in every status, the accept suite named per spec line, the help articles and the §13 doc edits. **An independent Fable review comes before merge** (Mark, 5 Dec 2026). Every behaviour had its test written first and seen red.
+
+**One migration, `20261209000100_platform_customer_completed_rentals`** (Mark, 5 Dec 2026). **Local only: not on staging, not on live.** The plan gave stage 12 no migration. One was needed because the returning-customer discount counts `platform_private.completed_rentals()`, which neither a signed-in user nor the server may call. Until now that count reached the app only inside `order_view()`, which needs an order. New order, a re-price and `bookOnline()` all need it for a customer before any order (or apart from one). The migration adds `platform.customer_completed_rentals(tenant, customer)`, a read-only wrapper: stable, security definer, empty search path, no lock, revoked from `public` and `anon`, executable by `authenticated` and `service_role`. It answers `{ok: true, completed_rentals}` to owners, managers and staff of that shop and to the server. Everyone else gets `not_allowed`: mechanics, drivers, other shops' members, a signed-in stranger and a Moto Mangos customer. A signed-out visitor has no grant at all (42501). A customer of another shop, one that doesn't exist and a null id all answer `not_found` alike, so the call can't be used to probe. Tests: `tests/db/customer-completed-rentals.test.ts` (each role across two shops plus a stranger, a Moto Mangos customer and anon; the cross-shop customer; the count equals `order_view()`'s and follows a second return; stable, security definer, empty search path), and `default-grants.test.ts` › "stage 12".
+
+1. **The returning-customer discount comes from the customer's real orders.**
+   - `@mango/booking` adds `completedRentalsOf()`, which calls the new function. It returns 0 with no customer and throws on any refusal.
+   - **`bookOnline()` looks the count up itself** from the customer it is given, and no longer accepts one from the caller (Mark, 5 Dec 2026).
+   - Staff booking (`lib/staff-booking.ts`) reads it the same way.
+   - New order shows "Returning customer discount" in its totals when the discount applies.
+   - Tests:
+     - `book-online.test.ts`: the count is read for the customer; a caller's count is ignored; no customer means no read and no discount; `not_found` throws with nothing reserved.
+     - `lib/coupons.test.ts`.
+     - `lib/order-stage9.test.ts`: the New order total.
+     - `tests/db/coupons.test.ts` › "stage 12": a returning customer pays 48,000 and a new customer or none 60,000, both staff and online. Seen red against the old caller-given count.
+2. **A re-price keeps the returning discount exactly as the stored booking charge had it, and never adds it afterwards** (Mark, 5 Dec 2026).
+   - `repriceBooking()` (`lib/order-changes.ts`) passes the count needed when a stored booking or period charge carries a returning-customer discount above 0 (`hadReturningDiscount()`), and 0 otherwise. It never reads the customer's count now.
+   - Tests (`tests/db/order-changes.test.ts` › "the returning-customer discount on a re-price (stage 12)"):
+     - Booked as a returning customer: the discount stays. Seen red against the hard-coded 0.
+     - The customer returns another rental between booking and re-price: nothing is added.
+     - This order's own rental is returned, then the order is re-priced: nothing is added.
+     - The last two were seen red against a version that read the fresh count.
+   - Also `lib/returning-reprice.test.ts`.
+3. **"Uses per customer" on the coupon form.**
+   - Settings › Coupons gains the field `max_uses_per_customer`, a whole number from 1, or empty for no limit. The help line says a booking with no customer can't use the coupon.
+   - It is saved through `save_coupon()` (the column and its rules are stage 6's) and said in History ("set the uses per customer of … to N / to no limit").
+   - Tests: `lib/coupon-screens.test.ts`.
+4. **Retire offered for a reserved service.**
+   - Deleting a service that is on an order (23503) now answers "This service is on orders, so it can't be deleted" and offers "Retire instead" (the ActionForm `offers` pattern).
+   - A retired service shows a Retired panel with "Bring back". Deleting a retired service gives the refusal with no offer.
+   - Gear and items for sale keep "has stock"; vehicles keep "has vehicles".
+   - `lib/product-delete.ts` and its tests.
+5. **Browser test** (`e2e/stage-12.spec.ts`): all three, at 375 px and 1280 px, in English and Thai.
+   - The returning test books the Honda ADV 160 (one plate per width) from the latest free quarter hour.
+   - A returned booking keeps its block up to the return, and so does a cancelled one that had started. So a re-run within the same quarter hour waits for the next one, at most 15 minutes.
+6. **New Thai strings** are on `docs/platform/thai-review-products.md` (stage 12 part A section).
+
+**Checks (6362x).**
+- DB tests (touched files only): `customer-completed-rentals` and `default-grants` 51/51; `coupons.test.ts` 64/64; `order-changes.test.ts` 84/84.
+- Platform unit tests: 974/974.
+- Booking package: 56/56.
+- Typecheck and lint: clean.
+- Browser: `stage-12.spec.ts` 6/6, and again on the same database.
+- The full database suite is CI's.
+
+**Local set-up.**
+- Worktree `C:\dev\mango-works-stage-12-coupons`.
+- Its own stack `Bike_Booking_phase3_s12`, started with CI's service list. Ports: API 63621, database 63622, shadow 63620, Studio 63623, mail 63624, analytics 63627, pooler 63629.
+- `supabase/config.toml` stays local only (`--skip-worktree`).
+- Playwright port 3312.
+- The stage 11 stack (6352x) was left alone.
+
 ## Platform: test gaps from the last review of PR 110, and the PR 102 flake (branch `test/pr110-review-gaps`, 4 Dec 2026)
 
 From `origin/main` at `65eb536` (PR 110 merged). **No migration.** Tests and notes only; no app or database code changed.
