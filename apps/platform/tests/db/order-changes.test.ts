@@ -767,6 +767,112 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       await settings({ returning_enabled: false });
     }
   });
+
+  // ---------------------------------------------- review of PR 116 (Fable, 5 Dec 2026)
+
+  const twoDaysFrom = (start: Date) => ({ start, end: new Date(start.getTime() + 2 * DAY) });
+
+  it("an addition to a returning customer's order gets the discount when it is added (Mark, 5 Dec 2026)", async () => {
+    await settings(returning);
+    try {
+      const who = await customer(shop);
+      await returnedOnce(who);
+      const when = twoDaysFrom(ahead(0));
+      const o = await book([{ product: bike.id, ...when }], { customerId: who });
+      expect(charges(o.orderId)[0].total).toBe(thb(540));
+      const added = await addProducts(o.orderId, [{ productId: bike.id, quantity: 1, ...when }]);
+      expect(added.total).toBe(thb(540));
+      expect(returningTaken({ charges: [added.charge] })).toEqual([thb(60)]);
+    } finally {
+      await settings({ returning_enabled: false });
+    }
+  });
+
+  it("that added rental moved a day, the same length: its price stays the same", async () => {
+    await settings(returning);
+    try {
+      const who = await customer(shop);
+      await returnedOnce(who);
+      const when = twoDaysFrom(ahead(0));
+      const o = await book([{ product: bike.id, ...when }], { customerId: who });
+      const added = await addProducts(o.orderId, [{ productId: bike.id, quantity: 1, ...when }]);
+      const ctx = await ctxOf(o.orderId);
+      const addedRental = ctx.rentals.find((r) => !o.rentalIds.includes(r.id))!;
+      const repriced = await movedADay(o.orderId, addedRental.id, when.start);
+      expect(repriced.was).toBe(added.total);
+      expect(repriced.total).toBe(added.total);
+    } finally {
+      await settings({ returning_enabled: false });
+    }
+  });
+
+  it("an addition to an order booked with no returning discount gets none, and a re-price never adds it", async () => {
+    await settings(returning);
+    try {
+      const who = await customer(shop);
+      const when = twoDaysFrom(ahead(0));
+      const o = await book([{ product: bike.id, ...when }], { customerId: who });
+      expect(charges(o.orderId)[0].total).toBe(thb(600));
+      // Returning by now: the addition still follows the booking.
+      await returnedOnce(who);
+      const added = await addProducts(o.orderId, [{ productId: bike.id, quantity: 1, ...when }]);
+      expect(added.total).toBe(thb(600));
+      expect(returningTaken({ charges: [added.charge] })).toEqual([]);
+      const ctx = await ctxOf(o.orderId);
+      const addedRental = ctx.rentals.find((r) => !o.rentalIds.includes(r.id))!;
+      const repriced = await movedADay(o.orderId, addedRental.id, when.start);
+      expect(repriced.total).toBe(thb(600));
+      expect(returningTaken(repriced)).toEqual([]);
+    } finally {
+      await settings({ returning_enabled: false });
+    }
+  });
+
+  it("a coupon that beat the returning discount at booking, removed from the unpaid order: the re-price gives the returning discount", async () => {
+    await settings({ ...returning, coupons_enabled: true });
+    try {
+      const code = `BEAT${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+      const saved = await shop.members.owner.db.rpc("save_coupon", {
+        p_tenant_id: shop.id,
+        // 20% off, not to be combined with the returning-customer discount.
+        p_coupon: { code, kind: "percent", percent_bp: 2000, channels: ["staff"] },
+      } as never);
+      if (saved.error) throw new Error(saved.error.message);
+      const who = await customer(shop);
+      await returnedOnce(who);
+      const when = twoDaysFrom(ahead(0));
+      const held = await bookAsStaff(staff() as unknown as StaffDb, shop.id, {
+        channel: "walk_in",
+        locationId: shop.locationId,
+        customerId: who,
+        hold: true,
+        couponCode: code,
+        lines: [{ productId: bike.id, quantity: 1, ...when }],
+        idempotencyKey: randomUUID(),
+      });
+      if (!held.ok) throw new Error(JSON.stringify(held));
+      const orderId = held.booking_id;
+      // The coupon took more than the returning discount would: ฿480.
+      const stored = open(orderId);
+      expect(stored.map((c) => c.total)).toEqual([thb(480)]);
+      const built = await repriceBooking(await ctxOf(orderId), { couponCode: "" });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.repriced.total).toBe(thb(540));
+      expect(returningTaken(built.repriced)).toEqual([thb(60)]);
+      const answer = await call("swap_order_coupon", {
+        p_order_id: orderId,
+        p_request: {
+          coupon: built.repriced.coupon ?? null,
+          replace: built.repriced.replace,
+          charges: built.repriced.charges,
+        },
+      });
+      expect(answer).toMatchObject({ ok: true });
+      expect(open(orderId).reduce((sum, c) => sum + c.total, 0)).toBe(thb(540));
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
 });
 
 describe("a staff booking over 30 days", () => {

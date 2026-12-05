@@ -1,37 +1,59 @@
 /**
- * Stage 12: a re-price keeps the returning-customer discount only when the
- * order's stored booking or month charges took it (lib/order-changes.ts,
- * hadReturningDiscount(); the database side in tests/db/order-changes).
+ * Stage 12, review of PR 116 (Mark, 5 Dec 2026): a re-price and an
+ * addition give the returning-customer discount only when the customer was
+ * returning at booking, as the booking charge's snapshot records it
+ * (wasReturningAtBooking(); the database side in tests/db/order-changes).
  */
 import { describe, expect, it } from "vitest";
-import { hadReturningDiscount } from "./order-changes";
+import { wasReturningAtBooking } from "./order-changes";
 
-const charge = (kind: string, discounts: unknown[] | null) => ({
-  kind,
-  snapshot: discounts === null ? null : { version: 1, discounts },
+const line = (version: number) => ({ version, id: "0" });
+/** A version 2 snapshot, with the flag as written at booking. */
+const v2 = (returning: boolean) => ({
+  version: 2,
+  returning_customer: returning,
+  lines: [line(2)],
+  discounts: [],
 });
-const taken = (source: string, total: string) => ({
-  discount_id: source === "returning_customer" ? "returning_customer" : "x",
-  source,
-  total,
+/** A version 1 snapshot, with the discount entries it was stored with. */
+const v1 = (...sources: string[]) => ({
+  version: 1,
+  lines: [line(1)],
+  discounts: sources.map((source) => ({ source, total: "0" })),
 });
+const charge = (kind: string, snapshot: unknown) => ({ kind, snapshot });
 
-describe("hadReturningDiscount()", () => {
-  it("true when a booking or month charge took it", () => {
-    expect(hadReturningDiscount([charge("booking", [taken("returning_customer", "6000")])])).toBe(true);
+describe("wasReturningAtBooking()", () => {
+  it("reads the flag a version 2 booking or month charge was written with", () => {
+    expect(wasReturningAtBooking([charge("booking", v2(true))])).toBe(true);
+    expect(wasReturningAtBooking([charge("booking", v2(false))])).toBe(false);
     expect(
-      hadReturningDiscount([
-        charge("booking", []),
-        charge("period", [taken("returning_customer", "100")]),
-      ]),
+      wasReturningAtBooking([charge("booking", v2(false)), charge("period", v2(true))]),
     ).toBe(true);
   });
 
-  it("false when it took nothing, when only another discount did, or on another kind of charge", () => {
-    expect(hadReturningDiscount([charge("booking", [taken("returning_customer", "0")])])).toBe(false);
-    expect(hadReturningDiscount([charge("booking", [taken("coupon", "500")])])).toBe(false);
-    expect(hadReturningDiscount([charge("difference", [taken("returning_customer", "500")])])).toBe(false);
-    expect(hadReturningDiscount([charge("booking", null), charge("booking", [])])).toBe(false);
-    expect(hadReturningDiscount([])).toBe(false);
+  it("a version 1 snapshot: true when it holds a returning-customer discount entry, false otherwise", () => {
+    expect(wasReturningAtBooking([charge("booking", v1("returning_customer"))])).toBe(true);
+    expect(wasReturningAtBooking([charge("booking", v1("staff", "returning_customer"))])).toBe(
+      true,
+    );
+    expect(wasReturningAtBooking([charge("booking", v1("coupon"))])).toBe(false);
+    expect(wasReturningAtBooking([charge("booking", v1())])).toBe(false);
+  });
+
+  it("only the booking and its months count", () => {
+    for (const kind of ["addition", "difference", "late_return", "extension"])
+      expect(wasReturningAtBooking([charge(kind, v2(true))]), kind).toBe(false);
+  });
+
+  it("a charge with no quote snapshot says nothing", () => {
+    expect(
+      wasReturningAtBooking([
+        charge("booking", null),
+        charge("booking", { version: 2, non_taxable: "500" }),
+        charge("booking", "text"),
+      ]),
+    ).toBe(false);
+    expect(wasReturningAtBooking([])).toBe(false);
   });
 });

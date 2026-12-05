@@ -199,6 +199,24 @@ export function returningCustomerOf(
   };
 }
 
+/**
+ * Whether the customer is a returning customer for this booking: the shop's
+ * returning-customer discount is on and they have completed the rentals it
+ * asks. Whether or not that discount is then used (a coupon may beat it),
+ * it is what the booking charge's snapshot records (`returningCustomer`,
+ * snapshot version 2), so a later re-price or addition gives the discount
+ * as the booking had it (Mark, 5 Dec 2026).
+ */
+export function returningAtBooking(
+  settings: PricingInputs["settings"],
+  completedRentals: number,
+): boolean {
+  const returning = returningCustomerOf(settings);
+  return Boolean(
+    returning?.enabled && completedRentals >= returning.completedRentalsNeeded,
+  );
+}
+
 export type DiscountsAsked = {
   pricing: PricingInputs;
   /** The invoice, from quoteInputFor(): its discounts are the staff's. */
