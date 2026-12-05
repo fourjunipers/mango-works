@@ -72,7 +72,7 @@ Plan §8 row 12 and §5.1, the customer-coupon part only. From `origin/main` at 
 - Unit tests: platform 1013/1013, core 771/771, booking 59/59, db 11/11, marketplace 370/370.
 - Typecheck and lint: clean.
 - Browser: `stage-12.spec.ts` 6/6, and again on the same database.
-- The full database suite is CI's.
+- Full database suite, locally (5 Dec 2026, after a local reset): platform **1,392 passed, 3 failed** of 1,395 (59 of 61 files clean). The failures: the two "swap to another bike of the same kind costs nothing more" tests in `order-changes.test.ts` (`unit_taken` on a bike the swap options offered as free, on the shared 40-unit `bike`; noted on [issue 114](https://github.com/fourjunipers/mango-works/issues/114)), and the lock-order setup in `reservations.test.ts` ("no such pair among 8 units"; [issue 120](https://github.com/fourjunipers/mango-works/issues/120)). Each file passes alone (92/92 and 68/68, run again straight after). Neither test changed in this PR. The marketplace database suite was not run locally (this worktree has no `apps/marketplace/.env.local`, so its guard stopped every file before any test); left to CI.
 
 **Local set-up.**
 - Worktree `C:\dev\mango-works-stage-12-coupons`.
@@ -80,6 +80,80 @@ Plan §8 row 12 and §5.1, the customer-coupon part only. From `origin/main` at 
 - `supabase/config.toml` stays local only (`--skip-worktree`).
 - Playwright port 3312.
 - The stage 11 stack (6352x) was left alone.
+
+## Platform: the timeline shows a rental overdue since before its window (branch `platform/timeline-overdue-before-window`, 5 Dec 2026)
+
+The follow-up recorded under stage 11's Known (Fable review of PR 113). From `origin/main` at `e9aa497` (PR 113 merged). Built on Opus; **an independent Fable review comes before merge**. **One migration, local only (not on staging, not on live):** `20261210000100_platform_timeline_overdue.sql`. (`20261209000100` is taken by stage 12's branch, still unmerged.)
+
+**What changed.** `platform.timeline()` is re-created behind the MD5 guard (the body 20261204000100 left, `4461eacab99c162e803b20307d02a309`). A unit's blocks were only those that overlap the window; they now also include the block of every rental on that unit that is picked up and not returned (its reservation `out`) and was booked to end at or before the window's start (`ends_at <= p_from`: with no after-buffer such a block ends exactly at the start of the half-open window). Such a block is like any other in the answer (`"overdue": true`), and the calendar draws it from its start, or the window's start, to now, as `gantt.tsx` already did for an overdue bar (`drawnEnd()`). **How it reads them (Fable review of PR 117):** once, before the vehicles: the reservations through `reservations_out_end_idx` (`state = 'out'`, by end), their blocks through `unit_blocks_reservation_idx`, keeping only blocks not in the window (the window's read already has the others, so each block comes once). Each vehicle's blocks are then the window's, read as on `main` (`unit_blocks_no_overlap`), plus its own of those few from memory (`unnest`). The first version of the review fix read them per vehicle (`unit_blocks_reservation_idx` with `loops=200` on the 10,000-order shop, 4,014 of the vehicle loop's 6,848 buffer hits) and was measurably slower than `main`; this one costs 57 buffer hits in one read (0.16 ms) and 2,834 for the vehicle loop. Nothing else in the function changes: arguments, answer, callers (`lib/calendar-data.ts`), who may read it, what mechanics and drivers see (no customer), the tenant filter on every table, the unassigned lane (a reservation that is out has all its units), the grants. No app code changed. A window that starts after now gets such a rental too and does not draw it (the bar ends at now); the month view's pickup and return of one land on days before the month and are not shown, as before.
+
+**Tests (written first, each seen red on `main`'s function):**
+
+- `tests/db/order-reads.test.ts` › "timeline: a rental still out, overdue since before the window": due back yesterday (six hours before today's view starts, in the shop's zone) and still out, on today's default view (`todaysView()` in `tests/db/order-reads.ts`, worked out as the calendar page does) once, flagged overdue, with its order, rental and customer, also with the place given; due back exactly at the window's start (00:00 today, no buffer) is there (added in the review, seen red on the first version's `<`); due back at the window's start with an after-buffer into the window is there once, not twice; a returned rental, a cancelled order and a missed pickup, all booked before the window, never added (a window after the return's block, beside a rental still out that is); a window over before the rental began does not get it (added after the migration, for the "no end rule" mutant below; `main` never returned it).
+- `tests/db/order-reads-access.test.ts` › "timeline: a rental overdue since before the window, each caller": two more shops, each with such a rental; owner, manager and staff see it with the customer, mechanic and driver see it with no customer, phone or money key, B's owner and a signed-in stranger `not_allowed`, anon `42501`; nothing of the other shop's rental in any answer; A's owner, mechanic and driver sending B's id `not_allowed`; the server sees each shop's own only.
+- `e2e/calendar.spec.ts` › "a rental due back yesterday and still out is on today's view, drawn from the window's start to now", at 375 and 1280 px: the bar is there, `out`, says "overdue", keeps its booked end, and runs from the track's left edge to the now line. The bar is found by its test id and the now line by `data-testid="gantt-now-line"` (added to `gantt.tsx`, review). The test makes its own vehicle (named `Zz …`; rows sort by `sort_position` first, so the name is only a tie-break and the Fazzio lock is the real protection) and order as BSR's owner through the API, under the Fazzio lock, and puts them back (revert pickup, cancel, the vehicle retired since a cancelled booking keeps its block, the product retired); a clean-up that leaves anything behind (`revert_pickup` or `cancel_order` not `ok`) fails the test when the test itself passed (review). **Found on the way:** run beside the out-rental test without the lock and the sort, its row coming and going moved that test's drag of the Fazzio (twice; that test passed alone and with the fix).
+
+**Mutations (local database only, `mutate.py` in the session's scratchpad, run on the final body, the function put back after each and its MD5 checked):** 9 of 10 killed: `<` for `<=`; no end rule; any state; out or returned; out or reserved; out or cancelled; no second branch; the second branch for any vehicle; no not-in-window filter (a block twice). **The survivor, `ends_at < p_to` for `ends_at <= p_from`, is an equivalent mutant:** it adds only rentals that are out and booked to end inside the window; such a block starts before that end and ends at or after it, so it overlaps the window, and the not-in-window filter drops it (the window's read already returns it). No test can tell the two apart; the reviewer judges it in the re-check.
+
+**Same answer as before, on the 10,000-order shop** (one transaction, so `now()` is the same for each body): the final body against the first review version, row for row equal in five windows (next 7 days, today plus 14 days, by place, 30–60 days ago, 30–60 days ahead), vehicles and the unassigned lane included; against `main`, the only difference is 14 added blocks in each window from now on, all from the shop's 14 rentals out and overdue, and nothing of `main`'s answer missing or changed.
+
+**Speed, interleaved against `main`** (`order-reads-speed.test.ts`, 10,000 orders, median of 5 each, the two bodies swapped by hand on the local database; each run only after `docker stats` showed no container busy and no other vitest or Playwright process on the PC; `today_board`, which this does not change, alongside as the control):
+
+| Pair | Body | timeline, 7 days (ms) | runs | today_board (ms) |
+| --- | --- | --- | --- | --- |
+| 1 | this branch | 28.7 | 28, 29, 65, 30, 29 | 38.8 |
+| 1 | `main` | 24.8 | 25, 25, 25, 24, 25 | 43.0 |
+| 2 | this branch | 27.4 | 27, 26, 28, 27, 30 | 46.4 |
+| 2 | `main` | 28.7 | 29, 28, 30, 29, 27 | 43.9 |
+| 3 | this branch | 27.0 | 28, 27, 27, 26, 27 | 65.5 |
+| 3 | `main` | 28.1 | 28, 28, 29, 28, 28 | 44.0 |
+| 4 | this branch | 29.0 | 29, 30, 29, 29, 29 | 42.9 |
+| 4 | `main` | 29.9 | 32, 30, 34, 28, 28 | 44.9 |
+
+Within noise of `main` (medians 27.0–29.0 against 24.8–29.9 ms) and far under the 300 ms target. The first review version, timed the same way, was 36–58 ms against `main`'s 29–36.
+
+**Checks** (this PC, stack on 637xx, Next on 3370): typecheck and lint clean at the root; unit suites green (platform 1000); `order-reads.test.ts` and `order-reads-access.test.ts` 51 of 51 after a fresh replay of every migration (the MD5 guard passes); `order-reads-speed.test.ts` (timeline, 7 days, under its 300 ms) and `default-grants.test.ts` 47 of 47; `e2e/calendar.spec.ts` on a freshly reset and seeded database 9 of 9 at their widths (7 skipped are the other width's), on the final body. `origin/main` merged in (`5419516`, docs only). The full database suite is CI's.
+
+**Local set-up.** Worktree `C:\dev\mango-works-timeline-overdue`, its own stack `Bike_Booking_timeline_overdue` on ports 637xx (API 63721, database 63722, shadow 63720, Studio 63723, mail 63724, analytics 63727, pooler 63729, inspector 63783), CI's service list; `supabase/config.toml` local only (`--skip-worktree`); `apps/platform/.env.local` names the same stack. Playwright's Next server on **port 3370** (`E2E_PORT=3370`). Stage 12's stack on 636xx was running and left alone.
+
+**On staging (5 Dec 2026, 15:19 Bangkok):** migration `20261210000100_platform_timeline_overdue` pushed to staging (`qafhmdxsodeqkeznafaq`) via `--db-url` from `origin/main` at `fcbb108`; `timeline()` body md5 `80c16f7990fc344bce87a03c113dcd4c` verified. Live untouched.
+
+## Phase 3M: plan draft 4 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Fable's re-check of draft 3 (`c1dc028`) applied, with Mark's decisions on it; §14.2 of `docs/phase-3m-plan.md` lists each change. Docs only, as before.
+
+- **A swap's fee lines are copied by the database** (`replace_charges()` under `platform.carrying_fee`); no caller sends a fee amount. A remainder carries forward to later booked charges, never taking a group below 0.
+- **A date change is refused while a booked charge holds money** (`booking_has_money`). **Accept checks the total cap only**, and answers `try_again` if the order changed since the request. **A pending change writes no reservation**: it is counted from `order_date_change_rentals`, so no reader of rentals or reservations changes. A cancel ends a pending change.
+- **`settle_order_request()` takes no coupon row** (`release_coupon_use()` only). `set_fee_status` takes the customer's row before the fee record.
+- Low items: the fee line stored gross; `paymentVat` within one minor unit; the remainder on the largest group; the record's rule (with a new `rounding`) for a re-worked fee; `purge_marketplace_contacts()`; markets bounds; `volatile` clock readers.
+- **Q26 to Q28 answered by Mark the same day, as recommended:** a swap whose fee remainder no later charge can take is refused (`fee_not_carried`); a date change with a paid addition charge is refused (`booking_has_money`); contact release fills only empty fields, and contacts released for an earlier booking stay visible. §12 has no question left for Mark; K1 and K2 are still with Korn.
+- **Fable's final pass: MERGE, with four wording fixes, applied:** `marketplace_peaks()` becomes `security definer` (empty search path) in migration 8; accept after a payment answers `booking_has_money`; the swap's fee copy is made by `store_charges()` at insert, a remainder only onto charges replaced in the same call (otherwise `fee_not_carried`); a date-change request leaves its own reservations out of the total cap.
+
+## Phase 3M: plan draft 3 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Mark's answers to draft 2's §12 recorded; each moved into §1.3 of `docs/phase-3m-plan.md` (dated 5 Dec 2026), and §14.1 lists the changes. Docs only, as before.
+
+- **Agreed as recommended:** Q1 (Fable's version), Q2 to Q8, Q9a, Q10a, Q11 to Q17, Q15 with `duplicate_unpaid`, Q18 (way A unless Korn sees a tax reason against it; K2 stays a gate for stage 4a), Q19 to Q22. Q9b: ranking favours price parity (`get_shop_signals`).
+- **Renter date changes (Q10b), new §4.8 and stage 6b:** automatic when the same product is free (the `change_rental_dates` core under `platform.changing_dates`, charges and fee re-worked); otherwise a request (`platform.order_date_changes`, requested reservations counted against `request_units`, no unit held) that the shop accepts or declines, the original booking standing on decline. Shop members still can't change dates directly. Migration 8. **This amends decision 23:** the fee is fixed at booking except for a renter's date change before the fee is charged.
+- **Early return (Q10c), §3.6 rewritten:** the fee never changes and is never refunded; the refund for unridden days is between renter and shop through the shop's normal Return early.
+- **Contacts (Q23), built in 3M:** name and nationality only until the fee is paid and the cut-off has passed; phone and email are held in `public.marketplace_booking_contacts` and released then, never written to `platform.customers` before (RLS can't hide columns).
+- **Markets** gain `fee_minimum`, `fee_rounding` and `checkout_hold_minutes`. Mark then answered the two questions this raised, the same day: **Q24**, a renter's date change is refused once the fee is charged or the cancel cut-off has passed (`fee_charged`, `past_cutoff`; a pending change expires at the earlier of the two); **Q25**, "automatic when free" is a shop setting, on by default (`tenants.marketplace_auto_date_changes`, Settings › Moto Mangos). He accepted decision 23's new wording: the fee is fixed at booking, except for a renter's date change made before the fee is charged. §12 has no question left for Mark; K1 and K2 are still with Korn.
+
+## Phase 3M: plan draft 2 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Fable's critique of draft 1 (PR 115) applied in full; §14 of `docs/phase-3m-plan.md` lists each change. Docs only, as before.
+
+- **K2 is now a gate for stage 4a.** A negative fee line fails `store_charges()`'s checks as built (groups + `non_taxable` = total, `non_taxable` ≥ 0) for VAT shops. §3.4 shows two ways that keep every check: way A, fee lines split over the rate groups; way B, a ledger kind.
+- **The fee-line rule sits in `order_charges_guard`:** a charge holding one is voided only under `platform.voiding_order`, or replaced carrying the same fee lines. A deferred check holds the order's fee lines equal to its fee record.
+- **F10 corrected from the as-built callers.** Members are already refused on Moto Mangos orders in `save_order`, `change_rental_dates`, `swap_order_coupon`, `cancel_rental`, `restore_order` and `unreserve_order`; the server is not. A staff price change is a ratio ≤ 100%. Checked: the staff screens call as the member (43 session-client imports); the admin client is used only by `lib/outbox/store.ts`. 3M refuses those edits for the server too, and `restore_order` for everyone.
+- **Other changes:** `accept_request`/`decline_request` moved to `platform`, with `marketplace_api` server only (schema-wide grant test). A request past its deadline is judged by the clock and settled by the next order function. `create_booking` reads the fee rule from `markets`. Stage 4 is split into 4a and 4b. §12 now has 23 questions.
+
+## Phase 3M: plan draft 1 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+From `origin/main` at `5d5babf`. **Docs only:** no code, no migration, no local stack, nothing run against staging or live. New `docs/phase-3m-plan.md`: scope, the fee (Mark's rules restated for this plan: 10% of everything booked through Moto Mangos at booking, extras included, deposit never, later extensions arranged with the shop carry no fee, half-up to a whole unit, a standard receipt), data model and eight migrations, RLS and what a shop may do on a Moto Mangos order, Neon, lock order (no new class), thirteen stages with model and accept tests, screens, races, risks, and 18 questions for Mark.
+
+- **§2 lists 16 places where phase-3-plan §7 is out of date** against Phase 3 as built. Among them: the customer upsert inside the booking is not in the as-built lock order (a booking takes the customer row `for key share` only); request mode has no reservation state to count against the cap; `store_charges()` refuses a `marketplace_fee` line; long rentals and the fixed-coupon carry can make the booking charge smaller than the fee; members may already edit and re-price Moto Mangos orders (`order_caller()`); `orders_cancel_system_check` allows `system` only with `expired`; and the "fee not passed in" wording is superseded by Mark's 26 Nov 2026 decision. §7 itself is not edited (§13 of the new plan proposes the edits).
+- **Gates before 3M:** Phase 3 stages 11 and 12, the charge rules (SPEC: after Phase 3, before 3M; no plan yet) and the Neon cutover. Charging the fee is payments-design §9 stage 10, after 3M: the plan recommends keeping `BOOKING_ENABLED` off in production until then (question 1).
 
 ## Phase 3, stage 11: the unit timeline (Gantt) and the month calendar (branch `platform/phase-3-stage-11-gantt`, 4 Dec 2026)
 
@@ -122,7 +196,6 @@ From `origin/main` at `65eb536` (after PR 110). Built on Opus; **an independent 
 
 **Known (Fable review of PR 113, 5 Dec 2026):**
 
-- **An overdue rental is drawn to now, but only from inside the window.** `bar()` draws a rental that is out and past its booked end from its start to now (`drawnEnd()`; plan §9). `platform.timeline()` returns only blocks that overlap the window, and a rental overdue since before the window starts has a block that ended before it, so it is not drawn at all. To be fixed in a follow-up PR that changes `timeline()` (this PR changes no SQL).
 - **The 1.75 rem minimum bar width** draws anything shorter than about half a day on the two-week view as about half a day. So: a short booking followed closely on the same vehicle can be covered by the later one, and pressing there grabs the later booking; the right edge of a short bar is not its return time (the tooltip has the true times); and a short bar near the right edge can spill past the track. Every drop still opens a dialog naming the order, so nothing is written wrongly.
 - **`monthWeeks()` starts every week on Monday** (hard-coded), not on the locale's first day of the week.
 
