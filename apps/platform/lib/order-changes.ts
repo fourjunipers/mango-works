@@ -1414,6 +1414,24 @@ export async function swapFor(
 // ------------------------------------------------------------ the booking re-priced
 
 /** What a booking edit sends beside its own keys. */
+/**
+ * Whether the order's stored booking or month charges took the
+ * returning-customer discount (their quote snapshot names it, with more
+ * than 0 taken). A re-price keeps the discount only then (stage 12).
+ */
+export function hadReturningDiscount(
+  charges: readonly { kind: string; snapshot: unknown }[],
+): boolean {
+  return charges.some(
+    (c) =>
+      (c.kind === "booking" || c.kind === "period") &&
+      (
+        (c.snapshot as { discounts?: { source?: string; total?: string | number }[] } | null)
+          ?.discounts ?? []
+      ).some((d) => d.source === "returning_customer" && BigInt(d.total ?? 0) > BigInt(0)),
+  );
+}
+
 export type Repriced = {
   replace: { charge_id: string; allocated: string }[];
   charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
@@ -1576,10 +1594,14 @@ export async function repriceBooking(
     channel: (order?.channel ?? "walk_in") as "walk_in",
     code,
     coupon,
-    // 0, as New order sends (bookAsStaff): the returning-customer discount
-    // waits for stage 12's count of real orders, and a re-price must not
-    // give one the booking never had (review of PR 106).
-    completedRentals: 0,
+    // The returning-customer discount as the booking had it (stage 12,
+    // Mark 5 Dec 2026): kept when a stored booking or month charge took it,
+    // never added afterwards, whatever the customer has returned since,
+    // this order's own rentals included. The count stands for "returning"
+    // under the shop's settings now; it is never a fresh count.
+    completedRentals: hadReturningDiscount(stored)
+      ? (pricing.settings?.returning_rentals_needed ?? 1)
+      : 0,
   });
   // The order asked its deposit once, on its booking charge (plan §6.4).
   // Re-pricing charges that are not the booking charge (an added rental's)

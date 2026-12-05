@@ -2497,6 +2497,7 @@
     "coupon": "Coupon code",
     "couponApplied": "Coupon applied: {amount} off.",
     "couponNotApplied": "The coupon isn't applied (another discount is better, or it takes nothing).",
+    "returningDiscount": "Returning customer discount",
     "notesHelp": "Seen by staff only",
     "reserve": "Reserve",
     "hold": "Hold for {minutes} minutes",

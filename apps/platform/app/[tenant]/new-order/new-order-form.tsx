@@ -428,6 +428,14 @@ export function NewOrderForm({
                 <dd className="text-right font-semibold tabular-nums" data-testid="new-total">
                   {f.money(prices.total)}
                 </dd>
+                {prices.returning > 0 && (
+                  <>
+                    <dt className="text-muted-foreground">{t("returningDiscount")}</dt>
+                    <dd className="text-right tabular-nums text-muted-foreground" data-testid="new-returning">
+                      −{f.money(prices.returning)}
+                    </dd>
+                  </>
+                )}
                 <dt className="text-muted-foreground">{tP("totals.net")}</dt>
                 <dd className="text-right tabular-nums text-muted-foreground">
                   {f.money(prices.net)}

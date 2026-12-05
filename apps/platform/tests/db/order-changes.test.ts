@@ -630,43 +630,139 @@ describe("re-pricing a booking (change dates)", () => {
     ]);
     expect((await money(o.orderId)).balance).toBe(thb(300));
   });
+});
 
-  it("the returning-customer discount neither appears nor goes on a re-price (no count until stage 12)", async () => {
-    await settings({
-      deposit_mode: "none",
-      returning_enabled: true,
-      returning_percent_bp: 1000,
-      returning_rentals_needed: 1,
+/**
+ * Stage 12 (Mark, 5 Dec 2026): a booking's returning-customer discount
+ * comes from the customer's real orders when it is made, and a re-price
+ * keeps it as the stored booking charge had it: never added afterwards,
+ * never taken away.
+ */
+describe("the returning-customer discount on a re-price (stage 12)", () => {
+  const returning = {
+    deposit_mode: "none",
+    returning_enabled: true,
+    returning_percent_bp: 1000,
+    returning_rentals_needed: 1,
+  };
+
+  /** A rental of `who`'s picked up and returned on an order of its own. */
+  async function returnedOnce(who: string) {
+    const past = await book(
+      [{ product: bike.id, start: minutes(-24 * 60), end: minutes(120) }],
+      { customerId: who },
+    );
+    await pickUp(past.orderId);
+    expect(
+      await call("return_rental", {
+        p_order_id: past.orderId,
+        p_rental_id: past.rentalIds[0],
+        p_request: {},
+      }),
+    ).toMatchObject({ ok: true });
+  }
+
+  /** The returning-customer discount each built charge's snapshot took. */
+  const returningTaken = (built: { charges: unknown[] }) =>
+    built.charges.flatMap((c) =>
+      (
+        (c as { snapshot?: { discounts?: { source: string; total: string }[] } })
+          .snapshot?.discounts ?? []
+      )
+        .filter((d) => d.source === "returning_customer")
+        .map((d) => Number(d.total)),
+    );
+
+  /** Moved a day later, the same length: the builder's answer. */
+  async function movedADay(orderId: string, rentalId: string, start: Date) {
+    const later = new Date(start.getTime() + DAY);
+    const built = await repriceBooking(await ctxOf(orderId), {
+      dates: new Map([
+        [rentalId, { start: later, end: new Date(later.getTime() + 2 * DAY) }],
+      ]),
     });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    return built.repriced;
+  }
+
+  it("booked by a returning customer: the booking takes the discount from their real orders, and a re-price keeps it", async () => {
+    await settings(returning);
     try {
-      // A customer with a rental completed here.
       const who = await customer(shop);
-      const past = await book(
-        [{ product: bike.id, start: minutes(-24 * 60), end: minutes(120) }],
+      await returnedOnce(who);
+      const start = ahead(0);
+      const o = await book(
+        [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
         { customerId: who },
       );
-      await pickUp(past.orderId);
+      // Two days at ฿300, 10% off.
+      expect(charges(o.orderId)[0].total).toBe(thb(540));
+      const repriced = await movedADay(o.orderId, o.rentalIds[0], start);
+      expect(repriced.total).toBe(thb(540));
+      expect(returningTaken(repriced)).toEqual([thb(60)]);
+    } finally {
+      await settings({ returning_enabled: false });
+    }
+  });
+
+  it("booked with no discount; the customer returns another rental before the re-price: none appears", async () => {
+    await settings(returning);
+    try {
+      const who = await customer(shop);
+      const start = ahead(0);
+      const o = await book(
+        [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+        { customerId: who },
+      );
+      expect(charges(o.orderId)[0].total).toBe(thb(600));
+      await returnedOnce(who);
+      const ctx = await ctxOf(o.orderId);
+      expect(ctx.read.customer?.completed_rentals).toBe(1);
+      const repriced = await movedADay(o.orderId, o.rentalIds[0], start);
+      expect(repriced.total).toBe(thb(600));
+      expect(returningTaken(repriced)).toEqual([]);
+    } finally {
+      await settings({ returning_enabled: false });
+    }
+  });
+
+  it("booked with no discount; this order's own rental is returned, then the order is re-priced: none appears", async () => {
+    await settings(returning);
+    try {
+      const who = await customer(shop);
+      const start = ahead(0);
+      // One booking charge for two rentals: one now, handed over and
+      // returned; one later, the one moved.
+      const o = await book(
+        [
+          { product: bike.id, start: minutes(-24 * 60), end: minutes(120) },
+          { product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) },
+        ],
+        { customerId: who },
+      );
+      const stored = open(o.orderId);
+      expect(stored.map((c) => c.kind)).toEqual(["booking"]);
+      expect(
+        await call("pick_up", {
+          p_order_id: o.orderId,
+          p_request: { rental_ids: [o.rentalIds[0]] },
+        }),
+      ).toMatchObject({ ok: true });
+      sql(`update platform.rentals set picked_up_at = starts_at where id = '${o.rentalIds[0]}';`);
       expect(
         await call("return_rental", {
-          p_order_id: past.orderId,
-          p_rental_id: past.rentalIds[0],
+          p_order_id: o.orderId,
+          p_rental_id: o.rentalIds[0],
           p_request: {},
         }),
       ).toMatchObject({ ok: true });
-      const start = ahead(0);
-      const end = new Date(start.getTime() + 2 * DAY);
-      const o = await book([{ product: bike.id, start, end }], { customerId: who });
-      expect(charges(o.orderId)[0].total).toBe(thb(600));
+      // The order itself now counts as a completed rental.
       const ctx = await ctxOf(o.orderId);
       expect(ctx.read.customer?.completed_rentals).toBe(1);
-      const later = new Date(start.getTime() + DAY);
-      const built = await repriceBooking(ctx, {
-        dates: new Map([
-          [o.rentalIds[0], { start: later, end: new Date(later.getTime() + 2 * DAY) }],
-        ]),
-      });
-      if (!built.ok) throw new Error(JSON.stringify(built));
-      expect(built.repriced.total).toBe(thb(600));
+      const repriced = await movedADay(o.orderId, o.rentalIds[1], start);
+      expect(returningTaken(repriced)).toEqual([]);
+      // The same lengths at the same prices: what was stored.
+      expect(repriced.total).toBe(stored[0].total);
     } finally {
       await settings({ returning_enabled: false });
     }

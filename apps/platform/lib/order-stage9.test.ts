@@ -120,6 +120,41 @@ const draft = (more: Partial<NewOrderDraft> = {}): NewOrderDraft => ({
   ...more,
 });
 
+  /** A priced quote of one line, as the plan holds per charge. */
+const priced = (total: number, deposit = 0) => ({
+    ok: true as const,
+    lines: [
+      {
+        id: "0",
+        productId: ID(1),
+        quantity: 1,
+        parentLineId: null,
+        includedQuantity: 0,
+        chargedQuantity: 1,
+        unit: { amount: BigInt(total), basis: { kind: "flat" } } as never,
+        listPrice: BigInt(total + 100),
+        seasons: [],
+        seasonPrice: BigInt(total + 100),
+        discounts: [] as { discountId: string; amount: bigint }[],
+        discount: BigInt(100),
+        amount: BigInt(total),
+        taxRateBp: 700,
+      },
+    ],
+    taxGroups: [{ rateBp: 700, base: BigInt(total), net: BigInt(total - 70), vat: BigInt(70), gross: BigInt(total) }],
+    nonTaxable: BigInt(0),
+    totals: {
+      listPrice: BigInt(total + 100),
+      seasons: BigInt(0),
+      discount: BigInt(100),
+      credit: BigInt(0),
+      net: BigInt(total - 70),
+      vat: BigInt(70),
+      total: BigInt(total),
+    },
+    deposit: { amount: BigInt(deposit), setting: { mode: "none" as const }, from: "shop" as const },
+  });
+
 describe("New order's draft", () => {
   it("is sendable when every line has a product, a return after its pickup and a quantity", () => {
     expect(draftProblem(draft())).toBeNull();
@@ -185,39 +220,6 @@ describe("New order's draft", () => {
   });
 
   it("shows what will be stored: the planned charges added up, the deposit apart, each long rental's months its own", () => {
-    const priced = (total: number, deposit = 0) => ({
-      ok: true as const,
-      lines: [
-        {
-          id: "0",
-          productId: ID(1),
-          quantity: 1,
-          parentLineId: null,
-          includedQuantity: 0,
-          chargedQuantity: 1,
-          unit: { amount: BigInt(total), basis: { kind: "flat" } } as never,
-          listPrice: BigInt(total + 100),
-          seasons: [],
-          seasonPrice: BigInt(total + 100),
-          discounts: [],
-          discount: BigInt(100),
-          amount: BigInt(total),
-          taxRateBp: 700,
-        },
-      ],
-      taxGroups: [{ rateBp: 700, base: BigInt(total), net: BigInt(total - 70), vat: BigInt(70), gross: BigInt(total) }],
-      nonTaxable: BigInt(0),
-      totals: {
-        listPrice: BigInt(total + 100),
-        seasons: BigInt(0),
-        discount: BigInt(100),
-        credit: BigInt(0),
-        net: BigInt(total - 70),
-        vat: BigInt(70),
-        total: BigInt(total),
-      },
-      deposit: { amount: BigInt(deposit), setting: { mode: "none" as const }, from: "shop" as const },
-    });
     const shown = pricedDraftOf(
       {
         // One quote of the whole booking rounds differently: never shown.
@@ -248,7 +250,33 @@ describe("New order's draft", () => {
         { kind: "period", dueAt: "2027-02-05T03:00:00.000Z", total: 2000, line: 0, month: 3 },
       ],
       coupon: { applied: true, amount: 100 },
+      returning: 0,
     });
+  });
+
+  it("stage 12: the returning-customer discount the plan took, added up over every charge, so New order can say why the price is lower", () => {
+    const withReturning = (total: number, off: number) => {
+      const q = priced(total);
+      q.lines[0].discounts = [
+        { discountId: "returning_customer", amount: BigInt(off) },
+        { discountId: "coupon:x", amount: BigInt(7) },
+      ];
+      return q;
+    };
+    const shown = pricedDraftOf(
+      {
+        quote: withReturning(3000, 300),
+        priced: [
+          { kind: "booking", dueAt: new Date("2026-12-05T03:00:00Z"), quote: withReturning(1000, 100), rentalLineId: null },
+          { kind: "period", dueAt: new Date("2027-01-05T03:00:00Z"), quote: withReturning(2000, 200), rentalLineId: "0" },
+        ],
+        coupon: null,
+        couponUse: null,
+        taxInclusive: true,
+      },
+      { lines: [line()] },
+    );
+    expect(shown.returning).toBe(300);
   });
 });
 

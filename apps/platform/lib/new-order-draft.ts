@@ -6,6 +6,7 @@
  * price is planStaffBooking()'s (lib/staff-booking.ts), never worked out
  * here; this only reads it into numbers the page formats.
  */
+import { RETURNING_DISCOUNT_ID } from "@mango/core/discounts";
 import type { Quote } from "@mango/core/quote";
 import { defaultTimeStep, timeSteps } from "./order-view";
 import { fromLocalInput, toLocalInput } from "./shop-time";
@@ -181,6 +182,11 @@ export type PricedDraft = {
   }[];
   /** The coupon's outcome when a code was given. */
   coupon: { applied: boolean; amount: number } | null;
+  /**
+   * What the returning-customer discount took over every charge (stage 12:
+   * the customer's completed rentals, counted from real orders). 0: none.
+   */
+  returning: number;
 };
 
 const n = (v: bigint) => Number(v);
@@ -249,6 +255,16 @@ export function pricedDraftOf(
           amount: planned.couponUse ? n(planned.couponUse.amount) : 0,
         }
       : null,
+    returning: n(
+      pieces.reduce(
+        (s, l) =>
+          s +
+          l.discounts
+            .filter((d) => d.discountId === RETURNING_DISCOUNT_ID)
+            .reduce((t, d) => t + d.amount, BigInt(0)),
+        BigInt(0),
+      ),
+    ),
   };
 }
 
