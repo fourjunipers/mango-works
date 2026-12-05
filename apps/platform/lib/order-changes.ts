@@ -31,6 +31,7 @@ import {
   discountRequestOf,
   readCoupon,
   readCouponsById,
+  tookReturningDiscount,
   type CouponDb,
   type CouponListDb,
 } from "@mango/booking/coupons";
@@ -1513,7 +1514,11 @@ export async function repriceBooking(
     ...(change.dates ? [...change.dates.keys()] : []),
     ...(change.cancel ?? []),
   ];
-  const all = change.couponCode !== undefined;
+  // A draft is re-decided on every re-price (Mark, 5 Dec 2026, re-check of
+  // PR 116, finding 1): the whole order, so that one decision (the coupon
+  // or the returning-customer discount, the bigger) stands on every charge.
+  const draft = ctx.read.order?.status === "draft";
+  const all = change.couponCode !== undefined || draft;
   const set = repricedSet(
     stored.map((c) => ({
       id: c.id,
@@ -1624,8 +1629,13 @@ export async function repriceBooking(
     // never added afterwards, whatever the customer has returned since,
     // this order's own rentals included, and whatever coupon is removed.
     // The count stands for "took it" under the shop's settings now; it is
-    // never a fresh count.
-    completedRentals: returning ? (pricing.settings?.returning_rentals_needed ?? 1) : 0,
+    // never a fresh count. A draft is not booked yet: it is decided again
+    // from the customer's completed rentals at this moment (finding 1).
+    completedRentals: draft
+      ? (ctx.read.customer?.completed_rentals ?? 0)
+      : returning
+        ? (pricing.settings?.returning_rentals_needed ?? 1)
+        : 0,
   });
   // The order asked its deposit once, on its booking charge (plan §6.4).
   // Re-pricing charges that are not the booking charge (an added rental's)
@@ -1674,7 +1684,8 @@ export async function repriceBooking(
   const context = snapshotContextFor(pricing, lines, {
     pricedAt: ctx.now,
     // Carried forward unchanged: the next re-price and addition read it.
-    returningDiscountAtBooking: returning,
+    // A draft's is this re-price's own decision (finding 1).
+    returningDiscountAtBooking: draft ? tookReturningDiscount(decided.decision) : returning,
     coupons: decided.decision.coupons,
   });
   // A staff price change on a rental these charges hold (Mark, 4 Dec 2026;
