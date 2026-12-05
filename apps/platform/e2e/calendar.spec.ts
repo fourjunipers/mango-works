@@ -30,6 +30,7 @@ import {
   signInAs,
   status,
 } from "./orders";
+import { ownerClient } from "./shop-settings";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 const isPhone = (name: string) => name === "phone";
@@ -160,6 +161,22 @@ async function dragEnd(page: Page, rentalId: string, plate: string, ms: number) 
   const px = ((await dayPx(page, plate)) * ms) / 86_400_000;
   await page.getByTestId(`bar-end-${rentalId}`).scrollIntoViewIfNeeded();
   await dragBy(page, page.getByTestId(`bar-end-${rentalId}`), px, 0);
+}
+
+/** Gives BSR's Honda ADV 160 a day price, as the owner (the demo leaves it unpriced). */
+async function priceAdv(perDay: number) {
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  const product = await owner.db
+    .from("products")
+    .select("id")
+    .eq("tenant_id", owner.tenantId)
+    .eq("name", "Honda ADV 160");
+  if (product.error || product.data.length !== 1) throw product.error ?? new Error("Honda ADV 160");
+  const priced = await owner.db.rpc("save_product_pricing", {
+    p_product_id: product.data[0].id,
+    p_settings: { pricing_method: "per_period", price_amount: perDay * 100, price_period: "day" },
+  } as never);
+  if (priced.error) throw priced.error;
 }
 
 test.describe("on a desktop", () => {
@@ -387,12 +404,15 @@ test.describe("on a desktop", () => {
       expect(end).toBeGreaterThan(Date.parse(before));
       await shot(page, "calendar-timeline-today", "desktop");
 
-      // A Click free from now to past the new end: a swap to another model,
+      // An ADV free from now to past the new end: a swap to another model,
       // with a charged day left, so re-priced (a swap inside the last
-      // charged day is "same price": nothing left to charge).
+      // charged day is "same price": nothing left to charge). Not a Click:
+      // orders.spec.ts books every Click from now. The demo gives the ADV no
+      // price; it gets one here (no other test books it).
+      await priceAdv(400);
       const now = Date.now();
       let free: string | null = null;
-      for (const plate of ["DEMO-008", "DEMO-007", "DEMO-006"]) {
+      for (const plate of ["DEMO-005", "DEMO-004"]) {
         const spans = await row(page, plate)
           .locator("[data-starts]")
           .evaluateAll((els) =>
@@ -403,14 +423,14 @@ test.describe("on a desktop", () => {
           break;
         }
       }
-      test.skip(free === null, "every Click is busy now (other tests): nothing to swap to");
+      test.skip(free === null, "both ADVs are busy now: nothing to swap to");
       await dragToRow(page, a.rentalId, free!);
       await expect(sheet.getByTestId("change-swap")).toBeVisible();
       // The bike dropped on is the one chosen.
       await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(1);
       await expect(sheet.getByRole("radio", { name: new RegExp(free!) })).toBeChecked();
       await expect(sheet.getByTestId("swap-preview")).toBeVisible();
-      // Fazzio ฿250 a day to Click ฿350: re-priced, not "same price".
+      // Fazzio ฿250 a day to ADV ฿400: re-priced, not "same price".
       await expect(sheet.getByTestId("swap-same-price")).toHaveCount(0);
       // Back first: still on the Fazzio.
       await sheet.getByRole("button", { name: "Back" }).click();
