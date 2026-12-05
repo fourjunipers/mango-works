@@ -22,6 +22,7 @@ Fable's re-check of draft 3 (`c1dc028`) applied, with Mark's decisions on it; §
 - **`settle_order_request()` takes no coupon row** (`release_coupon_use()` only). `set_fee_status` takes the customer's row before the fee record.
 - Low items: the fee line stored gross; `paymentVat` within one minor unit; the remainder on the largest group; the record's rule (with a new `rounding`) for a re-worked fee; `purge_marketplace_contacts()`; markets bounds; `volatile` clock readers.
 - **Q26 to Q28 answered by Mark the same day, as recommended:** a swap whose fee remainder no later charge can take is refused (`fee_not_carried`); a date change with a paid addition charge is refused (`booking_has_money`); contact release fills only empty fields, and contacts released for an earlier booking stay visible. §12 has no question left for Mark; K1 and K2 are still with Korn.
+- **Fable's final pass: MERGE, with four wording fixes, applied:** `marketplace_peaks()` becomes `security definer` (empty search path) in migration 8; accept after a payment answers `booking_has_money`; the swap's fee copy is made by `store_charges()` at insert, a remainder only onto charges replaced in the same call (otherwise `fee_not_carried`); a date-change request leaves its own reservations out of the total cap.
 
 ## Phase 3M: plan draft 3 (branch `docs/phase-3m-plan`, 5 Dec 2026)
 
