@@ -1420,7 +1420,10 @@ export async function swapFor(
  * its booking charge's snapshot records (`returning_discount_at_booking`,
  * snapshot version 2; a version 1 snapshot reads as true when it holds a
  * returning-customer discount entry). A month charge of the same booking
- * carries the same flag, and every re-price carries it forward unchanged.
+ * and an addition carry the same flag, and every re-price carries it
+ * forward unchanged; the addition keeps it when the booking charge is
+ * voided (every rental on it cancelled; re-check of PR 116, finding 2).
+ * No version 1 addition ever held a returning-customer entry.
  *
  * Mark's rule (5 Dec 2026): the bigger discount wins at booking, and that
  * result is fixed for the life of the order. A re-price gives the returning
@@ -1432,7 +1435,7 @@ export function tookReturningDiscountAtBooking(
   charges: readonly { kind: string; snapshot: unknown }[],
 ): boolean {
   return charges.some((c) => {
-    if (c.kind !== "booking" && c.kind !== "period") return false;
+    if (c.kind !== "booking" && c.kind !== "period" && c.kind !== "addition") return false;
     if (c.snapshot === null || typeof c.snapshot !== "object") return false;
     try {
       return upgradeSnapshot(c.snapshot).returning_discount_at_booking === true;

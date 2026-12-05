@@ -62,8 +62,11 @@ grant execute on function platform.customer_completed_rentals(uuid, uuid)
 --    booking yet ("decided at booking" doesn't apply), so the refusal is for
 --    a held order only; a draft's coupon is decided when it is booked.
 --
---    took_returning_discount(tenant, order): an open booking or month
---    charge's quote snapshot says the booking took it: version 2 and later
+--    took_returning_discount(tenant, order): an open booking, month or
+--    addition charge's quote snapshot says the booking took it (an
+--    addition carries the same flag, so it outlives a booking charge voided
+--    when every rental on it is cancelled; no version 1 addition ever held
+--    a returning-customer entry): version 2 and later
 --    by returning_discount_at_booking, version 1 by a returning_customer
 --    discount entry (the v1 -> v2 upgrade's rule; tookReturningDiscountAtBooking()
 --    in apps/platform/lib/order-changes.ts reads the same). Reads only.
@@ -78,7 +81,7 @@ as $function$
   select exists (
     select 1 from platform.order_charges c
     where c.tenant_id = p_tenant_id and c.order_id = p_order_id
-      and c.status = 'open' and c.kind in ('booking', 'period')
+      and c.status = 'open' and c.kind in ('booking', 'period', 'addition')
       and jsonb_typeof(c.snapshot) = 'object'
       and (
         (c.snapshot -> 'returning_discount_at_booking') = 'true'::jsonb
