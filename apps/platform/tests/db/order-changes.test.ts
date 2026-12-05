@@ -1199,13 +1199,16 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     }
   });
 
-  it("draft re-decided (c): a new customer's draft with a ฿50 coupon (฿550); the customer returns a rental, then the draft's dates change: the returning discount is bigger and applies (฿540, flag true)", async () => {
+  // (A ฿50 coupon on the draft instead: the date change is refused
+  // coupon_not_valid, stage 5's rule for a coupon a date change leaves
+  // applying to nothing; the returning discount now beats it.)
+  it("draft re-decided (c): a new customer's draft with no coupon (฿600); the customer returns a rental, then the draft's dates change: the returning discount applies (฿540, flag true)", async () => {
     await settings(coupons);
     try {
-      const [code, own, who] = await Promise.all([fixedOff(thb(50)), ownBike(), customer(shop)]);
+      const [own, who] = await Promise.all([ownBike(), customer(shop)]);
       const when = twoDaysFrom(ahead(0));
-      const orderId = await draftWith(who, { product: own, ...when }, code);
-      expect(orderTotal(orderId)).toBe(thb(550));
+      const orderId = await draftWith(who, { product: own, ...when });
+      expect(orderTotal(orderId)).toBe(thb(600));
       expect(flagOf(orderId)).toEqual([false]);
       await returnedOnce(who);
 
@@ -1229,7 +1232,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
             : {}),
         },
       });
-      expect(answer, "change_rental_dates").toMatchObject({ ok: true });
+      expect(answer, `change_rental_dates ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
       expect(orderTotal(orderId)).toBe(thb(540));
       expect(flagOf(orderId)).toEqual([true]);
 
