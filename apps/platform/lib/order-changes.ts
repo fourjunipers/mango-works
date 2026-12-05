@@ -302,6 +302,14 @@ const span = (ctx: ChangeContext, start: Date | string, end: Date | string) => (
   timeZone: ctx.timeZone,
 });
 
+/** What a plan's charges come to, each priced as it will be stored. */
+function planTotal(plan: { charges: readonly { quote: QuoteInput }[] }): bigint {
+  return plan.charges.reduce((sum, c) => {
+    const q = quote(c.quote);
+    return q.ok ? sum + q.totals.total : sum;
+  }, ZERO);
+}
+
 /** A quote, or the line it can't price. */
 function priced(input: QuoteInput): Extract<Quote, { ok: true }> | BuildRefused {
   const q = quote(input);
@@ -1430,10 +1438,32 @@ export async function swapFor(
  * discount only when this is true, and never adds it otherwise, including
  * when a coupon that beat it at booking is removed afterwards. An addition
  * gets it only when this is true.
+ *
+ * A draft holding a payment (issue 122): its re-price decides again, but
+ * the paid charge stays with its old snapshot, and the decision goes on
+ * the difference charge beside it. repriceBooking() writes it at the top
+ * of every difference charge's snapshot (`returning_discount_at_booking`),
+ * and the newest open difference that has it decides, over everything
+ * above. A difference without it (a swap's later month, a late charge, one
+ * from before the fix) says nothing: its quote's flag is that edit's, not
+ * the booking's. platform_private.took_returning_discount() reads the same.
+ * Charges with no `created_at` count in the order given (readStoredCharges()
+ * gives them oldest first).
  */
 export function tookReturningDiscountAtBooking(
-  charges: readonly { kind: string; snapshot: unknown }[],
+  charges: readonly { kind: string; snapshot: unknown; created_at?: string }[],
 ): boolean {
+  let newest: { at: number; index: number; took: boolean } | null = null;
+  charges.forEach((c, index) => {
+    if (c.kind !== "difference" || c.snapshot === null || typeof c.snapshot !== "object") return;
+    const took = (c.snapshot as { returning_discount_at_booking?: unknown })
+      .returning_discount_at_booking;
+    if (typeof took !== "boolean") return;
+    const at = c.created_at === undefined ? Number.NEGATIVE_INFINITY : Date.parse(c.created_at);
+    if (!newest || at > newest.at || (at === newest.at && index > newest.index))
+      newest = { at, index, took };
+  });
+  if (newest) return (newest as { took: boolean }).took;
   return charges.some((c) => {
     if (c.kind !== "booking" && c.kind !== "period" && c.kind !== "addition") return false;
     if (c.snapshot === null || typeof c.snapshot !== "object") return false;
@@ -1551,10 +1581,26 @@ export async function repriceBooking(
     ...(change.dates ? [...change.dates.keys()] : []),
     ...(change.cancel ?? []),
   ];
+  // The order's coupon, customer, channel and status, read once here: the
+  // status decides "draft" below, never the context's copy, which was read
+  // when the page loaded (issue 122).
+  const orders = await rows<{
+    coupon_id: string | null;
+    customer_id: string | null;
+    channel: string;
+    status: string;
+  }>(
+    ctx.db
+      .from("orders")
+      .select("coupon_id, customer_id, channel, status")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("id", ctx.orderId),
+  );
+  const order = orders[0];
   // A draft is re-decided on every re-price (Mark, 5 Dec 2026, re-check of
   // PR 116, finding 1): the whole order, so that one decision (the coupon
   // or the returning-customer discount, the bigger) stands on every charge.
-  const draft = ctx.read.order?.status === "draft";
+  const draft = order?.status === "draft";
   const all = change.couponCode !== undefined || draft;
   const set = repricedSet(
     stored.map((c) => ({
@@ -1576,19 +1622,6 @@ export async function repriceBooking(
   const returning = tookReturningDiscountAtBooking(stored);
 
   // The order's coupon, its code, and its uses less this order's own.
-  const orders = await rows<{
-    coupon_id: string | null;
-    customer_id: string | null;
-    channel: string;
-    status: string;
-  }>(
-    ctx.db
-      .from("orders")
-      .select("coupon_id, customer_id, channel, status")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("id", ctx.orderId),
-  );
-  const order = orders[0];
   let code: string | null = null;
   if (change.couponCode !== undefined) code = change.couponCode;
   else if (order?.coupon_id) {
@@ -1607,6 +1640,8 @@ export async function repriceBooking(
       ok: true,
       repriced: {
         ...edit,
+        // Nothing was decided (no rental left to price): the flag as it was.
+        charges: flagged(edit.charges, returning),
         ...(hadCoupon ? { couponAmount: null } : {}),
         total: 0,
         was,
@@ -1698,22 +1733,42 @@ export async function repriceBooking(
     combinable: coupon?.coupon ? coupon.coupon.with_returning_discount : null,
   });
   if (refusal) return { ok: false, reason: refusal };
-  const decided =
+  const normal =
     plan.outcome === "planned"
       ? plan
       : planBookedCharges({ ...request, coupon: null });
-  if (decided.outcome !== "planned")
+  if (normal.outcome !== "planned")
     return { ok: false, reason: "cant_be_priced" };
+  // A tie on a draft holding a payment (Mark, 5 Dec 2026, issue 122, option
+  // b): the returning discount won only because a coupon worth exactly the
+  // same loses a tie, and the decision paid was the coupon's (the paid
+  // charges took no returning discount). The decision paid stands: the
+  // coupon stays and the flag stays as booked. The paid charge keeps its
+  // snapshot and an unchanged total writes no difference, so the other
+  // decision would have nowhere to be kept. An unpaid draft, and a coupon
+  // that is beaten rather than tied, keep the normal rule.
+  const paidDraft = draft && current.some((c) => BigInt(c.allocated) !== ZERO);
+  const couponOnly =
+    paidDraft && !returning && normal.decision.returningCustomer && coupon?.coupon
+      ? planBookedCharges({ ...request, returningCustomer: null })
+      : null;
+  const decided =
+    couponOnly?.outcome === "planned" &&
+    couponOutcomeOf(couponOnly.decision)?.applied &&
+    planTotal(couponOnly) === planTotal(normal)
+      ? couponOnly
+      : normal;
   const outcome = couponOutcomeOf(decided.decision);
   const couponAmount =
     outcome?.applied && decided.couponAmount > ZERO
       ? decided.couponAmount.toString()
       : null;
+  // Carried forward unchanged: the next re-price and addition read it.
+  // A draft's is this re-price's own decision (finding 1).
+  const took = draft ? tookReturningDiscount(decided.decision) : returning;
   const context = snapshotContextFor(pricing, lines, {
     pricedAt: ctx.now,
-    // Carried forward unchanged: the next re-price and addition read it.
-    // A draft's is this re-price's own decision (finding 1).
-    returningDiscountAtBooking: draft ? tookReturningDiscount(decided.decision) : returning,
+    returningDiscountAtBooking: took,
     coupons: decided.decision.coupons,
   });
   // A staff price change on a rental these charges hold (Mark, 4 Dec 2026;
@@ -1821,7 +1876,9 @@ export async function repriceBooking(
       ctx.now.toISOString(),
     );
     replace = edit.replace;
-    charges = edit.charges;
+    // The paid charges keep their old snapshots, so this re-price's
+    // decision goes on the difference beside them (issue 122).
+    charges = flagged(edit.charges, took);
   }
   void couponDiscountId;
   return {
@@ -1844,6 +1901,30 @@ export async function repriceBooking(
       ...(special.length ? { special } : {}),
     },
   };
+}
+
+/**
+ * A booking re-price's difference charges with the booking's
+ * returning-discount flag at the top of their snapshots (issue 122): a
+ * charge with money keeps its old snapshot, so this is where the flag of
+ * the re-price is kept. tookReturningDiscountAtBooking() and
+ * platform_private.took_returning_discount() let the newest such
+ * difference decide. Only repriceBooking() writes it: another edit's
+ * difference (a swap's later month, a late charge) says nothing about the
+ * booking.
+ */
+function flagged<C extends { kind: string; snapshot: unknown }>(charges: C[], took: boolean): C[] {
+  return charges.map((c) =>
+    c.kind === "difference"
+      ? ({
+          ...c,
+          snapshot: {
+            ...(c.snapshot as Record<string, unknown>),
+            returning_discount_at_booking: took,
+          },
+        } as C)
+      : c,
+  );
 }
 
 /**
