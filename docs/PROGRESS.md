@@ -30,7 +30,7 @@ Plan §8 row 12 and §5.1, the customer-coupon part only. From `origin/main` at 
      - `lib/order-stage9.test.ts`: the New order total.
      - `tests/db/coupons.test.ts` › "stage 12": a returning customer pays 48,000 and a new customer or none 60,000, both staff and online. Seen red against the old caller-given count.
 2. **A re-price keeps the returning discount exactly as the stored booking charge had it, and never adds it afterwards** (Mark, 5 Dec 2026).
-   - `repriceBooking()` (`lib/order-changes.ts`) passes the count needed when a stored booking or period charge carries a returning-customer discount above 0 (`hadReturningDiscount()`), and 0 otherwise. It never reads the customer's count now.
+   - `repriceBooking()` (`lib/order-changes.ts`) passes the count needed when the customer was returning at booking (`wasReturningAtBooking()`, read from the booking charge's snapshot: see 7 below), and 0 otherwise. It never reads the customer's count now, and it writes the same flag on the charges it issues.
    - Tests (`tests/db/order-changes.test.ts` › "the returning-customer discount on a re-price (stage 12)"):
      - Booked as a returning customer: the discount stays. Seen red against the hard-coded 0.
      - The customer returns another rental between booking and re-price: nothing is added.
@@ -47,14 +47,21 @@ Plan §8 row 12 and §5.1, the customer-coupon part only. From `origin/main` at 
    - Gear and items for sale keep "has stock"; vehicles keep "has vehicles".
    - `lib/product-delete.ts` and its tests.
 5. **Browser test** (`e2e/stage-12.spec.ts`): all three, at 375 px and 1280 px, in English and Thai.
-   - The returning test books the Honda ADV 160 (one plate per width) from the latest free quarter hour.
-   - A returned booking keeps its block up to the return, and so does a cancelled one that had started. So a re-run within the same quarter hour waits for the next one, at most 15 minutes.
+   - The returning test's completed rental is made through the order functions as BSR's owner (create, pick up, return), timed to the second: from now, or from just after the bike's last block on the Honda ADV 160 (one plate per width). A returned booking keeps its block up to the return, and New order's picker moves in 15-minute steps, so booking "now" on the screens could not be re-run straight away. Picking up and returning on the screens is `orders.spec`'s.
+   - New order then checks the amounts: ฿600 for a new customer, and for the returning customer "Includes the returning-customer discount −฿60" with the total ฿540, in English and Thai.
 6. **New Thai strings** are on `docs/platform/thai-review-products.md` (stage 12 part A section).
+7. **The stored quote snapshot moved to version 2** (review of PR 116, Mark 5 Dec 2026). No migration.
+   - Why: the review found that a re-price could not tell a customer who was returning at booking from one who was not when a coupon had beaten the returning discount (no returning line is stored then), and that additions never got the discount. Mark decided to record "was returning at booking" on the booking charge's snapshot. The snapshot reader refuses any unknown field, so the flag needed a new version.
+   - `packages/core/src/quote-snapshot.ts`: `SNAPSHOT_VERSION` 2, an invoice-level `returningCustomer` (stored `returning_customer`). New snapshots are always written as version 2; the flag comes from `SnapshotContext.returningCustomer` (false when not given).
+   - The step from 1 to 2 (`UPGRADES[1]`) sets `returning_customer` to true when the version 1 snapshot already holds a returning-customer discount entry, and false otherwise, so a booking stored before keeps what it had. Lines only take the new version. Tested both ways in `quote-snapshot.test.ts`; the tests that were tied to version 1 now start from a real version 1 or use `SNAPSHOT_VERSION`.
+   - Written at booking by `bookOnline()` and `bookAsStaff()` (`returningAtBooking()` in `@mango/booking/coupons`: the shop's returning discount on and the customer's completed rentals at least what it asks, whether or not a coupon then beats it). Read by `wasReturningAtBooking()` through the upgrade, so version 1 bookings read correctly.
+8. **An addition gets the returning discount when it is added** (Mark, 5 Dec 2026): `additionFor()` gives it when the customer was returning at booking, so a later re-price of the added rental changes nothing; otherwise none, ever. The flag, not "the booking took the discount", decides: when a coupon beat the discount at booking, an addition (which never takes a coupon) gets it, and a re-price after the coupon is removed gives it too.
+   - Tests (`tests/db/order-changes.test.ts`, same describe): an addition to a returning customer's order gets the discount; that added rental moved a day, same length, keeps its price; an addition to an order booked with no returning discount gets none and a re-price never adds it; a coupon that beat the returning discount at booking, removed from the held order, gives the returning discount on the re-price. Three were seen red on the old code; the "none" case passed there too, as it should.
+9. **A retired service can't be booked** (`tests/db/retired-service.test.ts`): `create_order()`, `add_to_order()` and `save_order()` each answer `product_not_found` with nothing written. Seen red with the service left unretired (`RETIRED_SERVICE_RED=1`).
 
 **Checks (6362x).**
 - DB tests (touched files only): `customer-completed-rentals` and `default-grants` 51/51; `coupons.test.ts` 64/64; `order-changes.test.ts` 84/84.
-- Platform unit tests: 974/974.
-- Booking package: 56/56.
+- Unit tests: platform 1012/1012, core 771/771, booking 56/56, db 11/11, marketplace 370/370.
 - Typecheck and lint: clean.
 - Browser: `stage-12.spec.ts` 6/6, and again on the same database.
 - The full database suite is CI's.

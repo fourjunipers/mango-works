@@ -120,8 +120,9 @@ test("Uses per customer: saved on the coupon form, shown again, cleared, and in 
       .eq("code", code);
     expect(stored.data).toEqual([{ max_uses_per_customer: 1 }]);
 
-    // Changed by an edit, then cleared: each said in History (the limit
-    // set at creation is part of the "created" line).
+    // Changed by an edit, then cleared: each said in History. A new coupon
+    // is one "created" line, which does not say the limit, so the test
+    // changes it and clears it to see both History lines.
     await page.getByLabel("Uses per customer").fill("2");
     await page.getByRole("button", { name: "Save coupon" }).click();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -311,7 +312,8 @@ test("the returning-customer discount on New order comes from the customer's rea
     const day = farDay();
     await setWhen(page, "Pickup", day, "10:00");
     await setWhen(page, "Return", dayAfter(day, 2), "10:00");
-    await expect(page.getByTestId("new-total")).toBeVisible({
+    // Two days at ฿300 (the price this test sets), nothing off.
+    await expect(page.getByTestId("new-total")).toHaveText(/600\.00/, {
       timeout: 20_000,
     });
     await expect(page.getByTestId("new-returning")).toHaveCount(0);
@@ -339,6 +341,9 @@ test("the returning-customer discount on New order comes from the customer's rea
     await expect(
       page.getByText("Includes the returning-customer discount"),
     ).toBeVisible();
+    // 10% of ฿600 is said, and is already off the total: ฿540.
+    await expect(page.getByTestId("new-returning")).toHaveText(/^−.*60\.00$/);
+    await expect(page.getByTestId("new-total")).toHaveText(/540\.00/);
     await noSidewaysScroll(page);
     await shot(
       page,
@@ -364,6 +369,8 @@ test("the returning-customer discount on New order comes from the customer's rea
       timeout: 20_000,
     });
     await expect(page.getByText("รวมส่วนลดลูกค้าเก่าแล้ว")).toBeVisible();
+    await expect(page.getByTestId("new-returning")).toHaveText(/^−.*60\.00$/);
+    await expect(page.getByTestId("new-total")).toHaveText(/540\.00/);
     await noSidewaysScroll(page);
     await shot(
       page,
