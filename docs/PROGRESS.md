@@ -23,7 +23,7 @@ Plan §8 row 12 and §5.1, the customer-coupon part only. From `origin/main` at 
    - `@mango/booking` adds `completedRentalsOf()`, which calls the new function. It returns 0 with no customer and throws on any refusal.
    - **`bookOnline()` looks the count up itself** from the customer it is given, and no longer accepts one from the caller (Mark, 5 Dec 2026).
    - Staff booking (`lib/staff-booking.ts`) reads it the same way.
-   - New order shows "Returning customer discount" in its totals when the discount applies.
+   - New order says "Includes the returning-customer discount" under its totals when the discount applies (already in the total, so not taken off again).
    - Tests:
      - `book-online.test.ts`: the count is read for the customer; a caller's count is ignored; no customer means no read and no discount; `not_found` throws with nothing reserved.
      - `lib/coupons.test.ts`.

@@ -2507,7 +2507,7 @@
     "coupon": "รหัสคูปอง",
     "couponApplied": "ใช้คูปองแล้ว: ลด {amount}",
     "couponNotApplied": "ไม่ได้ใช้คูปอง (มีส่วนลดอื่นที่ดีกว่า หรือคูปองไม่ลดราคา)",
-    "returningDiscount": "ส่วนลดลูกค้าเก่า",
+    "returningDiscount": "รวมส่วนลดลูกค้าเก่าแล้ว",
     "notesHelp": "พนักงานเท่านั้นที่เห็น",
     "reserve": "จอง",
     "hold": "กันรถไว้ {minutes} นาที",
