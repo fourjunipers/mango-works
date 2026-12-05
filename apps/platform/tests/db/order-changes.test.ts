@@ -932,6 +932,70 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       await settings({ returning_enabled: false });
     }
   });
+
+  // Case 5 (Mark, 5 Dec 2026, option A): a booking that took the returning
+  // discount keeps it; a coupon that can't be combined with it is refused
+  // afterwards, with nothing written.
+
+  /** A coupon's id, by its code. */
+  const couponId = (code: string) =>
+    sql(`select id from platform.coupons where tenant_id = '${shop.id}' and code = '${code}';`).out.trim();
+  /** What swap_order_coupon() could have written: the order's coupon, its uses, its charges (voided ones too). */
+  const couponState = (orderId: string) => ({
+    coupon: sql(`select coalesce(coupon_id::text, '') from platform.orders where id = '${orderId}';`).out.trim(),
+    uses: Number(
+      sql(`select count(*) from platform.coupon_redemptions where booking_id = '${orderId}';`).out,
+    ),
+    charges: charges(orderId),
+  });
+
+  it("case 5: a returning customer books ฿600 with no coupon (−฿60, ฿540); a ฿100 coupon added afterwards is refused, nothing is written, and a re-price still gives −฿60", async () => {
+    await settings(coupons);
+    try {
+      const [code, who] = await Promise.all([hundredOff(), customer(shop)]);
+      await returnedOnce(who);
+      const orderId = await hold(who, [{ product: bike.id, ...twoDaysFrom(ahead(0)) }]);
+      expect(orderTotal(orderId)).toBe(thb(540));
+      const before = couponState(orderId);
+
+      // Staff: the order page's re-price names the refusal before any call.
+      const built = await repriceBooking(await ctxOf(orderId), { couponCode: code });
+      expect(built).toEqual({ ok: false, reason: "coupon_not_combinable_with_returning" });
+      expect(isKnownRefusal("coupon_not_combinable_with_returning")).toBe(true);
+      expect(
+        refusalWords(
+          { ok: false, reason: "coupon_not_combinable_with_returning" },
+          { time: (iso) => iso, money: (m) => String(m) },
+        ).key,
+      ).toBe("coupon_not_combinable_with_returning");
+      const words = (m: { OrderActions: { refusal: object } }) =>
+        (m.OrderActions.refusal as Record<string, string | undefined>).coupon_not_combinable_with_returning;
+      expect(words(en)).toMatch(/returning-customer discount/);
+      expect(words(th)).toMatch(/ส่วนลดลูกค้าเก่า/);
+
+      // The database on its own: the coupon sent with a valid re-price.
+      const kept = await repriceBooking(await ctxOf(orderId), { couponCode: "" });
+      if (!kept.ok) throw new Error(JSON.stringify(kept));
+      const answer = await call("swap_order_coupon", {
+        p_order_id: orderId,
+        p_request: {
+          coupon: { coupon_id: couponId(code), amount: String(thb(100)) },
+          replace: kept.repriced.replace,
+          charges: kept.repriced.charges,
+        },
+      });
+      expect(answer).toEqual({ ok: false, reason: "coupon_not_combinable_with_returning" });
+      expect(couponState(orderId)).toEqual(before);
+      expect(orderTotal(orderId)).toBe(thb(540));
+
+      // A later re-price still gives the returning discount.
+      const repriced = await removeCoupon(orderId);
+      expect(returningTaken(repriced)).toEqual([thb(60)]);
+      expect(orderTotal(orderId)).toBe(thb(540));
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
 });
 
 describe("a staff booking over 30 days", () => {
