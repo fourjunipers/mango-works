@@ -1,0 +1,104 @@
+/**
+ * Stage 12's help articles (docs/phase-3-plan.md §8 row 12: "help articles
+ * (Fable checks payments and refunds)"), for what stages 11 and 12 built and
+ * for taking payments and refunds on the order page. Each article is in
+ * English and Thai on the same path (docs/help/README.md), has the front
+ * matter the README asks for, is in the README's index, and quotes the
+ * screen's words exactly: every bold quotation (**"…"**) is a message of
+ * en.json (English) or th.json (Thai), whole or in part.
+ *
+ * The payments and refunds articles get their own Fable check before merge;
+ * they are kept in their own files, listed here.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import en from "@/messages/en.json";
+import th from "@/messages/th.json";
+
+const help = new URL("../../../docs/help/", import.meta.url);
+const read = (path: string) => readFileSync(new URL(path, help), "utf8");
+
+/** The articles, by their path under en/ and th/. */
+export const STAGE_12_ARTICLES = [
+  "calendar/vehicle-timeline.md",
+  "calendar/month-calendar.md",
+  "coupons/uses-per-customer.md",
+  "pricing-settings/returning-customer-discount.md",
+  "products/retire-a-service.md",
+  "orders/take-a-payment.md",
+  "orders/refund-or-write-off-credit.md",
+];
+
+/** Kept apart for Fable's check (plan §8 row 12). */
+export const FABLE_CHECK = ["orders/take-a-payment.md", "orders/refund-or-write-off-credit.md"];
+
+function strings(tree: unknown): string[] {
+  if (typeof tree === "string") return [tree];
+  if (tree && typeof tree === "object") return Object.values(tree).flatMap(strings);
+  return [];
+}
+
+/** Typographic quotes in the files and straight ones in an article read the same. */
+const plain = (s: string) => s.replace(/[’‘]/g, "'").replace(/[“”]/g, '"');
+const messages = { en: strings(en).map(plain), th: strings(th).map(plain) };
+
+function frontMatter(text: string) {
+  const m = text.match(/^---\n([\s\S]*?)\n---\n/);
+  expect(m, "front matter").not.toBeNull();
+  const fields: Record<string, string> = {};
+  for (const line of m![1].split("\n")) {
+    const at = line.indexOf(":");
+    if (at > 0) fields[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+  }
+  return { fields, body: text.slice(m![0].length) };
+}
+
+/** Bold quotations: **"…"**, the message itself without the quotes. */
+const quotes = (body: string) =>
+  [...body.matchAll(/\*\*"([^"*]+)"\*\*/g)].map((m) => plain(m[1]));
+
+describe("Stage 12 accept: help articles for stages 11 and 12, in English and Thai", () => {
+  it.each(STAGE_12_ARTICLES)("%s is there in English and Thai, with its front matter", (path) => {
+    for (const lang of ["en", "th"] as const) {
+      expect(existsSync(new URL(`${lang}/${path}`, help)), `${lang}/${path}`).toBe(true);
+      const { fields, body } = frontMatter(read(`${lang}/${path}`));
+      for (const key of ["title", "summary", "keywords", "screens", "updated"])
+        expect(fields[key], `${lang}/${path}: ${key}`).toBeTruthy();
+      expect(body, `${lang}/${path}: heading`).toContain(`# ${fields.title}`);
+      // Keywords in English and Thai script, for search in either language.
+      expect(fields.keywords).toMatch(/[a-z]/);
+      expect(fields.keywords).toMatch(/[฀-๿]/);
+    }
+    // One set of screens and roles, so the two can't drift apart.
+    const enFields = frontMatter(read(`en/${path}`)).fields;
+    const thFields = frontMatter(read(`th/${path}`)).fields;
+    expect(thFields.screens).toBe(enFields.screens);
+    expect(thFields.roles).toBe(enFields.roles);
+  });
+
+  it.each(STAGE_12_ARTICLES)("%s quotes the screen's own words, in each language", (path) => {
+    for (const lang of ["en", "th"] as const) {
+      const found = quotes(frontMatter(read(`${lang}/${path}`)).body);
+      expect(found.length, `${lang}/${path} quotes at least one message`).toBeGreaterThan(0);
+      for (const q of found)
+        expect(
+          messages[lang].some((m) => m.includes(q)),
+          `${lang}/${path}: "${q}" is not in ${lang}.json`,
+        ).toBe(true);
+    }
+  });
+
+  it("every article is in the README's index, in English and Thai", () => {
+    const readme = read("README.md");
+    for (const path of STAGE_12_ARTICLES) {
+      expect(readme, `en/${path}`).toContain(`(en/${path})`);
+      expect(readme, `th/${path}`).toContain(`(th/${path})`);
+    }
+  });
+
+  it("the payments and refunds articles are files of their own, waiting for Fable's check", () => {
+    for (const path of FABLE_CHECK) expect(STAGE_12_ARTICLES).toContain(path);
+    const readme = read("README.md");
+    for (const path of FABLE_CHECK) expect(readme).toMatch(new RegExp(`\\(en/${path}\\)[^\\n]*Fable`));
+  });
+});
