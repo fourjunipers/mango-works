@@ -98,7 +98,9 @@ revoke all on function platform_private.took_returning_discount(uuid, uuid)
   from public, anon, authenticated;
 
 -- swap_order_coupon(): as 20261202000100 left it, with the refusal above.
--- Reasons added: coupon_not_combinable_with_returning.
+-- Reasons added: coupon_not_combinable_with_returning, raised with its own
+-- SQLSTATE RSV05 and caught by that code (the RSV0n family: RSV01 to RSV04
+-- are earlier stages'), never by the message text.
 create or replace function platform.swap_order_coupon(p_tenant_id uuid, p_order_id uuid, p_request jsonb)
 returns jsonb
 language plpgsql
@@ -218,7 +220,7 @@ begin
       if v_status = 'new' and not v_coupon.with_returning_discount
         and platform_private.took_returning_discount(p_tenant_id, p_order_id)
       then
-        raise exception 'coupon_not_combinable_with_returning' using errcode = 'P0001';
+        raise exception 'coupon_not_combinable_with_returning' using errcode = 'RSV05';
       end if;
       if v_status = 'new' then
         if v_coupon.max_uses_per_customer is not null and v_order.customer_id is null then
@@ -253,6 +255,10 @@ begin
         'from', v_old, 'to', v_coupon_id,
         'amount', case when v_amount is null then null else v_amount::text end));
   exception
+    -- Case 5's refusal by its own code (RSV05), not by the message text
+    -- (CLAUDE.md, Neon move); stage 5's P0001 reasons are as they were.
+    when sqlstate 'RSV05' then
+      return jsonb_build_object('ok', false, 'reason', 'coupon_not_combinable_with_returning');
     when sqlstate 'P0001' then
       return jsonb_build_object('ok', false, 'reason', sqlerrm);
   end;
