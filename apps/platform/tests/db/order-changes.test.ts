@@ -1021,13 +1021,13 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     return code;
   }
   /** A draft saved at the counter with a coupon, as New order saves one. */
-  async function draftWith(who: string, line: Line, couponCode: string) {
+  async function draftWith(who: string, line: Line, couponCode?: string) {
     const saved = await bookAsStaff(staff() as unknown as StaffDb, shop.id, {
       channel: "walk_in",
       locationId: shop.locationId,
       customerId: who,
       draft: true,
-      couponCode,
+      ...(couponCode ? { couponCode } : {}),
       lines: [{ productId: line.product, quantity: 1, start: line.start, end: line.end }],
       idempotencyKey: randomUUID(),
     });
@@ -1077,9 +1077,10 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
   });
 
   // Known limit (Mark, 5 Dec 2026; plan §5.1): a draft's discount is
-  // decided when the draft is saved, and Reserve keeps it. A customer who
-  // becomes returning in between does not get the returning discount at
-  // Reserve (issue 119 proposes that Reserve decide again).
+  // decided when the draft is saved or last re-priced, and Reserve keeps
+  // it. A customer who becomes returning after the last draft re-price and
+  // before Reserve does not get the returning discount at Reserve (issue
+  // 119). Here there is no re-price between the save and Reserve.
   it("a draft with a ฿50 coupon saved before the customer returned a rental, reserved after: the draft's saved decision stands (the coupon, ฿550)", async () => {
     await settings(coupons);
     try {
@@ -1092,6 +1093,149 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       await reserveDraftOf(orderId);
       expect(orderTotal(orderId)).toBe(thb(550));
       expect(flagOf(orderId)).toEqual([false]);
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  // Drafts are re-decided on every re-price (Mark, 5 Dec 2026, re-check of
+  // PR 116, finding 1, option 2): while the order is a draft, each re-price
+  // decides the bigger discount again from the customer's completed rentals
+  // at that moment, and stores returning_discount_at_booking from that
+  // decision. Once it is booked, the flag is fixed and re-prices carry it.
+
+  /** A one-bike vehicle of its own at ฿300 a day: two days are ฿600. */
+  async function ownBike() {
+    const own = await vehicle(shop, 1);
+    await price(own.id, thb(300));
+    return own.id;
+  }
+  /** A coupon put on the draft (or taken off: ""), re-priced as staff do it. */
+  async function swapCoupon(orderId: string, code: string) {
+    const built = await repriceBooking(await ctxOf(orderId), { couponCode: code });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call("swap_order_coupon", {
+      p_order_id: orderId,
+      p_request: {
+        coupon: built.repriced.coupon ?? null,
+        replace: built.repriced.replace,
+        charges: built.repriced.charges,
+      },
+    });
+    expect(answer, "swap_order_coupon").toMatchObject({ ok: true });
+    return built.repriced;
+  }
+  /** The SQL reader case 5 asks: did the booking take the returning discount? */
+  const tookInSql = (orderId: string) =>
+    sql(`select platform_private.took_returning_discount('${shop.id}', '${orderId}');`).out.trim();
+
+  it("draft re-decided (a): a returning customer's draft with no coupon (−฿60, ฿540); a ฿100 coupon added on the draft wins (฿500, flag false); after Reserve that is fixed", async () => {
+    await settings(coupons);
+    try {
+      const [code, second, extra, own, who] = await Promise.all([
+        fixedOff(thb(100)),
+        fixedOff(thb(100)),
+        small(),
+        ownBike(),
+        customer(shop),
+      ]);
+      await returnedOnce(who);
+      const when = twoDaysFrom(ahead(0));
+      const orderId = await draftWith(who, { product: own, ...when });
+      expect(orderTotal(orderId)).toBe(thb(540));
+      expect(flagOf(orderId)).toEqual([true]);
+
+      const put = await swapCoupon(orderId, code);
+      expect(returningTaken(put)).toEqual([]);
+      expect(orderTotal(orderId)).toBe(thb(500));
+      expect(flagOf(orderId)).toEqual([false]);
+
+      await reserveDraftOf(orderId);
+      expect(orderTotal(orderId)).toBe(thb(500));
+      expect(flagOf(orderId)).toEqual([false]);
+      expect(tookInSql(orderId)).toBe("f");
+
+      // A ฿200 addition at full price.
+      const added = await addToHeld(orderId, [{ productId: extra, quantity: 1, ...when }]);
+      expect(added.total).toBe(thb(200));
+      expect(returningTaken({ charges: [added.charge] })).toEqual([]);
+
+      // The coupon taken off and re-priced: no returning discount (฿600 + ฿200).
+      const off = await repriceBooking(await ctxOf(orderId), { couponCode: "" });
+      if (!off.ok) throw new Error(JSON.stringify(off));
+      expect(returningTaken(off.repriced)).toEqual([]);
+      expect(off.repriced.total).toBe(thb(800));
+
+      // A second coupon that can't be combined: not refused for the
+      // returning discount (the booking did not take it).
+      const again = await repriceBooking(await ctxOf(orderId), { couponCode: second });
+      expect(again).toMatchObject({ ok: true });
+      if (!again.ok) throw new Error(JSON.stringify(again));
+      expect(again.repriced.total).toBe(thb(700));
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  it("draft re-decided (b): a returning customer's draft with a ฿100 coupon (฿500); the coupon taken off while still a draft: −฿60 comes back (฿540, flag true)", async () => {
+    await settings(coupons);
+    try {
+      const [code, own, who] = await Promise.all([fixedOff(thb(100)), ownBike(), customer(shop)]);
+      await returnedOnce(who);
+      const orderId = await draftWith(who, { product: own, ...twoDaysFrom(ahead(0)) }, code);
+      expect(orderTotal(orderId)).toBe(thb(500));
+      expect(flagOf(orderId)).toEqual([false]);
+
+      const off = await swapCoupon(orderId, "");
+      expect(returningTaken(off)).toEqual([thb(60)]);
+      expect(orderTotal(orderId)).toBe(thb(540));
+      expect(flagOf(orderId)).toEqual([true]);
+
+      await reserveDraftOf(orderId);
+      expect(orderTotal(orderId)).toBe(thb(540));
+      expect(flagOf(orderId)).toEqual([true]);
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  it("draft re-decided (c): a new customer's draft with a ฿50 coupon (฿550); the customer returns a rental, then the draft's dates change: the returning discount is bigger and applies (฿540, flag true)", async () => {
+    await settings(coupons);
+    try {
+      const [code, own, who] = await Promise.all([fixedOff(thb(50)), ownBike(), customer(shop)]);
+      const when = twoDaysFrom(ahead(0));
+      const orderId = await draftWith(who, { product: own, ...when }, code);
+      expect(orderTotal(orderId)).toBe(thb(550));
+      expect(flagOf(orderId)).toEqual([false]);
+      await returnedOnce(who);
+
+      // A day later, the same length.
+      const rentalId = (await ctxOf(orderId)).rentals[0].id;
+      const start = new Date(when.start.getTime() + DAY);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const built = await repriceBooking(await ctxOf(orderId), {
+        dates: new Map([[rentalId, { start, end }]]),
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(returningTaken(built.repriced)).toEqual([thb(60)]);
+      const answer = await call("change_rental_dates", {
+        p_order_id: orderId,
+        p_request: {
+          rentals: [{ rental_id: rentalId, starts_at: start.toISOString(), ends_at: end.toISOString() }],
+          replace: built.repriced.replace,
+          charges: built.repriced.charges,
+          ...(built.repriced.couponAmount !== undefined
+            ? { coupon_amount: built.repriced.couponAmount }
+            : {}),
+        },
+      });
+      expect(answer, "change_rental_dates").toMatchObject({ ok: true });
+      expect(orderTotal(orderId)).toBe(thb(540));
+      expect(flagOf(orderId)).toEqual([true]);
+
+      await reserveDraftOf(orderId);
+      expect(orderTotal(orderId)).toBe(thb(540));
+      expect(flagOf(orderId)).toEqual([true]);
     } finally {
       await settings({ returning_enabled: false, coupons_enabled: false });
     }
