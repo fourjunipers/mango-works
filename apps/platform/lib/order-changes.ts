@@ -302,6 +302,14 @@ const span = (ctx: ChangeContext, start: Date | string, end: Date | string) => (
   timeZone: ctx.timeZone,
 });
 
+/** What a plan's charges come to, each priced as it will be stored. */
+function planTotal(plan: { charges: readonly { quote: QuoteInput }[] }): bigint {
+  return plan.charges.reduce((sum, c) => {
+    const q = quote(c.quote);
+    return q.ok ? sum + q.totals.total : sum;
+  }, ZERO);
+}
+
 /** A quote, or the line it can't price. */
 function priced(input: QuoteInput): Extract<Quote, { ok: true }> | BuildRefused {
   const q = quote(input);
@@ -1725,12 +1733,31 @@ export async function repriceBooking(
     combinable: coupon?.coupon ? coupon.coupon.with_returning_discount : null,
   });
   if (refusal) return { ok: false, reason: refusal };
-  const decided =
+  const normal =
     plan.outcome === "planned"
       ? plan
       : planBookedCharges({ ...request, coupon: null });
-  if (decided.outcome !== "planned")
+  if (normal.outcome !== "planned")
     return { ok: false, reason: "cant_be_priced" };
+  // A tie on a draft holding a payment (Mark, 5 Dec 2026, issue 122, option
+  // b): the returning discount won only because a coupon worth exactly the
+  // same loses a tie, and the decision paid was the coupon's (the paid
+  // charges took no returning discount). The decision paid stands: the
+  // coupon stays and the flag stays as booked. The paid charge keeps its
+  // snapshot and an unchanged total writes no difference, so the other
+  // decision would have nowhere to be kept. An unpaid draft, and a coupon
+  // that is beaten rather than tied, keep the normal rule.
+  const paidDraft = draft && current.some((c) => BigInt(c.allocated) !== ZERO);
+  const couponOnly =
+    paidDraft && !returning && normal.decision.returningCustomer && coupon?.coupon
+      ? planBookedCharges({ ...request, returningCustomer: null })
+      : null;
+  const decided =
+    couponOnly?.outcome === "planned" &&
+    couponOutcomeOf(couponOnly.decision)?.applied &&
+    planTotal(couponOnly) === planTotal(normal)
+      ? couponOnly
+      : normal;
   const outcome = couponOutcomeOf(decided.decision);
   const couponAmount =
     outcome?.applied && decided.couponAmount > ZERO
