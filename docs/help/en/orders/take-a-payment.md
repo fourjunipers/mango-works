@@ -1,0 +1,46 @@
+---
+title: Take a payment on an order
+summary: Record money the customer paid, in cash, by transfer or another way, against what the order owes.
+roles: [owner, manager, staff]
+keywords: [take payment, record payment, paid, cash, transfer, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, ยอดค้างชำระ]
+screens: [/[tenant]/orders/[id]]
+updated: 2026-12-05
+---
+
+# Take a payment on an order
+
+The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (later months of a long rental, for example), any **Credit**, and what was **Paid**. Below are the payments recorded so far, each with how it was paid and who recorded it.
+
+Recording a payment writes down money you have received. It doesn't charge a card: card and online payments come in a later update.
+
+The security deposit is kept apart: it is never part of the total or what is due. Take it with **Take deposit** in the **Security deposit** box.
+
+Who can do this: owners, managers and staff.
+
+## Steps
+
+1. Open the order.
+2. In **Payments**, press **Take payment**. (It is also under **More actions**.)
+3. The dialog shows **"Due now {now} · due later {later}. The deposit is never part of this."** The **Amount** starts at what is due now, or what is due later when nothing is due now. Change it if the customer pays a different amount.
+4. Choose **Paid by**: **Cash**, **Transfer** or **Other**.
+5. Optional: type a **Note (optional)**, such as a transfer reference.
+6. Press **Record**.
+
+The payment appears in the list, and **Due now** goes down.
+
+**Take payment** is greyed out when nothing is owed, and isn't offered on a draft, a cancelled or an archived order.
+
+## If the customer pays too much
+
+You can't record more than the order owes. Give the change in cash and record what the order owes.
+
+## Common problems
+
+- **"That is more than is open on the order ({open}). Give change in cash."** Record no more than the amount shown.
+- **"Type an amount above 0, with no more decimals than the currency has."**
+- **"The order is archived: unarchive it first."**
+- **"Someone else was changing this order. Nothing was saved: try again."**
+- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload the order and look at the payments list before recording it again, so it isn't recorded twice.
+- **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
+
+See also [Refund or write off an order's credit](refund-or-write-off-credit.md).

@@ -2,7 +2,7 @@
 
 Plain-language help for shops using the platform (`apps/platform`). The support assistant searches these first and will later write an AI answer from them (docs/platform/SPEC.md › Support assistant and support chat). They are written so search alone answers most questions.
 
-English only for now (`en/`). Thai (`th/`, same paths) comes after Korn's review.
+English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phase 3 stage 12 articles below, waiting for Korn's review (`docs/platform/thai-review-products.md`); the rest follow after it.
 
 ## Index
 
@@ -61,6 +61,16 @@ English only for now (`en/`). Thai (`th/`, same paths) comes after Korn's review
 - [Delete a vehicle](en/fleet/delete-a-vehicle.md)
 - [See a vehicle's bookings](en/fleet/bookings-on-a-vehicle.md)
 
+### Calendar (`en/calendar`)
+
+- [See and change bookings on the vehicle timeline](en/calendar/vehicle-timeline.md): drag to change the vehicle or the end
+- [See pickups and returns on the month calendar](en/calendar/month-calendar.md)
+
+### Orders (`en/orders`)
+
+- [Take a payment on an order](en/orders/take-a-payment.md) (waiting for Fable's check)
+- [Refund or write off an order's credit](en/orders/refund-or-write-off-credit.md) (waiting for Fable's check)
+
 ### Products and prices (`en/products`)
 
 - [Create a vehicle product (what you rent out)](en/products/create-a-vehicle-product.md): kinds and categories
@@ -83,6 +93,7 @@ English only for now (`en/`). Thai (`th/`, same paths) comes after Korn's review
 - [Label each unit of rental gear](en/products/label-gear-units.md)
 - [Change the quantity of an item for sale and read its stock history](en/products/item-for-sale-stock.md)
 - [Read a product's History](en/products/product-history.md)
+- [Retire a service that is on orders](en/products/retire-a-service.md)
 
 ### Pricing and tax settings (`en/pricing-settings`)
 
@@ -117,14 +128,27 @@ English only for now (`en/`). Thai (`th/`, same paths) comes after Korn's review
 - [Create a coupon](en/coupons/create-a-coupon.md)
 - [Change, switch off or archive a coupon](en/coupons/switch-off-or-archive-a-coupon.md)
 - [Why a coupon wasn't applied](en/coupons/coupon-not-applied.md)
+- [Limit how many times one customer can use a coupon](en/coupons/uses-per-customer.md)
 
 ### Platform admin (`en/platform-admin`)
 
 - [Review Moto Mangos catalog requests](en/platform-admin/review-catalog-requests.md) (platform admins only)
 
+### Thai (`th/`)
+
+Waiting for Korn's review. Links to articles with no Thai version yet go to the English one.
+
+- [ดูและเปลี่ยนการจองในตารางรายคัน](th/calendar/vehicle-timeline.md)
+- [ดูการรับและคืนรถในปฏิทินรายเดือน](th/calendar/month-calendar.md)
+- [รับชำระเงินในออเดอร์](th/orders/take-a-payment.md)
+- [คืนเงินหรือตัดเครดิตของออเดอร์](th/orders/refund-or-write-off-credit.md)
+- [จำกัดจำนวนครั้งที่ลูกค้าหนึ่งคนใช้คูปองได้](th/coupons/uses-per-customer.md)
+- [ตั้งค่าส่วนลดลูกค้าเก่า](th/pricing-settings/returning-customer-discount.md)
+- [ปลดระวางบริการที่อยู่ในออเดอร์](th/products/retire-a-service.md)
+
 ### Not covered yet
 
-Screens that are still placeholders (Dashboard sections other than tax and insurance renewals, Orders, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. The New order screen arrives in Phase 3 (stage 9); until then its tab is the Price check.
+Screens that are still placeholders (Dashboard sections other than tax and insurance renewals, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. **Phase 3's other order screens have no articles yet**: New order, the order page's other actions (pick up, return, extend, swap, change dates, cancel, the deposit), the today board, the order list and Settings › Orders.
 
 ## Article format
 
