@@ -382,8 +382,8 @@ export function snapshotContextFor(
   more: {
     pricedAt: Date;
     coupons?: SnapshotContext["coupons"];
-    /** The customer was returning at booking (returningAtBooking()). */
-    returningCustomer?: boolean;
+    /** The booking took the returning-customer discount (tookReturningDiscount()). */
+    returningDiscountAtBooking?: boolean;
   },
 ): SnapshotContext {
   const byProduct = new Map(
@@ -415,6 +415,6 @@ export function snapshotContextFor(
       inputs.seasons.map((season) => [season.id, { name: season.name }]),
     ),
     coupons: more.coupons,
-    returningCustomer: more.returningCustomer ?? false,
+    returningDiscountAtBooking: more.returningDiscountAtBooking ?? false,
   };
 }

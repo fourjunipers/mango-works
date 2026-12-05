@@ -200,21 +200,15 @@ export function returningCustomerOf(
 }
 
 /**
- * Whether the customer is a returning customer for this booking: the shop's
- * returning-customer discount is on and they have completed the rentals it
- * asks. Whether or not that discount is then used (a coupon may beat it),
- * it is what the booking charge's snapshot records (`returningCustomer`,
- * snapshot version 2), so a later re-price or addition gives the discount
- * as the booking had it (Mark, 5 Dec 2026).
+ * Whether the booking took the returning-customer discount: it is in the
+ * discounts decided (a coupon that can't be combined with it and takes
+ * more leaves it out). What the booking charge's snapshot records
+ * (`returningDiscountAtBooking`, snapshot version 2): the bigger discount
+ * wins at booking and that result is fixed for the life of the order
+ * (Mark, 5 Dec 2026). False for a line that can't be priced.
  */
-export function returningAtBooking(
-  settings: PricingInputs["settings"],
-  completedRentals: number,
-): boolean {
-  const returning = returningCustomerOf(settings);
-  return Boolean(
-    returning?.enabled && completedRentals >= returning.completedRentalsNeeded,
-  );
+export function tookReturningDiscount(decision: DiscountDecision): boolean {
+  return decision.outcome !== "cant_price" && decision.returningCustomer;
 }
 
 export type DiscountsAsked = {

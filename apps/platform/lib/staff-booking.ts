@@ -26,7 +26,7 @@ import {
   couponOutcomeOf,
   couponRequestOf,
   discountRequestOf,
-  returningAtBooking,
+  tookReturningDiscount,
   readCoupon,
   type CouponInputs,
   type CouponUse,
@@ -585,7 +585,7 @@ async function planOnce(
   const context = snapshotContextFor(pricing, lines, {
     pricedAt: now,
     coupons: plan.decision.coupons,
-    returningCustomer: returningAtBooking(pricing.settings, completedRentals),
+    returningDiscountAtBooking: tookReturningDiscount(plan.decision),
   });
   const priced: StaffPlan["priced"] = [];
   const charges: StaffPlan["charges"] = [];

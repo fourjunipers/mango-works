@@ -22,7 +22,7 @@ import {
   couponRequestOf,
   couponUseOf,
   decideFor,
-  returningAtBooking,
+  tookReturningDiscount,
   readCoupon,
   type CouponInputs,
 } from "./coupons";
@@ -459,7 +459,7 @@ export async function bookOnline(
       discounts.quote,
       snapshotContextFor(pricing, lines, {
         pricedAt: now,
-        returningCustomer: returningAtBooking(pricing.settings, completedRentals),
+        returningDiscountAtBooking: tookReturningDiscount(discounts.decision),
         coupons:
           discounts.decision.outcome === "decided"
             ? discounts.decision.coupons

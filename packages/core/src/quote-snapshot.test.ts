@@ -275,7 +275,7 @@ describe("the stored form", () => {
     expect(Object.keys(s).sort()).toEqual(
       [
         "version",
-        "returning_customer",
+        "returning_discount_at_booking",
         "currency",
         "exponent",
         "priced_at",
@@ -1132,7 +1132,7 @@ describe("versions", () => {
     const read = readSnapshot(JSON.parse(VERSION_1));
     // Read as the current version: brought up to date as it is read.
     expect(read.version).toBe(SNAPSHOT_VERSION);
-    expect(read.returningCustomer).toBe(false);
+    expect(read.returningDiscountAtBooking).toBe(false);
     expect(read.totals).toEqual({
       listPrice: thb("1050"),
       seasons: thb("105"),
@@ -1289,7 +1289,7 @@ describe("versions", () => {
   });
 });
 
-describe("version 1 to 2: returning_customer (stage 12, Mark 5 Dec 2026)", () => {
+describe("version 1 to 2: returning_discount_at_booking (stage 12, Mark 5 Dec 2026)", () => {
   const VERSION_1 = {
     version: 1,
     currency: "THB",
@@ -1319,14 +1319,14 @@ describe("version 1 to 2: returning_customer (stage 12, Mark 5 Dec 2026)", () =>
         discounts: [entry("staff", "500"), entry("returning_customer", total)],
       });
       expect(up.version).toBe(2);
-      expect(up.returning_customer, total).toBe(true);
+      expect(up.returning_discount_at_booking, total).toBe(true);
     }
   });
 
   it("is false when it holds none, and the lines only take the new version", () => {
     for (const discounts of [[], [entry("staff", "500"), entry("coupon", "800")]]) {
       const up = upgradeSnapshot({ ...VERSION_1, discounts });
-      expect(up.returning_customer).toBe(false);
+      expect(up.returning_discount_at_booking).toBe(false);
       expect(up.discounts).toEqual(discounts);
       expect(up.lines).toEqual([{ version: 2, id: "bike", amount: "60000" }]);
     }
@@ -1337,25 +1337,25 @@ describe("version 1 to 2: returning_customer (stage 12, Mark 5 Dec 2026)", () =>
       const v2 = {
         ...VERSION_1,
         version: 2,
-        returning_customer: flag,
+        returning_discount_at_booking: flag,
         lines: [{ version: 2, id: "bike", amount: "60000" }],
       };
-      expect(upgradeSnapshot(v2).returning_customer).toBe(flag);
+      expect(upgradeSnapshot(v2).returning_discount_at_booking).toBe(flag);
     }
   });
 
-  it("new snapshots are written as version 2, with the flag the booking gives (false when none)", () => {
+  it("new snapshots are written as version 2, with whether the booking took the discount (false when not said)", () => {
     const quoteInput = input({ lines: [line("bike", bike300(), { days: 2 })] });
     expect(roundTrip(quoteInput, contextFor(quoteInput)).stored).toMatchObject({
       version: 2,
-      returning_customer: false,
+      returning_discount_at_booking: false,
     });
     const { stored, read } = roundTrip(quoteInput, {
       ...contextFor(quoteInput),
-      returningCustomer: true,
+      returningDiscountAtBooking: true,
     });
-    expect(stored.returning_customer).toBe(true);
-    expect(read.returningCustomer).toBe(true);
+    expect(stored.returning_discount_at_booking).toBe(true);
+    expect(read.returningDiscountAtBooking).toBe(true);
   });
 });
 
