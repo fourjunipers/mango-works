@@ -68,8 +68,8 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 ### Orders (`en/orders`)
 
-- [Take a payment on an order](en/orders/take-a-payment.md) (waiting for Fable's check)
-- [Refund or write off an order's credit](en/orders/refund-or-write-off-credit.md) (waiting for Fable's check)
+- [Take a payment on an order](en/orders/take-a-payment.md)
+- [Refund or write off an order's credit](en/orders/refund-or-write-off-credit.md)
 
 ### Products and prices (`en/products`)
 

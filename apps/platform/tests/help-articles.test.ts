@@ -7,8 +7,9 @@
  * screen's words exactly: every bold quotation (**"…"**) is a message of
  * en.json (English) or th.json (Thai), whole or in part.
  *
- * The payments and refunds articles get their own Fable check before merge;
- * they are kept in their own files, listed here.
+ * The payments and refunds articles got their own Fable check before merge
+ * (MERGE on PR 125); they are kept in their own files, listed here. An
+ * article still waiting for that check is marked in the README's index.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -29,8 +30,13 @@ export const STAGE_12_ARTICLES = [
   "orders/refund-or-write-off-credit.md",
 ];
 
-/** Kept apart for Fable's check (plan §8 row 12). */
-export const FABLE_CHECK = ["orders/take-a-payment.md", "orders/refund-or-write-off-credit.md"];
+/** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */
+export const FABLE_CHECKED = ["orders/take-a-payment.md", "orders/refund-or-write-off-credit.md"];
+
+/** Articles still waiting for Fable's check: each marked so in the README's index, and no other. */
+export const FABLE_WAITING: string[] = [];
+
+const MARKER = "(waiting for Fable's check)";
 
 function strings(tree: unknown): string[] {
   if (typeof tree === "string") return [tree];
@@ -100,9 +106,18 @@ describe("Stage 12 accept: help articles for stages 11 and 12, in English and Th
     }
   });
 
-  it("the payments and refunds articles are files of their own, waiting for Fable's check", () => {
-    for (const path of FABLE_CHECK) expect(STAGE_12_ARTICLES).toContain(path);
-    const readme = read("README.md");
-    for (const path of FABLE_CHECK) expect(readme).toMatch(new RegExp(`\\(en/${path}\\)[^\\n]*Fable`));
+  it("the payments and refunds articles are files of their own, checked by Fable", () => {
+    for (const path of FABLE_CHECKED) expect(STAGE_12_ARTICLES).toContain(path);
+    for (const path of FABLE_CHECKED) expect(FABLE_WAITING).not.toContain(path);
+  });
+
+  it("the README marks exactly the articles still waiting for Fable's check, in English", () => {
+    const lines = read("README.md").split("\n");
+    const marked = lines
+      .filter((l) => l.includes(MARKER))
+      .map((l) => l.match(/\((?:en|th)\/([^)]+)\)/)?.[1] ?? l);
+    expect(marked.sort()).toEqual([...FABLE_WAITING].sort());
+    for (const path of FABLE_WAITING)
+      expect(lines.find((l) => l.includes(`(en/${path})`)), `en/${path}`).toContain(MARKER);
   });
 });
