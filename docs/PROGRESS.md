@@ -21,7 +21,7 @@ Fable's re-check of draft 3 (`c1dc028`) applied, with Mark's decisions on it; §
 - **A date change is refused while a booked charge holds money** (`booking_has_money`). **Accept checks the total cap only**, and answers `try_again` if the order changed since the request. **A pending change writes no reservation**: it is counted from `order_date_change_rentals`, so no reader of rentals or reservations changes. A cancel ends a pending change.
 - **`settle_order_request()` takes no coupon row** (`release_coupon_use()` only). `set_fee_status` takes the customer's row before the fee record.
 - Low items: the fee line stored gross; `paymentVat` within one minor unit; the remainder on the largest group; the record's rule (with a new `rounding`) for a re-worked fee; `purge_marketplace_contacts()`; markets bounds; `volatile` clock readers.
-- **§12 asks Q26 to Q28**: a swap remainder with nowhere to go, a date change with a paid addition, and contacts (the shop's own entries, repeat renters).
+- **Q26 to Q28 answered by Mark the same day, as recommended:** a swap whose fee remainder no later charge can take is refused (`fee_not_carried`); a date change with a paid addition charge is refused (`booking_has_money`); contact release fills only empty fields, and contacts released for an earlier booking stay visible. §12 has no question left for Mark; K1 and K2 are still with Korn.
 
 ## Phase 3M: plan draft 3 (branch `docs/phase-3m-plan`, 5 Dec 2026)
 
