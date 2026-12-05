@@ -2189,3 +2189,62 @@ After the re-check of PR 110 at `c1d3396`: History when an early return that dro
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.history.event.price_change_restored` | Special price restored (early return undone) | คืนราคาพิเศษ (ยกเลิกการคืนรถก่อนกำหนด) |
+
+## Phase 3, stage 11: the calendar (4 Dec 2026)
+
+The unit timeline (Gantt) and the month calendar: views, the refusals of a drag in words, the states said beside each booking, and the calendar links. 52 strings. The dialogs a drag opens are the order page's, already on this list.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Dashboard.calendar` | Calendar | ปฏิทิน |
+| `Nav.calendar` | Calendar | ปฏิทิน |
+| `Calendar.title` | Calendar | ปฏิทิน |
+| `Calendar.views` | Calendar views | มุมมองปฏิทิน |
+| `Calendar.timeline` | Vehicles | รายคัน |
+| `Calendar.month` | Month | รายเดือน |
+| `Calendar.place` | Place | สาขา |
+| `Calendar.allPlaces` | All places | ทุกสาขา |
+| `Calendar.previousWeek` | Previous week | สัปดาห์ก่อน |
+| `Calendar.nextWeek` | Next week | สัปดาห์ถัดไป |
+| `Calendar.today` | Today | วันนี้ |
+| `Calendar.previousMonth` | Previous month | เดือนก่อน |
+| `Calendar.thisMonth` | This month | เดือนนี้ |
+| `Calendar.nextMonth` | Next month | เดือนถัดไป |
+| `Calendar.notAllowed` | Your role can't see the calendar. | บทบาทของคุณดูปฏิทินไม่ได้ |
+| `Calendar.howToDrag` | Drag a booking to another vehicle to change its vehicle, or drag its right edge to change when it ends. You confirm every change before it is saved. | ลากการจองไปยังรถคันอื่นเพื่อเปลี่ยนรถ หรือลากขอบขวาเพื่อเปลี่ยนเวลาคืนรถ ทุกการเปลี่ยนแปลงต้องยืนยันก่อนบันทึก |
+| `Calendar.readOnlyPhone` | On a phone the calendar only shows bookings: tap one to open its order. Change bookings on a computer or on the order page. | บนโทรศัพท์ปฏิทินแสดงการจองเท่านั้น แตะการจองเพื่อเปิดออเดอร์ เปลี่ยนการจองได้บนคอมพิวเตอร์หรือในหน้าออเดอร์ |
+| `Calendar.readOnlyRole` | You can see bookings here; owners, managers and staff change them. | คุณดูการจองได้ที่นี่ เจ้าของ ผู้จัดการ และพนักงานเป็นผู้เปลี่ยนแปลง |
+| `Calendar.refusedPrefix` | Not moved ({what}): | ไม่ได้ย้าย ({what}): |
+| `Calendar.openFailed` | The order couldn't be opened. Nothing was changed: try again. | เปิดออเดอร์ไม่ได้ ไม่มีการเปลี่ยนแปลง ลองอีกครั้ง |
+| `Calendar.opening` | Opening the order… | กำลังเปิดออเดอร์… |
+| `Calendar.vehicle` | Vehicle | รถ |
+| `Calendar.now` | Now | ตอนนี้ |
+| `Calendar.unassigned` | No vehicle yet | ยังไม่มีรถ |
+| `Calendar.held` | Held order | ออเดอร์ที่กันไว้ |
+| `Calendar.short` | short {count, plural, one {# vehicle} other {# vehicles}} | ขาดรถ {count, plural, other {# คัน}} |
+| `Calendar.noVehicles` | No vehicles at this place. | ไม่มีรถที่สาขานี้ |
+| `Calendar.legend` | Each booking says its order number and where it stands (held, reserved, out, overdue, returned). A red line marks now; dashed grey is off the road. | การจองแต่ละรายการแสดงเลขออเดอร์และสถานะ (กันไว้ จองแล้ว ออกไปแล้ว เกินกำหนด คืนแล้ว) เส้นสีแดงคือเวลาปัจจุบัน แถบเทาเส้นประคือรถงดใช้งาน |
+| `Calendar.pickup` | Pickup | รับรถ |
+| `Calendar.return` | Return | คืนรถ |
+| `Calendar.nothingThisMonth` | No pickups or returns this month. | ไม่มีการรับหรือคืนรถในเดือนนี้ |
+| `Calendar.unitStatus.repair` | In repair | กำลังซ่อม |
+| `Calendar.unitStatus.lost` | Marked lost | แจ้งหาย |
+| `Calendar.state.held` | held | กันไว้ |
+| `Calendar.state.reserved` | reserved | จองแล้ว |
+| `Calendar.state.out` | out | ออกไปแล้ว |
+| `Calendar.state.returned` | returned | คืนแล้ว |
+| `Calendar.state.cancelled` | cancelled | ยกเลิกแล้ว |
+| `Calendar.state.expired` | expired | หมดเวลาแล้ว |
+| `Calendar.state.overdue` | overdue | เกินกำหนด |
+| `Calendar.state.downtime` | Off the road | งดใช้งาน |
+| `Calendar.refusal.read_only` | Bookings can't be changed here. | เปลี่ยนการจองที่นี่ไม่ได้ |
+| `Calendar.refusal.not_movable` | Only a held, reserved or out booking can be moved. | ย้ายได้เฉพาะการจองที่กันไว้ จองแล้ว หรือออกไปแล้ว |
+| `Calendar.refusal.other_model` | Before pickup a booking moves only to a vehicle of the same model. To change the model, change the order on its page. | ก่อนรับรถ ย้ายการจองได้เฉพาะรถรุ่นเดียวกัน หากต้องการเปลี่ยนรุ่น ให้แก้ที่หน้าออเดอร์ |
+| `Calendar.refusal.other_place` | That vehicle is at another place. | รถคันนั้นอยู่ที่สาขาอื่น |
+| `Calendar.refusal.not_a_vehicle` | A booking can only move to a vehicle. | ย้ายการจองได้เฉพาะไปยังรถ |
+| `Calendar.refusal.overdue` | This rental is overdue: return it first, then book again. | รายการเช่านี้เกินกำหนด: รับคืนก่อนแล้วค่อยจองใหม่ |
+| `Calendar.refusal.out_shorter` | This vehicle is out. It comes back earlier only by being returned: use Return early on the order page. | รถคันนี้ออกไปแล้ว คืนเร็วขึ้นได้ด้วยการรับคืนเท่านั้น: ใช้ "คืนก่อนกำหนด" ในหน้าออเดอร์ |
+| `Calendar.refusal.end_before_start` | The return must be after the pickup. | เวลาคืนต้องอยู่หลังเวลารับ |
+| `Calendar.refusal.downtime` | This vehicle is off the road from {from} to {to}. | รถคันนี้งดใช้งานตั้งแต่ {from} ถึง {to} |
+| `Calendar.refusal.unavailable.repair` | That vehicle is in repair. | รถคันนั้นกำลังซ่อม |
+| `Calendar.refusal.unavailable.lost` | That vehicle is marked lost. | รถคันนั้นถูกแจ้งหาย |
