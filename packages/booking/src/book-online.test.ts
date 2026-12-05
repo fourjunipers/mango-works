@@ -34,6 +34,7 @@ import type { PricingInputs } from "./pricing-inputs";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const PLACE = "22222222-2222-4222-8222-222222222222";
+const CUSTOMER = "c0c0c0c0-0000-4000-8000-00000000c0c0";
 const SCOOTER = "33333333-3333-4333-8333-333333333333";
 
 // New York, June 2026 (UTC-4). Monday 15 June, 10:00 at the shop.
@@ -144,6 +145,8 @@ function spy(
     pricing?: PricingInputs;
     coupon?: CouponInputs;
     reserve?: Reply;
+    /** customer_completed_rentals()'s answer: a count, or a refusal. */
+    completed?: number | { ok: false; reason: string };
   } = {},
 ) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
@@ -156,6 +159,13 @@ function spy(
         pricing_inputs: { data: scene.pricing ?? priced, error: null },
         coupon_inputs: {
           data: scene.coupon ?? { coupon: null, uses: null },
+          error: null,
+        },
+        customer_completed_rentals: {
+          data:
+            typeof scene.completed === "object"
+              ? scene.completed
+              : { ok: true, completed_rentals: scene.completed ?? 0 },
           error: null,
         },
         // One rental for every line it was sent, as the database answers.
@@ -1125,9 +1135,10 @@ describe("bookOnline(): the coupon goes through decideDiscounts(), quote() and r
         returning_rentals_needed: 1,
       }),
       coupon: tenPercent(),
+      completed: 1,
     });
     const answer = await bookOnline(
-      asked({ couponCode: "SUMMER10", completedRentals: 1 }),
+      asked({ couponCode: "SUMMER10", customerId: CUSTOMER }),
       { db: s.db, now: () => now },
     );
     if (!answer.ok) throw new Error(answer.reason);
@@ -1145,17 +1156,71 @@ describe("bookOnline(): the coupon goes through decideDiscounts(), quote() and r
       returning_percent_bp: 2000,
       returning_rentals_needed: 2,
     });
-    const first = await bookOnline(asked({ completedRentals: 1 }), {
-      db: spy({ pricing }).db,
+    const first = await bookOnline(asked({ customerId: CUSTOMER }), {
+      db: spy({ pricing, completed: 1 }).db,
       now: () => now,
     });
-    const second = await bookOnline(asked({ completedRentals: 2 }), {
-      db: spy({ pricing }).db,
+    const second = await bookOnline(asked({ customerId: CUSTOMER }), {
+      db: spy({ pricing, completed: 2 }).db,
       now: () => now,
     });
     if (!first.ok || !second.ok) throw new Error("not booked");
     expect(first.quote.totals.total).toBe(BigInt(9000));
     expect(second.quote.totals.total).toBe(BigInt(7200));
+  });
+
+  it("the count is read from the database for the customer given (stage 12), never taken from the caller", async () => {
+    const pricing = withCoupons({
+      returning_enabled: true,
+      returning_percent_bp: 2000,
+      returning_rentals_needed: 1,
+    });
+    const s = spy({ pricing, completed: 3 });
+    const answer = await bookOnline(asked({ customerId: CUSTOMER }), {
+      db: s.db,
+      now: () => now,
+    });
+    if (!answer.ok) throw new Error(answer.reason);
+    expect(answer.quote.totals.total).toBe(BigInt(7200));
+    expect(s.calls.find((c) => c.fn === "customer_completed_rentals")?.args).toEqual({
+      p_tenant_id: TENANT,
+      p_customer_id: CUSTOMER,
+    });
+
+    // A count sent by the caller is not read: the database said 0.
+    const told = spy({ pricing, completed: 0 });
+    const ignored = await bookOnline(
+      { ...asked({ customerId: CUSTOMER }), completedRentals: 5 } as OnlineBookingRequest,
+      { db: told.db, now: () => now },
+    );
+    if (!ignored.ok) throw new Error(ignored.reason);
+    expect(ignored.quote.totals.total).toBe(BigInt(9000));
+  });
+
+  it("with no customer there is nothing to count: no read, no returning-customer discount", async () => {
+    const s = spy({
+      pricing: withCoupons({
+        returning_enabled: true,
+        returning_percent_bp: 2000,
+        returning_rentals_needed: 1,
+      }),
+      completed: 9,
+    });
+    const answer = await bookOnline(
+      { ...asked(), completedRentals: 9 } as OnlineBookingRequest,
+      { db: s.db, now: () => now },
+    );
+    if (!answer.ok) throw new Error(answer.reason);
+    expect(answer.quote.totals.total).toBe(BigInt(9000));
+    expect(s.called()).not.toContain("customer_completed_rentals");
+  });
+
+  it("a customer the shop doesn't have books nothing", async () => {
+    const s = spy({ completed: { ok: false, reason: "not_found" } });
+    await expect(
+      bookOnline(asked({ customerId: CUSTOMER }), { db: s.db, now: () => now }),
+    ).rejects.toThrow(/not_found/);
+    expect(s.reserved()).toBe(false);
   });
 
   it("what reserve() refuses under the coupon's row is passed on", async () => {

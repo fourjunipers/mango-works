@@ -111,6 +111,7 @@ export async function saveCouponForm(
       minDays: field(formData, "minDays"),
       minSpend: field(formData, "minSpend"),
       maxUses: field(formData, "maxUses"),
+      maxUsesPerCustomer: field(formData, "maxUsesPerCustomer"),
       channels: formData
         .getAll("channels")
         .map(String)

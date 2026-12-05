@@ -24,6 +24,7 @@ import {
 } from "@/lib/fleet";
 import { getLocations } from "@/lib/fleet-data";
 import { planImport, type ImportError } from "@/lib/fleet-import";
+import { productDeleteRefusal } from "@/lib/product-delete";
 import { parseMoney } from "@/lib/money";
 import { canManageFleet, canWorkOnUnits } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
@@ -210,15 +211,24 @@ export async function deleteModel(
   // A vehicle points at its product, so the database refuses while any
   // remain, retired and sold ones included. The same holds for a gear
   // product's units, and an item for sale with stock on hand is kept too.
-  if (error?.code === "23503" || error?.message?.includes("product_has_stock"))
-    return {
-      errors: {
-        form:
-          field(formData, "general") === "1"
-            ? "productHasStock"
-            : "productHasVehicles",
-      },
-    };
+  // A service has no stock: what points at it is an order, and Retire is
+  // offered instead (stage 12, lib/product-delete.ts).
+  if (error?.code === "23503") {
+    const { data: product } = await atMostOne(
+      supabase
+        .from("products")
+        .select("type, retired_at")
+        .eq("tenant_id", tenant.id)
+        .eq("id", field(formData, "id")),
+    );
+    const refused = productDeleteRefusal(error, {
+      type: product?.type ?? (field(formData, "general") === "1" ? "gear" : "vehicle"),
+      retired: Boolean(product?.retired_at),
+    });
+    if (refused) return refused;
+  }
+  if (error?.message?.includes("product_has_stock"))
+    return { errors: { form: "productHasStock" } };
   if (error || data.length !== 1)
     return { errors: { form: dbErrorKey(error) } };
   refresh(slug);

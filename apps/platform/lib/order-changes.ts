@@ -9,14 +9,14 @@ import {
 } from "./price-change-carry";
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { spreadPriceChange } from "@mango/core/price-change";
-import { couponDiscountId } from "@mango/core/discounts";
+import { couponDiscountId, returningCustomerDiscount } from "@mango/core/discounts";
 import {
   quote,
   type Discount,
   type Quote,
   type QuoteInput,
 } from "@mango/core/quote";
-import { snapshotQuote, type Json } from "@mango/core/quote-snapshot";
+import { snapshotQuote, upgradeSnapshot, type Json } from "@mango/core/quote-snapshot";
 import {
   carryDiscount,
   earlyReturn,
@@ -31,6 +31,7 @@ import {
   discountRequestOf,
   readCoupon,
   readCouponsById,
+  tookReturningDiscount,
   type CouponDb,
   type CouponListDb,
 } from "@mango/booking/coupons";
@@ -1414,6 +1415,71 @@ export async function swapFor(
 // ------------------------------------------------------------ the booking re-priced
 
 /** What a booking edit sends beside its own keys. */
+/**
+ * Whether the order's booking took the returning-customer discount: what
+ * its booking charge's snapshot records (`returning_discount_at_booking`,
+ * snapshot version 2; a version 1 snapshot reads as true when it holds a
+ * returning-customer discount entry). A month charge of the same booking
+ * and an addition carry the same flag, and every re-price carries it
+ * forward unchanged; the addition keeps it when the booking charge is
+ * voided (every rental on it cancelled; re-check of PR 116, finding 2).
+ * No version 1 addition ever held a returning-customer entry.
+ *
+ * Mark's rule (5 Dec 2026): the bigger discount wins at booking, and that
+ * result is fixed for the life of the order. A re-price gives the returning
+ * discount only when this is true, and never adds it otherwise, including
+ * when a coupon that beat it at booking is removed afterwards. An addition
+ * gets it only when this is true.
+ */
+export function tookReturningDiscountAtBooking(
+  charges: readonly { kind: string; snapshot: unknown }[],
+): boolean {
+  return charges.some((c) => {
+    if (c.kind !== "booking" && c.kind !== "period" && c.kind !== "addition") return false;
+    if (c.snapshot === null || typeof c.snapshot !== "object") return false;
+    try {
+      return upgradeSnapshot(c.snapshot).returning_discount_at_booking === true;
+    } catch {
+      // Not a quote snapshot (a hand-made charge): it says nothing.
+      return false;
+    }
+  });
+}
+
+/**
+ * What a re-price that puts a coupon on the order refuses, if anything,
+ * judged in this order (re-check of PR 116, finding 3):
+ *
+ * - coupon_not_valid: the coupon's own rules refuse it (switched off,
+ *   archived, expired, used up, not these products...): planBookedCharges()
+ *   answered "refused". A coupon that is good but loses to the returning
+ *   discount is "decided", not refused.
+ * - coupon_not_combinable_with_returning (case 5, Mark, 5 Dec 2026, option
+ *   A): the booking took the returning discount, so a coupon that can't be
+ *   combined with it is refused, whichever would be bigger; the order keeps
+ *   the discount. swap_order_coupon() refuses it too. Not on a draft: it is
+ *   not a booking yet, and a draft's re-price decides again (finding 1).
+ */
+export function couponChangeRefusal(a: {
+  /** The change gives a code (a coupon swap, not a removal). */
+  couponGiven: boolean;
+  /** The coupon's rules refused it. */
+  refused: boolean;
+  draft: boolean;
+  /** The booking took the returning discount (tookReturningDiscountAtBooking()). */
+  returning: boolean;
+  /** The coupon's with_returning_discount; null when no coupon was found. */
+  combinable: boolean | null;
+}): "coupon_not_valid" | "coupon_not_combinable_with_returning" | null {
+  if (!a.couponGiven) return null;
+  // Its own validity first (finding 3): a coupon that no longer applies
+  // says so, whatever it would combine with.
+  if (a.refused) return "coupon_not_valid";
+  if (!a.draft && a.returning && a.combinable === false)
+    return "coupon_not_combinable_with_returning";
+  return null;
+}
+
 export type Repriced = {
   replace: { charge_id: string; allocated: string }[];
   charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
@@ -1485,7 +1551,11 @@ export async function repriceBooking(
     ...(change.dates ? [...change.dates.keys()] : []),
     ...(change.cancel ?? []),
   ];
-  const all = change.couponCode !== undefined;
+  // A draft is re-decided on every re-price (Mark, 5 Dec 2026, re-check of
+  // PR 116, finding 1): the whole order, so that one decision (the coupon
+  // or the returning-customer discount, the bigger) stands on every charge.
+  const draft = ctx.read.order?.status === "draft";
+  const all = change.couponCode !== undefined || draft;
   const set = repricedSet(
     stored.map((c) => ({
       id: c.id,
@@ -1503,16 +1573,18 @@ export async function repriceBooking(
       !cancelled.has(r.id),
   );
   const was = current.reduce((s, c) => s + Number(c.total), 0);
+  const returning = tookReturningDiscountAtBooking(stored);
 
   // The order's coupon, its code, and its uses less this order's own.
   const orders = await rows<{
     coupon_id: string | null;
     customer_id: string | null;
     channel: string;
+    status: string;
   }>(
     ctx.db
       .from("orders")
-      .select("coupon_id, customer_id, channel")
+      .select("coupon_id, customer_id, channel, status")
       .eq("tenant_id", ctx.tenantId)
       .eq("id", ctx.orderId),
   );
@@ -1576,10 +1648,18 @@ export async function repriceBooking(
     channel: (order?.channel ?? "walk_in") as "walk_in",
     code,
     coupon,
-    // 0, as New order sends (bookAsStaff): the returning-customer discount
-    // waits for stage 12's count of real orders, and a re-price must not
-    // give one the booking never had (review of PR 106).
-    completedRentals: 0,
+    // The returning-customer discount as the booking had it (Mark, 5 Dec
+    // 2026): given only when the booking took it (its snapshot says so),
+    // never added afterwards, whatever the customer has returned since,
+    // this order's own rentals included, and whatever coupon is removed.
+    // The count stands for "took it" under the shop's settings now; it is
+    // never a fresh count. A draft is not booked yet: it is decided again
+    // from the customer's completed rentals at this moment (finding 1).
+    completedRentals: draft
+      ? (ctx.read.customer?.completed_rentals ?? 0)
+      : returning
+        ? (pricing.settings?.returning_rentals_needed ?? 1)
+        : 0,
   });
   // The order asked its deposit once, on its booking charge (plan §6.4).
   // Re-pricing charges that are not the booking charge (an added rental's)
@@ -1607,13 +1687,17 @@ export async function repriceBooking(
   const plan = planBookedCharges(request);
   if (plan.outcome === "cant_price")
     return { ok: false, reason: "cant_be_priced" };
-  if (plan.outcome === "refused") {
-    // The code no longer applies: a date change is then refused by the
-    // database (coupon_not_valid); a cancel gives the use back; a coupon
-    // swap names the refusal.
-    if (change.couponCode !== undefined && codeGiven(change.couponCode))
-      return { ok: false, reason: "coupon_not_valid" };
-  }
+  // The code no longer applies: a date change is then refused by the
+  // database (coupon_not_valid); a cancel gives the use back; a coupon swap
+  // names the refusal (couponChangeRefusal()).
+  const refusal = couponChangeRefusal({
+    couponGiven: change.couponCode !== undefined && codeGiven(change.couponCode),
+    refused: plan.outcome === "refused",
+    draft,
+    returning,
+    combinable: coupon?.coupon ? coupon.coupon.with_returning_discount : null,
+  });
+  if (refusal) return { ok: false, reason: refusal };
   const decided =
     plan.outcome === "planned"
       ? plan
@@ -1627,6 +1711,9 @@ export async function repriceBooking(
       : null;
   const context = snapshotContextFor(pricing, lines, {
     pricedAt: ctx.now,
+    // Carried forward unchanged: the next re-price and addition read it.
+    // A draft's is this re-price's own decision (finding 1).
+    returningDiscountAtBooking: draft ? tookReturningDiscount(decided.decision) : returning,
     coupons: decided.decision.coupons,
   });
   // A staff price change on a rental these charges hold (Mark, 4 Dec 2026;
@@ -1816,6 +1903,12 @@ export type NewLine = {
  * as N), priced together by quote() with no coupon (§3.3: an addition
  * never takes one), the deposit of the new vehicles on it (decision 37:
  * only a booking or an addition charge carries one).
+ *
+ * The returning-customer discount: given only when the order's booking
+ * took it (tookReturningDiscountAtBooking(), the booking charge's
+ * snapshot), so a later re-price of the added rental changes nothing.
+ * When a coupon beat it at booking, an addition is charged in full (Mark,
+ * 5 Dec 2026). Never from a fresh count.
  */
 export async function additionFor(
   ctx: ChangeContext,
@@ -1861,7 +1954,26 @@ export async function additionFor(
   // (addedDeposit(): none for a fixed amount per order, which the booking
   // charge already asked; the new vehicles' own per vehicle; a percentage
   // of the added vehicles' price only).
-  const bare = quoteInputFor(pricing, quoteLines);
+  const returning = tookReturningDiscountAtBooking(
+    await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db),
+  );
+  const unDiscounted = quoteInputFor(pricing, quoteLines);
+  const returningDiscount = returning
+    ? returningCustomerDiscount(
+        discountRequestOf({
+          pricing,
+          quote: unDiscounted,
+          now: ctx.now,
+          timeZone: ctx.timeZone,
+          channel: "walk_in",
+          completedRentals: pricing.settings?.returning_rentals_needed ?? 1,
+        }),
+      )
+    : null;
+  const bare: QuoteInput = {
+    ...unDiscounted,
+    discounts: returningDiscount ? [returningDiscount] : [],
+  };
   const plain = priced({ ...bare, deposit: { shop: { mode: "none" } } });
   if (!plain.ok) return plain;
   const vehicles = plain.lines
@@ -1877,7 +1989,10 @@ export async function additionFor(
   if (!q.ok) return q;
   const snapshot = snapshotQuote(
     input,
-    snapshotContextFor(pricing, quoteLines, { pricedAt: ctx.now }),
+    snapshotContextFor(pricing, quoteLines, {
+      pricedAt: ctx.now,
+      returningDiscountAtBooking: returning,
+    }),
   );
   const booking = bookingChargeOf(snapshot, (id) =>
     Array.from(

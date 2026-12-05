@@ -379,7 +379,12 @@ export function quoteInputFor(
 export function snapshotContextFor(
   inputs: PricingInputs,
   lines: readonly Pick<LineRequest, "id" | "productId">[],
-  more: { pricedAt: Date; coupons?: SnapshotContext["coupons"] },
+  more: {
+    pricedAt: Date;
+    coupons?: SnapshotContext["coupons"];
+    /** The booking took the returning-customer discount (tookReturningDiscount()). */
+    returningDiscountAtBooking?: boolean;
+  },
 ): SnapshotContext {
   const byProduct = new Map(
     inputs.products.map((row) => [row.product_id, row]),
@@ -410,5 +415,6 @@ export function snapshotContextFor(
       inputs.seasons.map((season) => [season.id, { name: season.name }]),
     ),
     coupons: more.coupons,
+    returningDiscountAtBooking: more.returningDiscountAtBooking ?? false,
   };
 }

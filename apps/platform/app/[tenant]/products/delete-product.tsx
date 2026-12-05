@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { ActionForm } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { deleteModel } from "../fleet/actions";
@@ -19,6 +20,7 @@ export function DeleteProductButton({
   confirm,
   blocked,
   general,
+  offers,
 }: {
   slug: string;
   id: string;
@@ -30,6 +32,11 @@ export function DeleteProductButton({
   blocked: string;
   /** A general product: what holds it is its stock, and the refusal says so. */
   general?: boolean;
+  /**
+   * Shown beside the refusal when the action offers another way (stage 12:
+   * "Retire instead" for a service an order points at).
+   */
+  offers?: Record<string, ReactNode>;
 }) {
   if (hasVehicles)
     return (
@@ -49,6 +56,7 @@ export function DeleteProductButton({
       submitLabel={label}
       confirm={confirm}
       destructive
+      offers={offers}
     />
   );
 }

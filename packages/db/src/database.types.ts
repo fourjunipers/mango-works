@@ -1202,6 +1202,9 @@ isOneToOne: false
 "currency_locked":
 { Args: { "p_tenant_id": string }; Returns: boolean
                            },
+"customer_completed_rentals":
+{ Args: { "p_customer_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "delete_price_template":
 { Args: { "p_template_id": string }; Returns: undefined
                            },

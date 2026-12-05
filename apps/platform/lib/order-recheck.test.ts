@@ -38,6 +38,14 @@ describe("refusalOfError(): by the error's code, then its reason", () => {
     logged.mockRestore();
   });
 
+  it("case 5's refusal is read by its own code (RSV05), whatever the message says", () => {
+    for (const message of ["coupon_not_combinable_with_returning", "anything else"])
+      expect(refusalOfError({ code: "RSV05", message })).toEqual({
+        ok: false,
+        reason: "coupon_not_combinable_with_returning",
+      });
+  });
+
   it("a lock not had in time is try_again", () => {
     for (const code of ["55P03", "57014", "40P01"])
       expect(refusalOfError({ code, message: "x" })).toEqual({ ok: false, reason: "try_again" });

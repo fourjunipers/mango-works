@@ -40,7 +40,7 @@ import {
 import type { PricePeriod, Pricing, UnitPrice } from "./rental-price";
 import { chargedPeriodStarts } from "./season";
 
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
 
 export class SnapshotError extends Error {
   constructor(message: string) {
@@ -83,6 +83,17 @@ export type SnapshotContext = {
   seasons?: Readonly<Record<string, { name: string }>>;
   /** By discount id: needed for every discount whose source is a coupon. */
   coupons?: Readonly<Record<string, { couponId: string; code: string }>>;
+  /**
+   * Whether this booking took the returning-customer discount: it was in
+   * the discounts the booking was decided with (decideDiscounts()'s
+   * `returningCustomer`). False when the customer was not returning, and
+   * also when a coupon that can't be combined with it took more. Set at
+   * booking and carried forward unchanged by every re-price: the bigger
+   * discount wins at booking, that result is fixed for the life of the
+   * order, and additions get the returning discount only when this is true
+   * (Mark, 5 Dec 2026). Absent: false.
+   */
+  returningDiscountAtBooking?: boolean;
 };
 
 // ------------------------------------------------------- the snapshot, read
@@ -171,6 +182,12 @@ export type SnapshotLine = {
 
 export type QuoteSnapshot = {
   version: number;
+  /**
+   * Version 2: the booking took the returning-customer discount
+   * (SnapshotContext.returningDiscountAtBooking). A version 1 snapshot reads
+   * as true when it holds a returning-customer discount entry.
+   */
+  returningDiscountAtBooking: boolean;
   currency: string;
   exponent: number;
   pricedAt: Date;
@@ -376,6 +393,7 @@ const lineShape = record({
 
 const snapshotShape = record({
   version,
+  returningDiscountAtBooking: bool,
   currency: currencyCode,
   exponent,
   pricedAt: instant,
@@ -762,6 +780,7 @@ function buildSnapshot(
 
   return {
     version: SNAPSHOT_VERSION,
+    returningDiscountAtBooking: context.returningDiscountAtBooking ?? false,
     currency: context.currency,
     exponent: context.exponent,
     pricedAt: context.pricedAt,
@@ -870,10 +889,27 @@ export type Upgrade = { invoice?: Step; line?: Step };
 
 /**
  * One step per version that has been replaced: `UPGRADES[n]` turns a stored
- * snapshot of version n into version n + 1. Empty while version 1 is the
- * only one.
+ * snapshot of version n into version n + 1.
+ *
+ *   1 → 2 (stage 12, Mark 5 Dec 2026): `returning_discount_at_booking`,
+ *   true when the version 1 snapshot already holds a returning-customer
+ *   discount entry, false otherwise, so a booking stored before keeps what
+ *   it had. Lines are unchanged.
  */
-const UPGRADES: Readonly<Record<number, Upgrade>> = {};
+export const UPGRADES: Readonly<Record<number, Upgrade>> = {
+  1: {
+    invoice: (older) => ({
+      ...older,
+      returning_discount_at_booking:
+        Array.isArray(older.discounts) &&
+        older.discounts.some(
+          (discount) =>
+            isObject(discount) &&
+            (discount as StoredObject).source === "returning_customer",
+        ),
+    }),
+  },
+};
 
 /** The version of a stored snapshot or line, checked against `current`. */
 function storedVersion(data: StoredObject, current: number): number {

@@ -15,7 +15,7 @@ import { atMostOne } from "@mango/db/rows";
  */
 
 const couponColumns =
-  "id, code, name, currency, kind, percent_bp, amount::text, all_products, valid_from, valid_to, pickup_from, pickup_to, min_days, min_spend::text, max_uses, channels, with_returning_discount, with_season_discount, active, archived_at, coupon_products(product_id)";
+  "id, code, name, currency, kind, percent_bp, amount::text, all_products, valid_from, valid_to, pickup_from, pickup_to, min_days, min_spend::text, max_uses, max_uses_per_customer, channels, with_returning_discount, with_season_discount, active, archived_at, coupon_products(product_id)";
 
 type Read = Omit<CouponRecord, "product_ids"> & {
   coupon_products: { product_id: string }[];

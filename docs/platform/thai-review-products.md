@@ -2248,3 +2248,22 @@ The unit timeline (Gantt) and the month calendar: views, the refusals of a drag 
 | `Calendar.refusal.downtime` | This vehicle is off the road from {from} to {to}. | รถคันนี้งดใช้งานตั้งแต่ {from} ถึง {to} |
 | `Calendar.refusal.unavailable.repair` | That vehicle is in repair. | รถคันนั้นกำลังซ่อม |
 | `Calendar.refusal.unavailable.lost` | That vehicle is marked lost. | รถคันนั้นถูกแจ้งหาย |
+
+## Phase 3 stage 12 part A: customer coupons (5 Dec 2026)
+
+"Uses per customer" on the coupon form and in its History, the returning-customer discount in New order's totals, and Retire offered for a service on orders. 12 strings. ลูกค้าเก่า follows the returning-customer card already in `th.json` (`Settings.pricing.returning.*`); ปลดระวาง follows the vehicle screens.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.coupons.maxUsesPerCustomer` | Uses per customer | จำนวนครั้งต่อลูกค้า |
+| `Settings.coupons.maxUsesPerCustomerHelp` | How many bookings one customer can use it on. A booking with no customer can’t use it. A cancelled booking gives its use back. Empty: no limit. | ลูกค้าหนึ่งคนใช้คูปองนี้ได้กี่การจอง การจองที่ไม่มีชื่อลูกค้าใช้คูปองนี้ไม่ได้ การจองที่ยกเลิกจะคืนสิทธิ์การใช้ เว้นว่าง: ไม่จำกัด |
+| `Settings.coupons.history.maxUsesPerCustomer` | {who} set the uses per customer of {code} to {uses} | {who} ตั้งจำนวนครั้งต่อลูกค้าของ {code} เป็น {uses} |
+| `Settings.coupons.history.maxUsesPerCustomerCleared` | {who} set the uses per customer of {code} to no limit | {who} ตั้งจำนวนครั้งต่อลูกค้าของ {code} เป็นไม่จำกัด |
+| `NewOrderForm.returningDiscount` | Includes the returning-customer discount | รวมส่วนลดลูกค้าเก่าแล้ว |
+| `FormErrors.serviceOnOrders` | This service is on orders, so it can't be deleted: those orders keep it. You can retire it instead: it can't be booked or offered with a vehicle any more. | บริการนี้อยู่ในออเดอร์ จึงลบไม่ได้ เพราะออเดอร์เหล่านั้นยังต้องใช้ คุณปลดระวางแทนได้: บริการจะจองไม่ได้และไม่ถูกเสนอพร้อมรถอีก |
+| `Products.retireInstead` | Retire instead | ปลดระวางแทน |
+| `Products.retireConfirm` | Retire this service? It can't be booked or offered with a vehicle any more. Orders that have it keep it, and you can bring it back later. | ปลดระวางบริการนี้? บริการจะจองไม่ได้และไม่ถูกเสนอพร้อมรถอีก ออเดอร์ที่มีบริการนี้ยังเก็บไว้เหมือนเดิม และนำกลับมาใช้ได้ภายหลัง |
+| `Products.retiredTitle` | Retired | ปลดระวางแล้ว |
+| `Products.retiredOn` | Retired on {date}. It can't be booked or offered with a vehicle. Orders that have it keep it. Find it under Show: Retired. | ปลดระวางเมื่อ {date} จองไม่ได้และไม่ถูกเสนอพร้อมรถ ออเดอร์ที่มีบริการนี้ยังเก็บไว้ ดูได้ที่ แสดง: ปลดระวาง |
+| `Products.bringBack` | Bring back | นำกลับมาใช้ |
+| `OrderActions.refusal.coupon_not_combinable_with_returning` | This order already has the returning-customer discount, and this coupon can't be combined with it. The order keeps the returning-customer discount. | คำสั่งซื้อนี้ได้ส่วนลดลูกค้าเก่าแล้ว และคูปองนี้ใช้ร่วมกับส่วนลดนั้นไม่ได้ คำสั่งซื้อจึงยังได้ส่วนลดลูกค้าเก่าเหมือนเดิม |

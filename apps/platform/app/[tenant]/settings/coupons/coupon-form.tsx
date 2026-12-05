@@ -280,6 +280,13 @@ export function CouponForm({
               inputMode="numeric"
               defaultValue={initial.maxUses}
             />
+            <TextInput
+              name="maxUsesPerCustomer"
+              label={t("maxUsesPerCustomer")}
+              help={t("maxUsesPerCustomerHelp")}
+              inputMode="numeric"
+              defaultValue={initial.maxUsesPerCustomer}
+            />
           </div>
         </Panel>
 

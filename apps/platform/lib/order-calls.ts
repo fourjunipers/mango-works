@@ -68,6 +68,15 @@ export async function orderCall(
 const RAISED_REASON_CODES: readonly string[] = ["P0001", "22023"];
 
 /**
+ * Refusals raised with a code of their own, read by that code alone, never
+ * by the message (CLAUDE.md: branch on an error's code). swap_order_coupon()
+ * catches RSV05 itself and answers the reason; this is the app's side.
+ */
+const REASON_BY_CODE: Readonly<Record<string, string>> = {
+  RSV05: "coupon_not_combinable_with_returning",
+};
+
+/**
  * A database error as a refusal the screens say in words (review of PR
  * 106: a raised error landed on "Something went wrong" and lost the
  * draft). A lock not had in time is try_again; an error the functions
@@ -81,6 +90,8 @@ export function refusalOfError(error: {
   message: string;
 }): RefusalAnswer {
   if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
+  const byCode = error.code !== undefined ? REASON_BY_CODE[error.code] : undefined;
+  if (byCode) return { ok: false, reason: byCode };
   if (
     error.code !== undefined &&
     RAISED_REASON_CODES.includes(error.code) &&

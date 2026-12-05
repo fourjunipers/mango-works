@@ -37,6 +37,7 @@ export type CouponChange =
   | { kind: "minDays"; to: number | null }
   | { kind: "minSpend"; to: string | null }
   | { kind: "maxUses"; to: number | null }
+  | { kind: "maxUsesPerCustomer"; to: number | null }
   | { kind: "channels"; to: string[] }
   | { kind: "withReturning"; on: boolean }
   | { kind: "withSeason"; on: boolean };
@@ -116,6 +117,8 @@ function updateLines(
     out.push({ kind: "minSpend", to: text(after.min_spend) });
   if (has(after, "max_uses"))
     out.push({ kind: "maxUses", to: whole(after.max_uses) });
+  if (has(after, "max_uses_per_customer"))
+    out.push({ kind: "maxUsesPerCustomer", to: whole(after.max_uses_per_customer) });
   if (has(after, "channels"))
     out.push({
       kind: "channels",

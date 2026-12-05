@@ -521,6 +521,8 @@ describe("extras: gear and services taken with a vehicle", () => {
       },
       seasons: { low: { name: "Low season" } },
       coupons: undefined,
+      // Not taken unless the booking says so (snapshot version 2).
+      returningDiscountAtBooking: false,
     });
     // No settings row: the currency is the priced products'. Dong has no decimals.
     const dong = snapshotContextFor(

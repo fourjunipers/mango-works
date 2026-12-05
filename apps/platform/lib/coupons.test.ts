@@ -428,6 +428,8 @@ function staffDb(scene: {
   pricing?: PricingInputs;
   coupon?: CouponInputs;
   reserve?: Reply;
+  /** customer_completed_rentals()'s count for the order's customer. */
+  completed?: number;
 }) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   const db: StaffDb = {
@@ -438,6 +440,10 @@ function staffDb(scene: {
         pricing_inputs: { data: scene.pricing ?? pricing(), error: null },
         coupon_inputs: {
           data: scene.coupon ?? { coupon: null, uses: null },
+          error: null,
+        },
+        customer_completed_rentals: {
+          data: { ok: true, completed_rentals: scene.completed ?? 0 },
           error: null,
         },
         // One rental for every line it was sent, as the database answers.
@@ -487,8 +493,14 @@ describe("bookAsStaff(): a counter booking with a coupon", () => {
     expect(s.called().slice(0, -1).sort()).toEqual([
       "booking_inputs",
       "coupon_inputs",
+      "customer_completed_rentals",
       "pricing_inputs",
     ]);
+    // The customer's completed rentals are read for the order's customer
+    // (stage 12), as the member.
+    expect(
+      s.calls.find((call) => call.fn === "customer_completed_rentals")!.args,
+    ).toEqual({ p_tenant_id: TENANT, p_customer_id: CUSTOMER });
     // The uses counted beside the total are the order's customer's.
     expect(
       s.calls.find((call) => call.fn === "coupon_inputs")!.args,

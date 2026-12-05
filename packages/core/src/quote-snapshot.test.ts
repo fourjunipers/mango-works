@@ -234,7 +234,7 @@ describe("the stored form", () => {
     const { stored: s } = roundTrip(extras.input, extras.context);
     const helmet = (s.lines as Array<{ [key: string]: Json }>)[1];
     expect(helmet).toEqual({
-      version: 1,
+      version: SNAPSHOT_VERSION,
       id: "helmet",
       currency: "THB",
       exponent: 2,
@@ -275,6 +275,7 @@ describe("the stored form", () => {
     expect(Object.keys(s).sort()).toEqual(
       [
         "version",
+        "returning_discount_at_booking",
         "currency",
         "exponent",
         "priced_at",
@@ -1129,7 +1130,9 @@ describe("versions", () => {
 
   it("the hand-written version 1 reads, to the satang", () => {
     const read = readSnapshot(JSON.parse(VERSION_1));
-    expect(read.version).toBe(1);
+    // Read as the current version: brought up to date as it is read.
+    expect(read.version).toBe(SNAPSHOT_VERSION);
+    expect(read.returningDiscountAtBooking).toBe(false);
     expect(read.totals).toEqual({
       listPrice: thb("1050"),
       seasons: thb("105"),
@@ -1149,7 +1152,7 @@ describe("versions", () => {
     expect(read.deposit.amount).toBe(thb("2000"));
   });
 
-  it("and it is exactly what the code writes today for that invoice", () => {
+  it("and the code writes today exactly that invoice brought up to date", () => {
     const quoteInput = input({
       lines: [
         line("helmet", perDay(thb("50")), {
@@ -1187,12 +1190,13 @@ describe("versions", () => {
       },
       seasons: { peak: { name: "Peak" } },
     });
-    expect(stored).toEqual(JSON.parse(VERSION_1));
+    expect(stored).toEqual(upgradeSnapshot(JSON.parse(VERSION_1)));
+    expect(stored.version).toBe(SNAPSHOT_VERSION);
   });
 
   it("an older version still reads: it is brought up to date step by step as it is read", () => {
-    // No version 2 exists yet, so the chain is run here with the steps a
-    // version 2 and a version 3 would add.
+    // The chain is run here with made-up steps to a version 3, so it is
+    // tested apart from the real steps (UPGRADES, tested below).
     const v1 = JSON.parse(VERSION_1) as StoredSnapshot;
     const upgrades = {
       1: {
@@ -1261,12 +1265,16 @@ describe("versions", () => {
       )[0].version,
     ).toBe(2);
     // The current version passes through as it is.
-    expect(upgradeSnapshot(v1)).toEqual(v1);
+    const current = upgradeSnapshot(v1);
+    expect(current.version).toBe(SNAPSHOT_VERSION);
+    expect(upgradeSnapshot(current)).toEqual(current);
   });
 
   it("refuses a version it does not know, rather than guess", () => {
     const v1 = JSON.parse(VERSION_1) as StoredSnapshot;
-    expect(() => readSnapshot({ ...v1, version: 2 })).toThrow(/reads up to 1/);
+    expect(() =>
+      readSnapshot({ ...v1, version: SNAPSHOT_VERSION + 1 }),
+    ).toThrow(new RegExp(`reads up to ${SNAPSHOT_VERSION}`));
     expect(() => readSnapshot({ ...v1, version: 0 })).toThrow(SnapshotError);
     expect(() => readSnapshot({ ...v1, version: "1" })).toThrow(SnapshotError);
     expect(() => readSnapshot({ ...v1, version: 1.5 })).toThrow(SnapshotError);
@@ -1278,6 +1286,76 @@ describe("versions", () => {
     for (const junk of [null, "text", 7, [v1]]) {
       expect(() => readSnapshot(junk)).toThrow(SnapshotError);
     }
+  });
+});
+
+describe("version 1 to 2: returning_discount_at_booking (stage 12, Mark 5 Dec 2026)", () => {
+  const VERSION_1 = {
+    version: 1,
+    currency: "THB",
+    exponent: 2,
+    priced_at: "2027-10-20T03:15:00.000Z",
+    tax_inclusive: true,
+    lines: [{ version: 1, id: "bike", amount: "60000" }],
+    discounts: [] as Json[],
+  };
+  const entry = (source: string, total: string) => ({
+    discount_id: source,
+    source,
+    coupon_id: null,
+    coupon_code: null,
+    kind: "percent",
+    percent_bp: 1000,
+    fixed_amount: null,
+    all_lines: false,
+    line_ids: ["bike"],
+    total,
+  });
+
+  it("is true when the version 1 snapshot holds a returning-customer discount entry", () => {
+    for (const total of ["6000", "0"]) {
+      const up = upgradeSnapshot({
+        ...VERSION_1,
+        discounts: [entry("staff", "500"), entry("returning_customer", total)],
+      });
+      expect(up.version).toBe(2);
+      expect(up.returning_discount_at_booking, total).toBe(true);
+    }
+  });
+
+  it("is false when it holds none, and the lines only take the new version", () => {
+    for (const discounts of [[], [entry("staff", "500"), entry("coupon", "800")]]) {
+      const up = upgradeSnapshot({ ...VERSION_1, discounts });
+      expect(up.returning_discount_at_booking).toBe(false);
+      expect(up.discounts).toEqual(discounts);
+      expect(up.lines).toEqual([{ version: 2, id: "bike", amount: "60000" }]);
+    }
+  });
+
+  it("a version 2 snapshot keeps what it says", () => {
+    for (const flag of [true, false]) {
+      const v2 = {
+        ...VERSION_1,
+        version: 2,
+        returning_discount_at_booking: flag,
+        lines: [{ version: 2, id: "bike", amount: "60000" }],
+      };
+      expect(upgradeSnapshot(v2).returning_discount_at_booking).toBe(flag);
+    }
+  });
+
+  it("new snapshots are written as version 2, with whether the booking took the discount (false when not said)", () => {
+    const quoteInput = input({ lines: [line("bike", bike300(), { days: 2 })] });
+    expect(roundTrip(quoteInput, contextFor(quoteInput)).stored).toMatchObject({
+      version: 2,
+      returning_discount_at_booking: false,
+    });
+    const { stored, read } = roundTrip(quoteInput, {
+      ...contextFor(quoteInput),
+      returningDiscountAtBooking: true,
+    });
+    expect(stored.returning_discount_at_booking).toBe(true);
+    expect(read.returningDiscountAtBooking).toBe(true);
   });
 });
 
@@ -1415,7 +1493,10 @@ describe("a line stored on its own", () => {
 
   it("is upgraded on its own, by the line steps of the same chain", () => {
     const { stored } = roundTrip(extras.input, extras.context);
-    const v1 = (stored.lines as Array<{ [key: string]: Json }>)[1];
+    const now = (stored.lines as Array<{ [key: string]: Json }>)[1];
+    // A line's fields did not change from version 1 to 2: a version 1 line
+    // is today's with its version.
+    const v1 = { ...now, version: 1 };
     const upgrades = {
       1: {
         invoice: () => {
@@ -1450,20 +1531,25 @@ describe("a line stored on its own", () => {
       ...v1,
       version: 2,
     });
-    // The current version passes through, and reads.
-    expect(upgradeSnapshotLine(v1)).toEqual(v1);
+    // The real chain only raises a line's version; the current version
+    // passes through, and reads.
+    expect(upgradeSnapshotLine(v1)).toEqual(now);
+    expect(upgradeSnapshotLine(now)).toEqual(now);
     expect(readSnapshotLine(v1).id).toBe("helmet");
   });
 
   it("refuses a line with no version, a newer one, a gap in the chain, or one that is not its invoice's", () => {
     const { stored } = roundTrip(extras.input, extras.context);
-    const v1 = (stored.lines as Array<{ [key: string]: Json }>)[1];
+    const v1 = {
+      ...(stored.lines as Array<{ [key: string]: Json }>)[1],
+      version: 1,
+    };
     const { version: _gone, ...unversioned } = v1;
     void _gone;
     expect(() => readSnapshotLine(unversioned)).toThrow(SnapshotError);
-    expect(() => readSnapshotLine({ ...v1, version: 2 })).toThrow(
-      /reads up to 1/,
-    );
+    expect(() =>
+      readSnapshotLine({ ...v1, version: SNAPSHOT_VERSION + 1 }),
+    ).toThrow(new RegExp(`reads up to ${SNAPSHOT_VERSION}`));
     expect(() => readSnapshotLine({ ...v1, version: 0 })).toThrow(
       SnapshotError,
     );
@@ -1482,7 +1568,7 @@ describe("a line stored on its own", () => {
     delete mixed.lines[0].version;
     expect(() => readSnapshot(mixed)).toThrow(/carries the snapshot's version/);
     const ahead = JSON.parse(JSON.stringify(stored));
-    ahead.lines[1].version = 2;
+    ahead.lines[1].version = SNAPSHOT_VERSION + 1;
     expect(() => readSnapshot(ahead)).toThrow(/carries the snapshot's version/);
   });
 });
@@ -2017,11 +2103,18 @@ describe("what writing refuses, one guard at a time", () => {
 
 describe("an upgrade step must keep the lines", () => {
   const first = pinnedQuotes()[0];
-  const v1 = () =>
-    JSON.parse(
-      JSON.stringify(snapshotQuote(first.input, first.context)),
-    ) as StoredSnapshot;
   type Stored = { [key: string]: Json };
+  /** Today's snapshot set back to version 1, to run made-up steps from. */
+  const v1 = () => {
+    const now = JSON.parse(
+      JSON.stringify(snapshotQuote(first.input, first.context)),
+    ) as Stored;
+    return {
+      ...now,
+      version: 1,
+      lines: (now.lines as Stored[]).map((l) => ({ ...l, version: 1 })),
+    } as StoredSnapshot;
+  };
 
   it("a step that drops them is an error, not an invoice with no lines", () => {
     const drops = {

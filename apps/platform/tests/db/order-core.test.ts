@@ -248,7 +248,7 @@ const charge = (total: number, more: Record<string, unknown> = {}) => ({
   tax_total: "0",
   deposit: "0",
   rate_groups: [],
-  snapshot: { version: 1, non_taxable: String(total) },
+  snapshot: { version: 2, non_taxable: String(total) },
   lines: [
     { rental: 0, kind: "period", amount: String(total), tax_amount: "0" },
   ],
@@ -793,7 +793,7 @@ describe("a refusal leaves nothing written", () => {
         "a group's gross is not its net and VAT",
         charge(107, {
           tax_total: "7",
-          snapshot: { version: 1 },
+          snapshot: { version: 2 },
           rate_groups: [{ rate_bp: 700, net: "100", vat: "7", gross: "108" }],
         }),
       ],
@@ -801,7 +801,7 @@ describe("a refusal leaves nothing written", () => {
         "the snapshot's total is another",
         charge(500, {
           snapshot: {
-            version: 1,
+            version: 2,
             non_taxable: "500",
             totals: { total: "400", vat: "0" },
           },
@@ -826,7 +826,7 @@ describe("a refusal leaves nothing written", () => {
         "on-top VAT left out of the sum",
         charge(107, {
           tax_total: "7",
-          snapshot: { version: 1 },
+          snapshot: { version: 2 },
           rate_groups: [{ rate_bp: 700, net: "100", vat: "7", gross: "107" }],
           lines: [
             {
@@ -1638,7 +1638,7 @@ describe("charges", () => {
                   },
                 ],
                 snapshot: {
-                  version: 1,
+                  version: 2,
                   non_taxable: "0",
                   totals: { total: "1177", vat: "77" },
                   deposit: { amount: "5000" },
@@ -1663,7 +1663,7 @@ describe("charges", () => {
                     tax_inclusive: false,
                     tax_amount: "70",
                     deposit: "5000",
-                    snapshot: { version: 1, id: "0" },
+                    snapshot: { version: 2, id: "0" },
                   },
                   {
                     rental: 1,

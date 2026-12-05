@@ -62,6 +62,35 @@ import {
   holdJobsOffForFile,
 } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
+import {
+  answer as orderAnswer,
+  customer as newCustomer,
+  minutes,
+  order as staffOrder,
+  pickUp,
+  returnRental,
+  vehicle as newVehicle,
+} from "./order-status";
+
+/**
+ * A customer of the shop with one completed rental (a vehicle picked up and
+ * returned): what makes them "returning" when one rental is needed. Since
+ * stage 12 the booking paths count it from real orders; nobody sends it.
+ */
+async function returnedOnce(tenant: TestTenant): Promise<string> {
+  const bike = await newVehicle(tenant, 1);
+  const who = await newCustomer(tenant);
+  const done = await staffOrder(
+    tenant,
+    [{ product: bike.id, from: minutes(-120), to: minutes(60), unit: bike.units[0] }],
+    { customer: who },
+  );
+  await orderAnswer(pickUp(tenant.members.staff.db, tenant, done.orderId));
+  await orderAnswer(
+    returnRental(tenant.members.staff.db, tenant, done.orderId, done.rentalIds[0]),
+  );
+  return who;
+}
 
 // Whole-shop "wrote nothing" snapshots below: pg_cron's hold sweep and the
 // order jobs are held off for this file, so none lands between a snapshot
@@ -2020,13 +2049,14 @@ describe("both booking paths, on real rows: decideDiscounts → quote() → rese
       tenant,
     );
     try {
+      const regular = await returnedOnce(tenant);
       const small = await coupon({ percent_bp: 1000 }, tenant);
       const better = await bookAsStaff(staff(), tenant.id, {
         channel: "walk_in",
         locationId: tenant.locationId,
         lines: lines(10),
         couponCode: small.code,
-        completedRentals: 1,
+        customerId: regular,
       });
       if (!better.ok) throw new Error(better.reason);
       expect(better.coupon).toMatchObject({
@@ -2051,7 +2081,7 @@ describe("both booking paths, on real rows: decideDiscounts → quote() → rese
           mode: "instant",
           lines: lines(10),
           couponCode: stacking.code,
-          completedRentals: 1,
+          customerId: regular,
         },
         { db: server },
       );
@@ -2072,6 +2102,54 @@ describe("both booking paths, on real rows: decideDiscounts → quote() → rese
             .throwOnError()
         ).data,
       ).toHaveLength(2);
+    } finally {
+      await settings({ returning_enabled: false }, tenant);
+    }
+  });
+
+  it("stage 12: the returning-customer discount comes from the customer's real orders, on New order (staff) and online; a new customer and no customer get none", async () => {
+    await settings(
+      {
+        returning_enabled: true,
+        returning_percent_bp: 2000,
+        returning_rentals_needed: 1,
+      },
+      tenant,
+    );
+    try {
+      const regular = await returnedOnce(tenant);
+      const fresh = await newCustomer(tenant);
+      const atCounter = async (customerId: string | null) => {
+        const got = await bookAsStaff(staff(), tenant.id, {
+          channel: "walk_in",
+          locationId: tenant.locationId,
+          lines: lines(60),
+          customerId,
+        });
+        if (!got.ok) throw new Error(got.reason);
+        return got.quote.totals.total;
+      };
+      const online = async (customerId: string | null) => {
+        const got = await bookOnline(
+          {
+            tenantId: tenant.id,
+            locationId: tenant.locationId,
+            channel: "booking_page",
+            mode: "instant",
+            lines: lines(61),
+            customerId,
+          },
+          { db: server },
+        );
+        if (!got.ok) throw new Error(got.reason);
+        return got.quote.totals.total;
+      };
+      // Two days at ฿300: ฿600, less 20% for a returning customer.
+      expect(await atCounter(regular)).toBe(BigInt(48_000));
+      expect(await atCounter(fresh)).toBe(BigInt(60_000));
+      expect(await atCounter(null)).toBe(BigInt(60_000));
+      expect(await online(regular)).toBe(BigInt(48_000));
+      expect(await online(fresh)).toBe(BigInt(60_000));
     } finally {
       await settings({ returning_enabled: false }, tenant);
     }

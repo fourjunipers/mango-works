@@ -107,6 +107,10 @@ export async function CouponHistory({
         return change.to === null
           ? t("maxUsesCleared", base)
           : t("maxUses", { ...base, uses: change.to });
+      case "maxUsesPerCustomer":
+        return change.to === null
+          ? t("maxUsesPerCustomerCleared", base)
+          : t("maxUsesPerCustomer", { ...base, uses: change.to });
       case "channels":
         return change.to.length === 0
           ? t("channelsNone", base)
