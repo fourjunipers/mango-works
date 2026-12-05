@@ -541,10 +541,13 @@ test("the month calendar on a desktop: pickups and returns per day", async ({ pa
  * order), one per width so the two never meet, and removes what it can.
  *
  * Its vehicle's row comes and goes on everyone's timeline, so it must not
- * move another test's drag: the product is named to sort last (rows go by
- * product name), and the test runs under the Fazzio lock, which the
- * out-rental test above holds while it drags the Fazzio near the foot of
- * the timeline (a row taken away below it could still move the page).
+ * move another test's drag. The real protection is the Fazzio lock: the
+ * out-rental test above holds it while it drags the Fazzio near the foot of
+ * the timeline, so the two never run at once. The name only helps: rows go
+ * by the product's sort_position (none first, nulls last), then its name;
+ * a new product has no sort_position, so "Zz …" puts its row after the
+ * seed's models (which have none either) but not after any product someone
+ * gave a position.
  */
 test("a rental due back yesterday and still out is on today's view, drawn from the window's start to now", async ({
   page,
@@ -602,6 +605,7 @@ async function overdueOnToday(page: Page, phone: boolean, project: string) {
   let orderId: string | null = null;
   let rentalId: string | null = null;
   let pickedUp = false;
+  let passed = false;
   try {
     // A pickup needs a customer.
     const saved = await db.rpc("save_customer", {
@@ -661,7 +665,7 @@ async function overdueOnToday(page: Page, phone: boolean, project: string) {
     // From the window's start (it began before) to the "now" line.
     const drawn = await b.evaluate((el) => {
       const track = el.closest("[data-track]")!;
-      const now = track.querySelector("span.border-destructive")!;
+      const now = track.querySelector("[data-testid='gantt-now-line']")!;
       const r = el.getBoundingClientRect();
       return {
         left: r.left - track.getBoundingClientRect().left,
@@ -675,6 +679,7 @@ async function overdueOnToday(page: Page, phone: boolean, project: string) {
     if (drawn.width > 29) expect(Math.abs(drawn.right - drawn.now)).toBeLessThanOrEqual(3);
     else expect(drawn.right).toBeGreaterThanOrEqual(drawn.now - 3);
     await shot(page, "calendar-timeline-overdue", project);
+    passed = true;
   } finally {
     // Back to reserved, then cancelled: nothing out or held is left behind.
     const left: string[] = [];
@@ -698,6 +703,10 @@ async function overdueOnToday(page: Page, phone: boolean, project: string) {
       .from("products")
       .update({ retired_at: new Date().toISOString() })
       .eq("id", product.data.id);
-    if (left.length > 0) console.warn(`calendar overdue: left behind: ${left.join("; ")}`);
+    // A clean-up that did not happen fails the test: a vehicle left out or
+    // booked would be in every later test's way. After an earlier failure
+    // that failure is the one reported, with what was left beside it.
+    if (passed) expect(left, `calendar overdue: left behind: ${left.join("; ")}`).toEqual([]);
+    else if (left.length > 0) console.error(`calendar overdue: left behind: ${left.join("; ")}`);
   }
 }
