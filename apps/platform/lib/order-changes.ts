@@ -1447,7 +1447,8 @@ export function tookReturningDiscountAtBooking(
 }
 
 /**
- * What a re-price that puts a coupon on the order refuses, if anything.
+ * What a re-price that puts a coupon on the order refuses, if anything,
+ * judged in this order (re-check of PR 116, finding 3):
  *
  * - coupon_not_valid: the coupon's own rules refuse it (switched off,
  *   archived, expired, used up, not these products...): planBookedCharges()
@@ -1471,9 +1472,11 @@ export function couponChangeRefusal(a: {
   combinable: boolean | null;
 }): "coupon_not_valid" | "coupon_not_combinable_with_returning" | null {
   if (!a.couponGiven) return null;
+  // Its own validity first (finding 3): a coupon that no longer applies
+  // says so, whatever it would combine with.
+  if (a.refused) return "coupon_not_valid";
   if (!a.draft && a.returning && a.combinable === false)
     return "coupon_not_combinable_with_returning";
-  if (a.refused) return "coupon_not_valid";
   return null;
 }
 
