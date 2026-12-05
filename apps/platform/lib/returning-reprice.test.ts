@@ -41,8 +41,10 @@ describe("tookReturningDiscountAtBooking()", () => {
     expect(tookReturningDiscountAtBooking([charge("booking", v1())])).toBe(false);
   });
 
-  it("only the booking and its months count", () => {
-    for (const kind of ["addition", "difference", "late_return", "extension"])
+  it("the booking, its months and its additions count (an addition carries the flag: re-check finding 2)", () => {
+    expect(tookReturningDiscountAtBooking([charge("addition", v2(true))])).toBe(true);
+    expect(tookReturningDiscountAtBooking([charge("addition", v2(false))])).toBe(false);
+    for (const kind of ["difference", "late_return", "extension"])
       expect(tookReturningDiscountAtBooking([charge(kind, v2(true))]), kind).toBe(false);
   });
 

@@ -1243,6 +1243,60 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       await settings({ returning_enabled: false, coupons_enabled: false });
     }
   });
+  // Re-check of PR 116, finding 2 (Mark, 5 Dec 2026): an addition charge
+  // carries the same returning_discount_at_booking, so the flag outlives a
+  // booking charge voided when every rental on it is cancelled. Both
+  // readers (tookReturningDiscountAtBooking() and
+  // platform_private.took_returning_discount()) read open additions too.
+  it("the booking took −฿60 and a ฿200 addition got 10%; every rental on the booking charge cancelled: the added rental's date change keeps its 10% (฿180)", async () => {
+    await settings(returning);
+    try {
+      const [extra, own, who] = await Promise.all([small(), ownBike(), customer(shop)]);
+      await returnedOnce(who);
+      const when = twoDaysFrom(ahead(0));
+      const o = await book([{ product: own, ...when }], { customerId: who });
+      expect(charges(o.orderId)[0].total).toBe(thb(540));
+      const added = await addProducts(o.orderId, [{ productId: extra, quantity: 1, ...when }]);
+      expect(added.total).toBe(thb(180));
+
+      // Cancel the booking's one rental: its charge is voided.
+      const cancelled = await repriceBooking(await ctxOf(o.orderId), { cancel: [o.rentalIds[0]] });
+      if (!cancelled.ok) throw new Error(JSON.stringify(cancelled));
+      expect(
+        await call("cancel_rental", {
+          p_order_id: o.orderId,
+          p_rental_id: o.rentalIds[0],
+          p_request: { replace: cancelled.repriced.replace, charges: cancelled.repriced.charges },
+        }),
+      ).toMatchObject({ ok: true });
+      expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([["addition", thb(180)]]);
+      expect(tookInSql(o.orderId)).toBe("t");
+
+      // The added rental a day later, the same length: still 10% off.
+      const addedRental = (await ctxOf(o.orderId)).rentals.find((r) => !o.rentalIds.includes(r.id))!;
+      const start = new Date(when.start.getTime() + DAY);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const built = await repriceBooking(await ctxOf(o.orderId), {
+        dates: new Map([[addedRental.id, { start, end }]]),
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.repriced.total).toBe(thb(180));
+      expect(returningTaken(built.repriced)).toEqual([thb(20)]);
+      const answer = await call("change_rental_dates", {
+        p_order_id: o.orderId,
+        p_request: {
+          rentals: [{ rental_id: addedRental.id, starts_at: start.toISOString(), ends_at: end.toISOString() }],
+          replace: built.repriced.replace,
+          charges: built.repriced.charges,
+        },
+      });
+      expect(answer, `change_rental_dates ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+      expect(orderTotal(o.orderId)).toBe(thb(180));
+      expect(tookInSql(o.orderId)).toBe("t");
+    } finally {
+      await settings({ returning_enabled: false });
+    }
+  });
 });
 
 describe("a staff booking over 30 days", () => {
