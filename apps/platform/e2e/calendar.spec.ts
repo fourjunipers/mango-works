@@ -31,6 +31,8 @@ import {
   status,
 } from "./orders";
 import { ownerClient } from "./shop-settings";
+import { exactlyOne } from "@mango/db/rows";
+import { dateInZone, fromLocalInput } from "../lib/shop-time";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 const isPhone = (name: string) => name === "phone";
@@ -528,3 +530,174 @@ test("the month calendar on a desktop: pickups and returns per day", async ({ pa
     await expect(page.getByTestId(`day-${back}`)).toContainText(`Return 12:00 #${a.number}`);
   await shot(page, "calendar-month", info.project.name);
 });
+
+/**
+ * A rental still out and overdue since before the window (follow-up to
+ * stage 11, migration 20261210000100): due back yesterday, it is on today's
+ * default view, drawn from the window's start to the "now" line, at both
+ * widths. Its block ended before the window, so before that migration
+ * timeline() did not return it. The test makes its own vehicle and order as
+ * BSR's owner through the API (a booking in the past can't be made on New
+ * order), one per width so the two never meet, and removes what it can.
+ *
+ * Its vehicle's row comes and goes on everyone's timeline, so it must not
+ * move another test's drag: the product is named to sort last (rows go by
+ * product name), and the test runs under the Fazzio lock, which the
+ * out-rental test above holds while it drags the Fazzio near the foot of
+ * the timeline (a row taken away below it could still move the page).
+ */
+test("a rental due back yesterday and still out is on today's view, drawn from the window's start to now", async ({
+  page,
+}, info) => {
+  test.setTimeout(4 * 60_000);
+  const release = await acquireFileLock(join(tmpdir(), FAZZIO_NOW_LOCK));
+  try {
+    await overdueOnToday(page, isPhone(info.project.name), info.project.name);
+  } finally {
+    release();
+  }
+});
+
+async function overdueOnToday(page: Page, phone: boolean, project: string) {
+  const id = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e3)}`;
+  const { db, tenantId } = await ownerClient(demo.bsrOwner, BSR);
+  // The shop's time zone is its default place's (lib/session.ts).
+  const place = await exactlyOne(
+    db.from("locations").select("id, timezone").eq("tenant_id", tenantId).eq("is_default", true),
+  );
+  if (place.error) throw place.error;
+  const product = await exactlyOne(
+    db
+      .from("products")
+      .insert({ tenant_id: tenantId, name: `Zz overdue ${id}`, vehicle_type: "motorbike" })
+      .select("id"),
+  );
+  if (product.error) throw product.error;
+  const plate = `OD-${id}`.toUpperCase();
+  const unit = await exactlyOne(
+    db
+      .from("units")
+      .insert({
+        tenant_id: tenantId,
+        product_id: product.data.id,
+        location_id: place.data.id,
+        plate,
+      })
+      .select("id"),
+  );
+  if (unit.error) throw unit.error;
+
+  // Today's view starts at midnight in the shop's zone; the rental was due
+  // back six hours before that, two days long.
+  const zone = place.data.timezone as string;
+  const today = dateInZone(new Date(), zone);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const viewStart = fromLocalInput(
+    `${today.year}-${pad(today.month)}-${pad(today.day)}T00:00`,
+    zone,
+  )!.getTime();
+  const endsAt = new Date(viewStart - 6 * 3_600_000);
+  const startsAt = new Date(endsAt.getTime() - 48 * 3_600_000);
+
+  let orderId: string | null = null;
+  let rentalId: string | null = null;
+  let pickedUp = false;
+  try {
+    // A pickup needs a customer.
+    const saved = await db.rpc("save_customer", {
+      p_tenant_id: tenantId,
+      p_customer: { full_name: who("Overdue") },
+    } as never);
+    expect(saved.error).toBeNull();
+    const customerId = (saved.data as unknown as { ok: boolean; id: string }).id;
+    const booked = await db.rpc("create_order", {
+      p_tenant_id: tenantId,
+      p_order: {
+        channel: "walk_in",
+        mode: "staff",
+        action: "reserve",
+        customer_id: customerId,
+        lines: [
+          {
+            product_id: product.data.id,
+            location_id: place.data.id,
+            starts_at: startsAt.toISOString(),
+            ends_at: endsAt.toISOString(),
+            quantity: 1,
+            unit_ids: [unit.data.id],
+          },
+        ],
+      },
+    } as never);
+    expect(booked.error).toBeNull();
+    const created = booked.data as unknown as {
+      ok: boolean;
+      order_id: string;
+      lines: { rental_id: string }[];
+    };
+    expect(created, JSON.stringify(created)).toMatchObject({ ok: true });
+    orderId = created.order_id;
+    rentalId = created.lines[0].rental_id;
+    const out = await db.rpc("pick_up", {
+      p_tenant_id: tenantId,
+      p_order_id: orderId,
+      p_request: null,
+    } as never);
+    expect(out.error).toBeNull();
+    expect(out.data, JSON.stringify(out.data)).toMatchObject({ ok: true });
+    pickedUp = true;
+
+    await signInAs(page, demo.bsrStaff, `/${BSR}/calendar?view=timeline`);
+    await timelineFrom(page, null, !phone);
+    const b = bar(page, rentalId);
+    await expect(b).toBeVisible();
+    await b.scrollIntoViewIfNeeded();
+    await expect(b).toHaveAttribute("data-state", "out");
+    // Its booked end stays what the bar says (yesterday); only the drawing runs on.
+    expect(Date.parse((await b.getAttribute("data-ends"))!)).toBe(endsAt.getTime());
+    await expect(b).toHaveAttribute("aria-label", /overdue/);
+    await expect(row(page, plate).getByTestId(`bar-${rentalId}`)).toBeVisible();
+
+    // From the window's start (it began before) to the "now" line.
+    const drawn = await b.evaluate((el) => {
+      const track = el.closest("[data-track]")!;
+      const now = track.querySelector("span.border-destructive")!;
+      const r = el.getBoundingClientRect();
+      return {
+        left: r.left - track.getBoundingClientRect().left,
+        right: r.right,
+        width: r.width,
+        now: now.getBoundingClientRect().left,
+      };
+    });
+    expect(drawn.left).toBeLessThanOrEqual(1);
+    // The bar is at least 1.75 rem wide: just after midnight it may run past now.
+    if (drawn.width > 29) expect(Math.abs(drawn.right - drawn.now)).toBeLessThanOrEqual(3);
+    else expect(drawn.right).toBeGreaterThanOrEqual(drawn.now - 3);
+    await shot(page, "calendar-timeline-overdue", project);
+  } finally {
+    // Back to reserved, then cancelled: nothing out or held is left behind.
+    const left: string[] = [];
+    const call = async (fn: string, args: Record<string, unknown>) => {
+      const { data, error } = await db.rpc(fn as never, args as never);
+      const ok = (data as unknown as { ok?: boolean } | null)?.ok;
+      if (error || !ok) left.push(`${fn}: ${error?.message ?? JSON.stringify(data)}`);
+    };
+    if (orderId && pickedUp)
+      await call("revert_pickup", { p_tenant_id: tenantId, p_order_id: orderId, p_rental_ids: null });
+    if (orderId) await call("cancel_order", { p_tenant_id: tenantId, p_order_id: orderId });
+    // A cancelled booking keeps its block, so the vehicle can't be deleted:
+    // retired instead (the timeline leaves retired vehicles out).
+    const gone = await db.from("units").delete().eq("id", unit.data.id);
+    if (gone.error) {
+      const retired = await db.from("units").update({ status: "retired" }).eq("id", unit.data.id);
+      if (retired.error) left.push(`retire the vehicle: ${retired.error.message}`);
+    }
+    // A product that was ever booked can't be deleted: retired instead.
+    await db
+      .from("products")
+      .update({ retired_at: new Date().toISOString() })
+      .eq("id", product.data.id);
+    if (left.length > 0) console.warn(`calendar overdue: left behind: ${left.join("; ")}`);
+  }
+}

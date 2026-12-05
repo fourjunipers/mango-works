@@ -58,6 +58,7 @@ import {
   setUnitStatus,
   timeline,
   todayBoard,
+  todaysView,
 } from "./order-reads";
 
 const staff = (t: TestTenant) => t.members.staff.db;
@@ -1318,6 +1319,159 @@ describe("timeline", () => {
       overdue: true,
     });
     expect(t.unassigned).toEqual([]);
+  });
+});
+
+// A rental still out and overdue since before the window starts (stage 11
+// follow-up, migration 20261210000100): its block ended before the window,
+// yet the calendar draws it from its start to now (gantt.ts drawnEnd()), so
+// timeline() returns it too. Nothing else is added.
+type TimelineBlock = {
+  block_id: string;
+  reservation_id: string | null;
+  order_id: string | null;
+  rental_id: string | null;
+  state: string | null;
+  overdue: boolean;
+  starts_at: string;
+  ends_at: string;
+  customer_name?: string | null;
+};
+type TimelineAnswer = {
+  ok: boolean;
+  units: { unit_id: string; blocks: TimelineBlock[] }[];
+  unassigned: unknown[];
+};
+
+describe("timeline: a rental still out, overdue since before the window", () => {
+  let shop: TestTenant;
+  beforeAll(async () => {
+    shop = await createTenant("reads-timeline-late");
+  });
+  afterAll(async () => {
+    await deleteTenant(shop);
+  });
+
+  /** Booked to end `hoursBefore` hours before today's view starts, two days long. */
+  const before = (hoursBefore: number) => {
+    const to = new Date(todaysView().from.getTime() - hoursBefore * 3_600_000);
+    return { from: new Date(to.getTime() - 48 * 3_600_000), to };
+  };
+
+  it("due back yesterday and still out: on today's default view, flagged overdue, with its booked times", async () => {
+    const bike = await vehicle(shop, 1);
+    const when = before(6);
+    const late = await order(shop, [
+      { product: bike.id, ...when, unit: bike.units[0] },
+    ]);
+    await answer(pickUp(staff(shop), shop, late.orderId));
+    const view = todaysView();
+    // Its block ends before the window: only the new rule brings it in.
+    const blockEnd = sql(
+      `select upper(period) < '${view.from.toISOString()}'::timestamptz
+       from platform.unit_blocks where reservation_id = '${late.reservationIds[0]}';`,
+    ).out;
+    expect(blockEnd).toBe("t");
+
+    const t = (await timeline(
+      staff(shop),
+      shop,
+      view.from,
+      view.to,
+    )) as unknown as TimelineAnswer;
+    expect(t.ok).toBe(true);
+    const unit = t.units.find((u) => u.unit_id === bike.units[0])!;
+    expect(unit.blocks).toHaveLength(1);
+    expect(unit.blocks[0]).toMatchObject({
+      reservation_id: late.reservationIds[0],
+      order_id: late.orderId,
+      rental_id: late.rentalIds[0],
+      state: "out",
+      overdue: true,
+    });
+    expect(unit.blocks[0].customer_name).toBeTruthy();
+    expect(Date.parse(unit.blocks[0].starts_at)).toBeLessThanOrEqual(
+      when.from.getTime(),
+    );
+    expect(Date.parse(unit.blocks[0].ends_at)).toBeLessThan(
+      view.from.getTime(),
+    );
+    // Once, not twice, and nothing in the unassigned lane.
+    expect(t.unassigned).toEqual([]);
+    // The same with a place: the shop's own.
+    const placed = (await timeline(
+      staff(shop),
+      shop,
+      view.from,
+      view.to,
+      shop.locationId,
+    )) as unknown as TimelineAnswer;
+    expect(
+      placed.units.find((u) => u.unit_id === bike.units[0])!.blocks,
+    ).toHaveLength(1);
+  });
+
+  it("returned rentals, cancelled orders and missed pickups booked before the window are never added", async () => {
+    const bike = await vehicle(shop, 4);
+    const [outU, backU, cancelU, missU] = bike.units;
+    const when = before(30);
+    const stillOut = await order(shop, [
+      { product: bike.id, ...when, unit: outU },
+    ]);
+    await answer(pickUp(staff(shop), shop, stillOut.orderId));
+    const back = await order(shop, [
+      { product: bike.id, ...when, unit: backU },
+    ]);
+    await answer(pickUp(staff(shop), shop, back.orderId));
+    const returned = await answer(
+      returnRental(owner(shop), shop, back.orderId, back.rentalIds[0], {
+        waive_reason: "Our fault",
+      }),
+    );
+    expect(returned.ok, JSON.stringify(returned)).toBe(true);
+    const gone = await order(shop, [
+      { product: bike.id, ...when, unit: cancelU },
+    ]);
+    const cancelled = await answer(
+      cancel(staff(shop), shop, gone.orderId, "customer", "customer_request"),
+    );
+    expect(cancelled.ok, JSON.stringify(cancelled)).toBe(true);
+    const missed = await order(shop, [
+      { product: bike.id, ...when, unit: missU },
+    ]);
+
+    // A window that starts after the return's block (now plus its buffer):
+    // three days on, two weeks across. Only the rental still out is there.
+    const from = minutes(60 * 24 * 3);
+    const to = minutes(60 * 24 * 17);
+    const t = (await timeline(
+      owner(shop),
+      shop,
+      from,
+      to,
+    )) as unknown as TimelineAnswer;
+    const blocksOf = (unit: string) =>
+      t.units.find((u) => u.unit_id === unit)!.blocks;
+    expect(blocksOf(outU).map((b) => [b.order_id, b.state, b.overdue])).toEqual(
+      [[stillOut.orderId, "out", true]],
+    );
+    expect(blocksOf(backU)).toEqual([]);
+    expect(blocksOf(cancelU)).toEqual([]);
+    expect(blocksOf(missU)).toEqual([]);
+    const text = JSON.stringify(t);
+    for (const id of [back.orderId, gone.orderId, missed.orderId])
+      expect(text).not.toContain(id);
+    expect(t.unassigned).toEqual([]);
+
+    // A window over before the rental began: it is not booked to end
+    // before that window starts, so it is not there.
+    const earlier = (await timeline(
+      owner(shop),
+      shop,
+      minutes(-60 * 24 * 30),
+      minutes(-60 * 24 * 20),
+    )) as unknown as TimelineAnswer;
+    expect(JSON.stringify(earlier)).not.toContain(stillOut.orderId);
   });
 });
 
