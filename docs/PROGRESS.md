@@ -13,6 +13,16 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3M: plan draft 3 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Mark's answers to draft 2's §12 recorded; each moved into §1.3 of `docs/phase-3m-plan.md` (dated 5 Dec 2026), and §14.1 lists the changes. Docs only, as before.
+
+- **Agreed as recommended:** Q1 (Fable's version), Q2 to Q8, Q9a, Q10a, Q11 to Q17, Q15 with `duplicate_unpaid`, Q18 (way A unless Korn sees a tax reason against it; K2 stays a gate for stage 4a), Q19 to Q22. Q9b: ranking favours price parity (`get_shop_signals`).
+- **Renter date changes (Q10b), new §4.8 and stage 6b:** automatic when the same product is free (the `change_rental_dates` core under `platform.changing_dates`, charges and fee re-worked); otherwise a request (`platform.order_date_changes`, requested reservations counted against `request_units`, no unit held) that the shop accepts or declines, the original booking standing on decline. Shop members still can't change dates directly. Migration 8. **This amends decision 23:** the fee is fixed at booking except for a renter's date change before the fee is charged.
+- **Early return (Q10c), §3.6 rewritten:** the fee never changes and is never refunded; the refund for unridden days is between renter and shop through the shop's normal Return early.
+- **Contacts (Q23), built in 3M:** name and nationality only until the fee is paid and the cut-off has passed; phone and email are held in `public.marketplace_booking_contacts` and released then, never written to `platform.customers` before (RLS can't hide columns).
+- **Markets** gain `fee_minimum`, `fee_rounding` and `checkout_hold_minutes`. §12 now asks Q24 (a date change after the fee is charged or the cut-off) and Q25 ("automatic when free" as a shop setting).
+
 ## Phase 3M: plan draft 2 (branch `docs/phase-3m-plan`, 5 Dec 2026)
 
 Fable's critique of draft 1 (PR 115) applied in full; §14 of `docs/phase-3m-plan.md` lists each change. Docs only, as before.
