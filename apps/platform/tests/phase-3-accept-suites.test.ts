@@ -97,6 +97,16 @@ const stage12: Record<string, Proof | { untested: string }> = {
   "staging on Mark's word": { untested: "an owner's decision, not a behaviour" },
 };
 
+/** A section of a document, from its heading to the next heading at its level or above. */
+function section(text: string, heading: string) {
+  const at = text.indexOf(`\n${heading}\n`);
+  expect(at, heading).toBeGreaterThan(-1);
+  const level = heading.match(/^#+/)![0].length;
+  const rest = text.slice(at + heading.length + 2);
+  const next = rest.search(new RegExp(`\\n#{1,${level}} `));
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
 function provedBy({ file, names }: Proof) {
   expect(existsSync(new URL(file, root)), `${file} is missing`).toBe(true);
   const text = read(file);
@@ -157,7 +167,7 @@ describe("Stage 12 accept: doc edits (§13)", () => {
   const platformClaude = read("apps/platform/CLAUDE.md");
 
   it("SPEC.md's data model names the order tables, and reservations and unit_blocks in place of allocations", () => {
-    const model = spec.slice(spec.indexOf("## Data model"));
+    const model = section(spec, "## Data model");
     for (const table of [
       "orders",
       "rentals",
@@ -168,12 +178,17 @@ describe("Stage 12 accept: doc edits (§13)", () => {
       "customers",
       "reservations",
       "unit_blocks",
-    ])
-      expect(model, table).toContain(table);
+    ]) {
+      // A table's row starts "| name |", the underscores escaped for Markdown.
+      const row = `\n| ${table.replace(/_/g, "\\_")} |`;
+      expect(model, table).toContain(row);
+    }
+    expect(model, "no allocations table").not.toMatch(/^\| allocations \|/m);
+    expect(model, "no downtime table").not.toMatch(/^\| downtime \|/m);
   });
 
   it("SPEC.md's Orders and calendar section has the order statuses of the plan's §2.3", () => {
-    const orders = spec.slice(spec.indexOf("## Orders and calendar"));
+    const orders = section(spec, "### Orders and calendar");
     for (const status of ["`new`", "`draft`", "`requested`", "`booked`", "`archived`", "`canceled`"])
       expect(orders, status).toContain(status);
     for (const shown of ["reserved", "picked up", "returned", "mixed"])
