@@ -13,6 +13,15 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Phase 3M: plan draft 2 (branch `docs/phase-3m-plan`, 5 Dec 2026)
+
+Fable's critique of draft 1 (PR 115) applied in full; §14 of `docs/phase-3m-plan.md` lists each change. Docs only, as before.
+
+- **K2 is now a gate for stage 4a.** A negative fee line fails `store_charges()`'s checks as built (groups + `non_taxable` = total, `non_taxable` ≥ 0) for VAT shops. §3.4 shows two ways that keep every check: way A, fee lines split over the rate groups; way B, a ledger kind.
+- **The fee-line rule sits in `order_charges_guard`:** a charge holding one is voided only under `platform.voiding_order`, or replaced carrying the same fee lines. A deferred check holds the order's fee lines equal to its fee record.
+- **F10 corrected from the as-built callers.** Members are already refused on Moto Mangos orders in `save_order`, `change_rental_dates`, `swap_order_coupon`, `cancel_rental`, `restore_order` and `unreserve_order`; the server is not. A staff price change is a ratio ≤ 100%. Checked: the staff screens call as the member (43 session-client imports); the admin client is used only by `lib/outbox/store.ts`. 3M refuses those edits for the server too, and `restore_order` for everyone.
+- **Other changes:** `accept_request`/`decline_request` moved to `platform`, with `marketplace_api` server only (schema-wide grant test). A request past its deadline is judged by the clock and settled by the next order function. `create_booking` reads the fee rule from `markets`. Stage 4 is split into 4a and 4b. §12 now has 23 questions.
+
 ## Phase 3M: plan draft 1 (branch `docs/phase-3m-plan`, 5 Dec 2026)
 
 From `origin/main` at `5d5babf`. **Docs only:** no code, no migration, no local stack, nothing run against staging or live. New `docs/phase-3m-plan.md`: scope, the fee (Mark's rules restated for this plan: 10% of everything booked through Moto Mangos at booking, extras included, deposit never, later extensions arranged with the shop carry no fee, half-up to a whole unit, a standard receipt), data model and eight migrations, RLS and what a shop may do on a Moto Mangos order, Neon, lock order (no new class), thirteen stages with model and accept tests, screens, races, risks, and 18 questions for Mark.
