@@ -110,7 +110,7 @@ const timeline: Timeline = {
 };
 
 function render(
-  over: { canEdit?: boolean; initialWide?: boolean } = {},
+  over: { canEdit?: boolean; initialWide?: boolean; timeline?: Timeline; now?: number } = {},
   locale: "en" | "th" = "en",
 ) {
   return renderToStaticMarkup(
@@ -124,7 +124,7 @@ function render(
     >
       <Gantt
         slug="bsr"
-        timeline={timeline}
+        timeline={over.timeline ?? timeline}
         from={FROM}
         to={FROM + 14 * D}
         days={Array.from({ length: 14 }, (_, i) => ({
@@ -132,7 +132,7 @@ function render(
           start: FROM + i * D,
         }))}
         timeZone="Asia/Bangkok"
-        nowIso={at(FROM + 4 * D + 12 * H)}
+        nowIso={at(over.now ?? FROM + 4 * D + 12 * H)}
         canEdit={over.canEdit ?? true}
         stepMinutes={15}
         initialWide={over.initialWide}
@@ -178,6 +178,39 @@ describe("the unit timeline", () => {
     expect(t).toContain("#14 · Honda Click 160 · short 1 vehicle");
     expect(t).toContain("In repair");
     expect(t).toContain("No vehicle yet");
+  });
+
+  it("draws an overdue rental to now, not to its booked end: due back 09:00, still out at 15:00, drawn to 15:00", () => {
+    const start = FROM + D; // 11 March, midnight in Bangkok
+    const due = start + 9 * H;
+    const now = start + 15 * H;
+    const html = render({
+      initialWide: true,
+      now,
+      timeline: {
+        rows: [
+          row({
+            blocks: [
+              bar({
+                state: "out",
+                overdue: true,
+                startsAt: at(start),
+                endsAt: at(due),
+                blockStart: at(start),
+                blockEnd: at(due),
+              }),
+            ],
+          }),
+        ],
+        unassigned: [],
+      },
+    });
+    const style = html.match(/data-testid="bar-n1"[^>]*style="([^"]*)"/)?.[1] ?? "";
+    const width = Number(style.match(/width:([\d.]+)%/)?.[1]);
+    const span = 14 * D;
+    expect(width).toBeCloseTo(((now - start) / span) * 100, 6);
+    // Its booked times are still what it says in words.
+    expect(html).toContain('data-ends="' + at(due) + '"');
   });
 
   it("renders in Thai", () => {

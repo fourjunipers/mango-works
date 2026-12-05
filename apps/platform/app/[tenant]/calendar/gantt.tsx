@@ -16,6 +16,7 @@ import { ChangeDialogs, type ChangeKind, type ChangeOpen } from "@/components/or
 import { Plate } from "@/components/order/bits";
 import {
   barBox,
+  drawnEnd,
   draggable,
   percentOf,
   planMove,
@@ -243,6 +244,7 @@ export function Gantt(props: GanttProps) {
         row: d.row,
         deltaMs: snappedDelta(d.dx, d.trackWidth, span, props.stepMinutes),
         canEdit: editable,
+        now,
       });
     } else {
       const to = rowUnder(e.clientX, e.clientY);
@@ -282,7 +284,7 @@ export function Gantt(props: GanttProps) {
   // Render functions, not components: a component made inside this one
   // would be a new type on every render and lose the pointer mid-drag.
   const bar = (b: GanttBlock, row: GanttRow) => {
-    const box = barBox(b.startsAt, b.endsAt, props.from, props.to);
+    const box = barBox(b.startsAt, drawnEnd(b, now), props.from, props.to);
     if (!box) return null;
     const active = drag?.bar.blockId === b.blockId && drag.moved;
     const canDrag = editable && draggable(b, props.canEdit);
@@ -351,9 +353,18 @@ export function Gantt(props: GanttProps) {
             data-testid={b.rentalId ? `bar-end-${b.rentalId}` : undefined}
             aria-hidden
             className="absolute inset-y-0 right-0 w-2.5 cursor-ew-resize rounded-r-md bg-primary/40 hover:bg-primary/70"
+            // Move and release stop here (onDown stops the press itself): the
+            // bar has the same handlers, and one release reaching both would
+            // drop the drag twice.
             onPointerDown={(e) => onDown(e, b, row, "end")}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
+            onPointerMove={(e) => {
+              e.stopPropagation();
+              onMove(e);
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              onUp(e);
+            }}
           />
         )}
       </>

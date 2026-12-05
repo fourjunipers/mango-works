@@ -99,6 +99,16 @@ export function barBox(
   return { left, width: Math.max(percentOf(e, from, to) - left, 0.4) };
 }
 
+/**
+ * Where a bar is drawn to (plan §9, "overdue bars to now"): a rental that is
+ * out and past its booked end runs on to now, as the vehicle is still out;
+ * anything else ends at its booked end. Only the drawing: the booked times
+ * stay what the bar says, and what a drag starts from.
+ */
+export function drawnEnd(b: { state: BarState | null; endsAt: string }, nowMs: number): string {
+  return b.state === "out" && Date.parse(b.endsAt) < nowMs ? new Date(nowMs).toISOString() : b.endsAt;
+}
+
 /** A horizontal drag in pixels as time, snapped to the shop's time step. */
 export function snappedDelta(
   dxPx: number,
@@ -250,15 +260,17 @@ export function planResize(input: {
   row: GanttRow;
   deltaMs: number;
   canEdit: boolean;
+  /** Now: an overdue rental's end is drawn at now, so its drag starts there. */
+  now?: number;
 }): DropPlan {
-  const { bar, row, deltaMs, canEdit } = input;
+  const { bar, row, deltaMs, canEdit, now } = input;
   if (deltaMs === 0) return { ok: true, kind: "none" };
   if (!canEdit) return refuse({ reason: "read_only" });
   const b = booking(bar);
   if (!b) return refuse({ reason: "not_movable" });
   const before = b.state === "held" || b.state === "reserved";
   if (!before && b.state !== "out") return refuse({ reason: "not_movable" });
-  const end = Date.parse(bar.endsAt) + deltaMs;
+  const end = Date.parse(now === undefined ? bar.endsAt : drawnEnd(bar, now)) + deltaMs;
   // An out rental is never shortened by drag, however far back it goes.
   if (b.state === "out" && deltaMs < 0) return refuse({ reason: "out_shorter" });
   if (end <= Date.parse(bar.startsAt)) return refuse({ reason: "end_before_start" });

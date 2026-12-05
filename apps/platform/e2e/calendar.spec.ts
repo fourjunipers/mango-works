@@ -296,10 +296,20 @@ test.describe("on a desktop", () => {
     });
     await timelineFrom(page, day);
     const before = await bar(page, a.rentalId).getAttribute("data-ends");
+    // One release on the end handle asks for the order once: the handle's
+    // pointer-up must not reach the bar's too (orderForChange(slug, id)).
+    const orderId = orderIdOf(a.url);
+    let asked = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.headers()["next-action"] && r.postData() === JSON.stringify([BSR, orderId]))
+        asked++;
+    });
 
     await dragEnd(page, a.rentalId, "DEMO-008", 86_400_000);
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByTestId("change-change_dates")).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(asked).toBe(1);
     // Longer: no special-price question, the same % carried: 3 × 350 × 5/7 = 750.
     const preview = sheet.getByTestId("dates-preview");
     await expect(preview).toContainText("500.00");
@@ -423,7 +433,8 @@ test.describe("on a desktop", () => {
           break;
         }
       }
-      test.skip(free === null, "both ADVs are busy now: nothing to swap to");
+      // Never skipped: no other test books an ADV, so a busy one is a fault.
+      expect(free, "an ADV free from now to past the new end, to swap to").not.toBeNull();
       await dragToRow(page, a.rentalId, free!);
       await expect(sheet.getByTestId("change-swap")).toBeVisible();
       // The bike dropped on is the one chosen.
@@ -442,6 +453,8 @@ test.describe("on a desktop", () => {
       await sheet.getByTestId("swap-confirm").click();
       await expect(sheet).toBeHidden();
       await expect(row(page, free!).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
+      // For the CI log: the swap ran (it is never skipped).
+      console.log(`calendar out-rental: swapped rental ${a.rentalId} onto ${free}`);
     } finally {
       await releaseMade();
       release();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  drawnEnd,
   barBox,
   blockInWay,
   dayItems,
@@ -83,6 +84,34 @@ describe("layout", () => {
     expect(rowIndexAt(148, 100, 48, 3)).toBe(1);
     expect(rowIndexAt(99, 100, 48, 3)).toBeNull();
     expect(rowIndexAt(100 + 3 * 48, 100, 48, 3)).toBeNull();
+  });
+});
+
+describe("overdue bars to now (plan §9)", () => {
+  // Due back at 09:00 in Bangkok (02:00 UTC), still out at 15:00 (08:00 UTC).
+  const due = Date.parse("2030-03-10T02:00:00Z");
+  const now = Date.parse("2030-03-10T08:00:00Z");
+
+  it("an out rental past its booked end is drawn to now", () => {
+    expect(drawnEnd({ state: "out", endsAt: at(due) }, now)).toBe(at(now));
+  });
+
+  it("an overdue rental's end, drawn at now, is dragged from now: three hours right asks for now + 3 h", () => {
+    const bar = block({ state: "out", overdue: true, startsAt: at(due - D), endsAt: at(due), blockStart: at(due - D), blockEnd: at(due) });
+    expect(planResize({ bar, row: row({ blocks: [bar] }), deltaMs: 3 * H, canEdit: true, now })).toEqual({
+      ok: true,
+      kind: "extend",
+      orderId: "o1",
+      rentalId: "n1",
+      endsAt: at(now + 3 * H),
+    });
+  });
+
+  it("an out rental not yet due, and anything not out, is drawn to its booked end", () => {
+    expect(drawnEnd({ state: "out", endsAt: at(now + H) }, now)).toBe(at(now + H));
+    expect(drawnEnd({ state: "reserved", endsAt: at(due) }, now)).toBe(at(due));
+    expect(drawnEnd({ state: "returned", endsAt: at(due) }, now)).toBe(at(due));
+    expect(drawnEnd({ state: null, endsAt: at(due) }, now)).toBe(at(due));
   });
 });
 
