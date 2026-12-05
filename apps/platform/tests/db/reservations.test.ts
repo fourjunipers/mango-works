@@ -39,6 +39,7 @@ import {
   sql,
   sqlAs,
   sqlBackground,
+  sqlValue,
   type TestTenant,
   type TestUser,
   until,
@@ -1882,16 +1883,35 @@ describe("lock order", () => {
   }, 60_000);
 
   it("a block moved from one unit to another takes the two unit locks in key order, not in id order", async () => {
-    // Two units whose ids and lock keys sort opposite ways.
+    // Two units whose ids and lock keys sort opposite ways (issue 120). The
+    // query is read with sqlValue(), so a psql failure is reported as one
+    // and never taken for "no such pair". Among 8 random ids the two orders
+    // agree on every pair about once in 40,320 tries: then one more unit is
+    // added and the units asked again, so the test always has its pair.
     const bike = await vehicle(8);
-    const pair = sql(`
-      select a.id || ' ' || b.id
-      from platform.units a, platform.units b
-      where a.product_id = '${bike.id}' and b.product_id = '${bike.id}'
-        and a.id < b.id and hashtext(a.id::text) > hashtext(b.id::text)
-      limit 1;
-    `).out;
-    expect(pair, "no such pair among 8 units").not.toBe("");
+    let pair = "";
+    for (let added = 0; pair === "" && added < 8; added++) {
+      if (added > 0) {
+        const more = await service
+          .from("units")
+          .insert({
+            tenant_id: shop.id,
+            product_id: bike.id,
+            location_id: shop.locationId,
+            plate: `BK-${tag}-${++counter}`,
+          })
+          .select("id");
+        if (more.error) throw more.error;
+      }
+      pair = sqlValue(`
+        select a.id || ' ' || b.id
+        from platform.units a, platform.units b
+        where a.product_id = '${bike.id}' and b.product_id = '${bike.id}'
+          and a.id < b.id and hashtext(a.id::text) > hashtext(b.id::text)
+        limit 1;
+      `);
+    }
+    expect(pair, "no pair whose ids and lock keys sort opposite ways").not.toBe("");
     const [lowId, highId] = pair.split(" ");
     // By key, highId comes first. By id, lowId would.
     const block = await exactlyOne(
