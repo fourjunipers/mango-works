@@ -1001,7 +1001,8 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
   // refusal doesn't apply to it. When a draft with a coupon becomes a
   // booking for a returning customer, the bigger discount wins at that
   // point and the booking charge's returning_discount_at_booking matches.
-  // A confirmation of today's behaviour: no draft code was changed.
+  // A confirmation of today's behaviour: no draft code was changed. "That
+  // point" is when the draft is saved: Reserve keeps the saved decision.
 
   /** A fixed coupon for staff bookings, not combined with the returning discount. */
   async function fixedOff(amount: number) {
@@ -1075,15 +1076,22 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     }
   });
 
-  it("a draft with a ฿50 coupon saved before the customer returned a rental, reserved after: the bigger discount at booking is the returning one (฿540)", async () => {
+  // Known limit (Mark, 5 Dec 2026; plan §5.1): a draft's discount is
+  // decided when the draft is saved, and Reserve keeps it. A customer who
+  // becomes returning in between does not get the returning discount at
+  // Reserve (issue 119 proposes that Reserve decide again).
+  it("a draft with a ฿50 coupon saved before the customer returned a rental, reserved after: the draft's saved decision stands (the coupon, ฿550)", async () => {
     await settings(coupons);
     try {
       const [code, who] = await Promise.all([fixedOff(thb(50)), customer(shop)]);
       const orderId = await draftWith(who, { product: bike.id, ...twoDaysFrom(ahead(0)) }, code);
+      // Saved for a new customer: the coupon is the only discount.
+      expect(orderTotal(orderId)).toBe(thb(550));
+      expect(flagOf(orderId)).toEqual([false]);
       await returnedOnce(who);
       await reserveDraftOf(orderId);
-      expect(orderTotal(orderId)).toBe(thb(540));
-      expect(flagOf(orderId)).toEqual([true]);
+      expect(orderTotal(orderId)).toBe(thb(550));
+      expect(flagOf(orderId)).toEqual([false]);
     } finally {
       await settings({ returning_enabled: false, coupons_enabled: false });
     }
