@@ -17,6 +17,7 @@ import {
 } from "./booking-inputs";
 import {
   codeGiven,
+  completedRentalsOf,
   couponOutcomeOf,
   couponRequestOf,
   couponUseOf,
@@ -108,11 +109,11 @@ export type OnlineBookingRequest = {
   /** The coupon code the customer typed. Empty: none. */
   couponCode?: string | null;
   /**
-   * Rentals this customer has completed at this shop, for the
-   * returning-customer discount, and who they are: the order's customer,
-   * whose use a coupon's is. From the server, never the browser.
+   * The order's customer, whose use a coupon's is. From the server, never
+   * the browser. Their completed rentals, for the returning-customer
+   * discount, are read here from the database (customer_completed_rentals(),
+   * stage 12); no caller sends a count.
    */
-  completedRentals?: number;
   customerId?: string | null;
 };
 
@@ -175,7 +176,7 @@ export type OnlineBookingAnswer =
 
 /**
  * The database calls this needs: three reads, a fourth when a code was
- * given, and create_order().
+ * given, a fifth when a customer was, and create_order().
  */
 export type OnlineDb = {
   rpc(
@@ -184,6 +185,7 @@ export type OnlineDb = {
       | "availability"
       | "pricing_inputs"
       | "coupon_inputs"
+      | "customer_completed_rentals"
       | "create_order",
     args: Record<string, unknown>,
   ): PromiseLike<{
@@ -222,6 +224,7 @@ async function read<T>(
     throw Object.assign(new Error(error.message), { code: error.code });
   return data as T;
 }
+
 
 /**
  * The first extra line above the most the shop allows with its vehicle, or
@@ -326,7 +329,7 @@ export async function bookOnline(
   const productIds = [...new Set(request.lines.map((line) => line.productId))];
 
   // The reads. None takes a lock; create_order() checks stock again under its own.
-  const [inputs, availability, pricing, coupon] = await Promise.all([
+  const [inputs, availability, pricing, coupon, completedRentals] = await Promise.all([
     read<BookingInputs>(db, "booking_inputs", {
       p_tenant_id: request.tenantId,
       p_location_id: request.locationId,
@@ -351,6 +354,8 @@ export async function bookOnline(
           customerId: request.customerId,
         })
       : Promise.resolve<CouponInputs | null>(null),
+    // The customer's completed rentals, from real orders (stage 12).
+    completedRentalsOf(db, request.tenantId, request.customerId),
   ]);
 
   // The most per vehicle (product_extras.max_quantity), before anything
@@ -404,7 +409,7 @@ export async function bookOnline(
     channel: request.channel,
     code: request.couponCode,
     coupon,
-    completedRentals: request.completedRentals,
+    completedRentals,
   });
   if (discounts.decision.outcome === "refused") {
     return {

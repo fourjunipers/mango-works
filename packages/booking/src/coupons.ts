@@ -211,7 +211,11 @@ export type DiscountsAsked = {
   code?: string | null;
   /** What readCoupon() answered for that code. */
   coupon?: CouponInputs | null;
-  /** Rentals this customer has completed here. Worked out from real orders in stage 7; an input until then. */
+  /**
+   * Rentals this customer has completed here: completedRentalsOf()'s count
+   * from real orders (stage 12). A re-price passes what the booking had
+   * (lib/order-changes.ts), never a fresh count.
+   */
   completedRentals?: number;
 };
 
@@ -313,4 +317,42 @@ export function couponRequestOf(use: CouponUse) {
     coupon_id: use.couponId,
     amount: use.amount.toString(),
   };
+}
+
+/** The one call completedRentalsOf() makes. */
+export type CompletedRentalsDb = {
+  rpc(
+    fn: "customer_completed_rentals",
+    args: { p_tenant_id: string; p_customer_id: string },
+  ): PromiseLike<{
+    data: unknown;
+    error: { code?: string; message: string } | null;
+  }>;
+};
+
+/**
+ * The customer's completed rentals at the shop (plan §3.1, §5.1): what
+ * customer_completed_rentals() counts from real orders. No customer: 0, and
+ * nothing is read. A customer the shop doesn't have is thrown, never
+ * booked. The caller's client: the server for bookOnline(), the member for
+ * lib/staff-booking.ts (owners, managers and staff may ask).
+ */
+export async function completedRentalsOf(
+  db: CompletedRentalsDb,
+  tenantId: string,
+  customerId: string | null | undefined,
+): Promise<number> {
+  if (!customerId) return 0;
+  const { data, error } = await db.rpc("customer_completed_rentals", {
+    p_tenant_id: tenantId,
+    p_customer_id: customerId,
+  });
+  if (error)
+    throw Object.assign(new Error(error.message), { code: error.code });
+  const answer = data as
+    | { ok: true; completed_rentals: number }
+    | { ok: false; reason: string };
+  if (!answer.ok)
+    throw new Error(`customer_completed_rentals: ${answer.reason}`);
+  return answer.completed_rentals;
 }

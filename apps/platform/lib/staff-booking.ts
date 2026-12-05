@@ -22,6 +22,7 @@ import {
 import type { BookingInputs } from "./booking-inputs";
 import {
   codeGiven,
+  completedRentalsOf,
   couponOutcomeOf,
   couponRequestOf,
   discountRequestOf,
@@ -72,6 +73,7 @@ export type StaffDb = {
       | "pricing_inputs"
       | "booking_inputs"
       | "coupon_inputs"
+      | "customer_completed_rentals"
       | "create_order"
       | "hold_order"
       | "reserve_order"
@@ -266,11 +268,6 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
    * the database checks again.
    */
   priceChanges?: readonly PriceChange[];
-  /**
-   * Rentals this customer has completed here, for the returning-customer
-   * discount. Worked out from real orders in stage 7; an input until then.
-   */
-  completedRentals?: number;
   /** The moment the booking is made. */
   now?: Date;
 };
@@ -495,7 +492,7 @@ async function planOnce(
 > {
   if (booking.lines.length === 0) throw new RangeError("No lines to book");
   const productIds = [...new Set(booking.lines.map((line) => line.productId))];
-  const [inputs, pricing, coupon] = await Promise.all([
+  const [inputs, pricing, coupon, completedRentals] = await Promise.all([
     read<BookingInputs>(db, "booking_inputs", {
       p_tenant_id: tenantId,
       p_location_id: booking.locationId,
@@ -510,6 +507,9 @@ async function planOnce(
           customerId: booking.customerId,
         })
       : Promise.resolve<CouponInputs | null>(null),
+    // The order's customer's completed rentals, from real orders (stage
+    // 12), for the returning-customer discount. No customer: 0.
+    completedRentalsOf(db, tenantId, booking.customerId),
   ]);
 
   const now = booking.now ?? new Date();
@@ -532,7 +532,7 @@ async function planOnce(
     channel: booking.channel,
     code: booking.couponCode,
     coupon,
-    completedRentals: booking.completedRentals,
+    completedRentals,
   });
   // A product with no price can't be planned (planBookedCharges() throws
   // on it when no coupon was judged): answered before.
