@@ -17,7 +17,7 @@
  * own demo bookings, which lie in the next three weeks.
  *
  * The seed (`scripts/seed.mts`) owns the Honda Wave 125i (DEMO-021 to
- * DEMO-023): its demo orders in every status. No browser test may use it.
+ * DEMO-026): its demo orders in every status. No browser test may use it.
  */
 
 /** BSR's demo fleet (scripts/demo/bsr-fleet.csv): model → plates. */
@@ -34,7 +34,7 @@ export const SEED_FLEET: Record<string, readonly string[]> = {
   "Honda CB500X (2022-2023)": ["DEMO-019"],
   // The Forza has no plate in the demo (its unit is found by frame number).
   "Honda Forza 350": [],
-  "Honda Wave 125i": ["DEMO-021", "DEMO-022", "DEMO-023"],
+  "Honda Wave 125i": ["DEMO-021", "DEMO-022", "DEMO-023", "DEMO-024", "DEMO-025", "DEMO-026"],
 };
 
 /** The seed's own: its demo orders in every status. */
@@ -73,6 +73,8 @@ export const CLAIMS: Record<string, Claim> = {
   "scan.spec.ts": { reads: ["DEMO-006"] },
   // New order's price fields, with no booking.
   "order-follow-ups.spec.ts": { reads: ["Honda Click 160"] },
+  // Reads what the seed left: its orders in every status.
+  "demo-seed.spec.ts": { reads: ["Honda Wave 125i"] },
 };
 
 /** Plates a claim stands for (a model's name: all of its plates). */

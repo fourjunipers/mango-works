@@ -1,12 +1,14 @@
 /**
  * Demo data for the platform: two shops in different countries, one user per
  * role, one user who works in both shops, a platform admin, and (Phase 1a)
- * BSR's location details plus 20 demo bikes read from scripts/demo/bsr-fleet.csv
+ * BSR's location details plus 26 demo bikes read from scripts/demo/bsr-fleet.csv
  * through the same CSV reader and checks the import screen uses, BSR tax and
  * insurance records in every state, a third shop with 150 bikes in 5
- * models for trying the fleet list at size, and (Phase 2 stage 11) BSR's
+ * models for trying the fleet list at size, (Phase 2 stage 11) BSR's
  * demo bookings: prices, extras, two coupons, bookings, a shortage and a
- * hold, made through the database's functions as signed-in members.
+ * hold, and (Phase 3 stage 12) BSR's demo orders in every status on its
+ * six Honda Wave 125i (seedBsrOrderStatuses()), all made through the
+ * database's functions as signed-in members.
  *
  *   npm run seed -w @mango/platform            local Supabase
  *   npm run seed:staging -w @mango/platform    mango-works-staging
@@ -28,6 +30,9 @@ import {
   fromLocalInput,
 } from "../lib/shop-time.ts";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
+import { bookAsStaff, type StaffDb } from "../lib/staff-booking.ts";
+import { changeContext, repriceBooking } from "../lib/order-changes.ts";
+import type { Db as OrderDb } from "../lib/order-calls.ts";
 
 const staging = process.argv.includes("--staging");
 
@@ -625,21 +630,23 @@ async function seedBsrRenewals(tenantId: string) {
  * hold is live, since a hold runs out within the hour (re-run the seed just
  * before trying holds).
  */
+/** A demo member signed in through the publishable key, on the platform schema. */
+async function signedInAs(email: string) {
+  const client = createClient(url!, publishableKey!, {
+    auth,
+    db: { schema: "platform" },
+  });
+  const { error } = await client.auth.signInWithPassword({
+    email,
+    password: password!,
+  });
+  if (error) throw error;
+  return client;
+}
+
 async function seedBsrBookings(tenantId: string, locationId: string) {
-  const signedIn = async (email: string) => {
-    const client = createClient(url!, publishableKey!, {
-      auth,
-      db: { schema: "platform" },
-    });
-    const { error } = await client.auth.signInWithPassword({
-      email,
-      password: password!,
-    });
-    if (error) throw error;
-    return client;
-  };
-  const owner = await signedIn("owner@bsr.demo.test");
-  const staff = await signedIn("staff@bsr.demo.test");
+  const owner = await signedInAs("owner@bsr.demo.test");
+  const staff = await signedInAs("staff@bsr.demo.test");
   const must = <T,>(
     answer: { data: T; error: { message: string } | null },
     what: string,
@@ -662,7 +669,11 @@ async function seedBsrBookings(tenantId: string, locationId: string) {
   const nameOf = new Map(
     vehicles.map((v) => [v.id as string, v.name as string]),
   );
-  const vehicleIds = new Set(nameOf.keys());
+  // The Wave is the order-status demo's own (seedBsrOrderStatuses()):
+  // never one of these two, whatever its count.
+  const vehicleIds = new Set(
+    [...nameOf.keys()].filter((id) => nameOf.get(id) !== STATUS_MODEL),
+  );
   const units = must(
     await owner
       .from("units")
@@ -1026,6 +1037,317 @@ async function seedBigFleet(tenantId: string, approved: CatalogRow[]) {
   console.log("  big fleet  150 demo bikes in 5 models (fake BIG- plates)");
 }
 
+/** The model the order-status demo books, and no browser test (e2e/fleet-claims.ts). */
+const STATUS_MODEL = "Honda Wave 125i";
+
+/**
+ * Phase 3 stage 12: BSR's demo orders in every status, on its six Honda
+ * Wave 125i (DEMO-021 to DEMO-026), which nothing else books: the other
+ * demo bookings pick two other models, and no browser test may use the
+ * Wave (e2e/fleet-claims.ts). Through the app's own booking code
+ * (bookAsStaff(), so every order is priced with its booking charge) and
+ * the order functions, as BSR's staff and owner; never a direct write.
+ *
+ *   Order (stored · shown)        Customer          What
+ *   booked · reserved             Anna Demo         days 4-6, coupon WELCOME10 (10% off)
+ *   draft                         Ben Demo          days 14-16, holds nothing
+ *   new · held                    Chai Demo         days 20-22, held for the shop's hold time
+ *   booked · picked up            Dao Demo          from an hour ago for two days, out
+ *   booked · picked up, overdue   Eve Demo          three days ago to yesterday, still out
+ *   booked · returned             Fern Demo         picked up and brought back early today
+ *   booked · reserved             Fern Demo         days 24-26: 10% returning-customer discount
+ *   archived                      Gus Demo          returned, paid in cash, archived
+ *   canceled                      Hana Demo         days 12-13, cancelled at the shop's request
+ *   booked · mixed                Ivan Demo         one bike out now, one reserved for days 8-10
+ *   booked, one rental canceled   Jon Demo          two bikes days 30-32, one taken off
+ *
+ * The returning-customer discount is switched on (10% after one completed
+ * rental) so Fern's second order shows it; WELCOME10 is the counter's coupon
+ * from seedBsrBookings(). Not seeded: `requested` (a Moto Mangos request,
+ * Phase 3M) and an online hold cancelled as `expired` (online channels only).
+ *
+ * Safe to run again: the orders are made once (when no rental books the
+ * Wave yet). A hold runs out within the hour; on a later run, when Chai's
+ * order is no longer held, it is held again (hold_order(): a draft can be
+ * held again), so the demo always has one live hold after a run.
+ */
+async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
+  const owner = await signedInAs("owner@bsr.demo.test");
+  const staff = await signedInAs("staff@bsr.demo.test");
+  const must = <T,>(
+    answer: { data: T; error: { message: string } | null },
+    what: string,
+  ): T => {
+    if (answer.error) fail(`${what}: ${answer.error.message}`);
+    return answer.data;
+  };
+  const ok = <T extends Record<string, unknown>>(data: unknown, what: string): T => {
+    const answer = data as { ok?: boolean; reason?: string } | null;
+    if (!answer?.ok) fail(`${what}: ${JSON.stringify(answer)}`);
+    return answer as T;
+  };
+  const call = async <T extends Record<string, unknown>>(
+    client: typeof staff,
+    fn: string,
+    args: Record<string, unknown>,
+  ): Promise<T> =>
+    ok<T>(
+      must(await client.rpc(fn as never, { p_tenant_id: tenantId, ...args } as never), fn),
+      fn,
+    );
+
+  const wave = must(
+    await atMostOne(
+      owner
+        .from("products")
+        .select("id")
+        .eq("tenant_id", tenantId)
+        .eq("name", STATUS_MODEL)
+        .is("retired_at", null),
+    ),
+    STATUS_MODEL,
+  );
+  if (!wave) fail(`${STATUS_MODEL} missing: seed the fleet first`);
+  const productId = wave.id as string;
+
+  // A price by the day where it has none, and the returning-customer
+  // discount on: 10% once a customer has one completed rental.
+  const priced = must(
+    await owner
+      .from("product_pricing")
+      .select("pricing_method")
+      .eq("tenant_id", tenantId)
+      .eq("product_id", productId),
+    "Wave price",
+  )!;
+  if (!priced.some((p) => p.pricing_method !== null))
+    must(
+      await owner.rpc("save_product_pricing", {
+        p_product_id: productId,
+        p_settings: { pricing_method: "per_period", price_amount: "20000", price_period: "day" },
+      }),
+      "save_product_pricing",
+    );
+  must(
+    await owner.rpc("save_pricing_settings", {
+      p_tenant_id: tenantId,
+      p_settings: {
+        returning_enabled: true,
+        returning_percent_bp: 1000,
+        returning_rentals_needed: 1,
+      },
+    }),
+    "save_pricing_settings",
+  );
+
+  // Times on the location's clock: days at 10:00, and "now" to the minute.
+  const where = must(
+    await exactlyOne(owner.from("locations").select("timezone").eq("id", locationId)),
+    "location",
+  )!;
+  const zone = where.timezone as string;
+  const today = dateInZone(new Date(), zone);
+  const day = (n: number) => {
+    const d = addCalendarDays(today, n);
+    const pad = (v: number) => String(v).padStart(2, "0");
+    const at = fromLocalInput(`${d.year}-${pad(d.month)}-${pad(d.day)}T10:00`, zone);
+    if (!at) fail(`no 10:00 on day ${n} in ${zone}`);
+    return at;
+  };
+  const minute = 60_000;
+  const nowish = Math.floor(Date.now() / minute) * minute;
+  const fromNow = (minutes: number) => new Date(nowish + minutes * minute);
+
+  const customer = async (name: string, phone: string) =>
+    (
+      await call<{ id: string }>(staff, "save_customer", {
+        p_customer: { full_name: name, phone },
+      })
+    ).id;
+  // Orders out now each name their own bike, so no two pickups meet on
+  // one; later ones let the database choose.
+  const waveUnits = must(
+    await owner
+      .from("units")
+      .select("id, plate")
+      .eq("tenant_id", tenantId)
+      .eq("product_id", productId)
+      .order("plate"),
+    "Wave units",
+  )!;
+  const bike = (plate: string) => {
+    const unit = waveUnits.find((u) => u.plate === plate);
+    if (!unit) fail(`${plate} missing`);
+    return unit.id as string;
+  };
+  type Line = { start: Date; end: Date; plate?: string };
+  const book = async (
+    who: string,
+    lines: Line[],
+    options: { hold?: boolean; draft?: boolean; coupon?: string } = {},
+  ) => {
+    const answer = await bookAsStaff(staff as unknown as StaffDb, tenantId, {
+      channel: "walk_in",
+      customerId: who,
+      locationId,
+      hold: options.hold,
+      draft: options.draft,
+      couponCode: options.coupon ?? null,
+      lines: lines.map((l) => ({
+        productId,
+        start: l.start,
+        end: l.end,
+        quantity: 1,
+        ...(l.plate ? { unitIds: [bike(l.plate)] } : {}),
+      })),
+    });
+    if (!answer.ok) fail(`demo order: ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const pickUp = (orderId: string, rentalIds?: string[]) =>
+    call(staff, "pick_up", {
+      p_order_id: orderId,
+      p_request: rentalIds ? { rental_ids: rentalIds } : null,
+    });
+  const giveBack = (orderId: string, rentalId: string) =>
+    call(staff, "return_rental", { p_order_id: orderId, p_rental_id: rentalId, p_request: {} });
+
+  const holdLive = async (orderId: string) => {
+    const order = must(
+      await exactlyOne(
+        owner.from("orders").select("status, hold_expires_at").eq("id", orderId),
+      ),
+      "held order",
+    )!;
+    return (
+      order.status === "new" &&
+      order.hold_expires_at !== null &&
+      Date.parse(order.hold_expires_at as string) > Date.now()
+    );
+  };
+
+  const already = must(
+    await owner
+      .from("rentals")
+      .select("order_id, orders!inner(customer_id, customers!inner(full_name))")
+      .eq("tenant_id", tenantId)
+      .eq("product_id", productId)
+      .eq("orders.customers.full_name", "Chai Demo")
+      .limit(1),
+    "demo orders",
+  )!;
+  const anyWave = must(
+    await owner.from("rentals").select("id").eq("tenant_id", tenantId).eq("product_id", productId).limit(1),
+    "Wave rentals",
+  )!;
+  if (anyWave.length > 0) {
+    // Made on an earlier run: only the hold, held again when it ran out.
+    const heldOrder = already[0]?.order_id as string | undefined;
+    let note = "already there";
+    if (heldOrder && !(await holdLive(heldOrder))) {
+      const answer = must(
+        await staff.rpc("hold_order", { p_tenant_id: tenantId, p_order_id: heldOrder }),
+        "hold_order",
+      ) as { ok: boolean; reason?: string };
+      note = answer.ok ? "already there, Chai's hold made again" : `already there (hold again: ${answer.reason})`;
+    }
+    await owner.auth.signOut();
+    await staff.auth.signOut();
+    console.log(`  orders  demo orders in every status ${note}`);
+    return;
+  }
+
+  // booked · reserved, with the counter's coupon.
+  const anna = await customer("Anna Demo", "+66 81 000 0001");
+  await book(anna, [{ start: day(4), end: day(6) }], { coupon: "WELCOME10" });
+  // draft: lines kept, nothing held.
+  const ben = await customer("Ben Demo", "+66 81 000 0002");
+  await book(ben, [{ start: day(14), end: day(16) }], { draft: true });
+  // new · held for the shop's hold time.
+  const chai = await customer("Chai Demo", "+66 81 000 0003");
+  await book(chai, [{ start: day(20), end: day(22) }], { hold: true });
+  // booked · picked up: out now, back in two days.
+  const dao = await customer("Dao Demo", "+66 81 000 0004");
+  const out = await book(dao, [{ start: fromNow(-60), end: fromNow(2 * 24 * 60), plate: "DEMO-021" }]);
+  await pickUp(out.booking_id);
+  // booked · picked up and overdue: due back yesterday, still out.
+  const eve = await customer("Eve Demo", "+66 81 000 0005");
+  const late = await book(eve, [{ start: day(-3), end: day(-1), plate: "DEMO-022" }]);
+  await pickUp(late.booking_id);
+  // booked · returned: brought back early today.
+  const fern = await customer("Fern Demo", "+66 81 000 0006");
+  const back = await book(fern, [{ start: fromNow(-180), end: fromNow(180), plate: "DEMO-023" }]);
+  await pickUp(back.booking_id);
+  await giveBack(back.booking_id, back.lines[0].rental_ids[0]);
+  // Fern again: one completed rental, so 10% off as a returning customer.
+  const again = await book(fern, [{ start: day(24), end: day(26) }]);
+  // No coupon on it: its only discount is the returning customer's.
+  if (again.quote.totals.discount <= BigInt(0))
+    fail("Fern's second order took no returning-customer discount");
+  // archived: returned, paid, archived.
+  const gus = await customer("Gus Demo", "+66 81 000 0007");
+  const done = await book(gus, [{ start: fromNow(-150), end: fromNow(150), plate: "DEMO-024" }]);
+  await pickUp(done.booking_id);
+  await giveBack(done.booking_id, done.lines[0].rental_ids[0]);
+  const view = await call<{ money: { balance: number } }>(staff, "order_view", {
+    p_order_id: done.booking_id,
+  });
+  if (view.money.balance > 0)
+    await call(staff, "record_payment", {
+      p_payment: {
+        order_id: done.booking_id,
+        amount: view.money.balance,
+        method: "cash",
+        kind: "payment",
+        idempotency_key: randomUUID(),
+      },
+    });
+  await call(owner, "archive_order", { p_order_id: done.booking_id });
+  // canceled at the shop's request.
+  const hana = await customer("Hana Demo", "+66 81 000 0008");
+  const gone = await book(hana, [{ start: day(12), end: day(13) }]);
+  await call(staff, "cancel_order", {
+    p_order_id: gone.booking_id,
+    p_cancelled_by: "customer",
+    p_cancel_reason: "customer_request",
+  });
+  // booked · mixed: one bike out, one reserved later.
+  const ivan = await customer("Ivan Demo", "+66 81 000 0009");
+  const mixed = await book(ivan, [
+    { start: fromNow(-120), end: fromNow(24 * 60), plate: "DEMO-025" },
+    { start: day(8), end: day(10) },
+  ]);
+  await pickUp(mixed.booking_id, mixed.lines[0].rental_ids);
+  // A booked order with one of its two rentals canceled.
+  const jon = await customer("Jon Demo", "+66 81 000 0010");
+  const two = await book(jon, [
+    { start: day(30), end: day(32) },
+    { start: day(30), end: day(32) },
+  ]);
+  // As the order page's Cancel does: the booking re-priced on what is left.
+  const ctx = await changeContext(staff as unknown as OrderDb, tenantId, two.booking_id);
+  if (!("rentals" in ctx)) fail(`Jon's order: ${JSON.stringify(ctx)}`);
+  const cancelled = two.lines[1].rental_ids[0];
+  const built = await repriceBooking(ctx, { cancel: [cancelled] });
+  if (!built.ok) fail(`Jon's re-price: ${JSON.stringify(built)}`);
+  const { replace, charges, couponAmount } = built.repriced;
+  await call(staff, "cancel_rental", {
+    p_order_id: two.booking_id,
+    p_rental_id: cancelled,
+    p_request: {
+      replace,
+      charges,
+      ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+    },
+  });
+
+  await owner.auth.signOut();
+  await staff.auth.signOut();
+  console.log(
+    `  orders  11 demo orders in every status on the ${STATUS_MODEL} (reserved with WELCOME10, draft, held, picked up, overdue, returned, returning discount, archived, cancelled, mixed, one rental cancelled)`,
+  );
+}
+
 async function main() {
   console.log(`Seeding ${staging ? "STAGING" : "local"}: ${url}`);
 
@@ -1085,6 +1407,7 @@ async function main() {
   await seedBsrFleet(bsr, locationId, approved);
   await seedBsrRenewals(bsr);
   await seedBsrBookings(bsr, locationId);
+  await seedBsrOrderStatuses(bsr, locationId);
   await seedBigFleet(tenantIds.get("big-fleet")!, approved);
 
   console.log("Done. Every demo user's password is DEMO_PASSWORD.");
