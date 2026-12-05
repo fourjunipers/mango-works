@@ -106,7 +106,7 @@ async function reserveOne(
   return placeOrder(page, "Reserve");
 }
 
-test("full lifecycle: new → reserved → picked up → returned → archived", async ({
+test("Phase 3 accept: full new → returned lifecycle in Playwright: new → reserved → picked up → returned → archived", async ({
   page,
 }, info) => {
   test.setTimeout(150_000);
@@ -173,7 +173,7 @@ test("full lifecycle: new → reserved → picked up → returned → archived",
   await shot(page, "order-archived-en", info.project.name);
 });
 
-test("an overlap is refused in words with the other order's number", async ({
+test("Phase 3 accept: an overlap is refused with a clear message: in words, with the other order's number", async ({
   page,
 }) => {
   test.setTimeout(120_000);

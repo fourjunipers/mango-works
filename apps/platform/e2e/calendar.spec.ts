@@ -234,7 +234,7 @@ test.describe("on a desktop", () => {
     await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toHaveCount(0);
   });
 
-  test("a drop on a taken slot is refused in words naming the booking in the way, and the bar stays", async ({
+  test("Phase 3 accept: an overlap is refused with a clear message: a drop on a taken slot, in words naming the booking in the way, and the bar stays", async ({
     page,
   }) => {
     test.setTimeout(150_000);
@@ -286,7 +286,7 @@ test.describe("on a desktop", () => {
     await expect(bar(page, a.rentalId)).toHaveAttribute("data-ends", end!);
   });
 
-  test("extend by drag before pickup: Change dates re-prices, a special price carries onto the longer rental", async ({
+  test("Phase 3 accept: drag-extend re-prices: before pickup, Change dates re-prices, a special price carries onto the longer rental", async ({
     page,
   }) => {
     test.setTimeout(150_000);
@@ -379,7 +379,7 @@ test.describe("on a desktop", () => {
     await expect(bar(page, a.rentalId)).toHaveAttribute("data-ends", before!);
   });
 
-  test("an out rental: extend by drag with its price, then reassign by drag to another model (a swap at a different price)", async ({
+  test("Phase 3 accept: drag-extend re-prices: an out rental extended by drag with its price, then reassigned by drag to another model (a swap at a different price)", async ({
     page,
   }) => {
     test.setTimeout(4 * 60_000);

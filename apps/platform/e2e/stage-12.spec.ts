@@ -90,7 +90,7 @@ test.afterEach(async () => {
   }
 });
 
-test("Uses per customer: saved on the coupon form, shown again, cleared, and in History; in Thai", async ({
+test("Stage 12 accept: \"Uses per customer\" on the form: saved, shown again, cleared, and in History; in Thai", async ({
   page,
 }, info) => {
   test.setTimeout(150_000);
@@ -272,7 +272,7 @@ async function customerWithReturnedRental(
   return customer.id;
 }
 
-test("the returning-customer discount on New order comes from the customer's real orders; in Thai", async ({
+test("Stage 12 accept: returning discount from real orders: on New order, from the customer's completed rentals; in Thai", async ({
   page,
 }, info) => {
   await withShopSettings(demo.bsrOwner, BSR, async () => {
@@ -370,7 +370,7 @@ test("the returning-customer discount on New order comes from the customer's rea
   });
 });
 
-test("a service on an order can't be deleted: the refusal says why and offers Retire; retired, it can be brought back; in Thai", async ({
+test("Stage 12 accept: Retire offered for a reserved service: it can't be deleted, the refusal says why and offers Retire; retired, it can be brought back; in Thai", async ({
   page,
 }, info) => {
   test.setTimeout(150_000);
