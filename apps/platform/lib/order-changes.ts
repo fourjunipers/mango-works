@@ -1538,10 +1538,11 @@ export async function repriceBooking(
     coupon_id: string | null;
     customer_id: string | null;
     channel: string;
+    status: string;
   }>(
     ctx.db
       .from("orders")
-      .select("coupon_id, customer_id, channel")
+      .select("coupon_id, customer_id, channel, status")
       .eq("tenant_id", ctx.tenantId)
       .eq("id", ctx.orderId),
   );
@@ -1600,9 +1601,11 @@ export async function repriceBooking(
   // Case 5 (Mark, 5 Dec 2026, option A): the booking took the returning
   // discount, so a coupon given now that can't be combined with it is
   // refused, whichever would be bigger; the order keeps the discount.
-  // swap_order_coupon() refuses it too.
+  // swap_order_coupon() refuses it too. Not on a draft: it is not a booking
+  // yet, and its coupon is decided when it is booked.
   if (
     change.couponCode !== undefined &&
+    order?.status !== "draft" &&
     returning &&
     coupon?.coupon &&
     !coupon.coupon.with_returning_discount

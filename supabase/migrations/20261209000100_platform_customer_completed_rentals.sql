@@ -20,8 +20,9 @@
 -- writes nothing. Who is calling comes from read_role() (app_uid() and
 -- app_role(), decision 43), as the stage 7 reads do.
 --
--- 2. below: swap_order_coupon() refuses a coupon that can't be combined
--- with the returning-customer discount the booking took.
+-- It also adds platform_private.took_returning_discount() and the case 5
+-- refusal in swap_order_coupon() (2. below: a coupon that can't be combined
+-- with the returning-customer discount the booking took; Mark, 5 Dec 2026).
 
 create function platform.customer_completed_rentals(p_tenant_id uuid, p_customer_id uuid)
 returns jsonb
@@ -57,7 +58,9 @@ grant execute on function platform.customer_completed_rentals(uuid, uuid)
 --    the one way a coupon is put on an order after its booking, answers
 --    coupon_not_combinable_with_returning and writes nothing. A coupon that
 --    combines with it, removing a coupon, and any coupon on an order whose
---    booking took no returning discount behave as before.
+--    booking took no returning discount behave as before. A draft is not a
+--    booking yet ("decided at booking" doesn't apply), so the refusal is for
+--    a held order only; a draft's coupon is decided when it is booked.
 --
 --    took_returning_discount(tenant, order): an open booking or month
 --    charge's quote snapshot says the booking took it: version 2 and later
@@ -211,7 +214,8 @@ begin
       -- with it is refused; the order keeps the discount. Read under the
       -- order's row, after the coupon rows; the sub-transaction undoes the
       -- old use given back above, so nothing is written.
-      if not v_coupon.with_returning_discount
+      -- Held orders only: a draft is not a booking yet.
+      if v_status = 'new' and not v_coupon.with_returning_discount
         and platform_private.took_returning_discount(p_tenant_id, p_order_id)
       then
         raise exception 'coupon_not_combinable_with_returning' using errcode = 'P0001';
