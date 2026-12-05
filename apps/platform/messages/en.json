@@ -2283,6 +2283,7 @@
       "coupon_not_valid": "The coupon no longer applies to this order.",
       "coupon_used_up": "The coupon's last use went to another booking.",
       "coupon_refused": "The coupon can't be used for this booking.",
+      "coupon_not_combinable_with_returning": "This order already has the returning-customer discount, and this coupon can't be combined with it. The order keeps the returning-customer discount.",
       "cant_be_priced": "A product on this order has no price yet. Set its price first.",
       "not_listed": "This vehicle isn't listed on Moto Mangos.",
       "cap_reached": "The Moto Mangos limit for this vehicle is reached.",

@@ -38,6 +38,7 @@ export const refusalReasons = [
   "coupon_not_valid",
   "coupon_used_up",
   "coupon_refused",
+  "coupon_not_combinable_with_returning",
   "cant_be_priced",
   "not_listed",
   "cap_reached",

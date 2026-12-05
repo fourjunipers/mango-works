@@ -1597,6 +1597,17 @@ export async function repriceBooking(
         customerId: order?.customer_id ?? null,
       })
     : null;
+  // Case 5 (Mark, 5 Dec 2026, option A): the booking took the returning
+  // discount, so a coupon given now that can't be combined with it is
+  // refused, whichever would be bigger; the order keeps the discount.
+  // swap_order_coupon() refuses it too.
+  if (
+    change.couponCode !== undefined &&
+    returning &&
+    coupon?.coupon &&
+    !coupon.coupon.with_returning_discount
+  )
+    return { ok: false, reason: "coupon_not_combinable_with_returning" };
   const request = discountRequestOf({
     pricing,
     quote: quoteInputFor(pricing, lines),
