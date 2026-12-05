@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { expect as baseExpect, test } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
 import { demo } from "./helpers";
+import { ownVehicle, retireOwned } from "./own-fleet";
 import {
   addProduct,
   BSR,
@@ -28,7 +29,11 @@ import { ownerClient } from "./shop-settings";
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 test.afterEach(async () => {
-  await releaseMade();
+  try {
+    await releaseMade();
+  } finally {
+    await retireOwned();
+  }
 });
 
 const who = (prefix: string) => `${prefix} ${Math.random().toString(36).slice(2, 7)}`;
@@ -57,9 +62,11 @@ test("a staff price change, its reason optional: the line at the price typed, bo
   page,
 }, info) => {
   test.setTimeout(150_000);
+  // Booked on a vehicle of its own (issue 114).
+  const own = await ownVehicle("price change", { perDay: 350, prefix: "OFU" });
   await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
   await newCustomer(page, who("Price change"));
-  await addProduct(page, CLICK);
+  await addProduct(page, own.name);
   const day = farDay();
   await setWhen(page, "Pickup", day, "10:00");
   await setWhen(page, "Return", dayAfter(day, 2), "10:00");
@@ -99,11 +106,11 @@ test("Change bike before pickup: another free bike of the same model, no money m
   page,
 }) => {
   test.setTimeout(150_000);
+  // Three bikes of one model of its own (issue 114): spares to change to.
+  const own = await ownVehicle("change bike", { units: 3, perDay: 350, prefix: "OFU" });
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
   await newCustomer(page, who("Change bike"));
-  // Three priced Click bikes at BSR's one place: spares to change to. A
-  // random far day (farDay()) that no other test books.
-  await addProduct(page, CLICK);
+  await addProduct(page, own.name);
   const day = farDay();
   await setWhen(page, "Pickup", day, "10:00");
   await setWhen(page, "Return", dayAfter(day, 1), "10:00");

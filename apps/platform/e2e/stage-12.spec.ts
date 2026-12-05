@@ -19,6 +19,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { demo } from "./helpers";
+import { ownVehicle, retireOwned } from "./own-fleet";
 import {
   addProduct,
   BSR,
@@ -82,7 +83,11 @@ const acceptNext = (page: Page) =>
   page.once("dialog", (dialog) => void dialog.accept());
 
 test.afterEach(async () => {
-  await releaseMade();
+  try {
+    await releaseMade();
+  } finally {
+    await retireOwned();
+  }
 });
 
 test("Uses per customer: saved on the coupon form, shown again, cleared, and in History; in Thai", async ({
@@ -160,12 +165,6 @@ test("Uses per customer: saved on the coupon form, shown again, cleared, and in 
       });
   }
 });
-
-/**
- * A bike no other browser test books (fleet.spec only opens these pages),
- * one plate per width; the demo gives it no price, so the test gives it one.
- */
-const ADV = "Honda ADV 160";
 
 type OwnerDb = Awaited<ReturnType<typeof ownerClient>>["db"];
 
@@ -278,22 +277,12 @@ test("the returning-customer discount on New order comes from the customer's rea
 }, info) => {
   await withShopSettings(demo.bsrOwner, BSR, async () => {
     const owner = await ownerClient(demo.bsrOwner, BSR);
-    const adv = await owner.db
-      .from("products")
-      .select("id")
-      .eq("tenant_id", owner.tenantId)
-      .eq("name", ADV);
-    if (adv.error || adv.data.length !== 1) throw adv.error ?? new Error(ADV);
-    const priced = await owner.db.rpc("save_product_pricing", {
-      p_product_id: adv.data[0].id,
-      p_settings: {
-        pricing_method: "per_period",
-        price_amount: 30_000,
-        price_period: "day",
-      },
-    } as never);
-    if (priced.error) throw priced.error;
-    const plate = info.project.name === "phone" ? "DEMO-004" : "DEMO-005";
+    // A vehicle of its own at ฿300 a day (issue 114): it is booked from
+    // now, picked up and returned, so no other test may share it, and a
+    // retry makes a new one.
+    const own = await ownVehicle("returning", { perDay: 300, prefix: "S12" });
+    const model = own.name;
+    const plate = own.plates[0];
     const saved = await owner.db.rpc("save_pricing_settings", {
       p_tenant_id: owner.tenantId,
       p_settings: {
@@ -308,7 +297,7 @@ test("the returning-customer discount on New order comes from the customer's rea
     // A new customer: no returning-customer discount on New order.
     await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
     await newCustomer(page, `New ${stamp()}`);
-    await addProduct(page, ADV);
+    await addProduct(page, model);
     const day = farDay();
     await setWhen(page, "Pickup", day, "10:00");
     await setWhen(page, "Return", dayAfter(day, 2), "10:00");
@@ -323,7 +312,7 @@ test("the returning-customer discount on New order comes from the customer's rea
       owner.db,
       owner.tenantId,
       name,
-      adv.data[0].id,
+      own.productId,
       plate,
     );
 
@@ -332,7 +321,7 @@ test("the returning-customer discount on New order comes from the customer's rea
     await page.getByLabel("Find a customer").fill(name);
     await page.getByRole("button", { name: new RegExp(name) }).click();
     await expect(page.getByTestId("new-customer")).toHaveText(name);
-    await addProduct(page, ADV);
+    await addProduct(page, model);
     await setWhen(page, "Pickup", day, "10:00");
     await setWhen(page, "Return", dayAfter(day, 2), "10:00");
     await expect(page.getByTestId("new-returning")).toBeVisible({
@@ -357,10 +346,10 @@ test("the returning-customer discount on New order comes from the customer's rea
     await page.goto(`/${BSR}/new-order`);
     await page.getByLabel("ค้นหาลูกค้า").fill(name);
     await page.getByRole("button", { name: new RegExp(name) }).click();
-    await page.getByLabel("ค้นหาเพื่อเพิ่มสินค้า").fill(ADV);
+    await page.getByLabel("ค้นหาเพื่อเพิ่มสินค้า").fill(model);
     await page
       .getByRole("list", { name: RESULTS_TH })
-      .getByRole("button", { name: new RegExp(ADV) })
+      .getByRole("button", { name: new RegExp(model) })
       .click();
     const words = { date: "วันที่", time: "เวลา" };
     await setWhen(page, "รับรถ", day, "10:00", 0, words);

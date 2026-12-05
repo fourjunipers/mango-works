@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
 import { demo } from "./helpers";
+import { ownVehicle, retireOwned } from "./own-fleet";
 import {
   addProduct,
   bangkokNow,
@@ -22,7 +23,6 @@ import {
   dayAfter,
   farDay,
   FAZZIO,
-  FAZZIO_NOW_LOCK,
   HELMET,
   made,
   newCustomer,
@@ -66,8 +66,13 @@ test.afterEach(async ({ page }, info) => {
       .catch(() => {});
   }
   // The bikes back (lifecycle and others leave nothing out on purpose,
-  // but a test that stops half way would).
-  await releaseMade();
+  // but a test that stops half way would), then the test's own vehicles
+  // retired (own-fleet.ts).
+  try {
+    await releaseMade();
+  } finally {
+    await retireOwned();
+  }
 });
 
 const who = (prefix: string) =>
@@ -113,14 +118,16 @@ test("full lifecycle: new → reserved → picked up → returned → archived",
   await expect(page.getByTestId("order-channel")).toHaveText("Counter");
   await shot(page, "new-order-en", info.project.name);
 
-  // Picked up now: the booking starts at the current step (already begun).
-  // Back two hours later: the bike is free again soon if a run stops half way.
-  // Its own bike per width, so a busy bike never makes it a shortage.
+  // Picked up now: the booking starts at the current step (already begun),
+  // back two hours later. On a vehicle of its own (issue 114), made per
+  // attempt: a retry inside the same half hour never finds the last
+  // attempt's return on the bike, and no other test can book it.
+  const own = await ownVehicle("lifecycle", { perDay: 350, prefix: "ORD" });
   await reserveOne(
     page,
-    CLICK,
+    own.name,
     { ...bangkokNow(30), returnAt: bangkokNow(30, 120) },
-    isPhone(info.project.name) ? "DEMO-006" : "DEMO-007",
+    own.plates[0],
   );
   await expect(status(page)).toHaveText("Reserved");
   await expect(page.getByTestId("order-channel")).toHaveText("Counter");
@@ -466,17 +473,14 @@ test("every date-and-time picker follows the shop's time step", async ({
 
 test("actions the database would refuse are hidden, and its refusal is said if reached anyway", async ({
   page,
-}, info) => {
+}) => {
   const db = service();
   test.setTimeout(4 * 60_000);
   const release = await acquireFileLock(
     join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
   );
-  // BSR's one Fazzio is booked from now on the phone: calendar.spec.ts's
-  // swap books it now too, under the same lock.
-  const releaseFazzio = isPhone(info.project.name)
-    ? await acquireFileLock(join(tmpdir(), FAZZIO_NOW_LOCK))
-    : () => {};
+  // From now, on a vehicle of its own (issue 114).
+  const own = await ownVehicle("permissions", { perDay: 350, prefix: "ORD" });
   const owner = await ownerClient(demo.bsrOwner, BSR);
   const permit = async (revert: boolean, editReturnTime = true) => {
     const { error } = await owner.db.rpc("save_staff_permissions", {
@@ -494,9 +498,9 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     // From three hours ago (so a return dated an hour ago is after the pickup).
     const url = await reserveOne(
       page,
-      isPhone(info.project.name) ? FAZZIO : CLICK,
+      own.name,
       { ...bangkokNow(30, -180), returnAt: bangkokNow(30, 120) },
-      isPhone(info.project.name) ? "DEMO-015" : "DEMO-008",
+      own.plates[0],
     );
     await page.getByTestId("main-action").click();
     const deposit = page
@@ -578,14 +582,13 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     );
   } finally {
     await permit(false, true);
-    releaseFazzio();
     release();
   }
 });
 
 test("a late return 'now' by staff who may not edit a return time is taken, with its late charge (re-check of PR 106)", async ({
   page,
-}, info) => {
+}) => {
   test.setTimeout(3 * 60_000);
   const release = await acquireFileLock(
     join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
@@ -600,19 +603,9 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
   };
   try {
     await permit(false);
-    // Bikes no other browser test books; the demo gives them no price, so
-    // the test gives them one (฿400 a day).
-    const nmax = await owner.db
-      .from("products")
-      .select("id")
-      .eq("tenant_id", owner.tenantId)
-      .eq("name", "Yamaha NMAX");
-    if (nmax.error || nmax.data.length !== 1) throw nmax.error ?? new Error("Yamaha NMAX");
-    const priced = await owner.db.rpc("save_product_pricing", {
-      p_product_id: nmax.data[0].id,
-      p_settings: { pricing_method: "per_period", price_amount: 40_000, price_period: "day" },
-    } as never);
-    if (priced.error) throw priced.error;
+    // A vehicle of its own at ฿400 a day (issue 114): booked in the past
+    // and returned now, which would leave a seed bike busy for a retry.
+    const own = await ownVehicle("late now", { perDay: 400, prefix: "ORD" });
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
     // Two days, due back three hours ago: late now, past the hour's grace,
     // and the late time costs more than the days paid for (a booking of a
@@ -621,9 +614,9 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
     // in docs/PROGRESS.md for Mark).
     const url = await reserveOne(
       page,
-      "Yamaha NMAX",
+      own.name,
       { ...bangkokNow(30, -(2 * 24 * 60 + 180)), returnAt: bangkokNow(30, -180) },
-      isPhone(info.project.name) ? "DEMO-010" : "DEMO-009",
+      own.plates[0],
     );
     await page.getByTestId("main-action").click();
     const deposit = page
@@ -662,7 +655,7 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
 
 test("a late return with nothing more to pay is taken late, no charge, by staff who may not waive (Mark, 3 Dec 2026)", async ({
   page,
-}, info) => {
+}) => {
   test.setTimeout(3 * 60_000);
   const release = await acquireFileLock(
     join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
@@ -677,29 +670,16 @@ test("a late return with nothing more to pay is taken late, no charge, by staff 
   };
   try {
     await permit(false);
-    // Bikes no other browser test books; the demo gives them no price.
-    const scoopy = await owner.db
-      .from("products")
-      .select("id")
-      .eq("tenant_id", owner.tenantId)
-      .eq("name", "Honda Scoopy (New Gen)");
-    if (scoopy.error || scoopy.data.length !== 1)
-      throw scoopy.error ?? new Error("Honda Scoopy (New Gen)");
-    const priced = await owner.db.rpc("save_product_pricing", {
-      p_product_id: scoopy.data[0].id,
-      p_settings: { pricing_method: "per_period", price_amount: 30_000, price_period: "day" },
-    } as never);
-    if (priced.error) throw priced.error;
+    // A vehicle of its own at ฿300 a day (issue 114).
+    const own = await ownVehicle("late paid", { perDay: 300, prefix: "ORD" });
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
     // Three hours, due back two hours ago: late (past the hour's grace),
     // yet the whole day billed covers it.
-    // (Searched as "Honda Scoopy": addProduct() matches by a regular
-    // expression, which the brackets in its name would break.)
     const url = await reserveOne(
       page,
-      "Honda Scoopy",
+      own.name,
       { ...bangkokNow(30, -300), returnAt: bangkokNow(30, -120) },
-      isPhone(info.project.name) ? "DEMO-014" : "DEMO-013",
+      own.plates[0],
     );
     await page.getByTestId("main-action").click();
     const deposit = page
