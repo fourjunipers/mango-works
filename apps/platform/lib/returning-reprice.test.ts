@@ -5,7 +5,7 @@
  * database side, cases 1 to 4, in tests/db/order-changes).
  */
 import { describe, expect, it } from "vitest";
-import { tookReturningDiscountAtBooking } from "./order-changes";
+import { couponChangeRefusal, tookReturningDiscountAtBooking } from "./order-changes";
 
 const line = (version: number) => ({ version, id: "0" });
 /** A version 2 snapshot: whether the booking took the discount. */
@@ -57,5 +57,33 @@ describe("tookReturningDiscountAtBooking()", () => {
       ]),
     ).toBe(false);
     expect(tookReturningDiscountAtBooking([])).toBe(false);
+  });
+});
+
+describe("couponChangeRefusal() (re-check of PR 116, finding 3)", () => {
+  const held = { couponGiven: true, draft: false, returning: true };
+
+  it("a coupon its own rules refuse (switched off, expired) no longer applies, before case 5's check", () => {
+    expect(couponChangeRefusal({ ...held, refused: true, combinable: false })).toBe("coupon_not_valid");
+  });
+
+  it("a good coupon that can't be combined, on a booking that took the returning discount: case 5", () => {
+    expect(couponChangeRefusal({ ...held, refused: false, combinable: false })).toBe(
+      "coupon_not_combinable_with_returning",
+    );
+  });
+
+  it("no refusal: a coupon that combines, a booking that took no returning discount, a draft, a removal", () => {
+    expect(couponChangeRefusal({ ...held, refused: false, combinable: true })).toBeNull();
+    expect(couponChangeRefusal({ ...held, returning: false, refused: false, combinable: false })).toBeNull();
+    expect(couponChangeRefusal({ ...held, draft: true, refused: false, combinable: false })).toBeNull();
+    expect(couponChangeRefusal({ ...held, couponGiven: false, refused: false, combinable: null })).toBeNull();
+  });
+
+  it("a draft or a booking without the returning discount: its own rules still refuse it", () => {
+    expect(couponChangeRefusal({ ...held, draft: true, refused: true, combinable: false })).toBe("coupon_not_valid");
+    expect(couponChangeRefusal({ ...held, returning: false, refused: true, combinable: null })).toBe(
+      "coupon_not_valid",
+    );
   });
 });
