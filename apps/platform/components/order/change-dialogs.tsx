@@ -80,7 +80,16 @@ export type ChangeKind =
   | "coupon"
   | "assign_unit";
 
-export type ChangeOpen = { kind: ChangeKind; rentalId: string | null };
+export type ChangeOpen = {
+  kind: ChangeKind;
+  rentalId: string | null;
+  /**
+   * What a drag on the calendar (stage 11) already chose: the new end
+   * (Extend, Change dates) or the vehicle (Change bike, Swap). The dialog
+   * starts from it and is otherwise the order page's own.
+   */
+  initial?: { endsAt?: string; unitId?: string };
+};
 
 export type ChangeDialogsProps = {
   open: ChangeOpen | null;
@@ -453,7 +462,9 @@ function ExtendBody(p: Inner & { rental: RentalView }) {
   const t = useTranslations("OrderChanges");
   const ids = useId();
   const [end, setEnd] = useState(
-    () => new Date(Date.parse(p.rental.returnAt) + 86_400_000).toISOString(),
+    () =>
+      p.open?.initial?.endsAt ??
+      new Date(Date.parse(p.rental.returnAt) + 86_400_000).toISOString(),
   );
   const later = Date.parse(end) > Date.parse(p.rental.returnAt);
   const preview = usePreview<{ preview: ExtensionPreview }>(
@@ -524,7 +535,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
     ...setup.value,
     ...swapChoicesFor(setup.value.options, setup.value.option, may),
   };
-  const [unitId, setUnitId] = useState<string | null>(null);
+  const [unitId, setUnitId] = useState<string | null>(p.open?.initial?.unitId ?? null);
   const [option, setOption] = useState<SwapOption | null>(null);
   const [leftover, setLeftover] = useState<LeftoverChoice | null>(null);
   const [manual, setManual] = useState("");
@@ -796,7 +807,7 @@ function AssignBody(p: Inner & { rental: RentalView }) {
   );
   const s = setup.value;
   // "" is "the best free one" (a shortage filled); else a bike's id.
-  const [unitId, setUnitId] = useState<string | null>(null);
+  const [unitId, setUnitId] = useState<string | null>(p.open?.initial?.unitId ?? null);
   const fill = s?.current === null;
   const chosen = unitId ?? (fill ? "" : null);
   return (
@@ -985,7 +996,16 @@ function DatesBody(p: Inner) {
   );
   const [dates, setDates] = useState(() =>
     Object.fromEntries(
-      editable.map((r) => [r.id, { startsAt: r.pickupAt, endsAt: r.returnAt }]),
+      editable.map((r) => [
+        r.id,
+        {
+          startsAt: r.pickupAt,
+          endsAt:
+            r.id === p.open?.rentalId && p.open?.initial?.endsAt
+              ? p.open.initial.endsAt
+              : r.returnAt,
+        },
+      ]),
     ),
   );
   const asked = editable

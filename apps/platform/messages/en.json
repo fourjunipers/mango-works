@@ -47,7 +47,8 @@
     "fleet": "Fleet",
     "locations": "Locations",
     "products": "Products",
-    "price-check": "Price check"
+    "price-check": "Price check",
+    "calendar": "Calendar"
   },
   "Roles": {
     "owner": "Owner",
@@ -133,7 +134,8 @@
         "extra_elsewhere": "its vehicle is now at another place"
       },
       "lateSince": "Due back {when} · late"
-    }
+    },
+    "calendar": "Calendar"
   },
   "Orders": {
     "title": "Orders",
@@ -2669,6 +2671,66 @@
       "keepNote": "The days used keep the same percentage off.",
       "newNote": "A new price for the days used, kept with your name in History.",
       "difference": "For the days used"
+    }
+  },
+  "Calendar": {
+    "title": "Calendar",
+    "views": "Calendar views",
+    "timeline": "Vehicles",
+    "month": "Month",
+    "place": "Place",
+    "allPlaces": "All places",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "today": "Today",
+    "previousMonth": "Previous month",
+    "thisMonth": "This month",
+    "nextMonth": "Next month",
+    "notAllowed": "Your role can't see the calendar.",
+    "howToDrag": "Drag a booking to another vehicle to change its vehicle, or drag its right edge to change when it ends. You confirm every change before it is saved.",
+    "readOnlyPhone": "On a phone the calendar only shows bookings: tap one to open its order. Change bookings on a computer or on the order page.",
+    "readOnlyRole": "You can see bookings here; owners, managers and staff change them.",
+    "refusedPrefix": "Not moved ({what}):",
+    "openFailed": "The order couldn't be opened. Nothing was changed: try again.",
+    "opening": "Opening the order…",
+    "vehicle": "Vehicle",
+    "now": "Now",
+    "unassigned": "No vehicle yet",
+    "held": "Held order",
+    "short": "short {count, plural, one {# vehicle} other {# vehicles}}",
+    "noVehicles": "No vehicles at this place.",
+    "legend": "Each booking says its order number and where it stands (held, reserved, out, overdue, returned). A red line marks now; dashed grey is off the road.",
+    "pickup": "Pickup",
+    "return": "Return",
+    "nothingThisMonth": "No pickups or returns this month.",
+    "unitStatus": {
+      "repair": "In repair",
+      "lost": "Marked lost"
+    },
+    "state": {
+      "held": "held",
+      "reserved": "reserved",
+      "out": "out",
+      "returned": "returned",
+      "cancelled": "cancelled",
+      "expired": "expired",
+      "overdue": "overdue",
+      "downtime": "Off the road"
+    },
+    "refusal": {
+      "read_only": "Bookings can't be changed here.",
+      "not_movable": "Only a held, reserved or out booking can be moved.",
+      "other_model": "Before pickup a booking moves only to a vehicle of the same model. To change the model, change the order on its page.",
+      "other_place": "That vehicle is at another place.",
+      "not_a_vehicle": "A booking can only move to a vehicle.",
+      "overdue": "This rental is overdue: return it first, then book again.",
+      "out_shorter": "This vehicle is out. It comes back earlier only by being returned: use Return early on the order page.",
+      "end_before_start": "The return must be after the pickup.",
+      "downtime": "This vehicle is off the road from {from} to {to}.",
+      "unavailable": {
+        "repair": "That vehicle is in repair.",
+        "lost": "That vehicle is marked lost."
+      }
     }
   }
 }

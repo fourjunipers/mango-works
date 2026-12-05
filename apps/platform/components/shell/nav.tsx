@@ -1,6 +1,7 @@
 import {
   Bike,
   Calculator,
+  CalendarDays,
   ClipboardList,
   LayoutDashboard,
   MapPin,
@@ -38,6 +39,8 @@ export function NavIcon({
       return <PlusCircle {...props} />;
     case "price-check":
       return <Calculator {...props} />;
+    case "calendar":
+      return <CalendarDays {...props} />;
     case "maintenance":
       return <Wrench {...props} />;
     case "products":
