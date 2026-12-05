@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Panel } from "@/components/action-form";
+import { ActionForm, Panel } from "@/components/action-form";
 import { BackLink } from "@/components/back-link";
 import { PageHeader } from "@/components/page";
 import {
@@ -30,6 +30,7 @@ import { canManageFleet, type Role } from "@/lib/roles";
 import { dateInZone, formatInstant } from "@/lib/shop-time";
 import { cn } from "@/lib/utils";
 import { withBack } from "@/lib/product-list";
+import { setModelRetired } from "../fleet/actions";
 import { DeleteProductButton } from "./delete-product";
 import { ProblemActions, QuantityStepper, ReportProblem } from "./gear-stock";
 import { GeneralForm, QuantityForm, UnitLabelForm } from "./general-forms";
@@ -45,6 +46,7 @@ type GeneralProduct = {
   type: string;
   tracking: string;
   description: string | null;
+  retired_at: string | null;
 };
 
 type Locations = Awaited<ReturnType<typeof getLocations>>;
@@ -198,10 +200,27 @@ export async function GeneralProductPage({
               locale={locale}
             />
           )}
+          {/* A retired product (stage 12: a service an order points at is
+              retired instead of deleted) can be brought back here. */}
+          {manage && product.retired_at && (
+            <Panel title={t("retiredTitle")} className="max-w-3xl">
+              <p className="mb-3 text-sm" data-testid="product-retired">
+                {t("retiredOn", {
+                  date: formatInstant(new Date(product.retired_at), tenant.timezone, locale),
+                })}
+              </p>
+              <ActionForm
+                action={setModelRetired}
+                hidden={{ slug, id: product.id, retired: "0" }}
+                submitLabel={t("bringBack")}
+                className="space-y-1"
+              />
+            </Panel>
+          )}
           {manage && (
             <section
               aria-label={t("deleteTitle")}
-              className="flex flex-wrap gap-3 border-t pt-6"
+              className="flex flex-wrap items-start gap-3 border-t pt-6"
             >
               <DeleteProductButton
                 slug={slug}
@@ -211,6 +230,22 @@ export async function GeneralProductPage({
                 label={t("delete")}
                 confirm={t("deleteConfirm")}
                 blocked={t("deleteBlocked")}
+                // Refused because an order points at it: offer to retire
+                // it, unless it is retired already (stage 12).
+                offers={
+                  type === "service" && !product.retired_at
+                    ? {
+                        retire: (
+                          <ActionForm
+                            action={setModelRetired}
+                            hidden={{ slug, id: product.id, retired: "1" }}
+                            submitLabel={t("retireInstead")}
+                            confirm={t("retireConfirm")}
+                          />
+                        ),
+                      }
+                    : undefined
+                }
               />
             </section>
           )}
