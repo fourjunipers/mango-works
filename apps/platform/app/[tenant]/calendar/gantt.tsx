@@ -407,6 +407,7 @@ export function Gantt(props: GanttProps) {
       {nowPct !== null && (
         <span
           aria-hidden
+          data-testid="gantt-now-line"
           className="absolute inset-y-0 z-10 border-l-2 border-destructive"
           style={{ left: `${nowPct}%` }}
         />

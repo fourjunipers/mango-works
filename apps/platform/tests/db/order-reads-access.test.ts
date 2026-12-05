@@ -14,6 +14,9 @@
  *     signed in.
  *   - The staff permission settings reach the page through order_view's
  *     `may`, and follow the setting.
+ *   - timeline's rental still out and overdue since before the window
+ *     (migration 20261210000100): the same callers, the same answers, in
+ *     two more shops; nothing of the other shop's.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -30,7 +33,13 @@ import {
 } from "./helpers";
 import { asStaff, serverPays, taken } from "./ledger";
 import { answer, minutes, order, pickUp, vehicle } from "./order-status";
-import { bookWithDeposit, keysIn, read, setUnitStatus } from "./order-reads";
+import {
+  bookWithDeposit,
+  keysIn,
+  read,
+  setUnitStatus,
+  todaysView,
+} from "./order-reads";
 
 type Scene = {
   shop: TestTenant;
@@ -301,6 +310,128 @@ describe("cross-tenant, per read: A's people never see B's rows", () => {
       );
       expect(server, fn).not.toContain(a.orderId);
     }
+  });
+});
+
+describe("timeline: a rental overdue since before the window, each caller (20261210000100)", () => {
+  type Late = {
+    shop: TestTenant;
+    orderId: string;
+    unitId: string;
+    customerName: string;
+  };
+  let la: Late;
+  let lb: Late;
+
+  async function lateScene(label: string): Promise<Late> {
+    const shop = await createTenant(label);
+    const bike = await vehicle(shop, 1);
+    // Due back six hours before today's view starts, still out.
+    const to = new Date(todaysView().from.getTime() - 6 * 3_600_000);
+    const late = await order(shop, [
+      {
+        product: bike.id,
+        from: new Date(to.getTime() - 48 * 3_600_000),
+        to,
+        unit: bike.units[0],
+      },
+    ]);
+    await answer(pickUp(shop.members.staff.db, shop, late.orderId));
+    const customerName = `Late ${label} Person`;
+    sql(`update platform.customers set full_name = '${customerName}', phone = '+66 82 555 0303'
+      where id = (select customer_id from platform.orders where id = '${late.orderId}');`);
+    return { shop, orderId: late.orderId, unitId: bike.units[0], customerName };
+  }
+
+  beforeAll(async () => {
+    la = await lateScene("late-a");
+    lb = await lateScene("late-b");
+  }, 120_000);
+  afterAll(async () => {
+    await deleteTenant(la?.shop);
+    await deleteTenant(lb?.shop);
+  });
+
+  const args = (s: Late, tenantId = s.shop.id) => {
+    const view = todaysView();
+    return {
+      p_tenant_id: tenantId,
+      p_from: view.from.toISOString(),
+      p_to: view.to.toISOString(),
+    };
+  };
+  type Answer = {
+    ok: boolean;
+    units: {
+      unit_id: string;
+      blocks: { order_id: string | null; overdue: boolean }[];
+    }[];
+  };
+
+  it("every member of the shop sees it on today's view; owners, managers and staff with the customer, mechanics and drivers without; another shop, a stranger and anon never", async () => {
+    const lateCallers: [string, Db][] = [
+      ["owner", la.shop.members.owner.db],
+      ["manager", la.shop.members.manager.db],
+      ["staff", la.shop.members.staff.db],
+      ["mechanic", la.shop.members.mechanic.db],
+      ["driver", la.shop.members.driver.db],
+      ["B's owner", lb.shop.members.owner.db],
+      ["stranger", stranger.db],
+      ["server", serviceClient()],
+    ];
+    for (const [who, client] of lateCallers) {
+      const got = await read<Answer & Record<string, unknown>>(
+        client,
+        "timeline",
+        args(la),
+      );
+      if (who === "B's owner" || who === "stranger") {
+        expect(got, who).toEqual({ ok: false, reason: "not_allowed" });
+        continue;
+      }
+      expect(got.ok, `${who}: ${JSON.stringify(got)}`).toBe(true);
+      const blocks = got.units.find((u) => u.unit_id === la.unitId)!.blocks;
+      expect(
+        blocks.map((b) => [b.order_id, b.overdue]),
+        who,
+      ).toEqual([[la.orderId, true]]);
+      const text = JSON.stringify(got);
+      if (who === "mechanic" || who === "driver") {
+        const keys = keysIn(got);
+        for (const key of MONEY_OR_CUSTOMER)
+          expect(keys.has(key), `${who}: ${key}`).toBe(false);
+        expect(text).not.toContain(la.customerName);
+        expect(text).not.toContain("555 0303");
+      } else {
+        expect(text, who).toContain(la.customerName);
+      }
+      // Nothing of the other shop's overdue rental.
+      expect(text, who).not.toContain(lb.orderId);
+      expect(text, who).not.toContain(lb.unitId);
+      expect(text, who).not.toContain(lb.customerName);
+    }
+    const { error } = await anonClient().rpc(
+      "timeline" as never,
+      args(la) as never,
+    );
+    expect(error?.code, "anon").toBe("42501");
+  });
+
+  it("cross-tenant: A's people sending B's id are not_allowed; the server sees each shop's own only", async () => {
+    for (const client of [
+      la.shop.members.owner.db,
+      la.shop.members.mechanic.db,
+      la.shop.members.driver.db,
+    ])
+      expect(await read(client, "timeline", args(lb))).toEqual({
+        ok: false,
+        reason: "not_allowed",
+      });
+    const server = await read<Answer>(serviceClient(), "timeline", args(lb));
+    const text = JSON.stringify(server);
+    expect(text).toContain(lb.orderId);
+    expect(text).not.toContain(la.orderId);
+    expect(text).not.toContain(la.unitId);
   });
 });
 

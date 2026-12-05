@@ -5,6 +5,13 @@
 import { randomUUID } from "node:crypto";
 import { type Db, serviceClient, sql, type TestTenant } from "./helpers";
 import { customer, minutes } from "./order-status";
+import { TIMELINE_DAYS } from "@/lib/gantt";
+import {
+  addCalendarDays,
+  type CalendarDate,
+  dateInZone,
+  fromLocalInput,
+} from "@/lib/shop-time";
 
 export type Read = Record<string, unknown> & { ok: boolean; reason?: string };
 
@@ -215,6 +222,27 @@ export const timeline = (
     p_to: to.toISOString(),
     ...(locationId ? { p_location_id: locationId } : {}),
   });
+
+/**
+ * The calendar's default timeline window, worked out as its page does
+ * (app/[tenant]/calendar/page.tsx): from the start of today in the shop's
+ * time zone, TIMELINE_DAYS days across. The test shops are in
+ * Asia/Ho_Chi_Minh (helpers.ts createTenant()).
+ */
+export function todaysView(
+  timeZone = "Asia/Ho_Chi_Minh",
+  now = new Date(),
+): { from: Date; to: Date } {
+  const startOf = (d: CalendarDate) => {
+    const day = `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+    return fromLocalInput(`${day}T00:00`, timeZone)!;
+  };
+  const today = dateInZone(now, timeZone);
+  return {
+    from: startOf(today),
+    to: startOf(addCalendarDays(today, TIMELINE_DAYS)),
+  };
+}
 
 /** Every key anywhere in a JSON value. */
 export function keysIn(value: unknown, into = new Set<string>()): Set<string> {
