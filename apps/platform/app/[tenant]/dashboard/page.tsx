@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { PageHeader, PlannedCard } from "@/components/page";
 import { MotoMangosMark } from "@/components/brand/moto-mangos-mark";
@@ -383,7 +384,19 @@ export default async function DashboardPage({
       <PageHeader
         title={t("title")}
         intro={t("shopTime", { time: shopTime, zone: tenant.timezone })}
-        actions={<RefreshButton />}
+        actions={
+          <>
+            <Link
+              href={`/${tenant.slug}/calendar`}
+              data-testid="calendar-link"
+              className="inline-flex h-11 items-center gap-1.5 rounded-md border bg-card px-3 text-sm hover:bg-muted sm:h-9"
+            >
+              <CalendarDays aria-hidden className="size-4" />
+              {t("calendar")}
+            </Link>
+            <RefreshButton />
+          </>
+        }
       />
       {reviews.length > 0 && (
         <section

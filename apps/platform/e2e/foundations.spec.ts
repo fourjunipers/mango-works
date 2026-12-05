@@ -74,11 +74,11 @@ test("a mechanic opens on Maintenance and sees only its tabs", async ({
   await signIn(page, demo.bsrMechanic);
   await expect(page).toHaveURL(/\/bsr\/maintenance$/);
   const nav = mainNav(page, isPhone(info.project.name));
-  // The sidebar also lists Products and Fleet, which every role can read.
+  // The sidebar also lists the Calendar, and Products and Fleet, which every role can read.
   await expect(nav.getByRole("link")).toHaveText(
     isPhone(info.project.name)
       ? ["Dashboard", "Price check", "Maintenance"]
-      : ["Dashboard", "Price check", "Maintenance", "Products", "Fleet"],
+      : ["Dashboard", "Price check", "Maintenance", "Calendar", "Products", "Fleet"],
   );
 
   // A tab the role doesn't have sends it home; admin pages don't exist for it.
@@ -102,7 +102,7 @@ test("a driver gets Dashboard and Orders", async ({ page }, info) => {
   ).toHaveText(
     isPhone(info.project.name)
       ? ["Dashboard", "Orders", "Price check"]
-      : ["Dashboard", "Orders", "Price check", "Products", "Fleet"],
+      : ["Dashboard", "Orders", "Price check", "Calendar", "Products", "Fleet"],
   );
 });
 
