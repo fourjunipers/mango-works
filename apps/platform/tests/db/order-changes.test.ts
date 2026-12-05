@@ -996,6 +996,98 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       await settings({ returning_enabled: false, coupons_enabled: false });
     }
   });
+
+  // Drafts (Mark, 5 Dec 2026): a draft is not a booking yet, so case 5's
+  // refusal doesn't apply to it. When a draft with a coupon becomes a
+  // booking for a returning customer, the bigger discount wins at that
+  // point and the booking charge's returning_discount_at_booking matches.
+  // A confirmation of today's behaviour: no draft code was changed.
+
+  /** A fixed coupon for staff bookings, not combined with the returning discount. */
+  async function fixedOff(amount: number) {
+    const code = `OFF${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+    const saved = await shop.members.owner.db.rpc("save_coupon", {
+      p_tenant_id: shop.id,
+      p_coupon: {
+        code,
+        kind: "fixed",
+        amount: String(amount),
+        channels: ["staff"],
+        with_returning_discount: false,
+      },
+    } as never);
+    if (saved.error) throw new Error(saved.error.message);
+    return code;
+  }
+  /** A draft saved at the counter with a coupon, as New order saves one. */
+  async function draftWith(who: string, line: Line, couponCode: string) {
+    const saved = await bookAsStaff(staff() as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: who,
+      draft: true,
+      couponCode,
+      lines: [{ productId: line.product, quantity: 1, start: line.start, end: line.end }],
+      idempotencyKey: randomUUID(),
+    });
+    if (!saved.ok) throw new Error(`draft: ${JSON.stringify(saved)}`);
+    return saved.booking_id;
+  }
+  /** The draft reserved as the order page's Reserve does it (holdOrReserve()). */
+  async function reserveDraftOf(orderId: string) {
+    expect(await call("reserve_order", { p_order_id: orderId }), "reserve_order").toMatchObject({
+      ok: true,
+    });
+  }
+  /** returning_discount_at_booking on the open booking charge(s). */
+  const flagOf = (orderId: string) =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(snapshot -> 'returning_discount_at_booking'), '[]') from platform.order_charges where order_id = '${orderId}' and kind = 'booking' and status = 'open';`,
+      ).out,
+    ) as unknown[];
+
+  it("a draft with a ฿100 coupon for a returning customer, then reserved: the coupon wins (฿500) and the booking records it did not take the returning discount", async () => {
+    await settings(coupons);
+    try {
+      const [code, who] = await Promise.all([fixedOff(thb(100)), customer(shop)]);
+      await returnedOnce(who);
+      const orderId = await draftWith(who, { product: bike.id, ...twoDaysFrom(ahead(0)) }, code);
+      await reserveDraftOf(orderId);
+      expect(orderTotal(orderId)).toBe(thb(500));
+      expect(flagOf(orderId)).toEqual([false]);
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  it("a draft with a ฿50 coupon for a returning customer, then reserved: the returning discount wins (−฿60, ฿540) and the booking records it", async () => {
+    await settings(coupons);
+    try {
+      const [code, who] = await Promise.all([fixedOff(thb(50)), customer(shop)]);
+      await returnedOnce(who);
+      const orderId = await draftWith(who, { product: bike.id, ...twoDaysFrom(ahead(0)) }, code);
+      await reserveDraftOf(orderId);
+      expect(orderTotal(orderId)).toBe(thb(540));
+      expect(flagOf(orderId)).toEqual([true]);
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  it("a draft with a ฿50 coupon saved before the customer returned a rental, reserved after: the bigger discount at booking is the returning one (฿540)", async () => {
+    await settings(coupons);
+    try {
+      const [code, who] = await Promise.all([fixedOff(thb(50)), customer(shop)]);
+      const orderId = await draftWith(who, { product: bike.id, ...twoDaysFrom(ahead(0)) }, code);
+      await returnedOnce(who);
+      await reserveDraftOf(orderId);
+      expect(orderTotal(orderId)).toBe(thb(540));
+      expect(flagOf(orderId)).toEqual([true]);
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
 });
 
 describe("a staff booking over 30 days", () => {
