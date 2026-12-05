@@ -1475,6 +1475,76 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     }
   });
 
+  // Issue 122, the tie on a paid draft (Mark, 5 Dec 2026, option b): when
+  // the coupon and the returning-customer discount are worth exactly the
+  // same, a draft holding a payment keeps the decision already paid (the
+  // coupon stays, the flag stays as booked). A paid charge keeps its old
+  // snapshot and an unchanged total writes no difference, so the other
+  // decision would have nowhere to be kept. An unpaid draft keeps the
+  // normal tie rule: the returning discount, so the coupon is not used up.
+  async function bookedWithTiedCoupon(paid: boolean) {
+    const [code, own, who] = await Promise.all([fixedOff(thb(60)), ownBike(), customer(shop)]);
+    const when = twoDaysFrom(ahead(0));
+    // A new customer: the ฿60 coupon is the only discount (฿540).
+    const o = await book([{ product: own, ...when }], { customerId: who, couponCode: code });
+    expect(orderTotal(o.orderId)).toBe(thb(540));
+    expect(flagOf(o.orderId)).toEqual([false]);
+    if (paid) await pay(o.orderId, thb(540));
+    await returnedOnce(who);
+    await unreserve(o.orderId);
+    const later = new Date(when.start.getTime() + DAY);
+    const built = await repriceBooking(await ctxOf(o.orderId), {
+      dates: new Map([[o.rentalIds[0], { start: later, end: new Date(later.getTime() + 2 * DAY) }]]),
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    return { orderId: o.orderId, rentalId: o.rentalIds[0], later, built: built.repriced, code };
+  }
+
+  it("issue 122 tie, paid draft: booked with a ฿60 coupon (฿540) and paid; the customer becomes returning (10% is also ฿60); a date change keeps the coupon and the flag as booked", async () => {
+    await settings(coupons);
+    try {
+      const d = await bookedWithTiedCoupon(true);
+      expect(returningIn(d.built)).toBe(0);
+      expect(d.built.couponAmount).toBe(String(thb(60)));
+      expect(d.built.total).toBe(thb(540));
+      const answer = await call("change_rental_dates", {
+        p_order_id: d.orderId,
+        p_request: {
+          rentals: [
+            {
+              rental_id: d.rentalId,
+              starts_at: d.later.toISOString(),
+              ends_at: new Date(d.later.getTime() + 2 * DAY).toISOString(),
+            },
+          ],
+          replace: d.built.replace,
+          charges: d.built.charges,
+          coupon_amount: d.built.couponAmount,
+        },
+      });
+      expect(answer, `change_rental_dates ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+      expect(couponState(d.orderId).coupon).toBe(couponId(d.code));
+      expect(orderTotal(d.orderId)).toBe(thb(540));
+      await reserveDraftOf(d.orderId);
+      expect(tookInSql(d.orderId)).toBe("f");
+      expect(await tookInApp(d.orderId)).toBe(false);
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  it("issue 122 tie, unpaid draft: the same with nothing paid; the normal tie rule gives the returning discount (−฿60) and the coupon no longer applies", async () => {
+    await settings(coupons);
+    try {
+      const d = await bookedWithTiedCoupon(false);
+      expect(returningIn(d.built)).toBe(thb(60));
+      expect(d.built.couponAmount).toBeNull();
+      expect(d.built.total).toBe(thb(540));
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
   // Issue 122 nit: repriceBooking() took "is it a draft" from the context
   // (read when the page loaded) and everything else from its own orders
   // read. Here the two disagree: the context is read while the order is a
