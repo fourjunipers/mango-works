@@ -18,6 +18,8 @@ const line = (over: Partial<ChangedLine>): ChangedLine => ({
   id: "a",
   live: true,
   ...over,
+  // Charges written in the order of their ids (c1, c2, ...) unless a test says.
+  charge_seq: over.charge_seq ?? Number((over.charge_id ?? "c1").slice(1)),
 });
 const changed = (over: Partial<ChangedLine>) => line({ price_change_num: 1, price_change_den: 2, ...over });
 const carryOf = (lines: ChangedLine[], charges = ["c1", "c2"]) => changesToCarry(lines, charges, (r) => `line-${r}`);

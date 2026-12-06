@@ -261,14 +261,14 @@ isOneToOne: false
                   ]
                 },"order_charges": {
                   Row: {
-                    "created_at": string,"currency": string,"deposit": number,"due_at": string | null,"id": string,"kind": string,"order_id": string,"priced_at": string,"rate_groups": NonNullable<Json>,"snapshot": NonNullable<Json>,"status": string,"tax_total": number,"tenant_id": string,"total": number,"updated_at": string,"voided_at": string | null
+                    "created_at": string,"currency": string,"deposit": number,"due_at": string | null,"id": string,"kind": string,"order_id": string,"priced_at": string,"rate_groups": NonNullable<Json>,"seq": number,"snapshot": NonNullable<Json>,"status": string,"tax_total": number,"tenant_id": string,"total": number,"updated_at": string,"voided_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"currency": string,"deposit"?: number,"due_at"?: string | null,"id"?: string,"kind": string,"order_id": string,"priced_at": string,"rate_groups"?: NonNullable<Json>,"snapshot": NonNullable<Json>,"status"?: string,"tax_total": number,"tenant_id": string,"total": number,"updated_at"?: string,"voided_at"?: string | null
+                    "created_at"?: string,"currency": string,"deposit"?: number,"due_at"?: string | null,"id"?: string,"kind": string,"order_id": string,"priced_at": string,"rate_groups"?: NonNullable<Json>,"seq"?: never,"snapshot": NonNullable<Json>,"status"?: string,"tax_total": number,"tenant_id": string,"total": number,"updated_at"?: string,"voided_at"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"currency"?: string,"deposit"?: number,"due_at"?: string | null,"id"?: string,"kind"?: string,"order_id"?: string,"priced_at"?: string,"rate_groups"?: NonNullable<Json>,"snapshot"?: NonNullable<Json>,"status"?: string,"tax_total"?: number,"tenant_id"?: string,"total"?: number,"updated_at"?: string,"voided_at"?: string | null
+                    "created_at"?: string,"currency"?: string,"deposit"?: number,"due_at"?: string | null,"id"?: string,"kind"?: string,"order_id"?: string,"priced_at"?: string,"rate_groups"?: NonNullable<Json>,"seq"?: never,"snapshot"?: NonNullable<Json>,"status"?: string,"tax_total"?: number,"tenant_id"?: string,"total"?: number,"updated_at"?: string,"voided_at"?: string | null
                   }
                   Relationships: [
                     {

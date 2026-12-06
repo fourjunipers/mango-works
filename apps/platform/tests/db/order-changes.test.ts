@@ -2854,7 +2854,7 @@ describe("a price change kept through a re-price (S1)", () => {
   // (price_change_rules_for()) alike. Before, both counted every line as
   // taken back: the app dropped the owner's change on the next re-price and
   // the database had no change to check a carried one against.
-  it("after the price came back (2 days at ฿450 paid, 3 days paid, 2 days again, the change kept): staff move it a day and the owner's 25% off is carried, and the database takes it", async () => {
+  it("after the price came back (2 days at ฿450 paid, 3 days paid, 2 days again with the ฿225 refunded, the change kept): 3 days again carries the owner's 25% off, and the database takes it", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const start = ahead(32);
     const twoDays = new Date(start.getTime() + 2 * DAY);
@@ -2875,23 +2875,47 @@ describe("a price change kept through a re-price (S1)", () => {
       ["difference", thb(225)],
       ["difference", -thb(225)],
     ]);
+    // The ฿225 given back: the −฿225 now holds money, so the next re-price
+    // keeps all three charges and the database reads the change in force
+    // from their lines (without money it would be voided first).
+    expect(
+      await call(
+        "record_refund",
+        {
+          p_refund: {
+            order_id: o.orderId,
+            amount: thb(225),
+            method: "cash",
+            received_at: new Date().toISOString(),
+            idempotency_key: randomUUID(),
+          },
+        },
+        shop.members.owner.db,
+      ),
+      "record_refund",
+    ).toMatchObject({ ok: true });
 
-    // The same length a day later: ฿450 again, the change carried.
-    const moved = await moveAsStaff(
-      o.orderId,
-      o.rentalIds[0],
-      new Date(start.getTime() + DAY),
-      new Date(twoDays.getTime() + DAY),
-    );
+    // Three days again (฿900): the app carries the owner's 25% off (฿675,
+    // a ฿225 difference with a carried line), and the database takes it:
+    // price_change_rules_for() finds the same change in force. Before, the
+    // app dropped it (฿900, a ฿450 difference, no permission asked).
+    const moved = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
     expect(moved.error, moved.error?.message).toBeNull();
-    expect(moved.data).toMatchObject({ ok: true });
-    expect(open(o.orderId).reduce((s, c) => s + c.total, 0)).toBe(thb(450));
-    const carriedLines = openLines(o.orderId).filter((l) => l.price_change_carried);
-    expect(carriedLines.at(-1)).toMatchObject({
-      rental_id: o.rentalIds[0],
-      amount: thb(450),
-      override_by: shop.members.owner.id,
-      override_reason: "Returning customer",
+    expect(moved.data, JSON.stringify(moved.data)).toMatchObject({ ok: true });
+    expect(open(o.orderId).reduce((s, c) => s + c.total, 0)).toBe(thb(675));
+    const newest = JSON.parse(
+      sql(
+        `select json_build_object('total', c.total, 'amount', l.amount, 'carried', l.price_change_carried, 'by', l.override_by, 'reason', l.override_reason)
+         from platform.order_charges c join platform.order_lines l on l.charge_id = c.id and l.kind = 'period'
+         where c.order_id = '${o.orderId}' and c.status = 'open' order by c.seq desc limit 1;`,
+      ).out,
+    );
+    expect(newest).toEqual({
+      total: thb(225),
+      amount: thb(675),
+      carried: true,
+      by: shop.members.owner.id,
+      reason: "Returning customer",
     });
   });
 
