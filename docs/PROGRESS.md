@@ -22,6 +22,7 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 3. **A default-rules change no existing test pinned:** a capped hourly amount's season periods are now its day (§5.4), not its hours. Before, Tue 18:00 → Wed 09:00 at ฿50/hour with +20% from Wednesday was ฿336; now ฿300, as the plan's table says.
 4. **Left for later stages:** `extensionPeriods()` and the app's own day counts take the order's rules in CR3 (§2.2: they are app code and need `orders.charge_rules`, CR2). The step 4 discount carry stays in the app (`extensionFor()`); CR1 tests it through `lateReturn` lines with a given last period.
 5. **Open for Mark:** the 2 → 3 upgrade's rules hold the three charge rules only; the no-show wait (60) is a shop setting (`tenants.no_show_wait_minutes`, §3.1), not one of the order's rules.
+
 ## Platform: re-price throws on a kept negative difference, issue 128 (branch `platform/fix-128-negative-difference`, 6 Dec 2026)
 
 1. **The bug.** `check()` in `packages/core/src/charge-difference.ts` refused a valid charge below 0: `groupsGross > total` assumed a positive total. Any charge below 0 with a part not taxable tripped it (a shop without VAT: groups 0 against −4000). So once a credit difference held money (its credit used on a later charge, or refunded), every later re-price of the order threw in `repriceBooking()` → `editCharges()` → `chargeDifference()`, and `lateDifferenceOf()` the same for a late charge lowered and then changed again. Staff could not change such an order.
