@@ -13,6 +13,16 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Platform: charge rules CR1, day and price calculations (branch `platform/charge-rules-cr1`, 6 Dec 2026)
+
+`docs/platform/charge-rules-plan.md` (draft 7) stage CR1, `@mango/core` only: no migration, no SQL, no booking or order code, no settings screen. Independent Fable review before merge.
+
+1. **Built:** `ChargeRules` (`dayCounting`, `graceMinutes`, `lateHourly`; a key left out is its default; `DEFAULT_RULES` is today's rule); calendar days in `rentalDays()`, `rentalMonths()` and the hourly cap (`capDays`), with `isUnderOneDay()` on the real span; `lateReturnPoint()` (step 1, once per rental from the vehicle's line) and `lateReturnPrice()` (steps 2 and 3); the `lateReturn` line flag in `quote()` with seasons per piece; seasons' calendar period starts; snapshot version 3 (`charge_rules` once per charge, mixed rules refused, versions 1 and 2 read as the default rules); the booking rules' minimum days by the shop's counting; calendar month cuts in `planBookedCharges()`.
+2. **Five existing assertions changed, each with Mark's yes (6 Dec 2026):** three in `quote-snapshot.test.ts` that checked the literal version 2 now check `SNAPSHOT_VERSION`; the stored form's number keys may end in `minutes`; the top-level key list gains `charge_rules`. `docs/phase-2-plan.md` §5.4 (the snapshot's fields) needs `charge_rules` added: for CR5.
+3. **A default-rules change no existing test pinned:** a capped hourly amount's season periods are now its day (§5.4), not its hours. Before, Tue 18:00 → Wed 09:00 at ฿50/hour with +20% from Wednesday was ฿336; now ฿300, as the plan's table says.
+4. **Left for later stages:** `extensionPeriods()` and the app's own day counts take the order's rules in CR3 (§2.2: they are app code and need `orders.charge_rules`, CR2). The step 4 discount carry stays in the app (`extensionFor()`); CR1 tests it through `lateReturn` lines with a given last period.
+5. **Open for Mark:** the 2 → 3 upgrade's rules hold the three charge rules only; the no-show wait (60) is a shop setting (`tenants.no_show_wait_minutes`, §3.1), not one of the order's rules.
+
 ## Platform: the returning-discount flag on drafts holding a payment, issue 122 (branch `platform/fix-122-draft-flag`, 5–6 Dec 2026)
 
 1. **The bug.** Since PR 116 a draft's re-price decides the bigger discount again and stores `returning_discount_at_booking` from that decision. On a draft holding a payment (a paid booking unreserved, or a staff hold that ran out after a payment) `editCharges()` keeps the paid charge with its old snapshot and writes a `difference` beside it, so the new flag sat only in the difference's `snapshot.quote`, which neither reader read (`tookReturningDiscountAtBooking()`, `platform_private.took_returning_discount()`). After Reserve the flag could stay true (a coupon that won on the draft) or false (a customer who became returning).
