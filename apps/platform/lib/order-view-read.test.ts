@@ -190,6 +190,46 @@ describe("orderViewFrom", () => {
     expect(view.createdBy).toBe("Nok");
   });
 
+  it("a ฿0 difference (issue 122: it only stores the returning-discount decision) is never shown: no charge, no total, nothing due", () => {
+    const base = read();
+    const flag = {
+      id: "c-flag",
+      kind: "difference",
+      status: "open",
+      due_at: null,
+      priced_at: "2026-11-26T03:00:00Z",
+      created_at: "2026-11-26T03:00:00Z",
+      total: 0,
+      rate_groups: [],
+    };
+    const view = orderViewFrom(
+      read({
+        charges: [...base.charges, flag],
+        money: {
+          ...base.money,
+          charges: [
+            ...base.money.charges,
+            {
+              charge_id: "c-flag",
+              status: "open",
+              total: 0,
+              allocated: 0,
+              open: 0,
+              settled: true,
+              due: "2026-11-26T03:00:00Z",
+              from_credit: 0,
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    const plain = orderViewFrom(base, NOW);
+    expect(view.charges.map((c) => c.id)).toEqual(["c1"]);
+    expect(view.totals).toEqual(plain.totals);
+    expect(view.payments).toEqual(plain.payments);
+  });
+
   it("an extra's lines sit on its vehicle's row, not as a rental of their own", () => {
     const view = orderViewFrom(
       read({
