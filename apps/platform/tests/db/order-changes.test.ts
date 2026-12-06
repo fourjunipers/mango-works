@@ -438,6 +438,60 @@ describe("return early", () => {
       expect(credit?.total).toBe(-thb(600));
       expect((await money(o.orderId)).balance).toBe(paid ? -thb(600) : thb(300));
     });
+
+  // Fable's review of PR 136: a price back where it was (A→B→A). Two days
+  // (฿600) paid, a third day added (a ฿300 difference) and paid, then taken
+  // off again (a −฿300 difference): the three period lines of the two-day
+  // period are the booking's, the first difference's credit taking it back,
+  // and the second difference's new line. That newest line is billed: a
+  // credit on an EARLIER charge (the first difference's −฿600) does not take
+  // it back. Before, every line counted as taken back and Return early
+  // credited ฿0.
+  it("after the price came back (2 days, 3 days, 2 days again, each paid): Return early credits the unused day (฿300), not ฿0", async () => {
+    await settings({ deposit_mode: "none" });
+    const start = minutes(-60);
+    const twoDays = new Date(start.getTime() + 2 * DAY);
+    const threeDays = new Date(start.getTime() + 3 * DAY);
+    const o = await book([{ product: bike.id, start, end: twoDays }]);
+    await pay(o.orderId, thb(600));
+    const moveEnd = async (end: Date) => {
+      const built = await repriceBooking(await ctxOf(o.orderId), {
+        dates: new Map([[o.rentalIds[0], { start, end }]]),
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const answer = await call("change_rental_dates", {
+        p_order_id: o.orderId,
+        p_request: {
+          rentals: [{ rental_id: o.rentalIds[0], starts_at: start.toISOString(), ends_at: end.toISOString() }],
+          replace: built.repriced.replace,
+          charges: built.repriced.charges,
+        },
+      });
+      expect(answer, `change_rental_dates ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+    };
+    await moveEnd(threeDays);
+    await pay(o.orderId, thb(300));
+    await moveEnd(twoDays);
+    expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
+      ["booking", thb(600)],
+      ["difference", thb(300)],
+      ["difference", -thb(300)],
+    ]);
+    await pickUp(o.orderId);
+
+    const built = await earlyReturnFor(await ctxOf(o.orderId), o.rentalIds[0], minutes(-1), "credit");
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.credit).toBe(thb(300));
+    const answer = await call("return_early", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer, `return_early ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+    expect(charges(o.orderId).find((c) => c.kind === "early_return")?.total).toBe(-thb(300));
+    // ฿900 paid for one day used (฿300): ฿600 to give back.
+    expect((await money(o.orderId)).balance).toBe(-thb(600));
+  });
 });
 
 describe("edit the return time", () => {
@@ -1411,9 +1465,151 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       const added = await addToHeld(o.orderId, [{ productId: extra, quantity: 1, ...when }]);
       expect(added.total).toBe(thb(200));
       // Case 5 reads the same two readers: swap_order_coupon() the SQL one,
-      // couponChangeRefusal() the app's (both false above). A re-price
-      // here is not tried: the −฿40 difference with money on it trips
-      // chargeDifference()'s check on a later re-price, a separate bug.
+      // couponChangeRefusal() the app's (both false above). A later
+      // re-price of this order is issue 128's test, below.
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  // Issue 128: a −฿40 difference like the one above holds money once its
+  // credit is used (a later charge, or a refund: apply_order_credit() sets
+  // it against the open charge, record_refund() pays it out). Every later
+  // re-price then keeps it and works its difference from it too, and
+  // chargeDifference() refused that credit as "more than the total", so
+  // staff could not change the order at all.
+  /** The kinds and amounts of the lines on the order's newest open difference. */
+  const newestDifferenceLines = (orderId: string) =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(json_build_array(l.kind, l.amount) order by l.position, l.id), '[]') from platform.order_lines l where l.charge_id = (select c.id from platform.order_charges c where c.order_id = '${orderId}' and c.kind = 'difference' and c.status = 'open' order by c.created_at desc, c.id desc limit 1);`,
+      ).out,
+    ) as [string, number][];
+  /** What is allocated to each open charge, in charge order. */
+  const allocatedOn = (orderId: string) =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(json_build_array(c.kind, c.total, coalesce((select sum(a.amount) from platform.payment_allocations a where a.charge_id = c.id), 0)) order by c.created_at, c.id), '[]') from platform.order_charges c where c.order_id = '${orderId}' and c.status = 'open';`,
+      ).out,
+    ) as [string, number, number][];
+  /** A paid ฿540 booking unreserved, a ฿100 coupon put on the draft: ฿540 and −฿40 open. */
+  async function paidWithCredit() {
+    const [code, own, who] = await Promise.all([fixedOff(thb(100)), ownBike(), customer(shop)]);
+    await returnedOnce(who);
+    const when = twoDaysFrom(ahead(0));
+    const o = await book([{ product: own, ...when }], { customerId: who });
+    await pay(o.orderId, thb(540));
+    await unreserve(o.orderId);
+    await swapCoupon(o.orderId, code);
+    expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
+      ["booking", thb(540)],
+      ["difference", -thb(40)],
+    ]);
+    return { ...o, when };
+  }
+
+  it("issue 128: ฿540 paid, a −฿40 difference (the coupon won on the draft), Reserve, a ฿200 addition uses the ฿40; a date change to 3 days then re-prices the booking to ฿800", async () => {
+    await settings(coupons);
+    try {
+      const o = await paidWithCredit();
+      await reserveDraftOf(o.orderId);
+      const extra = await small();
+      const added = await addToHeld(o.orderId, [{ productId: extra, quantity: 1, ...o.when }]);
+      expect(added.total).toBe(thb(200));
+      // The credit is used on the addition: the −฿40 now holds money.
+      expect(allocatedOn(o.orderId)).toEqual([
+        ["booking", thb(540), thb(540)],
+        ["difference", -thb(40), -thb(40)],
+        ["addition", thb(200), thb(40)],
+      ]);
+
+      // Three days (฿900, the coupon's ฿100 off): ฿800 for the booking.
+      const rentalId = o.rentalIds[0];
+      const longer = new Date(o.when.start.getTime() + 3 * DAY);
+      const built = await repriceBooking(await ctxOf(o.orderId), {
+        dates: new Map([[rentalId, { start: o.when.start, end: longer }]]),
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const answer = await call("change_rental_dates", {
+        p_order_id: o.orderId,
+        p_request: {
+          rentals: [{ rental_id: rentalId, starts_at: o.when.start.toISOString(), ends_at: longer.toISOString() }],
+          replace: built.repriced.replace,
+          charges: built.repriced.charges,
+          ...(built.repriced.couponAmount !== undefined ? { coupon_amount: built.repriced.couponAmount } : {}),
+        },
+      });
+      expect(answer, `change_rental_dates ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+      expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
+        ["booking", thb(540)],
+        ["difference", -thb(40)],
+        ["addition", thb(200)],
+        ["difference", thb(300)],
+      ]);
+      // The new quote, both kept charges taken back, and the −฿40's own
+      // credit line taken back as a line above 0 (manual, as
+      // revert_return() takes back a credit line).
+      expect(newestDifferenceLines(o.orderId)).toEqual([
+        ["period", thb(800)],
+        ["credit", -thb(540)],
+        ["credit", -thb(500)],
+        ["manual", thb(540)],
+      ]);
+      expect(orderTotal(o.orderId)).toBe(thb(1000));
+      expect((await money(o.orderId)).balance).toBe(thb(460));
+    } finally {
+      await settings({ returning_enabled: false, coupons_enabled: false });
+    }
+  });
+
+  it("issue 128 on the draft: the same ฿540 and −฿40, the ฿40 refunded; the coupon taken off again gives the returning discount back (฿540): a ฿40 difference beside the kept −฿40", async () => {
+    await settings(coupons);
+    try {
+      const o = await paidWithCredit();
+      expect(
+        await call(
+          "record_refund",
+          {
+            p_refund: {
+              order_id: o.orderId,
+              amount: thb(40),
+              method: "cash",
+              received_at: new Date().toISOString(),
+              idempotency_key: randomUUID(),
+            },
+          },
+          shop.members.owner.db,
+        ),
+        "record_refund",
+      ).toMatchObject({ ok: true });
+      expect(allocatedOn(o.orderId)).toEqual([
+        ["booking", thb(540), thb(540)],
+        ["difference", -thb(40), -thb(40)],
+      ]);
+
+      const off = await repriceBooking(await ctxOf(o.orderId), { couponCode: "" });
+      if (!off.ok) throw new Error(JSON.stringify(off));
+      expect(off.repriced.total).toBe(thb(540));
+      const answer = await call("swap_order_coupon", {
+        p_order_id: o.orderId,
+        p_request: { coupon: null, replace: off.repriced.replace, charges: off.repriced.charges },
+      });
+      expect(answer, `swap_order_coupon ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+      expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
+        ["booking", thb(540)],
+        ["difference", -thb(40)],
+        ["difference", thb(40)],
+      ]);
+      expect(newestDifferenceLines(o.orderId)).toEqual([
+        ["period", thb(540)],
+        ["credit", -thb(540)],
+        ["credit", -thb(500)],
+        ["manual", thb(540)],
+      ]);
+      expect(orderTotal(o.orderId)).toBe(thb(540));
+      // ฿540 paid, ฿40 refunded: the ฿40 is owed again.
+      expect((await money(o.orderId)).balance).toBe(thb(40));
+      expect(tookInSql(o.orderId)).toBe("t");
     } finally {
       await settings({ returning_enabled: false, coupons_enabled: false });
     }
@@ -2651,6 +2847,76 @@ describe("a price change kept through a re-price (S1)", () => {
     // Said once for the re-price, by whoever made it (the staff member).
     expect(kept?.detail).toMatchObject({ percent_bp: 2500 });
     expect(events.filter((e) => e.event === "price_change_kept")).toHaveLength(1);
+  });
+
+  // Fable's review of PR 136: the change in force after the price came back
+  // (A→B→A), in the app (changesToCarry()) and in the database
+  // (price_change_rules_for()) alike. Before, both counted every line as
+  // taken back: the app dropped the owner's change on the next re-price and
+  // the database had no change to check a carried one against.
+  it("after the price came back (2 days at ฿450 paid, 3 days paid, 2 days again with the ฿225 refunded, the change kept): 3 days again carries the owner's 25% off, and the database takes it", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const start = ahead(32);
+    const twoDays = new Date(start.getTime() + 2 * DAY);
+    const o = await bookChangedByOwner(
+      [{ product: bike.id, start, end: twoDays }],
+      { line: 0, amount: thb(450), reason: "Returning customer" },
+    );
+    await pay(o.orderId, thb(450));
+    const longer = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
+    expect(longer.error, longer.error?.message).toBeNull();
+    expect(longer.data).toMatchObject({ ok: true });
+    await pay(o.orderId, thb(225));
+    const back = await moveAsStaff(o.orderId, o.rentalIds[0], start, twoDays, undefined, "keep");
+    expect(back.error, back.error?.message).toBeNull();
+    expect(back.data).toMatchObject({ ok: true });
+    expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
+      ["booking", thb(450)],
+      ["difference", thb(225)],
+      ["difference", -thb(225)],
+    ]);
+    // The ฿225 given back: the −฿225 now holds money, so the next re-price
+    // keeps all three charges and the database reads the change in force
+    // from their lines (without money it would be voided first).
+    expect(
+      await call(
+        "record_refund",
+        {
+          p_refund: {
+            order_id: o.orderId,
+            amount: thb(225),
+            method: "cash",
+            received_at: new Date().toISOString(),
+            idempotency_key: randomUUID(),
+          },
+        },
+        shop.members.owner.db,
+      ),
+      "record_refund",
+    ).toMatchObject({ ok: true });
+
+    // Three days again (฿900): the app carries the owner's 25% off (฿675,
+    // a ฿225 difference with a carried line), and the database takes it:
+    // price_change_rules_for() finds the same change in force. Before, the
+    // app dropped it (฿900, a ฿450 difference, no permission asked).
+    const moved = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
+    expect(moved.error, moved.error?.message).toBeNull();
+    expect(moved.data, JSON.stringify(moved.data)).toMatchObject({ ok: true });
+    expect(open(o.orderId).reduce((s, c) => s + c.total, 0)).toBe(thb(675));
+    const newest = JSON.parse(
+      sql(
+        `select json_build_object('total', c.total, 'amount', l.amount, 'carried', l.price_change_carried, 'by', l.override_by, 'reason', l.override_reason)
+         from platform.order_charges c join platform.order_lines l on l.charge_id = c.id and l.kind = 'period'
+         where c.order_id = '${o.orderId}' and c.status = 'open' order by c.seq desc limit 1;`,
+      ).out,
+    );
+    expect(newest).toEqual({
+      total: thb(225),
+      amount: thb(675),
+      carried: true,
+      by: shop.members.owner.id,
+      reason: "Returning customer",
+    });
   });
 
   it("Proof 2: two bikes, one changed to ฿450; staff cancel the other: the changed one stays 25% off", async () => {

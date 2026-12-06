@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   earlyReturnChargeOf,
   extensionChargesOf,
+  lateDifferenceOf,
   quoteOf,
   swapChargeOf,
   type RentalChargeRequest,
@@ -332,4 +333,63 @@ it("a rental change never carries a deposit", () => {
       () => 0,
     ),
   ).toThrow(/no deposit/);
+});
+
+/**
+ * Issue 128 through edit_return_time's path: a late charge lowered once
+ * leaves a credit difference beside it; a second new time works the
+ * difference from both, the credit included.
+ */
+describe("lateDifferenceOf: a late charge lowered, then changed again (issue 128)", () => {
+  const AT = "2031-01-01T03:00:00.000Z";
+  const line = (kind: string, amount: number) => ({
+    rental_id: "rental-a",
+    kind,
+    product_id: "scooter",
+    product_type: "vehicle",
+    period_start: AT,
+    period_end: AT,
+    quantity: 1,
+    amount,
+    tax_rate_bp: null,
+    tax_profile_id: null,
+    tax_profile_name: null,
+    tax_inclusive: true,
+    tax_amount: 0,
+  });
+  const late = { id: "late-1", total: 30000, tax_total: 0, rate_groups: [], allocated: 30000, lines: [line("period", 30000)] };
+  const lowered = {
+    id: "difference-1",
+    total: -10000,
+    tax_total: 0,
+    rate_groups: [],
+    allocated: 0,
+    lines: [line("period", 20000), line("credit", -30000)],
+  };
+  const lateOf = (total: number) =>
+    ({
+      kind: "late_return",
+      priced_at: AT,
+      total: String(total),
+      tax_total: "0",
+      deposit: "0",
+      rate_groups: [],
+      snapshot: {},
+      lines: [{ rental: 0, kind: "period", amount: String(total), tax_rate_bp: null, tax_inclusive: true, tax_amount: "0" }],
+    }) as unknown as RentalChargeRequest;
+
+  it("฿300 late, lowered to ฿200, then ฿250: one ฿50 difference", () => {
+    const d = lateDifferenceOf([late, lowered], lateOf(25000), () => 0, AT);
+    expect(d?.total).toBe("5000");
+    expect(d?.lines.map((l) => [l.kind, l.amount])).toEqual([
+      ["period", "25000"],
+      ["credit", "-30000"],
+      ["credit", "-20000"],
+      ["manual", "30000"],
+    ]);
+  });
+
+  it("then not late any more: a credit of what is left (−฿200)", () => {
+    expect(lateDifferenceOf([late, lowered], null, () => 0, AT)?.total).toBe("-20000");
+  });
 });

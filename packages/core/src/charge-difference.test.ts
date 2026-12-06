@@ -218,3 +218,139 @@ describe("chargeDifference: a paid charge kept, the change charged beside it (pl
     }
   });
 });
+
+/**
+ * Issue 128: a kept charge may be below 0 (a credit difference with money
+ * on it). Its parts have its sign (store_charges(), §14 stage 5), so the
+ * checks compare in the charge's own sign: what is not taxable (the total
+ * less the taxed groups) is of the total's sign, and so is every group.
+ */
+describe("chargeDifference: a kept charge below 0 (issue 128)", () => {
+  /** A difference as it is stored, read back as a kept charge. */
+  const kept = (
+    d: ReturnType<typeof chargeDifference>[number],
+    old: DifferenceCharge[],
+    next: DifferenceCharge,
+  ): DifferenceCharge => ({
+    total: d.total,
+    taxTotal: d.taxTotal,
+    groups: d.groups,
+    lines: linesOf(d.lines, old, next),
+  });
+
+  it("the issue's reproduction: ฿540 paid, a −฿40 difference kept, re-priced to ฿700: a ฿200 difference", () => {
+    const paid: DifferenceCharge = {
+      total: n(54000),
+      taxTotal: n(0),
+      groups: [],
+      lines: [line(54000, 0, null)],
+    };
+    const credit: DifferenceCharge = {
+      total: n(-4000),
+      taxTotal: n(0),
+      groups: [],
+      lines: [line(-4000, 0, null)],
+    };
+    const next: DifferenceCharge = {
+      total: n(70000),
+      taxTotal: n(0),
+      groups: [],
+      lines: [line(70000, 0, null)],
+    };
+    const diffs = chargeDifference([paid, credit], next);
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0].total).toBe(n(20000));
+    expect(diffs[0].nonTaxable).toBe(n(20000));
+    expect(diffs[0].groups).toEqual([]);
+    addsUp([paid, credit], next, diffs);
+  });
+
+  it("a stored credit with VAT and a part not taxable, kept and re-priced up, then down again", () => {
+    const booking = charge([line(53500, 3500, 700), line(10000, 0, null)]);
+    const smaller = charge([line(42800, 2800, 700), line(5000, 0, null)]);
+    const [credit] = chargeDifference([booking], smaller);
+    expect(credit.total).toBe(n(-15700));
+    expect(credit.nonTaxable).toBe(n(-5000));
+    const stored = kept(credit, [booking], smaller);
+
+    const bigger = charge([line(64200, 4200, 700), line(12000, 0, null)]);
+    const up = chargeDifference([booking, stored], bigger);
+    expect(up.map((d) => d.total)).toEqual([n(28400)]);
+    addsUp([booking, stored], bigger, up);
+
+    const down = chargeDifference([booking, stored], charge([line(21400, 1400, 700)]));
+    expect(down.map((d) => d.total)).toEqual([n(-26400)]);
+    addsUp([booking, stored], charge([line(21400, 1400, 700)]), down);
+  });
+
+  it("generated: re-priced again and again, every difference kept, each adds up and is all one way", () => {
+    let seed = 128;
+    const rand = (max: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % max;
+    };
+    const quoteOf = (vatTimes100: number, untaxed: number) =>
+      charge([
+        line(vatTimes100 * 107, vatTimes100 * 7, 700),
+        ...(untaxed > 0 ? [line(untaxed, 0, null)] : []),
+      ]);
+    for (let run = 0; run < 50; run++) {
+      const chain: DifferenceCharge[] = [quoteOf(1 + rand(900), rand(5000))];
+      for (let step = 0; step < 6; step++) {
+        const next = quoteOf(1 + rand(900), rand(5000));
+        const diffs = chargeDifference(chain, next);
+        addsUp(chain, next, diffs);
+        const old = [...chain];
+        for (const d of diffs) chain.push(kept(d, old, next));
+        expect(chain.reduce((s, c) => s + c.total, n(0))).toBe(next.total);
+      }
+    }
+  });
+
+  describe("still refuses a broken charge", () => {
+    const fine = charge([line(1000, 0, null)]);
+
+    it("rate groups above a positive total", () => {
+      const bad = { ...charge([line(5350, 350, 700)]), total: n(4000) };
+      bad.lines = [line(5350, 350, 700), line(-1350, 0, null)];
+      expect(() => chargeDifference([bad], fine)).toThrow(
+        /come to more than the total/,
+      );
+      expect(() => chargeDifference([fine], bad)).toThrow(
+        /come to more than the total/,
+      );
+    });
+
+    it("rate groups beyond a negative total (more credit taxed than the whole credit)", () => {
+      const bad = charge([line(-5350, -350, 700), line(1350, 0, null)]);
+      expect(bad.total).toBe(n(-4000));
+      expect(() => chargeDifference([bad], fine)).toThrow(
+        /come to more than the total/,
+      );
+    });
+
+    it("a rate group against a negative total", () => {
+      const bad = charge([line(1070, 70, 700), line(-5070, 0, null)]);
+      expect(bad.total).toBe(n(-4000));
+      expect(() => chargeDifference([bad], fine)).toThrow(
+        /against the total/,
+      );
+    });
+
+    it("a rate group against a positive total", () => {
+      const bad = charge([line(-1070, -70, 700), line(5070, 0, null)]);
+      expect(bad.total).toBe(n(4000));
+      expect(() => chargeDifference([bad], fine)).toThrow(
+        /against the total/,
+      );
+    });
+
+    it("a group whose VAT pulls against its gross", () => {
+      const bad = charge([line(-1000, 100, 700)]);
+      expect(bad.groups[0].vat).toBe(n(100));
+      expect(() => chargeDifference([bad], fine)).toThrow(
+        /against the total/,
+      );
+    });
+  });
+});
