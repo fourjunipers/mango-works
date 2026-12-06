@@ -28,7 +28,7 @@ import {
   type ListingSettings,
 } from "./listing";
 import { quote, type Quote, type QuoteInput } from "./quote";
-import { rentalDays } from "./rental-days";
+import { rentalDays, type DayCounting } from "./rental-days";
 import { fromWallClock, toWallClock, zonedDateString } from "./zoned";
 
 const MINUTE_MS = 60 * 1000;
@@ -88,6 +88,11 @@ export type BookingRules = {
   /** Minimum rental days: the product's own, else the location's. */
   minDaysAdvance: number | null;
   minDaysWalkin: number | null;
+  /**
+   * The shop's day counting (charge-rules-plan.md §2.1): the minimum days are
+   * charged days by it. The grace has no part here. Absent: 24-hour periods.
+   */
+  dayCounting?: DayCounting;
 };
 
 /**
@@ -304,7 +309,10 @@ export function bookable(
 
   const minDays = minDaysFor(rules, how);
   if (minDays !== null) {
-    const days = rentalDays(start, end, { timeZone: rules.timeZone });
+    const days = rentalDays(start, end, {
+      timeZone: rules.timeZone,
+      rules: { dayCounting: rules.dayCounting },
+    });
     if (days < minDays) {
       return { ok: false, reason: "too_short", days, minDays };
     }

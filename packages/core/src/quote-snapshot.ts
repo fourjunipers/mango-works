@@ -37,10 +37,28 @@ import {
   type Quote,
   type QuoteInput,
 } from "./quote";
+import {
+  chargeRulesOf,
+  sameChargeRules,
+  type DayCounting,
+  type FullChargeRules,
+} from "./rental-days";
 import type { PricePeriod, Pricing, UnitPrice } from "./rental-price";
 import { chargedPeriodStarts } from "./season";
 
-export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_VERSION = 3;
+
+/**
+ * The charge rules an invoice was priced with, as stored once per charge
+ * (charge-rules-plan.md §7.2) and as `orders.charge_rules` holds them: the
+ * same keys, so the database can compare the two as they are.
+ */
+export type SnapshotChargeRules = {
+  version: 1;
+  dayCounting: DayCounting;
+  graceMinutes: number;
+  lateHourly: boolean;
+};
 
 export class SnapshotError extends Error {
   constructor(message: string) {
@@ -188,6 +206,12 @@ export type QuoteSnapshot = {
    * as true when it holds a returning-customer discount entry.
    */
   returningDiscountAtBooking: boolean;
+  /**
+   * Version 3: the charge rules every line was priced with (an order has
+   * one set). A version 1 or 2 snapshot reads as the default rules, which is
+   * how it was priced.
+   */
+  chargeRules: SnapshotChargeRules;
   currency: string;
   exponent: number;
   pricedAt: Date;
@@ -266,6 +290,8 @@ type Shape =
   | { is: "int"; min?: number; max?: number }
   | { is: "one_of"; values: readonly string[] }
   | { is: "nullable"; of: Shape }
+  /** A field that may be left out: written only when it has a value. */
+  | { is: "optional"; of: Shape }
   | { is: "list"; of: Shape }
   | { is: "record"; fields: Fields }
   | { is: "union"; tag: string; variants: Readonly<Record<string, Fields>> }
@@ -287,6 +313,7 @@ const bool: Shape = { is: "bool" };
 const instant: Shape = { is: "instant" };
 const oneOf = (...values: string[]): Shape => ({ is: "one_of", values });
 const nullable = (of: Shape): Shape => ({ is: "nullable", of });
+const optional = (of: Shape): Shape => ({ is: "optional", of });
 const list = (of: Shape): Shape => ({ is: "list", of });
 const record = (fields: Fields): Shape => ({ is: "record", fields });
 
@@ -312,7 +339,12 @@ const unitPriceShape: Shape = record({
     is: "union",
     tag: "kind",
     variants: {
-      hours: { hours: int, hourly: money, capped: bool },
+      hours: {
+        hours: int,
+        hourly: money,
+        capped: bool,
+        capDays: optional(intIn(1, 2)),
+      },
       list: { days: int },
       months: {
         days: int,
@@ -331,6 +363,22 @@ const unitPriceShape: Shape = record({
         rentalStart: instant,
         whole: { is: "lazy", shape: () => unitPriceShape },
         soFar: { is: "lazy", shape: () => unitPriceShape },
+      },
+      late_return: {
+        rentalStart: instant,
+        returnedAt: instant,
+        chargedTo: instant,
+        days: nullable({ is: "lazy", shape: () => unitPriceShape }),
+        hours: nullable(
+          record({
+            hours: intIn(1),
+            hourly: money,
+            capped: bool,
+            dayPrice: money,
+            amount: money,
+            dayStart: instant,
+          }),
+        ),
       },
     },
   },
@@ -391,9 +439,17 @@ const lineShape = record({
   deposit: nullable(money),
 });
 
+const chargeRulesShape = record({
+  version: intIn(1, 1),
+  dayCounting: oneOf("periods_24h", "calendar_days"),
+  graceMinutes: intIn(0, 1440),
+  lateHourly: bool,
+});
+
 const snapshotShape = record({
   version,
   returningDiscountAtBooking: bool,
+  chargeRules: chargeRulesShape,
   currency: currencyCode,
   exponent,
   pricedAt: instant,
@@ -504,6 +560,8 @@ function encode(shape: Shape, value: unknown, at: string): Json {
       return value === null || value === undefined
         ? null
         : encode(shape.of, value, at);
+    case "optional":
+      return encode(shape.of, value, at);
     case "list":
       if (!Array.isArray(value)) wrong("a list");
       return (value as unknown[]).map((item, index) =>
@@ -541,6 +599,7 @@ function encodeFields(
   }
   const stored: { [key: string]: Json } = {};
   for (const [key, shape] of Object.entries(fields)) {
+    if (shape.is === "optional" && value[key] === undefined) continue;
     stored[snake(key)] = encode(shape, value[key], `${at}.${key}`);
   }
   return stored;
@@ -589,6 +648,8 @@ function decode(shape: Shape, stored: unknown, at: string): unknown {
       return stored;
     case "nullable":
       return stored === null ? null : decode(shape.of, stored, at);
+    case "optional":
+      return decode(shape.of, stored, at);
     case "list":
       if (!Array.isArray(stored)) wrong("a list");
       return (stored as unknown[]).map((item, index) =>
@@ -630,6 +691,7 @@ function decodeFields(
   const value: Record<string, unknown> = {};
   for (const [key, shape] of Object.entries(fields)) {
     const name = snake(key);
+    if (shape.is === "optional" && !Object.hasOwn(stored, name)) continue;
     if (!Object.hasOwn(stored, name))
       fail(`Can't read the snapshot at ${at}.${name}: it is missing`);
     value[key] = decode(shape, stored[name], `${at}.${name}`);
@@ -644,7 +706,8 @@ function periodUnit(unit: UnitPrice): PricePeriod | null {
   const basis = unit.basis;
   switch (basis.kind) {
     case "hours":
-      return "hour";
+      // A capped amount is priced as its days, and its periods are days.
+      return basis.capped ? "day" : "hour";
     case "list":
     case "months":
       return "day";
@@ -655,6 +718,10 @@ function periodUnit(unit: UnitPrice): PricePeriod | null {
       return null;
     case "continuation":
       return periodUnit(basis.whole);
+    case "late_return":
+      // The part-day is a day's piece; without one, the late days' unit.
+      if (basis.hours !== null) return "day";
+      return basis.days === null ? null : periodUnit(basis.days);
   }
 }
 
@@ -662,6 +729,7 @@ function buildSnapshot(
   input: QuoteInput,
   quote: Extract<Quote, { ok: true }>,
   context: SnapshotContext,
+  rules: FullChargeRules,
 ): QuoteSnapshot {
   // The currency, its exponent and `pricedAt` are checked as they are
   // written (`encode`), by the same rules the reader uses: one guard each.
@@ -727,7 +795,7 @@ function buildSnapshot(
       parentLineId: line.parentLineId,
       start: from.span.start,
       end: from.span.end,
-      rentalStart: from.rentalStart ?? null,
+      rentalStart: from.rentalStart ?? from.lateReturn?.rentalStart ?? null,
       timeZone: from.span.timeZone,
       periods:
         starts === null || unit === null
@@ -781,6 +849,7 @@ function buildSnapshot(
   return {
     version: SNAPSHOT_VERSION,
     returningDiscountAtBooking: context.returningDiscountAtBooking ?? false,
+    chargeRules: { version: 1, ...rules },
     currency: context.currency,
     exponent: context.exponent,
     pricedAt: context.pricedAt,
@@ -843,22 +912,35 @@ function buildSnapshot(
  * adds the names and the currency. The answer shares nothing with its
  * arguments: changing them afterwards does not change it.
  *
+ * The charge rules are stored once, at the top (charge-rules-plan.md §7.2):
+ * every line must carry the same rules once their defaults are filled in
+ * (an order has one set), and a line with none carries the default rules.
+ *
  * Throws `SnapshotError` for an invoice with a line that can't be priced (a
- * snapshot is of a priced invoice), and for a line whose span has charge
- * rules: they are not in the stored shape yet, and must not be dropped
- * silently on the day they are built. Bad input throws `QuoteError`, as
- * `quote()` does.
+ * snapshot is of a priced invoice), for lines with different charge rules,
+ * and for a line with a charge rule the snapshot can't store (one that is
+ * not built). Bad input throws `QuoteError`, as `quote()` does.
  */
 export function snapshotQuote(
   input: QuoteInput,
   context: SnapshotContext,
 ): StoredSnapshot {
+  let rules: FullChargeRules | null = null;
   for (const line of input.lines) {
-    if (line.span.rules && Object.keys(line.span.rules).length > 0) {
-      fail(
-        `Line ${line.id} has charge rules: the snapshot does not store them yet`,
+    let these: FullChargeRules;
+    try {
+      these = chargeRulesOf(line.span.rules);
+    } catch (error) {
+      return fail(
+        `Line ${line.id} has charge rules the snapshot can't store: ${(error as Error).message}`,
       );
     }
+    if (rules !== null && !sameChargeRules(rules, these)) {
+      fail(
+        `Line ${line.id} has other charge rules than the lines before it: an order has one set`,
+      );
+    }
+    rules = these;
   }
   const quote = priceQuote(input);
   if (!quote.ok) {
@@ -870,7 +952,7 @@ export function snapshotQuote(
   }
   return encode(
     snapshotShape,
-    buildSnapshot(input, quote, context),
+    buildSnapshot(input, quote, context, rules ?? chargeRulesOf(undefined)),
     "the quote",
   ) as StoredSnapshot;
 }
@@ -895,8 +977,25 @@ export type Upgrade = { invoice?: Step; line?: Step };
  *   true when the version 1 snapshot already holds a returning-customer
  *   discount entry, false otherwise, so a booking stored before keeps what
  *   it had. Lines are unchanged.
+ *
+ *   2 → 3 (charge-rules-plan.md §7.2): `charge_rules`, always the default
+ *   rules (24-hour periods, no grace, no hourly late charge), because every
+ *   version 1 and 2 snapshot was priced by them. Never the shop's settings
+ *   of today: the rules are fixed on each order when it is created, and this
+ *   step reads nothing but the stored snapshot. Lines are unchanged.
  */
 export const UPGRADES: Readonly<Record<number, Upgrade>> = {
+  2: {
+    invoice: (older) => ({
+      ...older,
+      charge_rules: {
+        version: 1,
+        day_counting: "periods_24h",
+        grace_minutes: 0,
+        late_hourly: false,
+      },
+    }),
+  },
   1: {
     invoice: (older) => ({
       ...older,
