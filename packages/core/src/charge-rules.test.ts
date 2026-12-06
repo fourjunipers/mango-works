@@ -180,7 +180,11 @@ function lateCharge(
   return q.totals.total;
 }
 
-/** One vehicle returned late. */
+/**
+ * One vehicle returned: what the return adds. A return at or before the
+ * booked end is on time, so no late line is priced and it adds ฿0 (the
+ * plan's "on time" rows); `lateReturnPrice()` refuses one (tested below).
+ */
 const late = (
   pricing: Pricing,
   pickup: Date,
@@ -189,14 +193,16 @@ const late = (
   chargeRules: ChargeRules,
   timeZone = BKK,
 ) =>
-  lateCharge(
-    [{ id: "bike", pricing, pickup, bookedEnd }],
-    returnedAt,
-    chargeRules,
-    {
-      timeZone,
-    },
-  );
+  returnedAt.getTime() <= bookedEnd.getTime()
+    ? ZERO
+    : lateCharge(
+        [{ id: "bike", pricing, pickup, bookedEnd }],
+        returnedAt,
+        chargeRules,
+        {
+          timeZone,
+        },
+      );
 
 /** The four columns of §4.3's tables: grace 0 and 60, hourly late off and on. */
 const COLUMNS = [

@@ -92,6 +92,56 @@ describe("snapshot version 3: the charge rules once per charge (§7.2)", () => {
     expect(stored.lines[0]).not.toHaveProperty("charge_rules");
   });
 
+  it("every field of charge_rules has its type: whole numbers, one of two countings, a boolean", () => {
+    // The stored form's number check allows keys ending in "minutes"; this
+    // makes sure that can't hide a wrong type inside charge_rules.
+    const quoteInputs = [
+      input({ lines: [line("bike", bike300(), { days: 3 })] }),
+      withRules(
+        input({ lines: [line("bike", bike300(), { days: 3 })] }),
+        CALENDAR,
+      ),
+      ...pinnedQuotes().map((each) => each.input),
+    ];
+    for (const quoteInput of quoteInputs) {
+      const stored = snapshotQuote(quoteInput, contextFor(quoteInput));
+      const rules = stored.charge_rules as StoredObject;
+      expect(Object.keys(rules).sort()).toEqual([
+        "day_counting",
+        "grace_minutes",
+        "late_hourly",
+        "version",
+      ]);
+      expect(Number.isSafeInteger(rules.version)).toBe(true);
+      expect(rules.version).toBe(1);
+      expect(Number.isSafeInteger(rules.grace_minutes)).toBe(true);
+      expect(rules.grace_minutes as number).toBeGreaterThanOrEqual(0);
+      expect(rules.grace_minutes as number).toBeLessThanOrEqual(1440);
+      expect(["periods_24h", "calendar_days"]).toContain(rules.day_counting);
+      expect(typeof rules.late_hourly).toBe("boolean");
+    }
+    // And the reader refuses a wrong type in each of them.
+    const good = snapshotQuote(quoteInputs[1], contextFor(quoteInputs[1]));
+    for (const wrong of [
+      { version: "1" },
+      { version: 2 },
+      { grace_minutes: "60" },
+      { grace_minutes: 1.5 },
+      { grace_minutes: 1441 },
+      { day_counting: "weekly" },
+      { late_hourly: "true" },
+      { late_hourly: 1 },
+    ]) {
+      const bad = {
+        ...good,
+        charge_rules: { ...(good.charge_rules as StoredObject), ...wrong },
+      };
+      expect(() => readSnapshot(bad), JSON.stringify(wrong)).toThrow(
+        SnapshotError,
+      );
+    }
+  });
+
   it("a line with no rules is stored with the default rules", () => {
     const quoteInput = input({ lines: [line("bike", bike300(), { days: 3 })] });
     const stored = snapshotQuote(quoteInput, contextFor(quoteInput));

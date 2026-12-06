@@ -191,7 +191,7 @@ describe("the stored form", () => {
       for (const [path, value] of numbers) {
         expect(Number.isSafeInteger(value), path).toBe(true);
         expect(path).toMatch(
-          /(version|exponent|quantity|included_per_vehicle|_bp|count|days|months|hours|periods|periods_inside)$/,
+          /(version|exponent|quantity|included_per_vehicle|_bp|count|days|months|hours|periods|periods_inside|minutes)$/,
         );
       }
     }
@@ -276,6 +276,7 @@ describe("the stored form", () => {
       [
         "version",
         "returning_discount_at_booking",
+        "charge_rules",
         "currency",
         "exponent",
         "priced_at",
@@ -1324,7 +1325,10 @@ describe("version 1 to 2: returning_discount_at_booking (stage 12, Mark 5 Dec 20
   });
 
   it("is false when it holds none, and the lines only take the new version", () => {
-    for (const discounts of [[], [entry("staff", "500"), entry("coupon", "800")]]) {
+    for (const discounts of [
+      [],
+      [entry("staff", "500"), entry("coupon", "800")],
+    ]) {
       const up = upgradeSnapshot({ ...VERSION_1, discounts });
       expect(up.returning_discount_at_booking).toBe(false);
       expect(up.discounts).toEqual(discounts);
