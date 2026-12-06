@@ -4246,6 +4246,68 @@ describe("the billed period line (issues 138, 139)", () => {
       expect(batches(o.orderId)[0]).toEqual(charge);
     });
 
+    // Fable's review of PR 141, N4: the batch is per transaction and order,
+    // not per function, and a rolled-back savepoint takes its batch with it.
+    // Guards: they pass as soon as they are written.
+    /** A booked day ahead, its extension by a day and a second bike added, both built before any is sent. */
+    async function twoWriters() {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const own = await vehicle(shop, 2);
+      await price(own.id, thb(300));
+      const start = ahead(20);
+      const end = new Date(start.getTime() + DAY);
+      const o = await book([{ product: own.id, start, end }]);
+      const ext = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + DAY));
+      if (!ext.ok) throw new Error(JSON.stringify(ext));
+      const add = await additionFor(await ctxOf(o.orderId), shop.locationId, [
+        { productId: own.id, quantity: 1, start, end },
+      ]);
+      if (!add.ok) throw new Error(JSON.stringify(add));
+      const asStaff = `select set_config('request.jwt.claims', '${JSON.stringify({ sub: shop.members.staff.id, role: "authenticated" })}', true); set local role authenticated;`;
+      const extend = `select platform.extend_rental(p_tenant_id => '${shop.id}', p_order_id => '${o.orderId}', p_rental_id => '${o.rentalIds[0]}', p_request => $j$${JSON.stringify(ext.request)}$j$::jsonb) ->> 'ok';`;
+      const addTo = `select platform.add_to_order(p_tenant_id => '${shop.id}', p_order_id => '${o.orderId}', p_request => $j$${JSON.stringify({ lines: add.lines, charges: [add.charge] })}$j$::jsonb) ->> 'ok';`;
+      return { o, asStaff, extend, addTo };
+    }
+    /** Each charge of the order (void ones too): kind, seq and batch, in the order written. */
+    const written = (orderId: string) =>
+      JSON.parse(
+        sql(
+          `select coalesce(json_agg(json_build_object('kind', kind, 'seq', seq, 'batch', batch) order by seq), '[]') from platform.order_charges where order_id = '${orderId}';`,
+        ).out,
+      ) as { kind: string; seq: number; batch: number }[];
+
+    it("two different charge writers in one transaction, for one order: their charges share one batch, the first one's seq", async () => {
+      const { o, asStaff, extend, addTo } = await twoWriters();
+      const done = sql(["begin;", asStaff, extend, addTo, "commit;"].join("\n"));
+      expect(done.failed, done.failed).toBe("");
+      expect(done.out.split(/\r?\n/).filter((l) => l === "true" || l === "false")).toEqual(["true", "true"]);
+      const all = written(o.orderId);
+      expect(all, JSON.stringify(all)).toHaveLength(3);
+      const [booking, extension, addition] = all;
+      expect([booking.kind, extension.kind]).toEqual(["booking", "extension"]);
+      expect(extension.batch).toBe(extension.seq);
+      expect(addition.batch).toBe(extension.seq);
+      expect(booking.batch).toBeLessThan(extension.batch);
+    });
+
+    it("a charge writer rolled back to a savepoint takes its batch with it: the next writer in the transaction starts a batch of its own", async () => {
+      const { o, asStaff, extend, addTo } = await twoWriters();
+      const before = written(o.orderId);
+      const done = sql(
+        ["begin;", asStaff, "savepoint s;", extend, "rollback to savepoint s;", addTo, "commit;"].join("\n"),
+      );
+      expect(done.failed, done.failed).toBe("");
+      expect(done.out.split(/\r?\n/).filter((l) => l === "true" || l === "false")).toEqual(["true", "true"]);
+      const after = written(o.orderId);
+      // The extension is gone with its savepoint; the addition's charge is
+      // the only new one, in a batch of its own (its own seq), never the
+      // seq the rolled-back extension's charge was given.
+      expect(after).toHaveLength(before.length + 1);
+      const added = after[after.length - 1];
+      expect(added.seq).toBeGreaterThan(before[before.length - 1].seq + 1);
+      expect(added.batch).toBe(added.seq);
+    });
+
     it("2 days paid with 7% in the price, then not taxable and re-priced (two differences): Return early credits the unused day (฿300), not ฿0", async () => {
       await vat();
       try {
