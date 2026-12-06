@@ -275,11 +275,11 @@ describe("chargeDifference: a kept charge below 0 (issue 128)", () => {
 
     const bigger = charge([line(64200, 4200, 700), line(12000, 0, null)]);
     const up = chargeDifference([booking, stored], bigger);
-    expect(up.map((d) => d.total)).toEqual([n(12700)]);
+    expect(up.map((d) => d.total)).toEqual([n(28400)]);
     addsUp([booking, stored], bigger, up);
 
     const down = chargeDifference([booking, stored], charge([line(21400, 1400, 700)]));
-    expect(down.map((d) => d.total)).toEqual([n(-26100)]);
+    expect(down.map((d) => d.total)).toEqual([n(-26400)]);
     addsUp([booking, stored], charge([line(21400, 1400, 700)]), down);
   });
 

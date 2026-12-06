@@ -71,6 +71,7 @@ export type EditCharges = {
 };
 
 const big = (value: number | string | undefined) => BigInt(value ?? 0);
+const ZERO = BigInt(0);
 
 function figuresOf(charge: StoredCharge): DifferenceCharge {
   return {
@@ -177,11 +178,18 @@ export function editCharges(
         return { ...line, deposit: "0" };
       }
       const line = kept[pick.charge].lines[pick.index];
+      // A line taken back is negated. A kept line above 0 becomes a credit
+      // line; a kept credit line (below 0: a credit difference's own take-
+      // back, issue 128) is charged again, a line above 0 that
+      // store_charges() takes only as a line that is not a credit:
+      // `manual`, as revert_return() takes back a credit line (migration
+      // 20261208000100).
+      const recharged = big(line.amount) < ZERO || big(line.tax_amount) < ZERO;
       return {
         ...(line.rental_id === null
           ? {}
           : { rental: rentalIndex(line.rental_id) }),
-        kind: "credit",
+        kind: recharged ? "manual" : "credit",
         product_id: line.product_id,
         product_type: line.product_type,
         period_start: line.period_start,

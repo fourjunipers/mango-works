@@ -80,7 +80,17 @@ const keyOf = (rateBp: number | null): Key =>
 const lineGross = (line: DifferenceLine) =>
   line.taxInclusive ? line.amount : line.amount + line.taxAmount;
 
+/**
+ * A charge as store_charges() would have taken it: its rate groups' VAT is
+ * its VAT, its lines add up to it, and every part has the charge's sign.
+ * A charge below 0 (a credit difference, a swap or an early return; §14,
+ * stage 5) has groups at or below 0 and is not taxable at or below 0, so
+ * every comparison is made in the charge's own sign (issue 128): a credit's
+ * groups may not come to more credit than the whole credit, and a group may
+ * not pull against the total. A charge of 0 counts as above.
+ */
 function check(charge: DifferenceCharge, what: string) {
+  const sign = charge.total < ZERO ? BigInt(-1) : BigInt(1);
   const groupsGross = charge.groups.reduce((sum, g) => sum + g.gross, ZERO);
   const groupsVat = charge.groups.reduce((sum, g) => sum + g.vat, ZERO);
   for (const group of charge.groups) {
@@ -88,6 +98,8 @@ function check(charge: DifferenceCharge, what: string) {
       throw new RangeError(
         `${what}: a rate group's net and VAT are not its gross`,
       );
+    if (sign * group.gross < ZERO || sign * group.net < ZERO || sign * group.vat < ZERO)
+      throw new RangeError(`${what}: a rate group pulls against the total`);
   }
   if (groupsVat !== charge.taxTotal)
     throw new RangeError(`${what}: the rate groups' VAT is not the charge's`);
@@ -95,7 +107,9 @@ function check(charge: DifferenceCharge, what: string) {
   const linesVat = charge.lines.reduce((sum, l) => sum + l.taxAmount, ZERO);
   if (linesGross !== charge.total || linesVat !== charge.taxTotal)
     throw new RangeError(`${what}: the lines do not add up to the charge`);
-  if (groupsGross > charge.total)
+  // What is not taxable (the total less the taxed groups) has the total's
+  // sign: the groups come to no more than the total, in its own sign.
+  if (sign * (charge.total - groupsGross) < ZERO)
     throw new RangeError(
       `${what}: the rate groups come to more than the total`,
     );
