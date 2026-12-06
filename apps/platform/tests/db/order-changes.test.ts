@@ -41,7 +41,7 @@ import {
   sqlBackground,
   type TestTenant,
 } from "./helpers";
-import { customer, minutes, name, vehicle } from "./order-status";
+import { between, customer, minutes, name, vehicle } from "./order-status";
 
 // Each case books, picks up and pays through the API: slow on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -344,7 +344,7 @@ describe("the late charge of a return", () => {
   async function lateRental(paid: boolean) {
     await settings({ deposit_mode: "none" });
     const o = await book([
-      { product: bike.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+      { product: bike.id, ...between(-2 * 24 * 60 - 180, -180) },
     ]);
     await pickUp(o.orderId);
     if (paid) await pay(o.orderId, thb(600));
@@ -374,7 +374,7 @@ describe("the late charge of a return", () => {
 
   it("inside the grace is not late, and no charge is built", async () => {
     const o = await book([
-      { product: bike.id, start: minutes(-2 * 24 * 60 - 30), end: minutes(-30) },
+      { product: bike.id, ...between(-2 * 24 * 60 - 30, -30) },
     ]);
     await pickUp(o.orderId);
     const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], minutes(-1));
@@ -498,7 +498,7 @@ describe("edit the return time", () => {
   async function returnedLate(paidLate: boolean) {
     await settings({ deposit_mode: "none" });
     const o = await book([
-      { product: bike.id, start: minutes(-2 * 24 * 60 - 300), end: minutes(-300) },
+      { product: bike.id, ...between(-2 * 24 * 60 - 300, -300) },
     ]);
     await pickUp(o.orderId);
     const at = minutes(-1);
@@ -2149,7 +2149,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       permissions(false);
       await settings({ deposit_mode: "none" });
       const o = await book([
-        { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+        { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
       ]);
       await pickUp(o.orderId);
       const { built, answer } = await sendNow(role, o.orderId, o.rentalIds[0]);
@@ -2165,7 +2165,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
     permissions(false);
     await settings({ deposit_mode: "none" });
     const o = await book([
-      { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+      { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
     ]);
     // Picked up just now (its own time, not moved back to the booked start).
     expect(await call("pick_up", { p_order_id: o.orderId }), "pick up").toMatchObject({ ok: true });
@@ -2271,7 +2271,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       permissions(false);
       await settings({ deposit_mode: "none" });
       const o = await book([
-        { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+        { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
       ]);
       await pickUp(o.orderId);
       const built = await returnFor(await ctxOf(o.orderId), o.rentalIds[0], "now", null, null);

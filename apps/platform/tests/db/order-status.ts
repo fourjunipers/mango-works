@@ -10,8 +10,20 @@ const tag = Math.random().toString(36).slice(2, 8);
 let counter = 0;
 export const name = (what: string) => `${what} ${tag} ${++counter}`;
 
-/** Now plus n minutes. */
-export const minutes = (n: number) => new Date(Date.now() + n * 60_000);
+/** Now (or `from`, in ms) plus n minutes. */
+export const minutes = (n: number, from: number = Date.now()) => new Date(from + n * 60_000);
+
+/**
+ * A start and an end, `from` and `to` minutes from now, both from one reading
+ * of the clock. Two minutes() calls can fall a millisecond apart: a booking
+ * of exactly 2 days then lasts 2 days and 1 ms, is billed 3 days (every
+ * started 24 hours), and a return 3 hours late falls inside the third day,
+ * with nothing to charge (the flake in Fable's review of PR 141, B2).
+ */
+export function between(from: number, to: number): { start: Date; end: Date } {
+  const now = Date.now();
+  return { start: minutes(from, now), end: minutes(to, now) };
+}
 
 export type Answer = Record<string, unknown> & {
   ok: boolean;
