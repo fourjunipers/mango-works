@@ -154,6 +154,19 @@ describe("displayStatus", () => {
 });
 
 describe("orderViewFrom", () => {
+  it("the no-show wait comes from order_view()'s no_show_wait_minutes, 60 when the read has none (charge rules CR2)", () => {
+    expect(
+      orderViewFrom(
+        read({ settings: { late_return_grace_minutes: 0, time_step_minutes: 15, no_show_wait_minutes: 75 } }),
+        NOW,
+      ).noShowWaitMinutes,
+    ).toBe(75);
+    expect(
+      orderViewFrom(read({ settings: { late_return_grace_minutes: 0, time_step_minutes: 15 } }), NOW)
+        .noShowWaitMinutes,
+    ).toBe(60);
+  });
+
   it("a reserved order: header, rental, VAT once, due today, Pick up first", () => {
     const view = orderViewFrom(read(), NOW);
     expect(view.status).toBe("reserved");

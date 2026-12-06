@@ -14,7 +14,7 @@ import {
 
 // The board's clock in these tests: 4 Dec 2026, 12:00 in Bangkok.
 const NOW = new Date("2026-12-04T05:00:00Z");
-const opts = { now: NOW, graceMinutes: 60 };
+const opts = { now: NOW };
 
 const BKK = "Asia/Bangkok";
 
@@ -310,9 +310,9 @@ describe("a late return's wording (review of PR 109)", () => {
       new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
     const items = boardItems(
       board([
-        late({ reservation_id: "a", rental_id: "n-a", ends_at: due(30) }),
-        late({ reservation_id: "b", rental_id: "n-b", ends_at: due(60) }),
-        late({ reservation_id: "c", rental_id: "n-c", ends_at: due(90) }),
+        late({ reservation_id: "a", rental_id: "n-a", ends_at: due(30), grace_minutes: 60 }),
+        late({ reservation_id: "b", rental_id: "n-b", ends_at: due(60), grace_minutes: 60 }),
+        late({ reservation_id: "c", rental_id: "n-c", ends_at: due(90), grace_minutes: 60 }),
       ]),
       [],
       "bsr",
@@ -327,9 +327,11 @@ describe("a late return's wording (review of PR 109)", () => {
   });
 });
 
-// Review of PR 109: the board reads the shop's grace (tenants.
-// late_return_grace_minutes), not a fixed 60 minutes.
-describe("the shop's grace, not a fixed hour (review of PR 109)", () => {
+// Review of PR 109: the board reads a grace, not a fixed 60 minutes. From
+// charge rules CR2 (charge-rules-plan.md §2.2, §2.3) it is each item's own
+// order's grace (orders.charge_rules, returned by today_board() as
+// grace_minutes), never the shop's setting of today.
+describe("each order's grace, not a fixed hour nor the shop's (review of PR 109; charge rules CR2)", () => {
   const due = (minutesAgo: number) =>
     new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
   const late = (change: Partial<BoardItem>) =>
@@ -337,15 +339,29 @@ describe("the shop's grace, not a fixed hour (review of PR 109)", () => {
   const whenWith = (graceMinutes: number) =>
     boardItems(
       board([
-        late({ reservation_id: "a", rental_id: "n-a", ends_at: due(30) }),
-        late({ reservation_id: "b", rental_id: "n-b", ends_at: due(90) }),
-        late({ reservation_id: "c", rental_id: "n-c", ends_at: due(150) }),
+        late({ reservation_id: "a", rental_id: "n-a", ends_at: due(30), grace_minutes: graceMinutes }),
+        late({ reservation_id: "b", rental_id: "n-b", ends_at: due(90), grace_minutes: graceMinutes }),
+        late({ reservation_id: "c", rental_id: "n-c", ends_at: due(150), grace_minutes: graceMinutes }),
       ]),
       [],
       "bsr",
       words,
-      { ...opts, graceMinutes },
+      opts,
     ).map((i) => i.when);
+
+  it("two orders on one board, each by its own grace", () => {
+    const whens = boardItems(
+      board([
+        late({ reservation_id: "a", rental_id: "n-a", order_id: "o-a", ends_at: due(30), grace_minutes: 60 }),
+        late({ reservation_id: "b", rental_id: "n-b", order_id: "o-b", ends_at: due(30), grace_minutes: 0 }),
+      ]),
+      [],
+      "bsr",
+      words,
+      opts,
+    ).map((i) => i.when);
+    expect(whens).toEqual(["return:grace", "return:late"]);
+  });
 
   it("two hours' grace: 30 and 90 minutes late are within it, 150 is late", () => {
     expect(whenWith(120)).toEqual(["return:grace", "return:grace", "return:late"]);

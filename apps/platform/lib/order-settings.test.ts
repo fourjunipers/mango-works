@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   dayListText,
+  defaultNoShowWaitMinutes,
   defaultOrderSettings,
   errorOfSetting,
   fieldOfSetting,
@@ -21,7 +22,7 @@ import {
 function form(change: Record<string, string> = {}) {
   const base: Record<string, string> = {
     time_step_minutes: "15",
-    late_return_grace_minutes: "60",
+    late_return_grace_minutes: "0",
     overdue_alert_days: "1, 3, 15, 30",
     overdue_customer_days: "",
     end_of_rental_email: "on",
@@ -63,6 +64,13 @@ describe("parseDayList", () => {
   });
   it("writes a list back the way it reads", () => {
     expect(parseDayList(dayListText([1, 3, 15, 30]))).toEqual([1, 3, 15, 30]);
+  });
+});
+
+describe("the fallbacks (charge rules CR2, plan §2.2)", () => {
+  it("a shop with no row has grace 0 and a no-show wait of 60", () => {
+    expect(defaultOrderSettings.late_return_grace_minutes).toBe(0);
+    expect(defaultNoShowWaitMinutes).toBe(60);
   });
 });
 
