@@ -2293,3 +2293,43 @@ The unit timeline (Gantt) and the month calendar: views, the refusals of a drag 
 7. **"Paid by" for a refund** (Fable, PR 125): the refund dialog reuses `OrderActions.money.method`, ชำระโดย, as the label for how the money is given back. For a refund it reads as if the customer pays. A separate label for refunds (such as คืนเงินโดย) would need a new key; say if you want one.
 
 Questions 1 (ตัดเครดิตทิ้ง or ตัดจำหน่าย) and 4 (ออเดอร์ in the articles, คำสั่งซื้อ in the error messages) were also raised by Fable's check of PR 125.
+
+## Charge rules plan: proposed lines, not in `th.json` yet (5 Dec 2026)
+
+From `docs/platform/charge-rules-plan.md` §3.3. **Draft 3 (6 Dec 2026)** changed `graceHelp` (the grace runs from the booked return time, Mark's decision A), and **draft 4** changed it again (on a booking by the day the grace also applies each time a new day would start, decision F; draft 5 says "once a rental is charged by the day", since an hourly booking that runs past 24 hours gets it too, decision G) and added `OrderChanges.return.zeroIsWaiver` (decision E) and `OrderChanges.return.discountKept` (decision B). **Draft 6** added `OrderChanges.return.freeBookingCarried` and `OrderView.history.lateFreeBooking` (a booking made free by a 100% price change stays free when returned late, decision H). **Nothing here is built yet**: these are the proposed lines for the Charge rules card (Settings › Pricing and tax), the order page's late-hours wording and the Moto Mangos no-show wait (plan Q3, decided by Mark 5 Dec 2026). They go into `th.json` in charge-rules stage CR4; please check them now so the build uses the corrected text. Words kept from earlier lines: เวลาผ่อนผัน (grace), รับรถ / คืนรถ (pickup / return), เกินกำหนด (overdue), สินค้า (product). The grace field moves from Settings › Orders to this card, so `Settings.orders.times.grace` and `graceHelp` are replaced by the two grace lines below, and the no-show wait takes their place in Settings › Orders.
+
+**Questions for Korn:**
+
+1. "Count days by: 24-hour periods / Calendar days" is นับวันเช่าแบบ: ทุก 24 ชั่วโมง / ตามวันปฏิทิน. Is ตามวันปฏิทิน how a Thai rental shop would say "calendar days", or is นับตามวันที่ clearer?
+2. "Charge late returns by the hour" is คิดค่าคืนรถช้าเป็นรายชั่วโมง. Does ค่าคืนรถช้า read as the late charge (not a fine)? The order page already uses ค่าปรับคืนช้า in `Settings.orders.times.graceHelp`; should we keep ค่าปรับ or move to ค่าเช่าเพิ่ม?
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.pricing.chargeRules.title` | Charge rules | กฎการคิดค่าเช่า |
+| `Settings.pricing.chargeRules.intro` | How the time a vehicle is out turns into days to pay for. New bookings use these rules; a booking already made keeps the rules it was made with. | กำหนดว่าเวลาที่รถออกไปคิดเป็นค่าเช่ากี่วัน การจองใหม่ใช้กฎเหล่านี้ ส่วนการจองที่ทำไว้แล้วยังใช้กฎเดิมตอนที่จอง |
+| `Settings.pricing.chargeRules.dayCounting` | Count days by | นับวันเช่าแบบ |
+| `Settings.pricing.chargeRules.periods24h` | 24-hour periods | ทุก 24 ชั่วโมง |
+| `Settings.pricing.chargeRules.periods24hHelp` | Every started 24 hours from pickup is a day. Mon 10:00 to Tue 10:00 is 1 day; to Tue 10:30 is 2 days. | ทุก 24 ชั่วโมงที่เริ่มนับจากเวลารับรถคิดเป็น 1 วัน จันทร์ 10:00 ถึงอังคาร 10:00 คือ 1 วัน ถึงอังคาร 10:30 คือ 2 วัน |
+| `Settings.pricing.chargeRules.calendarDays` | Calendar days | ตามวันปฏิทิน |
+| `Settings.pricing.chargeRules.calendarDaysHelp` | The pickup day and the return day each count, whatever the time. Mon 18:00 to Tue 09:00 is 2 days. | วันรับรถและวันคืนรถนับเป็นวันละ 1 วัน ไม่ว่าจะเป็นเวลาใด จันทร์ 18:00 ถึงอังคาร 09:00 คือ 2 วัน |
+| `Settings.pricing.chargeRules.grace` | Grace time on returns (minutes) | เวลาผ่อนผันเมื่อคืนรถ (นาที) |
+| `Settings.pricing.chargeRules.graceHelp` | A vehicle back within this time after its booked return time pays nothing more. Once a rental is charged by the day, the same grace applies each time a new day would start: that time on later days, or midnight if you count calendar days. Past the grace, the late time counts from when that day started. 0 means no grace time. The overdue alert waits for it too. 0 to 1,440. | รถที่คืนภายในเวลานี้หลังเวลาคืนที่จองไว้ ไม่มีค่าใช้จ่ายเพิ่ม เมื่อการเช่าคิดเป็นรายวัน เวลาผ่อนผันนี้ใช้ทุกครั้งที่จะเริ่มวันใหม่ด้วย คือเวลาเดียวกันของวันถัดไป หรือเที่ยงคืนหากนับตามวันปฏิทิน หากเกินเวลาผ่อนผัน จะคิดเวลาที่คืนช้าตั้งแต่เวลาที่วันนั้นเริ่ม 0 คือไม่มีเวลาผ่อนผัน การแจ้งเตือนเกินกำหนดจะรอเวลานี้ด้วย 0 ถึง 1,440 |
+| `Settings.pricing.chargeRules.lateHourly` | Charge late returns by the hour | คิดค่าคืนรถช้าเป็นรายชั่วโมง |
+| `Settings.pricing.chargeRules.lateHourlyHelp` | The last part of a day a vehicle is late is charged at the product’s hourly price, never more than the price of that full day. | ส่วนสุดท้ายที่คืนช้าไม่ถึงวันคิดตามราคารายชั่วโมงของสินค้า แต่ไม่เกินราคาของวันนั้นทั้งวัน |
+| `Settings.pricing.chargeRules.lateHourlyNoPrice` | {count, plural, one {# product has no hourly price, so a late return of it is charged the full day.} other {# products have no hourly price, so a late return of them is charged the full day.}} | {count, plural, other {สินค้า # รายการไม่มีราคารายชั่วโมง จึงคิดเต็มวันเมื่อคืนช้า}} |
+| `Settings.pricing.chargeRules.lateHourlyShortBookings` | An hourly price also prices bookings shorter than a day by the hour. | ราคารายชั่วโมงจะใช้คิดการจองที่สั้นกว่า 1 วันเป็นรายชั่วโมงด้วย |
+| `Settings.pricing.chargeRules.example` | Example at {day}/day and {hour}/hour, picked up Mon 10:00, due back Wed 10:00, returned Wed 13:00: {total} | ตัวอย่างที่ {day}/วัน และ {hour}/ชั่วโมง รับรถจันทร์ 10:00 กำหนดคืนพุธ 10:00 คืนจริงพุธ 13:00: {total} |
+| `Settings.pricing.chargeRules.history.dayCounting` | {who} set day counting to {value} | {who} ตั้งการนับวันเช่าเป็น {value} |
+| `Settings.pricing.chargeRules.history.grace` | {who} set the grace time on returns to {minutes} minutes | {who} ตั้งเวลาผ่อนผันเมื่อคืนรถเป็น {minutes} นาที |
+| `Settings.pricing.chargeRules.history.lateHourlyOn` | {who} turned on hourly charging for late returns | {who} เปิดการคิดค่าคืนรถช้าเป็นรายชั่วโมง |
+| `Settings.pricing.chargeRules.history.lateHourlyOff` | {who} turned off hourly charging for late returns | {who} ปิดการคิดค่าคืนรถช้าเป็นรายชั่วโมง |
+| `OrderChanges.return.lateHours` | Late {hours, plural, one {# hour} other {# hours}} at {hourly}/hour | คืนช้า {hours, plural, other {# ชั่วโมง}} ชั่วโมงละ {hourly} |
+| `OrderChanges.return.lateHoursCapped` | Late {hours, plural, one {# hour} other {# hours}}, charged as one day ({amount}) | คืนช้า {hours, plural, other {# ชั่วโมง}} คิดเป็น 1 วัน ({amount}) |
+| `OrderChanges.return.withinGrace` | Within the grace time: no late charge. | ยังอยู่ในเวลาผ่อนผัน: ไม่มีค่าคืนรถช้า |
+| `OrderChanges.return.zeroIsWaiver` | A late charge of {zero} is recorded as waived. Give a reason: it is kept in the order’s history. | ค่าคืนรถช้า {zero} จะบันทึกเป็นการยกเว้น กรุณาระบุเหตุผล ซึ่งจะเก็บไว้ในประวัติของออเดอร์ |
+| `OrderChanges.return.discountKept` | Includes the booking’s discount ({percent}% off), as on an extension | รวมส่วนลดของการจองแล้ว (ลด {percent}%) เหมือนการต่อเวลาเช่า |
+| `OrderChanges.return.freeBookingCarried` | No late charge: the booking was free, so the late time is free too. | ไม่มีค่าคืนรถช้า: การจองนี้ไม่มีค่าใช้จ่าย เวลาที่คืนช้าจึงไม่มีค่าใช้จ่ายด้วย |
+| `OrderView.history.lateFreeBooking` | {who} recorded the return late with no late charge, carried from the free booking | {who} บันทึกการคืนรถช้าโดยไม่มีค่าคืนรถช้า ตามการจองที่ไม่มีค่าใช้จ่าย |
+| `OrderView.chargeRules` | Charged by {rule}{grace, select, 0 {} other {, {grace} min grace time}}{hourly, select, true {, late hours by the hour} other {}} | คิดค่าเช่า{rule}{grace, select, 0 {} other {, ผ่อนผัน {grace} นาที}}{hourly, select, true {, คืนช้าคิดรายชั่วโมง} other {}} |
+| `Settings.orders.times.noShowWait` | Wait before a Moto Mangos no-show (minutes) | เวลารอก่อนบันทึกว่าลูกค้า Moto Mangos ไม่มารับรถ (นาที) |
+| `Settings.orders.times.noShowWaitHelp` | A Moto Mangos booking can be marked a no-show only once this time has passed after its pickup time. 0 to 1,440. | การจองจาก Moto Mangos จะบันทึกว่าไม่มารับรถได้ก็ต่อเมื่อเลยเวลารับรถไปแล้วเท่านี้ 0 ถึง 1,440 |
