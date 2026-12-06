@@ -19,8 +19,9 @@ const line = (over: Partial<ChangedLine>): ChangedLine => ({
   id: "a",
   live: true,
   ...over,
-  // Charges written in the order of their ids (c1, c2, ...) unless a test says.
-  charge_seq: over.charge_seq ?? Number((over.charge_id ?? "c1").slice(1)),
+  // Each charge written by its own call, in the order of their ids (c1, c2,
+  // ...) unless a test says.
+  charge_batch: over.charge_batch ?? Number((over.charge_id ?? "c1").slice(1)),
 });
 const changed = (over: Partial<ChangedLine>) => line({ price_change_num: 1, price_change_den: 2, ...over });
 const carryOf = (lines: ChangedLine[], charges = ["c1", "c2"]) => changesToCarry(lines, charges, (r) => `line-${r}`);
@@ -93,8 +94,8 @@ describe("changesToCarry", () => {
 
 /**
  * Fable's review of PR 136: a line is taken back only by a credit line on a
- * charge written AFTER the line's own charge (`charge_seq`, order_charges.seq,
- * which cannot tie). When a price comes back to an earlier value (A→B→A),
+ * charge written AFTER the line's own charge, by a later call (`charge_batch`,
+ * order_charges.batch, since issue 139). When a price comes back to an earlier value (A→B→A),
  * the credits that took back the earlier line have the same period and
  * amount as the newest line, and without that rule every line counted as
  * taken back: nothing billed, nothing carried.
@@ -108,7 +109,7 @@ describe("taken back only by a later charge's credit (Fable's review of PR 136)"
       return [
         changed({
           charge_id: `c${s.seq}`,
-          charge_seq: s.seq,
+          charge_batch: s.seq,
           id: `p${s.seq}`,
           created_at: at,
           amount: s.period,
@@ -118,7 +119,7 @@ describe("taken back only by a later charge's credit (Fable's review of PR 136)"
         ...s.credits.map((amount, i) =>
           line({
             charge_id: `c${s.seq}`,
-            charge_seq: s.seq,
+            charge_batch: s.seq,
             id: `k${s.seq}-${i}`,
             kind: "credit",
             created_at: at,
@@ -181,11 +182,18 @@ describe("taken back only by a later charge's credit (Fable's review of PR 136)"
   }
 
   it("a credit on the line's own charge does not take it back, nor one on an earlier charge", () => {
-    const own = line({ charge_id: "c3", charge_seq: 3, amount: 54_000 });
-    const credit = (seq: number) => ({ ...own, charge_id: `c${seq}`, charge_seq: seq, amount: -54_000 });
+    const own = line({ charge_id: "c3", charge_batch: 3, amount: 54_000 });
+    const credit = (batch: number) => ({ ...own, charge_id: `c${batch}`, charge_batch: batch, amount: -54_000 });
     expect(isTakenBack(own, [credit(3)])).toBe(false);
     expect(isTakenBack(own, [credit(2)])).toBe(false);
     expect(isTakenBack(own, [credit(4)])).toBe(true);
+  });
+
+  it("issue 139: a credit on another charge of the same call (the same batch) does not take it back", () => {
+    const own = line({ charge_id: "c3", charge_batch: 3, amount: 54_000 });
+    // c4, a later charge of the same call as c3.
+    const sameCall = line({ charge_id: "c4", charge_batch: 3, kind: "credit", amount: -54_000 });
+    expect(isTakenBack(own, [sameCall])).toBe(false);
   });
 });
 
@@ -217,7 +225,7 @@ describe("issue 139: one call writing two differences", () => {
    * The order's lines after the paid booking (charge c1) is re-priced from
    * `old` to `next` by one call, the differences written in the order
    * chargeDifference() answers them, as editCharges() and store_charges()
-   * write them (c2, c3, ...: the call's charges).
+   * write them (c2, c3, ...: the call's charges, one batch).
    */
   function repriced(old: DifferenceCharge, next: DifferenceCharge): ChangedLine[] {
     const differences = chargeDifference([old], next);
@@ -227,9 +235,15 @@ describe("issue 139: one call writing two differences", () => {
       d.lines.forEach((pick, j) =>
         lines.push(
           pick.from === "next"
-            ? changed({ charge_id: charge, id: `new-${i}-${j}`, amount: Number(next.lines[pick.index].amount) })
+            ? changed({
+                charge_id: charge,
+                charge_batch: 2,
+                id: `new-${i}-${j}`,
+                amount: Number(next.lines[pick.index].amount),
+              })
             : line({
                 charge_id: charge,
+                charge_batch: 2,
                 id: `credit-${i}-${j}`,
                 kind: "credit",
                 amount: -Number(old.lines[pick.index].amount),

@@ -4209,6 +4209,43 @@ describe("the billed period line (issues 138, 139)", () => {
         ).out,
       ) as [string, number, number][];
 
+    /** Each open charge's seq and batch, in the order they were written. */
+    const batches = (orderId: string) =>
+      JSON.parse(
+        sql(
+          `select coalesce(json_agg(json_build_object('seq', seq, 'batch', batch) order by seq), '[]') from platform.order_charges where order_id = '${orderId}' and status = 'open';`,
+        ).out,
+      ) as { seq: number; batch: number }[];
+
+    it("a charge's batch is the database's: a batch sent is overwritten, and neither seq nor batch can be changed, by the owner either", async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const own = await vehicle(shop, 1);
+      await price(own.id, thb(300));
+      const start = ahead(10);
+      const o = await book([{ product: own.id, start, end: new Date(start.getTime() + DAY) }]);
+      const [charge] = batches(o.orderId);
+      expect(charge.batch).toBe(charge.seq);
+      const id = sql(`select id from platform.order_charges where order_id = '${o.orderId}';`).out.trim();
+      // Sent with an insert: overwritten (a charge copied, as the database's
+      // owner, in one transaction of its own).
+      const copied = sql(
+        `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, total, tax_total, snapshot, batch)
+         select tenant_id, order_id, 'difference', currency, priced_at, 0, 0, '{}'::jsonb, 1 from platform.order_charges where id = '${id}'
+         returning seq = batch;`,
+      );
+      expect(copied.failed, copied.failed).toBe("");
+      expect(copied.out.trim().split(/\r?\n/)[0]).toBe("t");
+      const batch = sql(`update platform.order_charges set batch = batch + 1 where id = '${id}';`);
+      expect(batch.failed).toContain("charge_fixed");
+      // seq is an identity column the database fills; with that taken off
+      // (rolled back), the guard still refuses a change.
+      const seq = sql(
+        `begin; alter table platform.order_charges alter column seq drop identity; update platform.order_charges set seq = seq + 1000000 where id = '${id}'; rollback;`,
+      );
+      expect(seq.failed).toContain("charge_fixed");
+      expect(batches(o.orderId)[0]).toEqual(charge);
+    });
+
     it("2 days paid with 7% in the price, then not taxable and re-priced (two differences): Return early credits the unused day (฿300), not ฿0", async () => {
       await vat();
       try {
@@ -4227,6 +4264,13 @@ describe("the billed period line (issues 138, 139)", () => {
           ["difference", thb(600), 0],
           ["difference", -thb(600), -3925],
         ]);
+        // The two differences are one call's: one batch, the seq of the
+        // first, after the booking's.
+        const [booking, up, down] = batches(o.orderId);
+        expect(up.batch).toBe(up.seq);
+        expect(down.batch).toBe(up.seq);
+        expect(down.seq).toBeGreaterThan(up.seq);
+        expect(booking.batch).toBeLessThan(up.batch);
         await pickUp(o.orderId);
 
         const built = await earlyReturnFor(await ctxOf(o.orderId), o.rentalIds[0], minutes(-1), "credit");
