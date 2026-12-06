@@ -241,7 +241,28 @@ function rentalDays(
 
 // ------------------------------------------------------------ the mapping
 
-export function orderViewFrom(read: OrderViewRead, now: Date): OrderView {
+/**
+ * The read without any ฿0 difference: one only stores a booking re-price's
+ * returning-discount decision (issue 122) and is never a charge to show,
+ * owed or due. order_view() and the money leave it out already
+ * (platform_private.is_flag_only_charge()); this keeps the page from ever
+ * showing one whatever the read holds.
+ */
+function withoutFlagCharges(read: OrderViewRead): OrderViewRead {
+  const hidden = new Set(
+    read.charges.filter((c) => c.kind === "difference" && Number(c.total) === 0).map((c) => c.id),
+  );
+  if (hidden.size === 0) return read;
+  return {
+    ...read,
+    charges: read.charges.filter((c) => !hidden.has(c.id)),
+    lines: read.lines.filter((l) => !hidden.has(l.charge_id)),
+    money: { ...read.money, charges: read.money.charges.filter((m) => !hidden.has(m.charge_id)) },
+  };
+}
+
+export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
+  const read = withoutFlagCharges(raw);
   const o = read.order;
   const timeZone = o.time_zone ?? "UTC";
   const status = displayStatus(o.status, o.state);

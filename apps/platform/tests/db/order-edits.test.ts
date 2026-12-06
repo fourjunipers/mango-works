@@ -161,6 +161,67 @@ describe("store_charges (§14): difference charges and credits", () => {
   });
 });
 
+describe("store_charges: a ฿0 difference that stores the returning-discount decision (issue 122)", () => {
+  it("a difference of nothing is taken only with the flag at the top of its snapshot, and nothing else in it", async () => {
+    const bike = await vehicle(shop);
+    const b = await order(shop, [{ product: bike.id, from: day(7), to: day(8) }], {
+      charge: 1000,
+    });
+    await serverPays(shop, b.orderId, 1000);
+    const send = (charge: Record<string, unknown>) =>
+      saveOrder(shop.members.staff.db, shop, b.orderId, { charges: [charge] });
+    const flag = {
+      kind: "difference",
+      priced_at: new Date().toISOString(),
+      total: 0,
+      tax_total: 0,
+      rate_groups: [],
+      snapshot: {
+        non_taxable: "0",
+        totals: { total: "0", vat: "0" },
+        difference_of: [b.chargeId],
+        quote: null,
+        returning_discount_at_booking: true,
+      },
+      lines: [],
+    };
+    for (const bad of [
+      // No flag: a difference of nothing, as before.
+      { ...flag, snapshot: { ...flag.snapshot, returning_discount_at_booking: undefined } },
+      // A flag that is not true or false.
+      { ...flag, snapshot: { ...flag.snapshot, returning_discount_at_booking: "true" } },
+      { ...flag, snapshot: { ...flag.snapshot, returning_discount_at_booking: null } },
+      // Lines that add up to nothing.
+      {
+        ...flag,
+        lines: [
+          periodLine(0, bike.id, day(7), day(8), 100),
+          { ...creditLine(0, bike.id, 100), tax_amount: 0 },
+        ],
+      },
+      // VAT groups that add up to nothing.
+      {
+        ...flag,
+        rate_groups: [
+          { rate_bp: 700, gross: 0, net: 0, vat: 0 },
+        ],
+      },
+      // A deposit.
+      { ...flag, deposit: 100 },
+    ]) {
+      const { data, error } = await send(bad);
+      expect(error?.message, JSON.stringify(bad) + JSON.stringify(data)).toBe("invalid_charge");
+    }
+    // The flag alone: taken.
+    expect(await answer(send(flag))).toMatchObject({ ok: true });
+    const stored = chargesOf(b.orderId).filter((c) => c.kind === "difference");
+    expect(stored.map((c) => c.total)).toEqual([0]);
+    // Nothing owed, no credit: the money is as it was.
+    const sums = await money(shop, b.orderId);
+    expect([sums.balance, sums.credit]).toEqual([0, 0]);
+  });
+});
+
 describe("guards on order_charges (§14, review of PR 88)", () => {
   it("a charge's total never changes after it is stored, for any role, the owner of the table too", async () => {
     const bike = await vehicle(shop);

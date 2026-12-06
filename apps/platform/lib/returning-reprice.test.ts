@@ -44,8 +44,62 @@ describe("tookReturningDiscountAtBooking()", () => {
   it("the booking, its months and its additions count (an addition carries the flag: re-check finding 2)", () => {
     expect(tookReturningDiscountAtBooking([charge("addition", v2(true))])).toBe(true);
     expect(tookReturningDiscountAtBooking([charge("addition", v2(false))])).toBe(false);
-    for (const kind of ["difference", "late_return", "extension"])
+    for (const kind of ["late_return", "extension", "swap"])
       expect(tookReturningDiscountAtBooking([charge(kind, v2(true))]), kind).toBe(false);
+  });
+
+  // Issue 122: a re-price of a draft holding a payment keeps the paid
+  // charge (its old snapshot and flag) and writes a difference beside it.
+  // repriceBooking() puts its decision on the difference itself
+  // (`returning_discount_at_booking` at the top of the difference's
+  // snapshot), and the newest open difference that says so decides.
+
+  /** A difference charge as repriceBooking() writes it, with its flag. */
+  const repriced = (took: boolean, created_at: string, quote: unknown = v2(took)) => ({
+    kind: "difference",
+    created_at,
+    snapshot: {
+      non_taxable: "0",
+      totals: { total: "-4000", vat: "0" },
+      difference_of: ["c1"],
+      quote,
+      returning_discount_at_booking: took,
+    },
+  });
+  /** A difference written by another edit (a swap's later month, a late charge): no flag of its own. */
+  const other = (quote: unknown, created_at: string) => ({
+    kind: "difference",
+    created_at,
+    snapshot: { non_taxable: "0", totals: { total: "1000", vat: "0" }, difference_of: ["c1"], quote },
+  });
+  const at = (minute: number) => `2026-12-05T10:${String(minute).padStart(2, "0")}:00+00:00`;
+  const paid = (took: boolean) => ({ ...charge("booking", v2(took)), created_at: at(0) });
+
+  it("issue 122, flag stuck true: a paid booking took it, a draft re-price gave a coupon instead: false", () => {
+    expect(tookReturningDiscountAtBooking([paid(true), repriced(false, at(5))])).toBe(false);
+  });
+
+  it("issue 122, flag stuck false: a paid booking took none, a draft re-price gave the returning discount: true", () => {
+    expect(tookReturningDiscountAtBooking([paid(false), repriced(true, at(5))])).toBe(true);
+  });
+
+  it("the newest re-price's difference decides, whatever order the charges come in", () => {
+    expect(
+      tookReturningDiscountAtBooking([paid(false), repriced(true, at(5)), repriced(false, at(9))]),
+    ).toBe(false);
+    expect(
+      tookReturningDiscountAtBooking([repriced(true, at(9)), paid(false), repriced(false, at(5))]),
+    ).toBe(true);
+  });
+
+  it("a difference with no flag of its own (a swap's month, a late charge) says nothing, even when its quote has one", () => {
+    expect(tookReturningDiscountAtBooking([paid(true), other(v2(false), at(5))])).toBe(true);
+    expect(tookReturningDiscountAtBooking([paid(false), other(v2(true), at(5))])).toBe(false);
+    expect(tookReturningDiscountAtBooking([paid(true), other(null, at(5))])).toBe(true);
+    // ...and doesn't hide an older re-price's difference.
+    expect(
+      tookReturningDiscountAtBooking([paid(true), repriced(false, at(5)), other(v2(true), at(9))]),
+    ).toBe(false);
   });
 
   it("a charge with no quote snapshot says nothing", () => {
