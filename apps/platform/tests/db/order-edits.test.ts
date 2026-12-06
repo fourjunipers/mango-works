@@ -209,8 +209,8 @@ describe("store_charges: a ฿0 difference that stores the returning-discount de
       // A deposit.
       { ...flag, deposit: 100 },
     ]) {
-      const { error } = await send(bad);
-      expect(error?.message, JSON.stringify(bad)).toBe("invalid_charge");
+      const { data, error } = await send(bad);
+      expect(error?.message, JSON.stringify(bad) + JSON.stringify(data)).toBe("invalid_charge");
     }
     // The flag alone: taken.
     expect(await answer(send(flag))).toMatchObject({ ok: true });

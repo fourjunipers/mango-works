@@ -183,7 +183,8 @@ async function pay(orderId: string, amount: number) {
 
 /** Picked up, as if at the booked start (a return or a swap is dated after it). */
 async function pickUp(orderId: string) {
-  expect(await call("pick_up", { p_order_id: orderId }), "pick up").toMatchObject({
+  const picked = await call("pick_up", { p_order_id: orderId });
+  expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({
     ok: true,
   });
   sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${orderId}';`);
@@ -641,6 +642,19 @@ describe("re-pricing a booking (change dates)", () => {
  * never taken away.
  */
 describe("the returning-customer discount on a re-price (stage 12)", () => {
+  // The vehicles made here, put into maintenance once these cases are done:
+  // swapUnitsFor() sends every active unit of the place in one address,
+  // which this file's later swap cases would otherwise push past the
+  // API's limit ("URI too long").
+  const madeHere: string[] = [];
+  afterAll(() => {
+    if (madeHere.length === 0) return;
+    expect(
+      sql(
+        `update platform.units set status = 'maintenance' where tenant_id = '${shop.id}' and product_id in (${madeHere.map((id) => `'${id}'`).join(", ")});`,
+      ).failed,
+    ).toBe("");
+  });
   const returning = {
     deposit_mode: "none",
     returning_enabled: true,
@@ -655,6 +669,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
    */
   async function returnedOnce(who: string) {
     const own = await vehicle(shop, 1);
+    madeHere.push(own.id);
     await price(own.id, thb(300));
     const past = await book(
       [{ product: own.id, start: minutes(-24 * 60), end: minutes(120) }],
@@ -788,6 +803,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
   /** A vehicle of its own at ฿100 a day: two days are the ฿200 addition. */
   async function small() {
     const own = await vehicle(shop, 2);
+    madeHere.push(own.id);
     await price(own.id, thb(100));
     return own.id;
   }
@@ -1039,7 +1055,8 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
   }
   /** The draft reserved as the order page's Reserve does it (holdOrReserve()). */
   async function reserveDraftOf(orderId: string) {
-    expect(await call("reserve_order", { p_order_id: orderId }), "reserve_order").toMatchObject({
+    const reserved = await call("reserve_order", { p_order_id: orderId });
+    expect(reserved, `reserve_order ${JSON.stringify(reserved)}`).toMatchObject({
       ok: true,
     });
   }
@@ -1110,6 +1127,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
   /** A one-bike vehicle of its own at ฿300 a day: two days are ฿600. */
   async function ownBike() {
     const own = await vehicle(shop, 1);
+    madeHere.push(own.id);
     await price(own.id, thb(300));
     return own.id;
   }
@@ -1701,8 +1719,8 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
   it("the ฿0 difference is never a line, a payment or owed: the order view, the money, credit, a refund, Pick up, Return and Archive all leave it alone", async () => {
     await settings(coupons);
     try {
-      // Around now, so the order can be picked up, returned and archived.
-      const start = minutes(-60);
+      // Tomorrow; picked up and returned now (below), then archived.
+      const start = minutes(24 * 60);
       const d = await paidCouponThenReturning({ start, end: new Date(start.getTime() + 2 * DAY) });
       const flags = flagCharges(d.orderId);
       expect(flags.map((c) => c.took)).toEqual([true]);
@@ -1738,20 +1756,40 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       expect([v.money.balance, v.money.open, v.money.credit]).toEqual([0, 0, 0]);
       expect(v.charges.map((c) => c.id)).toHaveLength(1);
 
-      // ฿100 paid over: credit, never placed on it; then refunded.
-      await pay(d.orderId, thb(100));
+      // The draft made one day: ฿270, a −฿270 difference beside the paid
+      // ฿540. Its credit is never placed on the ฿0 difference; refunded.
+      const end = new Date(start.getTime() + DAY);
+      const shorter = await repriceBooking(await ctxOf(d.orderId), {
+        dates: new Map([[d.rentalIds[0], { start, end }]]),
+      });
+      if (!shorter.ok) throw new Error(JSON.stringify(shorter));
+      expect(builtDifferences(shorter.repriced)).toEqual([[-thb(270), true]]);
+      expect(
+        await call("change_rental_dates", {
+          p_order_id: d.orderId,
+          p_request: {
+            rentals: [
+              { rental_id: d.rentalIds[0], starts_at: start.toISOString(), ends_at: end.toISOString() },
+            ],
+            replace: shorter.repriced.replace,
+            charges: shorter.repriced.charges,
+          },
+        }),
+        "change_rental_dates",
+      ).toMatchObject({ ok: true });
       v = await view();
       unseen(v);
-      expect([v.money.balance, v.money.open, v.money.credit]).toEqual([-thb(100), 0, thb(100)]);
+      expect([v.money.balance, v.money.open, v.money.credit]).toEqual([-thb(270), 0, thb(270)]);
       expect(
         await call(
           "record_refund",
           {
             p_refund: {
               order_id: d.orderId,
-              amount: thb(100),
+              amount: thb(270),
               method: "cash",
               received_at: new Date().toISOString(),
+              idempotency_key: randomUUID(),
             },
           },
           shop.members.owner.db,
@@ -1763,6 +1801,24 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
 
       // Reserve, pick up, return, archive: nothing owed, nothing to refund.
       await reserveDraftOf(d.orderId);
+      // A draft that has started can't be reserved, nor a rental picked up
+      // before its start: the reserved order is moved 26 hours earlier (it
+      // started 2 hours ago), on its own one-bike vehicle, as the database's
+      // superuser with the guards off for those statements.
+      const shift = (column: string) =>
+        `${column} = tstzrange(lower(${column}) - interval '26 hours', upper(${column}) - interval '26 hours', '[)')`;
+      expect(
+        sql(
+          [
+            "begin;",
+            "set local session_replication_role = replica;",
+            `update platform.unit_blocks b set ${shift("period")} from platform.reservations r where r.id = b.reservation_id and r.booking_id = '${d.orderId}';`,
+            `update platform.reservations set starts_at = starts_at - interval '26 hours', ends_at = ends_at - interval '26 hours', ${shift("block_period")} where booking_id = '${d.orderId}';`,
+            `update platform.rentals set starts_at = starts_at - interval '26 hours', ends_at = ends_at - interval '26 hours' where order_id = '${d.orderId}';`,
+            "commit;",
+          ].join("\n"),
+        ).failed,
+      ).toBe("");
       await pickUp(d.orderId);
       expect(
         await call("return_rental", {
@@ -1790,9 +1846,10 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
             shop.members.owner.db,
           ),
         ).toMatchObject({ ok: true });
-      expect(await call("archive_order", { p_order_id: d.orderId }), "archive_order").toMatchObject({
-        ok: true,
-      });
+      expect(
+        await call("archive_order", { p_order_id: d.orderId }, shop.members.owner.db),
+        "archive_order",
+      ).toMatchObject({ ok: true });
 
       // Still open, still ฿0, never a payment's.
       expect(

@@ -192,7 +192,7 @@ describe("orderViewFrom", () => {
 
   it("a ฿0 difference (issue 122: it only stores the returning-discount decision) is never shown: no charge, no total, nothing due", () => {
     const base = read();
-    const flag = {
+    const flag: OrderViewRead["charges"][number] = {
       id: "c-flag",
       kind: "difference",
       status: "open",
@@ -211,7 +211,7 @@ describe("orderViewFrom", () => {
             ...base.money.charges,
             {
               charge_id: "c-flag",
-              status: "open",
+              status: "open" as const,
               total: 0,
               allocated: 0,
               open: 0,

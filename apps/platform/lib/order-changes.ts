@@ -1641,7 +1641,7 @@ export async function repriceBooking(
       repriced: {
         ...edit,
         // Nothing was decided (no rental left to price): the flag as it was.
-        charges: flagged(edit.charges, returning),
+        charges: withFlagKept(stored, edit.replace, flagged(edit.charges, returning), returning, ctx.now),
         ...(hadCoupon ? { couponAmount: null } : {}),
         total: 0,
         was,
@@ -1880,6 +1880,9 @@ export async function repriceBooking(
     // decision goes on the difference beside them (issue 122).
     charges = flagged(edit.charges, took);
   }
+  // A decision with no difference to carry it (the same total; Fable's
+  // review of PR 132): a ฿0 difference stores it (withFlagKept()).
+  charges = withFlagKept(stored, replace, charges, took, ctx.now);
   void couponDiscountId;
   return {
     ok: true,
@@ -1925,6 +1928,73 @@ function flagged<C extends { kind: string; snapshot: unknown }>(charges: C[], to
         } as C)
       : c,
   );
+}
+
+/**
+ * The charges a booking re-price sends, with a ฿0 difference added when,
+ * once they land, the readers (tookReturningDiscountAtBooking() and
+ * platform_private.took_returning_discount()) would not say `took` (issue
+ * 122; Fable's review of PR 132, Mark, 6 Dec 2026: store the decision).
+ *
+ * That happens when a paid draft's re-price changes the decision and
+ * leaves the total as it was: the paid charge keeps its old snapshot and
+ * chargeDifference() answers nothing, so no difference carries the flag
+ * (฿600 with a ฿60 coupon paid as ฿540, the customer now returning, the
+ * coupon taken off: the returning discount gives ฿540 again). It would
+ * happen too where the charges voided took the only difference that said
+ * it. A difference this call sends already carries `took` (flagged()) and
+ * is the newest, so then nothing is added.
+ *
+ * The ฿0 difference holds only the flag: no line, no VAT, nothing owed.
+ * store_charges() takes a difference of ฿0 only so; the money and the
+ * order view leave it out (platform_private.is_flag_only_charge()). It
+ * bills no rental, so no later edit re-prices it.
+ */
+function withFlagKept<C extends { kind: string; snapshot: unknown }>(
+  stored: readonly { id: string; kind: string; snapshot: unknown; created_at: string }[],
+  replace: readonly { charge_id: string; allocated: string }[],
+  charges: C[],
+  took: boolean,
+  now: Date,
+): (C | SentCharge)[] {
+  if (charges.some((c) => c.kind === "difference" && flagOf(c.snapshot) !== undefined))
+    return charges;
+  // The database voids a replaced charge with no money and keeps one with.
+  const voided = new Set(
+    replace.filter((r) => BigInt(r.allocated) === ZERO).map((r) => r.charge_id),
+  );
+  const after = [
+    ...stored.filter((c) => !voided.has(c.id)),
+    ...charges.map((c) => ({ kind: c.kind, snapshot: c.snapshot })),
+  ];
+  if (tookReturningDiscountAtBooking(after) === took) return charges;
+  const kept = replace.filter((r) => BigInt(r.allocated) !== ZERO).map((r) => r.charge_id);
+  return [
+    ...charges,
+    {
+      kind: "difference",
+      priced_at: now.toISOString(),
+      total: "0",
+      tax_total: "0",
+      deposit: "0",
+      rate_groups: [],
+      snapshot: {
+        non_taxable: "0",
+        totals: { total: "0", vat: "0" },
+        difference_of: kept,
+        quote: null,
+        returning_discount_at_booking: took,
+      },
+      lines: [],
+    },
+  ];
+}
+
+/** A charge snapshot's own returning-discount flag (a difference's), if it has one. */
+function flagOf(snapshot: unknown): boolean | undefined {
+  if (snapshot === null || typeof snapshot !== "object") return undefined;
+  const took = (snapshot as { returning_discount_at_booking?: unknown }).returning_discount_at_booking;
+  return typeof took === "boolean" ? took : undefined;
 }
 
 /**
