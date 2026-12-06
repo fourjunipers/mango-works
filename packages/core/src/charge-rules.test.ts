@@ -17,6 +17,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { planBookedCharges } from "./booked-charges";
 import { bookable, type BookingRules } from "./booking-rules";
 import type { ResolvedList } from "./price-list";
 import { quote, type Discount, type QuoteLineInput } from "./quote";
@@ -1560,5 +1561,56 @@ describe("the booking rules' minimum days count charged days by the shop's count
     expect(
       bookable({ ...shop, dayCounting: "calendar_days" }, start, end, how, now),
     ).toEqual({ ok: true });
+  });
+});
+
+describe("a long rental's month charges on calendar days (§2.1, §5.3): cut as rentalMonths() counts", () => {
+  it("1 Jan 10:00 → 15 Mar 18:00: months cut at 00:00 on 1 Feb and 1 Mar, the charges adding up to the whole", () => {
+    const monthly = tiered(dayList("300", { monthly: "5500" }));
+    const start = at("2027-01-01", "10:00");
+    const end = at("2027-03-15", "18:00");
+    const lines: QuoteLineInput[] = [
+      {
+        id: "bike",
+        productId: "bike",
+        pricing: monthly,
+        quantity: 1,
+        taxRateBp: null,
+        vehicle: true,
+        span: { start, end, timeZone: BKK, rules: rules(CAL) },
+      },
+    ];
+    const plan = planBookedCharges({
+      quote: {
+        taxInclusive: true,
+        couponsEnabled: false,
+        deposit: { shop: { mode: "none" } },
+        lines,
+      },
+      productTypes: { bike: "vehicle" },
+      currency: "THB",
+      now: at("2026-12-20", "10:00"),
+      timeZone: BKK,
+      channel: "walk_in",
+      coupon: null,
+      returningCustomer: null,
+      completedRentals: 0,
+    });
+    if (plan.outcome !== "planned") throw new Error(plan.outcome);
+    expect(plan.charges.map((c) => [c.start, c.end])).toEqual([
+      [start, at("2027-02-01", "00:00")],
+      [at("2027-02-01", "00:00"), at("2027-03-01", "00:00")],
+      [at("2027-03-01", "00:00"), end],
+    ]);
+    const totals = plan.charges.map((c) => {
+      const q = quote(c.quote);
+      if (!q.ok) throw new Error("unpriced");
+      return q.totals.total;
+    });
+    // Two whole months, then 1 to 15 Mar: 15 dates at the long-stay rate.
+    expect(totals).toEqual([thb("5500"), thb("5500"), thb("2749.95")]);
+    expect(totals.reduce((a, b) => a + b, ZERO)).toBe(
+      book(monthly, start, end, rules(CAL)),
+    );
   });
 });
