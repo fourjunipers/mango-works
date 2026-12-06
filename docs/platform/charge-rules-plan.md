@@ -1,6 +1,6 @@
 # Charge rules plan
 
-**Draft 3, 6 Dec 2026.** Draft 1 (`13e7912`, PR 124) asked Mark eight questions; draft 2 (`5323d2d`) recorded his answers (§1.1). **Draft 3 applies Fable's design review of draft 2 (FIX, nine findings) and Mark's decisions A to E on it (§1.2)**, which replace his earlier answers where they differ (Q7, and the grace's anchor behind Q5). Changed: §1.2, §2, §3.1, §3.3, §4 (rewritten), §5.3, §5.4, §6.3, §6.4, §7.2 to §7.4, §8, §9, §11, §12, §14 (new: what changed). Plan only: no code, no migration, nothing applied anywhere, no local stack started. Written from `main` at `5e7ab6b` (Phase 3 stage 12 part A merged; latest migration `20261210000100_platform_timeline_overdue`). Mark's seven decisions (5 Dec 2026) are fixed and quoted in §1. Every other choice is a proposal; §12 has no question left for Mark. A Fable design review follows this draft.
+**Draft 4, 6 Dec 2026.** Draft 1 (`13e7912`, PR 124) asked Mark eight questions; draft 2 (`5323d2d`) recorded his answers (§1.1); draft 3 (`3fef52e`) applied Fable's design review of draft 2 (FIX, nine findings) and Mark's decisions A to E (§1.2). **Draft 4 records Mark's decision F (6 Dec 2026): for day bookings the grace applies at every day boundary from the booked end onwards**, replacing draft 3's "the grace counts once, from the booked end" for day bookings; hourly bookings keep decision A. Changed in draft 4: §1.1 (Q5), §1.2, §3.3, §4.1, §4.3, §12, §14. Draft 3 changed: §1.2, §2, §3.1, §3.3, §4 (rewritten), §5.3, §5.4, §6.3, §6.4, §7.2 to §7.4, §8, §9, §11, §12, §14 (new: what changed). Plan only: no code, no migration, nothing applied anywhere, no local stack started. Written from `main` at `5e7ab6b` (Phase 3 stage 12 part A merged; latest migration `20261210000100_platform_timeline_overdue`). Mark's seven decisions (5 Dec 2026) are fixed and quoted in §1. Every other choice is a proposal; §12 has no question left for Mark. Fable's re-check follows this draft.
 
 **Why now.** `docs/phase-3m-plan.md` §0 lists "Charge rules (pickup-day and return-day)" as **Needed first** (Mark, 5 Dec 2026), and its Summary item 2 and the risk table (§9, "3M waits on Phase 3's end, the charge rules, the Neon move and now K2") put them between Phase 3 and the Neon cutover: Phase 3 → charge rules → Neon move → 3M (3M plan F15). The SPEC's pricing section says "Charge rules (pickup-day and return-day): after Phase 3, before 3M" (SPEC, Pricing › Still to come), and `docs/PROGRESS.md` (Gates before 3M) says "no plan yet". 3M needs them first because 3M's quotes (`search_offers`, `get_quote`, `create_booking`, renter date changes: 3M plan §4.1, §4.8) run `quote()` on the shop's pricing inputs, and decision 6 below says those quotes use the shop's charge rules. Building 3M's `marketplace_api` once, with the rules already in `quote()` and in the order snapshot, avoids re-opening its pricing inputs and its snapshot later.
 
@@ -14,11 +14,11 @@
 2. **The grace setting exists already**: `tenants.late_return_grace_minutes`, built in Phase 3 stage 4 with a default of 60 (decision 21), shown in Settings › Orders. Mark's decision 2 makes its default 0, and it now also takes part in counting days. It was also the Moto Mangos no-show wait (3m-open-points point 3) and delays the overdue alert. **Decided (Q3):** the no-show wait becomes its own setting (default 60 minutes); the overdue alert keeps following the grace. The migration sets every shop's grace to 0, BSR's included (§3.1 says what that does to BSR's overdue alerts).
 3. **Hourly prices exist**: `price_templates.hourly` (optional, `> 0`), used today for rentals under 24 hours, "never more than the 1-day total" (`rental-price.ts`). The hourly late charge uses it, as the brief says. A product with no hourly price is charged the full day (decided, Q4).
 4. **Calendar days are a widening of the charged span**: from 00:00 on the pickup date to 24:00 on the return date, then counted in 24-hour wall-clock days, so months, seasons, continuations and DST all keep working through the same code.
-5. **Rule order** (on a recorded return only): the grace, measured from the booked end; then the price of pickup → return by the shop's day counting, with the hourly late charge on the last part-day when it is on; the late charge is that price less the price of pickup → booked end, carrying the booking's discount as Extend does (decision B). §4 has the worked baht tables, every combination.
+5. **Rule order** (on a recorded return only): the grace, at the booked end and, for day bookings, at every day boundary after it (decision F); then the price of pickup → return by the shop's day counting, with the hourly late charge on the last part-day when it is on; the late charge is that price less the price of pickup → booked end, carrying the booking's discount as Extend does (decision B). §4 has the worked baht tables, every combination.
 6. **Each order keeps the rules it was made with**: a new `orders.charge_rules` column, filled by the database from the shop's settings when the order is inserted; every later pricing of the order (re-price, extend, swap, change dates, late return, return-time edit, renter date change at 3M) uses it, and `store_charges()` refuses a charge whose snapshot names other rules. A settings change never re-prices an existing order.
 7. **One migration, five build stages (CR1 to CR5)**, before the Neon baseline is made and well before 3M (§9). Opus builds every stage but the docs (Sonnet); CR1, CR2 and CR3 each get an independent Fable review before merge (Mark's 30 Nov rule for money and migration stages).
 8. **Out of scope** (decision 7): minimum rental length (the booking rules' existing minimum days are untouched), half-day rates, and the five Booqable-style rules of products-redesign §9.17 (pickup-day and return-day cut-off times, skipped weekdays). §9.17 is replaced by this plan (§10).
-9. **Mark answered all eight questions, then decided A to E after Fable's review** (§1.2): the grace runs from the booked end for every booking; late charges carry the booking's discount; a late day past month one is the long-stay rate; months in both counting modes; staff with the price-change permission may take a late charge to ฿0, always recorded as a waiver with a reason. Earlier: (5 Dec 2026, §1.1 and §12). Q6 differs from draft 1's recommendation, and Q8 adds a stated reason: Q6 (rentals under 24 hours keep the hourly price on calendar days, capped at the calendar-day price) and Q8 (rules fixed at creation, drafts included, stated as a deliberate difference from the returning-customer discount rule, §7.1).
+9. **Mark answered all eight questions, then decided A to E after Fable's review** (§1.2), and F: the grace forgives a return just after the booked end and, for day bookings, just after every later day boundary; late charges carry the booking's discount; a late day past month one is the long-stay rate; months in both counting modes; staff with the price-change permission may take a late charge to ฿0, always recorded as a waiver with a reason. Earlier: (5 Dec 2026, §1.1 and §12). Q6 differs from draft 1's recommendation, and Q8 adds a stated reason: Q6 (rentals under 24 hours keep the hourly price on calendar days, capped at the calendar-day price) and Q8 (rules fixed at creation, drafts included, stated as a deliberate difference from the returning-customer discount rule, §7.1).
 
 ## 1. Mark's decisions (5 Dec 2026)
 
@@ -40,7 +40,7 @@
 | Q2 | Past the grace, late hours count from the due time | §4.1, §4.3 |
 | Q3 | A separate "Wait before a no-show" setting, default 60 minutes. The overdue alert keeps following the grace | §3.1, §3.3, §8 |
 | Q4 | No hourly price means a full day. The side effect (an hourly price also prices short bookings) is accepted, with the settings-card warning | §3.3, §6.2 |
-| Q5 | On calendar days the grace only helps returns just after midnight: left as is. *(With decision A's anchor the grace now helps on calendar days only when the booked end is within the grace before midnight: §4.3)* | §4.3 |
+| Q5 | On calendar days the grace only helps returns just after midnight: left as is. *(Draft 3 had narrowed this under decision A; decision F restores it: a return before 00:00 + the grace doesn't count the new calendar day, §4.3)* | §4.3 |
 | Q6 | Rentals under 24 hours keep using the hourly price in both counting modes, capped at what the calendar-day count would cost. With no hourly price, calendar days apply (Mon 22:00 → Tue 01:00 = 2 days, ฿600) | §4.2, §6.3 |
 | Q7 | ~~No: ฿0 stays a waiver, needing the waive permission and a reason~~ **Replaced by decision E (6 Dec 2026)** | §7.4 |
 | Q8 | The rules are fixed when the order is created, drafts included; the plan states that this deliberately differs from the discount rule (drafts re-decide), and why | §7.1 |
@@ -53,10 +53,11 @@ Where one of these conflicts with §1.1 or §12, it replaces it.
 
 | # | Decision | Where |
 | --- | --- | --- |
-| A | **The grace is measured from the booked end time, as for every booking**, hourly bookings included. Booked Mon 10:00–13:00 (฿150 at ฿50/hour), 1-hour grace: returned 13:45 is +฿0; returned 16:00 is +฿150 (3 late hours from 13:00) | §4.1, §4.3 |
+| A | **The grace is measured from the booked end time, as for every booking**, hourly bookings included. Booked Mon 10:00–13:00 (฿150 at ฿50/hour), 1-hour grace: returned 13:45 is +฿0; returned 16:00 is +฿150 (3 late hours from 13:00). *For day bookings, extended by decision F below* | §4.1, §4.3 |
 | B | **Late charges carry the booking's discounts the same way Extend does.** This changes today's `lateChargeFor()`, which carries none. Paid ฿2,500 against ฿3,000 on daily pricing: a late day is ฿250, not ฿300. A CR3 change with tests | §4.1, §4.5, §7.4, §9 |
 | C | **Past the first month, a late day uses the long-stay daily rate** (set per product; the starting point is the monthly price ÷ 30). A ฿3,000/month rental returned one day late is ฿100, not ฿300; with decision B and the same discount, ฿83.33. Confirmed from the code below | §4.5, §6.4 |
 | D | **Months and counting modes.** 24-hour periods: 1 Jan 10:00 → 1 Feb 10:00 is exactly one month; a return later than 10:00 on 1 Feb (past the grace) adds a day, or late hours if hourly late charging is on. Calendar days: a month is 1 Jan → 31 Jan (both dates counted); 1 Jan → 1 Feb is one month plus one day (฿5,683.33 at ฿5,500/month). D3's behaviour kept | §5.3 |
+| F | **(6 Dec 2026, after draft 3) The grace applies at every day boundary, not only at the booked end, for day bookings.** 1-hour grace, ฿300/day, booked Mon 10:00 → Wed 10:00: back Wed 10:00 ฿600; Wed 10:30 ฿600 (within the grace); Thu 10:30 ฿900 (one day late, then within the grace on Thursday); Thu 12:00 ฿1,200 (one day to Thu 10:00, then one more day for being past Thursday's grace). On 24-hour periods the boundaries are the booked time each day; on calendar days they are midnights in the shop's time zone, so a return before 01:00 doesn't count the new calendar day (Q5's behaviour from draft 2). With hourly late charging on, late hours past a boundary's grace count from that boundary (Q2): back Thu 12:00 at ฿50/hour = ฿900 + 2 hours = ฿1,000, capped at the day price. **Hourly bookings keep decision A**: the grace runs from the booked end; a booking with no later day boundary has only that one grace. Replaces draft 3's "the grace counts once, from the booked end" for day bookings | §4.1, §4.3, §12 |
 | E | **Q7 changes: staff with the change-price permission can take a late charge to ฿0.** The app records a ฿0 late charge as a waiver and requires a reason, so the order history shows why. "A changed amount must be above ฿0" is dropped, and so is Fable's proposed refusal of a 100% change on a `late_return` line. Instead every path to ฿0 (Return dialog, Edit return time, price change) records it as a waiver with a reason, with CR3 tests | §7.4, §9, §12 |
 
 ## 2. Where days are counted today, and every place that must use the rules
@@ -182,7 +183,7 @@ A **Charge rules** card on Settings › Pricing and tax, saved with its own Save
 | `calendarDays` | Calendar days |
 | `calendarDaysHelp` | The pickup day and the return day each count, whatever the time. Mon 18:00 to Tue 09:00 is 2 days. |
 | `grace` | Grace time on returns (minutes) |
-| `graceHelp` | A vehicle back within this time after its booked return time pays nothing more. Past it, the late time is charged from the booked return time. 0 means no grace time. The overdue alert waits for it too. 0 to 1,440. |
+| `graceHelp` | A vehicle back within this time after its booked return time pays nothing more. On a booking by the day the same grace applies each time a new day would start: that time on later days, or midnight if you count calendar days. Past the grace, the late time counts from when that day started. 0 means no grace time. The overdue alert waits for it too. 0 to 1,440. |
 | `lateHourly` | Charge late returns by the hour |
 | `lateHourlyHelp` | The last part of a day a vehicle is late is charged at the product’s hourly price, never more than the price of that full day. |
 | `lateHourlyNoPrice` | {count, plural, one {# product has no hourly price, so a late return of it is charged the full day.} other {# products have no hourly price, so a late return of them is charged the full day.}} |
@@ -213,9 +214,13 @@ For a **booking or a quote** (no return yet): `price(P → B)`. No grace, no hou
 
 For a **recorded return later than the booked end** (`return_rental`, `edit_return_time`):
 
-1. **Grace, measured from the booked end** (decision A, for every booking, hourly bookings included). If `R ≤ B + G` (at exactly the grace it is still within), the return counts as at B: **nothing more to pay**. Otherwise R counts in full and the late time runs **from B** (Q2), never from the grace's end.
+1. **Grace at each boundary** (decisions A and F). The **grace boundaries** are:
+   - for a **day booking** (every booked line priced by days, months, or a flat fee per day, week or month): the booked end B, then **every charged-day boundary after it**. On 24-hour periods those are pickup + k × 24 hours on the location's clock, which is the booked time each day whenever the booking is a whole number of days (the usual case: due Wed 10:00 gives Wed 10:00, Thu 10:00, Fri 10:00, …). On calendar days they are each 00:00 after B in the location's time zone;
+   - for an **hourly booking** (a booked line priced by the hour: the hourly price under 24 hours, or a flat fee per hour): **B only** (decision A). Its late time can still run into days, but no later boundary forgives anything.
+
+   Take the latest grace boundary `b ≤ R`. If `R ≤ b + G` (at exactly the grace it is still within), the return counts as at b: if b is B there is **nothing more to pay**; if b is a later boundary, the days up to b are charged and nothing after it. Otherwise R counts in full, and any late part-day runs **from b** (Q2: from the due time or from that day's start), never from the grace's end.
 2. **The late charge is `priceLate(P → R) − price(P → B)`**, where `priceLate` is `price` with step 3 applied to its last day. This one definition covers every way of pricing: a daily list (the extra days), a rental under 24 hours priced by the hour (the extra hours, capped as §6.3 caps them), a long rental (leftover days at the long-stay rate, decision C), a flat fee per hour (late hours × the fee), per day, week or month (the started periods), and a fixed or free line (always ฿0). A result of ฿0 or less means **nothing more to pay** (`no_late_charge`): for example a return inside a day already paid for.
-3. **The hourly part-day** (when the order's rules have hourly late charging on, the product has an hourly price, and `price(P → R)` counts more days than `price(P → B)`). Let L be the start of the last charged day of P → R (24-hour periods: P + (n − 1) × 24 hours on the clock; calendar days: 00:00 on R's date). **Only if R is before that day's end** (R < L + 1 day): the last day is replaced by `min(hourly × started hours from L to R, what that day costs in full)`, where "in full" is `price(P → L + 1 day) − price(P → L)` (that day's list step, or the long-stay rate past month one). A return **exactly at the end of a day** is a full day, as exactly 24 hours is a day today. The part-day is its own priced piece (seasons, §5.4). With the setting off or no hourly price, the last day is charged in full (Q4).
+3. **The hourly part-day** (when the order's rules have hourly late charging on, the product has an hourly price, and `price(P → R)` counts more days than `price(P → B)`). R here is the return as step 1 left it. Let L be the start of the last charged day of P → R (24-hour periods: P + (n − 1) × 24 hours on the clock; calendar days: 00:00 on R's date); for a day booking past a boundary's grace, L is that boundary. **Only if R is before that day's end** (R < L + 1 day), and so never for a return snapped to a boundary by step 1: the last day is replaced by `min(hourly × started hours from L to R, what that day costs in full)`, where "in full" is `price(P → L + 1 day) − price(P → L)` (that day's list step, or the long-stay rate past month one). A return **exactly at the end of a day** is a full day, as exactly 24 hours is a day today. The part-day is its own priced piece (seasons, §5.4). With the setting off or no hourly price, the last day is charged in full (Q4).
 4. **The booking's discount is carried as Extend carries it** (decision B): each piece's list price × the last billed period's ratio (amount charged ÷ price before the staff discount, after seasons: `carryDiscount()`), and a staff price change in force carried as `extend_rental()` carries it (`set_price_change_rules()`). Then seasons on each piece's own days, quantity and tax, as for any line today.
 
 `lateReturnPrice()` in `@mango/core` implements steps 1 to 3 and returns the pieces; the `lateReturn` line flag brings it into `quote()` (§2.1), and step 4 is the existing `extensionPrice()` path. **Today's `lateChargeFor()` carries no discount; decision B changes that in CR3.**
@@ -244,52 +249,62 @@ So D3's ฿600 on calendar days holds **with no hourly price**; with one it is t
 
 ### 4.3 Late returns: every combination
 
-Picked up **Mon 10:00, due back Wed 10:00**. On 24-hour periods that booking is 2 days, **฿600**; on calendar days it is 3 days (Mon, Tue, Wed), **฿900**. Hourly price ฿50; no discount on the booking (§4.5 has discounts). "+" is what the return adds; the figure after "=" is booked + late. Grace "60" is a 1-hour grace, so "within the grace" means up to Wed 11:00.
+Picked up **Mon 10:00, due back Wed 10:00**. On 24-hour periods that booking is 2 days, **฿600**; on calendar days it is 3 days (Mon, Tue, Wed), **฿900**. Hourly price ฿50; no discount on the booking (§4.5 has discounts). "+" is what the return adds; the figure after "=" is booked + late. Grace "60" is a 1-hour grace at every boundary (decision F); assumed totals: ฿1,200 for 4 days, ฿1,500 for 5.
 
-**24-hour periods (booked ฿600)**
+**24-hour periods (booked ฿600; grace boundaries Wed 10:00, Thu 10:00, Fri 10:00, …)**
 
 | Returned | Grace 0, hourly off | Grace 0, hourly on | Grace 60, hourly off | Grace 60, hourly on |
 | --- | --- | --- | --- | --- |
 | Wed 10:00 (on time, on the boundary) | +฿0 = ฿600 | +฿0 = ฿600 | +฿0 = ฿600 | +฿0 = ฿600 |
 | Wed 10:01 | +฿300 = ฿900 | +฿50 (1 h) = ฿650 | +฿0 = ฿600 | +฿0 = ฿600 |
-| Wed 10:45 (D2) | +฿300 = **฿900** | +฿50 (1 h) = ฿650 | +฿0 = **฿600** | +฿0 = ฿600 |
+| Wed 10:30 (F; D2's 10:45 the same) | +฿300 = ฿900 | +฿50 (1 h) = ฿650 | +฿0 = **฿600** | +฿0 = ฿600 |
 | Wed 11:00 (exactly the grace) | +฿300 = ฿900 | +฿50 (1 h) = ฿650 | +฿0 = ฿600 | +฿0 = ฿600 |
 | Wed 11:01 (just past the grace) | +฿300 = ฿900 | +฿100 (2 h) = ฿700 | +฿300 = ฿900 | +฿100 (2 h from 10:00) = ฿700 |
 | Wed 13:00 (D4: 3 h late) | +฿300 = ฿900 | +฿150 (3 h) = **฿750** | +฿300 = ฿900 | +฿150 (3 h) = ฿750 |
 | Wed 16:00 (6 h, exactly the cap) | +฿300 = ฿900 | +฿300 (6 h) = ฿900 | +฿300 = ฿900 | +฿300 (6 h) = ฿900 |
 | Wed 18:30 (9 h, over the cap) | +฿300 = ฿900 | +฿300 (capped) = ฿900 | +฿300 = ฿900 | +฿300 (capped) = ฿900 |
-| Thu 10:00 (exactly one day late: a full day) | +฿300 = ฿900 | +฿300 = ฿900 | +฿300 = ฿900 | +฿300 = ฿900 |
-| Thu 10:30 (1 day + 30 min) | +฿600 = ฿1,200 | +฿300 + ฿50 = ฿950 | +฿600 = ฿1,200 | +฿300 + ฿50 = ฿950 |
-| Thu 13:00 (1 day + 3 h) | +฿600 = ฿1,200 | +฿300 + ฿150 = ฿1,050 | +฿600 = ฿1,200 | +฿300 + ฿150 = ฿1,050 |
+| Thu 10:00 (exactly one day late, on a boundary) | +฿300 = ฿900 | +฿300 = ฿900 | +฿300 = ฿900 | +฿300 = ฿900 |
+| Thu 10:30 (F: within Thursday's grace) | +฿600 = ฿1,200 | +฿300 + ฿50 = ฿950 | +฿300 = **฿900** | +฿300 = ฿900 |
+| Thu 11:00 (exactly Thursday's grace) | +฿600 = ฿1,200 | +฿300 + ฿50 = ฿950 | +฿300 = ฿900 | +฿300 = ฿900 |
+| Thu 11:01 (just past Thursday's grace) | +฿600 = ฿1,200 | +฿300 + ฿100 (2 h) = ฿1,000 | +฿600 = ฿1,200 | +฿300 + ฿100 (2 h from Thu 10:00) = ฿1,000 |
+| Thu 12:00 (F) | +฿600 = ฿1,200 | +฿300 + ฿100 (2 h) = ฿1,000 | +฿600 = **฿1,200** | +฿300 + ฿100 = **฿1,000** |
+| Thu 18:30 (8.5 h into the day, over the cap) | +฿600 = ฿1,200 | +฿300 + ฿300 (capped) = ฿1,200 | +฿600 = ฿1,200 | +฿300 + ฿300 (capped) = ฿1,200 |
+| Fri 10:45 (within Friday's grace) | +฿900 = ฿1,500 | +฿600 + ฿50 = ฿1,250 | +฿600 = ฿1,200 | +฿600 = ฿1,200 |
 
-The grace counts once, from the booked end: Thu 10:30 is past Wed 11:00, so it pays in full in every column (draft 2 had forgiven it, measuring the grace from each day boundary; decision A replaces that).
+So with a grace, every boundary forgives the first G minutes of a new day; past them the whole new day (or, with hourly late on, its hours from the boundary) is charged.
 
-A booking that ends mid-period is already paid to the next boundary. Due back **Tue 16:00** (2 days, ฿600, paid to Wed 10:00): returned Tue 16:45 adds ฿0 (within the grace, or no extra day); returned Tue 19:00 or Wed 09:59 adds ฿0 in every column (past the grace, but still 2 days: "Late, but nothing more to pay"); returned Wed 10:30 adds ฿300 with hourly off and ฿50 with hourly on (the part-day runs from Wed 10:00, the start of the unpaid day), with grace 0 or 60 alike.
+**A booking that ends mid-period** is already paid to the next charged-day boundary. Due back **Tue 16:00** (2 days, ฿600, paid to Wed 10:00): its grace boundaries are Tue 16:00, then Wed 10:00, Thu 10:00, …. Returned Tue 16:45 adds ฿0 (within the grace at the booked end); Tue 19:00 or Wed 09:59 adds ฿0 in every column (past the grace, but still 2 days: "Late, but nothing more to pay"); **Wed 10:30 adds ฿0 with grace 60** (within the grace at the Wed 10:00 boundary), and ฿300 (hourly off) or ฿50 (hourly on) with grace 0; Wed 11:30 adds ฿300 (hourly off) or ฿100 (hourly on, 2 started hours from Wed 10:00) with grace 0 or 60.
 
-**Hourly bookings and flat per-hour fees** (decision A; the same in both counting modes while under 24 hours)
+**Hourly bookings and flat per-hour fees** (decision A: one grace, at the booked end; the same in both counting modes while under 24 hours)
 
 | Booked | Returned | Grace 0 | Grace 60 |
 | --- | --- | --- | --- |
 | Mon 10:00–13:00 at ฿50/hour (฿150) | 13:45 | 4 h ฿200 − ฿150 = +฿50 | +฿0 (within the grace) |
+| same | 14:00 (exactly the grace) | 4 h ฿200 − ฿150 = +฿50 | +฿0 |
+| same | 14:01 (just past the grace) | 5 h ฿250 − ฿150 = +฿100 | +฿100 (hours from 13:00) |
 | same | 16:00 | 6 h ฿300 − ฿150 = **+฿150** | **+฿150** (3 late hours from 13:00) |
 | same | 18:00 | 8 h = ฿400, capped at 1 day ฿300, − ฿150 = +฿150 | +฿150 |
-| same, 24-hour periods | Tue 12:00 (26 h) | hourly late off: 2 days ฿600 − ฿150 = +฿450; on: ฿300 + 2 h ฿100 − ฿150 = +฿250 | the same (past the grace) |
-| same, calendar days | Tue 01:00 (15 h, two dates) | 15 h = ฿750, capped at 2 calendar days ฿600, − ฿150 = +฿450 | +฿450 |
+| same, 24-hour periods | Tue 10:30 (24 h 30 min) | hourly late off: 2 days ฿600 − ฿150 = +฿450; on: ฿300 + 1 h ฿50 − ฿150 = +฿200 | the same: an hourly booking has no grace at Tue 10:00 |
+| same, 24-hour periods | Tue 12:00 (26 h) | hourly late off: +฿450; on: ฿300 + 2 h ฿100 − ฿150 = +฿250 | the same (past the grace) |
+| same, calendar days | Tue 00:30 (14 h 30 min, two dates) | 15 h = ฿750, capped at 2 calendar days ฿600, − ฿150 = +฿450 | +฿450: no grace at midnight for an hourly booking |
 | A flat fee of ฿80 per hour, 3 h (฿240) | 2 h late | 5 h ฿400 − ฿240 = +฿160 | +฿160 (past the grace: from the booked end) |
 
-**Calendar days (booked ฿900)**
+**Calendar days (booked ฿900; grace boundaries Wed 10:00, then Thu 00:00, Fri 00:00, …)**
 
 | Returned | Grace 0, hourly off | Grace 0, hourly on | Grace 60, hourly off | Grace 60, hourly on |
 | --- | --- | --- | --- | --- |
 | Wed 10:00 to Wed 23:59 (any time on the return date) | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 |
-| Thu 00:00 (midnight: ends Wednesday) | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 |
-| Thu 00:30 | +฿300 = ฿1,200 | +฿50 (1 h) = ฿950 | +฿300 = ฿1,200 | +฿50 = ฿950 |
-| Thu 01:01 | +฿300 = ฿1,200 | +฿100 (2 h) = ฿1,000 | +฿300 = ฿1,200 | +฿100 = ฿1,000 |
+| Thu 00:00 (midnight, on the boundary: ends Wednesday) | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 |
+| Thu 00:30 (within the grace after midnight) | +฿300 = ฿1,200 | +฿50 (1 h) = ฿950 | +฿0 = **฿900** | +฿0 = ฿900 |
+| Thu 01:00 (exactly the grace) | +฿300 = ฿1,200 | +฿50 (1 h) = ฿950 | +฿0 = ฿900 | +฿0 = ฿900 |
+| Thu 01:01 (just past the grace) | +฿300 = ฿1,200 | +฿100 (2 h) = ฿1,000 | +฿300 = ฿1,200 | +฿100 (2 h from 00:00) = ฿1,000 |
 | Thu 09:00 (9 h into Thursday) | +฿300 = ฿1,200 | +฿300 (capped) = ฿1,200 | +฿300 = ฿1,200 | +฿300 (capped) = ฿1,200 |
 | Fri 00:00 (exactly the end of Thursday: a full day) | +฿300 = ฿1,200 | +฿300 = ฿1,200 | +฿300 = ฿1,200 | +฿300 = ฿1,200 |
+| Fri 00:30 (within Friday's grace) | +฿600 = ฿1,500 | +฿300 + ฿50 = ฿1,250 | +฿300 = ฿1,200 | +฿300 = ฿1,200 |
+| Fri 01:01 (just past Friday's grace) | +฿600 = ฿1,500 | +฿300 + ฿100 = ฿1,300 | +฿600 = ฿1,500 | +฿300 + ฿100 = ฿1,300 |
 | Fri 13:00 | +฿600 = ฿1,500 | +฿300 + ฿300 (capped) = ฿1,500 | +฿600 = ฿1,500 | +฿300 + ฿300 (capped) = ฿1,500 |
 
-(Fri 13:00 assumes a 5-day total of ฿1,500.) Measured from the booked end, the grace on calendar days matters only for a booking due within the grace before midnight. Due **Wed 23:30** (Mon 10:00 → Wed 23:30, 3 days, ฿900), returned Thu 00:15: +฿0 with grace 60; with grace 0, +฿300 (hourly off) or +฿50 (hourly on). This narrows Q5's effect ("the grace only helps returns just after midnight"); Mark's answer, to leave it, stands.
+On calendar days the grace forgives a return just after midnight (Q5, as in draft 2), and a return within the grace after the booked end, which only matters for a booking due within the grace before midnight: due **Wed 23:30**, returned Thu 00:15, +฿0 with grace 60 (it is inside both graces); with grace 0, +฿300 (hourly off) or +฿50 (hourly on).
 
 ### 4.4 D2's example as Mark gave it
 
@@ -505,7 +520,7 @@ Draft 1's eight questions, each with its example and Mark's answer. None is left
 
 **Q4. A product with no hourly price when hourly late charging is on?** 3 hours late at ฿300/day: the full day ฿300, or ฿37.50 at the day ÷ 24. Adding ฿50/hour also makes a 3-hour booking ฿150. **Mark: the full day; accept the side effect, with the settings-card warning.**
 
-**Q5. On calendar days the grace only helps returns just after midnight.** Due Wed: Thu 00:40 is ฿900, Thu 09:00 is ฿1,200. **Mark: leave it as is.** *(Decision A measures the grace from the booked end, so on calendar days it now matters only for a booking due within the grace before midnight: due Wed 23:30, back Thu 00:15, +฿0 with a 1-hour grace. A booking due Wed 10:00 and back Thu 00:40 now pays Thursday: §4.3.)*
+**Q5. On calendar days the grace only helps returns just after midnight.** Due Wed: Thu 00:40 is ฿900, Thu 09:00 is ฿1,200. **Mark: leave it as is.** *(Draft 3 narrowed this by measuring the grace only from the booked end. Decision F (6 Dec 2026) restores it for day bookings: the grace applies at every midnight after the booked end, so Thu 00:40 is ฿900 again and Thu 09:00 ฿1,200, §4.3.)*
 
 **Q6. The hourly price on calendar days.** Mon 22:00 → Tue 01:00 at ฿50/hour. **Mark: rentals under 24 hours keep using the hourly price in both counting modes, capped at what the calendar-day count would cost: ฿150 (cap ฿600). With no hourly price, calendar days apply: 2 days, ฿600.** (Draft 1 had recommended calendar days, ฿600, even with an hourly price.)
 
@@ -523,7 +538,9 @@ Draft 1's eight questions, each with its example and Mark's answer. None is left
 - PROGRESS: the gate "charge rules (no plan yet)" points here.
 - phase-3-plan §6.3 "Late return": late charges carry the booking's discount as Extend does (decision B); a ฿0 late charge is a waiver from the waive or the change-price permission (decision E).
 
-## 14. Changes since draft 2 (Fable's design review, FIX, and Mark's decisions A to E, 6 Dec 2026)
+## 14. Changes since draft 2
+
+**Draft 3 (Fable's design review, FIX, and Mark's decisions A to E, 6 Dec 2026)**
 
 | Finding or decision | Change | Where |
 | --- | --- | --- |
@@ -536,8 +553,17 @@ Draft 1's eight questions, each with its example and Mark's answer. None is left
 | Fable 7: a return exactly at a day's end | A full day, not hours | §4.1, §4.3, §6.4 |
 | Fable 8: `isUnderOneDay()` | On the unwidened span | §2.1, §6.3, §9 |
 | Fable 9: minor notes | `extensionPeriods()` moved to its real file (`apps/platform/lib/order-change-rules.ts`); `cancel_order()`'s latest body is in `20261202000100`; the 3M plan's pointer updated; the `lateReturn` line flag and the `quote.ts` change named; `orders.charge_rules` can't be updated; an `America/Santiago` test; risk 10 on `no_late_charge` | §2, §7.1, §8, §9, §11 |
-| Decision A | The grace from the booked end for every booking; hourly-booking examples; Q5's effect narrowed | §1.2, §4.1, §4.3, §12 |
+| Decision A | The grace from the booked end for every booking; hourly-booking examples; Q5's effect narrowed (draft 3; for day bookings replaced by F in draft 4) | §1.2, §4.1, §4.3, §12 |
 | Decision B | Late charges carry the booking's discount as Extend does; CR3 change with tests | §1.2, §4.1, §4.5, §7.4, §9 |
 | Decision C | A late day past month one is the long-stay rate (฿100; ฿83.33 with the discount); confirmed from the code; the cap too | §1.2, §4.5, §6.4 |
 | Decision D | Months in both counting modes, with examples | §1.2, §5.3 |
 | Decision E | ฿0 by the change-price permission, always a waiver with a reason, on every path; database guard; CR3 tests | §1.2, §7.4, §9, §11, §12 |
+
+**Draft 4 (Mark's decision F, 6 Dec 2026)**
+
+| Decision | Change | Where |
+| --- | --- | --- |
+| F: the grace at every day boundary, for day bookings | §4.1 step 1 defines the grace boundaries: for a day booking the booked end, then every charged-day boundary after it (24-hour periods: the booked time each day; calendar days: each midnight); for an hourly booking the booked end only (A kept). The latest boundary at or before the return snaps it when within the grace; past the grace, late hours count from that boundary. Step 3 runs from that boundary and never applies to a snapped return | §1.2, §4.1 |
+| F: the tables | 24-hour and calendar-day tables rebuilt for both graces with hourly late off and on: returns exactly on a boundary, just inside and just past each grace, Mark's four examples (Wed 10:00 ฿600, Wed 10:30 ฿600, Thu 10:30 ฿900, Thu 12:00 ฿1,200; ฿1,000 with hourly late on); the mid-period booking; the hourly-booking table with the grace's edges and a return past a day boundary (no second grace) | §4.3 |
+| F: Q5 | Restored to draft 2's behaviour: on calendar days a return before 00:00 + the grace doesn't count the new day | §1.1, §12 |
+| F: wording | `graceHelp` (English and Thai) says the grace applies each time a new day would start on a booking by the day | §3.3, Thai file |
