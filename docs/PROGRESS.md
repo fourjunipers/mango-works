@@ -13,6 +13,19 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Platform: charge rules CR2, the migration (branch `platform/cr2-charge-rules-migration`, 6 Dec 2026)
+
+`docs/platform/charge-rules-plan.md` (draft 7) stage CR2: one migration, `20261214000100_platform_charge_rules.sql` (after PR 141's `20261213000100`), **local only, not on staging**. No booking or order app code (CR3), no settings card (CR4), no docs (CR5). Independent Fable review before merge.
+
+1. **Settings:** `pricing_settings.day_counting` (`periods_24h` | `calendar_days`) and `late_hourly` (false); `tenants.no_show_wait_minutes` (60, 0 to 1440); the grace's default 0, every shop's grace set to 0. `save_order_settings()` and `order_settings()` carry the three new keys.
+2. **`orders.charge_rules`**, `{version 1, day_counting, grace_minutes, late_hourly}`: filled from the shop's settings by a `before insert` trigger whatever the caller sends, never changed after (`charge_rules_fixed`, also for the service role and the superuser), a shape check, a literal default so an insert may leave it out. The backfill gives every existing order and draft the default rules.
+3. **`charged_days()`** in SQL, parity with `rentalDays()` (Bangkok, London, Santiago; both modes).
+4. **Re-created behind the MD5 guard:** `store_charges()` (`charge_rules_changed`; a `late_return` of 0 only as a waiver; the difference guard, `waive_reason_needed`), `edit_charges()`, `return_rental()` and `edit_return_time()` (the order's grace; a waiver from the waive or the change-price permission; `free_booking`; `set_price_change_rules()`), `cancel_order()` (the no-show wait), `rentals_past_end()` (the order's grace), `today_board()` (`grace_minutes` on return items), `order_view()` (the rules and the no-show wait), `order_settings()`, `save_order_settings()`. None of PR 141's functions is re-created.
+5. **App:** the Today board judges "within the grace" per item from `grace_minutes`; the order page's no-show time comes from `no_show_wait_minutes`; the fallbacks are grace 0 and no-show wait 60.
+6. **Plan §7.4 corrected:** a carried change under 100% never rounds a late amount to ฿0 ("never a free period"; 99.99% off ฿20 leaves ฿0.01). Tested in `charge-rules.test.ts`.
+7. **Known until CR3:** the app does not send `charge_rules` in snapshots yet. On a shop whose rules are not the default, a priced charge from the app is refused `charge_rules_changed` until CR3. Every live and staging shop has the default rules after the migration, so nothing changes until a shop changes its settings, and CR4 adds the card that does. The return paths now call `set_price_change_rules()`: an uncarried staff price change on late lines is refused or dropped as for an extension until CR3 carries it. The strings `OrderPage.cancel.noShowFrom`/`noShowNow` still say "grace" (CR4).
+8. **Existing DB tests** that assumed a 60-minute default grace were given an explicit grace or on-time times (order-status, rental-changes, return-time-rule, order-jobs, order-follow-ups, order-reads, board-wording); default-grants lists the two new triggers.
+
 ## Platform: charge rules CR1, day and price calculations (branch `platform/charge-rules-cr1`, 6 Dec 2026)
 
 `docs/platform/charge-rules-plan.md` (draft 7) stage CR1, `@mango/core` only: no migration, no SQL, no booking or order code, no settings screen. Independent Fable review before merge.

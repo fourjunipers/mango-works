@@ -326,8 +326,9 @@ const returnRow = (rentalId: string) =>
   ).out;
 
 /**
- * Picked up ten hours ago, due back three hours ago (late after two hours
- * ago, with the shop's 60 minutes' grace), returned an hour ago, late,
+ * Picked up ten hours ago, due back three hours ago (late from then: the
+ * order's grace is 0, the default since charge rules CR2), returned an hour
+ * ago, late,
  * with nothing to pay (no_late_charge), by staff who may not waive.
  */
 async function returnedFree() {
@@ -445,11 +446,11 @@ describe("2. edit_return_time with no_late_charge (Mark, 4 Dec 2026)", () => {
         });
         expect(sent.error?.message, JSON.stringify(extra).slice(0, 60)).toBe("invalid_request");
       }
-      // Due back three hours ago with 60 minutes' grace: two and a half
-      // hours ago is in time.
+      // Due back three hours ago, with no grace (charge rules CR2): five
+      // minutes before then is in time.
       const onTime = await answer(
         editReturnTime(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], {
-          returned_at: minutes(-150).toISOString(),
+          returned_at: minutes(-185).toISOString(),
           was_returned_at: was,
           reason: "Came back in time",
           no_late_charge: true,

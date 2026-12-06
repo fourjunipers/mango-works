@@ -49,10 +49,19 @@ export type OrderSettings = {
 
 export type StaffPermissions = Record<StaffPermission, boolean>;
 
-/** The column defaults (migrations 2 and 9, and pricing_settings): a shop with no row works by these. */
+/**
+ * The Moto Mangos no-show wait when a read has none (tenants.no_show_wait_minutes,
+ * charge rules CR2: 60 by default; Settings › Orders gains it in CR4).
+ */
+export const defaultNoShowWaitMinutes = 60;
+
+/**
+ * The column defaults (migrations 2 and 9, pricing_settings, and charge
+ * rules CR2: the grace 0): a shop with no row works by these.
+ */
 export const defaultOrderSettings: OrderSettings = {
   time_step_minutes: 15,
-  late_return_grace_minutes: 60,
+  late_return_grace_minutes: 0,
   overdue_alert_days: [1, 3, 15, 30],
   overdue_customer_days: [],
   end_of_rental_email: true,

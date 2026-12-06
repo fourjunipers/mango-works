@@ -1055,7 +1055,9 @@ describe("order_history: plain events for staff without audit access (S10)", () 
     ).out;
     const edited = await answer(
       editReturnTime(staff(shop), shop, b.orderId, b.rentalIds[0], {
-        returned_at: minutes(-100).toISOString(),
+        // Before the booked end (two hours ago): not late, with the order's
+        // grace of 0 (charge rules CR2).
+        returned_at: minutes(-125).toISOString(),
         was_returned_at: returned,
         reason: "Typed the wrong time",
       }),

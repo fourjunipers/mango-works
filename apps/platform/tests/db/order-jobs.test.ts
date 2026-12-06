@@ -30,6 +30,8 @@ import { deadlocks, order, vehicle } from "./order-status";
 
 let london: TestTenant;
 let bangkok: TestTenant;
+/** A shop no test changes: the defaults. */
+let fresh: TestTenant;
 let deadlocksBefore: number;
 
 beforeAll(async () => {
@@ -46,12 +48,24 @@ beforeAll(async () => {
     locale: "th-TH",
     timezone: "Asia/Bangkok",
   });
+  fresh = await createTenant("jobs-new", {
+    country: "TH",
+    currency: "THB",
+    locale: "th-TH",
+    timezone: "Asia/Bangkok",
+  });
+  // The times below were written for a grace of 60 minutes, the default
+  // before charge rules CR2 (now 0). Each order takes its shop's grace when
+  // it is made.
+  setShop(london, "late_return_grace_minutes = 60");
+  setShop(bangkok, "late_return_grace_minutes = 60");
 });
 
 afterAll(async () => {
   expect(deadlocks()).toBe(deadlocksBefore);
   await deleteTenant(london);
   await deleteTenant(bangkok);
+  await deleteTenant(fresh);
 });
 
 const at = (iso: string) => new Date(iso);
@@ -115,10 +129,14 @@ describe("save_order_settings: Settings › Orders (§3.6, §9.1, products-redes
     expect(refused.failed).toContain("tenants_overdue_alert_days_check");
   });
 
-  it("the defaults: 15-minute step, 60 minutes' grace, alerts on days 1, 3, 15, 30, no customer reminders, end-of-rental email on, archive after 7 days", () => {
-    expect(settingsOf(bangkok)).toEqual({
+  it("the defaults: 15-minute step, no grace, alerts on days 1, 3, 15, 30, no customer reminders, end-of-rental email on, archive after 7 days; 24-hour periods, no hourly late charge, a 60-minute no-show wait", () => {
+    expect(settingsOf(fresh)).toEqual({
       time_step_minutes: 15,
-      late_return_grace_minutes: 60,
+      // 0 since charge rules CR2 (it was 60).
+      late_return_grace_minutes: 0,
+      no_show_wait_minutes: 60,
+      day_counting: "periods_24h",
+      late_hourly: false,
       overdue_alert_days: [1, 3, 15, 30],
       overdue_customer_days: [],
       end_of_rental_email: true,
@@ -309,6 +327,9 @@ describe("save_order_settings: Settings › Orders (§3.6, §9.1, products-redes
       swap_keep_discount: false,
       leftover_options: ["refund", "no_charge"],
       leftover_default: "refund",
+      no_show_wait_minutes: 60,
+      day_counting: "periods_24h",
+      late_hourly: false,
     });
     expect(
       sql(

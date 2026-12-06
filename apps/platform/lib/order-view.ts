@@ -394,16 +394,18 @@ export type StaffCancelReason = (typeof staffCancelReasons)[number];
 /**
  * From when a no-show may be marked: null means at any time (every channel
  * but Moto Mangos, §9.2 answer 9); on a Moto Mangos order, the pickup time
- * plus the shop's late-return grace (3m-open-points point 3, decided by
- * Mark 26 Nov 2026), because a Moto Mangos no-show keeps the renter's fee.
+ * plus the shop's no-show wait (tenants.no_show_wait_minutes, its own
+ * setting from charge rules CR2, plan Q3; it was the late-return grace:
+ * 3m-open-points point 3, decided by Mark 26 Nov 2026), because a Moto
+ * Mangos no-show keeps the renter's fee.
  */
 export function noShowFrom(
   channel: OrderChannel,
   pickupAt: string,
-  graceMinutes: number,
+  noShowWaitMinutes: number,
 ): Date | null {
   if (channel !== "marketplace") return null;
-  return new Date(Date.parse(pickupAt) + graceMinutes * 60_000);
+  return new Date(Date.parse(pickupAt) + noShowWaitMinutes * 60_000);
 }
 
 export type CancelReasonOption = {
@@ -417,10 +419,10 @@ export type CancelReasonOption = {
 export function cancelReasonOptions(input: {
   channel: OrderChannel;
   pickupAt: string;
-  graceMinutes: number;
+  noShowWaitMinutes: number;
   now: Date;
 }): CancelReasonOption[] {
-  const from = noShowFrom(input.channel, input.pickupAt, input.graceMinutes);
+  const from = noShowFrom(input.channel, input.pickupAt, input.noShowWaitMinutes);
   return staffCancelReasons.map((reason) => {
     if (reason !== "no_show" || from === null)
       return { reason, available: true, from: null };
@@ -476,8 +478,8 @@ export type OrderView = {
   payments: PaymentsView;
   deposits: DepositView[];
   cancel: CancelView | null;
-  /** The shop's late-return grace, for the Moto Mangos no-show rule. */
-  graceMinutes: number;
+  /** The shop's no-show wait (tenants.no_show_wait_minutes), for the Moto Mangos no-show rule. */
+  noShowWaitMinutes: number;
   main: MainAction | null;
   more: MoreAction[];
   notes: string | null;

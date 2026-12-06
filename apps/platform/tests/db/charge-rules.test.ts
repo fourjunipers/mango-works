@@ -34,6 +34,7 @@ import { serverPays } from "./ledger";
 import {
   answer,
   cancel,
+  customer,
   lateCharge,
   minutes,
   order,
@@ -122,16 +123,20 @@ function resetShop() {
   });
 }
 
+/** The shop's rules now, as a new order takes them (and its booking charge carries them). */
+const shopRules = () =>
+  JSON.parse(run(`select platform_private.shop_charge_rules('${shop.id}')::text;`));
+
 const rulesOf = (orderId: string) =>
   JSON.parse(run(`select charge_rules::text from platform.orders where id = '${orderId}';`));
 
 /** A vehicle out since ten hours ago, due back `endsIn` minutes from now (negative: late). */
-async function outRental(endsIn: number, more: { charge?: number } = {}) {
+async function outRental(endsIn: number, more: { charge?: number; from?: Date; to?: Date } = {}) {
   const bike = await vehicle(shop, 1);
   const booked = await order(
     shop,
-    [{ product: bike.id, from: minutes(-600), to: minutes(endsIn), unit: bike.units[0] }],
-    { charge: more.charge ?? 1000 },
+    [{ product: bike.id, from: more.from ?? minutes(-600), to: more.to ?? minutes(endsIn), unit: bike.units[0] }],
+    { charge: more.charge ?? 1000, rules: shopRules() },
   );
   expect((await answer(pickUp(staff(), shop, booked.orderId))).ok).toBe(true);
   run(`update platform.rentals set picked_up_at = starts_at where order_id = '${booked.orderId}';`);
@@ -268,13 +273,15 @@ describe("orders.charge_rules: fixed when the order is created (§7.1)", () => {
     resetShop();
     setShop({ grace: 30, dayCounting: "calendar_days", lateHourly: true });
     const bike = await vehicle(shop, 2);
-    const booked = await order(shop, [
-      { product: bike.id, from: minutes(600), to: minutes(1200), unit: bike.units[0] },
-    ]);
+    const booked = await order(
+      shop,
+      [{ product: bike.id, from: minutes(600), to: minutes(1200), unit: bike.units[0] }],
+      { rules: shopRules() },
+    );
     const draft = await order(
       shop,
       [{ product: bike.id, from: minutes(2000), to: minutes(2600) }],
-      { action: "draft" },
+      { action: "draft", rules: shopRules() },
     );
     const made = { version: 1, day_counting: "calendar_days", grace_minutes: 30, late_hourly: true };
     expect(rulesOf(booked.orderId)).toEqual(made);
@@ -434,7 +441,8 @@ describe("store_charges(): the order's rules (§7.3)", () => {
         channel: "walk_in",
         mode: "staff",
         action: "reserve",
-        lines: [{ product_id: bike.id, location_id: shop.locationId, starts_at: t(from), ends_at: t(to) }],
+        customer_id: await customer(shop),
+        lines: [{ product_id: bike.id, location_id: shop.locationId, quantity: 1, starts_at: t(from), ends_at: t(to) }],
         charges: [
           {
             kind: "booking",
@@ -647,7 +655,8 @@ describe("return_rental() and edit_return_time() (§2.3, §7.4)", () => {
         channel: "walk_in",
         mode: "staff",
         action: "reserve",
-        lines: [{ product_id: bike.id, location_id: shop.locationId, starts_at: t(from), ends_at: t(to), unit_ids: [bike.units[0]] }],
+        customer_id: await customer(shop),
+        lines: [{ product_id: bike.id, location_id: shop.locationId, quantity: 1, starts_at: t(from), ends_at: t(to), unit_ids: [bike.units[0]] }],
         charges: [
           {
             kind: "booking",
@@ -725,7 +734,8 @@ describe("return_rental() and edit_return_time() (§2.3, §7.4)", () => {
         channel: "walk_in",
         mode: "staff",
         action: "reserve",
-        lines: [{ product_id: bike.id, location_id: shop.locationId, starts_at: t(from), ends_at: t(to), unit_ids: [bike.units[0]] }],
+        customer_id: await customer(shop),
+        lines: [{ product_id: bike.id, location_id: shop.locationId, quantity: 1, starts_at: t(from), ends_at: t(to), unit_ids: [bike.units[0]] }],
         charges: [
           {
             kind: "booking",
@@ -933,11 +943,7 @@ describe("the no-show wait, the overdue time and the reads (§2.2, §2.3, §3.1)
     const end = new Date(Date.now() - 2 * 86_400_000);
     end.setUTCHours(16, 30, 0, 0); // 23:30 in Bangkok
     while (end.getUTCDay() !== 1) end.setUTCDate(end.getUTCDate() - 1);
-    const r = await outRental(-30);
-    run(`
-      update platform.reservations set ends_at = '${t(end)}' where rental_id = '${r.rentalIds[0]}';
-      update platform.rentals set ends_at = '${t(end)}', starts_at = '${t(new Date(end.getTime() - 86_400_000))}',
-        picked_up_at = '${t(new Date(end.getTime() - 86_400_000))}' where id = '${r.rentalIds[0]}';`);
+    const r = await outRental(0, { from: new Date(end.getTime() - 86_400_000), to: end });
     const days = (now: Date) =>
       run(
         `select platform_private.days_reached(overdue_at, '${t(now)}', timezone) from platform_private.rentals_past_end('${t(now)}', '${shop.id}') where rental_id = '${r.rentalIds[0]}';`,

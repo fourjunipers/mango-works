@@ -1178,6 +1178,10 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "order_lines order_lines_audit platform_private.audit_row",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
       "orders orders_audit platform_private.audit_row",
+      // Charge rules CR2 (20261214000100): a new order takes the shop's
+      // rules, and they never change after.
+      "orders orders_charge_rules platform_private.orders_charge_rules",
+      "orders orders_charge_rules_fixed platform_private.orders_charge_rules_fixed",
       // Stage 2b (20261125000100): no order is committed without its number.
       "orders orders_require_number platform_private.orders_require_number",
       "orders orders_set_updated_at platform_private.set_updated_at",

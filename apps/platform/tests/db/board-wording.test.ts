@@ -70,8 +70,10 @@ describe("a late bike and its helmet", () => {
         when: (_item, late) => said(late),
         who: () => "",
       },
-      { now: new Date(), graceMinutes: 60 },
+      { now: new Date() },
     ).map((i) => i.when);
-    expect(worded).toEqual(["2 days late", "2 days late"]);
+    // Counted from the end plus the order's grace, 0 by default since
+    // charge rules CR2 (it was 60 minutes, which made this 2).
+    expect(worded).toEqual(["3 days late", "3 days late"]);
   });
 });

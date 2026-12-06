@@ -28,7 +28,8 @@ export type CancelFormProps = {
   channel: OrderChannel;
   /** The pickup time of what is canceled (the order's first, or the rental's). */
   pickupAt: string;
-  graceMinutes: number;
+  /** The shop's Moto Mangos no-show wait (tenants.no_show_wait_minutes). */
+  noShowWaitMinutes: number;
   now: Date;
   currency: string;
   timeZone: string;
@@ -46,7 +47,8 @@ export type CancelFormProps = {
  * the reason (customer request, shop request, no-show, other; "expired" is
  * never offered). A no-show can be marked at any time on the shop's own
  * orders, but on a Moto Mangos order only from the pickup time plus the
- * shop's grace (3m-open-points point 3): before then it is shown, greyed out,
+ * shop's no-show wait (3m-open-points point 3; its own setting from charge
+ * rules CR2): before then it is shown, greyed out,
  * with the time it opens.
  */
 export function CancelForm(p: CancelFormProps) {
@@ -59,7 +61,7 @@ export function CancelForm(p: CancelFormProps) {
   const options = cancelReasonOptions({
     channel: p.channel,
     pickupAt: p.pickupAt,
-    graceMinutes: p.graceMinutes,
+    noShowWaitMinutes: p.noShowWaitMinutes,
     now: p.now,
   });
   const ready =
@@ -113,7 +115,7 @@ export function CancelForm(p: CancelFormProps) {
                     : o.from
                       ? t("noShowFrom", {
                           time: f.when(o.from.toISOString()),
-                          minutes: p.graceMinutes,
+                          minutes: p.noShowWaitMinutes,
                         })
                       : t("noShowNow")}
                 </span>

@@ -26,6 +26,9 @@ beforeAll(async () => {
     locale: "th-TH",
     timezone: "Asia/Bangkok",
   });
+  // A grace of 60 minutes (the default before charge rules CR2, now 0), so
+  // a return dated ten minutes past the end is on time; each order takes it.
+  sql(`update platform.tenants set late_return_grace_minutes = 60 where id = '${shop.id}';`);
 }, 120_000);
 afterAll(async () => deleteTenant(shop));
 

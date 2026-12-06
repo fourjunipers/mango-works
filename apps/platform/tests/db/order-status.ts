@@ -126,6 +126,8 @@ export async function order(
     charge?: number;
     sale?: { product: string; quantity: number; amount: number };
     client?: Db;
+    /** The charge rules the booking charge was priced with (charge rules CR2). */
+    rules?: Record<string, unknown>;
   } = {},
 ): Promise<Booked> {
   const lines = rentals.map((r) => ({
@@ -172,7 +174,10 @@ export async function order(
             total,
             tax_total: 0,
             rate_groups: [],
-            snapshot: { non_taxable: total },
+            snapshot: {
+              non_taxable: total,
+              ...(options.rules ? { charge_rules: options.rules } : {}),
+            },
             lines: chargeLines,
           },
         ]
@@ -330,6 +335,8 @@ export function lateCharge(
   rentals: { index: number; productId: string; endsAt: Date }[],
   returnedAt: Date,
   amount: number,
+  /** The order's charge rules (charge rules CR2); left out, the default. */
+  rules?: Record<string, unknown>,
 ) {
   const each = Math.floor(amount / rentals.length);
   const lines = rentals.map((r, i) => ({
@@ -348,14 +355,35 @@ export function lateCharge(
     total: amount,
     tax_total: 0,
     rate_groups: [],
-    snapshot: { non_taxable: amount },
+    snapshot: {
+      non_taxable: amount,
+      ...(rules ? { charge_rules: rules } : {}),
+    },
     lines,
   };
 }
 
+/** An order's charge rules, as stored (charge rules CR2). */
+export const rulesOf = (orderId: string) =>
+  JSON.parse(
+    sql(`select charge_rules from platform.orders where id = '${orderId}';`)
+      .out,
+  ) as Record<string, unknown>;
+
+/** A shop's late-return grace, which a new order takes (charge rules CR2). */
+export const setGrace = (tenant: TestTenant, minutes: number) => {
+  const done = sql(
+    `update platform.tenants set late_return_grace_minutes = ${minutes} where id = '${tenant.id}';`,
+  );
+  if (done.failed) throw new Error(done.failed);
+};
+
 export const setStaff = (
   tenant: TestTenant,
-  setting: "staff_can_revert" | "staff_can_waive_late_charge",
+  setting:
+    | "staff_can_revert"
+    | "staff_can_waive_late_charge"
+    | "staff_can_change_price",
   on: boolean,
 ) => {
   const done = sql(

@@ -560,9 +560,10 @@ describe("edit_return_time (§6.3, decision 7)", () => {
     return { ...r, at, lateId: back.charge_id as string };
   }
 
-  it("without money on the late charge: voided and replaced (here by none: the new time is within the grace)", async () => {
+  it("without money on the late charge: voided and replaced (here by none: the new time is not late)", async () => {
     const r = await lateReturn();
-    const onTime = new Date(r.endsAt.getTime() + 30 * 60_000);
+    // At the booked end: on time at the default grace of 0 (charge rules CR2).
+    const onTime = new Date(r.endsAt.getTime());
     const done = await answer(
       editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {
         returned_at: t(onTime),
@@ -614,7 +615,8 @@ describe("edit_return_time (§6.3, decision 7)", () => {
       reason: "charge_has_money",
     });
     setStaff(shop, "staff_can_revert", false);
-    const onTime = new Date(r.endsAt.getTime() + 30 * 60_000);
+    // At the booked end: on time at the default grace of 0 (charge rules CR2).
+    const onTime = new Date(r.endsAt.getTime());
     const ask = (difference?: unknown) =>
       editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {
         returned_at: t(onTime),

@@ -18,7 +18,6 @@ import { overdueItems } from "@/lib/overdue-alerts";
 import { canBooking } from "@/lib/booking-permissions";
 import { Chip } from "@/components/order/bits";
 import { getTodayBoard } from "@/lib/today-board-data";
-import { readShopOrderSettings } from "@/lib/order-data";
 import { getPlaces } from "@/lib/order-list-data";
 import {
   atRiskPickups,
@@ -94,7 +93,6 @@ export default async function DashboardPage({
     reminders,
     overdue,
     todayBoard,
-    orderSettings,
     places,
   ] = await Promise.all([
     getTranslations("Dashboard"),
@@ -105,7 +103,6 @@ export default async function DashboardPage({
     getReminderSettings(tenant.id),
     getOverdueAlerts(tenant.id),
     getTodayBoard(tenant.id),
-    readShopOrderSettings(tenant.id),
     getPlaces(tenant.id),
   ]);
   // Owners, managers and staff open orders; mechanics and drivers see units
@@ -199,7 +196,6 @@ export default async function DashboardPage({
         },
         {
           now,
-          graceMinutes: orderSettings.lateReturnGraceMinutes,
           places: new Map(places.map((p) => [p.id, p.name])),
         },
       ).map((item, i) =>

@@ -190,7 +190,7 @@ export async function readShopOrderSettings(tenantId: string): Promise<{
   return {
     timeStepMinutes: row?.time_step_minutes ?? 15,
     holdMinutes: row?.hold_minutes ?? 60,
-    lateReturnGraceMinutes: row?.late_return_grace_minutes ?? 60,
+    lateReturnGraceMinutes: row?.late_return_grace_minutes ?? 0,
     staffCanChangePrice: row?.staff_can_change_price ?? true,
   };
 }
