@@ -1,6 +1,6 @@
 # Charge rules plan
 
-**Draft 2, 5 Dec 2026.** Draft 1 (`13e7912`, PR 124) asked Mark eight questions; **draft 2 records his answers (5 Dec 2026, §1.1)** and his build-model and migration instructions, and rewrites the sections they touch (§3.1, §3.3, §4.2, §6.3, §7.1, §7.4, §8, §9, §11, §12). Plan only: no code, no migration, nothing applied anywhere, no local stack started. Written from `main` at `5e7ab6b` (Phase 3 stage 12 part A merged; latest migration `20261210000100_platform_timeline_overdue`). Mark's seven decisions (5 Dec 2026) are fixed and quoted in §1. Every other choice is a proposal; §12 has no question left for Mark. A Fable design review follows this draft.
+**Draft 3, 6 Dec 2026.** Draft 1 (`13e7912`, PR 124) asked Mark eight questions; draft 2 (`5323d2d`) recorded his answers (§1.1). **Draft 3 applies Fable's design review of draft 2 (FIX, nine findings) and Mark's decisions A to E on it (§1.2)**, which replace his earlier answers where they differ (Q7, and the grace's anchor behind Q5). Changed: §1.2, §2, §3.1, §3.3, §4 (rewritten), §5.3, §5.4, §6.3, §6.4, §7.2 to §7.4, §8, §9, §11, §12, §14 (new: what changed). Plan only: no code, no migration, nothing applied anywhere, no local stack started. Written from `main` at `5e7ab6b` (Phase 3 stage 12 part A merged; latest migration `20261210000100_platform_timeline_overdue`). Mark's seven decisions (5 Dec 2026) are fixed and quoted in §1. Every other choice is a proposal; §12 has no question left for Mark. A Fable design review follows this draft.
 
 **Why now.** `docs/phase-3m-plan.md` §0 lists "Charge rules (pickup-day and return-day)" as **Needed first** (Mark, 5 Dec 2026), and its Summary item 2 and the risk table (§9, "3M waits on Phase 3's end, the charge rules, the Neon move and now K2") put them between Phase 3 and the Neon cutover: Phase 3 → charge rules → Neon move → 3M (3M plan F15). The SPEC's pricing section says "Charge rules (pickup-day and return-day): after Phase 3, before 3M" (SPEC, Pricing › Still to come), and `docs/PROGRESS.md` (Gates before 3M) says "no plan yet". 3M needs them first because 3M's quotes (`search_offers`, `get_quote`, `create_booking`, renter date changes: 3M plan §4.1, §4.8) run `quote()` on the shop's pricing inputs, and decision 6 below says those quotes use the shop's charge rules. Building 3M's `marketplace_api` once, with the rules already in `quote()` and in the order snapshot, avoids re-opening its pricing inputs and its snapshot later.
 
@@ -14,11 +14,11 @@
 2. **The grace setting exists already**: `tenants.late_return_grace_minutes`, built in Phase 3 stage 4 with a default of 60 (decision 21), shown in Settings › Orders. Mark's decision 2 makes its default 0, and it now also takes part in counting days. It was also the Moto Mangos no-show wait (3m-open-points point 3) and delays the overdue alert. **Decided (Q3):** the no-show wait becomes its own setting (default 60 minutes); the overdue alert keeps following the grace. The migration sets every shop's grace to 0, BSR's included (§3.1 says what that does to BSR's overdue alerts).
 3. **Hourly prices exist**: `price_templates.hourly` (optional, `> 0`), used today for rentals under 24 hours, "never more than the 1-day total" (`rental-price.ts`). The hourly late charge uses it, as the brief says. A product with no hourly price is charged the full day (decided, Q4).
 4. **Calendar days are a widening of the charged span**: from 00:00 on the pickup date to 24:00 on the return date, then counted in 24-hour wall-clock days, so months, seasons, continuations and DST all keep working through the same code.
-5. **Rule order:** grace first (on a recorded return only), then day counting, then the hourly late charge with the one-day cap. §4 has the worked baht tables, every combination.
+5. **Rule order** (on a recorded return only): the grace, measured from the booked end; then the price of pickup → return by the shop's day counting, with the hourly late charge on the last part-day when it is on; the late charge is that price less the price of pickup → booked end, carrying the booking's discount as Extend does (decision B). §4 has the worked baht tables, every combination.
 6. **Each order keeps the rules it was made with**: a new `orders.charge_rules` column, filled by the database from the shop's settings when the order is inserted; every later pricing of the order (re-price, extend, swap, change dates, late return, return-time edit, renter date change at 3M) uses it, and `store_charges()` refuses a charge whose snapshot names other rules. A settings change never re-prices an existing order.
 7. **One migration, five build stages (CR1 to CR5)**, before the Neon baseline is made and well before 3M (§9). Opus builds every stage but the docs (Sonnet); CR1, CR2 and CR3 each get an independent Fable review before merge (Mark's 30 Nov rule for money and migration stages).
 8. **Out of scope** (decision 7): minimum rental length (the booking rules' existing minimum days are untouched), half-day rates, and the five Booqable-style rules of products-redesign §9.17 (pickup-day and return-day cut-off times, skipped weekdays). §9.17 is replaced by this plan (§10).
-9. **Mark answered all eight questions** (5 Dec 2026, §1.1 and §12). Q6 differs from draft 1's recommendation, and Q8 adds a stated reason: Q6 (rentals under 24 hours keep the hourly price on calendar days, capped at the calendar-day price) and Q8 (rules fixed at creation, drafts included, stated as a deliberate difference from the returning-customer discount rule, §7.1).
+9. **Mark answered all eight questions, then decided A to E after Fable's review** (§1.2): the grace runs from the booked end for every booking; late charges carry the booking's discount; a late day past month one is the long-stay rate; months in both counting modes; staff with the price-change permission may take a late charge to ฿0, always recorded as a waiver with a reason. Earlier: (5 Dec 2026, §1.1 and §12). Q6 differs from draft 1's recommendation, and Q8 adds a stated reason: Q6 (rentals under 24 hours keep the hourly price on calendar days, capped at the calendar-day price) and Q8 (rules fixed at creation, drafts included, stated as a deliberate difference from the returning-customer discount rule, §7.1).
 
 ## 1. Mark's decisions (5 Dec 2026)
 
@@ -40,12 +40,24 @@
 | Q2 | Past the grace, late hours count from the due time | §4.1, §4.3 |
 | Q3 | A separate "Wait before a no-show" setting, default 60 minutes. The overdue alert keeps following the grace | §3.1, §3.3, §8 |
 | Q4 | No hourly price means a full day. The side effect (an hourly price also prices short bookings) is accepted, with the settings-card warning | §3.3, §6.2 |
-| Q5 | On calendar days the grace only helps returns just after midnight: left as is | §4.3 |
+| Q5 | On calendar days the grace only helps returns just after midnight: left as is. *(With decision A's anchor the grace now helps on calendar days only when the booked end is within the grace before midnight: §4.3)* | §4.3 |
 | Q6 | Rentals under 24 hours keep using the hourly price in both counting modes, capped at what the calendar-day count would cost. With no hourly price, calendar days apply (Mon 22:00 → Tue 01:00 = 2 days, ฿600) | §4.2, §6.3 |
-| Q7 | No: ฿0 stays a waiver, needing the waive permission and a reason | §7.4 |
+| Q7 | ~~No: ฿0 stays a waiver, needing the waive permission and a reason~~ **Replaced by decision E (6 Dec 2026)** | §7.4 |
 | Q8 | The rules are fixed when the order is created, drafts included; the plan states that this deliberately differs from the discount rule (drafts re-decide), and why | §7.1 |
 
 **Also (Mark, 5 Dec 2026):** CR1 and CR2 are built on Opus, each followed by an independent Fable review before merge (his 30 Nov rule for money and migration stages); CR3 Opus plus Fable review, CR4 Opus, CR5 Sonnet (§9). The migration sets the grace to 0 for existing shops as well as changing the default, because BSR uses no grace (§3.1).
+
+### 1.2 Mark's decisions after Fable's design review (6 Dec 2026)
+
+Where one of these conflicts with §1.1 or §12, it replaces it.
+
+| # | Decision | Where |
+| --- | --- | --- |
+| A | **The grace is measured from the booked end time, as for every booking**, hourly bookings included. Booked Mon 10:00–13:00 (฿150 at ฿50/hour), 1-hour grace: returned 13:45 is +฿0; returned 16:00 is +฿150 (3 late hours from 13:00) | §4.1, §4.3 |
+| B | **Late charges carry the booking's discounts the same way Extend does.** This changes today's `lateChargeFor()`, which carries none. Paid ฿2,500 against ฿3,000 on daily pricing: a late day is ฿250, not ฿300. A CR3 change with tests | §4.1, §4.5, §7.4, §9 |
+| C | **Past the first month, a late day uses the long-stay daily rate** (set per product; the starting point is the monthly price ÷ 30). A ฿3,000/month rental returned one day late is ฿100, not ฿300; with decision B and the same discount, ฿83.33. Confirmed from the code below | §4.5, §6.4 |
+| D | **Months and counting modes.** 24-hour periods: 1 Jan 10:00 → 1 Feb 10:00 is exactly one month; a return later than 10:00 on 1 Feb (past the grace) adds a day, or late hours if hourly late charging is on. Calendar days: a month is 1 Jan → 31 Jan (both dates counted); 1 Jan → 1 Feb is one month plus one day (฿5,683.33 at ฿5,500/month). D3's behaviour kept | §5.3 |
+| E | **Q7 changes: staff with the change-price permission can take a late charge to ฿0.** The app records a ฿0 late charge as a waiver and requires a reason, so the order history shows why. "A changed amount must be above ฿0" is dropped, and so is Fable's proposed refusal of a 100% change on a `late_return` line. Instead every path to ฿0 (Return dialog, Edit return time, price change) records it as a waiver with a reason, with CR3 tests | §7.4, §9, §12 |
 
 ## 2. Where days are counted today, and every place that must use the rules
 
@@ -55,17 +67,17 @@
 | --- | --- | --- |
 | `rental-days.ts`: `ChargeRules`, `RentalDaysOptions`, `span()`, `assertNoRules()` | `ChargeRules = Readonly<Record<string, never>>`; any key throws "Charge rules are not built yet" | Becomes the real type (§3.2); `span()` widens to whole dates for calendar days (§5) |
 | `rental-days.ts`: `rentalDays()` | `ceil((end − start) / 24 h)` on the location's wall clock | Counts the widened span; unchanged for the default rules |
-| `rental-days.ts`: `isUnderOneDay()`, `rentalHours()` | Under 24 hours on the clock; started elapsed hours | Unchanged test (under 24 hours on the clock) in both modes; on calendar days the hourly result is capped at the calendar-day count's price (§6.3) |
+| `rental-days.ts`: `isUnderOneDay()`, `rentalHours()` | Under 24 hours on the clock; started elapsed hours | **`isUnderOneDay()` measures the unwidened span** (the real pickup and return on the location's clock), never the calendar widening, in both modes, so Q6 holds; on calendar days the hourly result is capped at the calendar-day count's price (§6.3) |
 | `rental-days.ts`: `rentalMonths()` | Whole months date to date from the pickup, leftover started days | Anchored on the widened start (00:00 on the pickup date) for calendar days (§5.3) |
 | `rental-price.ts`: `tieredPrice()`, `chargedPeriods()`, `unitPrice()` | Hourly under a day capped at the 1-day total; list total up to 30 days; months plus long-stay days; per-period counts | Pass the rules through (already plumbed via `span.rules`); calendar condition on the hourly branch |
-| `rental-price.ts`: `continuationPrice()` | Whole rental to the new end less the rental to the old end: the extension and the late charge | Unchanged formula; new sibling `lateReturnPrice()` for D2 and D4 (§4.3) |
+| `rental-price.ts`: `continuationPrice()` | Whole rental to the new end less the rental to the old end: the extension and the late charge | Unchanged formula; new sibling `lateReturnPrice()` (§4.1), returning the late amount in pieces (whole late days, and the hourly part-day as its own piece) |
 | `season.ts`: `chargedPeriodStarts()`, `periodsBilled()` | Each charged day belongs to the calendar day it starts on | Calendar days: period starts at 00:00 of each date; the late part-day belongs to the date it starts on (§5.4) |
 | `booked-charges.ts`: `isLong()`, `months()` | Over 30 days (with `span.rules`) gives one charge per month period | Rules already passed; month cuts anchored as `rentalMonths()` |
-| `rental-period.ts`: `extensionPeriods()` | `rentalDays(rentalStart, newEnd, { timeZone })` **with no rules** | Must take the rules (a caller passing none would split differently from the pricer) |
 | `rental-period.ts`: the swap's remaining share (`swapAmounts`) | `rentalDays(..., { rules: period.rules })` | Already passes them |
 | `booking-rules.ts`: `checkBooking()` minimum days | `rentalDays(start, end, { timeZone })` **with no rules** | Takes the day counting (not the grace), so "minimum 2 days" means 2 charged days. The minimum itself is unchanged (D7) |
 | `discounts.ts`: coupon `minDays` | Passes `line.span.rules` | Nothing |
-| `quote.ts`, `quote-snapshot.ts`: `snapshotQuote()` | Refuses a line whose `span.rules` has a key; snapshot version 2 (stage 12 part A) | Stores the rules: **snapshot version 3**; a version 1 or 2 snapshot reads as the default rules (§7.2) |
+| `quote.ts`: the line input and step 1 | A line with `rentalStart` is priced as a continuation (`continuationPrice()`) | **A line flag `lateReturn: { bookedEnd, rentalStart }`** on `QuoteLineInput` (in place of `rentalStart` alone): step 1 calls `lateReturnPrice()` instead of `continuationPrice()`, and the hourly part-day comes back as its own priced piece of the line, so seasons, quantity, the carried discount and tax apply to each piece. This is how `lateReturnPrice()` reaches `quote()` in CR1 |
+| `quote-snapshot.ts`: `snapshotQuote()` | Refuses a line whose `span.rules` has a key; snapshot version 2 (stage 12 part A) | Stores the rules once per charge: **snapshot version 3** (§7.2); a version 1 or 2 snapshot reads as the default rules |
 | `charge-difference.ts`: `chargeDifference()` | Old charge snapshot vs new quote | Nothing new: the new quote carries the order's rules |
 
 ### 2.2 `@mango/booking` and the platform app
@@ -77,24 +89,31 @@
 | `apps/platform/lib/staff-booking.ts`, New order, Check a price (Pricing tab) | `quote()` with no rules | The shop's rules |
 | Draft re-price, `edit_charges` callers, `add_to_order`, `change_rental_dates`, Extend, Swap | `quote()` / `continuationPrice()` with no rules | The order's rules |
 | `packages/booking/src/rental-changes.ts`: `lateChargeOf()`, `lateDifferenceOf()` | `extensionPrice` from the rental's end to the return | `lateReturnPrice()` with the order's rules (§4.3) |
-| `apps/platform/lib/order-change-rules.ts`: `isLate()`, `lateFrom()`, the long-rental check | Late = end + `late_return_grace_minutes` of the shop now; `rentalDays(rentalStart, newEnd, { timeZone })` without rules | The grace from the order's rules; the long check with them |
-| `apps/platform/lib/order-changes.ts` (return, Edit return time) | Reads `settings.late_return_grace_minutes` | Reads the order's rules |
-| `apps/platform/lib/today-board.ts`, Dashboard | "Within the grace time" from the shop's grace | Unchanged meaning (an alert, not money); reads the shop's setting |
-| `apps/platform/lib/order-view.ts`: `noShowFrom()` | Moto Mangos no-show from pickup + the shop's grace | From pickup + `tenants.no_show_wait_minutes` (Q3) |
+| `apps/platform/lib/order-change-rules.ts`: `isLate()`, `lateFrom()`, the long-rental check (around line 54) | Late = end + `late_return_grace_minutes` of the shop now; `rentalDays(rentalStart, newEnd, { timeZone })` without rules | The grace from the order's rules; the long check with them (CR3) |
+| `apps/platform/lib/order-change-rules.ts`: `extensionPeriods()` | `rentalDays(rentalStart, newEnd, { timeZone })` **with no rules** | Takes the order's rules (a caller passing none would split differently from the pricer) (CR3) |
+| `apps/platform/lib/order-changes.ts`: `lateChargeFor()` (line 329; return, Edit return time) | Reads `settings.late_return_grace_minutes`; prices the late line as a continuation and **carries no discount** | The order's rules; the `lateReturn` line; **the booking's discount carried as Extend carries it** (`extensionPrice()`'s `keepDiscount` from the last billed period, and a staff price change in force through `set_price_change_rules()`) (decision B, CR3) |
+| `apps/platform/lib/order-changes.ts` line 772 (the early return's "special price" preview) | `days: Math.round((ends − starts) / 86 400 000)` | `rentalDays()` with the order's rules (CR3) |
+| `apps/platform/lib/order-changes.ts` lines 1741 and 1748 (change dates: "fewer rental days" and its preview) | `Math.ceil(ms / 86 400 000)` and `Math.round(was / 86 400 000)`: a fixed 24-hour count "as `edit_charges()` counts them" | `rentalDays()` with the order's rules, so the dialog and `edit_charges()` (which moves to `charged_days()`, §2.3) always agree (CR3) |
+| `apps/platform/lib/order-view-read.ts` line 238 (a rental's day count when no period line says it) | `Math.ceil((ends − starts) / 86 400 000)` | `rentalDays()` with the order's rules (CR3) |
+| `apps/platform/lib/today-board.ts`: `latenessOf()`, Dashboard | "Within the grace time" from the shop's grace (`opts.graceMinutes`) | **Each item's own order's grace**, which `today_board()` returns (§2.3; CR2) |
+| `apps/platform/lib/order-view.ts`: `noShowFrom()` | Moto Mangos no-show from pickup + the shop's grace | From pickup + `no_show_wait_minutes`, read from `order_view()`: **ships in CR2 with the database change** |
+| `apps/platform/lib/order-settings.ts` line 55 (`defaultOrderSettings`), `apps/platform/lib/order-data.ts` line 193 | Fallback grace `60` when a shop has no row | Fallback `0`; a fallback `no_show_wait_minutes` of 60 beside it (CR2) |
 
 ### 2.3 SQL
 
 | Function (migration) | Today | Change |
 | --- | --- | --- |
-| `platform.return_rental()` (`20261207000100`) | `v_late := v_at > ends_at + tenants.late_return_grace_minutes`; `no_late_charge` when the late time prices at ฿0 | The grace from `orders.charge_rules` (one select changes); `no_late_charge` already covers "late but nothing more to pay" |
-| `platform.edit_return_time()` (`20261208000100`) | Same rule, same column | Same change |
-| `platform.cancel_order()` (`20261201000100`) | Moto Mangos no-show from pickup + `late_return_grace_minutes` | From pickup + `tenants.no_show_wait_minutes` (Q3) |
+| `platform.return_rental()` (`20261207000100`) | `v_late := v_at > ends_at + tenants.late_return_grace_minutes`; `no_late_charge` when the late time prices at ฿0; a waiver needs `staff_may(…, 'waive_late_charge')` | The grace from `orders.charge_rules`; **a waiver allowed to `staff_may(…, 'waive_late_charge')` or `staff_may(…, 'change_price')`** (decision E); calls `set_price_change_rules()` before `store_charges()`, as `extend_rental()` does, so a carried staff price change is accepted on the late lines (decision B) |
+| `platform.edit_return_time()` (`20261208000100`) | Same rule, same column | Same changes |
+| `platform.cancel_order()` (latest body in `20261202000100`, item 7) | Moto Mangos no-show from pickup + `late_return_grace_minutes` | From pickup + `tenants.no_show_wait_minutes` (Q3) |
+| `platform_private.rentals_past_end()` (latest body in `20261206000100`) | `overdue_at = ends_at + tenants.late_return_grace_minutes` | **The order's grace** (`orders.charge_rules`), so the overdue time and the late charge use one grace (CR2) |
+| `platform.today_board()` (`20261204000100`) | Returns items; the app applies the shop's grace | Also returns each return item's order grace (CR2) |
 | `platform_private.edit_charges()` (`20261208000100`, around line 2066) | "Fewer rental days" for dropping a staff price change: `ceil(epoch / 86400)` on both spans: a fixed 24-hour count in SQL | Calls a new `platform_private.charged_days(starts, ends, zone, rules)`, the SQL twin of `rentalDays()` (day counting only), with a parity test (§9, CR2) |
 | `platform_private.store_charges()` | Checks shapes, totals, groups, price changes | Also refuses a charge whose snapshot's rules differ from the order's (`charge_rules_changed`, §7.3) |
 | `platform.save_order_settings()` (`20261205000100`) | Writes `tenants` (grace and others) then `pricing_settings` (swap options) | Takes the two new keys (§3.1) |
-| `platform.order_view()` (`20261208000100`) | The order page's read | Returns `charge_rules` |
+| `platform.order_view()` (`20261208000100`) | The order page's read | Returns `charge_rules` and `no_show_wait_minutes` (CR2) |
 | `public.rental_days()` (`20261107000200_search.sql`) | The legacy marketplace's day count (24-hour, Thailand) | **Unchanged until 3M retires it** (3M stage 11). Before 3M it agrees with every shop on the default rules; §11 risk 6 |
-| `today_board()`, `overdue_alerts()`, `timeline()` | Minutes and days late for display | Unchanged: not money |
+| `overdue_alerts()`, `timeline()` | Minutes and days late for display, from `rentals_past_end()` | Unchanged bodies: they follow `rentals_past_end()` |
 
 No other SQL counts rental days *(inference, from a search of every migration for `86400`, `ceil(` and `interval '1 day'`; the other hits are turnaround minutes and the legacy search)*.
 
@@ -129,11 +148,12 @@ No other SQL counts rental days *(inference, from a search of every migration fo
 - **Why the grace stays on `tenants`.** It is read today by `return_rental`, `edit_return_time`, `cancel_order`, `order_view`, `save_order_settings` and the board (§2.3). Moving or renaming it would re-create those functions for no gain. The two new settings go on `pricing_settings`, where products-redesign §9.17 put the charge rules and where `save_order_settings()` already writes the swap settings (its lock order, the shop's row then its `pricing_settings` row, is unchanged).
 - **Who may change them:** owners and managers, as `save_order_settings()` already allows (it raises `42501` for anyone else). Each change is audited by `tenants_audit` and `pricing_settings_audit`, as today.
 - **The grace goes to 0 for every shop, not only new ones** (Mark, 5 Dec 2026: BSR uses no grace). The migration changes the column default and sets every existing row to 0. Live has none of Phase 3's migrations, so there the column is created at 60 and set to 0 in the same push; on staging only BSR's test copy and test shops exist. The no-show wait column is added at 60 for every shop, so Moto Mangos no-shows keep today's timing.
-- **What that does to BSR's overdue alerts.** The overdue time is the booked end plus the grace (`platform_private.rentals_past_end()`, `overdue_at`, migration `20261205000100`). At 0 a rental is overdue **the minute it is due** instead of 60 minutes later:
-  - the Dashboard's "Due back {when}, within the grace time" state (`Dashboard.board.lateInGrace`) no longer appears for BSR: a late return shows its days late at once (the board and the order list already flag a return late at its end; only the alerts waited for the grace);
-  - the staff and customer overdue alerts (`overdue_alert_days`, `overdue_customer_days`) count their days from the booked end in the place's calendar (`days_reached()`), so each one becomes due 60 minutes earlier; for a rental due between 23:00 and midnight, a whole calendar day earlier (due Mon 23:30: overdue at Mon 23:30, not Tue 00:30, so "1 day overdue" is reached on Tue, not Wed) *(inference from `days_reached()` counting calendar days from `overdue_at`; CR2 tests it)*;
+- **What that does to BSR's overdue alerts.** The overdue time is the booked end plus the grace (`platform_private.rentals_past_end()`, `overdue_at`), and from CR2 that grace is **the order's** (`orders.charge_rules`), not the shop's current setting. Overdue days are **24-hour steps from `overdue_at`**. At grace 0, a rental is overdue **the minute it is due** instead of 60 minutes later, and every alert comes exactly 60 minutes earlier:
+  - the Dashboard's "Due back {when}, within the grace time" state (`Dashboard.board.lateInGrace`) no longer appears for BSR: a late return shows as late at once (the board and the order list already flag a return late at its end; only the alerts waited for the grace);
+  - the staff and customer overdue alerts (`overdue_alert_days`, `overdue_customer_days`) each become due 60 minutes earlier: due Mon 23:30, "1 day overdue" is reached at **Tue 23:30** (it was Wed 00:30);
   - the end-of-rental email (`end_of_rental_email`) is unchanged: it was always due at the booked end;
   - `return_rental()` and `edit_return_time()` judge "late" from the booked end, so any return after it asks for a late charge, a waiver or `no_late_charge` (D1's rule).
+- **Orders made before the migration** carry the default rules (grace 0) after the backfill (§7.1), so their overdue time moves the same way.
 
 ### 3.2 The `ChargeRules` type
 
@@ -146,7 +166,7 @@ ChargeRules = {
 DEFAULT_RULES = { dayCounting: "periods_24h", graceMinutes: 0, lateHourly: false }
 ```
 
-`rentalDays()` and the pricer read only `dayCounting`. The grace and the hourly late charge live in one new function, `lateReturnPrice()`, because they apply only to a recorded return (Q1). With `DEFAULT_RULES` every existing figure is unchanged, which the pinned quote fixtures (`quote-pinned.fixtures.ts`) prove.
+`rentalDays()` and the pricer read only `dayCounting`. The grace and the hourly late charge live in one new function, `lateReturnPrice()`, because they apply only to a recorded return (Q1). The grace also sets the overdue time and SQL's "late" (§3.1, §7.4), both read from the order. With `DEFAULT_RULES` every existing figure is unchanged, which the pinned quote fixtures (`quote-pinned.fixtures.ts`) prove.
 
 ### 3.3 The settings screen (English)
 
@@ -162,7 +182,7 @@ A **Charge rules** card on Settings › Pricing and tax, saved with its own Save
 | `calendarDays` | Calendar days |
 | `calendarDaysHelp` | The pickup day and the return day each count, whatever the time. Mon 18:00 to Tue 09:00 is 2 days. |
 | `grace` | Grace time on returns (minutes) |
-| `graceHelp` | A vehicle returned late, but within this time after a day ends, is not charged another day. 0 means no grace time. The overdue alert waits for it too. 0 to 1,440. |
+| `graceHelp` | A vehicle back within this time after its booked return time pays nothing more. Past it, the late time is charged from the booked return time. 0 means no grace time. The overdue alert waits for it too. 0 to 1,440. |
 | `lateHourly` | Charge late returns by the hour |
 | `lateHourlyHelp` | The last part of a day a vehicle is late is charged at the product’s hourly price, never more than the price of that full day. |
 | `lateHourlyNoPrice` | {count, plural, one {# product has no hourly price, so a late return of it is charged the full day.} other {# products have no hourly price, so a late return of them is charged the full day.}} |
@@ -175,6 +195,8 @@ A **Charge rules** card on Settings › Pricing and tax, saved with its own Save
 | `OrderChanges.return.lateHours` | Late {hours, plural, one {# hour} other {# hours}} at {hourly}/hour |
 | `OrderChanges.return.lateHoursCapped` | Late {hours, plural, one {# hour} other {# hours}}, charged as one day ({amount}) |
 | `OrderChanges.return.withinGrace` | Within the grace time: no late charge. |
+| `OrderChanges.return.zeroIsWaiver` | A late charge of {zero} is recorded as waived. Give a reason: it is kept in the order’s history. |
+| `OrderChanges.return.discountKept` | Includes the booking’s discount ({percent}% off), as on an extension |
 | `OrderView.chargeRules` | Charged by {rule}{grace, select, 0 {} other {, {grace} min grace time}}{hourly, select, true {, late hours by the hour} other {}} |
 | `Settings.orders.times.noShowWait` | Wait before a Moto Mangos no-show (minutes) |
 | `Settings.orders.times.noShowWaitHelp` | A Moto Mangos booking can be marked a no-show only once this time has passed after its pickup time. 0 to 1,440. |
@@ -185,15 +207,20 @@ The existing `Settings.orders.times.graceHelp` ("…has no late charge, and no o
 
 ### 4.1 The order
 
-For a **booking or a quote** (no return yet): day counting only (step 2). For a **recorded return later than the booked end** (`return_rental`, `edit_return_time`):
+Names: **P** the pickup, **B** the booked end, **R** the recorded return, **G** the order's grace. `price(P → X)` is the price of one unit for a rental from P to X by the order's day counting (§5), with every rule of today's pricer: the hourly price under 24 hours (Q6, §6.3), the list total up to 30 days, months and long-stay days past that, flat fees per period, fixed and free.
 
-1. **Grace.** Find the last day boundary at or before the return time `R`: for 24-hour periods, pickup + k × 24 hours on the location's clock; for calendar days, the last 00:00. If `R` is at most the grace after that boundary (and the boundary is after the charged start, so a rental is never 0 days), the return counts as at that boundary, never earlier than the booked end. **At exactly the grace it is still within** (≤). Past the grace, `R` counts in full (Q2).
-2. **Day counting.** Count the charged days of pickup → the return as step 1 left it, by the shop's counting (§5). If that is no more than the booked days, there is nothing more to pay (today's `no_late_charge`).
-3. **Hourly late charge** (when on, and the product has an hourly price). Every extra day before the last is charged as today (a continuation). The **last** extra day, which the return only part-fills, is charged at the hourly price × every started hour from that day's start to the return, **never more than charging that day in full** (its continuation price, which for a list is that day's step and after month 1 the long-stay rate). With the setting off, or no hourly price, the last day is charged in full.
+For a **booking or a quote** (no return yet): `price(P → B)`. No grace, no hourly late charge.
 
-Then seasons, quantity, discounts carried from the last period (`extensionPrice`'s rule) and tax, as for any late charge today.
+For a **recorded return later than the booked end** (`return_rental`, `edit_return_time`):
 
-### 4.2 Bookings and quotes (day counting only)
+1. **Grace, measured from the booked end** (decision A, for every booking, hourly bookings included). If `R ≤ B + G` (at exactly the grace it is still within), the return counts as at B: **nothing more to pay**. Otherwise R counts in full and the late time runs **from B** (Q2), never from the grace's end.
+2. **The late charge is `priceLate(P → R) − price(P → B)`**, where `priceLate` is `price` with step 3 applied to its last day. This one definition covers every way of pricing: a daily list (the extra days), a rental under 24 hours priced by the hour (the extra hours, capped as §6.3 caps them), a long rental (leftover days at the long-stay rate, decision C), a flat fee per hour (late hours × the fee), per day, week or month (the started periods), and a fixed or free line (always ฿0). A result of ฿0 or less means **nothing more to pay** (`no_late_charge`): for example a return inside a day already paid for.
+3. **The hourly part-day** (when the order's rules have hourly late charging on, the product has an hourly price, and `price(P → R)` counts more days than `price(P → B)`). Let L be the start of the last charged day of P → R (24-hour periods: P + (n − 1) × 24 hours on the clock; calendar days: 00:00 on R's date). **Only if R is before that day's end** (R < L + 1 day): the last day is replaced by `min(hourly × started hours from L to R, what that day costs in full)`, where "in full" is `price(P → L + 1 day) − price(P → L)` (that day's list step, or the long-stay rate past month one). A return **exactly at the end of a day** is a full day, as exactly 24 hours is a day today. The part-day is its own priced piece (seasons, §5.4). With the setting off or no hourly price, the last day is charged in full (Q4).
+4. **The booking's discount is carried as Extend carries it** (decision B): each piece's list price × the last billed period's ratio (amount charged ÷ price before the staff discount, after seasons: `carryDiscount()`), and a staff price change in force carried as `extend_rental()` carries it (`set_price_change_rules()`). Then seasons on each piece's own days, quantity and tax, as for any line today.
+
+`lateReturnPrice()` in `@mango/core` implements steps 1 to 3 and returns the pieces; the `lateReturn` line flag brings it into `quote()` (§2.1), and step 4 is the existing `extensionPrice()` path. **Today's `lateChargeFor()` carries no discount; decision B changes that in CR3.**
+
+### 4.2 Bookings and quotes
 
 A price list of ฿300, ฿600, ฿900 and ฿1,200 for 1 to 4 days, hourly ฿50 where shown.
 
@@ -203,20 +230,21 @@ A price list of ฿300, ฿600, ฿900 and ฿1,200 for 1 to 4 days, hourly ฿5
 | Mon 10:00 → Mon 13:00 (hourly ฿50) | 3 h, ฿150 | 3 h, ฿150 |
 | Mon 22:00 → Tue 01:00 (hourly ฿50) | 3 h, ฿150 (cap 1 day, ฿300) | 3 h, ฿150 (cap 2 calendar days, ฿600: Q6) |
 | Mon 22:00 → Tue 01:00 (no hourly price) | 1 day, ฿300 | 2 days, ฿600 (Q6) |
+| Mon 18:00 → Tue 09:00 (D3, no hourly price) | 1 day, ฿300 | 2 days, ฿600 |
 | Mon 18:00 → Tue 09:00 (hourly ฿50: 15 h = ฿750) | Capped at 1 day, ฿300 | Capped at 2 calendar days, ฿600 |
+| Mon 18:00 → Tue 09:00 (hourly ฿30: 15 h = ฿450) | Capped at 1 day, ฿300 | ฿450 (under the ฿600 cap) |
 | Mon 08:00 → Mon 20:00 (hourly ฿50: 12 h = ฿600) | Capped at 1 day, ฿300 | Capped at 1 calendar day, ฿300 |
-| Mon 18:00 → Tue 09:00 (D3) | 1 day, ฿300 | 2 days, ฿600 |
 | Mon 10:00 → Tue 10:00, exactly 24 h | 1 day, ฿300 | 2 days, ฿600 |
 | Mon 10:00 → Tue 00:00, ends at midnight | 1 day, ฿300 | 1 day, ฿300 (a return at 00:00 ends the day before) |
 | Mon 10:00 → Tue 00:01 | 1 day, ฿300 | 2 days, ฿600 |
 | Mon 10:00 → Wed 10:00 | 2 days, ฿600 | 3 days, ฿900 |
 | Mon 10:00 → Wed 10:45 (D2, as a booking) | 3 days, ฿900 | 3 days, ฿900 |
 
-The grace never changes a booking (Q1): the last row is ฿900 whatever the grace.
+So D3's ฿600 on calendar days holds **with no hourly price**; with one it is the smaller of the hours and the 2-day price (฿600 at ฿50 an hour, ฿450 at ฿30). The grace never changes a booking (Q1): the last row is ฿900 whatever the grace.
 
 ### 4.3 Late returns: every combination
 
-Picked up **Mon 10:00, due back Wed 10:00**. On 24-hour periods that booking is 2 days, **฿600**; on calendar days it is 3 days (Mon, Tue, Wed), **฿900**. Hourly price ฿50. "Late charge" is what the return adds; "total" is booked + late. Grace "60" is a 1-hour grace.
+Picked up **Mon 10:00, due back Wed 10:00**. On 24-hour periods that booking is 2 days, **฿600**; on calendar days it is 3 days (Mon, Tue, Wed), **฿900**. Hourly price ฿50; no discount on the booking (§4.5 has discounts). "+" is what the return adds; the figure after "=" is booked + late. Grace "60" is a 1-hour grace, so "within the grace" means up to Wed 11:00.
 
 **24-hour periods (booked ฿600)**
 
@@ -226,14 +254,28 @@ Picked up **Mon 10:00, due back Wed 10:00**. On 24-hour periods that booking is 
 | Wed 10:01 | +฿300 = ฿900 | +฿50 (1 h) = ฿650 | +฿0 = ฿600 | +฿0 = ฿600 |
 | Wed 10:45 (D2) | +฿300 = **฿900** | +฿50 (1 h) = ฿650 | +฿0 = **฿600** | +฿0 = ฿600 |
 | Wed 11:00 (exactly the grace) | +฿300 = ฿900 | +฿50 (1 h) = ฿650 | +฿0 = ฿600 | +฿0 = ฿600 |
-| Wed 11:01 (just past the grace) | +฿300 = ฿900 | +฿100 (2 h) = ฿700 | +฿300 = ฿900 | +฿100 (2 h) = ฿700 *(Q2 alternative: +฿50 = ฿650)* |
-| Wed 13:00 (D4: 3 h late) | +฿300 = ฿900 | +฿150 (3 h) = **฿750** | +฿300 = ฿900 | +฿150 (3 h) = ฿750 *(Q2 alt.: +฿100 = ฿700)* |
+| Wed 11:01 (just past the grace) | +฿300 = ฿900 | +฿100 (2 h) = ฿700 | +฿300 = ฿900 | +฿100 (2 h from 10:00) = ฿700 |
+| Wed 13:00 (D4: 3 h late) | +฿300 = ฿900 | +฿150 (3 h) = **฿750** | +฿300 = ฿900 | +฿150 (3 h) = ฿750 |
 | Wed 16:00 (6 h, exactly the cap) | +฿300 = ฿900 | +฿300 (6 h) = ฿900 | +฿300 = ฿900 | +฿300 (6 h) = ฿900 |
 | Wed 18:30 (9 h, over the cap) | +฿300 = ฿900 | +฿300 (capped) = ฿900 | +฿300 = ฿900 | +฿300 (capped) = ฿900 |
-| Thu 10:30 (1 day + 30 min) | +฿600 = ฿1,200 | +฿300 + ฿50 = ฿950 | +฿300 = ฿900 (30 min inside the grace after Thu 10:00) | +฿300 = ฿900 |
+| Thu 10:00 (exactly one day late: a full day) | +฿300 = ฿900 | +฿300 = ฿900 | +฿300 = ฿900 | +฿300 = ฿900 |
+| Thu 10:30 (1 day + 30 min) | +฿600 = ฿1,200 | +฿300 + ฿50 = ฿950 | +฿600 = ฿1,200 | +฿300 + ฿50 = ฿950 |
 | Thu 13:00 (1 day + 3 h) | +฿600 = ฿1,200 | +฿300 + ฿150 = ฿1,050 | +฿600 = ฿1,200 | +฿300 + ฿150 = ฿1,050 |
 
-A booking that ends mid-period is already paid to the next boundary. Due back **Tue 16:00** (2 days, ฿600, paid to Wed 10:00): returned Tue 19:00 or Wed 09:59 adds ฿0 in every column (today's "Late, but nothing more to pay"); returned Wed 10:30 adds ฿300 with grace 0 and hourly off, ฿50 with grace 0 and hourly on (the hours count from Wed 10:00, the start of the unpaid day), and ฿0 with grace 60.
+The grace counts once, from the booked end: Thu 10:30 is past Wed 11:00, so it pays in full in every column (draft 2 had forgiven it, measuring the grace from each day boundary; decision A replaces that).
+
+A booking that ends mid-period is already paid to the next boundary. Due back **Tue 16:00** (2 days, ฿600, paid to Wed 10:00): returned Tue 16:45 adds ฿0 (within the grace, or no extra day); returned Tue 19:00 or Wed 09:59 adds ฿0 in every column (past the grace, but still 2 days: "Late, but nothing more to pay"); returned Wed 10:30 adds ฿300 with hourly off and ฿50 with hourly on (the part-day runs from Wed 10:00, the start of the unpaid day), with grace 0 or 60 alike.
+
+**Hourly bookings and flat per-hour fees** (decision A; the same in both counting modes while under 24 hours)
+
+| Booked | Returned | Grace 0 | Grace 60 |
+| --- | --- | --- | --- |
+| Mon 10:00–13:00 at ฿50/hour (฿150) | 13:45 | 4 h ฿200 − ฿150 = +฿50 | +฿0 (within the grace) |
+| same | 16:00 | 6 h ฿300 − ฿150 = **+฿150** | **+฿150** (3 late hours from 13:00) |
+| same | 18:00 | 8 h = ฿400, capped at 1 day ฿300, − ฿150 = +฿150 | +฿150 |
+| same, 24-hour periods | Tue 12:00 (26 h) | hourly late off: 2 days ฿600 − ฿150 = +฿450; on: ฿300 + 2 h ฿100 − ฿150 = +฿250 | the same (past the grace) |
+| same, calendar days | Tue 01:00 (15 h, two dates) | 15 h = ฿750, capped at 2 calendar days ฿600, − ฿150 = +฿450 | +฿450 |
+| A flat fee of ฿80 per hour, 3 h (฿240) | 2 h late | 5 h ฿400 − ฿240 = +฿160 | +฿160 (past the grace: from the booked end) |
 
 **Calendar days (booked ฿900)**
 
@@ -241,17 +283,32 @@ A booking that ends mid-period is already paid to the next boundary. Due back **
 | --- | --- | --- | --- | --- |
 | Wed 10:00 to Wed 23:59 (any time on the return date) | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 |
 | Thu 00:00 (midnight: ends Wednesday) | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 | +฿0 = ฿900 |
-| Thu 00:30 | +฿300 = ฿1,200 | +฿50 (1 h) = ฿950 | +฿0 = ฿900 | +฿0 = ฿900 |
-| Thu 01:00 (exactly the grace) | +฿300 = ฿1,200 | +฿50 (1 h) = ฿950 | +฿0 = ฿900 | +฿0 = ฿900 |
-| Thu 01:01 (just past the grace) | +฿300 = ฿1,200 | +฿100 (2 h) = ฿1,000 | +฿300 = ฿1,200 | +฿100 (2 h) = ฿1,000 |
+| Thu 00:30 | +฿300 = ฿1,200 | +฿50 (1 h) = ฿950 | +฿300 = ฿1,200 | +฿50 = ฿950 |
+| Thu 01:01 | +฿300 = ฿1,200 | +฿100 (2 h) = ฿1,000 | +฿300 = ฿1,200 | +฿100 = ฿1,000 |
 | Thu 09:00 (9 h into Thursday) | +฿300 = ฿1,200 | +฿300 (capped) = ฿1,200 | +฿300 = ฿1,200 | +฿300 (capped) = ฿1,200 |
-| Fri 13:00 | +฿600 = ฿1,500 | +฿300 + ฿300 (capped) = ฿1,500 | +฿600 = ฿1,500 | +฿600 = ฿1,500 |
+| Fri 00:00 (exactly the end of Thursday: a full day) | +฿300 = ฿1,200 | +฿300 = ฿1,200 | +฿300 = ฿1,200 | +฿300 = ฿1,200 |
+| Fri 13:00 | +฿600 = ฿1,500 | +฿300 + ฿300 (capped) = ฿1,500 | +฿600 = ฿1,500 | +฿300 + ฿300 (capped) = ฿1,500 |
 
-On calendar days the grace and the hourly charge only matter in the small hours after midnight (Q5). (Fri 13:00 assumes a 5-day total of ฿1,500.)
+(Fri 13:00 assumes a 5-day total of ฿1,500.) Measured from the booked end, the grace on calendar days matters only for a booking due within the grace before midnight. Due **Wed 23:30** (Mon 10:00 → Wed 23:30, 3 days, ฿900), returned Thu 00:15: +฿0 with grace 60; with grace 0, +฿300 (hourly off) or +฿50 (hourly on). This narrows Q5's effect ("the grace only helps returns just after midnight"); Mark's answer, to leave it, stands.
 
 ### 4.4 D2's example as Mark gave it
 
-Picked up Mon 10:00 at ฿300/day, returned Wed 10:45: **3 days, ฿900** with no grace; **2 days, ฿600** with a 1-hour grace (24-hour periods, row "Wed 10:45" above, with a booking due back Wed 10:00 or earlier the same day).
+Picked up Mon 10:00 at ฿300/day, returned Wed 10:45: **3 days, ฿900** with no grace; **2 days, ฿600** with a 1-hour grace (24-hour periods, booking due back Wed 10:00).
+
+### 4.5 Discounts and long rentals (decisions B and C)
+
+**The discount** is carried as Extend carries it: the last billed period's amount charged ÷ its price before the staff discount, after seasons (`carryDiscount()`, rounded half up once).
+
+| Booking | Late return | Late charge |
+| --- | --- | --- |
+| Daily pricing, list ฿3,000 for the booked days, ฿2,500 charged (5/6) | one extra day at ฿300 | **฿250** (today: ฿300) |
+| the same | 3 hours late, hourly ฿50, hourly late on | ฿150 × 5/6 = **฿125** |
+| A month, ฿3,000/month, long-stay rate ฿100 (monthly ÷ 30), 1 Jan 10:00 → 1 Feb 10:00, 24-hour periods | returned 2 Feb 10:00 (one day) | **฿100** (not ฿300) |
+| the same month, ฿2,500 charged (5/6) | one day | ฿100 × 5/6 = **฿83.33** |
+| the same month, no discount, hourly ฿50, hourly late on | 1 Feb 13:00 (3 h) | min(฿150, ฿100) = **฿100** (capped at the long-stay day) |
+| the same month, ฿2,500 charged, hourly ฿50, hourly late on | 1 Feb 11:00 (1 h) | ฿50 × 5/6 = **฿41.67** |
+
+**Confirmed from the code (decision C).** `continuationPrice()` prices the late line as `unitPrice(P → R) − unitPrice(P → B)`; past 30 days `tieredPrice()` prices whole months at the monthly price plus leftover days × `longStayRate()`, which is the product's own long-stay daily rate or, when it has none, the monthly price ÷ 30 rounded half up (`rental-price.ts`). One late day past month one is therefore exactly one long-stay day (฿3,100 − ฿3,000 = ฿100). Step 3's cap, "what that day costs in full", is the same difference for that one day, so the cap is the long-stay rate too. Leftover days never cost more than one more month (`leftoverCapped`), as today.
 
 ## 5. Calendar days
 
@@ -265,27 +322,38 @@ The charged span runs from **00:00 on the pickup date** to **00:00 after the ret
 
 ### 5.3 Months and long stays
 
-A rental of more than 30 charged days is priced in whole months plus leftover days (SPEC, Over 30 days). On calendar days the months run date to date **from 00:00 on the pickup date**: picked up 11 Jan 18:00, month one is 11 Jan to the end of 10 Feb; leftover days are the dates after that, at the long-stay daily rate. On 24-hour periods, nothing changes (months from the pickup's clock time, as now). Each long rental's months still run from its own pickup (phase-3-plan §6.3).
+A rental of more than 30 charged days is priced in whole months plus leftover days (SPEC, Over 30 days). Each long rental's months run from its own pickup (phase-3-plan §6.3). Decision D:
+
+- **24-hour periods:** months run date to date at the pickup's clock time, as now. **1 Jan 10:00 → 1 Feb 10:00 is exactly one month.** A return later than 10:00 on 1 Feb, past the grace, adds a day at the long-stay rate, or late hours at the hourly price (capped at that day) when hourly late charging is on.
+- **Calendar days:** months run date to date **from 00:00 on the pickup date**: **a month is 1 Jan → 31 Jan, both dates counted.** 1 Jan → 1 Feb is one month plus one day. Picked up 11 Jan 18:00, month one is 11 Jan to 10 Feb, both counted; leftover days are the dates after that, at the long-stay daily rate.
 
 | Rental (30-day total ฿5,500, long-stay ฿183.33) | 24-hour periods | Calendar days |
 | --- | --- | --- |
-| 1 Jan 10:00 → 1 Feb 10:00 | 1 month, ฿5,500 | 1 month + 1 Feb, ฿5,683.33 |
+| 1 Jan 10:00 → 1 Feb 10:00 | exactly 1 month, ฿5,500 | 1 month + 1 Feb, **฿5,683.33** |
+| 1 Jan 10:00 → 1 Feb 13:00, booked to 1 Feb 10:00, grace 0 | + 1 day ฿183.33 = ฿5,683.33; hourly late on at ฿50: + 3 h ฿150 = ฿5,650 | (booked 1 Feb is already paid: + ฿0) |
+| 1 Jan 10:00 → 1 Feb 10:45, booked to 1 Feb 10:00, grace 60 | + ฿0 (within the grace) | + ฿0 |
 | 1 Jan 10:00 → 31 Jan 18:00 | 31 started days, first month not complete: ฿5,500 (`underOneMonth`) | 31 dates = 1 month: ฿5,500 |
 | 1 Jan 10:00 → 3 Feb 09:00 | 1 month + 2 days, ฿5,866.66 | 1 month + 3 dates (1 to 3 Feb), ฿6,049.99 |
 
-The grace and the hourly late charge apply to a long rental's end as to any other (§6.4).
+The grace and the hourly late charge apply to a long rental's end as to any other (§4.1, §4.5).
 
 ### 5.4 Seasons
 
-Seasons stay as built: "each charged day belongs to the calendar day it starts on" and the adjustment is the line's list price × percentage × days inside ÷ all days (`season.ts`). Mark's description (BSR splits days at a season boundary and prices each side at that season's rate) is what this gives for a per-day price. On calendar days each charged day **is** a date, so the split falls exactly at the season's first date. With a +20% season from Wednesday:
+Seasons stay as built: "each charged day belongs to the calendar day it starts on" and the adjustment is a piece's list price × percentage × its periods inside ÷ all its periods (`season.ts`). Mark's description (BSR splits days at a season boundary and prices each side at that season's rate) is what this gives for a per-day price. On calendar days each charged day **is** a date, so the split falls exactly at the season's first date. Two rules make the new cases right:
+
+- **A capped amount's season periods are its calendar days** (or, on 24-hour periods, its one day), not its hours: a capped amount is priced as those days.
+- **An hourly part-day is its own piece** (§4.1 step 3) with one period, belonging to the date its day starts on; it is never averaged with the whole late days beside it.
+
+With a +20% season from Wednesday (and in the late rows, from Thursday as marked):
 
 | Rental | 24-hour periods | Calendar days |
 | --- | --- | --- |
-| Tue 18:00 → Wed 09:00 | 1 day starting Tue: ฿300 | Tue + Wed: ฿600 + ฿600 × 20% × ½ = ฿660 |
-| Mon 10:00 → Thu 10:00 | 3 days starting Mon, Tue, Wed: ฿900 + ฿60 = ฿960 | 4 dates, Wed and Thu in season: ฿1,200 + ฿1,200 × 20% × 2/4 = ฿1,320 |
-| Late part-day starting Wed 10:00, 3 h at ฿50 | ฿150 + 20% = ฿180 | (a Wednesday late part-day can't arise: Wednesday is paid) |
-
-The late part-day belongs to the date its day starts on, like any charged day.
+| Tue 18:00 → Wed 09:00, no hourly price | 1 day starting Tue: ฿300 | Tue + Wed: ฿600 + ฿600 × 20% × ½ = ฿660 |
+| Tue 18:00 → Wed 09:00, hourly ฿50 (15 h, capped) | capped at 1 day starting Tue: ฿300 | capped at 2 calendar days, Tue and Wed: ฿600 + ฿60 = ฿660 |
+| Tue 22:00 → Wed 01:00, hourly ฿50 (3 h, not capped) | 3 hours, one starting Wed: ฿150 + ฿150 × 20% × ⅓ = ฿160 | the same: ฿160 (hours are the periods, as built today) |
+| Mon 10:00 → Thu 10:00 | 3 days starting Mon, Tue, Wed: ฿900 + ฿60 = ฿960 | 4 dates, Wed and Thu in season: ฿1,200 + ฿120 = ฿1,320 |
+| **Late, season from Thursday:** due Wed 10:00 (24-hour periods), returned Thu 13:00, hourly late on | the late day starting Wed 10:00 at its own rate, ฿300; the 3-hour part-day starting Thu 10:00 at Thursday's rate, ฿150 × 1.2 = ฿180; late charge **฿480** | (on calendar days Wednesday is paid; returned Fri 03:00: Thursday ฿300 × 1.2 = ฿360 + part-day 3 h ฿150 × 1.2 = ฿180, late charge ฿540) |
+| **Late, season from Thursday**, same return, hourly late off | 2 late days, starting Wed and Thu: ฿600 + ฿600 × 20% × ½ = **฿660** (each side at its own rate: ฿300 + ฿360) | |
 
 ## 6. The hourly late charge
 
@@ -305,18 +373,20 @@ A is the brief's instruction ("if hourly prices already exist, use them") and th
 
 ### 6.3 Hourly prices and calendar days
 
-**Decided (Mark, Q6, 5 Dec 2026):** a rental **under 24 hours** keeps using the hourly price in **both** counting modes. The cap is what the rental would cost by the shop's day count: on 24-hour periods that is the 1-day total (as today); on calendar days it is the price of the calendar days it touches (1 or 2). With no hourly price, the day count applies. So on calendar days Mon 22:00 → Tue 01:00 is 3 hours, **฿150**, with an hourly price of ฿50 (under the 2-day cap of ฿600), and 2 days, **฿600**, without one; Mon 18:00 → Tue 09:00 at ฿50/hour is 15 hours = ฿750, capped at **฿600** (two calendar days), which keeps D3's example (฿600 on calendar days) whether or not the product has an hourly price. "Under 24 hours" is on the location's clock, as `isUnderOneDay()` measures it today.
+**Decided (Mark, Q6, 5 Dec 2026):** a rental **under 24 hours** keeps using the hourly price in **both** counting modes. The cap is what the rental would cost by the shop's day count: on 24-hour periods that is the 1-day total (as today); on calendar days it is the price of the calendar days it touches (1 or 2). With no hourly price, the day count applies. So on calendar days Mon 22:00 → Tue 01:00 is 3 hours, **฿150**, with an hourly price of ฿50 (under the 2-day cap of ฿600), and 2 days, **฿600**, without one; Mon 18:00 → Tue 09:00 at ฿50/hour is 15 hours = ฿750, capped at **฿600** (two calendar days). **D3's ฿600 holds with no hourly price; with one it is the smaller of the hours and the 2-day price** (at ฿30/hour, 15 hours = ฿450). "Under 24 hours" is measured by `isUnderOneDay()` on the **unwidened** span: the real pickup and return on the location's clock, never 00:00-to-midnight.
 
-In code: `tieredPrice()`'s hourly branch computes `cap = calendar ? list price for rentalDays(span, rules) : list.days[0]`, and the `hours` basis records which cap applied (`capDays: 1 | 2`, snapshot version 3). Seasons on a capped amount follow the charged days as they do for a capped hourly rental today.
+In code: `tieredPrice()`'s hourly branch computes `cap = calendar ? list price for rentalDays(span, rules) : list.days[0]`, and the `hours` basis records which cap applied (`capDays: 1 | 2`, snapshot version 3). Seasons on a capped amount use its calendar days as its periods (§5.4).
 
 ### 6.4 Details
 
 - **Started hours** of elapsed time, as `rentalHours()` counts them (a clock change does not add or remove an hour of charge).
-- **The cap** is what charging that day in full would cost: the continuation price of that one day. For a list whose 3rd day adds ฿250, the cap is ฿250; after the first month it is the long-stay daily rate (฿183.33 above: a month rental returned 3 hours late at ฿50 pays ฿150, 4 hours ฿183.33).
-- **Fixed-price and free lines** are never late-charged (as today: their price does not depend on length). A flat fee per hour already charges by the hour; a flat fee per day, week or month has no hourly price and is charged the full period.
+- **The cap** is what charging that day in full would cost: the continuation price of that one day. For a list whose 3rd day adds ฿250, the cap is ฿250; after the first month it is the long-stay daily rate (decision C, confirmed from the code in §4.5: at ฿183.33, a month rental returned 3 hours late at ฿50 pays ฿150, 4 hours ฿183.33).
+- **A return exactly at a day's end** is a full day, not 24 hours at the hourly price (§4.1 step 3).
+- **The booking's discount** applies to the part-day as to the whole days (decision B, §4.5).
+- **Fixed-price and free lines** are never late-charged (as today: their price does not depend on length). A flat fee per hour already charges by the hour (late hours × the fee, from the booked end: §4.3); a flat fee per day, week or month has no hourly price and is charged the full period.
 - **Extras** priced by time follow the same rule with their own hourly price, as each line of a late charge is priced today.
 - **Quantity** (gear): the hourly amount × quantity, as any line.
-- **The snapshot** gets a new basis, `{ kind: "late_hours", hours, hourly, capped, dayPrice }`, beside today's `hours` basis (snapshot version 3).
+- **The snapshot** gets a new basis for the part-day piece, `{ kind: "late_hours", hours, hourly, capped, dayPrice }`, beside today's `hours` basis, which gains `capDays` (snapshot version 3).
 
 ## 7. The order snapshot, the database checks and the late charge
 
@@ -326,6 +396,7 @@ In code: `tieredPrice()`'s hourly branch computes `cap = calendar ? list price f
 
 - **Written by the database, never by a caller**: a `before insert` trigger on `platform.orders` fills `charge_rules` from the shop's `pricing_settings` and `tenants` rows (no lock; a committed read). Orders are inserted only by the order functions, so no function body is re-created for it, and no caller can send rules.
 - **Backfill**: every existing order gets the default rules (staging and local only; live has no orders table yet).
+- **Never changed afterwards**: a `before update` trigger on `platform.orders` refuses any change to `charge_rules` (`charge_rules_fixed`, for the service role and the database's owner too), so no later function, backfill or hand edit can re-price an order's future charges by changing its rules.
 - **Drafts are fixed when the draft is created, like any order** (Mark, Q8, 5 Dec 2026). **This deliberately differs from the returning-customer discount**, which a draft decides again at every re-price and fixes only at hold or reserve (Mark, 5 Dec 2026, PR 116; phase-3-plan §5.1). Why the two differ:
   - the discount depends on **the customer**, whose completed rentals can change while a draft waits, and the shop wants a returning customer to get the discount they have earned by the time they book; the charge rules depend on **the shop's own settings**, which only the shop changes, and a change is a policy for new business, not a correction to quotes already given;
   - a draft is often the price the customer was told: a draft quoted ฿300 on Thursday (24-hour periods, Mon 18:00 → Tue 09:00) should not become ฿600 at Reserve on Saturday because the shop switched to calendar days on Friday;
@@ -334,19 +405,34 @@ In code: `tieredPrice()`'s hourly branch computes `cap = calendar ? list price f
 
 ### 7.2 The snapshot
 
-`snapshotQuote()` stores each line's rules (`charge_rules`, snake case as the rest) and the snapshot version becomes **3**. The refusal of a line with rules is removed. A version 1 or 2 snapshot reads as `DEFAULT_RULES`, which is exactly how they were priced, through a step in `UPGRADES`. Every charge's snapshot therefore says which rules priced it.
+**The rules are stored once per charge**, at the top of its snapshot: `charge_rules` (snake case as the rest), and the snapshot version becomes **3**. `snapshotQuote()` takes the rules from the quote's lines and **refuses a quote whose lines carry different rules** (an order has one set), so per-line rules in the pricer and one copy per charge in the snapshot always agree. The old refusal of a line with rules is removed. A version 1 or 2 snapshot reads as `DEFAULT_RULES`, which is exactly how it was priced, through a step in `UPGRADES`.
 
 ### 7.3 What the database checks
 
-`store_charges()` compares each new charge's snapshot `charge_rules` with `orders.charge_rules` (a `jsonb` equality) and refuses a difference with `charge_rules_changed` (P0001, nothing written). Callers answer it as they answer `price_changed`: re-read and price again. This catches a quote made before a settings change that lands on a new order, and a caller that priced a later charge with the shop's current rules instead of the order's. As everywhere in the platform, the database does not redo the arithmetic: it checks shape, sums and inputs (phase-3-plan §6, "Every amount is worked out in `@mango/core` before the transaction").
+`store_charges()` reads each new charge's snapshot `charge_rules` and compares it with `orders.charge_rules` (a `jsonb` equality); a difference is `charge_rules_changed` (P0001, nothing written). Callers answer it as they answer `price_changed`: re-read and price again.
 
-The one rental-day count in SQL, `edit_charges()`'s "fewer rental days", moves to `platform_private.charged_days(starts, ends, zone, day_counting)` (revoked from `public` and `anon`, no grant: it is called only inside security-definer functions), with a test that runs it against `rentalDays()` on a generated set of spans in three zones, one with daylight saving.
+**Which charges must carry the rules, and what "absent" means.** The check is closed, not opt-in:
 
-### 7.4 The late charge and the staff override (D5)
+| Charge | Rules in its snapshot |
+| --- | --- |
+| `booking`, `period`, `extension`, `addition`, `swap`, a priced `late_return`, `early_return` (its credit counts charged days), `difference` (built from a new quote by `chargeDifference()`) | **Required to equal the order's.** A snapshot without `charge_rules` is read as `DEFAULT_RULES` and compared like any other: on an order whose rules are not the default it is refused, so a caller cannot pass the check by leaving the rules out |
+| A waived `late_return` (total 0, no lines, `waived: true` with a reason) | **Exempt**: it prices nothing. Recognised by its shape only; any line or any amount makes it a priced charge again |
+| `cancellation_fee` | Not written before Phase 7 (decision 41); Phase 7 decides. Until then `store_charges()` refuses the kind as today |
+| Deposits | Not a charge kind: a deposit is an amount on a priced charge (which carries the rules) or a payment, never priced by days |
 
-- **Automatic**: Return and Edit return time already work the late charge out in the app and send it (`lateChargeOf()`, `lateDifferenceOf()`); they switch to `lateReturnPrice()` with the order's rules. A late time that prices at ฿0 (inside the grace, or inside a day already paid) is recorded late with no charge row, through the existing `no_late_charge` (migration 11, Mark, 3 Dec 2026).
-- **Override**: the amount is a staff price change on the late charge's lines, through the price-change path `store_charges()` already has (`price_changed`, optional `override_reason`, `override_by`), allowed by `staff_may(…, 'change_price')`: owners and managers always, staff when `staff_can_change_price` is on, never the server. This is exactly D5's "same shop permission setting that already governs price changes". A changed amount must be above ฿0.
-- **Waive** (฿0 with a reason) stays where it is: `staff_can_waive_late_charge` (decision 8). Decided (Mark, Q7): a price change can't reach ฿0; ฿0 is always a waiver, with the waive permission and a reason.
+This catches a quote made before a settings change that lands on a new order, and a caller that priced a later charge with the shop's current rules instead of the order's. As everywhere in the platform, the database does not redo the arithmetic: it checks shape, sums and inputs (phase-3-plan §6, "Every amount is worked out in `@mango/core` before the transaction").
+
+The one rental-day count in SQL, `edit_charges()`'s "fewer rental days", moves to `platform_private.charged_days(starts, ends, zone, day_counting)` (revoked from `public` and `anon`, no grant: it is called only inside security-definer functions), with a test that runs it against `rentalDays()` on a generated set of spans in three zones, one with daylight saving. The app's own copies of that count move to `rentalDays()` with the order's rules in CR3 (§2.2), so the dialog and the database always agree.
+
+### 7.4 The late charge, the staff override and ฿0 (D5, decisions B and E)
+
+- **Automatic**: Return and Edit return time already work the late charge out in the app and send it (`lateChargeFor()`, `lateChargeOf()`, `lateDifferenceOf()`); they switch to the `lateReturn` line with the order's rules, **and carry the booking's discount as Extend does** (decision B; today's `lateChargeFor()` carries none). A late time that prices at ฿0 (inside the grace, or inside a day already paid) is recorded late with no charge row, through the existing `no_late_charge` (migration 11, Mark, 3 Dec 2026).
+- **Override**: the amount is a staff price change on the late charge's lines, through the price-change path `store_charges()` already has (`price_changed`, optional `override_reason`, `override_by`), allowed by `staff_may(…, 'change_price')`: owners and managers always, staff when `staff_can_change_price` is on, never the server. This is D5's "same shop permission setting that already governs price changes".
+- **฿0 is always a waiver, with a reason** (decision E, replacing Q7's answer). Staff with the change-price permission may take a late charge to ฿0, and so may staff with the waive permission (`staff_can_waive_late_charge`, decision 8), as today. **Every path to ฿0 records a waiver** (a `late_return` charge of 0 with `waived: true` and the reason, shown in the order's history):
+  - **the Return dialog**: a late charge changed to ฿0 is sent as `waive_reason`, never as a ฿0 charge; the dialog asks for the reason (`OrderChanges.return.zeroIsWaiver`);
+  - **Edit return time**: the same, through its `waive_reason`;
+  - **a price change on an existing late charge** to ฿0: the app replaces the charge with the waiver (the same replace path a price change takes, voiding the old charge when it has no money, or a `difference` beside it when it has), with the reason;
+  - **the database closes the gap for any caller**: `store_charges()` takes a `late_return` charge or line at ฿0 only in the waiver shape with a reason (1 to 500 characters); `return_rental()` and `edit_return_time()` accept a waiver from `staff_may(…, 'waive_late_charge')` **or** `staff_may(…, 'change_price')`, never from the server. "A changed amount must be above ฿0" is dropped, and no refusal of a 100% change is added: a 100% change reaches the database as a waiver.
 - **SQL's "late"** stays "the recorded time is after the booked end plus the order's grace": it decides whether a charge, a waiver or `no_late_charge` is required, and the overdue state. The money is the app's figure, as today.
 
 ### 7.5 Moto Mangos (D6)
@@ -362,9 +448,10 @@ The one rental-day count in SQL, `edit_charges()`'s "fewer rental days", moves t
 
 1. `pricing_settings.day_counting`, `pricing_settings.late_hourly` with checks; `tenants.late_return_grace_minutes` default 0 and every row set to 0 (§3.1); `tenants.no_show_wait_minutes` (`integer not null default 60`, 0 to 1,440), also taken by `save_order_settings()`.
 2. `orders.charge_rules jsonb`, backfilled with the default rules, then `not null` and a check on its shape (`version` 1, the three keys, their types and ranges).
-3. The `before insert` trigger on `orders` (a `platform_private` trigger function, `revoke all … from public, anon`).
+3. The `before insert` trigger on `orders` that fills it, and a `before update` trigger that refuses any change to it (`charge_rules_fixed`); both `platform_private` trigger functions, `revoke all … from public, anon`.
 4. `platform_private.charged_days()`.
-5. Re-created behind the MD5 guard: `save_order_settings()` (two keys), `store_charges()` (the rules check), `edit_charges()` (calls `charged_days()`), `return_rental()` and `edit_return_time()` (the grace from the order), `order_view()` (returns the rules), `cancel_order()` (the no-show wait). No lock, lock order, lock timeout or grant changes: each change is a read of a column of a row the function already reads. The charge-writers and lock-takers lists are unchanged.
+5. Re-created behind the MD5 guard: `save_order_settings()` (three keys: day counting, hourly late, the no-show wait), `store_charges()` (the rules check, §7.3; a ฿0 `late_return` only as a waiver, §7.4), `edit_charges()` (calls `charged_days()`), `return_rental()` and `edit_return_time()` (the grace from the order; a waiver from the waive or the change-price permission; `set_price_change_rules()` before storing the late charge, as `extend_rental()` does), `cancel_order()` (the no-show wait; latest body in `20261202000100`), `rentals_past_end()` (the order's grace; latest body in `20261206000100`), `today_board()` (each return item's order grace), `order_view()` (the rules and `no_show_wait_minutes`). No lock, lock order, lock timeout or grant changes: each change is a read of a column of a row the function already reads, or a call `extend_rental()` already makes in the same place. The charge-writers and lock-takers lists are unchanged.
+6. **App code that ships with the migration in CR2**, because it reads what the migration changes: the order page's no-show time from `order_view()`'s `no_show_wait_minutes`; the board's grace per item from `today_board()`; the grace fallbacks of 60 in `order-settings.ts` (line 55) and `order-data.ts` (line 193) changed to 0.
 
 **RLS.** No new table, so no new policy and no new grant; `default-grants.test.ts` is unaffected. The new columns follow their tables' policies: `pricing_settings` is hidden from mechanics and drivers as today; `orders.charge_rules` is readable wherever the order is, and holds nothing sensitive. The trigger runs as the inserting function's definer.
 
@@ -375,9 +462,9 @@ The one rental-day count in SQL, `edit_charges()`'s "fewer rental days", moves t
 | Stage | What | Migration | Model | Tests |
 | --- | --- | --- | --- | --- |
 | CR0 | This plan; Mark's answers to §12; Fable design review and re-check | None | Opus (plan), **Fable review** | None (docs) |
-| CR1 | **Core maths** in `@mango/core`: the `ChargeRules` type and `DEFAULT_RULES`; calendar widening in `span()`, `rentalDays()`, `isUnderOneDay()`, `rentalMonths()`; `lateReturnPrice()` (grace, counting, hourly with the cap); seasons' period starts; `extensionPeriods()` and the booking rules' minimum days take the rules; snapshot version 3 with the upgrade step | None | **Opus build + independent Fable review before merge** (money; Mark's 30 Nov rule) | Every row of §4.2, §4.3, §5.3 and §5.4 as a unit test; the pinned fixtures unchanged with `DEFAULT_RULES`; properties: more time never costs less, the hourly part-day never above the day, calendar ≥ 24-hour periods for the same span, a late charge never negative; DST spring-forward and fall-back days in `Europe/London` and `America/New_York` for calendar days and for grace at a boundary; under 24 hours with an hourly price on calendar days, capped at 1 or 2 calendar days (Q6); version 1 and 2 snapshots read as default rules; a version 3 round trip |
-| CR2 | **The migration** (§8) | **One** | **Opus build + independent Fable review before merge** (migration, RLS, money; Mark's 30 Nov rule) | Settings saved, audited, refused outside their ranges and for staff, mechanics and drivers; default 0 on a new shop; the trigger fills an order's rules from the shop's and a caller can't set them; backfill; `store_charges()` refuses `charge_rules_changed`; `charged_days()` parity with `rentalDays()` over generated spans in three zones; `return_rental()` and `edit_return_time()` judge late by the order's grace after the shop's has changed; the no-show wait one minute either side of pickup + 60 on a Moto Mangos order (unchanged at 0 grace); every shop's grace 0 after the migration and the no-show wait 60; `rentals_past_end()` overdue at the booked end with grace 0, and an alert day reached on the next calendar day for a rental due at 23:30; MD5 guards; default-grants unchanged |
-| CR3 | **Callers**: shop rules for quotes and new bookings (`bookOnline()`, `bookAsStaff()`, New order, Check a price, booking page); the order's rules for draft re-price, extend, swap, change dates, add to order, early return, return and Edit return time; the hourly late line on the order page; the override as a price change | None | **Opus build + Fable review** (money) | End to end on the local stack: §4.3's rows through Return and through Edit return time (a late charge with money gets a `difference`), override by an owner and by staff with and without `staff_can_change_price`, waive unchanged; a settings change between quote and save answers `charge_rules_changed` and re-prices; an order made before a settings change keeps its rules for an extension and a late return; a long rental's later months priced with the order's rules |
+| CR1 | **Core maths** in `@mango/core`: the `ChargeRules` type and `DEFAULT_RULES`; calendar widening in `span()`, `rentalDays()`, `isUnderOneDay()`, `rentalMonths()`; `lateReturnPrice()` (grace, counting, hourly with the cap); seasons' period starts; `extensionPeriods()` and the booking rules' minimum days take the rules; snapshot version 3 with the upgrade step (rules once per charge, a quote with mixed rules refused); **the `lateReturn` line flag in `quote.ts`** so `lateReturnPrice()` and its pieces reach `quote()`; `isUnderOneDay()` on the unwidened span | None | **Opus build + independent Fable review before merge** (money; Mark's 30 Nov rule) | Every row of §4.2, §4.3, §4.5, §5.3 and §5.4 as a unit test (the discount carried through `lateReturn` lines with a given last period; ฿83.33 on the month); the pinned fixtures unchanged with `DEFAULT_RULES`; properties: more time never costs less, the hourly part-day never above the day, calendar ≥ 24-hour periods for the same span, a late charge never negative; DST spring-forward and fall-back days in `Europe/London` and `America/New_York`, and **`America/Santiago`, where the clocks skip midnight** (the day starts at 01:00), for calendar days, month anchors and the grace; a return exactly at a day's end is a full day with hourly late on; under 24 hours with an hourly price on calendar days, capped at 1 or 2 calendar days (Q6); version 1 and 2 snapshots read as default rules; a version 3 round trip |
+| CR2 | **The migration** (§8) | **One** | **Opus build + independent Fable review before merge** (migration, RLS, money; Mark's 30 Nov rule) | Settings saved, audited, refused outside their ranges and for staff, mechanics and drivers; default 0 on a new shop; the trigger fills an order's rules from the shop's and a caller can't set them; backfill; `store_charges()` refuses `charge_rules_changed`; `charged_days()` parity with `rentalDays()` over generated spans in three zones; `return_rental()` and `edit_return_time()` judge late by the order's grace after the shop's has changed, accept a waiver from the change-price permission and from the waive permission and refuse it from neither, and accept a carried staff price change on late lines; `store_charges()` refuses a ฿0 `late_return` that isn't the waiver shape with a reason, and refuses a priced charge with no rules on an order with non-default rules; `orders.charge_rules` can't be updated (also as the service role); the no-show wait one minute either side of pickup + 60 on a Moto Mangos order (unchanged at 0 grace); every shop's grace 0 after the migration and the no-show wait 60; `rentals_past_end()` overdue at the booked end with grace 0 and at the order's grace, not the shop's, after a settings change; "1 day overdue" for a rental due Mon 23:30 reached at Tue 23:30; the board's "within the grace" by each order's grace; the order page's no-show time from `no_show_wait_minutes`; the fallbacks at 0; MD5 guards; default-grants unchanged |
+| CR3 | **Callers**: shop rules for quotes and new bookings (`bookOnline()`, `bookAsStaff()`, New order, Check a price, booking page); the order's rules for draft re-price, extend, swap, change dates, add to order, early return, return and Edit return time; the hourly late line on the order page; the override as a price change; **late charges carrying the booking's discount** (decision B: `lateChargeFor()` through `extensionPrice()`'s `keepDiscount` and the price change in force); **every path to ฿0 as a waiver with a reason** (decision E); the app's own day counts (`order-changes.ts` lines 772, 1741, 1748; `order-view-read.ts` line 238), the long check and `extensionPeriods()` on `rentalDays()` with the order's rules | None | **Opus build + Fable review** (money) | End to end on the local stack: §4.3's and §4.5's rows through Return and through Edit return time (a late charge with money gets a `difference`); **decision B: ฿2,500 charged against ฿3,000 gives a ฿250 late day and a ฿125 part-day, ฿83.33 on the month; a staff price change in force carried onto the late lines; a booking with no discount unchanged**; override by an owner and by staff with and without `staff_can_change_price`; **decision E: ฿0 from the Return dialog, from Edit return time and from a price change on an existing late charge each stored as a waiver with its reason and shown in History, by staff with only the change-price permission and with only the waive permission, refused with neither and refused without a reason; a ฿0 price change on a late charge with money leaves a `difference`**; the change-dates dialog's "fewer days" equal to `edit_charges()`'s on calendar days; a settings change between quote and save answers `charge_rules_changed` and re-prices; an order made before a settings change keeps its rules for an extension and a late return; a long rental's later months priced with the order's rules |
 | CR4 | **Screens**: the Charge rules card on Settings › Pricing and tax (grace moved from Settings › Orders), the products-without-hourly warning, the example line, History, the order page's rule line and late-hours wording; the no-show wait in Settings › Orders; English and Thai | None | **Opus** (UI) | Playwright at 375 and 1280 px, English and Thai; the warning count right on the seed; the example line equals `lateReturnPrice()` |
 | CR5 | **Docs**: SPEC (Pricing rules in force, Still to come, decision 26's line), products-redesign §9.17 marked replaced, INTEGRATION §4.1 ("a rental day"), a help article, PROGRESS | None | **Sonnet** | None (docs) |
 
@@ -403,6 +490,8 @@ The one rental-day count in SQL, `edit_charges()`'s "fewer rental days", moves t
 | 7 | Availability changed by a charge rule | Never: blocks use real times and buffers; no rule touches `reservations` or `unit_blocks`. CR3 test: the block is identical with and without each rule |
 | 8 | An hourly price added for late charges cheapens short bookings | The card's warning (accepted, Q4) |
 | 9 | Old snapshots misread | The version 3 upgrade step reads 1 and 2 as default rules; tested |
+| 10 | **`no_late_charge` stays app-trusted and becomes more common.** The database takes the app's word that a late return prices at ฿0 (as since migration 11); with the grace, days already paid, hourly bookings and the discount, more late returns end that way | Unchanged trust model: staff already set prices. The flag is audited on the return's event (`with_money: false`); CR3 tests that the app sends it only when `lateReturnPrice()` gives ฿0; a later check could compare it with a count of late days in SQL if Fable or Mark wants one |
+| 11 | A ฿0 late charge with no reason on record | Every path sends a waiver with a reason; `store_charges()` takes ฿0 only in the waiver shape (§7.4) |
 
 ## 12. Questions for Mark: all answered (5 Dec 2026)
 
@@ -416,11 +505,11 @@ Draft 1's eight questions, each with its example and Mark's answer. None is left
 
 **Q4. A product with no hourly price when hourly late charging is on?** 3 hours late at ฿300/day: the full day ฿300, or ฿37.50 at the day ÷ 24. Adding ฿50/hour also makes a 3-hour booking ฿150. **Mark: the full day; accept the side effect, with the settings-card warning.**
 
-**Q5. On calendar days the grace only helps returns just after midnight.** Due Wed: Thu 00:40 is ฿900, Thu 09:00 is ฿1,200. **Mark: leave it as is.**
+**Q5. On calendar days the grace only helps returns just after midnight.** Due Wed: Thu 00:40 is ฿900, Thu 09:00 is ฿1,200. **Mark: leave it as is.** *(Decision A measures the grace from the booked end, so on calendar days it now matters only for a booking due within the grace before midnight: due Wed 23:30, back Thu 00:15, +฿0 with a 1-hour grace. A booking due Wed 10:00 and back Thu 00:40 now pays Thursday: §4.3.)*
 
 **Q6. The hourly price on calendar days.** Mon 22:00 → Tue 01:00 at ฿50/hour. **Mark: rentals under 24 hours keep using the hourly price in both counting modes, capped at what the calendar-day count would cost: ฿150 (cap ฿600). With no hourly price, calendar days apply: 2 days, ฿600.** (Draft 1 had recommended calendar days, ฿600, even with an hourly price.)
 
-**Q7. Can a price change take a late charge to ฿0?** **Mark: no. ฿0 stays a waiver needing the waive permission and a reason.**
+**Q7. Can a price change take a late charge to ฿0?** Mark first answered no (5 Dec). **Replaced by decision E (6 Dec 2026): yes, staff with the change-price permission may take a late charge to ฿0, and the app always records a ฿0 late charge as a waiver with a reason, so the order history shows why** (§7.4).
 
 **Q8. A draft made before a settings change.** A draft made Thursday for Mon 18:00 → Tue 09:00 (฿300), calendar days switched on Friday (฿600), reserved Saturday. **Mark: fixed when the order is created, drafts included (฿300), stated as a deliberate difference from the discount rule (§7.1).**
 
@@ -432,3 +521,23 @@ Draft 1's eight questions, each with its example and Mark's answer. None is left
 - 3m-open-points point 3 and the 3M plan: the no-show wait is its own setting, default 60 (Q3); stage 3's pricing inputs carry the rules.
 - INTEGRATION §4.1 at 3M.
 - PROGRESS: the gate "charge rules (no plan yet)" points here.
+- phase-3-plan §6.3 "Late return": late charges carry the booking's discount as Extend does (decision B); a ฿0 late charge is a waiver from the waive or the change-price permission (decision E).
+
+## 14. Changes since draft 2 (Fable's design review, FIX, and Mark's decisions A to E, 6 Dec 2026)
+
+| Finding or decision | Change | Where |
+| --- | --- | --- |
+| Fable 1: §4.1 step 2's definition | Late charge = `priceLate(P → R) − price(P → B)`, after the grace (step 1) and the hourly part-day (step 3); covers hourly bookings and flat per-hour fees. The grace is anchored on the booked end (decision A) | §4.1, §4.3 |
+| Fable 2: which charges carry the rules | Rules stored once per charge (snapshot top level); a quote with mixed rules refused; a table of kinds; "absent" read as `DEFAULT_RULES` and compared, so omission can't pass on a non-default order; a waiver exempt by shape only | §7.2, §7.3 |
+| Fable 3: seasons on capped amounts and part-days; D3's claim | A capped amount's periods are its calendar days; the part-day is its own piece; D3's ฿600 holds with no hourly price, else the smaller of hours and the 2-day price; late season example with each side at its own rate | §4.2, §5.4, §6.3 |
+| Fable 4: the app's own day counts | `order-changes.ts` 772, 1741, 1748 and `order-view-read.ts` 238 move to `rentalDays()` with the order's rules in CR3 | §2.2, §7.3, §9 |
+| Fable 5: the no-show reader | `order_view()` returns `no_show_wait_minutes`; the order page's reader ships in CR2; fallbacks of 60 → 0 in `order-settings.ts` and `order-data.ts` | §2.2, §2.3, §8, §9 |
+| Fable 6: overdue days | 24-hour steps from `overdue_at`: due Mon 23:30 with grace 0 reaches "1 day overdue" at Tue 23:30 (was Wed 00:30); `rentals_past_end()` and the board read the order's grace | §2.3, §3.1, §8, §9 |
+| Fable 7: a return exactly at a day's end | A full day, not hours | §4.1, §4.3, §6.4 |
+| Fable 8: `isUnderOneDay()` | On the unwidened span | §2.1, §6.3, §9 |
+| Fable 9: minor notes | `extensionPeriods()` moved to its real file (`apps/platform/lib/order-change-rules.ts`); `cancel_order()`'s latest body is in `20261202000100`; the 3M plan's pointer updated; the `lateReturn` line flag and the `quote.ts` change named; `orders.charge_rules` can't be updated; an `America/Santiago` test; risk 10 on `no_late_charge` | §2, §7.1, §8, §9, §11 |
+| Decision A | The grace from the booked end for every booking; hourly-booking examples; Q5's effect narrowed | §1.2, §4.1, §4.3, §12 |
+| Decision B | Late charges carry the booking's discount as Extend does; CR3 change with tests | §1.2, §4.1, §4.5, §7.4, §9 |
+| Decision C | A late day past month one is the long-stay rate (฿100; ฿83.33 with the discount); confirmed from the code; the cap too | §1.2, §4.5, §6.4 |
+| Decision D | Months in both counting modes, with examples | §1.2, §5.3 |
+| Decision E | ฿0 by the change-price permission, always a waiver with a reason, on every path; database guard; CR3 tests | §1.2, §7.4, §9, §11, §12 |
