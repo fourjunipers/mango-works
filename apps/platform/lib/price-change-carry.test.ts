@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { chargeDifference, type DifferenceCharge } from "@mango/core/charge-difference";
 import { changesToCarry, isTakenBack, markCarried, type ChangedLine } from "./price-change-carry";
 
 // The change in force, as the app reads it (review of PR 110 at c1d3396, S1;
@@ -186,4 +187,75 @@ describe("taken back only by a later charge's credit (Fable's review of PR 136)"
     expect(isTakenBack(own, [credit(2)])).toBe(false);
     expect(isTakenBack(own, [credit(4)])).toBe(true);
   });
+});
+
+// Issue 139: one call can write two differences (one rate up, another
+// down: chargeDifference() answers the up charge first, then the down one).
+// A line moved from one tax rate to another at the same amount is then the
+// up charge's new line, and the down charge's credit taking back the old
+// line has the same rental, period and minus the same amount. That credit
+// must take back only the old line: the new line was written by the same
+// call, so nothing of that call can take it back.
+describe("issue 139: one call writing two differences", () => {
+  const period = { start: "2026-12-01T00:00:00Z", end: "2026-12-03T00:00:00Z" };
+  // A 10000 line with 7% in it (inclusive: 654.21 of VAT, 654 whole).
+  const taxed: DifferenceCharge = {
+    total: BigInt(10_000),
+    taxTotal: BigInt(654),
+    groups: [{ rateBp: 700, gross: BigInt(10_000), net: BigInt(9_346), vat: BigInt(654) }],
+    lines: [{ amount: BigInt(10_000), taxAmount: BigInt(654), taxRateBp: 700, taxInclusive: true }],
+  };
+  // The same line, not taxable now (the product's tax changed).
+  const untaxed: DifferenceCharge = {
+    total: BigInt(10_000),
+    taxTotal: BigInt(0),
+    groups: [],
+    lines: [{ amount: BigInt(10_000), taxAmount: BigInt(0), taxRateBp: null, taxInclusive: true }],
+  };
+
+  /**
+   * The order's lines after the paid booking (charge c1) is re-priced from
+   * `old` to `next` by one call, the differences written in the order
+   * chargeDifference() answers them, as editCharges() and store_charges()
+   * write them (c2, c3, ...: the call's charges).
+   */
+  function repriced(old: DifferenceCharge, next: DifferenceCharge): ChangedLine[] {
+    const differences = chargeDifference([old], next);
+    const lines: ChangedLine[] = [line({ charge_id: "c1", id: "old", amount: 10_000 })];
+    differences.forEach((d, i) => {
+      const charge = `c${i + 2}`;
+      d.lines.forEach((pick, j) =>
+        lines.push(
+          pick.from === "next"
+            ? changed({ charge_id: charge, id: `new-${i}-${j}`, amount: Number(next.lines[pick.index].amount) })
+            : line({
+                charge_id: charge,
+                id: `credit-${i}-${j}`,
+                kind: "credit",
+                amount: -Number(old.lines[pick.index].amount),
+              }),
+        ),
+      );
+    });
+    return lines.map((l) => ({ ...l, period_start: period.start, period_end: period.end }));
+  }
+
+  for (const [name, from, to] of [
+    ["7% to not taxable", taxed, untaxed],
+    ["not taxable to 7%", untaxed, taxed],
+  ] as const)
+    it(`a line moved from ${name} at the same amount: two differences; the old line is taken back, the new one is not, and its change is carried`, () => {
+      const lines = repriced(from, to);
+      // Two differences, one up and one down: the case the issue is about.
+      expect(new Set(lines.map((l) => l.charge_id))).toEqual(new Set(["c1", "c2", "c3"]));
+      const credits = lines.filter((l) => l.kind === "credit");
+      const old = lines.find((l) => l.id === "old")!;
+      const fresh = lines.find((l) => l.id.startsWith("new-"))!;
+      expect(isTakenBack(old, credits)).toBe(true);
+      expect(isTakenBack(fresh, credits)).toBe(false);
+      expect(changesToCarry(lines, ["c1", "c2", "c3"], (r) => `line-${r}`).get("line-r1")).toEqual({
+        num: BigInt(1),
+        den: BigInt(2),
+      });
+    });
 });
