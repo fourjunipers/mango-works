@@ -176,11 +176,13 @@ function span(
   const rules = chargeRulesOf(options.rules);
   const real = realSpan(start, end, options);
   if (rules.dayCounting === "periods_24h") return real;
-  const zone = options.timeZone ?? "UTC";
-  const from = floorToDate(
-    options.timeZone ? real.from : toWallClock(start, zone),
-  );
-  const endWall = options.timeZone ? real.to : toWallClock(end, zone);
+  const zone = options.timeZone;
+  if (!zone) {
+    // Whose dates? Counting UTC's would charge by the wrong calendar.
+    throw new RangeError("Calendar days need the location's time zone");
+  }
+  const from = floorToDate(real.from);
+  const endWall = real.to;
   const date = floorToDate(endWall);
   const to = endWall === firstInstantWall(end, zone) ? date : date + DAY_MS;
   return { from, to };

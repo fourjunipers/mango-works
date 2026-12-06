@@ -329,18 +329,61 @@ const floorToDate = (wall: number) =>
   wall - (((wall % DAY_MS) + DAY_MS) % DAY_MS);
 
 /**
- * The start of a rental's `n`th charged day (1 is the pickup's), as an
- * instant. 24-hour periods: the pickup + (n − 1) × 24 hours on the clock.
- * Calendar days: the first instant of the pickup date + (n − 1) dates, which
- * is 00:00, or 01:00 where the clocks skip midnight.
+ * A day boundary: the instant it falls on, and the end to price a rental to
+ * so that it counts exactly the days up to the boundary.
+ *
+ * Days are counted on the wall clock. Where the clocks skip the boundary's
+ * time (New York's 02:30 on a spring-forward night), the boundary is the
+ * instant the clocks jump (03:00), as a calendar day starts at 01:00 where
+ * midnight is skipped (Fable's review of PR 140, finding 2). That instant
+ * reads past the boundary on the clock, so a rental priced to it would count
+ * one day more. The days up to the boundary are counted to the instant
+ * before the jump instead: the last instant of the day before it.
  */
-function chargedDayStart(rentalStart: Date, n: number, span: RentalSpan): Date {
+type DayBoundary = { at: Date; pricedTo: Date };
+
+/** The first instant at or after which a clock in `timeZone` reads more than `wall`. */
+function firstInstantPast(wall: number, timeZone: string): Date {
+  // fromWallClock() places a skipped time the gap's length past it, so the
+  // jump is between a few hours before that and it.
+  let hi = fromWallClock(wall, timeZone).getTime();
+  let lo = hi - 6 * HOUR_MS;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (toWallClock(new Date(mid), timeZone) > wall) hi = mid;
+    else lo = mid;
+  }
+  return new Date(hi);
+}
+
+/** The instant a clock in `timeZone` reads `wall`, or when it jumps past a skipped `wall`. */
+function boundaryAtWall(wall: number, timeZone: string): DayBoundary {
+  const at = fromWallClock(wall, timeZone);
+  if (toWallClock(at, timeZone) === wall) return { at, pricedTo: at };
+  const jump = firstInstantPast(wall, timeZone);
+  return { at: jump, pricedTo: new Date(jump.getTime() - 1) };
+}
+
+/**
+ * The start of a rental's `n`th charged day (1 is the pickup's).
+ * 24-hour periods: the pickup + (n − 1) × 24 hours on the clock (or the
+ * jump, where the clocks skip that time). Calendar days: the first instant
+ * of the pickup date + (n − 1) dates, which is 00:00, or 01:00 where the
+ * clocks skip midnight; the calendar widening already reads that instant as
+ * the end of the day before.
+ */
+function chargedDayStart(
+  rentalStart: Date,
+  n: number,
+  span: RentalSpan,
+): DayBoundary {
   const wall = toWallClock(rentalStart, span.timeZone);
   if (chargeRulesOf(span.rules).dayCounting === "periods_24h") {
-    return fromWallClock(wall + (n - 1) * DAY_MS, span.timeZone);
+    return boundaryAtWall(wall + (n - 1) * DAY_MS, span.timeZone);
   }
   const noon = floorToDate(wall) + (n - 1) * DAY_MS + 12 * HOUR_MS;
-  return startOfZonedDay(fromWallClock(noon, span.timeZone), span.timeZone);
+  const at = startOfZonedDay(fromWallClock(noon, span.timeZone), span.timeZone);
+  return { at, pricedTo: at };
 }
 
 /** Where a late return counts as being, worked out once per rental (§4.1 step 1). */
@@ -348,7 +391,15 @@ export type LatePoint = {
   returnedAt: Date;
   /** The latest grace boundary when the return is within its grace; else the return. */
   chargedTo: Date;
+  /**
+   * The end each line is priced to: `chargedTo`, or for a return snapped to
+   * a day boundary the clocks skipped, the instant before the jump, so it
+   * counts exactly the days to the boundary.
+   */
+  pricedTo: Date;
   withinGrace: boolean;
+  /** True when the latest grace boundary is a charged-day boundary, not the booked end. */
+  atDayBoundary: boolean;
   /** The latest grace boundary at or before the return. */
   boundary: Date;
   /** Decided by the vehicle's line: hourly only when it is priced by the hour. */
@@ -399,29 +450,35 @@ export function lateReturnPoint(
   const pickupWall = toWallClock(pickup, zone);
   const returnWall = toWallClock(returnedAt, zone);
   // The latest day boundary at or before the return, and its wall clock.
-  let dayBoundary: Date | null;
+  let dayBoundary: DayBoundary | null;
   let dayBoundaryWall: number;
   if (rules.dayCounting === "periods_24h") {
     const k = Math.floor((returnWall - pickupWall) / DAY_MS);
     dayBoundaryWall = pickupWall + k * DAY_MS;
-    dayBoundary = k >= 1 ? fromWallClock(dayBoundaryWall, zone) : null;
+    dayBoundary = k >= 1 ? boundaryAtWall(dayBoundaryWall, zone) : null;
   } else {
-    dayBoundary = startOfZonedDay(returnedAt, zone);
+    const at = startOfZonedDay(returnedAt, zone);
+    dayBoundary = { at, pricedTo: at };
     dayBoundaryWall = floorToDate(returnWall);
   }
   const usable =
     dayBoundary !== null &&
-    dayBoundary.getTime() > bookedEnd.getTime() &&
-    dayBoundary.getTime() <= returnedAt.getTime() &&
+    dayBoundary.at.getTime() > bookedEnd.getTime() &&
+    dayBoundary.at.getTime() <= returnedAt.getTime() &&
     (rentalClass === "day" || dayBoundaryWall >= pickupWall + DAY_MS);
-  const boundary = usable ? dayBoundary! : bookedEnd;
+  const boundary: DayBoundary = usable
+    ? dayBoundary!
+    : { at: bookedEnd, pricedTo: bookedEnd };
   const withinGrace =
-    returnedAt.getTime() <= boundary.getTime() + rules.graceMinutes * MINUTE_MS;
+    returnedAt.getTime() <=
+    boundary.at.getTime() + rules.graceMinutes * MINUTE_MS;
   return {
     returnedAt,
-    chargedTo: withinGrace ? boundary : returnedAt,
+    chargedTo: withinGrace ? boundary.at : returnedAt,
+    pricedTo: withinGrace ? boundary.pricedTo : returnedAt,
     withinGrace,
-    boundary,
+    atDayBoundary: usable,
+    boundary: boundary.at,
     rentalClass,
   };
 }
@@ -470,33 +527,44 @@ export function lateReturnPrice(
     },
   });
   if (pricing.method === "fixed" || pricing.method === "free") return nothing();
+  // Priced to `pricedTo`: on a skipped boundary, exactly the days to it.
+  const end = late.pricedTo;
   if (!(to.getTime() > bookedEnd.getTime())) return nothing();
+  if (!(end.getTime() > bookedEnd.getTime())) return nothing();
 
   const rules = chargeRulesOf(span.rules);
   const options = { timeZone: span.timeZone, rules: span.rules };
-  const whole = { ...span, end: to };
-  const n = rentalDays(pickup, to, options);
+  const whole = { ...span, end };
+  const n = rentalDays(pickup, end, options);
   const m = rentalDays(pickup, bookedEnd, options);
   const hourly = pricing.method === "tiered" ? pricing.list.hourly : null;
 
-  let dayStart: Date | null = null;
-  let dayEnd: Date | null = null;
+  // The hourly part-day: never for a return snapped to a day boundary.
+  let dayStart: DayBoundary | null = null;
+  let dayEnd: DayBoundary | null = null;
   if (
     rules.lateHourly &&
     hourly !== null &&
     n > m &&
-    !isUnderOneDay(pickup, to, options)
+    !(late.withinGrace && late.atDayBoundary) &&
+    !isUnderOneDay(pickup, end, options)
   ) {
     dayStart = chargedDayStart(pickup, n, whole);
     dayEnd = chargedDayStart(pickup, n + 1, whole);
-    // A return exactly at a day's end is a full day.
-    if (!(to.getTime() < dayEnd.getTime())) dayStart = dayEnd = null;
+    // A return exactly at a day's end is a full day; one at its start has
+    // nothing of it.
+    if (
+      !(to.getTime() < dayEnd.at.getTime()) ||
+      !(to.getTime() > dayStart.at.getTime())
+    ) {
+      dayStart = dayEnd = null;
+    }
   }
 
   if (dayStart === null || dayEnd === null || hourly === null) {
     const days = continuationPrice(
       pricing,
-      { ...span, start: bookedEnd, end: to },
+      { ...span, start: bookedEnd, end },
       pickup,
     );
     return {
@@ -513,10 +581,14 @@ export function lateReturnPrice(
   }
 
   const booked = unitPrice(pricing, span);
-  const toDayStart = priceOf(pricing, { ...span, end: dayStart }, true);
-  const toDayEnd = priceOf(pricing, { ...span, end: dayEnd }, true);
+  const toDayStart = priceOf(
+    pricing,
+    { ...span, end: dayStart.pricedTo },
+    true,
+  );
+  const toDayEnd = priceOf(pricing, { ...span, end: dayEnd.pricedTo }, true);
   const dayPrice = toDayEnd.amount - toDayStart.amount;
-  const hours = rentalHours(dayStart, to);
+  const hours = rentalHours(dayStart.at, to);
   const byHour = hourly * BigInt(hours);
   const capped = byHour > dayPrice;
   const partDay = capped ? dayPrice : byHour;
@@ -526,7 +598,7 @@ export function lateReturnPrice(
     throw new RangeError("A longer rental can't cost less than a shorter one");
   }
   const days: UnitPrice | null =
-    dayStart.getTime() > bookedEnd.getTime() || daysAmount !== ZERO
+    dayStart.at.getTime() > bookedEnd.getTime() || daysAmount !== ZERO
       ? {
           amount: daysAmount,
           basis: {
@@ -551,7 +623,7 @@ export function lateReturnPrice(
         capped,
         dayPrice,
         amount: partDay,
-        dayStart,
+        dayStart: dayStart.at,
       },
     },
   };

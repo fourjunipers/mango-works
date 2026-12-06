@@ -706,7 +706,8 @@ function periodUnit(unit: UnitPrice): PricePeriod | null {
   const basis = unit.basis;
   switch (basis.kind) {
     case "hours":
-      return "hour";
+      // A capped amount is priced as its days, and its periods are days.
+      return basis.capped ? "day" : "hour";
     case "list":
     case "months":
       return "day";

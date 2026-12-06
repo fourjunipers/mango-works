@@ -192,11 +192,15 @@ function periodsBilled(whole: UnitPrice, soFar: UnitPrice): number {
         return 0;
     }
   };
-  // Under a day at an hourly price is one started day once the rental is
-  // counted in days.
-  // On calendar days it is the dates it touched.
+  // Under a day at an hourly price, once the rental is counted in days
+  // (Fable's review of PR 140, finding 1). It touched one day (on calendar
+  // days, the 1 or 2 dates of `capDays`). Capped, it paid those days in full:
+  // they are billed. Under the cap, it paid its last day only in part: that
+  // day's top-up belongs to that day, so its period stays with the later
+  // part. Either way a later part with money keeps at least one period.
   if (soFar.basis.kind === "hours" && whole.basis.kind !== "hours") {
-    return soFar.basis.capDays ?? 1;
+    const touched = soFar.basis.capDays ?? 1;
+    return soFar.basis.capped ? touched : touched - 1;
   }
   // A capped whole is counted in days, an uncapped part so far in hours:
   // the part so far had no day of its own.
