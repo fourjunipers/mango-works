@@ -2268,6 +2268,32 @@ The unit timeline (Gantt) and the month calendar: views, the refusals of a drag 
 | `Products.bringBack` | Bring back | นำกลับมาใช้ |
 | `OrderActions.refusal.coupon_not_combinable_with_returning` | This order already has the returning-customer discount, and this coupon can't be combined with it. The order keeps the returning-customer discount. | คำสั่งซื้อนี้ได้ส่วนลดลูกค้าเก่าแล้ว และคูปองนี้ใช้ร่วมกับส่วนลดนั้นไม่ได้ คำสั่งซื้อจึงยังได้ส่วนลดลูกค้าเก่าเหมือนเดิม |
 
+## Phase 3 stage 12 part B: Thai help articles (5 Dec 2026)
+
+**No new or changed strings in `th.json`** in part B. What is new is the first set of Thai help articles, Claude's translations, for Korn's review. They quote `th.json` word for word (checked by `apps/platform/tests/help-articles.test.ts`), so a change to a quoted line in `th.json` is made in the article too.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `calendar/vehicle-timeline.md` | `docs/help/en/calendar/vehicle-timeline.md` |
+| `calendar/month-calendar.md` | `docs/help/en/calendar/month-calendar.md` |
+| `coupons/uses-per-customer.md` | `docs/help/en/coupons/uses-per-customer.md` |
+| `pricing-settings/returning-customer-discount.md` | `docs/help/en/pricing-settings/returning-customer-discount.md` |
+| `products/retire-a-service.md` | `docs/help/en/products/retire-a-service.md` |
+| `orders/take-a-payment.md` | `docs/help/en/orders/take-a-payment.md` |
+| `orders/refund-or-write-off-credit.md` | `docs/help/en/orders/refund-or-write-off-credit.md` |
+
+**Questions for Korn, found while writing them** (`th.json` not changed until you answer):
+
+1. **Write off credit** has two words: `OrderPage.more.write_off` and `Settings.orders.permissions.staff_can_write_off_credit` say ตัดเครดิตทิ้ง, while the dialog (`OrderActions.step.write_off.title`, `intro`, `confirm`) and `OrderActions.refusal.credit`, `write_off_not_kept` say ตัดจำหน่าย. Which one?
+2. **Return early**: the button (`OrderPage.rentalAction.return_early`) is คืนรถก่อนกำหนด, but `Calendar.refusal.out_shorter` and `OrderChanges.early.confirm` say คืนก่อนกำหนด. Same words everywhere?
+3. **Back to draft**: `OrderPage.more.unreserve` says กลับเป็นฉบับร่าง, the dialog (`OrderActions.step.unreserve`) กลับเป็นแบบร่าง.
+4. **Order** is ออเดอร์ on most screens but คำสั่งซื้อ in `OrderActions` (refusals, money dialogs) and `Nav.new-order`. The articles use ออเดอร์ in their own sentences and quote คำสั่งซื้อ where the screen says it.
+5. **Swap vehicle** (`OrderPage.rentalAction.swap`) and **Change bike** (`assign_unit`) are both เปลี่ยนรถ, so the timeline article can't tell them apart in Thai. A different word for one of them?
+6. **Archive** (Fable, PR 125): the More actions entry (`OrderPage.more.archive`) is เก็บเข้าคลัง, while the dialog (`OrderActions.step.archive`, เก็บคำสั่งซื้อถาวร / เก็บถาวร) and the refusals (`OrderActions.refusal.order_archived`, `not_archived`) say เก็บถาวร. Which one?
+7. **"Paid by" for a refund** (Fable, PR 125): the refund dialog reuses `OrderActions.money.method`, ชำระโดย, as the label for how the money is given back. For a refund it reads as if the customer pays. A separate label for refunds (such as คืนเงินโดย) would need a new key; say if you want one.
+
+Questions 1 (ตัดเครดิตทิ้ง or ตัดจำหน่าย) and 4 (ออเดอร์ in the articles, คำสั่งซื้อ in the error messages) were also raised by Fable's check of PR 125.
+
 ## Charge rules plan: proposed lines, not in `th.json` yet (5 Dec 2026)
 
 From `docs/platform/charge-rules-plan.md` §3.3. **Draft 3 (6 Dec 2026)** changed `graceHelp` (the grace runs from the booked return time, Mark's decision A), and **draft 4** changed it again (on a booking by the day the grace also applies each time a new day would start, decision F; draft 5 says "once a rental is charged by the day", since an hourly booking that runs past 24 hours gets it too, decision G) and added `OrderChanges.return.zeroIsWaiver` (decision E) and `OrderChanges.return.discountKept` (decision B). **Nothing here is built yet**: these are the proposed lines for the Charge rules card (Settings › Pricing and tax), the order page's late-hours wording and the Moto Mangos no-show wait (plan Q3, decided by Mark 5 Dec 2026). They go into `th.json` in charge-rules stage CR4; please check them now so the build uses the corrected text. Words kept from earlier lines: เวลาผ่อนผัน (grace), รับรถ / คืนรถ (pickup / return), เกินกำหนด (overdue), สินค้า (product). The grace field moves from Settings › Orders to this card, so `Settings.orders.times.grace` and `graceHelp` are replaced by the two grace lines below, and the no-show wait takes their place in Settings › Orders.

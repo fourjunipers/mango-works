@@ -502,16 +502,27 @@ describe("swap", () => {
     // the vehicle; no swap charge at all, every charge as it was.
     it(`to another bike of the same kind costs nothing more: no charge at all (${paid ? "booking paid" : "unpaid"})`, async () => {
       await settings({ deposit_mode: "none" });
+      // Two bikes of their own, as returnedOnce() books (issue 114): in a
+      // full run of the suite, a bike of the file's shared 40-unit `bike`
+      // that the swap options judged free at one moment was answered
+      // `unit_taken` by the swap, which needs it for the rest of the rental.
+      // With a vehicle no other case books, the other bike is free for all
+      // of it, whatever earlier cases left on `bike`.
+      const own = await vehicle(shop, 2);
+      await price(own.id, thb(300));
       const start = minutes(-60);
       const o = await book([
-        { product: bike.id, start, end: new Date(start.getTime() + 3 * DAY) },
+        { product: own.id, start, end: new Date(start.getTime() + 3 * DAY) },
       ]);
       await pickUp(o.orderId);
       if (paid) await pay(o.orderId, thb(900));
       const ctx = await ctxOf(o.orderId);
-      // A bike the swap dialog would offer (free, active, same place).
+      // The bike the swap dialog offers (free, active, same place): the
+      // vehicle's other one.
       const offered = await swapUnitsFor(ctx, o.rentalIds[0], minutes(-1));
-      const other = offered.find((u) => u.productId === bike.id)!.unitId;
+      const mine = offered.filter((u) => u.productId === own.id);
+      expect(mine.map((u) => u.unitId)).toHaveLength(1);
+      const other = mine[0].unitId;
       const built = await swapFor(ctx, o.rentalIds[0], minutes(-1), {
         unitId: other,
         option: "remainder",
