@@ -23,6 +23,8 @@ const ZERO = BigInt(0);
 export type ChangedLine = {
   rental_id: string | null;
   charge_id: string;
+  /** Its charge's order_charges.seq: the order the charges were written in. */
+  charge_seq: number;
   kind: string;
   period_start: string | null;
   period_end: string | null;
@@ -40,8 +42,9 @@ export type ChangedLine = {
  * rental's change in force is its most recently written period (or extra)
  * line on a live charge in `charges` (the charges a re-price replaces, or
  * the order's live ones), leaving out a line a later credit line took back
- * whole (the same period, minus the same amount: a re-price beside a paid
- * charge, or a revert). If that line has no change, the rental has none:
+ * whole (the same period, minus the same amount, on a charge written after
+ * the line's: a re-price beside a paid charge, or a revert; isTakenBack()).
+ * If that line has no change, the rental has none:
  * a change dropped stays dropped (review of PR 110, S1; Mark, 4 Dec 2026).
  * As the database reads it (price_change_rules_for()).
  */
@@ -52,15 +55,8 @@ export function changesToCarry(
 ): Map<string, Ratio> {
   const carry = new Map<string, Ratio>();
   const live = lines.filter((l) => l.live);
-  const takenBack = (l: ChangedLine) =>
-    live.some(
-      (t) =>
-        t.kind === "credit" &&
-        t.rental_id === l.rental_id &&
-        t.period_start === l.period_start &&
-        t.period_end === l.period_end &&
-        Number(t.amount) === -Number(l.amount),
-    );
+  const credits = live.filter((t) => t.kind === "credit");
+  const takenBack = (l: ChangedLine) => isTakenBack(l, credits);
   const latest = new Map<string, ChangedLine>();
   for (const l of live) {
     if (l.rental_id === null || (l.kind !== "period" && l.kind !== "extra")) continue;
@@ -82,13 +78,29 @@ export function changesToCarry(
   return carry;
 }
 
-/** Whether a line was taken back whole by a live credit line (as above). */
-export function isTakenBack(
-  line: { rental_id: string | null; period_start: string | null; period_end: string | null; amount: number },
-  credits: readonly { rental_id: string | null; period_start: string | null; period_end: string | null; amount: number }[],
-): boolean {
+/** A line, or a credit line, as isTakenBack() compares them. */
+export type TakenBackLine = {
+  rental_id: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  amount: number;
+  /** Its charge's order_charges.seq. */
+  charge_seq: number;
+};
+
+/**
+ * Whether a line was taken back whole by one of `credits` (live credit
+ * lines): the same rental and period, minus the same amount, on a charge
+ * written AFTER the line's own (Fable's review of PR 136). Without that
+ * last rule a price back where it was (A, B, A) counted the newest line as
+ * taken back by the credit that took back the first. Charges are ordered by
+ * order_charges.seq, never by created_at (one call's charges tie on it). As
+ * the database reads it (price_change_rules_for(), 20261212000100).
+ */
+export function isTakenBack(line: TakenBackLine, credits: readonly TakenBackLine[]): boolean {
   return credits.some(
     (t) =>
+      t.charge_seq > line.charge_seq &&
       t.rental_id === line.rental_id &&
       t.period_start === line.period_start &&
       t.period_end === line.period_end &&

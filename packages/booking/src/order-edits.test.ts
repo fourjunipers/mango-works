@@ -150,3 +150,110 @@ describe("shareOf: an amount shared over N bikes in whole minor units", () => {
     ]);
   });
 });
+
+/**
+ * Issue 128: a kept credit difference (below 0, money on it) re-priced
+ * again. Its lines are the quote's lines and the credit lines that took the
+ * paid charge back; taking those back again re-charges what they credited,
+ * a line above 0, which store_charges() takes only as a non-credit line:
+ * `manual`, as revert_return() takes back a credit line (migration
+ * 20261208000100).
+ */
+describe("editCharges: a kept credit difference re-priced again (issue 128)", () => {
+  const line = (kind: string, amount: number) => ({
+    rental_id: "rental-a",
+    kind,
+    product_id: "scooter",
+    product_type: "vehicle",
+    period_start: AT,
+    period_end: AT,
+    quantity: 1,
+    amount,
+    tax_rate_bp: null,
+    tax_profile_id: null,
+    tax_profile_name: null,
+    tax_inclusive: true,
+    tax_amount: 0,
+  });
+  /** No VAT: no taxed group, as a shop without VAT stores it. */
+  const untaxed = (id: string, total: number, lines: ReturnType<typeof line>[]): StoredCharge => ({
+    id,
+    total,
+    tax_total: 0,
+    rate_groups: [],
+    allocated: total,
+    lines,
+  });
+  const paid = untaxed("booking-1", 54000, [line("period", 54000)]);
+  // The −฿40 difference a ฿100 coupon left: the ฿500 quote less the ฿540 taken back.
+  const credit = untaxed("difference-1", -4000, [
+    line("period", 50000),
+    line("credit", -54000),
+  ]);
+  const untaxedQuote = (total: number): SentCharge => ({
+    ...quote(total),
+    tax_total: "0",
+    rate_groups: [],
+    lines: [{ rental: 0, kind: "period", amount: String(total), tax_rate_bp: null, tax_inclusive: true, tax_amount: "0" }],
+  });
+
+  /** What store_charges() checks of a difference's lines (line sum and signs). */
+  const storable = (c: SentCharge) => {
+    const sum = c.lines.reduce((s, l) => s + BigInt(l.amount as string), BigInt(0));
+    expect(sum.toString()).toBe(c.total);
+    for (const l of c.lines) {
+      if (l.kind === "credit") expect(BigInt(l.amount as string) <= BigInt(0)).toBe(true);
+      else expect(BigInt(l.amount as string) >= BigInt(0)).toBe(true);
+      expect(["period", "extra", "sale_item", "fee", "manual", "credit"]).toContain(l.kind);
+    }
+  };
+
+  it("฿540 paid and a −฿40 difference kept; re-priced to ฿800: a ฿300 difference, the old credit re-charged as a manual line", () => {
+    const sent = editCharges([paid, credit], untaxedQuote(80000), () => 0, AT);
+    expect(sent.replace.map((r) => r.charge_id)).toEqual(["booking-1", "difference-1"]);
+    expect(sent.charges).toHaveLength(1);
+    const [d] = sent.charges;
+    expect(d.kind).toBe("difference");
+    expect(d.total).toBe("30000");
+    expect(d.rate_groups).toEqual([]);
+    expect((d.snapshot as { non_taxable: string }).non_taxable).toBe("30000");
+    expect(d.lines.map((l) => [l.kind, l.amount])).toEqual([
+      ["period", "80000"],
+      ["credit", "-54000"],
+      ["credit", "-50000"],
+      ["manual", "54000"],
+    ]);
+    storable(d);
+  });
+
+  it("re-priced down again (฿450): a −฿50 credit, every part below 0 but the re-charged line", () => {
+    const sent = editCharges([paid, credit], untaxedQuote(45000), () => 0, AT);
+    expect(sent.charges.map((c) => c.total)).toEqual(["-5000"]);
+    storable(sent.charges[0]);
+  });
+
+  it("the same total (฿500): nothing to send", () => {
+    expect(editCharges([paid, credit], untaxedQuote(50000), () => 0, AT).charges).toEqual([]);
+  });
+
+  it("with VAT (7% included): the kept credit's negative group is taken back too", () => {
+    const booking = stored("booking-1", 53500, 53500);
+    const [creditSent] = editCharges([booking], quote(42800), () => 0, AT).charges;
+    expect(creditSent.total).toBe("-10700");
+    const keptCredit: StoredCharge = {
+      id: "difference-1",
+      total: creditSent.total,
+      tax_total: creditSent.tax_total,
+      rate_groups: creditSent.rate_groups as StoredCharge["rate_groups"],
+      allocated: creditSent.total,
+      lines: creditSent.lines.map((l) => ({
+        ...line(l.kind as string, Number(l.amount)),
+        tax_rate_bp: 700,
+        tax_amount: Number(l.tax_amount),
+      })),
+    };
+    const sent = editCharges([booking, keptCredit], quote(64200), () => 0, AT);
+    expect(sent.charges.map((c) => [c.total, c.tax_total])).toEqual([["21400", "1400"]]);
+    storable(sent.charges[0]);
+  });
+});
