@@ -25,14 +25,16 @@
 import { divideHalfUp } from "./price-list";
 import {
   continuationPrice,
+  lateReturnPoint,
+  lateReturnPrice,
   unitPrice,
+  type LatePoint,
   type Pricing,
   type RentalSpan,
   type UnitPrice,
 } from "./rental-price";
 import {
-  chargedPeriodStarts,
-  seasonAdjustments,
+  lineSeasonAdjustments,
   type SeasonAdjustment,
   type SeasonRule,
 } from "./season";
@@ -81,6 +83,17 @@ export type QuoteLineInput = {
    * the line is priced as a continuation (`continuationPrice`).
    */
   rentalStart?: Date | null;
+  /**
+   * Set on the late part of a rental returned after its booked end
+   * (charge-rules-plan.md §2.1, §4.1): the line's own pickup. `span` is then
+   * the late period, from the booked end to the recorded return, and the
+   * line is priced by `lateReturnPrice()`: the grace, the day counting and
+   * the hourly part-day of `span.rules`. The grace boundaries are worked out
+   * once per rental from the vehicle's line (decision I): an extra's late
+   * line follows the late line it is an extra of, which must be here, with
+   * the same return. Not with `rentalStart`.
+   */
+  lateReturn?: { rentalStart: Date } | null;
   /** True for a vehicle: only vehicles carry a per-product deposit. */
   vehicle: boolean;
   /** The product's own deposit per unit, when it has one. */
@@ -466,6 +479,48 @@ export function includedQuantities(
   };
 }
 
+/**
+ * Where each late line's return counts as being (§4.1 step 1), by line id.
+ * A vehicle's late line, or one standing alone, decides its own; an extra's
+ * late line takes its vehicle's, which must be a late line here with the
+ * same return.
+ */
+function latePoints(lines: readonly QuoteLineInput[]): Map<string, LatePoint> {
+  const points = new Map<string, LatePoint>();
+  const lateSpan = (line: QuoteLineInput): RentalSpan => ({
+    ...line.span,
+    start: line.lateReturn!.rentalStart,
+    end: line.span.start,
+  });
+  for (const line of lines) {
+    if (!line.lateReturn) continue;
+    if (line.rentalStart) {
+      bad(`Line ${line.id}: a late line is not also a continuation`);
+    }
+    if (line.extraOf) continue;
+    points.set(
+      line.id,
+      lateReturnPoint(
+        { pricing: line.pricing!, span: lateSpan(line) },
+        line.span.end,
+      ),
+    );
+  }
+  for (const line of lines) {
+    if (!line.lateReturn || !line.extraOf) continue;
+    const parent = lines.find((other) => other.id === line.extraOf!.lineId);
+    const point = parent ? points.get(parent.id) : undefined;
+    if (!parent || !parent.lateReturn || !point) {
+      bad(`Line ${line.id}: a late extra goes with its vehicle's late line`);
+    }
+    if (parent.span.end.getTime() !== line.span.end.getTime()) {
+      bad(`Line ${line.id}: a late extra is returned with its vehicle`);
+    }
+    points.set(line.id, point);
+  }
+  return points;
+}
+
 // ------------------------------------------------------------------ quote()
 
 export function quote(input: QuoteInput): Quote {
@@ -519,18 +574,34 @@ export function quote(input: QuoteInput): Quote {
     };
   }
 
+  // A late return's grace is worked out once per rental, from its vehicle's
+  // line (decision I), before any line is priced.
+  const points = latePoints(input.lines);
+
   // Steps 1 to 5: length, unit price, charged quantity, seasons.
   const lines: QuotedLine[] = input.lines.map((line, index) => {
-    const unit = line.rentalStart
-      ? continuationPrice(line.pricing!, line.span, line.rentalStart)
-      : unitPrice(line.pricing!, line.span);
+    const unit = line.lateReturn
+      ? lateReturnPrice(
+          line.pricing!,
+          {
+            ...line.span,
+            start: line.lateReturn.rentalStart,
+            end: line.span.start,
+          },
+          points.get(line.id)!,
+        )
+      : line.rentalStart
+        ? continuationPrice(line.pricing!, line.span, line.rentalStart)
+        : unitPrice(line.pricing!, line.span);
     const { parentLineId, included, charged } = quantities[index];
     const listPrice = unit.amount * BigInt(charged);
-    const starts = chargedPeriodStarts(unit, line.span);
-    const seasons =
-      starts === null
-        ? []
-        : seasonAdjustments(listPrice, starts, seasonRules, line.productId);
+    const seasons = lineSeasonAdjustments(
+      unit,
+      line.span,
+      charged,
+      seasonRules,
+      line.productId,
+    );
     const adjusted = seasons.reduce((sum, s) => sum + s.amount, listPrice);
     const seasonPrice = adjusted < ZERO ? ZERO : adjusted;
     return {

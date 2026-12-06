@@ -89,7 +89,9 @@ describe("snapshot version 3: the charge rules once per charge (§7.2)", () => {
     const read = readSnapshot(JSON.parse(JSON.stringify(stored)));
     expect(read.chargeRules).toEqual({ version: 1, ...CALENDAR });
     // Lines carry no copy of their own.
-    expect(stored.lines[0]).not.toHaveProperty("charge_rules");
+    expect((stored.lines as StoredObject[])[0]).not.toHaveProperty(
+      "charge_rules",
+    );
   });
 
   it("every field of charge_rules has its type: whole numbers, one of two countings, a boolean", () => {
@@ -219,7 +221,9 @@ describe("snapshot version 3: the charge rules once per charge (§7.2)", () => {
     expect(read.lines[0].unitPrice).toEqual(priced.lines[0].unit);
     expect(read.lines[0].rentalStart).toEqual(pickup);
     expect(
-      readSnapshotLine(JSON.parse(JSON.stringify(stored.lines[0]))).unitPrice,
+      readSnapshotLine(
+        JSON.parse(JSON.stringify((stored.lines as StoredObject[])[0])),
+      ).unitPrice,
     ).toEqual(priced.lines[0].unit);
   });
 });

@@ -19,6 +19,7 @@
  */
 
 import { divideHalfUp } from "./price-list";
+import { chargeRulesOf } from "./rental-days";
 import type { RentalSpan, UnitPrice } from "./rental-price";
 import { addWallMonths, toWallClock } from "./zoned";
 
@@ -107,12 +108,22 @@ function covers(from: Day, to: Day, yearly: boolean, day: Day): boolean {
 /**
  * When each charged period of a priced rental starts, on the wall clock at
  * the location. Null for a fixed price or a free line: no season applies.
+ *
+ * On calendar days (charge-rules-plan.md §5.4) each charged day is a date,
+ * starting at 00:00 on the pickup date. A capped hourly amount is priced as
+ * its days, so its periods are its days (its calendar days, or on 24-hour
+ * periods its one day), never its hours. A late return's part-day is its own
+ * period, on the date its day starts.
  */
 export function chargedPeriodStarts(
   unit: UnitPrice,
   span: RentalSpan,
 ): number[] | null {
-  const wallStart = toWallClock(span.start, span.timeZone);
+  const calendar = chargeRulesOf(span.rules).dayCounting === "calendar_days";
+  const realStart = toWallClock(span.start, span.timeZone);
+  const wallStart = calendar
+    ? realStart - (((realStart % DAY_MS) + DAY_MS) % DAY_MS)
+    : realStart;
   const every = (count: number, at: (index: number) => number) =>
     Array.from({ length: count }, (_, index) => at(index));
   // Hours are elapsed time, so each hour's start is read on the clock in turn.
@@ -123,7 +134,9 @@ export function chargedPeriodStarts(
   const basis = unit.basis;
   switch (basis.kind) {
     case "hours":
-      return hours(basis.hours);
+      return basis.capped
+        ? every(basis.capDays ?? 1, (i) => wallStart + i * DAY_MS)
+        : hours(basis.hours);
     case "list":
     case "months":
       return every(basis.days, (i) => wallStart + i * DAY_MS);
@@ -149,6 +162,17 @@ export function chargedPeriodStarts(
       if (whole === null) return null;
       return whole.slice(periodsBilled(basis.whole, basis.soFar));
     }
+    case "late_return": {
+      const days =
+        basis.days === null
+          ? []
+          : (chargedPeriodStarts(basis.days, span) ?? []);
+      const part =
+        basis.hours === null
+          ? []
+          : [toWallClock(basis.hours.dayStart, span.timeZone)];
+      return [...days, ...part];
+    }
   }
 }
 
@@ -158,7 +182,7 @@ function periodsBilled(whole: UnitPrice, soFar: UnitPrice): number {
     const basis = unit.basis;
     switch (basis.kind) {
       case "hours":
-        return basis.hours;
+        return basis.capped ? (basis.capDays ?? 1) : basis.hours;
       case "list":
       case "months":
         return basis.days;
@@ -170,7 +194,20 @@ function periodsBilled(whole: UnitPrice, soFar: UnitPrice): number {
   };
   // Under a day at an hourly price is one started day once the rental is
   // counted in days.
-  if (soFar.basis.kind === "hours" && whole.basis.kind !== "hours") return 1;
+  // On calendar days it is the dates it touched.
+  if (soFar.basis.kind === "hours" && whole.basis.kind !== "hours") {
+    return soFar.basis.capDays ?? 1;
+  }
+  // A capped whole is counted in days, an uncapped part so far in hours:
+  // the part so far had no day of its own.
+  if (
+    whole.basis.kind === "hours" &&
+    whole.basis.capped &&
+    soFar.basis.kind === "hours" &&
+    !soFar.basis.capped
+  ) {
+    return 0;
+  }
   return count(soFar);
 }
 
@@ -205,6 +242,68 @@ export function seasonAdjustments(
     });
   }
   return adjustments;
+}
+
+/**
+ * The season adjustments of one priced line (step 5). A late return's two
+ * pieces, its whole late days and its hourly part-day, are each adjusted on
+ * their own periods and list price, never averaged together (§5.4), then
+ * added up per rule. `chargedQuantity` is the line's paid units.
+ */
+export function lineSeasonAdjustments(
+  unit: UnitPrice,
+  span: RentalSpan,
+  chargedQuantity: number,
+  rules: readonly SeasonRule[],
+  productId: string,
+): SeasonAdjustment[] {
+  const quantity = BigInt(chargedQuantity);
+  const basis = unit.basis;
+  if (basis.kind !== "late_return") {
+    const starts = chargedPeriodStarts(unit, span);
+    return starts === null
+      ? []
+      : seasonAdjustments(unit.amount * quantity, starts, rules, productId);
+  }
+  const pieces: Array<{ listPrice: bigint; starts: number[] }> = [];
+  if (basis.days !== null) {
+    const starts = chargedPeriodStarts(basis.days, span);
+    if (starts !== null) {
+      pieces.push({ listPrice: basis.days.amount * quantity, starts });
+    }
+  }
+  if (basis.hours !== null) {
+    pieces.push({
+      listPrice: basis.hours.amount * quantity,
+      starts: [toWallClock(basis.hours.dayStart, span.timeZone)],
+    });
+  }
+  const merged = new Map<string, SeasonAdjustment>();
+  for (const piece of pieces) {
+    if (piece.starts.length === 0) continue;
+    for (const each of seasonAdjustments(
+      piece.listPrice,
+      piece.starts,
+      rules,
+      productId,
+    )) {
+      const was = merged.get(each.ruleId);
+      merged.set(
+        each.ruleId,
+        was
+          ? {
+              ruleId: each.ruleId,
+              periodsInside: was.periodsInside + each.periodsInside,
+              amount: was.amount + each.amount,
+            }
+          : each,
+      );
+    }
+  }
+  // In the rules' order, as `seasonAdjustments` gives them.
+  return rules.flatMap((rule) =>
+    merged.has(rule.id) ? [merged.get(rule.id)!] : [],
+  );
 }
 
 /**

@@ -1,24 +1,124 @@
 /**
  * Rental length in days (owner decision, 2026-11-07): every started 24 hours
  * is a day. 10:00 Mon → 10:00 Tue is 1 day; → 10:00 Wed is 2 days; → 10:30
- * Tue is 2 days. There is no grace period on the price: the turnaround time
- * between rentals is the shop's "buffer after return".
+ * Tue is 2 days. That is the default; a shop may count calendar days
+ * instead, where the pickup date and the return date each count
+ * (docs/platform/charge-rules-plan.md, D3). The grace on returns is not
+ * here: it applies to a recorded return only (`lateReturnPrice()`).
  *
  * This is the only place a rental day is counted, for every channel.
  */
 
-import { addWallMonths, toWallClock } from "./zoned";
+import { addWallMonths, startOfZonedDay, toWallClock } from "./zoned";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
+/** How a shop counts the days a vehicle is out (charge-rules-plan.md §3). */
+export type DayCounting = "periods_24h" | "calendar_days";
+
 /**
- * A shop's charge rules (docs/products-redesign.md §9.17): charge or skip the
- * pickup day or the return day by a time of day, and skip weekdays. They are
- * built after Phase 3. Until then the only value is "no rules", and every
- * caller already passes through here, so adding them later changes one file.
+ * A shop's charge rules (docs/platform/charge-rules-plan.md §3.2), fixed on
+ * each order when it is created (§7.1). A key left out is its default, so
+ * `{}` and no rules at all are `DEFAULT_RULES`. `rentalDays()` and the
+ * pricer read only `dayCounting`; the grace and the hourly late charge are
+ * read only by `lateReturnPrice()` and `lateReturnPoint()`, because they
+ * apply to a recorded return alone (Q1).
+ *
+ * `version` is the stored form's (`orders.charge_rules`, the snapshot's
+ * `charge_rules`): only 1 exists.
  */
-export type ChargeRules = Readonly<Record<string, never>>;
+export type ChargeRules = {
+  readonly version?: 1;
+  readonly dayCounting?: DayCounting;
+  /** 0 to 1,440 minutes. */
+  readonly graceMinutes?: number;
+  readonly lateHourly?: boolean;
+};
+
+/** The rules with every key filled in. */
+export type FullChargeRules = {
+  readonly dayCounting: DayCounting;
+  readonly graceMinutes: number;
+  readonly lateHourly: boolean;
+};
+
+/** D1: 24 hours = 1 rental day, each started 24 hours one more, no grace. */
+export const DEFAULT_RULES: FullChargeRules = Object.freeze({
+  dayCounting: "periods_24h",
+  graceMinutes: 0,
+  lateHourly: false,
+});
+
+const RULE_KEYS = new Set([
+  "version",
+  "dayCounting",
+  "graceMinutes",
+  "lateHourly",
+]);
+export const MAX_GRACE_MINUTES = 1440;
+
+/**
+ * The rules with every key filled in, checked. A key this code does not
+ * know is a rule that is not built (products-redesign §9.17's are out of
+ * scope, D7), and is refused rather than ignored.
+ */
+export function chargeRulesOf(rules: ChargeRules | undefined): FullChargeRules {
+  if (rules === undefined || rules === null) return DEFAULT_RULES;
+  if (typeof rules !== "object" || Array.isArray(rules)) {
+    throw new RangeError("Charge rules are an object");
+  }
+  for (const key of Object.keys(rules)) {
+    if (!RULE_KEYS.has(key)) {
+      throw new RangeError(`Charge rule ${key} is not built`);
+    }
+  }
+  const { version, dayCounting, graceMinutes, lateHourly } = rules;
+  if (version !== undefined && version !== 1) {
+    throw new RangeError(
+      `Charge rules version ${String(version)} is not built`,
+    );
+  }
+  if (
+    dayCounting !== undefined &&
+    dayCounting !== "periods_24h" &&
+    dayCounting !== "calendar_days"
+  ) {
+    throw new RangeError(`Unknown day counting: ${String(dayCounting)}`);
+  }
+  if (
+    graceMinutes !== undefined &&
+    (!Number.isInteger(graceMinutes) ||
+      graceMinutes < 0 ||
+      graceMinutes > MAX_GRACE_MINUTES)
+  ) {
+    throw new RangeError(
+      `The grace must be a whole number of minutes from 0 to ${MAX_GRACE_MINUTES}`,
+    );
+  }
+  if (lateHourly !== undefined && typeof lateHourly !== "boolean") {
+    throw new RangeError("Hourly late charging is true or false");
+  }
+  return {
+    dayCounting: dayCounting ?? DEFAULT_RULES.dayCounting,
+    graceMinutes: graceMinutes ?? DEFAULT_RULES.graceMinutes,
+    lateHourly: lateHourly ?? DEFAULT_RULES.lateHourly,
+  };
+}
+
+/** True when the two sets of rules are the same once their defaults are filled in. */
+export function sameChargeRules(
+  a: ChargeRules | undefined,
+  b: ChargeRules | undefined,
+): boolean {
+  const x = chargeRulesOf(a);
+  const y = chargeRulesOf(b);
+  return (
+    x.dayCounting === y.dayCounting &&
+    x.graceMinutes === y.graceMinutes &&
+    x.lateHourly === y.lateHourly
+  );
+}
 
 export type RentalDaysOptions = {
   /**
@@ -31,19 +131,24 @@ export type RentalDaysOptions = {
   rules?: ChargeRules;
 };
 
-function assertNoRules(rules: ChargeRules | undefined): void {
-  if (rules && Object.keys(rules).length > 0) {
-    throw new RangeError("Charge rules are not built yet");
-  }
+/** A wall-clock value at 00:00 of its own date (see `zoned.ts`). */
+const floorToDate = (wall: number) =>
+  wall - (((wall % DAY_MS) + DAY_MS) % DAY_MS);
+
+/**
+ * The wall-clock value of the first instant of `instant`'s date at the
+ * location: 00:00, or 01:00 where the clocks skip midnight (America/Santiago).
+ */
+function firstInstantWall(instant: Date, timeZone: string): number {
+  return toWallClock(startOfZonedDay(instant, timeZone), timeZone);
 }
 
-/** Start and end as comparable numbers: wall clock with a time zone, else elapsed. */
-function span(
+/** The real pickup and return as comparable numbers: wall clock with a time zone, else elapsed. */
+function realSpan(
   start: Date,
   end: Date,
   options: RentalDaysOptions,
 ): { from: number; to: number } {
-  assertNoRules(options.rules);
   const from = options.timeZone
     ? toWallClock(start, options.timeZone)
     : start.getTime();
@@ -53,6 +158,31 @@ function span(
   if (!(to > from)) {
     throw new RangeError("The return must be after the pickup");
   }
+  return { from, to };
+}
+
+/**
+ * The charged span (§5.2). On 24-hour periods the real one. On calendar days
+ * it is widened to 00:00 on the pickup date and 00:00 after the return date,
+ * as wall-clock values; a return at the first instant of a date (00:00, or
+ * 01:00 where midnight is skipped) ends the day before. Counted in 24-hour
+ * wall-clock days, so a 23- or 25-hour date is still one day.
+ */
+function span(
+  start: Date,
+  end: Date,
+  options: RentalDaysOptions,
+): { from: number; to: number } {
+  const rules = chargeRulesOf(options.rules);
+  const real = realSpan(start, end, options);
+  if (rules.dayCounting === "periods_24h") return real;
+  const zone = options.timeZone ?? "UTC";
+  const from = floorToDate(
+    options.timeZone ? real.from : toWallClock(start, zone),
+  );
+  const endWall = options.timeZone ? real.to : toWallClock(end, zone);
+  const date = floorToDate(endWall);
+  const to = endWall === firstInstantWall(end, zone) ? date : date + DAY_MS;
   return { from, to };
 }
 
@@ -74,13 +204,17 @@ export function rentalHours(start: Date, end: Date): number {
   return Math.ceil(ms / HOUR_MS);
 }
 
-/** True when the rental is shorter than 24 hours on the clock. */
+/**
+ * True when the rental is shorter than 24 hours on the clock: always the
+ * real pickup and return, never the calendar widening (§2.1, Q6).
+ */
 export function isUnderOneDay(
   start: Date,
   end: Date,
   options: RentalDaysOptions = {},
 ): boolean {
-  const { from, to } = span(start, end, options);
+  chargeRulesOf(options.rules);
+  const { from, to } = realSpan(start, end, options);
   return to - from < DAY_MS;
 }
 
@@ -95,7 +229,9 @@ export type RentalMonths = {
  * A rental as whole months plus leftover days (owner decision, 15 Nov 2026).
  * A month is date to date, anchored on the original pickup date: 1 Jan to
  * 1 Feb; from 31 Jan the boundaries are 28 Feb, 31 Mar, 30 Apr. Each boundary
- * keeps the pickup's time of day on the clock at the location.
+ * keeps the pickup's time of day on the clock at the location. On calendar
+ * days (decision D) months run from 00:00 on the pickup date: 1 Jan to
+ * 31 Jan, both dates counted, is one month.
  */
 export function rentalMonths(
   start: Date,
