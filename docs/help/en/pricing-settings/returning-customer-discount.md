@@ -3,8 +3,8 @@ title: Set up the returning-customer discount
 summary: Give customers who have rented before an automatic percentage off their rentals.
 roles: [owner, manager]
 keywords: [returning customer, repeat customer, loyalty discount, regular customer, automatic discount, ส่วนลดลูกค้าเก่า, ลูกค้าประจำ, ส่วนลดอัตโนมัติ]
-screens: [/[tenant]/settings/pricing, /[tenant]/products/[id], /[tenant]/new-order]
-updated: 2026-11-26
+screens: [/[tenant]/settings/pricing, /[tenant]/products/[id], /[tenant]/new-order, /[tenant]/orders/[id]]
+updated: 2026-12-05
 ---
 
 # Set up the returning-customer discount
@@ -25,7 +25,17 @@ Who can do this: owners and managers.
 
 Untick the box to switch it off. The percentage is kept for next time.
 
-Customers and their past rentals come with orders in a later update. Until then, you try the discount by hand with the **Returning customer** tick (below).
+## Who counts as returning
+
+A customer counts as returning once they have the **Completed rentals needed** at your shop. Each of their orders counts once when at least one vehicle on it has been returned; an order with two vehicles counts as one. Cancelled orders don't count, and neither does rental gear on its own. Customers are matched by the customer on the order, so add the customer when you make the order.
+
+## On an order
+
+- On **New order**, when the customer is returning, the totals say **"Includes the returning-customer discount"**. It is already in the total, not taken off again.
+- Online bookings get it the same way, from the customer's own past rentals.
+- **The discount is decided when the order is booked, and stays as it was.** If the order's dates change or a rental is cancelled later, the order keeps the discount it was booked with. A customer who becomes returning after booking doesn't get it added to that order, only to their next one.
+- While an order is still a draft, it is decided again each time the draft's price is worked out.
+- Products added to a booked order later are charged without it.
 
 ## With seasons and coupons
 
@@ -36,6 +46,8 @@ The discount is taken after seasonal prices. Each coupon then decides whether it
 Tick **Returning customer** in **Check a price** on any product's Pricing tab, or on the **Price check** tab. See [Check a price](../products/check-a-price.md). While the discount is off, the tick says "The shop’s returning-customer discount is off (Settings › Pricing and tax)."
 
 ## Common problems
+
+- **"This order already has the returning-customer discount, and this coupon can't be combined with it. The order keeps the returning-customer discount."** Shown when you put such a coupon on a booked order. See the coupon's **Can be combined with the returning-customer discount**.
 
 - **"Enter the percentage to switch the discount on."**
 - **"Enter a percentage such as 10 or 12.5. Use a dot for decimals, not a comma."**

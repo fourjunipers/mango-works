@@ -8,19 +8,15 @@
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
-import { acquireFileLock } from "./file-lock";
 import { demo } from "./helpers";
+import { ownVehicle, retireOwned } from "./own-fleet";
 import {
   addProduct,
   bangkokNow,
   BSR,
-  CLICK,
   dayAfter,
   farDay,
-  FAZZIO,
-  FAZZIO_NOW_LOCK,
   made,
   newCustomer,
   orderIdOf,
@@ -37,8 +33,14 @@ import { dateInZone, fromLocalInput } from "../lib/shop-time";
 const expect = baseExpect.configure({ timeout: 15_000 });
 const isPhone = (name: string) => name === "phone";
 
+// Every booking here is on vehicles of the test's own (own-fleet.ts,
+// issue 114): given back, then retired, after each test.
 test.afterEach(async () => {
-  await releaseMade();
+  try {
+    await releaseMade();
+  } finally {
+    await retireOwned();
+  }
 });
 
 const who = (prefix: string) => `${prefix} ${Math.random().toString(36).slice(2, 7)}`;
@@ -105,6 +107,19 @@ async function timelineFrom(page: Page, day: string | null, wide = true) {
     await expect(page.getByTestId("gantt-mode")).toContainText("Drag a booking");
 }
 
+/**
+ * Confirms a change dialog opened from the timeline and waits until the
+ * page has read the timeline again (gantt's data-read-at moves), so the
+ * next measure is of the refreshed rows. Rows of other tests' vehicles
+ * come and go only at such a read: measured after it, they stay put.
+ */
+async function confirmAndRead(page: Page, confirm: string) {
+  const read = await page.getByTestId("gantt").getAttribute("data-read-at");
+  await page.getByRole("dialog").getByTestId(confirm).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByTestId("gantt")).not.toHaveAttribute("data-read-at", read!);
+}
+
 const bar = (page: Page, rentalId: string) => page.getByTestId(`bar-${rentalId}`);
 const row = (page: Page, plate: string) => page.getByTestId(`row-${plate}`);
 
@@ -165,22 +180,6 @@ async function dragEnd(page: Page, rentalId: string, plate: string, ms: number) 
   await dragBy(page, page.getByTestId(`bar-end-${rentalId}`), px, 0);
 }
 
-/** Gives BSR's Honda ADV 160 a day price, as the owner (the demo leaves it unpriced). */
-async function priceAdv(perDay: number) {
-  const owner = await ownerClient(demo.bsrOwner, BSR);
-  const product = await owner.db
-    .from("products")
-    .select("id")
-    .eq("tenant_id", owner.tenantId)
-    .eq("name", "Honda ADV 160");
-  if (product.error || product.data.length !== 1) throw product.error ?? new Error("Honda ADV 160");
-  const priced = await owner.db.rpc("save_product_pricing", {
-    p_product_id: product.data[0].id,
-    p_settings: { pricing_method: "per_period", price_amount: perDay * 100, price_period: "day" },
-  } as never);
-  if (priced.error) throw priced.error;
-}
-
 test.describe("on a desktop", () => {
   test.beforeEach(({}, info) => {
     test.skip(isPhone(info.project.name), "drags are desktop only; the phone test checks that");
@@ -190,68 +189,73 @@ test.describe("on a desktop", () => {
     page,
   }, info) => {
     test.setTimeout(150_000);
+    // Two bikes of one model, and a bike of another.
+    const model = await ownVehicle("cal reassign", { units: 2, perDay: 350, prefix: "CAL" });
+    const other = await ownVehicle("cal other", { units: 1, perDay: 250, prefix: "CAL" });
+    const [first, second] = model.plates;
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
     const day = farDay();
     const a = await book(page, {
-      product: CLICK,
-      plate: "DEMO-006",
+      product: model.name,
+      plate: first,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 2), time: "10:00" },
     });
     await timelineFrom(page, day);
     await expect(page.getByTestId("gantt-mode")).toContainText("Drag a booking");
     await expect(bar(page, a.rentalId)).toHaveAttribute("data-draggable", "true");
-    await expect(row(page, "DEMO-006").getByTestId(`bar-${a.rentalId}`)).toBeVisible();
+    await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
     await shot(page, "calendar-timeline", info.project.name);
 
     // Another model before pickup: refused in words, nothing opened.
-    await dragToRow(page, a.rentalId, "DEMO-015");
+    await dragToRow(page, a.rentalId, other.plates[0]);
     await expect(page.getByTestId("gantt-refusal")).toHaveText(
       `Not moved (#${a.number}): Before pickup a booking moves only to a vehicle of the same model. To change the model, change the order on its page.`,
     );
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(row(page, "DEMO-006").getByTestId(`bar-${a.rentalId}`)).toBeVisible();
+    await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
 
     // The same model: the order page's Change bike, the bike dropped on chosen.
-    await dragToRow(page, a.rentalId, "DEMO-007");
+    await dragToRow(page, a.rentalId, second);
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByTestId("change-assign_unit")).toBeVisible();
-    await expect(sheet.getByTestId("assign-current")).toContainText("DEMO-006");
-    const chosen = sheet.locator("[data-testid^='assign-unit-']", { hasText: "DEMO-007" });
+    await expect(sheet.getByTestId("assign-current")).toContainText(first);
+    const chosen = sheet.locator("[data-testid^='assign-unit-']", { hasText: second });
     await expect(chosen.getByRole("radio")).toBeChecked();
     await expect(sheet).toContainText("The same model costs the same: nothing is charged or credited.");
     // Back: nothing changed on screen.
     await sheet.getByRole("button", { name: "Back" }).click();
     await expect(sheet).toBeHidden();
-    await expect(row(page, "DEMO-006").getByTestId(`bar-${a.rentalId}`)).toBeVisible();
+    await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
 
-    await dragToRow(page, a.rentalId, "DEMO-007");
-    await sheet.getByTestId("assign-confirm").click();
-    await expect(sheet).toBeHidden();
-    await expect(row(page, "DEMO-007").getByTestId(`bar-${a.rentalId}`)).toBeVisible();
-    await expect(row(page, "DEMO-006").getByTestId(`bar-${a.rentalId}`)).toHaveCount(0);
+    await dragToRow(page, a.rentalId, second);
+    await confirmAndRead(page, "assign-confirm");
+    await expect(row(page, second).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
+    await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toHaveCount(0);
   });
 
-  test("a drop on a taken slot is refused in words naming the booking in the way, and the bar stays", async ({
+  test("Phase 3 accept: an overlap is refused with a clear message: a drop on a taken slot, in words naming the booking in the way, and the bar stays", async ({
     page,
   }) => {
     test.setTimeout(150_000);
+    const model = await ownVehicle("cal taken", { units: 2, perDay: 350, prefix: "CAL" });
+    const [first, second] = model.plates;
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
     const day = farDay();
     const a = await book(page, {
-      product: CLICK,
-      plate: "DEMO-006",
+      product: model.name,
+      plate: first,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 2), time: "10:00" },
     });
     const b = await book(page, {
-      product: CLICK,
-      plate: "DEMO-007",
+      product: model.name,
+      plate: second,
       from: { date: dayAfter(day, 1), time: "10:00" },
       to: { date: dayAfter(day, 3), time: "10:00" },
     });
     await timelineFrom(page, day);
-    await dragToRow(page, a.rentalId, "DEMO-007");
+    await dragToRow(page, a.rentalId, second);
     const refusal = page.getByTestId("gantt-refusal");
     await expect(refusal).toHaveAttribute("data-reason", "taken");
     await expect(refusal).toHaveText(
@@ -260,19 +264,19 @@ test.describe("on a desktop", () => {
       ),
     );
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(row(page, "DEMO-006").getByTestId(`bar-${a.rentalId}`)).toBeVisible();
+    await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
 
     // The end dragged into the next booking on the same bike: refused too,
     // naming it, and the end stays where it was.
     const c = await book(page, {
-      product: CLICK,
-      plate: "DEMO-006",
+      product: model.name,
+      plate: first,
       from: { date: dayAfter(day, 3), time: "10:00" },
       to: { date: dayAfter(day, 4), time: "10:00" },
     });
     await timelineFrom(page, day);
     const end = await bar(page, a.rentalId).getAttribute("data-ends");
-    await dragEnd(page, a.rentalId, "DEMO-006", 1.5 * 86_400_000);
+    await dragEnd(page, a.rentalId, first, 1.5 * 86_400_000);
     await expect(refusal).toHaveText(
       new RegExp(
         `^Not moved \\(#${a.number}\\): This vehicle is booked from .+ to .+ \\(order #${c.number}\\)\\.$`,
@@ -282,16 +286,18 @@ test.describe("on a desktop", () => {
     await expect(bar(page, a.rentalId)).toHaveAttribute("data-ends", end!);
   });
 
-  test("extend by drag before pickup: Change dates re-prices, a special price carries onto the longer rental", async ({
+  test("Phase 3 accept: drag-extend re-prices: before pickup, Change dates re-prices, a special price carries onto the longer rental", async ({
     page,
   }) => {
     test.setTimeout(150_000);
+    const own = await ownVehicle("cal extend", { perDay: 350, prefix: "CAL" });
+    const [plate] = own.plates;
     await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
     const day = farDay();
-    // Two days of Click at ฿350 = ฿700, changed to ฿500 (28.57% off).
+    // Two days at ฿350 = ฿700, changed to ฿500 (28.57% off).
     const a = await book(page, {
-      product: CLICK,
-      plate: "DEMO-008",
+      product: own.name,
+      plate,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 2), time: "10:00" },
       price: "500",
@@ -307,7 +313,7 @@ test.describe("on a desktop", () => {
         asked++;
     });
 
-    await dragEnd(page, a.rentalId, "DEMO-008", 86_400_000);
+    await dragEnd(page, a.rentalId, plate, 86_400_000);
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByTestId("change-change_dates")).toBeVisible();
     await page.waitForTimeout(1_000);
@@ -322,10 +328,9 @@ test.describe("on a desktop", () => {
     await expect(sheet).toBeHidden();
     await expect(bar(page, a.rentalId)).toHaveAttribute("data-ends", before!);
 
-    await dragEnd(page, a.rentalId, "DEMO-008", 86_400_000);
+    await dragEnd(page, a.rentalId, plate, 86_400_000);
     await expect(sheet.getByTestId("dates-preview")).toContainText("750.00");
-    await sheet.getByTestId("dates-confirm").click();
-    await expect(sheet).toBeHidden();
+    await confirmAndRead(page, "dates-confirm");
     await expect(bar(page, a.rentalId)).not.toHaveAttribute("data-ends", before!);
     expect(
       Date.parse((await bar(page, a.rentalId).getAttribute("data-ends"))!) - Date.parse(before!),
@@ -339,18 +344,20 @@ test.describe("on a desktop", () => {
     page,
   }) => {
     test.setTimeout(150_000);
+    const own = await ownVehicle("cal shorten", { perDay: 350, prefix: "CAL" });
+    const [plate] = own.plates;
     await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
     const day = farDay();
     const a = await book(page, {
-      product: CLICK,
-      plate: "DEMO-006",
+      product: own.name,
+      plate,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 3), time: "10:00" },
       price: "600",
     });
     await timelineFrom(page, day);
     const before = await bar(page, a.rentalId).getAttribute("data-ends");
-    await dragEnd(page, a.rentalId, "DEMO-006", -86_400_000);
+    await dragEnd(page, a.rentalId, plate, -86_400_000);
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByTestId("change-change_dates")).toBeVisible();
     const special = sheet.getByTestId("special-price");
@@ -372,95 +379,76 @@ test.describe("on a desktop", () => {
     await expect(bar(page, a.rentalId)).toHaveAttribute("data-ends", before!);
   });
 
-  test("an out rental: extend by drag with its price, then reassign by drag to another model (a swap at a different price)", async ({
+  test("Phase 3 accept: drag-extend re-prices: an out rental extended by drag with its price, then reassigned by drag to another model (a swap at a different price)", async ({
     page,
   }) => {
     test.setTimeout(4 * 60_000);
-    // BSR's one Fazzio, from now: under the lock orders.spec.ts takes too.
-    const release = await acquireFileLock(join(tmpdir(), FAZZIO_NOW_LOCK));
-    try {
-      await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
-      const a = await book(page, {
-        product: FAZZIO,
-        plate: "DEMO-015",
-        // Picked up now (as orders.spec.ts's pickups): from the current
-        // half hour, back two hours later.
-        from: bangkokNow(30),
-        to: bangkokNow(30, 120),
-      });
-      await page.getByTestId("main-action").click();
-      const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
-      if (await deposit.isVisible()) await deposit.uncheck();
-      await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-      await expect(status(page)).toHaveText("Picked up");
+    // Two vehicles of the test's own (issue 114): the one it rents out at
+    // ฿250 a day, and another model at ฿400 to swap to. Nothing else books
+    // them, so no lock is needed, and a retry inside the same half hour
+    // makes new ones instead of finding the last attempt's return.
+    const out = await ownVehicle("cal out", { perDay: 250, prefix: "CAL" });
+    const swapTo = await ownVehicle("cal out swap", { perDay: 400, prefix: "CAL" });
+    const [plate] = out.plates;
+    const [free] = swapTo.plates;
+    await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+    const a = await book(page, {
+      product: out.name,
+      plate,
+      // Picked up now: from the current half hour, back two hours later.
+      from: bangkokNow(30),
+      to: bangkokNow(30, 120),
+    });
+    await page.getByTestId("main-action").click();
+    const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
+    if (await deposit.isVisible()) await deposit.uncheck();
+    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
+    await expect(status(page)).toHaveText("Picked up");
 
-      await timelineFrom(page, null);
-      await expect(bar(page, a.rentalId)).toHaveAttribute("data-state", "out");
-      const before = (await bar(page, a.rentalId).getAttribute("data-ends"))!;
+    await timelineFrom(page, null);
+    await expect(bar(page, a.rentalId)).toHaveAttribute("data-state", "out");
+    const before = (await bar(page, a.rentalId).getAttribute("data-ends"))!;
 
-      // Out and shorter: refused in words (a return, on the order page).
-      await dragEnd(page, a.rentalId, "DEMO-015", -3 * 3_600_000);
-      await expect(page.getByTestId("gantt-refusal")).toHaveAttribute("data-reason", "out_shorter");
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Out and shorter: refused in words (a return, on the order page).
+    await dragEnd(page, a.rentalId, plate, -3 * 3_600_000);
+    await expect(page.getByTestId("gantt-refusal")).toHaveAttribute("data-reason", "out_shorter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
-      // Out and a day later: the order page's Extend, priced before saving
-      // (a few hours more inside the same rental day would add nothing).
-      const sheet = page.getByRole("dialog");
-      await dragEnd(page, a.rentalId, "DEMO-015", 24 * 3_600_000);
-      await expect(sheet.getByTestId("change-extend")).toBeVisible();
-      await expect(sheet.getByTestId("extend-preview")).toContainText(/Extension\D*[1-9][\d,]*\.\d\d/);
-      await sheet.getByTestId("extend-confirm").click();
-      await expect(sheet).toBeHidden();
-      await expect(bar(page, a.rentalId)).not.toHaveAttribute("data-ends", before);
-      const end = Date.parse((await bar(page, a.rentalId).getAttribute("data-ends"))!);
-      expect(end).toBeGreaterThan(Date.parse(before));
-      await shot(page, "calendar-timeline-today", "desktop");
+    // Out and a day later: the order page's Extend, priced before saving
+    // (a few hours more inside the same rental day would add nothing).
+    const sheet = page.getByRole("dialog");
+    await dragEnd(page, a.rentalId, plate, 24 * 3_600_000);
+    await expect(sheet.getByTestId("change-extend")).toBeVisible();
+    await expect(sheet.getByTestId("extend-preview")).toContainText(/Extension\D*[1-9][\d,]*\.\d\d/);
+    // Waits for the timeline read again: the rows measured for the next
+    // drag are the refreshed ones.
+    await confirmAndRead(page, "extend-confirm");
+    await expect(bar(page, a.rentalId)).not.toHaveAttribute("data-ends", before);
+    const end = Date.parse((await bar(page, a.rentalId).getAttribute("data-ends"))!);
+    expect(end).toBeGreaterThan(Date.parse(before));
+    await shot(page, "calendar-timeline-today", "desktop");
 
-      // An ADV free from now to past the new end: a swap to another model,
-      // with a charged day left, so re-priced (a swap inside the last
-      // charged day is "same price": nothing left to charge). Not a Click:
-      // orders.spec.ts books every Click from now. The demo gives the ADV no
-      // price; it gets one here (no other test books it).
-      await priceAdv(400);
-      const now = Date.now();
-      let free: string | null = null;
-      for (const plate of ["DEMO-005", "DEMO-004"]) {
-        const spans = await row(page, plate)
-          .locator("[data-starts]")
-          .evaluateAll((els) =>
-            els.map((e) => [Date.parse(e.getAttribute("data-starts")!), Date.parse(e.getAttribute("data-ends")!)]),
-          );
-        if (spans.every(([s, e]) => e <= now || s >= end + 3 * 3_600_000)) {
-          free = plate;
-          break;
-        }
-      }
-      // Never skipped: no other test books an ADV, so a busy one is a fault.
-      expect(free, "an ADV free from now to past the new end, to swap to").not.toBeNull();
-      await dragToRow(page, a.rentalId, free!);
-      await expect(sheet.getByTestId("change-swap")).toBeVisible();
-      // The bike dropped on is the one chosen.
-      await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(1);
-      await expect(sheet.getByRole("radio", { name: new RegExp(free!) })).toBeChecked();
-      await expect(sheet.getByTestId("swap-preview")).toBeVisible();
-      // Fazzio ฿250 a day to ADV ฿400: re-priced, not "same price".
-      await expect(sheet.getByTestId("swap-same-price")).toHaveCount(0);
-      // Back first: still on the Fazzio.
-      await sheet.getByRole("button", { name: "Back" }).click();
-      await expect(sheet).toBeHidden();
-      await expect(row(page, "DEMO-015").getByTestId(`bar-${a.rentalId}`)).toBeVisible();
+    // The other model, free for all of it: a swap with a charged day left,
+    // so re-priced (a swap inside the last charged day is "same price":
+    // nothing left to charge).
+    await expect(row(page, free).locator("[data-starts]")).toHaveCount(0);
+    await dragToRow(page, a.rentalId, free);
+    await expect(sheet.getByTestId("change-swap")).toBeVisible();
+    // The bike dropped on is the one chosen.
+    await expect(sheet.getByRole("radio", { checked: true })).toHaveCount(1);
+    await expect(sheet.getByRole("radio", { name: new RegExp(free) })).toBeChecked();
+    await expect(sheet.getByTestId("swap-preview")).toBeVisible();
+    // ฿250 a day to ฿400: re-priced, not "same price".
+    await expect(sheet.getByTestId("swap-same-price")).toHaveCount(0);
+    // Back first: still on the first vehicle.
+    await sheet.getByRole("button", { name: "Back" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(row(page, plate).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
 
-      await dragToRow(page, a.rentalId, free!);
-      await expect(sheet.getByTestId("swap-preview")).toBeVisible();
-      await sheet.getByTestId("swap-confirm").click();
-      await expect(sheet).toBeHidden();
-      await expect(row(page, free!).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
-      // For the CI log: the swap ran (it is never skipped).
-      console.log(`calendar out-rental: swapped rental ${a.rentalId} onto ${free}`);
-    } finally {
-      await releaseMade();
-      release();
-    }
+    await dragToRow(page, a.rentalId, free);
+    await expect(sheet.getByTestId("swap-preview")).toBeVisible();
+    await confirmAndRead(page, "swap-confirm");
+    await expect(row(page, free).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
   });
 });
 
@@ -469,11 +457,12 @@ test("on a phone both views only read: no handles, no dragging; a tap opens the 
 }, info) => {
   test.skip(!isPhone(info.project.name), "the phone width");
   test.setTimeout(150_000);
+  const own = await ownVehicle("cal phone", { perDay: 350, prefix: "CAL" });
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
   const day = farDay();
   const a = await book(page, {
-    product: CLICK,
-    plate: "DEMO-007",
+    product: own.name,
+    plate: own.plates[0],
     from: { date: day, time: "10:00" },
     to: { date: dayAfter(day, 2), time: "10:00" },
   });
@@ -514,11 +503,12 @@ test("on a phone both views only read: no handles, no dragging; a tap opens the 
 test("the month calendar on a desktop: pickups and returns per day", async ({ page }, info) => {
   test.skip(isPhone(info.project.name), "the phone test covers its day list");
   test.setTimeout(150_000);
+  const own = await ownVehicle("cal month", { perDay: 350, prefix: "CAL" });
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
   const day = farDay();
   const a = await book(page, {
-    product: CLICK,
-    plate: "DEMO-008",
+    product: own.name,
+    plate: own.plates[0],
     from: { date: day, time: "10:00" },
     to: { date: dayAfter(day, 1), time: "12:00" },
   });
@@ -540,25 +530,18 @@ test("the month calendar on a desktop: pickups and returns per day", async ({ pa
  * BSR's owner through the API (a booking in the past can't be made on New
  * order), one per width so the two never meet, and removes what it can.
  *
- * Its vehicle's row comes and goes on everyone's timeline, so it must not
- * move another test's drag. The real protection is the Fazzio lock: the
- * out-rental test above holds it while it drags the Fazzio near the foot of
- * the timeline, so the two never run at once. The name only helps: rows go
- * by the product's sort_position (none first, nulls last), then its name;
- * a new product has no sort_position, so "Zz …" puts its row after the
- * seed's models (which have none either) but not after any product someone
- * gave a position.
+ * Its vehicle's row comes and goes on everyone's timeline. Rows go by the
+ * product's sort_position (none comes last), then its name, so "Zz …"
+ * puts it after the seed's models. Another test that drags measures its
+ * rows only after its own page has read the timeline again
+ * (confirmAndRead()), so a row that came or went meanwhile is already in
+ * what it measures: no lock is needed (issue 114).
  */
 test("a rental due back yesterday and still out is on today's view, drawn from the window's start to now", async ({
   page,
 }, info) => {
   test.setTimeout(4 * 60_000);
-  const release = await acquireFileLock(join(tmpdir(), FAZZIO_NOW_LOCK));
-  try {
-    await overdueOnToday(page, isPhone(info.project.name), info.project.name);
-  } finally {
-    release();
-  }
+  await overdueOnToday(page, isPhone(info.project.name), info.project.name);
 });
 
 async function overdueOnToday(page: Page, phone: boolean, project: string) {

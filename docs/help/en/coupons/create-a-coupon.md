@@ -4,7 +4,7 @@ summary: Make a discount code with a percentage or fixed amount off, and optiona
 roles: [owner, manager]
 keywords: [coupon, discount code, promo code, voucher, promotion, percentage off, money off, flyer code, คูปอง, โค้ดส่วนลด, รหัสส่วนลด, โปรโมชั่น, ส่วนลด]
 screens: [/[tenant]/settings/coupons, /[tenant]/settings/coupons/new]
-updated: 2026-11-26
+updated: 2026-12-05
 ---
 
 # Create a coupon
@@ -35,6 +35,7 @@ SONGKRAN10: 10% off motorbikes, for pickups from 10 to 20 April, for rentals of 
    - **Minimum days**: the rental must be at least this many days.
    - **Minimum spend**: counts only this coupon's own lines, after seasonal prices and before any discount.
    - **Total uses**: how many bookings can use it, in all. A cancelled booking gives its use back.
+   - **Uses per customer**: how many bookings one customer can use it on. A booking with no customer can't use it. See [Limit how many times one customer can use a coupon](uses-per-customer.md).
 8. Under **Where it can be used**, all three start ticked: **By staff, at the counter or on the phone**, **On the shop’s booking page**, **On Moto Mangos**. Untick any you don't want; at least one must stay ticked.
 9. Under **With other discounts**:
    - **Can be combined with the returning-customer discount** (unticked at first). Off: a returning customer gets whichever of the two takes more off. On: the returning-customer discount comes off first, then the coupon comes off what is left.

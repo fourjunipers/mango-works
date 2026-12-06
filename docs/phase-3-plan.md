@@ -888,9 +888,9 @@ Draft 2's other open points (the VAT on a payment, one invoice for several month
 
 ## 13. Doc edits this plan will need (owner keeps the spec)
 
-- `docs/platform/SPEC.md`: Data model (orders, rentals, charges, lines, payments, allocations, customers; `allocations` → `reservations` + `unit_blocks`); Orders and calendar (§2.3's statuses); Phase 3 accept line; "Remove for good" under Phase 1b. **Done in this PR:** the Moto Mangos fee wording (Product scope item 4 and the market table).
-- Root `CLAUDE.md`: §4.2's lock order (stage 2b); `apps/platform/CLAUDE.md`'s "allocations/downtime".
-- `docs/INTEGRATION.md`: at 3M, §7. **Done in this PR:** the fee base (§1, §3.9, §3.12).
+- `docs/platform/SPEC.md`: Data model (orders, rentals, charges, lines, payments, allocations, customers; `allocations` → `reservations` + `unit_blocks`); Orders and calendar (§2.3's statuses); Phase 3 accept line; "Remove for good" under Phase 1b. **Done in stage 12 part B** (checked by `apps/platform/tests/phase-3-accept-suites.test.ts`). **Done in this PR:** the Moto Mangos fee wording (Product scope item 4 and the market table).
+- Root `CLAUDE.md`: §4.2's lock order (stage 2b); `apps/platform/CLAUDE.md`'s "allocations/downtime". **Both done** (the lock order since stage 2b; the platform's file says `unit_blocks`).
+- `docs/INTEGRATION.md`: at 3M, §7. **Still open: due at 3M**, not in Phase 3. **Done in this PR:** the fee base (§1, §3.9, §3.12).
 - `docs/marketplace/SPEC.md`: **done in this PR:** the fee base (extras, delivery, checkout order, receipt).
 - `docs/PROGRESS.md`: an entry per stage.
 
