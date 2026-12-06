@@ -10,6 +10,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { demo, signIn } from "./helpers";
+import { ownerClient } from "./shop-settings";
 
 const isPhone = (name: string) => name === "phone";
 /** A plate no other run has used. */
@@ -30,6 +31,30 @@ async function openBike(page: Page, plate: string, shop = "bsr") {
   await expect(
     page.getByRole("heading", { name: plate, level: 1 }),
   ).toBeVisible();
+}
+
+/**
+ * The Moto Mangos list's approved models ("Make Model") that BSR has no
+ * product for, neither linked to the entry nor of the same name.
+ */
+async function motoMangosModelsBsrLacks(): Promise<string[]> {
+  const { db, tenantId } = await ownerClient(demo.bsrOwner, "bsr");
+  const [catalog, products] = await Promise.all([
+    db
+      .schema("public")
+      .from("bike_catalog")
+      .select("id, make, model")
+      .eq("status", "approved"),
+    db.from("products").select("name, catalog_id").eq("tenant_id", tenantId),
+  ]);
+  if (catalog.error) throw catalog.error;
+  if (products.error) throw products.error;
+  const linked = new Set(products.data.map((p) => p.catalog_id));
+  const names = products.data.map((p) => p.name as string);
+  return catalog.data
+    .filter((entry) => !linked.has(entry.id))
+    .map((entry) => `${entry.make} ${entry.model}`)
+    .filter((name) => !names.some((own) => own.includes(name)));
 }
 
 async function noSidewaysScroll(page: Page) {
@@ -1402,9 +1427,19 @@ test("fleet: New product at the top, Add vehicle in each opened line with one Pr
       a.localeCompare(b, undefined, { numeric: true }),
     ),
   );
-  // Only the shop's own products: nothing from the Moto Mangos list.
+  // Only the shop's own products: nothing from the Moto Mangos list. The
+  // models checked are the list's entries BSR has no product for, read
+  // from the database, so the check can't pass without one to check.
   expect(offered).toContain("Honda PCX 160");
-  expect(offered.filter((label) => /Wave/.test(label))).toEqual([]);
+  const notOwned = await motoMangosModelsBsrLacks();
+  expect(
+    notOwned.length,
+    "no Moto Mangos model that BSR has no product for: the check would prove nothing",
+  ).toBeGreaterThan(0);
+  expect(
+    offered.filter((label) => notOwned.some((name) => label.includes(name))),
+    `Moto Mangos models BSR doesn't have: ${notOwned.join(", ")}`,
+  ).toEqual([]);
 
   // The kind filter (from an address; the chips offer only what the shop
   // has): the shop's own products are motorbikes. Another test may add a
