@@ -447,7 +447,14 @@ export function Gantt(props: GanttProps) {
           {t("opening")}
         </p>
       )}
-      <div className="overflow-x-auto rounded-lg border bg-card" data-testid="gantt">
+      {/* data-read-at: when the server read these rows; a refresh after a
+          change reads them again, so browser tests wait for it to move
+          before they measure a row (issue 114). */}
+      <div
+        className="overflow-x-auto rounded-lg border bg-card"
+        data-testid="gantt"
+        data-read-at={props.nowIso}
+      >
         <div className="min-w-[56rem]">
           <div className="flex border-b bg-muted/40 text-xs">
             <div className="sticky left-0 z-20 w-28 shrink-0 sm:w-40 border-r bg-muted px-2 py-2 font-medium">

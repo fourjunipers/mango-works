@@ -11,16 +11,14 @@ import { serviceDb } from "./shop-settings";
  */
 
 export const BSR = "bsr";
-/** Priced demo products (scripts/seed.mts). */
+/**
+ * Priced demo products (scripts/seed.mts). Which spec may book them is in
+ * fleet-claims.ts (orders.spec.ts, on far days); a test that books "from
+ * now" uses a vehicle of its own (own-fleet.ts).
+ */
 export const CLICK = "Honda Click 160";
 export const FAZZIO = "Yamaha Fazzio";
 export const HELMET = "Demo helmet";
-
-/**
- * BSR has one Fazzio (DEMO-015). Tests that book it from now (not on a far
- * day) take this lock file (in the system's temp folder) so they never meet.
- */
-export const FAZZIO_NOW_LOCK = "mango-e2e-bsr-fazzio-now.lock";
 
 export function service() {
   const db = serviceDb();
