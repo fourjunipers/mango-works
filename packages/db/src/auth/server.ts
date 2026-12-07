@@ -1,0 +1,107 @@
+import "server-only";
+import type { EmailOtpType, User } from "@supabase/supabase-js";
+import { createClient } from "../server";
+import type { SessionUser, SignInOutcome, SignedInUser } from "./types";
+
+/**
+ * Sign-in on the server (Server Components, Server Functions and Route
+ * Handlers): who is signed in, finishing a provider or email-link sign-in,
+ * and signing out. Uses the request's cookies; never the service role.
+ */
+
+export type { SessionUser, SignInOutcome, SignedInUser } from "./types";
+
+/**
+ * The signed-in user, from the session's access token, or null. getClaims()
+ * checks the token's signature against the project's published signing keys
+ * (cached), so with asymmetric keys (staging and live) this needs no call to
+ * Supabase Auth. With a shared-secret key (some local set-ups) it falls back
+ * to asking Auth. RLS checks the same token on every query either way.
+ */
+export async function getSessionUser(): Promise<SessionUser | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) return null;
+  return {
+    id: claims.sub,
+    email: typeof claims.email === "string" ? claims.email : null,
+  };
+}
+
+/** Google, LINE and Apple come back to /auth/callback with a PKCE `code`. */
+export async function completeProviderSignIn(
+  params: URLSearchParams,
+): Promise<SignInOutcome> {
+  const code = params.get("code");
+  if (!code) return failed;
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+  return outcome(error, data?.user);
+}
+
+/**
+ * The one-time-code types an email link may carry: a sign-in link, under
+ * either name Supabase gives it. Every other type (recovery, invite,
+ * email_change, signup, the phone ones) is refused before Supabase is asked:
+ * neither app offers those flows, so a link naming one was not made here.
+ */
+const LINK_TYPES = ["email", "magiclink"] as const satisfies EmailOtpType[];
+
+function emailLinkType(value: string | null) {
+  return LINK_TYPES.find((type) => type === value) ?? null;
+}
+
+/**
+ * Email sign-in links land on /auth/confirm in one of two shapes:
+ * - `token_hash` + `type`, from a custom email template. Verified on the
+ *   server, so it works in any browser.
+ * - `code`, from Supabase's default template. A PKCE code, so it only works
+ *   in the browser that asked for it.
+ */
+export async function completeEmailLink(
+  params: URLSearchParams,
+): Promise<SignInOutcome> {
+  const tokenHash = params.get("token_hash");
+  const type = emailLinkType(params.get("type"));
+  const code = params.get("code");
+
+  if (tokenHash && type) {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.verifyOtp({
+      type,
+      token_hash: tokenHash,
+    });
+    return outcome(error, data?.user);
+  }
+  if (code) {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    return outcome(error, data?.user);
+  }
+  return failed;
+}
+
+/** Ends the session and clears its cookies. */
+export async function signOut(): Promise<void> {
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+}
+
+const failed: SignInOutcome = { ok: false, user: null };
+
+function outcome(
+  error: unknown,
+  user: Partial<User> | null | undefined,
+): SignInOutcome {
+  if (error) return failed;
+  return { ok: true, user: user?.id ? signedInUser(user) : null };
+}
+
+function signedInUser(user: Partial<User>): SignedInUser {
+  return {
+    id: user.id!,
+    email: typeof user.email === "string" ? user.email : null,
+    emailVerified: !!user.email_confirmed_at,
+  };
+}

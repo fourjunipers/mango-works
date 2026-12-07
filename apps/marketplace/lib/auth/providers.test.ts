@@ -5,7 +5,7 @@ describe("enabledProviders", () => {
   it("maps names and ignores unknown ones", () => {
     expect(enabledProviders(" Google, line ,facebook")).toEqual([
       "google",
-      "custom:line",
+      "line",
     ]);
   });
 
@@ -18,13 +18,13 @@ describe("providerOrder", () => {
   const all = enabledProviders("apple,line,google");
 
   it("puts LINE first for vendors and hides Apple", () => {
-    expect(providerOrder(all, true)).toEqual(["custom:line", "google"]);
+    expect(providerOrder(all, true)).toEqual(["line", "google"]);
   });
 
   it("puts Google first for customers", () => {
     expect(providerOrder(all, false)).toEqual([
       "google",
-      "custom:line",
+      "line",
       "apple",
     ]);
   });
