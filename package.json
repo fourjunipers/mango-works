@@ -14,7 +14,8 @@
     "test": "npm run test --workspaces --if-present",
     "test:db": "npm run test:db -w @mango/marketplace",
     "test:e2e": "npm run test:e2e -w @mango/marketplace",
-    "db:types": "npm run db:types -w @mango/db"
+    "db:types": "npm run db:types -w @mango/db",
+    "migrate": "node packages/db/migrate/cli.mts"
   },
   "devDependencies": {
     "supabase": "^2.121.0"
