@@ -15,9 +15,13 @@
  * of the three that reads auth.uid() or auth.role() fails here. Call
  * platform_private.app_uid() or app_role() instead.
  *
- * Reads of auth.users (platform.tenant_members(),
- * platform_private.unit_renewals_set_recorded_by()), the keys into it and
- * the triggers on it are PR 2b's (platform.users), not this file's.
+ * PR 2b (20261217000100) widened the check to views (and materialized
+ * views) and to auth.jwt(), which slipped past it before (Fable's N3 on
+ * PR 155): the pin is 0 for all three calls in function bodies, column
+ * defaults, policies and views.
+ *
+ * Reads of auth.users, the keys into it and the triggers on it are PR 2b's
+ * (platform.users) and are checked in users-table.test.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
@@ -25,10 +29,13 @@ import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 const SCHEMAS = "('public', 'platform', 'platform_private')";
 const UID = String.raw`auth\.uid\s*\(`;
 const ROLE = String.raw`auth\.role\s*\(`;
+const JWT = String.raw`auth\.jwt\s*\(`;
+/** Any of the three calls, as a quoted Postgres regular expression. */
+const ANY = String.raw`'auth\.(uid|role|jwt)\s*\('`;
 const uses = (text: string) =>
-  `'uid ' || (select count(*) from regexp_matches(${text}, '${UID}', 'g')) || ', role ' || (select count(*) from regexp_matches(${text}, '${ROLE}', 'g'))`;
+  `'uid ' || (select count(*) from regexp_matches(${text}, '${UID}', 'g')) || ', role ' || (select count(*) from regexp_matches(${text}, '${ROLE}', 'g')) || ', jwt ' || (select count(*) from regexp_matches(${text}, '${JWT}', 'g'))`;
 
-/** Every direct auth.uid() or auth.role() use left, as `kind name: counts`. */
+/** Every direct auth.uid(), auth.role() or auth.jwt() use left, as `kind name: counts`. */
 function found(): string[] {
   const { out, failed } = sql(`
     select 'function ' || n.nspname || '.' || p.proname || '(' ||
@@ -38,7 +45,7 @@ function found(): string[] {
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname in ${SCHEMAS}
       and p.prokind in ('f', 'p')
-      and pg_get_functiondef(p.oid) ~ 'auth\\.(uid|role)\\s*\\('
+      and pg_get_functiondef(p.oid) ~ ${ANY}
     union all
     select 'default ' || c.relnamespace::regnamespace || '.' || c.relname || '.' ||
         a.attname || ': ' || ${uses("pg_get_expr(d.adbin, d.adrelid)")}
@@ -46,48 +53,64 @@ function found(): string[] {
     join pg_class c on c.oid = d.adrelid
     join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
     where c.relnamespace::regnamespace::text in ${SCHEMAS}
-      and pg_get_expr(d.adbin, d.adrelid) ~ 'auth\\.(uid|role)\\s*\\('
+      and pg_get_expr(d.adbin, d.adrelid) ~ ${ANY}
     union all
     select 'policy ' || schemaname || '.' || tablename || ' "' || policyname || '": ' ||
         ${uses("coalesce(qual, '') || ' ' || coalesce(with_check, '')")}
     from pg_policies
     where schemaname in ${SCHEMAS}
-      and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ 'auth\\.(uid|role)\\s*\\(';
+      and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ ${ANY}
+    union all
+    select 'view ' || c.relnamespace::regnamespace || '.' || c.relname || ': ' ||
+        ${uses("pg_get_viewdef(c.oid)")}
+    from pg_class c
+    where c.relnamespace::regnamespace::text in ${SCHEMAS}
+      and c.relkind in ('v', 'm')
+      and pg_get_viewdef(c.oid) ~ ${ANY};
   `);
   expect(failed).toBe("");
   return out.split("\n").filter(Boolean).sort();
 }
 
-describe("no direct auth.uid() or auth.role() use is left in public, platform or platform_private", () => {
-  it("0 function bodies, column defaults and policies read auth.uid() or auth.role() (call platform_private.app_uid() or app_role())", () => {
+describe("no direct auth.uid(), auth.role() or auth.jwt() use is left in public, platform or platform_private", () => {
+  it("0 function bodies, column defaults, policies and views read auth.uid(), auth.role() or auth.jwt() (call platform_private.app_uid() or app_role())", () => {
     expect(found()).toEqual([]);
   });
 
   it("the check reads all three schemas: it sees a use in each kind of object, then the use is taken away", () => {
-    // The check itself, proved on a throwaway function, default and policy
-    // in public (the schema it did not read before PR 2a), in a transaction
-    // that is rolled back.
+    // The check itself, proved on throwaway objects in public (the schema it
+    // did not read before PR 2a): a function, a default and a policy with
+    // auth.uid() or auth.role(), and (PR 2b) a view with auth.uid(), a
+    // materialized view with auth.role() and a function with auth.jwt().
+    // In a transaction that is rolled back.
     const { out, failed } = sql(`
       begin;
       create function public.caller_check_probe() returns uuid language sql as 'select auth.uid()';
+      create function public.caller_check_probe_jwt() returns jsonb language sql as 'select auth.jwt()';
       create table public.caller_check_probe (id uuid default auth.uid());
       create policy "probe" on public.caller_check_probe for select using (id = (select auth.role())::uuid);
+      create view public.caller_check_probe_view as select auth.uid() as id;
+      create materialized view public.caller_check_probe_mview as select auth.role() as role with no data;
       select count(*) from (
         select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-          where n.nspname in ${SCHEMAS} and p.proname = 'caller_check_probe'
-            and pg_get_functiondef(p.oid) ~ 'auth\\.(uid|role)\\s*\\('
+          where n.nspname in ${SCHEMAS} and p.proname like 'caller_check_probe%'
+            and pg_get_functiondef(p.oid) ~ ${ANY}
         union all
         select 1 from pg_attrdef d join pg_class c on c.oid = d.adrelid
           where c.relnamespace::regnamespace::text in ${SCHEMAS} and c.relname = 'caller_check_probe'
-            and pg_get_expr(d.adbin, d.adrelid) ~ 'auth\\.(uid|role)\\s*\\('
+            and pg_get_expr(d.adbin, d.adrelid) ~ ${ANY}
         union all
         select 1 from pg_policies where schemaname in ${SCHEMAS} and tablename = 'caller_check_probe'
-          and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ 'auth\\.(uid|role)\\s*\\('
+          and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ ${ANY}
+        union all
+        select 1 from pg_class c
+          where c.relnamespace::regnamespace::text in ${SCHEMAS} and c.relname like 'caller_check_probe%'
+            and c.relkind in ('v', 'm') and pg_get_viewdef(c.oid) ~ ${ANY}
       ) s;
       rollback;
     `);
     expect(failed).toBe("");
-    expect(out.split("\n")).toContain("3");
+    expect(out.split("\n")).toContain("6");
   });
 
   it("what stage 1 re-created reads the caller through app_uid() and app_role(), and auth.* nowhere", () => {

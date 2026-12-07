@@ -192,7 +192,11 @@ describe("unit_renewals.recorded_by is set in the database from the caller", () 
     }
   });
 
-  it("it is emptied when that user's account is deleted, and only then", async () => {
+  // Until PR 2b (20261217000100) the key was `on delete set null` and the
+  // account's removal emptied the column. Now it points at platform.users,
+  // `on delete no action`: a user named here has history, so the account's
+  // removal wipes and disables our row (D4) and the renewal keeps its name.
+  it("it keeps its name when that user's account is deleted (the user is disabled, PR 2b)", async () => {
     const temp: TestUser = await createUser("followups-temp");
     const member = await service
       .from("memberships")
@@ -214,7 +218,12 @@ describe("unit_renewals.recorded_by is set in the database from the caller", () 
         .eq("id", added.data!.id),
     );
     expect(after.error).toBeNull();
-    expect(after.data?.recorded_by).toBeNull();
+    expect(after.data?.recorded_by).toBe(temp.id);
+    expect(
+      sql(
+        `select (email is null) || ' ' || (disabled_at is not null) from platform.users where id = '${temp.id}';`,
+      ).out,
+    ).toBe("t t");
   });
 });
 
