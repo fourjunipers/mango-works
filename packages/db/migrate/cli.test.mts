@@ -10,8 +10,16 @@ const REPO = join(import.meta.dirname, "../../..");
 
 function cli(args: string[], env: Record<string, string> = {}) {
   // Only what the runner reads, so the developer's own variables never leak in.
-  const base: Record<string, string> = { PATH: process.env.PATH ?? "", SYSTEMROOT: process.env.SYSTEMROOT ?? "" };
-  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: REPO, env: { ...base, ...env }, encoding: "utf8", timeout: 30_000 });
+  const base: Record<string, string> = {
+    PATH: process.env.PATH ?? "",
+    SYSTEMROOT: process.env.SYSTEMROOT ?? "",
+  };
+  const r = spawnSync(process.execPath, [CLI, ...args], {
+    cwd: REPO,
+    env: { ...base, ...env },
+    encoding: "utf8",
+    timeout: 30_000,
+  });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -22,12 +30,15 @@ describe("the command line", () => {
     expect(r.out).toMatch(/--target/);
   });
 
-  it.each([["--target"], ["--target", "supabase"], ["--target=production"], ["--dry-run"], ["--target", "local", "--force"]])(
-    "%j: refused",
-    (...args) => {
-      expect(cli(args).code).toBe(2);
-    },
-  );
+  it.each([
+    ["--target"],
+    ["--target", "supabase"],
+    ["--target=production"],
+    ["--dry-run"],
+    ["--target", "local", "--force"],
+  ])("%j: refused", (...args) => {
+    expect(cli(args).code).toBe(2);
+  });
 
   it("a Supabase address is refused before connecting, and never printed", () => {
     const secret = "pw-should-never-print";
@@ -46,7 +57,10 @@ describe("the command line", () => {
   });
 
   it("live is refused when this checkout is not on main", () => {
-    const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim();
+    const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: REPO,
+      encoding: "utf8",
+    }).trim();
     const r = cli(["--target", "live"]);
     expect(r.code).toBe(1);
     if (branch !== "main") expect(r.out).toMatch(/live runs only from main/);
@@ -55,8 +69,16 @@ describe("the command line", () => {
   it("checksums lists every migration with its version, name and checksum", () => {
     const r = cli(["checksums"]);
     expect(r.code).toBe(0);
-    const list = JSON.parse(r.out) as { version: string; name: string; checksum: string }[];
+    const list = JSON.parse(r.out) as {
+      version: string;
+      name: string;
+      checksum: string;
+    }[];
     expect(list.length).toBeGreaterThanOrEqual(87);
-    expect(list[0]).toEqual({ version: expect.stringMatching(/^\d{14}$/), name: expect.any(String), checksum: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(list[0]).toEqual({
+      version: expect.stringMatching(/^\d{14}$/),
+      name: expect.any(String),
+      checksum: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
   });
 });

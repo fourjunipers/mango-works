@@ -6,7 +6,11 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertLiveOnMain, parseTarget, refuseSupabaseHost } from "./targets.mts";
+import {
+  assertLiveOnMain,
+  parseTarget,
+  refuseSupabaseHost,
+} from "./targets.mts";
 
 const NEON_HOST = "ep-cool-darkness-a1b2c3d4.ap-southeast-1.aws.neon.tech";
 const neonEnv = (url: string, prefix = "NEON_STAGING") => ({
@@ -36,33 +40,62 @@ describe("Supabase hosts are refused", () => {
     expect(() => refuseSupabaseHost(host)).toThrow(/Supabase/);
   });
 
-  it.each(["localhost", "127.0.0.1", NEON_HOST])("lets %s through this check", (host) => {
-    expect(() => refuseSupabaseHost(host)).not.toThrow();
-  });
+  it.each(["localhost", "127.0.0.1", NEON_HOST])(
+    "lets %s through this check",
+    (host) => {
+      expect(() => refuseSupabaseHost(host)).not.toThrow();
+    },
+  );
 
   it.each([
-    ["staging", "NEON_STAGING", "postgresql://u:secret@db.abc.supabase.co:5432/postgres"],
-    ["live", "NEON_LIVE", "postgresql://u:secret@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres"],
-    ["staging", "NEON_STAGING", "postgresql://u:secret@x/postgres?host=db.abc.supabase.co"],
-    ["staging", "NEON_STAGING", "postgresql://u:secret@DB.ABC.SUPABASE.CO./postgres"],
+    [
+      "staging",
+      "NEON_STAGING",
+      "postgresql://u:secret@db.abc.supabase.co:5432/postgres",
+    ],
+    [
+      "live",
+      "NEON_LIVE",
+      "postgresql://u:secret@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres",
+    ],
+    [
+      "staging",
+      "NEON_STAGING",
+      "postgresql://u:secret@x/postgres?host=db.abc.supabase.co",
+    ],
+    [
+      "staging",
+      "NEON_STAGING",
+      "postgresql://u:secret@DB.ABC.SUPABASE.CO./postgres",
+    ],
   ])("as a %s target", (name, prefix, url) => {
     expect(() => parseTarget(name, neonEnv(url, prefix))).toThrow(/Supabase/);
   });
 
   it("as a local target", () => {
     expect(() =>
-      parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: "postgresql://u:secret@db.abc.supabase.co:5432/postgres" }),
+      parseTarget("local", {
+        MIGRATE_LOCAL_DATABASE_URL:
+          "postgresql://u:secret@db.abc.supabase.co:5432/postgres",
+      }),
     ).toThrow(/Supabase/);
   });
 });
 
 describe("a target", () => {
-  it.each([undefined, "", "supabase", "production", "LOCAL"])("must be named local, staging or live (not %j)", (name) => {
-    expect(() => parseTarget(name, {})).toThrow(/target/);
-  });
+  it.each([undefined, "", "supabase", "production", "LOCAL"])(
+    "must be named local, staging or live (not %j)",
+    (name) => {
+      expect(() => parseTarget(name, {})).toThrow(/target/);
+    },
+  );
 
   it("local is loopback only", () => {
-    expect(parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: "postgresql://u:p@127.0.0.1:55017/mw" })).toMatchObject({
+    expect(
+      parseTarget("local", {
+        MIGRATE_LOCAL_DATABASE_URL: "postgresql://u:p@127.0.0.1:55017/mw",
+      }),
+    ).toMatchObject({
       name: "local",
       kind: "local",
       host: "127.0.0.1",
@@ -70,16 +103,27 @@ describe("a target", () => {
       database: "mw",
     });
     for (const host of ["10.0.0.5", "example.com", NEON_HOST])
-      expect(() => parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: `postgresql://u:p@${host}/mw` })).toThrow(/loopback/);
+      expect(() =>
+        parseTarget("local", {
+          MIGRATE_LOCAL_DATABASE_URL: `postgresql://u:p@${host}/mw`,
+        }),
+      ).toThrow(/loopback/);
   });
 
   it("needs its connection named, with a host", () => {
-    expect(() => parseTarget("local", {})).toThrow(/MIGRATE_LOCAL_DATABASE_URL/);
-    expect(() => parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: "postgresql:///mw" })).toThrow(/host/);
+    expect(() => parseTarget("local", {})).toThrow(
+      /MIGRATE_LOCAL_DATABASE_URL/,
+    );
+    expect(() =>
+      parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: "postgresql:///mw" }),
+    ).toThrow(/host/);
   });
 
   it("a Neon target reads its four settings", () => {
-    const t = parseTarget("staging", neonEnv(`postgresql://owner:secret@${NEON_HOST}/neondb?sslmode=require`));
+    const t = parseTarget(
+      "staging",
+      neonEnv(`postgresql://owner:secret@${NEON_HOST}/neondb?sslmode=require`),
+    );
     expect(t).toMatchObject({
       name: "staging",
       kind: "neon",
@@ -95,8 +139,14 @@ describe("a target", () => {
         endpointId: "ep-cool-darkness-a1b2c3d4",
       },
     });
-    expect(t.secrets).toEqual(expect.arrayContaining(["secret", "napi_test_key_123"]));
-    for (const key of ["NEON_STAGING_API_KEY", "NEON_STAGING_PROJECT_ID", "NEON_STAGING_BRANCH_ID"]) {
+    expect(t.secrets).toEqual(
+      expect.arrayContaining(["secret", "napi_test_key_123"]),
+    );
+    for (const key of [
+      "NEON_STAGING_API_KEY",
+      "NEON_STAGING_PROJECT_ID",
+      "NEON_STAGING_BRANCH_ID",
+    ]) {
       const env = neonEnv(`postgresql://owner:secret@${NEON_HOST}/neondb`);
       delete env[key];
       expect(() => parseTarget("staging", env)).toThrow(key);
@@ -105,39 +155,75 @@ describe("a target", () => {
 
   it("a Neon target is a Neon host", () => {
     for (const host of ["127.0.0.1", "example.com", "neon.tech.example.com"])
-      expect(() => parseTarget("staging", neonEnv(`postgresql://u:p@${host}/neondb`))).toThrow(/neon\.tech/);
+      expect(() =>
+        parseTarget("staging", neonEnv(`postgresql://u:p@${host}/neondb`)),
+      ).toThrow(/neon\.tech/);
   });
 
   it("a Neon target is the direct connection, never the pooler", () => {
-    const pooled = NEON_HOST.replace("ep-cool-darkness-a1b2c3d4", "ep-cool-darkness-a1b2c3d4-pooler");
-    expect(() => parseTarget("live", neonEnv(`postgresql://u:p@${pooled}/neondb`, "NEON_LIVE"))).toThrow(/pooler/);
+    const pooled = NEON_HOST.replace(
+      "ep-cool-darkness-a1b2c3d4",
+      "ep-cool-darkness-a1b2c3d4-pooler",
+    );
+    expect(() =>
+      parseTarget(
+        "live",
+        neonEnv(`postgresql://u:p@${pooled}/neondb`, "NEON_LIVE"),
+      ),
+    ).toThrow(/pooler/);
   });
 
   it("Neon's API address may be changed only to a loopback address (the tests' fake server)", () => {
-    const env = { ...neonEnv(`postgresql://u:p@${NEON_HOST}/neondb`), NEON_API_BASE: "http://127.0.0.1:4010/api/v2" };
-    expect(parseTarget("staging", env).neon!.apiBase).toBe("http://127.0.0.1:4010/api/v2");
-    expect(() => parseTarget("staging", { ...env, NEON_API_BASE: "https://evil.example.com/api/v2" })).toThrow(/NEON_API_BASE/);
+    const env = {
+      ...neonEnv(`postgresql://u:p@${NEON_HOST}/neondb`),
+      NEON_API_BASE: "http://127.0.0.1:4010/api/v2",
+    };
+    expect(parseTarget("staging", env).neon!.apiBase).toBe(
+      "http://127.0.0.1:4010/api/v2",
+    );
+    expect(() =>
+      parseTarget("staging", {
+        ...env,
+        NEON_API_BASE: "https://evil.example.com/api/v2",
+      }),
+    ).toThrow(/NEON_API_BASE/);
   });
 
   it("staging settings never serve live", () => {
-    expect(() => parseTarget("live", neonEnv(`postgresql://u:p@${NEON_HOST}/neondb`, "NEON_STAGING"))).toThrow(/NEON_LIVE_DATABASE_URL/);
+    expect(() =>
+      parseTarget(
+        "live",
+        neonEnv(`postgresql://u:p@${NEON_HOST}/neondb`, "NEON_STAGING"),
+      ),
+    ).toThrow(/NEON_LIVE_DATABASE_URL/);
   });
 });
 
 describe("live is refused unless the checkout is on main", () => {
-  function repo(branch: string, { dirty = false, detached = false } = {}): string {
+  function repo(
+    branch: string,
+    { dirty = false, detached = false } = {},
+  ): string {
     const dir = mkdtempSync(join(tmpdir(), "mw-migrate-git-"));
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: dir, stdio: "pipe" });
     git("init", "-q", "-b", "main");
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "test");
     mkdirSync(join(dir, "supabase/migrations"), { recursive: true });
-    writeFileSync(join(dir, "supabase/migrations/20260101000100_a.sql"), "select 1;\n");
+    writeFileSync(
+      join(dir, "supabase/migrations/20260101000100_a.sql"),
+      "select 1;\n",
+    );
     git("add", ".");
     git("commit", "-q", "-m", "one");
     if (branch !== "main") git("checkout", "-q", "-b", branch);
     if (detached) git("checkout", "-q", "--detach");
-    if (dirty) writeFileSync(join(dir, "supabase/migrations/20260101000200_b.sql"), "select 2;\n");
+    if (dirty)
+      writeFileSync(
+        join(dir, "supabase/migrations/20260101000200_b.sql"),
+        "select 2;\n",
+      );
     return dir;
   }
 
@@ -146,15 +232,21 @@ describe("live is refused unless the checkout is on main", () => {
   });
 
   it("on another branch: refused", () => {
-    expect(() => assertLiveOnMain("live", repo("platform/some-branch"))).toThrow(/live runs only from main/);
+    expect(() =>
+      assertLiveOnMain("live", repo("platform/some-branch")),
+    ).toThrow(/live runs only from main/);
   });
 
   it("detached: refused", () => {
-    expect(() => assertLiveOnMain("live", repo("main", { detached: true }))).toThrow(/live runs only from main/);
+    expect(() =>
+      assertLiveOnMain("live", repo("main", { detached: true })),
+    ).toThrow(/live runs only from main/);
   });
 
   it("on main with a migration that is not committed: refused", () => {
-    expect(() => assertLiveOnMain("live", repo("main", { dirty: true }))).toThrow(/commit/);
+    expect(() =>
+      assertLiveOnMain("live", repo("main", { dirty: true })),
+    ).toThrow(/commit/);
   });
 
   it("staging and local may run from any branch", () => {

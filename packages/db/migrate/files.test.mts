@@ -6,13 +6,20 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { asCommitted, checksum, mergeFolders, readBaseline, readFolder } from "./files.mts";
+import {
+  asCommitted,
+  checksum,
+  mergeFolders,
+  readBaseline,
+  readFolder,
+} from "./files.mts";
 
 const REPO = join(import.meta.dirname, "../../..");
 
 function folder(files: Record<string, string | Buffer>): string {
   const dir = mkdtempSync(join(tmpdir(), "mw-migrate-"));
-  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+  for (const [name, body] of Object.entries(files))
+    writeFileSync(join(dir, name), body);
   return dir;
 }
 
@@ -39,14 +46,20 @@ describe("checksums", () => {
   });
 
   it("drops no byte-order mark silently: a BOM is a change", () => {
-    expect(checksum(asCommitted(Buffer.from("﻿select 1;")))).not.toBe(checksum("select 1;"));
+    expect(checksum(asCommitted(Buffer.from("﻿select 1;")))).not.toBe(
+      checksum("select 1;"),
+    );
   });
 
   it("every migration git holds is stored with LF endings, so normalising CRLF gives git's bytes", () => {
-    const out = execFileSync("git", ["ls-files", "--eol", "supabase/migrations", "supabase/neon-only"], {
-      cwd: REPO,
-      encoding: "utf8",
-    });
+    const out = execFileSync(
+      "git",
+      ["ls-files", "--eol", "supabase/migrations", "supabase/neon-only"],
+      {
+        cwd: REPO,
+        encoding: "utf8",
+      },
+    );
     const rows = out.trim().split("\n").filter(Boolean);
     expect(rows.length).toBeGreaterThanOrEqual(87);
     for (const row of rows) expect(row, row).toMatch(/^i\/(lf|none)\s/);
@@ -70,25 +83,35 @@ describe("reading a folder", () => {
   });
 
   it("a missing folder is empty", () => {
-    expect(readFolder(join(tmpdir(), "mw-migrate-no-such-folder"), "neon-only")).toEqual([]);
+    expect(
+      readFolder(join(tmpdir(), "mw-migrate-no-such-folder"), "neon-only"),
+    ).toEqual([]);
   });
 
-  it.each(["2026010100010_short.sql", "20260101000100-dash.sql", "20260101000100_Upper.sql", "20260101000100_.sql", "x.sql"])(
-    "refuses a .sql file named %s",
-    (name) => {
-      const dir = folder({ [name]: "select 1;" });
-      expect(() => readFolder(dir, "migrations")).toThrow(/name/);
-    },
-  );
+  it.each([
+    "2026010100010_short.sql",
+    "20260101000100-dash.sql",
+    "20260101000100_Upper.sql",
+    "20260101000100_.sql",
+    "x.sql",
+  ])("refuses a .sql file named %s", (name) => {
+    const dir = folder({ [name]: "select 1;" });
+    expect(() => readFolder(dir, "migrations")).toThrow(/name/);
+  });
 
   it("reads every file in supabase/migrations", () => {
-    expect(readFolder(join(REPO, "supabase/migrations"), "migrations").length).toBeGreaterThanOrEqual(87);
+    expect(
+      readFolder(join(REPO, "supabase/migrations"), "migrations").length,
+    ).toBeGreaterThanOrEqual(87);
   });
 });
 
 describe("merging the two folders", () => {
   it("one sequence by timestamp", () => {
-    const a = readFolder(folder({ "20260101000100_a.sql": "1", "20260101000300_c.sql": "3" }), "migrations");
+    const a = readFolder(
+      folder({ "20260101000100_a.sql": "1", "20260101000300_c.sql": "3" }),
+      "migrations",
+    );
     const b = readFolder(folder({ "20260101000200_b.sql": "2" }), "neon-only");
     expect(mergeFolders(a, b).map((f) => `${f.version}:${f.folder}`)).toEqual([
       "20260101000100:migrations",
@@ -115,23 +138,45 @@ describe("the baseline", () => {
       "rows.sql": "insert into a values (1);\n",
       "baseline.json": JSON.stringify({
         files: ["schema.sql", "rows.sql"],
-        superseded: [{ version: "20260101000100", name: "a", checksum: "0".repeat(64) }],
+        superseded: [
+          { version: "20260101000100", name: "a", checksum: "0".repeat(64) },
+        ],
       }),
     });
     const b = readBaseline(dir)!;
-    expect(b.files.map((f) => f.sql)).toEqual(["create table a (id int);\n", "insert into a values (1);\n"]);
-    expect(b.superseded).toEqual([{ version: "20260101000100", name: "a", checksum: "0".repeat(64) }]);
+    expect(b.files.map((f) => f.sql)).toEqual([
+      "create table a (id int);\n",
+      "insert into a values (1);\n",
+    ]);
+    expect(b.superseded).toEqual([
+      { version: "20260101000100", name: "a", checksum: "0".repeat(64) },
+    ]);
     expect(b.checksum).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it.each([
     ["no files", { files: [], superseded: [] }],
-    ["a bad version", { files: ["schema.sql"], superseded: [{ version: "1", name: "a", checksum: "0".repeat(64) }] }],
-    ["a bad checksum", { files: ["schema.sql"], superseded: [{ version: "20260101000100", name: "a", checksum: "x" }] }],
+    [
+      "a bad version",
+      {
+        files: ["schema.sql"],
+        superseded: [{ version: "1", name: "a", checksum: "0".repeat(64) }],
+      },
+    ],
+    [
+      "a bad checksum",
+      {
+        files: ["schema.sql"],
+        superseded: [{ version: "20260101000100", name: "a", checksum: "x" }],
+      },
+    ],
     ["a missing file", { files: ["nope.sql"], superseded: [] }],
     ["a path outside", { files: ["../schema.sql"], superseded: [] }],
   ])("refuses a manifest with %s", (_label, manifest) => {
-    const dir = folder({ "schema.sql": "select 1;", "baseline.json": JSON.stringify(manifest) });
+    const dir = folder({
+      "schema.sql": "select 1;",
+      "baseline.json": JSON.stringify(manifest),
+    });
     expect(() => readBaseline(dir)).toThrow(/baseline.json/);
   });
 

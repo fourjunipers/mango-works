@@ -1,8 +1,5 @@
 {
-  "files": [
-    "schema.sql",
-    "rows.sql"
-  ],
+  "files": ["schema.sql", "rows.sql"],
   "superseded": [
     {
       "version": "20260101000100",

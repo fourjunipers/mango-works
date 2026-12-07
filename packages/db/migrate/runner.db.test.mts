@@ -9,7 +9,17 @@ import { describe, expect, it } from "vitest";
 import { checksum } from "./files.mts";
 import { neonRefresh } from "./refresh.mts";
 import { HISTORY_SCHEMA, LOCK_KEY, run } from "./runner.mts";
-import { adminUrl, fakeNeon, folders, freshDatabase, history, options, query, tableExists, withClient } from "./test-helpers.mts";
+import {
+  adminUrl,
+  fakeNeon,
+  folders,
+  freshDatabase,
+  history,
+  options,
+  query,
+  tableExists,
+  withClient,
+} from "./test-helpers.mts";
 
 const FIXTURE = join(import.meta.dirname, "fixtures");
 
@@ -25,25 +35,50 @@ describe("applying files", () => {
   it("applies each file once, in order, with its history row", async () => {
     const db = await freshDatabase();
     const f = folders();
-    f.write("20260101000100_a.sql", "create table log (n serial primary key, what text);\ninsert into log (what) values ('a');\n");
+    f.write(
+      "20260101000100_a.sql",
+      "create table log (n serial primary key, what text);\ninsert into log (what) values ('a');\n",
+    );
     f.write("20260101000200_b.sql", "insert into log (what) values ('b');\n");
     const r = await run(options(db.target, f));
     expect(r.applied).toEqual(["20260101000100_a", "20260101000200_b"]);
-    expect(await query(db.url, "select what from log order by n")).toEqual([{ what: "a" }, { what: "b" }]);
+    expect(await query(db.url, "select what from log order by n")).toEqual([
+      { what: "a" },
+      { what: "b" },
+    ]);
     expect(await history(db.url)).toEqual([
-      { version: "20260101000100", name: "a", folder: "migrations", via: "file", checksum: checksum("create table log (n serial primary key, what text);\ninsert into log (what) values ('a');\n") },
-      { version: "20260101000200", name: "b", folder: "migrations", via: "file", checksum: checksum("insert into log (what) values ('b');\n") },
+      {
+        version: "20260101000100",
+        name: "a",
+        folder: "migrations",
+        via: "file",
+        checksum: checksum(
+          "create table log (n serial primary key, what text);\ninsert into log (what) values ('a');\n",
+        ),
+      },
+      {
+        version: "20260101000200",
+        name: "b",
+        folder: "migrations",
+        via: "file",
+        checksum: checksum("insert into log (what) values ('b');\n"),
+      },
     ]);
   });
 
   it("a file run twice writes once", async () => {
     const db = await freshDatabase();
     const f = folders();
-    f.write("20260101000100_a.sql", "create table log (what text);\ninsert into log values ('a');\n");
+    f.write(
+      "20260101000100_a.sql",
+      "create table log (what text);\ninsert into log values ('a');\n",
+    );
     await run(options(db.target, f));
     const again = await run(options(db.target, f));
     expect(again.applied).toEqual([]);
-    expect(await query(db.url, "select count(*)::int as n from log")).toEqual([{ n: 1 }]);
+    expect(await query(db.url, "select count(*)::int as n from log")).toEqual([
+      { n: 1 },
+    ]);
     expect(await history(db.url)).toHaveLength(1);
   });
 
@@ -53,7 +88,9 @@ describe("applying files", () => {
     f.write("20260101000100_a.sql", "create table log (what text);\n");
     await run(options(db.target, f));
     f.write("20260101000200_b.sql", "insert into log values ('b');\n");
-    expect((await run(options(db.target, f))).applied).toEqual(["20260101000200_b"]);
+    expect((await run(options(db.target, f))).applied).toEqual([
+      "20260101000200_b",
+    ]);
   });
 });
 
@@ -62,24 +99,35 @@ describe("one transaction per file, its history row inside it", () => {
     const db = await freshDatabase();
     const f = folders();
     f.write("20260101000100_a.sql", "create table kept (id int);\n");
-    f.write("20260101000200_b.sql", "create table half (id int);\ninsert into half values (1);\nselect 1/0;\n");
+    f.write(
+      "20260101000200_b.sql",
+      "create table half (id int);\ninsert into half values (1);\nselect 1/0;\n",
+    );
     f.write("20260101000300_c.sql", "create table never (id int);\n");
     const err = await failed(run(options(db.target, f)));
     expect(err.message).toContain("20260101000200_b");
     expect(await tableExists(db.url, "kept")).toBe(true);
     expect(await tableExists(db.url, "half")).toBe(false);
     expect(await tableExists(db.url, "never")).toBe(false);
-    expect((await history(db.url)).map((h) => h.version)).toEqual(["20260101000100"]);
+    expect((await history(db.url)).map((h) => h.version)).toEqual([
+      "20260101000100",
+    ]);
 
     f.write("20260101000200_b.sql", "create table half (id int);\n");
-    expect((await run(options(db.target, f))).applied).toEqual(["20260101000200_b", "20260101000300_c"]);
+    expect((await run(options(db.target, f))).applied).toEqual([
+      "20260101000200_b",
+      "20260101000300_c",
+    ]);
   });
 
   it("a file with its own begin or commit is refused before anything runs", async () => {
     const db = await freshDatabase();
     const f = folders();
     f.write("20260101000100_a.sql", "create table a (id int);\n");
-    f.write("20260101000200_b.sql", "create table b (id int);\ncommit;\ncreate table c (id int);\n");
+    f.write(
+      "20260101000200_b.sql",
+      "create table b (id int);\ncommit;\ncreate table c (id int);\n",
+    );
     const err = await failed(run(options(db.target, f)));
     expect(err.message).toMatch(/20260101000200_b.*line 2.*commit/s);
     expect(await tableExists(db.url, "a")).toBe(false);
@@ -89,7 +137,10 @@ describe("one transaction per file, its history row inside it", () => {
   it("a statement that cannot run in a transaction is refused by Postgres, and leaves nothing", async () => {
     const db = await freshDatabase();
     const f = folders();
-    f.write("20260101000100_a.sql", "create table t (id int);\ncreate index concurrently t_id on t (id);\n");
+    f.write(
+      "20260101000100_a.sql",
+      "create table t (id int);\ncreate index concurrently t_id on t (id);\n",
+    );
     const err = await failed(run(options(db.target, f)));
     expect(err.message).toMatch(/cannot run inside a transaction block/);
     expect(await tableExists(db.url, "t")).toBe(false);
@@ -99,13 +150,18 @@ describe("one transaction per file, its history row inside it", () => {
   it("a connection lost in the middle of a file leaves nothing, and the next run applies it", async () => {
     const db = await freshDatabase();
     const f = folders();
-    f.write("20260101000100_a.sql", "create table lost (id int);\nselect pg_terminate_backend(pg_backend_pid());\n");
+    f.write(
+      "20260101000100_a.sql",
+      "create table lost (id int);\nselect pg_terminate_backend(pg_backend_pid());\n",
+    );
     await failed(run(options(db.target, f)));
     expect(await tableExists(db.url, "lost")).toBe(false);
     expect(await history(db.url)).toEqual([]);
 
     f.write("20260101000100_a.sql", "create table lost (id int);\n");
-    expect((await run(options(db.target, f))).applied).toEqual(["20260101000100_a"]);
+    expect((await run(options(db.target, f))).applied).toEqual([
+      "20260101000100_a",
+    ]);
   });
 });
 
@@ -122,7 +178,11 @@ describe("a fresh session per file", () => {
       "insert into public.seen select current_setting('search_path'), current_setting('app.x', true), current_setting('timezone');\n",
     );
     await run(options(db.target, f));
-    const [row] = await query<{ search_path: string; x: string | null; tz: string }>(db.url, "select * from seen");
+    const [row] = await query<{
+      search_path: string;
+      x: string | null;
+      tz: string;
+    }>(db.url, "select * from seen");
     expect(row.search_path).toBe('"$user", public');
     expect(row.x).toBeNull();
     expect(row.tz).not.toBe("Pacific/Chatham");
@@ -154,9 +214,15 @@ describe("checksums", () => {
   it("applies the bytes as git stores them: a CRLF checkout writes no CR into a function body", async () => {
     const db = await freshDatabase();
     const f = folders();
-    f.write("20260101000100_a.sql", "create function f() returns int language sql as $$\r\n  select 1\r\n$$;\r\n");
+    f.write(
+      "20260101000100_a.sql",
+      "create function f() returns int language sql as $$\r\n  select 1\r\n$$;\r\n",
+    );
     await run(options(db.target, f));
-    const [r] = await query<{ src: string }>(db.url, "select prosrc as src from pg_proc where proname = 'f'");
+    const [r] = await query<{ src: string }>(
+      db.url,
+      "select prosrc as src from pg_proc where proname = 'f'",
+    );
     expect(r.src).toBe("\n  select 1\n");
   });
 
@@ -166,7 +232,9 @@ describe("checksums", () => {
     f.write("20260101000100_a.sql", "select 1;\n");
     await run(options(db.target, f));
     f.remove("20260101000100_a.sql");
-    expect((await failed(run(options(db.target, f)))).message).toMatch(/20260101000100.*missing/s);
+    expect((await failed(run(options(db.target, f)))).message).toMatch(
+      /20260101000100.*missing/s,
+    );
   });
 
   it("an applied file renamed is refused", async () => {
@@ -176,7 +244,9 @@ describe("checksums", () => {
     await run(options(db.target, f));
     f.remove("20260101000100_a.sql");
     f.write("20260101000100_b.sql", "select 1;\n");
-    expect((await failed(run(options(db.target, f)))).message).toMatch(/20260101000100/);
+    expect((await failed(run(options(db.target, f)))).message).toMatch(
+      /20260101000100/,
+    );
   });
 });
 
@@ -197,13 +267,32 @@ describe("order", () => {
   it("Neon-only files are merged with supabase/migrations by timestamp", async () => {
     const db = await freshDatabase();
     const f = folders();
-    f.write("20260101000100_a.sql", "create table log (n serial, what text);\ninsert into log (what) values ('a');\n");
+    f.write(
+      "20260101000100_a.sql",
+      "create table log (n serial, what text);\ninsert into log (what) values ('a');\n",
+    );
     f.write("20260101000300_c.sql", "insert into log (what) values ('c');\n");
-    f.write("20260101000200_b.sql", "insert into log (what) values ('b, neon only');\n", "neon-only");
+    f.write(
+      "20260101000200_b.sql",
+      "insert into log (what) values ('b, neon only');\n",
+      "neon-only",
+    );
     const r = await run(options(db.target, f));
-    expect(r.applied).toEqual(["20260101000100_a", "20260101000200_b", "20260101000300_c"]);
-    expect((await query(db.url, "select what from log order by n")).map((x) => x.what)).toEqual(["a", "b, neon only", "c"]);
-    expect((await history(db.url)).map((h) => h.folder)).toEqual(["migrations", "neon-only", "migrations"]);
+    expect(r.applied).toEqual([
+      "20260101000100_a",
+      "20260101000200_b",
+      "20260101000300_c",
+    ]);
+    expect(
+      (await query(db.url, "select what from log order by n")).map(
+        (x) => x.what,
+      ),
+    ).toEqual(["a", "b, neon only", "c"]);
+    expect((await history(db.url)).map((h) => h.folder)).toEqual([
+      "migrations",
+      "neon-only",
+      "migrations",
+    ]);
   });
 
   it("a Neon-only file older than the newest applied one is refused too", async () => {
@@ -250,7 +339,14 @@ describe("the refresh", () => {
     let status = 500;
     const neon = await fakeNeon(() => ({ status, body: {} }));
     try {
-      const api = { apiBase: neon.apiBase, apiKey: "napi_k", projectId: "p", branchId: "b", database: db.name, endpointId: "ep-x" };
+      const api = {
+        apiBase: neon.apiBase,
+        apiKey: "napi_k",
+        projectId: "p",
+        branchId: "b",
+        database: db.name,
+        endpointId: "ep-x",
+      };
       const refresh = () => neonRefresh(api);
       const err = await failed(run(options(db.target, f, { refresh })));
       expect(err.message).toMatch(/refresh/i);
@@ -271,7 +367,9 @@ describe("the refresh", () => {
     const f = folders();
     f.write("20260101000100_a.sql", "select 1/0;\n");
     let calls = 0;
-    await failed(run(options(db.target, f, { refresh: async () => void calls++ })));
+    await failed(
+      run(options(db.target, f, { refresh: async () => void calls++ })),
+    );
     expect(calls).toBe(0);
   });
 });
@@ -280,7 +378,10 @@ describe("one runner at a time", () => {
   it("a second runner waits for the first, then finds nothing to do", async () => {
     const db = await freshDatabase();
     const f = folders();
-    f.write("20260101000100_a.sql", "create table log (what text);\ninsert into log values ('a');\nselect pg_sleep(2);\n");
+    f.write(
+      "20260101000100_a.sql",
+      "create table log (what text);\ninsert into log values ('a');\nselect pg_sleep(2);\n",
+    );
     const first = run(options(db.target, f));
     // Wait until the first holds the lock.
     for (let i = 0; i < 100; i++) {
@@ -298,7 +399,9 @@ describe("one runner at a time", () => {
     expect(a.applied).toEqual(["20260101000100_a"]);
     expect(b.applied).toEqual([]);
     expect(lines.join("\n")).toMatch(/waiting/);
-    expect(await query(db.url, "select count(*)::int as n from log")).toEqual([{ n: 1 }]);
+    expect(await query(db.url, "select count(*)::int as n from log")).toEqual([
+      { n: 1 },
+    ]);
   });
 
   it("a second runner gives up after its lock wait, having changed nothing", async () => {
@@ -307,7 +410,9 @@ describe("one runner at a time", () => {
     f.write("20260101000100_a.sql", "select 1;\n");
     await withClient(db.url, async (holder) => {
       await holder.query("select pg_advisory_lock($1)", [LOCK_KEY]);
-      const err = await failed(run(options(db.target, f, { lockTimeoutMs: 300 })));
+      const err = await failed(
+        run(options(db.target, f, { lockTimeoutMs: 300 })),
+      );
       expect(err.message).toMatch(/lock/);
     });
     expect(await tableExists(db.url, `${HISTORY_SCHEMA}.applied`)).toBe(false);
@@ -334,7 +439,9 @@ describe("the history table", () => {
     f.write("20260101000100_a.sql", "select 1;\n");
     await run(options(db.target, f));
     expect(HISTORY_SCHEMA).toBe("migration_history");
-    expect(["public", "platform", "platform_private"]).not.toContain(HISTORY_SCHEMA);
+    expect(["public", "platform", "platform_private"]).not.toContain(
+      HISTORY_SCHEMA,
+    );
     const role = `nobody_${db.name}`;
     await query(adminUrl(), `create role ${role}`);
     try {
@@ -358,12 +465,27 @@ describe("the dry run", () => {
     f.write("20260101000200_b.sql", "select 1;\n", "neon-only");
     let calls = 0;
     const lines: string[] = [];
-    const r = await run(options(db.target, f, { dryRun: true, log: (l) => lines.push(l), refresh: async () => void calls++ }));
-    expect(r.plan).toEqual(["apply 20260101000100_a (migrations)", "apply 20260101000200_b (neon-only)", "refresh"]);
+    const r = await run(
+      options(db.target, f, {
+        dryRun: true,
+        log: (l) => lines.push(l),
+        refresh: async () => void calls++,
+      }),
+    );
+    expect(r.plan).toEqual([
+      "apply 20260101000100_a (migrations)",
+      "apply 20260101000200_b (neon-only)",
+      "refresh",
+    ]);
     expect(r.applied).toEqual([]);
     expect(calls).toBe(0);
     expect(lines.join("\n")).toMatch(/dry run/i);
-    expect(await query(db.url, "select nspname from pg_namespace where nspname = 'migration_history'")).toEqual([]);
+    expect(
+      await query(
+        db.url,
+        "select nspname from pg_namespace where nspname = 'migration_history'",
+      ),
+    ).toEqual([]);
     expect(await tableExists(db.url, "a")).toBe(false);
   });
 
@@ -383,7 +505,9 @@ describe("the dry run", () => {
     const db = await freshDatabase();
     const f = folders();
     f.write("20260101000100_a.sql", "commit;\n");
-    await expect(run(options(db.target, f, { dryRun: true }))).rejects.toThrow(/commit/);
+    await expect(run(options(db.target, f, { dryRun: true }))).rejects.toThrow(
+      /commit/,
+    );
   });
 });
 
@@ -406,10 +530,17 @@ describe("the baseline", () => {
       ["20260101000200", "baseline"],
       ["20260101000300", "file"],
     ]);
-    expect(await query(db.url, "select id from items order by id")).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    expect(await query(db.url, "select id from items order by id")).toEqual([
+      { id: 1 },
+      { id: 2 },
+      { id: 3 },
+    ]);
     // The superseded files were never run: they name auth.users, which plain Postgres has not.
     expect(await tableExists(db.url, "profiles")).toBe(false);
-    const [b] = await query<{ n: number }>(db.url, "select count(*)::int as n from migration_history.baseline");
+    const [b] = await query<{ n: number }>(
+      db.url,
+      "select count(*)::int as n from migration_history.baseline",
+    );
     expect(b.n).toBe(1);
   });
 
@@ -418,8 +549,14 @@ describe("the baseline", () => {
     const f = fixture();
     await run(options(db.target, f, { requireBaseline: true }));
     const h = await history(db.url);
-    const file = readFileSync(join(FIXTURE, "migrations/20260101000100_items.sql"));
-    expect(h[0]).toMatchObject({ name: "items", folder: "migrations", checksum: checksum(file.toString("utf8")) });
+    const file = readFileSync(
+      join(FIXTURE, "migrations/20260101000100_items.sql"),
+    );
+    expect(h[0]).toMatchObject({
+      name: "items",
+      folder: "migrations",
+      checksum: checksum(file.toString("utf8")),
+    });
   });
 
   it("is not loaded again on a database with history", async () => {
@@ -433,8 +570,17 @@ describe("the baseline", () => {
   it("is refused when a superseded file's checksum differs from the list", async () => {
     const db = await freshDatabase();
     const f = fixture();
-    f.write("20260101000200_profiles.sql", readFileSync(join(f.migrationsDir, "20260101000200_profiles.sql"), "utf8") + "-- edited\n");
-    expect((await failed(run(options(db.target, f, { requireBaseline: true })))).message).toMatch(/20260101000200/);
+    f.write(
+      "20260101000200_profiles.sql",
+      readFileSync(
+        join(f.migrationsDir, "20260101000200_profiles.sql"),
+        "utf8",
+      ) + "-- edited\n",
+    );
+    expect(
+      (await failed(run(options(db.target, f, { requireBaseline: true }))))
+        .message,
+    ).toMatch(/20260101000200/);
     expect(await tableExists(db.url, "items")).toBe(false);
   });
 
@@ -442,13 +588,19 @@ describe("the baseline", () => {
     const db = await freshDatabase();
     const f = fixture();
     f.write("20260101000150_between.sql", "select 1;\n");
-    expect((await failed(run(options(db.target, f, { requireBaseline: true })))).message).toMatch(/20260101000150/);
+    expect(
+      (await failed(run(options(db.target, f, { requireBaseline: true }))))
+        .message,
+    ).toMatch(/20260101000150/);
   });
 
   it("a baseline that fails leaves nothing, history included", async () => {
     const db = await freshDatabase();
     const f = fixture();
-    writeFileSync(join(f.baselineDir, "rows.sql"), "insert into items values (1);\nselect 1/0;\n");
+    writeFileSync(
+      join(f.baselineDir, "rows.sql"),
+      "insert into items values (1);\nselect 1/0;\n",
+    );
     await failed(run(options(db.target, f, { requireBaseline: true })));
     expect(await tableExists(db.url, "items")).toBe(false);
     expect(await tableExists(db.url, "migration_history.applied")).toBe(true);
@@ -459,15 +611,24 @@ describe("the baseline", () => {
     const db = await freshDatabase();
     const f = folders();
     f.write("20260101000100_a.sql", "select 1;\n");
-    expect((await failed(run(options(db.target, f, { requireBaseline: true })))).message).toMatch(/baseline/);
+    expect(
+      (await failed(run(options(db.target, f, { requireBaseline: true }))))
+        .message,
+    ).toMatch(/baseline/);
     expect(await history(db.url)).toEqual([]);
   });
 
   it("a dry run on an empty database names the baseline it would load", async () => {
     const db = await freshDatabase();
     const f = fixture();
-    const r = await run(options(db.target, f, { requireBaseline: true, dryRun: true }));
-    expect(r.plan).toEqual(["load baseline (supersedes 2 files, to 20260101000200)", "apply 20260101000300_third_item (migrations)", "refresh"]);
+    const r = await run(
+      options(db.target, f, { requireBaseline: true, dryRun: true }),
+    );
+    expect(r.plan).toEqual([
+      "load baseline (supersedes 2 files, to 20260101000200)",
+      "apply 20260101000300_third_item (migrations)",
+      "refresh",
+    ]);
   });
 });
 
@@ -478,12 +639,19 @@ describe("never a Supabase database", () => {
     f.write("20260101000100_a.sql", "create table a (id int);\n");
     await query(adminUrl(), "create role supabase_admin");
     try {
-      expect((await failed(run(options(db.target, f)))).message).toMatch(/Supabase/);
+      expect((await failed(run(options(db.target, f)))).message).toMatch(
+        /Supabase/,
+      );
     } finally {
       await query(adminUrl(), "drop role supabase_admin");
     }
     expect(await tableExists(db.url, "a")).toBe(false);
-    expect(await query(db.url, "select nspname from pg_namespace where nspname = 'migration_history'")).toEqual([]);
+    expect(
+      await query(
+        db.url,
+        "select nspname from pg_namespace where nspname = 'migration_history'",
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -492,7 +660,11 @@ describe("the command line against the database", () => {
   const run_ = (url: string, args: string[]) => {
     const r = spawnSync(process.execPath, [CLI, ...args], {
       cwd: join(import.meta.dirname, "../../.."),
-      env: { PATH: process.env.PATH ?? "", SYSTEMROOT: process.env.SYSTEMROOT ?? "", MIGRATE_LOCAL_DATABASE_URL: url },
+      env: {
+        PATH: process.env.PATH ?? "",
+        SYSTEMROOT: process.env.SYSTEMROOT ?? "",
+        MIGRATE_LOCAL_DATABASE_URL: url,
+      },
       encoding: "utf8",
       timeout: 60_000,
     });

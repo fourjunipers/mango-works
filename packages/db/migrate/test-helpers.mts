@@ -10,15 +10,27 @@ import pg from "pg";
 import type { RunOptions } from "./runner.mts";
 import { parseTarget, type Target } from "./targets.mts";
 
-export type Seen = { method: string; url: string; headers: IncomingMessage["headers"]; body: string };
+export type Seen = {
+  method: string;
+  url: string;
+  headers: IncomingMessage["headers"];
+  body: string;
+};
 
-export async function fakeNeon(answer: (req: Seen) => { status: number; body?: unknown }) {
+export async function fakeNeon(
+  answer: (req: Seen) => { status: number; body?: unknown },
+) {
   const seen: Seen[] = [];
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      const s = { method: req.method!, url: req.url!, headers: req.headers, body };
+      const s = {
+        method: req.method!,
+        url: req.url!,
+        headers: req.headers,
+        body,
+      };
       seen.push(s);
       const a = answer(s);
       res.writeHead(a.status, { "content-type": "application/json" });
@@ -37,7 +49,10 @@ export async function fakeNeon(answer: (req: Seen) => { status: number; body?: u
 /** The container's superuser address: MIGRATE_TEST_ADMIN_URL (CI and the how-to set it). */
 export function adminUrl(): string {
   const url = process.env.MIGRATE_TEST_ADMIN_URL;
-  if (!url) throw new Error("Set MIGRATE_TEST_ADMIN_URL to the test container's postgres address.");
+  if (!url)
+    throw new Error(
+      "Set MIGRATE_TEST_ADMIN_URL to the test container's postgres address.",
+    );
   return url;
 }
 
@@ -49,14 +64,25 @@ export function urlFor(database: string): string {
 
 let n = 0;
 /** A new, empty database for one test. */
-export async function freshDatabase(): Promise<{ url: string; name: string; target: Target }> {
+export async function freshDatabase(): Promise<{
+  url: string;
+  name: string;
+  target: Target;
+}> {
   const name = `runner_${process.pid}_${Date.now()}_${n++}`;
   await withClient(adminUrl(), (c) => c.query(`create database ${name}`));
   const url = urlFor(name);
-  return { url, name, target: parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: url }) };
+  return {
+    url,
+    name,
+    target: parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: url }),
+  };
 }
 
-export async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+export async function withClient<T>(
+  url: string,
+  fn: (c: pg.Client) => Promise<T>,
+): Promise<T> {
   const c = new pg.Client({ connectionString: url });
   await c.connect();
   try {
@@ -66,11 +92,9 @@ export async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T
   }
 }
 
-export async function query<R extends pg.QueryResultRow = Record<string, unknown>>(
-  url: string,
-  sql: string,
-  params: unknown[] = [],
-): Promise<R[]> {
+export async function query<
+  R extends pg.QueryResultRow = Record<string, unknown>,
+>(url: string, sql: string, params: unknown[] = []): Promise<R[]> {
   return withClient(url, async (c) => (await c.query<R>(sql, params)).rows);
 }
 
@@ -86,19 +110,30 @@ export function folders() {
     migrationsDir,
     neonOnlyDir,
     baselineDir,
-    write(file: string, body: string | Buffer, dir: "migrations" | "neon-only" | "baseline" = "migrations") {
+    write(
+      file: string,
+      body: string | Buffer,
+      dir: "migrations" | "neon-only" | "baseline" = "migrations",
+    ) {
       const d = join(root, dir);
       mkdirSync(d, { recursive: true });
       writeFileSync(join(d, file), body);
     },
-    remove(file: string, dir: "migrations" | "neon-only" | "baseline" = "migrations") {
+    remove(
+      file: string,
+      dir: "migrations" | "neon-only" | "baseline" = "migrations",
+    ) {
       rmSync(join(root, dir, file));
     },
   };
 }
 
 /** The options a test run starts from: no baseline required, quiet, a short lock wait. */
-export function options(target: Target, f: ReturnType<typeof folders>, extra: Partial<RunOptions> = {}): RunOptions {
+export function options(
+  target: Target,
+  f: ReturnType<typeof folders>,
+  extra: Partial<RunOptions> = {},
+): RunOptions {
   return {
     target,
     migrationsDir: f.migrationsDir,
@@ -113,13 +148,23 @@ export function options(target: Target, f: ReturnType<typeof folders>, extra: Pa
 }
 
 export async function history(url: string) {
-  return query<{ version: string; name: string; folder: string; via: string; checksum: string }>(
+  return query<{
+    version: string;
+    name: string;
+    folder: string;
+    via: string;
+    checksum: string;
+  }>(
     url,
     "select version, name, folder, via, checksum from migration_history.applied order by version",
   );
 }
 
 export async function tableExists(url: string, name: string): Promise<boolean> {
-  const [r] = await query<{ t: string | null }>(url, "select to_regclass($1)::text as t", [name]);
+  const [r] = await query<{ t: string | null }>(
+    url,
+    "select to_regclass($1)::text as t",
+    [name],
+  );
   return r.t !== null;
 }
