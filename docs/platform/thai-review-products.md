@@ -2333,3 +2333,17 @@ From `docs/platform/charge-rules-plan.md` §3.3. **Draft 3 (6 Dec 2026)** change
 | `OrderView.chargeRules` | Charged by {rule}{grace, select, 0 {} other {, {grace} min grace time}}{hourly, select, true {, late hours by the hour} other {}} | คิดค่าเช่า{rule}{grace, select, 0 {} other {, ผ่อนผัน {grace} นาที}}{hourly, select, true {, คืนช้าคิดรายชั่วโมง} other {}} |
 | `Settings.orders.times.noShowWait` | Wait before a Moto Mangos no-show (minutes) | เวลารอก่อนบันทึกว่าลูกค้า Moto Mangos ไม่มารับรถ (นาที) |
 | `Settings.orders.times.noShowWaitHelp` | A Moto Mangos booking can be marked a no-show only once this time has passed after its pickup time. 0 to 1,440. | การจองจาก Moto Mangos จะบันทึกว่าไม่มารับรถได้ก็ต่อเมื่อเลยเวลารับรถไปแล้วเท่านี้ 0 ถึง 1,440 |
+
+## Charge rules CR3: the callers (7 Dec 2026)
+
+Seven strings in `en.json` and `th.json`. Two are from the plan's proposed lines above, used as written there (`OrderChanges.return.zeroIsWaiver`, `OrderChanges.return.freeBookingCarried`), so the lines above are now in `th.json` too. The other five are new: the late-charge amount box on the Return and Edit return time dialogs, and two refusals. Words kept: ค่าคืนรถช้า (late charge), ยกเว้น (waive).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.return.freeBookingCarried` | No late charge: the booking was free, so the late time is free too. | ไม่มีค่าคืนรถช้า: การจองนี้ไม่มีค่าใช้จ่าย เวลาที่คืนช้าจึงไม่มีค่าใช้จ่ายด้วย |
+| `OrderChanges.return.zeroIsWaiver` | A late charge of {zero} is recorded as waived. Give a reason: it is kept in the order’s history. | ค่าคืนรถช้า {zero} จะบันทึกเป็นการยกเว้น กรุณาระบุเหตุผล ซึ่งจะเก็บไว้ในประวัติของออเดอร์ |
+| `OrderChanges.return.change` | Change the late charge | เปลี่ยนค่าคืนรถช้า |
+| `OrderChanges.return.changeAmount` | New late charge | ค่าคืนรถช้าใหม่ |
+| `OrderChanges.return.changeReason` | Why it is changed | เหตุผลที่เปลี่ยน |
+| `OrderActions.refusal.charge_rules_changed` | The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings. | การตั้งค่าการคิดค่าเช่าของร้านเปลี่ยนไประหว่างคำนวณราคา ยังไม่มีการบันทึก ลองอีกครั้งเพื่อคำนวณตามการตั้งค่าใหม่ |
+| `OrderActions.refusal.waive_reason_needed` | A late charge of 0 takes the charge away: type a reason. | ค่าคืนรถช้า 0 คือการยกเว้นค่าปรับ กรุณาระบุเหตุผล |
