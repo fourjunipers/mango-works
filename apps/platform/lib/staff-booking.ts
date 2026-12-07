@@ -164,8 +164,8 @@ async function call<T extends { ok: true }>(
   if (error) {
     if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
     // The shop's charge rules changed between the price and the save
-    // (charge-rules-plan.md §7.3): nothing written; bookAsStaff() prices
-    // again once, and any other caller says so in words.
+    // (charge-rules-plan.md §7.3): nothing written, said in words; staff
+    // see the new price before they save (review of PR 150, S2).
     if (isChargeRulesChanged(error)) return { ok: false, reason: "charge_rules_changed" };
     throw Object.assign(new Error(error.message), { code: error.code });
   }
@@ -322,21 +322,12 @@ async function read<T>(
  *   create_order(): the last use went to another booking, the coupon
  *   changed since it was read, or it has a limit per customer and the order
  *   has no customer;
- * - `try_again`: a lock could not be had in time. Nothing was written.
+ * - `try_again`: a lock could not be had in time. Nothing was written;
+ * - `charge_rules_changed`: the shop's charge rules changed after the
+ *   price staff saw. Nothing was written and nothing is priced again here:
+ *   staff see the new price before they save (review of PR 150, S2).
  */
 export async function bookAsStaff(
-  db: StaffDb,
-  tenantId: string,
-  booking: StaffBooking,
-): Promise<StaffBooked> {
-  const first = await bookOnce(db, tenantId, booking);
-  // The shop's charge rules changed between the price and the save: priced
-  // again with the rules now, once (charge-rules-plan.md §7.3).
-  if (first.ok || first.reason !== "charge_rules_changed") return first;
-  return bookOnce(db, tenantId, booking);
-}
-
-async function bookOnce(
   db: StaffDb,
   tenantId: string,
   booking: StaffBooking,
