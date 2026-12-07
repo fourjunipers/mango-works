@@ -1,4 +1,10 @@
 {
   "extends": "@mango/config/tsconfig.package.json",
-  "include": ["src/**/*.ts"]
+  "compilerOptions": {
+    // The migration runner (migrate/*.mts) runs in Node as it is, so its
+    // imports name the .mts file and its syntax is erasable.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src/**/*.ts", "migrate/**/*.mts"]
 }

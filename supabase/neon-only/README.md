@@ -1,0 +1,11 @@
+# Neon-only migrations
+
+Migrations that run on the new stack (local and Neon) and never on Supabase.
+The Supabase CLI reads only `supabase/migrations`, so it never sees this
+folder; the migration runner (`npm run migrate`) merges both folders into one
+sequence by timestamp. Same file names (`<14-digit timestamp>_<snake_case>.sql`),
+same rules: never edit an applied file, never use a timestamp older than the
+newest applied one, and a timestamp is used in one folder only.
+
+First file: point 7's Neon-only step (PR 2f). How-to:
+[`docs/platform/migration-runner.md`](../../docs/platform/migration-runner.md).

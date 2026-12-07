@@ -1,0 +1,15 @@
+{
+  "files": ["schema.sql", "rows.sql"],
+  "superseded": [
+    {
+      "version": "20260101000100",
+      "name": "items",
+      "checksum": "e3766d5602e782e2c66b7e8280683710e8f1c76039277d349bc0080f1d135641"
+    },
+    {
+      "version": "20260101000200",
+      "name": "profiles",
+      "checksum": "8a87fdbfc98d6da00338f658a5f7630b3d53482542a9021cd5e99fafb9cdd51c"
+    }
+  ]
+}
