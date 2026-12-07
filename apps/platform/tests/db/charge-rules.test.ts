@@ -587,6 +587,34 @@ describe("return_rental() and edit_return_time() (§2.3, §7.4)", () => {
     resetShop();
   });
 
+  it("edit_return_time() inside the order's non-zero grace: not late, no charge needed, even after the shop's grace goes to 0 (review of PR 144)", async () => {
+    resetShop();
+    setShop({ grace: 60 });
+    const r = await outRental(-58);
+    setShop({ grace: 0 });
+    // Back 58 minutes late, inside the order's 60-minute grace.
+    expect(
+      await answer(returnRental(staff(), shop, r.orderId, r.rentalIds[0], { returned_at: t(justNow()) })),
+    ).toMatchObject({ ok: true, late: false });
+    const was = run(
+      `select to_char(returned_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from platform.rentals where id = '${r.rentalIds[0]}';`,
+    );
+    // Corrected to 50 minutes after the end: still inside the order's grace.
+    expect(
+      await answer(
+        editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {
+          returned_at: t(new Date(r.endsAt.getTime() + 50 * 60_000)),
+          was_returned_at: was,
+          reason: "Typed the wrong time",
+        }),
+      ),
+    ).toMatchObject({ ok: true, late: false });
+    expect(
+      run(`select count(*) from platform.order_charges where order_id = '${r.orderId}' and kind in ('late_return', 'difference');`),
+    ).toBe("0");
+    resetShop();
+  });
+
   it("a waiver from the change-price permission or the waive permission, refused with neither (decision E)", async () => {
     for (const [changePrice, waive, ok] of [
       [true, false, true],
@@ -868,6 +896,45 @@ describe("a difference that nets a late charge holding money to ฿0 (§7.4, Fab
     ).toBe("Our mistake");
   });
 
+  it("a second difference beside the late charge: the first (-฿100) counts, so the second (-฿200) nets it to ฿0 and needs the waiver (review of PR 144)", async () => {
+    const r = await paidLateReturn();
+    const part = (amount: number, at: Date, snapshot: Record<string, unknown> = {}) => ({
+      ...difference({ ...r, at }, snapshot),
+      total: amount,
+      snapshot: { non_taxable: amount, ...snapshot },
+      lines: [{ ...difference({ ...r, at }).lines[0], amount }],
+    });
+    const first = new Date(r.at.getTime() - 60_000);
+    expect(
+      await answer(
+        editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {
+          returned_at: t(first),
+          was_returned_at: t(r.at),
+          reason: "Back a little earlier",
+          late_charge: lateCharge([{ index: 0, productId: r.bike.id, endsAt: r.endsAt }], first, 200),
+          difference: part(-100, first),
+        }),
+      ),
+    ).toMatchObject({ ok: true, late: true, with_money: true });
+    const second = new Date(r.at.getTime() - 120_000);
+    const ask = (snapshot: Record<string, unknown>) =>
+      editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {
+        returned_at: t(second),
+        was_returned_at: t(first),
+        reason: "Waived after a call",
+        waive_reason: "Our mistake",
+        difference: part(-200, second, snapshot),
+      });
+    // ฿300 - ฿100 - ฿200 = ฿0: a waiver, which needs its keys.
+    expect(await answer(ask({}))).toMatchObject({ ok: false, reason: "waive_reason_needed" });
+    expect(await answer(ask(waiver))).toMatchObject({ ok: true, late: true, with_money: true });
+    expect(
+      run(
+        `select string_agg(total::text, ',' order by seq) from platform.order_charges where order_id = '${r.orderId}' and kind in ('late_return', 'difference') and status <> 'void';`,
+      ),
+    ).toBe("300,-100,-200");
+  });
+
   it("the waiver's keys on a difference that doesn't net the late charges to ฿0 are refused", async () => {
     const r = await paidLateReturn();
     const later = new Date(r.at.getTime() - 60_000);
@@ -1042,6 +1109,80 @@ describe("charged_days(): the SQL twin of rentalDays() (§7.3)", () => {
       return String(ts) === sqlDays.get(String(i)) ? [] : [`${s.zone} ${s.mode} ${t(s.start)} → ${t(s.end)}: ts ${ts}, sql ${sqlDays.get(String(i))}`];
     });
     expect(mismatches).toEqual([]);
+  });
+});
+
+describe("charged_days(): the edges, as explicit cases (review of PR 144)", () => {
+  const days = (starts: string, ends: string, zone: string, mode: string) =>
+    sql(`select coalesce(platform_private.charged_days('${starts}', '${ends}', '${zone}', ${mode})::text, 'null');`);
+  it("null for a span that doesn't run forward: the same instant, backwards, and inside London's repeated hour", () => {
+    for (const mode of ["'periods_24h'", "'calendar_days'"]) {
+      expect(days("2026-12-07T03:00:00Z", "2026-12-07T03:00:00Z", "Asia/Bangkok", mode).out, mode).toBe("null");
+      expect(days("2026-12-07T03:00:00Z", "2026-12-06T03:00:00Z", "Asia/Bangkok", mode).out, mode).toBe("null");
+      // 01:30 BST, then 01:10 GMT 40 minutes later: back 20 minutes on the clock.
+      expect(days("2026-10-25T00:30:00Z", "2026-10-25T01:10:00Z", "Europe/London", mode).out, mode).toBe("null");
+    }
+  });
+  it("an unknown or missing counting mode is refused (invalid_day_counting, 22023)", () => {
+    for (const mode of ["'hours'", "null"]) {
+      const done = days("2026-12-07T03:00:00Z", "2026-12-08T03:00:00Z", "Asia/Bangkok", mode);
+      expect(done.failed, mode).toContain("invalid_day_counting");
+    }
+    expect(days("2026-12-07T03:00:00Z", "2026-12-08T03:00:00Z", "Asia/Bangkok", "'periods_24h'").out).toBe("1");
+  });
+});
+
+describe("edit_charges(): 'fewer rental days' by the order's day counting (§7.3, review of PR 144)", () => {
+  /**
+   * A booking from 10:00 to 09:00 two days later, Bangkok time (47 hours:
+   * 2 periods of 24 hours, 3 calendar days), with an owner's price change on
+   * its line; edit_charges() asked to move its end to 23:00 the day before
+   * (37 hours: still 2 periods, now 2 calendar days). The rentals it judges
+   * shorter are the ones whose change rule says `shorter`, read inside the
+   * call's transaction (rolled back).
+   */
+  async function shorterFlag(dayCounting: "periods_24h" | "calendar_days") {
+    resetShop();
+    setShop({ dayCounting });
+    const bike = await vehicle(shop, 1);
+    const day = new Date(Date.now() + 5 * 24 * 3_600_000);
+    const base = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 3);
+    const from = new Date(base);
+    const to = new Date(base + 47 * 3_600_000);
+    const booked = await order(
+      shop,
+      [{ product: bike.id, from, to, unit: bike.units[0] }],
+      { charge: 60000, rules: shopRules() },
+    );
+    // The shop goes back to 24-hour periods: the order's own counting is the one used.
+    resetShop();
+    const charge = run(
+      `select id from platform.order_charges where order_id = '${booked.orderId}' and kind = 'booking';`,
+    );
+    const request = JSON.stringify({
+      replace: [{ charge_id: charge, allocated: 0 }],
+      rentals: [
+        { rental_id: booked.rentalIds[0], starts_at: t(from), ends_at: t(new Date(base + 37 * 3_600_000)) },
+      ],
+      charges: [],
+    });
+    const out = run(`
+      begin;
+      update platform.order_lines
+      set override_by = '${shop.members.owner.id}', override_reason = 'A deal',
+          price_change_num = 15000, price_change_den = 60000
+      where order_id = '${booked.orderId}' and kind = 'period';
+      select 'x' from platform_private.edit_charges('${shop.id}', '${booked.orderId}',
+        '${request}'::jsonb, array['period', 'difference']);
+      select 'rules|' || (current_setting('platform.price_change_rules')::jsonb
+        -> '${booked.rentalIds[0]}' ->> 'shorter');
+      rollback;`);
+    const line = out.split("\n").find((l) => l.startsWith("rules|"));
+    return line?.split("|")[1];
+  }
+  it("calendar days: 3 days down to 2 is shorter; 24-hour periods: 2 and 2 is not", async () => {
+    expect(await shorterFlag("calendar_days")).toBe("true");
+    expect(await shorterFlag("periods_24h")).toBe("false");
   });
 });
 

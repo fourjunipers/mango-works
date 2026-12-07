@@ -22,7 +22,6 @@ import {
 function form(change: Record<string, string> = {}) {
   const base: Record<string, string> = {
     time_step_minutes: "15",
-    late_return_grace_minutes: "0",
     overdue_alert_days: "1, 3, 15, 30",
     overdue_customer_days: "",
     end_of_rental_email: "on",
@@ -74,17 +73,37 @@ describe("the fallbacks (charge rules CR2, plan §2.2)", () => {
   });
 });
 
+/**
+ * The defaults the form sends: every setting but the grace, which the form
+ * no longer has (charge rules CR2, review B1: any grace above 0 makes the
+ * shop's rules non-default, and until CR3 that refuses every priced charge;
+ * CR4's settings card brings it back).
+ */
+const { late_return_grace_minutes: _grace, ...formDefaults } =
+  defaultOrderSettings;
+
 describe("readOrderSettingsForm", () => {
   it("reads a full form into what save_order_settings() takes", () => {
     const read = readOrderSettingsForm(form());
-    expect(read).toEqual({ ok: true, payload: defaultOrderSettings });
+    expect(read).toEqual({ ok: true, payload: formDefaults });
+  });
+
+  it("never reads or sends a grace, whatever the form holds (until CR4)", () => {
+    for (const grace of ["30", "0", "x", ""]) {
+      const read = readOrderSettingsForm(
+        form({ late_return_grace_minutes: grace }),
+      );
+      expect(read).toEqual({ ok: true, payload: formDefaults });
+      expect(read.ok && "late_return_grace_minutes" in read.payload).toBe(
+        false,
+      );
+    }
   });
 
   it("an unticked box is off, and every value is read", () => {
     const read = readOrderSettingsForm(
       form({
         time_step_minutes: "30",
-        late_return_grace_minutes: "0",
         overdue_customer_days: "2",
         end_of_rental_email: "",
         archive_after_days: "365",
@@ -96,7 +115,6 @@ describe("readOrderSettingsForm", () => {
     );
     expect(read.ok && read.payload).toMatchObject({
       time_step_minutes: 30,
-      late_return_grace_minutes: 0,
       overdue_customer_days: [2],
       end_of_rental_email: false,
       archive_after_days: 365,
@@ -110,9 +128,6 @@ describe("readOrderSettingsForm", () => {
   it.each([
     ["time_step_minutes", "7", "errors.timeStep"],
     ["time_step_minutes", "", "errors.timeStep"],
-    ["late_return_grace_minutes", "1441", "errors.grace"],
-    ["late_return_grace_minutes", "-5", "errors.grace"],
-    ["late_return_grace_minutes", "", "errors.grace"],
     ["overdue_alert_days", "0, 3", "errors.dayList"],
     ["overdue_customer_days", "x", "errors.dayList"],
     ["archive_after_days", "0", "errors.archive"],
@@ -163,11 +178,11 @@ describe("readOrderSettingsForm", () => {
 
   it("names every problem at once", () => {
     const read = readOrderSettingsForm(
-      form({ late_return_grace_minutes: "x", archive_after_days: "x" }),
+      form({ overdue_alert_days: "x", archive_after_days: "x" }),
     );
     expect(read.ok ? null : Object.keys(read.errors).sort()).toEqual([
       "archive_after_days",
-      "late_return_grace_minutes",
+      "overdue_alert_days",
     ]);
   });
 });
@@ -235,9 +250,16 @@ describe("saveOrderSettings", () => {
     expect(calls).toEqual([
       {
         fn: "save_order_settings",
-        args: { p_tenant_id: "t1", p_settings: defaultOrderSettings },
+        args: { p_tenant_id: "t1", p_settings: formDefaults },
       },
     ]);
+  });
+  it("sends no grace, so the stored grace stays as it is (until CR4)", async () => {
+    const { db, calls } = fakeDb({ data: { ok: true } });
+    await saveOrderSettings(db, "t1", form({ late_return_grace_minutes: "30" }));
+    const sent = (calls[0].args as { p_settings: Record<string, unknown> })
+      .p_settings;
+    expect("late_return_grace_minutes" in sent).toBe(false);
   });
   it("a form with a problem is not sent", async () => {
     const { db, calls } = fakeDb({ data: { ok: true } });
