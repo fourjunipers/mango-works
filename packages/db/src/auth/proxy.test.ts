@@ -36,7 +36,10 @@ vi.mock("@supabase/ssr", () => ({
         getClaims: async () => {
           // As supabase-js does: a refreshed token is written back first.
           if (state.refresh)
-            options.cookies.setAll(state.refresh.cookies, state.refresh.headers);
+            options.cookies.setAll(
+              state.refresh.cookies,
+              state.refresh.headers,
+            );
           return { data: state.claims ? { claims: state.claims } : null };
         },
       },
