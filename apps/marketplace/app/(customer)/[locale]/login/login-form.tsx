@@ -7,11 +7,14 @@ import { Button } from "@/components/ui/button";
 import { isCustomerLocale, localePath } from "@/i18n/config";
 import { providerOrder, type OAuthProvider } from "@/lib/auth/providers";
 import { safeNextPath } from "@/lib/auth/redirect";
-import { createClient } from "@mango/db/client";
+import {
+  sendSignInLink,
+  signInWithProvider,
+} from "@mango/db/auth/browser";
 
 const providerLabels = {
   google: "google",
-  "custom:line": "line",
+  line: "line",
   apple: "apple",
 } as const satisfies Record<OAuthProvider, string>;
 
@@ -35,30 +38,23 @@ export function LoginForm({ providers }: { providers: OAuthProvider[] }) {
   );
 
   async function signInWith(provider: OAuthProvider) {
-    const supabase = createClient();
-    await supabase.auth.signInWithOAuth({
-      provider,
-      options: {
-        redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-        // Ask vendors to add the platform's LINE Official Account as a friend,
-        // which LINE push notifications need (Phase 6).
-        queryParams:
-          provider === "custom:line" ? { bot_prompt: "aggressive" } : undefined,
-      },
+    await signInWithProvider(provider, {
+      redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+      // Ask vendors to add the platform's LINE Official Account as a friend,
+      // which LINE push notifications need (Phase 6).
+      queryParams:
+        provider === "line" ? { bot_prompt: "aggressive" } : undefined,
     });
   }
 
   async function sendLink(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setState("sending");
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOtp({
+    const { ok } = await sendSignInLink({
       email,
-      options: {
-        emailRedirectTo: `${location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
-      },
+      redirectTo: `${location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
     });
-    setState(error ? "error" : "sent");
+    setState(ok ? "sent" : "error");
   }
 
   return (

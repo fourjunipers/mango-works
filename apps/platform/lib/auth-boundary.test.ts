@@ -62,6 +62,7 @@ describe("sign-in only through @mango/db/auth", () => {
       "tests/db/security-audit.test.ts",
       "e2e/shop-settings.ts",
       "scripts/seed.mts",
+      "scripts/load-bsr-pricing.mts",
       "scripts/create-line-provider.mjs",
     ]) {
       expect(await refused(strays[0], filePath), filePath).toEqual([]);

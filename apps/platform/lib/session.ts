@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
+import { getSessionUser } from "@mango/db/auth/server";
 import { createClient } from "@mango/db/platform-server";
 import type { Role } from "./roles";
 
@@ -25,19 +26,14 @@ export type Membership = {
 export type SessionUser = { id: string; email: string | undefined };
 
 /**
- * The signed-in user, from the session's access token. getClaims() checks the
- * token's signature against the project's published signing keys (cached), so
- * with asymmetric keys (staging and live) this needs no call to Supabase Auth,
- * one round trip less on every page. With a shared-secret key (some local
- * setups) it falls back to asking Auth. RLS checks the same token on every
- * query either way.
+ * The signed-in user, from the session's access token: a local check, with
+ * no call to the sign-in provider on every page (@mango/db/auth/server).
+ * RLS checks the same token on every query.
  */
 export const getUser = cache(async (): Promise<SessionUser | null> => {
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
-  if (!claims?.sub) return null;
-  return { id: claims.sub, email: claims.email };
+  const user = await getSessionUser();
+  if (!user) return null;
+  return { id: user.id, email: user.email ?? undefined };
 });
 
 /** The user's memberships with their tenants, by shop name. RLS limits rows to the user's tenants. */

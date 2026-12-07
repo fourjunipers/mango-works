@@ -1,5 +1,5 @@
-import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { refreshSession } from "@mango/db/auth/proxy";
 import { defaultLocale, localePath, splitLocalePath } from "@/i18n/config";
 import { hiddenRedirect } from "@/lib/hidden-areas";
 
@@ -16,7 +16,7 @@ const signedInOnly = /^\/account(\/|$)/;
  * 1. Customer site languages. English has no prefix, so "/account" is served
  *    from app/(customer)/[locale] as "/en/account"; "/en/…" redirects to the
  *    unprefixed URL so each page has one English address.
- * 2. Refreshes the Supabase session cookie before signed-in pages render, and
+ * 2. Refreshes the session cookie before signed-in pages render, and
  *    sends signed-out visitors to sign in. This is only an optimistic check:
  *    the layouts verify access again (lib/auth/session.ts).
  * 3. Redirects hidden shop-side screens (lib/hidden-areas.ts).
@@ -70,34 +70,9 @@ async function withSession(
   respond: () => NextResponse,
   loginPath: string,
 ) {
-  let response = respond();
+  const { response, signedIn } = await refreshSession(request, respond);
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet, headers) {
-          for (const { name, value } of cookiesToSet)
-            request.cookies.set(name, value);
-          response = respond();
-          for (const { name, value, options } of cookiesToSet) {
-            response.cookies.set(name, value, options);
-          }
-          for (const [key, value] of Object.entries(headers ?? {})) {
-            response.headers.set(key, value);
-          }
-        },
-      },
-    },
-  );
-
-  const { data } = await supabase.auth.getClaims();
-
-  if (!data?.claims) {
+  if (!signedIn) {
     const login = request.nextUrl.clone();
     login.pathname = loginPath;
     login.search = "";

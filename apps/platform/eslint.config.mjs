@@ -38,8 +38,6 @@ const onePricer = {
 
 /** Files that still import @supabase/* themselves (docs/PROGRESS.md). */
 const supabaseAllowed = [
-  "proxy.ts",
-  "app/auth/confirm/route.ts",
   "scripts/create-line-provider.mjs",
   "tests/db/helpers.ts",
   "scripts/seed.mts",
@@ -47,9 +45,23 @@ const supabaseAllowed = [
   "e2e/shop-settings.ts",
 ];
 
+/**
+ * Files that may reach a client's `.auth` (Auth admin calls, signing in a
+ * test user). Everything else signs in through @mango/db/auth (root
+ * CLAUDE.md, the Neon rules). Test and e2e helpers and scripts only.
+ */
+const authAllowed = [
+  "tests/db/helpers.ts",
+  "tests/db/security-audit.test.ts",
+  "e2e/shop-settings.ts",
+  "scripts/seed.mts",
+  "scripts/load-bsr-pricing.mts",
+  "scripts/create-line-provider.mjs",
+];
+
 // Next.js rules, Prettier, "never import from another app" or @supabase/*,
-// and one pricer.
+// sign-in only through @mango/db/auth, and one pricer.
 export default defineConfig([
-  ...nextApp("platform", { supabaseAllowed }),
+  ...nextApp("platform", { supabaseAllowed, authAllowed }),
   onePricer,
 ]);
