@@ -430,7 +430,7 @@ Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to 
 | 4 | Our own users table (spike point 3) | (a) Better Auth's `user` table; (b) a table of ours that Better Auth's tables point at by id; (c) `profiles`. New: build it **on Supabase first** (§8a point 4) | **(b), built on Supabase first.** Better Auth requires an email on its own user row and runs its after-hooks after commit, so the link must be idempotent | Stage 2 |
 | 11 | Two schema histories while both stacks run | (a) write once, run on both, compare in CI; (b) freeze; (c) two copies; new (d) **converge Supabase first**: re-point the remaining direct `auth.*` uses on Supabase now, so the baseline and Supabase hold the same function bodies | **(d)**, then (a) for every later migration | Stage 2 |
 | 5 | Where the `role: anon` token is signed and how long it lives (spike point 5) | Signed per request, or one long-lived token like today's anon key | **(b) one long-lived anon token**, signed by our own key (point 10) | Stage 5 |
-| 7 | The service path, and the price-writing functions behind a server-only login (Mark, 1 Dec 2026) | (a) server-signed `service_role` token through the Data API; (b) direct pooled connection; (c) both | **(a) for app code, direct connection for scripts only, plus a new server-only role for the price-writing functions** (§8a point 7) | Stage 5 (the role's design before stage 2's bootstrap) |
+| 7 | The service path, and the price-writing functions behind a server-only login (Mark, 1 Dec 2026) | (a) server-signed `service_role` token through the Data API; (b) direct pooled connection; (c) both | **(a) for service code, direct connection for scripts only, plus a server-only role for the 14 price-writing functions that is never treated as `service_role`** (§8a point 7) | Stage 5 (the role's design before stage 2's bootstrap) |
 | 2 | Staging once the move is done | (a) Neon Free; (b) paid, scale-to-zero on; (c) paid, always on | **(a)** until it annoys (prices unchanged, 7 Dec 2026) | After stage 8 |
 | 3 | Neon plan for live later | (a) Launch; (b) Scale | **(a)** until a shop asks for an uptime promise in writing | When a shop asks |
 
@@ -438,7 +438,7 @@ Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to 
 
 **Also to do in the move: where a price is trusted** (Mark, 1 Dec 2026; Phase 3 stage 5, PR 100; `docs/phase-3-plan.md` §14). Until the move it is a known limit: the server prices every charge from the database's own inputs and no screen sends an amount, but a staff member who calls the API directly with their own sign-in can still send any price (and a late charge of 1 minor unit, which sidesteps `staff_can_waive_late_charge`), because the database cannot price. At the move:
 
-- **The functions that write prices are callable only through a server-only database login**, never by a signed-in user directly: the order functions that take charges (`create_order`, `hold_order`, `reserve_order` with charges), `save_order`, `add_to_order`, `change_rental_dates`, `cancel_rental`, and the return's late charge. Signed-in users keep the functions that write no amount. How: §8a point 7 (a role of our own that only the server's token can name).
+- **The functions that write prices are callable only through a server-only database login**, never by a signed-in user directly: the order functions that take charges (`create_order`, `hold_order`, `reserve_order` with charges), `save_order`, `add_to_order`, `change_rental_dates`, `cancel_rental`, and the return's late charge. Signed-in users keep the functions that write no amount. How, and the full list on today's `main` (14 functions, 5 of them a proposal beyond this wording: `extend_rental`, `swap_rental_unit`, `return_early`, `edit_return_time`, `swap_order_coupon`): §8a point 7.
 - **The screens never send a price**: they send what was chosen, and the server prices it (`@mango/core`'s `quote()`).
 - **Every charge records who wrote it**: a `created_by` on `platform.order_charges`, the platform's own caller id (today only the call's `audit_events.actor` says who made each change).
 
@@ -450,7 +450,7 @@ Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to 
 
 **Labels used below.** *Proven by documentation*: the vendor's own page says so (link and date given). *Contradicted*: the page says otherwise. *Needs a trial*: the page does not settle it, or only a run can (a trial item is never marked proven, even where the docs make it likely). *Spike*: measured in the spike (`neon-spike.md`). *(inference)*: my reading, not checked.
 
-**The limits every recommendation keeps to** (Mark's): one database for the platform and Moto Mangos; LINE and Google sign-in; private files only in each shop's Google Drive (decision 49); live (`mfaqydyoweerlqsgwnay`) untouched until the cutover; Netlify Personal until go-live; a slight cold start after a quiet spell is acceptable and no other performance loss is; free tiers until the product proves itself; Opus builds with a Fable review afterwards where a mistake cannot reach a booking, money or who may see what (Mark, 30 Nov 2026).
+**The limits every recommendation keeps to** (Mark's): one database for the platform and Moto Mangos; LINE and Google sign-in; private files only in each shop's Google Drive (decision 49); live (`mfaqydyoweerlqsgwnay`) untouched until the cutover; Netlify Personal until go-live; a slight cold start after a quiet spell is acceptable and no other performance loss is; free tiers until the product proves itself; risky code (migrations, RLS, money, availability, locks) is built on Opus and gets an independent Fable review before merge (Mark, 30 Nov 2026).
 
 ### 8a.0 Already decided or reviewed since 25 Nov 2026
 
@@ -493,11 +493,11 @@ What this changes: stage 2 rewrites **27 function bodies, 8 policies and 4 defau
 | 4 | Our own users table | (b) a platform-owned users table, **built on Supabase first**; Better Auth's tables beside it | Medium | Yes: email required by Better Auth; after-hooks run after commit | Link idempotent under failure; LINE user without a real email end to end |
 | 5 | The `role: anon` token | (b) One long-lived token, signed with our own key | Medium | Docs and spike disagree on "no token" | One-key JWKS accepted; expired token refused |
 | 6 | `shop_numbers_readable()` and the rest of `public` | Folded into point 11 (d); else (b) | High | Count now known: 11 functions, 7 policies | None |
-| 7 | Service path, price-writing functions | (a) `service_role` token for app code; a new server-only role for price writes; direct connection for scripts | Medium | Yes: Mark's 1 Dec rule; Neon documents switching to any granted role | A token naming our own role through the Data API |
+| 7 | Service path, price-writing functions | (a) `service_role` token for service code; `platform_server` (never treated as `service_role`; access by EXECUTE alone) for 14 price-writing functions; direct connection for scripts | Medium | Yes: Mark's 1 Dec rule; Neon documents switching to any granted role; 21 role-branching functions listed, none needs a change | Each of the 14 refuses a mechanic, another shop's member and a non-member through `platform_server` as through their own token |
 | 8 | Generated types | Keep the CLI, pinned at 2.x now; `--remote=<url>` on v3 | Medium | `--remote` documented as the replacement | Gen types against plain Postgres via `--remote` |
 | 9 | Local database image | (a) Our own image; PostgREST official image, no anon role, timeout on `authenticator` only | Medium | PostgREST role settings differ from Neon's | Build time in CI |
 | 10 | One Better Auth for two apps | (b) One user table and **one key we own**; Better Auth signs through our signer | Medium | Better Auth documents a custom `sign` plus remote JWKS | Two instances on one set of tables |
-| 11 | Two schema histories | **(d) converge Supabase first**, then (a) | Low → **Medium** | Yes: md5 guards counted; no guarded body names `auth.*` | Schema comparison job in CI |
+| 11 | Two schema histories | **(d) converge Supabase first**, then (a); after `20261214000100` | Low → **Medium** | Yes: md5 guards counted; no guarded body names `auth.*`; anon reaches none of the re-pointed objects with its own rights | Speed benchmark before and after; schema comparison job in CI |
 | 12 | Session check per request | (a) Cookie cache, Data API token signed locally | Medium | Cookie cache and its revocation lag documented | Page timings with the switch on |
 
 ### 1. Migration tool (§8 row 1; decision 9)
@@ -584,9 +584,9 @@ What this changes: stage 2 rewrites **27 function bodies, 8 policies and 4 defau
 
 ### 7. The service path on Neon, and the price-writing functions [added in §8a]
 
-**Question.** How does server code that acts as the service role (online booking through `bookOnline()`, the marketplace's admin pages, `lib/auth/sync-role.ts`, `lib/stations/refresh.ts`, the seed, `packages/db/src/admin.ts`, and from 3M `marketplace_api`) reach Neon? **And, new: how are the price-writing functions made callable only through a server-only login** (Mark, 1 Dec 2026), when staff calls today run as `authenticated` with the user's own token (`apps/platform/lib/staff-booking.ts`) and those functions check the staff member through `app_uid()`?
+**Question.** How does server code that acts as the service role (online booking through `bookOnline()`, the marketplace's admin pages, `lib/auth/sync-role.ts`, `lib/stations/refresh.ts`, the seed, `packages/db/src/admin.ts`, and from 3M `marketplace_api`) reach Neon? **And, new: how are the price-writing functions made callable only through a server-only login** (Mark, 1 Dec 2026), when staff calls today run as `authenticated` with the user's own token (`apps/platform/lib/staff-booking.ts`, `lib/order-calls.ts`, the order page's actions) and those functions judge the staff member through `app_uid()`?
 
-**What we know.** A SQL-made `service_role` with BYPASSRLS works, and a `role: service_role` token through the Data API sees what RLS hides (spike row 3); a direct pooled connection with `set local role service_role` works and clears at commit, but cannot be done for Neon's `authenticated` (spike row 8, point 7). Booking functions trust `app_role() = 'service_role'` for the online channel. A `service_role` token carries no user, so `app_uid()` is null: it cannot stand in for a staff member's call without losing who did it and every `staff_may()` check.
+**What we know.** A SQL-made `service_role` with BYPASSRLS works, and a `role: service_role` token through the Data API sees what RLS hides (spike row 3); a direct pooled connection with `set local role service_role` works and clears at commit, but cannot be done for Neon's `authenticated` (spike row 8, point 7). A `service_role` token carries no user, so `app_uid()` is null, and many functions **trust `service_role` as the online channel** (the list below): it cannot stand in for a staff member's call.
 
 **Documentation checks (read 7 Dec 2026).**
 
@@ -602,14 +602,68 @@ What this changes: stage 2 rewrites **27 function bodies, 8 policies and 4 defau
 
 | | Option | Cost and risk |
 | --- | --- | --- |
-| (a) | **A short-lived `service_role` token signed on the server**, through the same Data API client | One data path: same codes, row helpers, 8 s timeout, `try_again`. The key is as dangerous as today's service-role key. Does not by itself meet the price rule for staff calls |
+| (a) | **A short-lived `service_role` token signed on the server**, through the same Data API client | One data path: same codes, row helpers, 8 s timeout, `try_again`. The key is as dangerous as today's service-role key. Cannot carry a staff call (no user; trusted as the online channel) |
 | (b) | **A direct pooled connection** with `set local role` and claims set per transaction | A second data path; claims set by hand on every transaction; a database password in each function that uses it |
 | (c) | (a) for app code, (b) for scripts only | Scripts already connect directly |
-| **(e), new** | **A server-only role of our own** (for example `platform_server`, `nologin`, no BYPASSRLS, granted to `authenticator`), **the only role with EXECUTE on the price-writing functions** (revoked from `authenticated`). The platform server signs a short-lived token `{role: platform_server, sub: <staff user id>}` after it has checked the session and priced the call. `app_uid()` still gives the staff member, so `staff_may()` and the audit are unchanged; Better Auth's tokens can never carry that role, because their `role` is a constant | One more token kind and one more role; the functions check `app_role()` in `('platform_server', 'service_role')` as they now check `service_role`. Reads stay on the user's own token and RLS. Needs the signing key in the platform's server environment (point 10). $0 |
+| **(e), new** | **A server-only role of our own, `platform_server`** (`nologin`, no BYPASSRLS, granted to `authenticator`). **It is never treated as `service_role`, anywhere.** Its access comes **from the EXECUTE grant alone**: it is the only role besides `service_role` with EXECUTE on the price-writing functions, which are revoked from `authenticated`. The platform server signs a short-lived token `{role: platform_server, sub: <staff user id>}` only after it has checked the session and priced the call. **Inside the functions the caller is judged as a member through `app_uid()`, exactly as `authenticated` is today**: `has_role()`, `staff_may()`, `booking_roles()`, the channel rules and the audit see the same staff member and answer the same way. Better Auth's tokens can never carry that role, because their `role` is a constant | One more token kind and one more role; **no function body changes for it** (every role test is against `'service_role'`, so `platform_server` already takes the member branch). Reads stay on the user's own token and RLS. The signing key in the platform's server environment (point 10). $0 |
 
-**Recommendation: (a) for service code, (e) for the price-writing functions, and (c)'s direct connection for scripts only (seed, copy, cutover checks). Confidence medium.** Why: (e) is the smallest change that meets Mark's 1 Dec rule without losing who called (a `service_role` token would), and Neon now documents that a token may name any role granted to `authenticator`. It is built at the move, as Mark decided, because on Supabase the platform holds no signing key today. 3M's `marketplace_api` uses (a). **The role belongs in stage 2's bootstrap**, so its design must be agreed before stage 2 even though its callers change in stage 5.
+**The rule for (e), and why no body changes.** Every role test in the final schema is `app_role()` (or `auth.role()`) compared with `'service_role'`; none names `authenticated` or `anon`. A `platform_server` caller therefore goes down the member branch everywhere, as `authenticated` does. **What must never happen: adding `'platform_server'` beside `'service_role'` in any of these tests**, because that would let a staff call skip `has_role()`, the member rules, the channel rule or the price-change permission. A static check (stage 2's) refuses any body that names `platform_server`.
 
-**Trials left.** On a Neon branch: a token naming `platform_server` runs as that role, `app_uid()` is the staff member, `authenticated` is refused the function (`42501`); `reserve_order()` with charges through the real factory answers `55P03`, `57014` and `40P01` as today. ESLint keeps the signing helper inside `packages/db`.
+**Every function whose final body branches on the caller's role** (recount of 7 Dec 2026, 87 migrations: final bodies searched for `app_role()` and `auth.role()`; 21 functions, plus 35 public functions that reach the four caller helpers marked †):
+
+| Function | For `service_role` | For `platform_server` (must be, and is, the member path) |
+| --- | --- | --- |
+| `platform_private.order_caller()` † | Passes without `has_role()` unless the rule is `members`; may act on online orders (`channel` rule) and cancel a Moto Mangos order | `has_role(booking_roles(action))` required; online orders and Moto Mangos cancels refused, as for staff |
+| `platform_private.status_caller()` † | `work` and `settings` allowed without membership; `revert` refused | Membership and, for `revert`, `staff_may('revert')` |
+| `platform_private.ledger_caller()` † | Source recorded as `server` | Source `staff` when a member, else none (refused) |
+| `platform_private.read_role()` † | Reads as `service_role` | The member's role from `memberships`, or null |
+| `platform_private.reserve_core()` | Online channel allowed; staff check skipped | Staff check (`booking_roles`); online channels refused |
+| `platform_private.reserve_existing()` | `not_allowed` skipped | `has_role(booking_roles('reserve'))` |
+| `platform.add_to_order()` | Skips the reserve-role check on a draft | `has_role(booking_roles('reserve'))` |
+| `platform.cancel_order()` | Default `cancelled_by` = `customer` | Default `shop` |
+| `platform.return_rental()` | Records a return as it happens (`status_caller('work')`); never back-dated, never a waiver | A back-dated return needs `staff_may('edit_return_time')` and a reason; a waiver needs `waive_late_charge` or `change_price` |
+| `platform.edit_return_time()` | Refused | `has_role(orders)` and `staff_may('edit_return_time')` |
+| `platform.swap_rental_unit()` | A manual price without `change_price` | `staff_may('change_price')` required for a manual price |
+| `platform.restore_order()` | May restore an online order | Online orders refused |
+| `platform.order_money()`, `pickup_blockers()` | Skip the read-role check | `pricing_roles('read')` / `booking_roles('orders')` |
+| `platform.move_unit()` | Skips owner-or-manager | Owner or manager |
+| `platform.availability()`, `booking_inputs()` (`auth.role()`) | Skip `booking_roles('read')` | `booking_roles('read')` |
+| `platform.record_chargeback()`, `record_reversal()` | The only callers | Refused (`not_allowed`); not granted anyway |
+| `platform_private.audit()` (`auth.role()`) | Any tenant | Must be a member or a platform admin |
+| `public.shop_numbers_readable()` (`auth.role()`) | Always readable (also a null role: a job) | Live shop or member (not granted; reached inside definers only) |
+
+† Reached by: `archive_order`, `assign_order_units`, `bookings_at_risk`, `cancel_order`, `cancel_rental`, `change_rental_dates`, `confirm_order`, `customer_completed_rentals`, `extend_rental`, `order_deposits`, `order_history`, `order_list`, `order_view`, `pick_up`, `product_orders`, `record_deposit`, `record_payment`, `record_refund`, `restore_order`, `return_early`, `return_rental`, `revert_pickup`, `revert_return`, `save_order`, `swap_order_coupon`, `swap_rental_unit`, `timeline`, `today_board`, `unarchive_order`, `unreserve_order`, `write_off_credit` (all `platform.`). Two role checks by name and not by claim: `products_keep_catalog_outcome()` (`current_user in ('authenticated','anon')`, a trigger on direct product writes, which `platform_server` cannot make: it has no table grants) and `platform_admins_audit()` (records `current_setting('role')`, a table `platform_server` never writes).
+
+**The price-writing functions on today's `main`** (every public function that accepts a charge, a price or an amount from the caller and writes `order_charges` or a coupon amount; final bodies and grants read 7 Dec 2026). All are `security definer` and granted today to `authenticated` (and `service_role` unless noted):
+
+| Function | What it takes from the caller | In Mark's 1 Dec wording? |
+| --- | --- | --- |
+| `create_order` | `charges`, `coupon.amount` | Yes |
+| `hold_order`, `reserve_order` | `coupon.amount` only (no charges today: they take the draft's charges) | Yes ("with charges"); today the amount they take is the coupon's |
+| `save_order` | `charges` (re-priced, `replace`) | Yes |
+| `add_to_order` | `charges` | Yes |
+| `change_rental_dates` | `charges` | Yes |
+| `cancel_rental` | `charges` | Yes |
+| `return_rental` | `late_charge` | Yes ("the return's late charge") |
+| `extend_rental` | `charges` | **Proposal** |
+| `swap_rental_unit` | `charge`/`charges`, a `manual` price, a refund | **Proposal** |
+| `return_early` | `charge`/`charges`, a refund | **Proposal** |
+| `edit_return_time` | a late charge `amount` (granted to `authenticated` only) | **Proposal** |
+| `swap_order_coupon` | `coupon.amount`, `charges` | **Proposal** |
+
+**Not on the list, for the review:** `record_payment`, `record_refund`, `record_deposit`, `write_off_credit` take money that staff counted (cash in hand), not a price the database could compute: proposed to stay on the user's token, with `ledger_caller()`'s `staff` source. `save_product_pricing`, `save_pricing_settings`, `save_price_rule`, `save_price_template` and `save_coupon` write price inputs (owners' and managers' settings), not charges: unchanged. `revert_return`, `restore_order` and `unreserve_order` take no amount.
+
+**Called from inside other functions.** No price-writing function is called by another public function (searched: no final body calls one of the 14). Each is `security definer` and calls only `platform_private` cores, which run as the owner, so revoking EXECUTE from `authenticated` changes no internal call, and pg_cron (the owner) calls none. `app_uid()` and `app_role()` read the transaction's `request.jwt.claims`, which a `security definer` call does not change, so the staff member is seen the same way at every depth. **What `platform_server` needs, and nothing more:** USAGE on schema `platform` (the Data API resolves the function there); EXECUTE on the 14 functions; **no** USAGE on `platform_private` and no EXECUTE on `app_uid()`/`app_role()` (they are reached only inside definers); **no** table grants and no RLS policy (every policy is written `to authenticated` and stays so: `platform_server` never reads or writes a table directly; no function on its path is `security invoker`). `default-grants.test.ts` lists the new role's grants. The server keeps reading with the user's own token.
+
+**Recommendation: (a) for service code, (e) for the 14 price-writing functions (9 named by Mark, 5 proposed), and (c)'s direct connection for scripts only (seed, copy, cutover checks). Confidence medium.** (e) meets Mark's 1 Dec rule without losing who called, and needs no function body to change, provided the rule above holds. Built at the move, as Mark decided (on Supabase the platform holds no signing key today); 3M's `marketplace_api` uses (a). **The role belongs in stage 2's bootstrap**, so its design is agreed before stage 2, although its callers (17 database test files, 4 Playwright files, `packages/booking`, `lib/staff-booking.ts`, `lib/order-calls.ts` and the order page's actions) change in stage 5.
+
+**Trials left.** On the local stack and a Neon branch:
+- a token naming `platform_server` runs as that role and `app_uid()` is the staff member; `authenticated` is refused each of the 14 (`42501`);
+- **for each of the 14, a `platform_server` token for a mechanic, for a member of another shop, for a user with no membership, and with no `sub`, is refused exactly as that person's own token is today** (the same reason code, nothing written), and an owner's and a manager's are accepted as today;
+- the price-change, waive and edit-time permissions refuse through `platform_server` as through `authenticated`;
+- `platform_server` cannot read or write any table directly, nor call `platform_private`;
+- `reserve_order()` with a coupon through the real factory answers `55P03`, `57014` and `40P01` as today;
+- ESLint keeps the signing helper inside `packages/db`; the static check refuses a body naming `platform_server`.
 
 ### 8. Generated types after Supabase CLI v4 [added in §8a]
 
@@ -660,9 +714,26 @@ What this changes: stage 2 rewrites **27 function bodies, 8 policies and 4 defau
 | (c) | **Two copies of each migration** | Drift |
 | **(d), new** | **Converge Supabase first.** Before the baseline is cut, one migration on Supabase re-points the 27 function bodies, 8 policies and 4 defaults to `app_uid()`/`app_role()` (themselves behind md5 guards, as is the house pattern), and point 4's migration moves the 8 keys and 2 reads to our users table. Then Supabase's schema and the baseline differ only by the three feeder triggers on `auth.users`, and every function body, guarded or not, hashes the same on both. Then (a) for everything after | One migration of moderate size touching the RLS helpers: behaviour must stay identical (the stage 1 test already holds `app_uid()` = `auth.uid()` and `app_role()` = `auth.role()` for anon, owner, staff, service role and no request). `caller-functions.test.ts` widened to `public` and pinned at 0. On staging before stage 2's baseline |
 
+**What (d) must get right** (checked 7 Dec 2026 from the final definitions; nothing run).
+
+- **Who may call `app_uid()` and `app_role()`.** Both are revoked from `public` and `anon` and granted to `authenticated` and `service_role` (`20261123000100`); `anon` has no USAGE on `platform_private` (only `authenticated`, `20261109000100`, and `service_role`, `20261116000200`). Today's `auth.uid()` has no such limit. So a re-pointed object raises `42501` wherever **anon reaches it with its own rights**. Checked for each of the 27 functions, 8 policies and 4 defaults:
+
+  | Objects | Runs with whose rights | Can anon reach it with its own rights? |
+  | --- | --- | --- |
+  | 23 functions that are `security definer` (the RLS helpers, `audit`, `tenant_members`, the six trigger functions in `platform_private`, `accept_shop_invite`, `create_shop`, `create_shop_invite`, `flag_model_child_edit`, `flag_shop_edit`, `is_admin`, `is_shop_member`, `is_shop_owner`, `shop_readiness`, `shop_numbers_readable`) | The owner's | **No.** Inside a definer, `app_uid()` runs as the owner. `is_admin()`, `is_shop_member()` and `is_shop_owner()` are executable by anon (never revoked) and used in anon-visible and storage policies, which is safe for this reason |
+  | `platform.availability()`, `platform.booking_inputs()` (invoker) | The caller's | **No**: revoked from `public, anon`, granted to `authenticated, service_role` |
+  | `public.flag_bike_model_edit()` (invoker, a `before insert or update` trigger on `public.bike_models`) | The writer's | **No**: insert and update on `bike_models` are revoked from anon (`20261024000400`) and granted only to `authenticated` by column; the trigger never fires for anon |
+  | 8 policies | The querying role's | **No**: all 8 are `to authenticated` (none to `anon` or `public`) |
+  | 4 column defaults (`unit_blocks`, `unit_renewals`, `stock_movements`, `reservations`) | The inserting role's | **No**: anon has no USAGE on schema `platform` (granted only to `authenticated, service_role`, `20261110000100`) |
+
+  **Result: none.** How checked: a script over the final definitions for each object's `security definer`/`invoker`, the grant and revoke history of its EXECUTE, and each policy's `to` list; then the table grants and schema USAGE behind each invoker path, read by hand (`grep` on `revoke … from anon`, `grant usage on schema`). No view names `auth.*`. **No fix is needed, and `default-grants.test.ts` does not change.** Two other callers checked: `service_role` has EXECUTE and USAGE on `platform_private`; GoTrue's and Storage's own roles reach only definer functions (the triggers on `auth.users` call none of the 27). The convergence migration adds a test: as anon, read every anon-visible table and call every anon-executable function once, with no `42501`.
+- **Null role, empty or malformed claims.** Supabase's `auth.role()` reads the older setting `request.jwt.claim.role` first, then `request.jwt.claims ->> 'role'`; `app_role()` reads only the second (nothing sets the first: PostgREST v16 here). Both turn an empty string into null, and both raise `22P02` on claims that are not JSON or a `sub` that is not a uuid. So `shop_numbers_readable()`'s `coalesce(…, 'service_role')` and `audit()`'s same rule still treat a null role (pg_cron, a migration) as a job inside the database. `caller-functions.test.ts` already holds the two pairs equal for anon, an owner, staff, the service role, no request and empty claims; add **malformed JSON**, **`{}`**, **a non-uuid `sub`** and **a `role` that is not a string**, each answering the same through both pairs.
+- **Query plans.** Supabase's `auth.uid()` is plain `language sql stable` and can be inlined; `app_uid()` and `app_role()` have `set search_path = ''`, so Postgres never inlines them. All 8 policies already wrap the call as `(select auth.uid())`, an InitPlan evaluated once per statement, so the policies' plans keep their shape. The cost lands **inside the definer helpers that policies call row by row** (`is_shop_member()`, `my_tenant_ids()`, `has_role()`, …): each call adds one non-inlined function call *(inference: microseconds per row)*. **Benchmark, before and after, on the same stack:** `apps/platform/tests/db/order-reads-speed.test.ts` (the existing speed test), plus `explain (analyze, buffers)` as a staff member of a seeded shop on a products-and-prices read, `platform.order_list()`, and the marketplace's members' read of `public.bookings`. **If it is slower by more than decision 13's line**, the fallback is to drop `set search_path` from these two functions only (their bodies name only `pg_catalog` functions), with the test's "empty search path" assertion changed and the reason written in the migration.
+- **Ordering.** The convergence migration comes **after `20261214000100`** (charge rules CR2), and after any migration still open that re-creates one of the 27 (re-hash them then). `20261214000100` reaches staging only together with CR3. So **PR 2a can be built and merged before then, but cannot go to staging first**: it goes to staging after CR2 and CR3 are there, in timestamp order.
+
 **Recommendation: (d), then (a). Confidence medium (was low).** Why it changed: the count shows the danger is confined to 27 known function bodies, and converging them on Supabase removes it rather than managing it; it also makes the baseline nearly a plain dump, which is much easier to review. The CI comparison is still needed for the window: load the baseline plus every newer migration on the local stack, `pg_dump --schema-only` both, and diff with only the three feeder triggers allowed to differ.
 
-**Trials left.** The convergence migration's full database suite on Supabase (CI); the comparison job showing zero differences after it; one real migration from the window (a guarded re-creation) through both.
+**Trials left.** The convergence migration's full database suite on Supabase (CI), with the anon sweep and the new claims cases; the speed benchmark before and after; the comparison job showing zero differences after it; one real migration from the window (a guarded re-creation) through both.
 
 ### 12. The session check on every request [added in §8a]
 
@@ -672,31 +743,33 @@ What this changes: stage 2 rewrites **27 function bodies, 8 policies and 4 defau
 
 ### 8a.2 For the Fable design review
 
-**Read first:** §8a.0, §8a.1 and the Summary above; then points **11, 4, 7, 1** in that order; points 5, 10 and 12 together (they share one key); §7.5 stage 2 and "Stage 2 in detail" (its counts are superseded by §8a.1). Background only: `neon-spike.md` points 1 to 14.
+**Read first:** §8a.0, §8a.1 and the Summary; then points **11, 7, 4, 1** in that order (in 7, the role-branch table and the price-writing list; in 11, "What (d) must get right"); points 5, 10 and 12 together (one key); §7.5 stage 2 and "Stage 2 in detail" (counts superseded by §8a.1; its "Fable build" predates the 30 Nov rule). Background: `neon-spike.md` points 1 to 14.
 
 **Decide before stage 2 starts**
 
 | Point | Decision | Riskiest assumption to test in the review |
 | --- | --- | --- |
-| 11 | Converge Supabase first (d), or manage two histories (a) | That re-pointing the RLS helpers on Supabase changes no behaviour and no plan shape (they are `stable` SQL functions read in every policy) |
-| 4 | Our own users table, built on Supabase first; its owner and schema | That an idempotent link after Better Auth's commit can never leave a signed-in user without our row in a way RLS mishandles |
-| 7 | The `platform_server` role and which functions it alone may run (its place in the bootstrap) | That a staff call through a server-signed token keeps every check that a user-token call has, and that nothing else can mint that role |
+| 11 | Converge Supabase first (d), after `20261214000100`, or manage two histories (a) | That re-pointing changes no behaviour (anon reaches nothing with its own rights; null and malformed claims answer as before) and no speed beyond decision 13's line, although `app_uid()` cannot be inlined |
+| 7 | `platform_server`: never treated as `service_role`, access by EXECUTE alone; the 14 functions (5 proposed) | That every role test stays a comparison with `'service_role'`, so a staff call through the server takes every member check it takes today, and that only the server can mint the role |
+| 4 | Our own users table, built on Supabase first; its owner and schema | That an idempotent link after Better Auth's commit never leaves a signed-in user without our row in a way RLS mishandles |
 | 1 | Our own runner, with `pg` as a new dependency (Mark's yes) | That a refresh failure is visible to the runner |
 | 9 | Our own image in CI (Mark's yes for the build step) | That the local stack, with PostgREST's settings neutralised, behaves like Neon where the tests look |
 | 6, 8 | Fold 6 into 11; keep the CLI for types | — |
 
-**Can wait:** 5, 10, 12 (before stage 4 or 5; one decision in practice: one key we own); 2 (after stage 8); 3 (when a shop asks).
+**Can wait:** 5, 10, 12 (before stage 4 or 5; in practice one decision: one key we own); 2 (after stage 8); 3 (when a shop asks).
 
-**Stage 2 as PRs (proposal).**
+**Stage 2 as PRs (proposal).** Every one is risky code under Mark's 30 Nov rule: **built on Opus, then an independent Fable review before merge.**
 
-| PR | Content | Builder (Mark's 30 Nov rule) |
+| PR | Content | Builder |
 | --- | --- | --- |
-| 2a | **Convergence on Supabase** (point 11 d, point 6): re-point 27 bodies, 8 policies, 4 defaults; static test over `public` at 0 | Opus build, independent Fable review (behaviour unchanged, test-proven; it touches who may see what, so the review is required, not optional) |
-| 2b | **Users table on Supabase** (point 4): table, fill, feeder triggers, the 8 keys and 2 reads, the plain-id columns' keys | **Fable build** (sign-up path and every key) |
-| 2c | **Migration runner** (point 1) with checksums and the per-target refresh | Opus build, Fable review |
-| 2d | **Local stack**: image, Compose, PostgREST config, the bootstrap of roles (`anon`, `service_role`, `platform_server`), types from it (points 8, 9) | **Fable build for the bootstrap**; Opus for the image and Compose |
-| 2e | **Harness and CI on both stacks**: `createUser`, client factories, `dbContainer`, default-grants test rewritten | Opus build, Fable review |
-| 2f | **The baseline** (a dump of converged Supabase less the feeder triggers), the "nothing names `auth.`" check, the schema comparison job, the load on a Neon branch prepared in order, one migration through the runner answering via the Data API | **Fable build** |
+| 2a | **Convergence on Supabase** (points 11 d, 6): re-point 27 bodies, 8 policies, 4 defaults behind md5 guards; static test over `public` at 0; the anon sweep and claims cases; the speed benchmark before and after. **Built any time; to staging only after CR2 and CR3** | Opus build + independent Fable review |
+| 2b | **Users table on Supabase** (point 4): table, fill, feeder triggers, the 8 keys and 2 reads, the plain-id columns' keys | Opus build + independent Fable review |
+| 2c | **Migration runner** (point 1): checksums, per-target refresh | Opus build + independent Fable review |
+| 2d | **Local stack**: image, Compose, PostgREST config, the bootstrap of roles (`anon`, `service_role`, `platform_server` with its grants), types from it (points 7, 8, 9) | Opus build + independent Fable review |
+| 2e | **Harness and CI on both stacks**: `createUser`, client factories (a `platform_server` signer for tests), `dbContainer`, default-grants test rewritten | Opus build + independent Fable review |
+| 2f | **The baseline** (a dump of converged Supabase less the feeder triggers), the "nothing names `auth.`" and "nothing names `platform_server`" checks, the schema comparison job, the load on a Neon branch prepared in order, one migration through the runner answering via the Data API | Opus build + independent Fable review |
+
+I see no PR that needs a Fable build; if one, it is **2d**, because its bootstrap is the whole access model on the new stack (roles, `authenticator` grants, `platform_server`'s EXECUTE list) and a wrong grant there is silent: for Mark to decide.
 
 2a and 2c can start at once; 2b after 2a; 2d and 2e after 2c; 2f last. **Monthly cost of stage 2: $0** (a Neon Free branch for the proof).
 
