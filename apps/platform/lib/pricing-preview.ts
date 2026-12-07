@@ -11,6 +11,7 @@
 
 import type { BookingChannel } from "@mango/core/booking-rules";
 import { quote, type Quote } from "@mango/core/quote";
+import type { ChargeRules } from "@mango/core/rental-days";
 import {
   RETURNING_DISCOUNT_ID,
   type DiscountDecision,
@@ -162,6 +163,8 @@ export type Sample = {
   end: Date;
   quantity: number;
   timeZone: string;
+  /** The shop's charge rules (day counting): absent, the default rules. */
+  rules?: ChargeRules;
 };
 
 /**
@@ -188,6 +191,7 @@ export function previewQuote(
             start: sample.start,
             end: sample.end,
             timeZone: sample.timeZone,
+            rules: sample.rules,
           },
         },
       ]),
@@ -283,6 +287,7 @@ export function checkPrice(asked: CheckAsked): Checked | null {
           start: sample.start,
           end: sample.end,
           timeZone: sample.timeZone,
+          rules: sample.rules,
         },
       },
       ...extras.map((extra) => ({

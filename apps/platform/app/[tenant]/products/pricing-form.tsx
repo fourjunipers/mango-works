@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChargeRules } from "@mango/core/rental-days";
 import Link from "next/link";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -56,6 +57,7 @@ export function PricingForm({
   type,
   currency,
   timeZone,
+  rules,
   timeStepMinutes,
   canEdit,
   fixesCurrency,
@@ -73,6 +75,8 @@ export function PricingForm({
   type: ProductType;
   currency: string;
   timeZone: string;
+  /** The shop's charge rules, for Check a price. */
+  rules?: ChargeRules;
   /** The shop's time step (Settings › Orders): the price check's pickers follow it. */
   timeStepMinutes: number;
   canEdit: boolean;
@@ -417,6 +421,7 @@ export function PricingForm({
         stepMinutes={timeStepMinutes}
         currency={currency}
         pickup={pickup}
+        rules={rules}
       />
     </div>
   );

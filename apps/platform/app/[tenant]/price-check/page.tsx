@@ -24,7 +24,7 @@ import {
   getPriceCheckReads,
   type PriceCheckProduct,
 } from "@/lib/new-order-data";
-import { getPricingInputs } from "@/lib/pricing-data";
+import { getPricingInputs, getShopChargeRules } from "@/lib/pricing-data";
 import { pricingRowOf } from "@/lib/pricing-inputs";
 import { canPricing } from "@/lib/pricing-permissions";
 import { formatInstant } from "@/lib/shop-time";
@@ -461,9 +461,13 @@ async function ChosenPrice({
   currency: string;
   t: T;
 }) {
-  const inputs = await getPricingInputs(tenantId, [product.id]);
+  const [inputs, rules] = await Promise.all([
+    getPricingInputs(tenantId, [product.id]),
+    getShopChargeRules(tenantId),
+  ]);
   return (
     <CheckPrice
+      rules={rules}
       compact
       slug={slug}
       productId={product.id}

@@ -870,6 +870,7 @@ describe("bookOnline(): what reserve() answers", () => {
     // Only from reserve(): a read that timed out says nothing about a booking.
     const s = spy();
     const slowRead: OnlineDb = {
+      from: (table) => s.db.from(table),
       rpc: (fn, args) =>
         fn === "pricing_inputs"
           ? Promise.resolve({
@@ -925,6 +926,7 @@ describe("bookOnline(): what reserve() answers", () => {
     // A read that fails is thrown too, and reserve() is not reached.
     const s = spy();
     const failing: OnlineDb = {
+      from: (table) => s.db.from(table),
       rpc: (fn, args) =>
         fn === "availability"
           ? Promise.resolve({

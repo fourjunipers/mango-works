@@ -36,7 +36,8 @@ import {
   snapshotContextFor,
   type PricingInputs,
 } from "./pricing-inputs";
-import { isOrderTryAgain } from "./try-again";
+import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
+import { readShopChargeRules, type RulesDb } from "@mango/booking/charge-rules";
 
 /**
  * The staff paths to the order functions (docs/phase-3-plan.md §3.3, §4;
@@ -87,7 +88,7 @@ export type StaffDb = {
     data: unknown;
     error: { code?: string; message: string } | null;
   }>;
-};
+} & RulesDb;
 
 export type Refused = {
   ok: false;
@@ -162,6 +163,10 @@ async function call<T extends { ok: true }>(
   const { data, error } = await db.rpc(fn, args);
   if (error) {
     if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
+    // The shop's charge rules changed between the price and the save
+    // (charge-rules-plan.md §7.3): nothing written; bookAsStaff() prices
+    // again once, and any other caller says so in words.
+    if (isChargeRulesChanged(error)) return { ok: false, reason: "charge_rules_changed" };
     throw Object.assign(new Error(error.message), { code: error.code });
   }
   return data as T | Refused;
@@ -320,6 +325,18 @@ async function read<T>(
  * - `try_again`: a lock could not be had in time. Nothing was written.
  */
 export async function bookAsStaff(
+  db: StaffDb,
+  tenantId: string,
+  booking: StaffBooking,
+): Promise<StaffBooked> {
+  const first = await bookOnce(db, tenantId, booking);
+  // The shop's charge rules changed between the price and the save: priced
+  // again with the rules now, once (charge-rules-plan.md §7.3).
+  if (first.ok || first.reason !== "charge_rules_changed") return first;
+  return bookOnce(db, tenantId, booking);
+}
+
+async function bookOnce(
   db: StaffDb,
   tenantId: string,
   booking: StaffBooking,
@@ -493,7 +510,7 @@ async function planOnce(
 > {
   if (booking.lines.length === 0) throw new RangeError("No lines to book");
   const productIds = [...new Set(booking.lines.map((line) => line.productId))];
-  const [inputs, pricing, coupon, completedRentals] = await Promise.all([
+  const [inputs, pricing, coupon, completedRentals, rules] = await Promise.all([
     read<BookingInputs>(db, "booking_inputs", {
       p_tenant_id: tenantId,
       p_location_id: booking.locationId,
@@ -511,6 +528,10 @@ async function planOnce(
     // The order's customer's completed rentals, from real orders (stage
     // 12), for the returning-customer discount. No customer: 0.
     completedRentalsOf(db, tenantId, booking.customerId),
+    // The shop's charge rules now (charge-rules-plan.md §2.2): a new order
+    // is priced with them and keeps them (the database copies the same
+    // rules onto it and checks the charges against them, §7.3).
+    readShopChargeRules(db, tenantId),
   ]);
 
   const now = booking.now ?? new Date();
@@ -527,7 +548,7 @@ async function planOnce(
   }));
   const request = discountRequestOf({
     pricing,
-    quote: quoteInputFor(pricing, lines, { discounts: booking.discounts }),
+    quote: quoteInputFor(pricing, lines, { discounts: booking.discounts, rules }),
     now,
     timeZone: inputs.location.timezone,
     channel: booking.channel,

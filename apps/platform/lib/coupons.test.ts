@@ -433,6 +433,10 @@ function staffDb(scene: {
 }) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   const db: StaffDb = {
+    // The shop's charge rules: no rows, the defaults.
+    from: () => ({
+      select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }),
+    }),
     rpc(fn, args) {
       calls.push({ fn, args });
       const answers: Record<string, Reply> = {

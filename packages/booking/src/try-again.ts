@@ -45,3 +45,17 @@ export function isOrderTryAgain(
 ): boolean {
   return !!error?.code && ORDER_TRY_AGAIN_CODES.includes(error.code);
 }
+
+/**
+ * store_charges() refused a charge priced with other charge rules than the
+ * order's (charge-rules-plan.md §7.3; CR2): `raise exception
+ * 'charge_rules_changed'` (P0001) inside create_order(), nothing written.
+ * Read by its code first, then the reason the function raised, as
+ * lib/order-calls.ts reads every raised reason. The shop's rules changed
+ * between the price and the save: the callers price again once (CR3).
+ */
+export function isChargeRulesChanged(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  return error?.code === "P0001" && error.message === "charge_rules_changed";
+}

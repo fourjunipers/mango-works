@@ -29,6 +29,7 @@ import type {
   QuoteInput,
   QuoteLineInput,
 } from "@mango/core/quote";
+import type { ChargeRules } from "@mango/core/rental-days";
 import type { Pricing, RentalSpan } from "@mango/core/rental-price";
 import type { SnapshotContext } from "@mango/core/quote-snapshot";
 import type { SeasonRule } from "@mango/core/season";
@@ -258,6 +259,12 @@ export type LineRequest = {
   /** Set on a later period of a rental: the original pickup. */
   rentalStart?: Date | null;
   /**
+   * Set on the late part of a rental returned after its booked end
+   * (charge-rules-plan.md §4.1): the line's own pickup; `span` then runs
+   * from the booked end to the recorded return (quote()'s `lateReturn`).
+   */
+  lateReturn?: { rentalStart: Date } | null;
+  /**
    * Gear or a service taken with a vehicle: the id of that vehicle's line
    * in this request. How many come free is read from the database's rows.
    */
@@ -305,6 +312,12 @@ export function quoteInputFor(
     credits?: readonly Credit[];
     customerDeposit?: DepositSetting | null;
     orderDeposit?: DepositSetting | null;
+    /**
+     * The charge rules every line is priced with (charge-rules-plan.md
+     * §2.2): the shop's for a quote or a new booking, the order's for any
+     * later pricing. Absent: a span's own rules, else the default rules.
+     */
+    rules?: ChargeRules;
   } = {},
 ): QuoteInput {
   const byProduct = new Map(
@@ -322,8 +335,9 @@ export function quoteInputFor(
         `Line ${line.id} names a vehicle line that isn't here: ${line.extraOf}`,
       );
     }
-    const span = line.span ?? parent?.span;
-    if (!span) throw new RangeError(`Line ${line.id} has no dates`);
+    const dates = line.span ?? parent?.span;
+    if (!dates) throw new RangeError(`Line ${line.id} has no dates`);
+    const span = more.rules ? { ...dates, rules: more.rules } : dates;
     return {
       id: line.id,
       productId: line.productId,
@@ -334,6 +348,7 @@ export function quoteInputFor(
       // dates carries its vehicle's original pickup too.
       rentalStart:
         line.rentalStart ?? (line.span ? null : (parent?.rentalStart ?? null)),
+      lateReturn: line.lateReturn ?? null,
       taxRateBp: row?.tax_rate_bp ?? null,
       vehicle: row?.product_type === "vehicle",
       deposit: row ? minorUnits(row.deposit) : null,
