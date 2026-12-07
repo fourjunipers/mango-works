@@ -30,6 +30,7 @@ import {
   fromLocalInput,
 } from "../lib/shop-time.ts";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
+import { checkSeedTarget } from "../lib/seed-target.ts";
 import { bookAsStaff, type StaffDb } from "../lib/staff-booking.ts";
 import { changeContext, repriceBooking } from "../lib/order-changes.ts";
 import type { Db as OrderDb } from "../lib/order-calls.ts";
@@ -72,13 +73,8 @@ if (!publishableKey)
 if (!password || password.length < 8)
   fail("set DEMO_PASSWORD (8+ characters) in apps/platform/.env.local");
 
-const local = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url);
-if (staging === local)
-  fail(
-    staging
-      ? `STAGING_SUPABASE_URL points at a local server (${url})`
-      : `NEXT_PUBLIC_SUPABASE_URL isn't local Supabase (${url}); use seed:staging`,
-  );
+const target = checkSeedTarget(url, staging);
+if (!target.ok) fail(target.message);
 
 const auth = { persistSession: false, autoRefreshToken: false };
 /** Platform tables. */

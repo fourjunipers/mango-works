@@ -1,5 +1,5 @@
 import "server-only";
-import type { User } from "@supabase/supabase-js";
+import type { SignedInUser } from "@mango/db/auth/server";
 import { createAdminClient } from "@mango/db/admin";
 import { isAdminEmail, parseAdminEmails } from "./admin-emails";
 import { exactlyOne } from "@mango/db/rows";
@@ -8,8 +8,8 @@ import { exactlyOne } from "@mango/db/rows";
  * Runs after every sign-in. Grants the admin role to verified emails listed
  * in ADMIN_EMAILS and removes it from anyone no longer listed.
  */
-export async function syncRoleAfterSignIn(user: User): Promise<void> {
-  const verified = !!user.email_confirmed_at;
+export async function syncRoleAfterSignIn(user: SignedInUser): Promise<void> {
+  const verified = user.emailVerified;
   const shouldBeAdmin =
     verified &&
     isAdminEmail(user.email, parseAdminEmails(process.env.ADMIN_EMAILS));

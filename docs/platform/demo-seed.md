@@ -40,6 +40,8 @@ Days count from the day the seed first ran, on the shop's clock, at 10:00. **Not
 
 `e2e/demo-seed.spec.ts` ("Stage 12 accept: demo seed in every status") checks the list after CI's seed run.
 
+**Which database it writes to** is checked by `lib/seed-target.ts` before any client is made: without `--staging` only a local address is accepted; with it, only the staging project (`qafhmdxsodeqkeznafaq.supabase.co`, exact host). Live is refused. `load-bsr-pricing` uses the same check.
+
 ## Running it again
 
 The seed is safe to run again. It updates the shops and users, imports only bikes not already there, and makes prices, extras and coupons only where missing. The Phase 2 bookings are made only when BSR has none. The orders in every status are made once, when no rental books the Wave yet.

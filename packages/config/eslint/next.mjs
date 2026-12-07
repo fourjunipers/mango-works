@@ -4,6 +4,7 @@ import prettier from "eslint-config-prettier/flat";
 import { globalIgnores } from "eslint/config";
 import {
   appImportPatterns,
+  restrictedPropertiesRule,
   singleRowRule,
   supabasePatterns,
 } from "./boundaries.mjs";
@@ -14,8 +15,13 @@ import {
  *
  * `supabaseAllowed`: the app's files that still import @supabase/*
  * themselves (docs/PROGRESS.md lists them). Every other file is refused.
+ *
+ * `authAllowed`: the app's test helpers, e2e helpers and scripts that still
+ * reach a client's `.auth` (Auth admin calls, signing in a test user). A
+ * short named list, never a folder; every other file goes through
+ * @mango/db/auth (`authProperty` in boundaries.mjs).
  */
-export function nextApp(app, { supabaseAllowed = [] } = {}) {
+export function nextApp(app, { supabaseAllowed = [], authAllowed = [] } = {}) {
   return [
     ...nextVitals,
     ...nextTs,
@@ -26,9 +32,17 @@ export function nextApp(app, { supabaseAllowed = [] } = {}) {
           "error",
           { patterns: [...appImportPatterns(app), ...supabasePatterns] },
         ],
-        "no-restricted-properties": singleRowRule,
+        "no-restricted-properties": restrictedPropertiesRule,
       },
     },
+    ...(authAllowed.length
+      ? [
+          {
+            files: authAllowed,
+            rules: { "no-restricted-properties": singleRowRule },
+          },
+        ]
+      : []),
     ...(supabaseAllowed.length
       ? [
           {
