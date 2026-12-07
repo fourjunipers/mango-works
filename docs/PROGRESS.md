@@ -58,6 +58,10 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
    - **Timeout:** an insert held open 8 s; the migration failed after about 3 s at `lock table auth.users` (55P03) and `platform.users` did not exist afterwards.
 8. **Staging rights, one read-only query** (7 Dec 2026, `begin read only`): `postgres` holds SELECT, UPDATE, DELETE, TRUNCATE, TRIGGER and REFERENCES on `auth.users` and TRIGGER on `auth.identities`; both tables are owned by `supabase_auth_admin`; `postgres` is not a member of it; Postgres 17.11. The local stack answers the same, and there the lock, the key drops and the new trigger work. Nothing else was run on staging; nothing on live.
 9. **Local ports:** stack `mw_neon_2b` on 58210–58219 (not committed).
+10. **First CI run** (PR 159 at `9103638`, 7 Dec 2026): "@mango/platform: RLS + Playwright" failed with 3 of 1541 database tests (3 of 66 files); every other job passed. The demo seed and Playwright were skipped behind it. All three failures were tests, not the migration; fixed in tests only, and the eight files concerned (lock-takers, lock-strength, unit-lock-rules, charge-writers, default-grants, users-table, orders, payments) passed locally, 190/190, after the demo seed ran clean on 2b:
+    - **`lock-takers.test.ts`**: `platform_private.handle_auth_user_deleted` takes row locks and was not on the reviewed list. Added, pointing at the `platform.users` line in root CLAUDE.md's lock order (`b213bb7`).
+    - **`orders.test.ts`** ("one customer per Moto Mangos account in a shop…"): the insert used a made-up account id, now refused by `customers_marketplace_account_id_fkey` (23503). The test now makes a real user for the account, checks that a made-up id is refused, and removes the customers before the user (`fa4bdc4`).
+    - **`payments.test.ts`** ("the currency is held by the payments' own key…"): its list of the table's keys gains `payments_recorded_by_fkey a a` (`fa4bdc4`).
 
 ## Neon move PR 2c: the migration runner (branch `platform/neon-2c-migration-runner`, 7 Dec 2026)
 
