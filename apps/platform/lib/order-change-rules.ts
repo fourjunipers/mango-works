@@ -11,11 +11,12 @@ import { divideHalfUp } from "@mango/core/price-list";
 import { vatFor, type DepositSetting } from "@mango/core/quote";
 import type { Json } from "@mango/core/quote-snapshot";
 import type { SentCharge } from "@mango/booking/order-edits";
-import { rentalDays } from "@mango/core/rental-days";
+import { chargeRulesOf, rentalDays, type ChargeRules } from "@mango/core/rental-days";
 import type { SwapAmounts } from "@mango/core/rental-period";
 import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
 
 const ZERO = BigInt(0);
+const DAY_MS = 86_400_000;
 
 /**
  * Late = the recorded return is after the booked end plus the shop's grace
@@ -36,24 +37,32 @@ export function lateFrom(endsAt: Date, graceMinutes: number): Date {
 
 /**
  * The periods an extension bills, one charge each (plan §6.1, decisions 3
- * and 17): a rental that comes to more than 30 days runs in month periods
- * date to date from its own pickup, so the added time is cut at each month
- * boundary it crosses; a shorter rental's extension is one period. Each
- * runs from the end before it, the first from the old end.
+ * and 17): a rental that comes to more than 30 days (by the order's charge
+ * rules) runs in month periods date to date from its own pickup, so the
+ * added time is cut at each month boundary it crosses; a shorter rental's
+ * extension is one period. Each runs from the end before it, the first from
+ * the old end. On calendar days the months run from 00:00 on the pickup
+ * date, as a booking's months do (charge-rules-plan §5.3, decision D).
  */
 export function extensionPeriods(input: {
   rentalStart: Date;
   wasEnd: Date;
   newEnd: Date;
   timeZone: string;
+  /** The order's charge rules. Absent: the default rules. */
+  rules?: ChargeRules;
 }): { start: Date; end: Date }[] {
-  const { rentalStart, wasEnd, newEnd, timeZone } = input;
+  const { rentalStart, wasEnd, newEnd, timeZone, rules } = input;
   if (newEnd.getTime() <= wasEnd.getTime())
     throw new RangeError("An extension ends after the rental's end");
   const long =
-    rentalDays(rentalStart, newEnd, { timeZone }) > LONG_RENTAL_DAYS;
+    rentalDays(rentalStart, newEnd, { timeZone, rules }) > LONG_RENTAL_DAYS;
   if (!long) return [{ start: wasEnd, end: newEnd }];
-  const wall = toWallClock(rentalStart, timeZone);
+  const real = toWallClock(rentalStart, timeZone);
+  const wall =
+    chargeRulesOf(rules).dayCounting === "calendar_days"
+      ? real - (((real % DAY_MS) + DAY_MS) % DAY_MS)
+      : real;
   const cuts: Date[] = [];
   for (let month = 1; month <= 1200; month++) {
     const at = fromWallClock(addWallMonths(wall, month), timeZone);
@@ -259,7 +268,8 @@ export const nowSent = (now: Date = new Date()): Date =>
  *  - Late: the charge priced, or waived with a reason. Late with the late
  *    time priced at 0 (`amount` 0: a few hours booked are billed a whole
  *    day): `no_late_charge`, never a 0 charge or a waiver, whoever returns
- *    it (Mark, 3 Dec 2026; migration 20261207000100).
+ *    it (Mark, 3 Dec 2026; migration 20261207000100); with `free_booking`
+ *    when a 100% staff price change made it free (CR3, decision H).
  */
 export function returnRequest(input: {
   asNow: boolean;
@@ -272,6 +282,11 @@ export function returnRequest(input: {
   amount?: number | null;
   waiveReason: string | null;
   reason: string | null;
+  /**
+   * Late with nothing to pay because the rental carries a 100% staff price
+   * change (decision H): "free_booking" beside "no_late_charge".
+   */
+  freeBooking?: boolean;
 }): Record<string, unknown> {
   const request: Record<string, unknown> = {};
   const lateSoon = input.now.getTime() + NOW_MARGIN_MS > input.lateFrom.getTime();
@@ -281,6 +296,7 @@ export function returnRequest(input: {
   if (!input.asNow && reason) request.reason = reason;
   if (input.late && input.amount === 0) {
     request.no_late_charge = true;
+    if (input.freeBooking) request.free_booking = true;
   } else if (input.late) {
     const waive = input.waiveReason?.trim();
     if (waive) request.waive_reason = waive;

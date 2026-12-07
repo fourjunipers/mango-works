@@ -31,6 +31,8 @@
  * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
 import { defaultNoShowWaitMinutes } from "./order-settings";
+import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
+import { rentalDays } from "@mango/core/rental-days";
 import type {
   ChargeKind,
   ChargeName,
@@ -90,6 +92,12 @@ export type OrderViewRead = {
       | "other"
       | null;
     cancel_recorded_by_name: string | null;
+    /**
+     * The charge rules the order was made with (orders.charge_rules, fixed
+     * then): every later pricing of the order uses them (charge-rules-plan
+     * §7.1). Absent on an order view from before CR2: the default rules.
+     */
+    charge_rules?: StoredChargeRules | null;
   };
   customer: {
     id: string;
@@ -229,19 +237,29 @@ export function displayStatus(status: string, state: string): OrderStatus {
   return status as OrderStatus;
 }
 
-/** Rental days as priced: the period line's own count of days, else whole days. */
-function rentalDays(
+/**
+ * Rental days as priced: the period line's own count of days, else the
+ * rental's days by the order's charge rules (charge-rules-plan §2.2).
+ */
+function daysOfRental(
   r: OrderViewRead["rentals"][number],
   lines: OrderViewRead["lines"],
+  order: OrderViewRead["order"],
 ): number {
   const period = lines.find(
     (l) => l.rental_id === r.id && l.kind === "period" && !l.void,
   );
   if (period?.periods?.unit === "day" && period.periods.count)
     return period.periods.count;
+  const start = new Date(r.starts_at);
+  const end = new Date(r.ends_at);
+  if (!(start.getTime() < end.getTime())) return 1;
   return Math.max(
     1,
-    Math.ceil((Date.parse(r.ends_at) - Date.parse(r.starts_at)) / 86_400_000),
+    rentalDays(start, end, {
+      timeZone: order.time_zone ?? "UTC",
+      rules: rulesFromStored(order.charge_rules),
+    }),
   );
 }
 
@@ -485,7 +503,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       returnAt: r.ends_at,
       pickedUpAt: r.picked_up_at,
       returnedAt: r.returned_at,
-      days: rentalDays(r, read.lines),
+      days: daysOfRental(r, read.lines, read.order),
       lines,
       total: lines.filter((l) => !l.void).reduce((sum, l) => sum + l.amount, 0),
       actions,
