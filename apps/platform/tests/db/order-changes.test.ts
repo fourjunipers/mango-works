@@ -372,12 +372,11 @@ describe("the late charge of a return", () => {
       );
     });
 
-  it("inside the grace is not late, and no charge is built", async () => {
-    const o = await book([
-      { product: bike.id, ...between(-2 * 24 * 60 - 30, -30) },
-    ]);
+  it("at the booked end is not late (no grace, the default since charge rules CR2), and no charge is built", async () => {
+    const { start, end } = between(-2 * 24 * 60 - 30, -30);
+    const o = await book([{ product: bike.id, start, end }]);
     await pickUp(o.orderId);
-    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], minutes(-1));
+    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], end);
     if (!built.ok) throw new Error(JSON.stringify(built));
     expect(built.preview.late).toBe(false);
     expect(built.charge).toBeNull();
@@ -516,7 +515,8 @@ describe("edit the return time", () => {
 
   it("without money on the late charge: voided and nothing late in its place", async () => {
     const o = await returnedLate(false);
-    const onTime = minutes(-300 + 10);
+    // A minute before the booked end: on time with no grace (charge rules CR2).
+    const onTime = minutes(-300 - 1);
     const built = await editReturnFor(await ctxOf(o.orderId), o.rentalIds[0], onTime, "Came back on time", null);
     if (!built.ok) throw new Error(JSON.stringify(built));
     expect(built.preview.late).toBe(false);
@@ -535,7 +535,7 @@ describe("edit the return time", () => {
     const built = await editReturnFor(
       await ctxOf(o.orderId),
       o.rentalIds[0],
-      minutes(-300 + 10),
+      minutes(-300 - 1),
       "Came back on time",
       null,
     );
@@ -2180,13 +2180,14 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
   it("on time, in the margin before the grace runs out: the time priced is sent and taken, not late", async () => {
     permissions(false);
     await settings({ deposit_mode: "none" });
-    // Due back an hour ago less 25 seconds: the hour's grace runs out 25
-    // seconds after booking, inside the 30-second margin.
+    // Due back 25 seconds from now: with no grace (the default since charge
+    // rules CR2) it runs out 25 seconds after booking, inside the 30-second
+    // margin.
     const o = await book([
       {
         product: own.id,
         start: minutes(-2 * 24 * 60),
-        end: new Date(Date.now() - 3_600_000 + 25_000),
+        end: new Date(Date.now() + 25_000),
       },
     ]);
     await pickUp(o.orderId);
@@ -2249,7 +2250,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       late: true,
     });
     const ctx = await ctxOf(o.orderId, staff());
-    // An hour after the end: past the 60 minutes' grace, still in the day paid.
+    // 70 minutes after the end: late (no grace), still in the day paid.
     const built = await editReturnFor(ctx, o.rentalIds[0], minutes(-50), "Typed the wrong time", null);
     if (!built.ok) throw new Error(JSON.stringify(built));
     expect(built.preview).toMatchObject({ late: true, amount: 0, difference: null });

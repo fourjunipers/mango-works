@@ -93,7 +93,7 @@ const customers = {
   },
 } satisfies Record<string, CustomerView>;
 
-const noCancel = { cancel: null, graceMinutes: 60, returnLocationName: null };
+const noCancel = { cancel: null, noShowWaitMinutes: 60, returnLocationName: null };
 
 // ------------------------------------------------------------ 1. reserved
 
@@ -714,7 +714,7 @@ export const canceledOrder: OrderView = {
     recordedBy: "Ploy",
     credit: 60000,
   },
-  graceMinutes: 60,
+  noShowWaitMinutes: 60,
   main: { action: "restore", rentalId: null, productName: null },
   more: [{ action: "refund" }, { action: "write_off" }],
   notes: "Flight changed; may book again in January.",

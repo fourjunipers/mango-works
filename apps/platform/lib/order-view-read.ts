@@ -30,6 +30,7 @@
  * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
  * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
+import { defaultNoShowWaitMinutes } from "./order-settings";
 import type {
   ChargeKind,
   ChargeName,
@@ -183,7 +184,12 @@ export type OrderViewRead = {
       events: { type: DepositEventType; at: string; amount: number }[];
     }[];
   };
-  settings: { late_return_grace_minutes: number; time_step_minutes: number };
+  settings: {
+    late_return_grace_minutes: number;
+    time_step_minutes: number;
+    /** From charge rules CR2 (order_view()); a read without it means the default. */
+    no_show_wait_minutes?: number;
+  };
   may: {
     change_price: boolean;
     waive_late_charge: boolean;
@@ -769,7 +775,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             credit: read.money.credit,
           }
         : null,
-    graceMinutes: read.settings.late_return_grace_minutes,
+    noShowWaitMinutes: read.settings.no_show_wait_minutes ?? defaultNoShowWaitMinutes,
     main,
     more,
     notes: o.notes,

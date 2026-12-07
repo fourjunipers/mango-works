@@ -288,7 +288,8 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
       (refund.data as unknown as { ok: boolean }).ok,
       JSON.stringify(refund),
     ).toBe(true);
-    const onTime = new Date(r.endsAt.getTime() + 30 * 60_000);
+    // Before the booked end: on time with no grace (charge rules CR2).
+    const onTime = new Date(r.endsAt.getTime() - 30 * 60_000);
     const ask = (diff?: unknown) =>
       editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {
         returned_at: t(onTime),
@@ -347,7 +348,8 @@ describe("edit_return_time (MUST 3, SHOULD 8, SHOULD 11)", () => {
       }),
     );
     expect((await money(shop, r.orderId)).credit).toBe(0);
-    const onTime = new Date(r.endsAt.getTime() + 30 * 60_000);
+    // Before the booked end: on time with no grace (charge rules CR2).
+    const onTime = new Date(r.endsAt.getTime() - 30 * 60_000);
     expect(
       await answer(
         editReturnTime(staff(), shop, r.orderId, r.rentalIds[0], {

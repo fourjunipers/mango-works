@@ -190,14 +190,14 @@ describe("the cancel dialog's choices", () => {
       const options = cancelReasonOptions({
         channel,
         pickupAt: reservedOrder.firstPickupAt, // two days after FIXTURE_NOW
-        graceMinutes: 60,
+        noShowWaitMinutes: 60,
         now: FIXTURE_NOW,
       });
       expect(options.every((o) => o.available)).toBe(true);
     }
   });
 
-  it("on a Moto Mangos order, a no-show only from the pickup time plus the grace", () => {
+  it("on a Moto Mangos order, a no-show only from the pickup time plus the shop's no-show wait (charge rules CR2: no longer the grace)", () => {
     const pickupAt = motoMangosOrder.firstPickupAt; // 09:30 Bangkok
     const opens = new Date("2026-11-26T03:30:00Z"); // 10:30 Bangkok
     expect(noShowFrom("marketplace", pickupAt, 60)).toEqual(opens);
@@ -205,7 +205,7 @@ describe("the cancel dialog's choices", () => {
       cancelReasonOptions({
         channel: "marketplace",
         pickupAt,
-        graceMinutes: 60,
+        noShowWaitMinutes: 60,
         now,
       }).find((o) => o.reason === "no_show")!;
     expect(noShow(new Date(opens.getTime() - 60_000))).toEqual({
@@ -223,12 +223,25 @@ describe("the cancel dialog's choices", () => {
       cancelReasonOptions({
         channel: "marketplace",
         pickupAt,
-        graceMinutes: 60,
+        noShowWaitMinutes: 60,
         now: FIXTURE_NOW,
       })
         .filter((o) => o.reason !== "no_show")
         .every((o) => o.available),
     ).toBe(true);
+    // A wait of 90 minutes opens it at 11:00 Bangkok.
+    expect(
+      cancelReasonOptions({
+        channel: "marketplace",
+        pickupAt,
+        noShowWaitMinutes: 90,
+        now: opens,
+      }).find((o) => o.reason === "no_show"),
+    ).toEqual({
+      reason: "no_show",
+      available: false,
+      from: new Date("2026-11-26T04:00:00Z"),
+    });
   });
 });
 

@@ -219,7 +219,7 @@ export function OrderPageView({
         target={cancelTarget}
         channel={order.channel}
         pickupAt={cancelRental?.pickupAt ?? order.firstPickupAt}
-        graceMinutes={order.graceMinutes}
+        noShowWaitMinutes={order.noShowWaitMinutes}
         now={now}
         currency={order.currency}
         timeZone={order.timeZone}

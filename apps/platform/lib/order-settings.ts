@@ -47,12 +47,34 @@ export type OrderSettings = {
   leftover_default: LeftoverOption;
 };
 
+/**
+ * What Settings › Orders sends: every setting but the grace (review of
+ * PR 144, B1). Any grace above 0 makes the shop's charge rules non-default,
+ * and until charge rules CR3 sends the rules with each charge,
+ * store_charges() refuses every priced charge on such a shop. So the form
+ * has no grace box until CR4's settings card, and save_order_settings()
+ * keeps the stored grace (0) when the key is not sent.
+ */
+export type OrderSettingsSent = Omit<
+  OrderSettings,
+  "late_return_grace_minutes"
+>;
+
 export type StaffPermissions = Record<StaffPermission, boolean>;
 
-/** The column defaults (migrations 2 and 9, and pricing_settings): a shop with no row works by these. */
+/**
+ * The Moto Mangos no-show wait when a read has none (tenants.no_show_wait_minutes,
+ * charge rules CR2: 60 by default; Settings › Orders gains it in CR4).
+ */
+export const defaultNoShowWaitMinutes = 60;
+
+/**
+ * The column defaults (migrations 2 and 9, pricing_settings, and charge
+ * rules CR2: the grace 0): a shop with no row works by these.
+ */
 export const defaultOrderSettings: OrderSettings = {
   time_step_minutes: 15,
-  late_return_grace_minutes: 60,
+  late_return_grace_minutes: 0,
   overdue_alert_days: [1, 3, 15, 30],
   overdue_customer_days: [],
   end_of_rental_email: true,
@@ -134,19 +156,12 @@ type Read<T> =
  */
 export function readOrderSettingsForm(
   get: (name: string) => string,
-): Read<OrderSettings> {
+): Read<OrderSettingsSent> {
   const errors: Record<string, string> = {};
 
   const step = Number(get("time_step_minutes"));
   if (!(timeSteps as readonly number[]).includes(step))
     errors.time_step_minutes = "errors.timeStep";
-
-  const grace = wholeBetween(
-    get("late_return_grace_minutes"),
-    limits.grace.min,
-    limits.grace.max,
-  );
-  if (grace === null) errors.late_return_grace_minutes = "errors.grace";
 
   const alertDays = parseDayList(get("overdue_alert_days"));
   if (alertDays === null) errors.overdue_alert_days = "errors.dayList";
@@ -182,7 +197,6 @@ export function readOrderSettingsForm(
     ok: true,
     payload: {
       time_step_minutes: step as TimeStep,
-      late_return_grace_minutes: grace!,
       overdue_alert_days: alertDays!,
       overdue_customer_days: customerDays!,
       end_of_rental_email: get("end_of_rental_email") === "on",

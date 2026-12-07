@@ -73,7 +73,7 @@ function CheckGroup({
 /**
  * Settings › Orders, the order settings (Phase 3 stage 10): one Save for
  * all of them, through save_order_settings(), which saves everything sent
- * or nothing.
+ * or nothing. The grace is not among them until charge rules CR4.
  */
 export function OrderSettingsForm({
   slug,
@@ -109,15 +109,10 @@ export function OrderSettingsForm({
               label: stepLabel(m),
             }))}
           />
-          <TextInput
-            name="late_return_grace_minutes"
-            label={t("times.grace")}
-            help={t("times.graceHelp")}
-            required
-            inputMode="numeric"
-            maxLength={4}
-            defaultValue={String(settings.late_return_grace_minutes)}
-          />
+          {/* No grace box until charge rules CR4's settings card (review of
+              PR 144, B1): any grace above 0 makes the shop's charge rules
+              non-default, and until CR3 sends the rules with each charge,
+              store_charges() refuses every priced charge on such a shop. */}
         </div>
       </Panel>
 

@@ -43,6 +43,8 @@ import {
   customer,
   iso,
   lateCharge,
+  rulesOf,
+  setGrace,
   minutes,
   order,
   pickUp,
@@ -660,7 +662,10 @@ describe("pickup blockers (§3.5)", () => {
 describe("a late return: clipped, never refused; the late charge after the grace", () => {
   it("within the grace: returned, no charge, and a charge sent is refused not_late", async () => {
     for (const shop of [bangkok, newYork, saigon]) {
+      // The order takes the shop's grace when it is made (charge rules CR2).
+      setGrace(shop, 60);
       const s = await outScene(shop, -30, { after: 15 });
+      setGrace(shop, 0);
       const sent = await answer(
         returnRental(staff(shop), shop, s.orderId, s.rentalIds[0], {
           returned_at: minutes(-0.05).toISOString(),
@@ -668,6 +673,7 @@ describe("a late return: clipped, never refused; the late charge after the grace
             [{ index: 0, productId: s.bike.id, endsAt: s.endsAt }],
             minutes(-0.05),
             100,
+            rulesOf(s.orderId),
           ),
         }),
       );
@@ -723,11 +729,11 @@ describe("a late return: clipped, never refused; the late charge after the grace
     }
   });
 
-  it("the grace is the shop's setting", async () => {
-    sql(
-      `update platform.tenants set late_return_grace_minutes = 0 where id = '${saigon.id}';`,
-    );
+  it("the grace is the order's, the shop's setting when the order was made (charge rules CR2)", async () => {
+    // Made at the default grace of 0: two minutes past the end is late,
+    // and a grace of 600 set on the shop afterwards changes nothing.
     const s = await outScene(saigon, -2);
+    setGrace(saigon, 600);
     expect(
       (
         await answer(
@@ -735,19 +741,16 @@ describe("a late return: clipped, never refused; the late charge after the grace
         )
       ).reason,
     ).toBe("late_charge_needed");
-    sql(
-      `update platform.tenants set late_return_grace_minutes = 600 where id = '${saigon.id}';`,
-    );
+    // Made at 600: not late, and setting the shop back to 0 changes nothing.
+    const t = await outScene(saigon, -2);
+    setGrace(saigon, 0);
     expect(
       (
         await answer(
-          returnRental(staff(saigon), saigon, s.orderId, s.rentalIds[0]),
+          returnRental(staff(saigon), saigon, t.orderId, t.rentalIds[0]),
         )
       ).late,
     ).toBe(false);
-    sql(
-      `update platform.tenants set late_return_grace_minutes = 60 where id = '${saigon.id}';`,
-    );
   });
 
   it("a late charge that is not from the end to the return time, or is not a late charge, is refused", async () => {
@@ -816,7 +819,9 @@ describe("a late return: clipped, never refused; the late charge after the grace
 
   it("waived: staff with staff_can_waive_late_charge (on by default), a reason, a charge of 0; never the server; refused with the setting off", async () => {
     const s = await outScene(bangkok, -120);
+    // Either permission lets staff waive (decision E): both off, refused.
     setStaff(bangkok, "staff_can_waive_late_charge", false);
+    setStaff(bangkok, "staff_can_change_price", false);
     expect(
       (
         await answer(
@@ -837,6 +842,7 @@ describe("a late return: clipped, never refused; the late charge after the grace
     ).toBe("not_allowed");
     expect(reservationStates(s.orderId)).toBe("out");
     setStaff(bangkok, "staff_can_waive_late_charge", true);
+    setStaff(bangkok, "staff_can_change_price", true);
     const waived = await answer(
       returnRental(staff(bangkok), bangkok, s.orderId, s.rentalIds[0], {
         waive_reason: "  Flat tyre ",
@@ -1648,7 +1654,7 @@ describe("who cancelled, and the no-show rule by channel (§9.2 ⚑ 9; 3m-open-p
       )
     ).orderId;
 
-  it("Moto Mangos: a no-show only from the pickup time plus the grace, a minute either side", async () => {
+  it("Moto Mangos: a no-show only from the pickup time plus the no-show wait, a minute either side", async () => {
     const early = await handMade(bangkok, "marketplace", -59);
     expect(
       await answer(cancel(service, bangkok, early, "customer", "no_show")),
@@ -1671,17 +1677,18 @@ describe("who cancelled, and the no-show rule by channel (§9.2 ⚑ 9; 3m-open-p
         `select cancelled_by || ' ' || cancel_reason || ' ' || no_show from platform.orders where id = '${due}';`,
       ).out,
     ).toBe("customer no_show true");
-    // The grace is the shop's.
+    // The wait is the shop's no-show wait (charge rules CR2), not the
+    // late-return grace, which is 0 here.
     sql(
-      `update platform.tenants set late_return_grace_minutes = 0 where id = '${bangkok.id}';`,
+      `update platform.tenants set no_show_wait_minutes = 0 where id = '${bangkok.id}';`,
     );
-    const noGrace = await handMade(bangkok, "marketplace", -1);
+    const noWait = await handMade(bangkok, "marketplace", -1);
     expect(
-      (await answer(cancel(service, bangkok, noGrace, "customer", "no_show")))
+      (await answer(cancel(service, bangkok, noWait, "customer", "no_show")))
         .ok,
     ).toBe(true);
     sql(
-      `update platform.tenants set late_return_grace_minutes = 60 where id = '${bangkok.id}';`,
+      `update platform.tenants set no_show_wait_minutes = 60 where id = '${bangkok.id}';`,
     );
     // A member still can't cancel a Moto Mangos order (3M).
     const mm = await handMade(bangkok, "marketplace", -120);

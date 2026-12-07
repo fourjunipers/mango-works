@@ -73,6 +73,12 @@ export type BoardItem = {
   state: "held" | "reserved" | "out";
   shortage: number;
   overdue: boolean;
+  /**
+   * A return's own order's grace (orders.charge_rules, charge rules CR2):
+   * "within the grace" is judged by it, never by the shop's setting of
+   * today. Null on a pickup.
+   */
+  grace_minutes?: number | null;
   units: BoardUnit[];
   at_risk: BoardRisk[];
   /** Owners, managers and staff only. */
@@ -106,11 +112,9 @@ export type BoardWords = {
  */
 export type Lateness = { days: number } | "grace" | "late" | null;
 
-/** What the board needs beside the read: the clock, the shop's grace and its places. */
+/** What the board needs beside the read: the clock and the shop's places. */
 export type BoardOptions = {
   now: Date;
-  /** tenants.late_return_grace_minutes. */
-  graceMinutes: number;
   /** The shop's places by id; named on each item only when there are several. */
   places?: ReadonlyMap<string, string>;
 };
@@ -134,7 +138,7 @@ export function latenessOf(
       (a) => a.order_id === item.order_id && Date.parse(a.ends_at) === end,
     );
   if (alert) return { days: alert.days_late };
-  return opts.now.getTime() < end + opts.graceMinutes * 60_000
+  return opts.now.getTime() < end + (item.grace_minutes ?? 0) * 60_000
     ? "grace"
     : "late";
 }

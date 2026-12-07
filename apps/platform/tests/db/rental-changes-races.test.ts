@@ -729,7 +729,8 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
           }),
         );
         expect(back.ok).toBe(true);
-        const onTime = new Date(b.endsAt.getTime() + 10 * 60_000);
+        // Before the booked end: on time with no grace (charge rules CR2).
+        const onTime = new Date(b.endsAt.getTime() - 10 * 60_000);
         const raced = await race([
           {
             as: shop.members.staff.id,
@@ -1149,12 +1150,13 @@ describe("the forcing tests: each re-read under the locks, with the order or a u
             reason,
           },
         )})`;
-      const first = new Date(b.endsAt.getTime() + 10 * 60_000);
+      // Before the booked end: on time with no grace (charge rules CR2).
+      const first = new Date(b.endsAt.getTime() - 10 * 60_000);
       const [one, two] = await behind(
         { as: shop.members.manager.id, call: edit(first, "first") },
         {
           as: shop.members.staff.id,
-          call: edit(new Date(b.endsAt.getTime() + 20 * 60_000), "second"),
+          call: edit(new Date(b.endsAt.getTime() - 20 * 60_000), "second"),
         },
       );
       expect(one.answer, JSON.stringify(one)).toMatchObject({ ok: true });
