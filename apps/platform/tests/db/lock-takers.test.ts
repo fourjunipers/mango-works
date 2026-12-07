@@ -57,7 +57,7 @@ const REVIEWED: Record<string, string> = {
   "platform.extend_rental": `${ROOT}: rental changes (stage 6).`,
   "platform.swap_rental_unit": `${ROOT}: rental changes (stage 6).`,
   "platform.return_early": `${ROOT}: rental changes (stage 6).`,
-  "platform.edit_return_time": `${ROOT}: the order's row only (stage 6).`,
+  "platform_private.edit_return": `${ROOT}: the order's row only (stage 6); the core of edit_return_time() and change_late_charge() (CR3b).`,
 
   // ---- The ledger: the order's row only (stage 3).
   "platform_private.record_payment":

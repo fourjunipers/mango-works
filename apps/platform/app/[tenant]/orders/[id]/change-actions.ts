@@ -13,6 +13,7 @@ import {
 import {
   additionFor,
   changeContext,
+  changeLateFor,
   earlyReturnFor,
   editReturnFor,
   extensionFor,
@@ -27,6 +28,7 @@ import {
   type ChangeContext,
   type EarlyPreview,
   type EditReturnPreview,
+  type LateChangePreview,
   type ExtensionPreview,
   type LatePreview,
   type SwapChoice,
@@ -588,6 +590,58 @@ export async function editReturnTime(
   );
   if (!built.ok) return refused(built);
   const answer = await orderCall(o.db, "edit_return_time", {
+    p_tenant_id: o.tenantId,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_request: built.request,
+  });
+  done(slug, orderId, answer);
+  return answer.ok ? { ok: true } : refused(answer);
+}
+
+// ------------------------------------------------------------ change late charge
+
+/**
+ * What the Change late charge dialog shows (CR3b): the late charge now and
+ * the most it can be; with an amount typed (before VAT where the shop adds
+ * it), what that comes to and the difference beside a late charge with
+ * money on it.
+ */
+export async function previewChangeLate(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  amount: number | null,
+): Promise<ActionResult<{ preview: LateChangePreview }>> {
+  const own = overrideOf(amount === null ? null : { amount, reason: "preview" });
+  if (own === false) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await changeLateFor(o.ctx, rentalId, own);
+  if (!built.ok) return refused(built);
+  return { ok: true, preview: built.preview };
+}
+
+/**
+ * change_late_charge(): the late charge's price at the same return time.
+ * The reason is optional, but ฿0 is a waiver and needs one (the builder
+ * answers waive_reason_needed).
+ */
+export async function changeLateCharge(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+  amount: number,
+  reason: string,
+): Promise<ActionResult> {
+  const own = overrideOf({ amount, reason: typeof reason === "string" ? reason : "" });
+  if (!own) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await changeLateFor(o.ctx, rentalId, own);
+  if (!built.ok) return refused(built);
+  if (!built.request) return bad();
+  const answer = await orderCall(o.db, "change_late_charge", {
     p_tenant_id: o.tenantId,
     p_order_id: orderId,
     p_rental_id: rentalId,

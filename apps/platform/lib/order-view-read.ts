@@ -30,6 +30,7 @@
  * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
  * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
+import { isLate } from "./order-change-rules";
 import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { rentalDays } from "@mango/core/rental-days";
@@ -489,6 +490,21 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
         actions.push({ action: "change_dates" }, { action: "cancel_rental" });
       if (r.stage === "returned" && read.may.edit_return_time)
         actions.push({ action: "edit_return_time" });
+      // A late return (CR3b): its late charge's price can be changed by a
+      // member who may change a price, or waived by one who may waive. An
+      // on-time or early return offers nothing; one whose late time comes
+      // to 0 is told so by the dialog (no_late_charge_to_change).
+      if (
+        r.stage === "returned" &&
+        r.returned_at &&
+        (read.may.change_price || read.may.waive_late_charge) &&
+        isLate(
+          new Date(r.ends_at),
+          new Date(r.returned_at),
+          read.settings.late_return_grace_minutes,
+        )
+      )
+        actions.push({ action: "change_late_charge" });
     }
     return {
       id: r.id,

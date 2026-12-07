@@ -101,10 +101,10 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       "Stage 6 (20261203000100, review of PR 102): the whole-order void of a cancel (cancel_reservation(), which takes the order's row first) and of a run-out online hold (settle_order_hold(), held by its own callers). It takes the row again itself (no wait), then keeps a written-off credit on the order's payments (keep_written_off_credit(), a ledger writer). A new caller fails this list until it is reviewed.",
   },
-  "platform.edit_return_time": {
+  "platform_private.edit_return": {
     how: "takes",
     reason:
-      "Stage 6 (20261203000100): takes no advisory lock (it moves no block, §4.3); the order's row `for no key update` first, then voids the return's late charge (only one with no money on it) or stores a late or difference charge.",
+      "Stage 6 (20261203000100) as edit_return_time(); since CR3b (20261215000100) the core of platform.edit_return_time() and platform.change_late_charge(), which only call it. Takes no advisory lock (it moves no block, §4.3); the order's row `for no key update` first, then voids the return's late charge (only one with no money on it) or stores a late or difference charge (or, for a waiver with money and no difference, a zero difference that records it).",
   },
   "platform.revert_return": {
     how: "takes",
@@ -116,13 +116,13 @@ const REVIEWED: Record<string, Reviewed> = {
     callers: [
       "platform.cancel_rental",
       "platform.change_rental_dates",
-      "platform.edit_return_time",
       "platform.extend_rental",
       "platform.return_early",
       "platform.return_rental",
       "platform.save_order",
       "platform.swap_order_coupon",
       "platform.swap_rental_unit",
+      "platform_private.edit_return",
       "platform_private.reserve_core",
     ],
     // reserve_core() and edit_charges() (stage 5) and the stage 6 functions

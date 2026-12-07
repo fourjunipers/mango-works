@@ -2022,6 +2022,7 @@
       "swap": "Swap vehicle",
       "change_dates": "Change dates",
       "edit_return_time": "Edit return time",
+      "change_late_charge": "Change late charge",
       "return_early": "Return early",
       "cancel_rental": "Cancel rental",
       "assign_unit": "Change bike"
@@ -2469,6 +2470,7 @@
         "swap": "Vehicle swapped",
         "return_early": "Returned early",
         "edit_return_time": "Return time edited",
+        "change_late_charge": "Late charge changed",
         "archive": "Archived",
         "unarchive": "Unarchived",
         "hold_expired": "Hold ran out",
@@ -2628,6 +2630,17 @@
       "difference": "Difference to what was charged",
       "notAllowed": "The shop's staff permissions don't allow editing a return time.",
       "confirm": "Save the return time"
+    },
+    "changeLate": {
+      "title": "Change the late charge of {name}",
+      "timeStays": "The recorded return time stays as it is.",
+      "current": "Late charge now",
+      "max": "The most it can be",
+      "maxBeforeTax": "The most it can be, before VAT",
+      "reason": "Why it is changed (optional)",
+      "waiveOnly": "You can waive this late charge, but not change its amount.",
+      "notAllowed": "The shop's staff permissions don't allow changing a late charge.",
+      "confirm": "Save the late charge"
     },
     "dates": {
       "title": "Change dates",
