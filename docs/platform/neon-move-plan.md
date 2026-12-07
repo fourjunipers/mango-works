@@ -422,248 +422,289 @@ It is independent of the Neon cutover and comes after it. **Rollback:** set the 
 
 ## 8. Still open
 
-Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to this section's earlier questions among them (13 to 17). What is left:
+Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to this section's earlier questions among them (13 to 17). **Refreshed 7 Dec 2026** (§8a says what changed). Done since 25 Nov: **stage 0** (`app_uid()` and `app_role()` exist and read `request.jwt.claims`, migration `20261123000100`; every function written since calls them) and **stage 4a** (`exactlyOne()` and `atMostOne()` in `@mango/db/rows`; ESLint refuses `.single()` and `.maybeSingle()` outside `packages/db`; PROGRESS "One-row reads counted by us", 23 Nov 2026). What is left:
 
-| # | Open | Options | My recommendation | Needed by |
+| # | Open | Options | My recommendation (7 Dec 2026) | Needed by |
 | --- | --- | --- | --- | --- |
-| 1 | Migration tool (decision 9; confirmed 19 Nov 2026 that it waits for the spike) | (a) Supabase CLI pointed at Neon; (b) a small SQL-file runner. Either must end every run on Neon with a Data API schema-cache refresh through Neon's API (spike point 10) | The spike is done; now due. I lean **(b)**, which can make the refresh call itself | Stage 2 |
-| 4 | Our own users table (spike point 3) | (a) Better Auth's own `user` table, renamed into our schema, the 13 references pointing at it; (b) a table of ours (or `profiles`) that Better Auth's tables point at. Either way it must exist on the Supabase stack too while both run (fed from `auth.users` there) | Needs a design before stage 2 | Stage 2 |
-| 5 | Where the `role: anon` token is signed and how long it lives (spike point 5) | Signed on the server per request, or a long-lived public token like today's anon key; the spike saw a one-hour token run out mid-test (401 `PGRST303`) | Needs a design before stage 5 | Stage 5 |
-| 2 | Staging once the move is done | (a) Stay on Neon Free; (b) a paid project if the cold start or the 100 hours get in the way | **(a)** until it annoys | After stage 8 |
-| 3 | Neon plan for live later | (a) Stay on Launch; (b) Scale, for the 99.95% promise at about twice the compute price | **(a)** until a shop asks for the promise in writing | When a shop asks |
+| 1 | Migration tool (decision 9) | (a) Supabase CLI pointed at Neon; (b) a small SQL-file runner of ours; (c) an off-the-shelf runner. Each must end every run on Neon with a Data API schema-cache refresh | **(b)**. Neon now documents the refresh call (§8a point 1), and the CLI's `--db-url` is deprecated and goes in v4 | Stage 2 |
+| 4 | Our own users table (spike point 3) | (a) Better Auth's `user` table; (b) a table of ours that Better Auth's tables point at by id; (c) `profiles`. New: build it **on Supabase first** (§8a point 4) | **(b), built on Supabase first.** Better Auth requires an email on its own user row and runs its after-hooks after commit, so the link must be idempotent | Stage 2 |
+| 11 | Two schema histories while both stacks run | (a) write once, run on both, compare in CI; (b) freeze; (c) two copies; new (d) **converge Supabase first**: re-point the remaining direct `auth.*` uses on Supabase now, so the baseline and Supabase hold the same function bodies | **(d)**, then (a) for every later migration | Stage 2 |
+| 5 | Where the `role: anon` token is signed and how long it lives (spike point 5) | Signed per request, or one long-lived token like today's anon key | **(b) one long-lived anon token**, signed by our own key (point 10) | Stage 5 |
+| 7 | The service path, and the price-writing functions behind a server-only login (Mark, 1 Dec 2026) | (a) server-signed `service_role` token through the Data API; (b) direct pooled connection; (c) both | **(a) for app code, direct connection for scripts only, plus a new server-only role for the price-writing functions** (§8a point 7) | Stage 5 (the role's design before stage 2's bootstrap) |
+| 2 | Staging once the move is done | (a) Neon Free; (b) paid, scale-to-zero on; (c) paid, always on | **(a)** until it annoys (prices unchanged, 7 Dec 2026) | After stage 8 |
+| 3 | Neon plan for live later | (a) Launch; (b) Scale | **(a)** until a shop asks for an uptime promise in writing | When a shop asks |
 
-Also to replace in the move: `public.shop_numbers_readable()` calls `auth.role()` directly (added by PR 57, `20261120000100_marketplace_security_audit.sql`), a Supabase-only dependency.
+`public.shop_numbers_readable()` still calls `auth.role()` directly (PR 57, `20261120000100`); it is §8a point 6, and with point 11 (d) it is re-pointed with the rest.
 
 **Also to do in the move: where a price is trusted** (Mark, 1 Dec 2026; Phase 3 stage 5, PR 100; `docs/phase-3-plan.md` §14). Until the move it is a known limit: the server prices every charge from the database's own inputs and no screen sends an amount, but a staff member who calls the API directly with their own sign-in can still send any price (and a late charge of 1 minor unit, which sidesteps `staff_can_waive_late_charge`), because the database cannot price. At the move:
 
-- **The functions that write prices are callable only through a server-only database login**, never by a signed-in user directly: the order functions that take charges (`create_order`, `hold_order`, `reserve_order` with charges), `save_order`, `add_to_order`, `change_rental_dates`, `cancel_rental`, and the return's late charge. Signed-in users keep the functions that write no amount. This fits §8a point 7 (the service path): the server's login is how those calls reach the database.
+- **The functions that write prices are callable only through a server-only database login**, never by a signed-in user directly: the order functions that take charges (`create_order`, `hold_order`, `reserve_order` with charges), `save_order`, `add_to_order`, `change_rental_dates`, `cancel_rental`, and the return's late charge. Signed-in users keep the functions that write no amount. How: §8a point 7 (a role of our own that only the server's token can name).
 - **The screens never send a price**: they send what was chosen, and the server prices it (`@mango/core`'s `quote()`).
 - **Every charge records who wrote it**: a `created_by` on `platform.order_charges`, the platform's own caller id (today only the call's `audit_events.actor` says who made each change).
 
 ## 8a. Open points: options and recommendations (prep for Fable design review)
 
-**Written 25 Nov 2026, from `main` at `25a82df` (PR 80 merged; 71 migrations). Docs only: nothing was run, built or tested, and no Neon, Supabase, Netlify or provider console was opened.** Its purpose is to give the Fable design review one place with each open decision, what we already know, and a recommendation. **Nothing here is decided.** §8 and the decisions under the Summary stand as written. Each point below is a proposal for Mark.
+**First written 25 Nov 2026** from `main` at `25a82df` (71 migrations). **Refreshed 7 Dec 2026** from `main` at `da81560` (PR 144 merged; **87 migrations**). Docs only: nothing was run against a database, nothing was built, and no Neon, Supabase, Netlify or provider console was opened. Vendor pages were read on 7 Dec 2026; each check below gives its page. **Nothing here is decided.** Each point is a proposal for Mark.
 
-**Where the points come from.** §8 lists five numbered rows (1 to 5) and one "also to replace" note. Mark asked for those five, then for every other decision the plan or the spike's 18 points leaves open, each marked as added. **Points 6 to 12 are added by this section** and are each marked **[added in §8a]**. Point 6 is §8's "also to replace" note. Points 7 to 12 are decisions that §7, the spike write-up or the code leave open without saying so. All 18 spike points were checked against §7.0: each has a stage that deals with it, and only points 3, 5, 10 and 17 still leave a choice open. Those four are in points 4, 5, 1 and 2 below. Twelve points in all.
+**Where the points come from.** §8's rows 1 to 5 are points 1 to 5; points 6 to 12 were added on 25 Nov 2026 (marked **[added in §8a]**). All 18 spike points still have a stage (§7.0); only spike points 3, 5, 10 and 17 leave a choice, and they are in points 4, 5, 1 and 2.
 
-**Facts and inferences.** A statement with a file reference, a spike row or a spike point is documented fact. **Anything marked *(inference)* is my reading** and has not been checked. Prices are §5's, read 19 Nov 2026.
+**Labels used below.** *Proven by documentation*: the vendor's own page says so (link and date given). *Contradicted*: the page says otherwise. *Needs a trial*: the page does not settle it, or only a run can (a trial item is never marked proven, even where the docs make it likely). *Spike*: measured in the spike (`neon-spike.md`). *(inference)*: my reading, not checked.
 
-**The limits every recommendation keeps to** (Mark's): one database for the platform and Moto Mangos; LINE and Google sign-in; private files only in each shop's Google Drive (decision 49); live (`mfaqydyoweerlqsgwnay`) untouched until the cutover; Netlify Personal until go-live (Pro and Singapore functions are stage 11); a slight cold start for the first user after a quiet spell is acceptable, and no other performance loss is; free tiers until the product proves itself.
+**The limits every recommendation keeps to** (Mark's): one database for the platform and Moto Mangos; LINE and Google sign-in; private files only in each shop's Google Drive (decision 49); live (`mfaqydyoweerlqsgwnay`) untouched until the cutover; Netlify Personal until go-live; a slight cold start after a quiet spell is acceptable and no other performance loss is; free tiers until the product proves itself; Opus builds with a Fable review afterwards where a mistake cannot reach a booking, money or who may see what (Mark, 30 Nov 2026).
+
+### 8a.0 Already decided or reviewed since 25 Nov 2026
+
+None of the twelve points has been decided by Mark as a Neon decision, and none has had its Fable design review. Four have moved:
+
+| Point | What happened | Where |
+| --- | --- | --- |
+| 7 | **The requirement grew:** Mark decided on 1 Dec 2026 that the price-writing functions are callable only through a server-only database login at the move. And 3M's Q12 (decided 5 Dec 2026) says the marketplace reaches `marketplace_api` "the way §8a point 7 settles", the same for both apps: 3M depends on this point, it does not decide it | §8 above; PROGRESS, Phase 3 stage 5 "Decisions the plan did not settle" 1; `docs/phase-3m-plan.md` §1.3 Q12, §6 |
+| 11 | **Option (a) is in use as a working rule, not decided:** the charge-rules plan (draft 7, after Fable's re-check) writes its migration "once so it loads on both Supabase and Neon (§8a item 11, option a)", and `20261214000100` says "Written once for Supabase and Neon (no auth.* object)". `3m-open-points.md` assumes tables made after the move go into one history only | `docs/platform/charge-rules-plan.md` §8; `20261214000100_platform_charge_rules.sql` header; `docs/platform/3m-open-points.md` |
+| 4 | **Assumed by later plans:** `3m-open-points.md` points `customers.marketplace_account_id` at "the users table chosen in §8a point 4 (recommended `public.users`)", as a plain id; Phase 3 stage 2a left its "who" columns as plain ids until that table exists | `docs/platform/3m-open-points.md`; PROGRESS, stage 2a "Differed from the plan" |
+| 6 | **Not done:** `caller-functions.test.ts` still reads only `platform` and `platform_private` (15 functions, 4 defaults, 1 policy pinned) | `apps/platform/tests/db/caller-functions.test.ts` |
+
+### 8a.1 What stage 2 must handle on today's `main` (recount, 7 Dec 2026)
+
+The plan's earlier figures (§1, §7.0, §7.5 stage 2: "58 `auth.uid()`, 16 `auth.role()`, 13 `auth.users`", "three migrations check md5s") counted every occurrence in every migration. What stage 2 must rewrite is what is **left in the final schema**: the last definition of each function and policy, after drops and renames.
+
+**Method.** A script (Python, kept out of the repo) replays `supabase/migrations` in name order with SQL comments stripped: it keeps the last `create [or replace] function` per name and argument types (aliases such as `timestamp with time zone` made one), the last `create policy` or `alter policy` per name and table, and removes what `drop function`, `drop policy` and `drop table` remove; `alter … set schema` and `alter function … rename` were followed by hand (three functions moved from `public` to `platform` in `20261110000100`; `units_clamp_model_counts()` was renamed and then dropped in `20261123000100`). Everything else (tables, defaults, triggers) was read with `grep -n` and checked by eye. The platform half agrees exactly with what `caller-functions.test.ts` pins against a live database (15 functions, 4 defaults, 1 policy).
+
+| What | Final schema (to rewrite in stage 2) | Only in superseded definitions (left alone: history) | How counted |
+| --- | --- | --- | --- |
+| Migrations | **87** (71 on 25 Nov) | | `ls supabase/migrations \| wc -l` |
+| `auth.uid()` | **38 uses**: 23 functions (13 in `platform_private`, 10 in `public`) with 24 uses; **4 column defaults** (`created_by` on `unit_blocks`, `stock_movements`, `reservations`; `recorded_by` on `unit_renewals`); **8 policies** with 10 uses (1 on `platform.platform_admins`; 7 in `public` on `profiles`, `bookings`, `reviews`, `shop_members`) | **20 uses** in 11 superseded or dropped definitions | the script; 38 + 20 = 58, the plan's figure |
+| `auth.role()` | **6 uses in 4 functions**: `platform.availability()`, `platform.booking_inputs()`, `platform_private.audit()` (2), `public.shop_numbers_readable()` (2) | **12 uses** in 5 superseded definitions (`reserve()`, `confirm_hold()`, `cancel_reservation()` and two earlier `move_unit()` bodies among them) | the script; plus 3 in comments (21 raw) |
+| `auth.users` / `auth.identities` | **13**: **8 foreign keys** (`profiles.id`, `memberships.user_id`, `platform_admins.user_id`, `audit_events.actor`, and the four `created_by`/`recorded_by` above); **3 triggers** (`on_auth_user_created`, `on_auth_user_email_changed` on `auth.users`; `on_auth_identity_created` on `auth.identities`); **2 function reads** (`platform.tenant_members()`, `platform_private.unit_renewals_set_recorded_by()`) | 1 (`public.tenant_members()`, moved and replaced) | `grep -n 'references auth.users\|auth\.users\|auth\.identities'`; the script for function bodies |
+| Plain-id "who" columns that gain a key when the users table exists | Phase 3's `created_by`, `picked_up_by`, `returned_by`, `override_by`, and 3M's `customers.marketplace_account_id` (not recounted one by one) | | PROGRESS, stage 2a; `3m-open-points.md` |
+| pg_cron jobs | **5**: `platform-release-expired-holds` (every minute), `platform-renewal-notifications` (:07 hourly), and three order jobs through `platform_private.schedule_order_jobs()` (`20261205000100`: `platform-queue-due-messages` every 5 min, `platform-close-expired-holds-on-orders` 2-59/5, `platform-archive-settled-orders` :37). **3** `create extension pg_cron` blocks, each inside "if pg_cron is available" | | `grep -n 'cron.schedule\|create extension.*pg_cron'` |
+| `for role postgres` | **3** lines, all in `20261112000100_platform_no_default_grants.sql` | | `grep -n 'for role postgres'` |
+| Migrations that check function bodies by md5 | **18** (3 on 25 Nov): `20261117000200`, `…118000100`, `…119000100`, `…120000100`, `…120000200`, `…123000100`, `…124000100`, `…125000100`, `…201000100`, `…202000100`, `…203000100`, `…205000100`, `…206000100`, `…207000100`, `…208000100`, `…210000100`, `…213000100` (PR 141), `…214000100` (PR 144). About 83 checked bodies over **56 distinct functions** | | `grep -l 'md5(p.prosrc)'`; names from the guard lists |
+| **md5-checked functions whose final body names `auth.*`** | **None.** Not one of the 56 is among the **27 functions whose final body names `auth.*`** (the 23 with `auth.uid()`, 3 more with `auth.role()` only, and `platform.tenant_members()`) or the three trigger functions on `auth.users` | | `comm -12` of the two sorted name lists |
+
+What this changes: stage 2 rewrites **27 function bodies, 8 policies and 4 defaults**, not 74 calls; and because no md5-checked function names `auth.*`, a baseline that rewrites only those leaves every checked body byte for byte as Supabase has it (point 11).
 
 ### Summary
 
-| # | Point | Recommended | Confidence | Must be proven before deciding |
-| --- | --- | --- | --- | --- |
-| 1 | Migration tool | (b) Our own small SQL-file runner, which also refreshes the schema cache | Medium | That Neon's API refresh can be called and checked from a script; whether the runner should replace the Supabase CLI locally now |
-| 2 | Staging after the move | (a) Neon Free; run the hold sweep by hand | High | Staging's first month stays under 100 CU-hours with real Playwright runs |
-| 3 | Neon plan for live later | (a) Launch, until a shop asks for an uptime promise in writing | High | Nothing before go-live; watch live's compute size in the first months |
-| 4 | Our own users table | (b) `public.users`, ours, with a nullable email; Better Auth's tables point at it by id | Medium | Better Auth writing to a table we own by id; a LINE user with no email end to end |
-| 5 | The `role: anon` token | (b) One long-lived anon token signed once by a script, kept server-side, rotated with the key | Medium | The Data API trusting one JWKS that holds two keys |
-| 6 **[added in §8a]** | `shop_numbers_readable()` and the rest of `public` | (b) Re-point in the baseline; extend the static test to `public` now | High | The count of direct `auth.*` uses left in `public` |
-| 7 **[added in §8a]** | The service path on Neon | (a) A short-lived `service_role` token signed on the server | Medium | A `service_role` call from a Netlify function through the Data API, same codes |
-| 8 **[added in §8a]** | Generated types after Supabase CLI v4 | (a) Pin the CLI version that still has `--db-url` | Medium | That the pinned CLI keeps running against plain Postgres |
-| 9 **[added in §8a]** | The local stack's database image | (a) Our own small image: Postgres 17 with PostGIS and pg_cron | Medium | Build time in CI; same extension versions as Neon |
-| 10 **[added in §8a]** | One Better Auth for two apps, or two | (b) One user table and one signing key, a Better Auth instance in each app | Medium | Better Auth's JWT plugin signing with a key we supply and share |
-| 11 **[added in §8a]** | Two schema histories while both stacks run | (a) Every new migration written once, run on both stacks; the baseline rebuilt at the end | Low | That every new migration loads on both; a CI check that compares the two schemas |
-| 12 **[added in §8a]** | The session check on every request | (a) Better Auth's cookie cache, so no database call per request | Medium | That a cookie-cached session plus a token costs no more than today's `getClaims()` |
+| # | Point | Recommended (7 Dec 2026) | Confidence | Changed since 25 Nov? | Trials still needed |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Migration tool | (b) Our own SQL-file runner, ending with Neon's documented refresh call | Medium → **Medium-high** | Refresh endpoint now documented; CLI `--db-url` deprecated | Refresh read back from a script; run twice writes once |
+| 2 | Staging after the move | (a) Neon Free | High | No (prices re-read) | First month under 100 CU-hours |
+| 3 | Live plan later | (a) Launch | High | No | None before go-live |
+| 4 | Our own users table | (b) a platform-owned users table, **built on Supabase first**; Better Auth's tables beside it | Medium | Yes: email required by Better Auth; after-hooks run after commit | Link idempotent under failure; LINE user without a real email end to end |
+| 5 | The `role: anon` token | (b) One long-lived token, signed with our own key | Medium | Docs and spike disagree on "no token" | One-key JWKS accepted; expired token refused |
+| 6 | `shop_numbers_readable()` and the rest of `public` | Folded into point 11 (d); else (b) | High | Count now known: 11 functions, 7 policies | None |
+| 7 | Service path, price-writing functions | (a) `service_role` token for app code; a new server-only role for price writes; direct connection for scripts | Medium | Yes: Mark's 1 Dec rule; Neon documents switching to any granted role | A token naming our own role through the Data API |
+| 8 | Generated types | Keep the CLI, pinned at 2.x now; `--remote=<url>` on v3 | Medium | `--remote` documented as the replacement | Gen types against plain Postgres via `--remote` |
+| 9 | Local database image | (a) Our own image; PostgREST official image, no anon role, timeout on `authenticator` only | Medium | PostgREST role settings differ from Neon's | Build time in CI |
+| 10 | One Better Auth for two apps | (b) One user table and **one key we own**; Better Auth signs through our signer | Medium | Better Auth documents a custom `sign` plus remote JWKS | Two instances on one set of tables |
+| 11 | Two schema histories | **(d) converge Supabase first**, then (a) | Low → **Medium** | Yes: md5 guards counted; no guarded body names `auth.*` | Schema comparison job in CI |
+| 12 | Session check per request | (a) Cookie cache, Data API token signed locally | Medium | Cookie cache and its revocation lag documented | Page timings with the switch on |
 
 ### 1. Migration tool (§8 row 1; decision 9)
 
-**Question.** What applies migrations to Neon (staging and live), the local stack and CI once Supabase's CLI no longer runs the database?
+**Question.** What applies migrations to Neon (staging, live), the local stack and CI once the Supabase CLI no longer runs the database?
 
-**What we already know.**
-- On Neon every run must end with a Data API schema-cache refresh through Neon's API. `NOTIFY pgrst` does nothing there (spike point 10; stage 2 detail). The local PostgREST still needs `NOTIFY pgrst`.
-- The history today is `supabase_migrations.schema_migrations`, written by `supabase db push` (§1 row 13). The CLI is a root dev dependency (`package.json`: `"supabase": "^2.121.0"`).
-- The spike loaded all 67 migrations of the time with its own small loader, `spike/neon/scripts/load-schema.mjs`, which wrote its own history table (`spike.migrations`, `spike/neon/sql/bootstrap.sql` §8). It set the Data API's schemas through Neon's API (`spike/neon/scripts/data-api-settings.mjs`).
-- The baseline is built from the final schema, not by replay (spike point 14). Neon has no CLI of its own and points to Drizzle, Prisma, Flyway, dbmate and others (§2).
-- `supabase db push --db-url` is documented for self-hosted Supabase only, and `--db-url` goes away in CLI v4 (§2).
+**What we know (unchanged facts in short).** Every run on Neon must end with a schema-cache refresh; `NOTIFY pgrst` did nothing in the spike (spike point 10). History today is `supabase_migrations.schema_migrations` (CLI `^2.121.0`, root `package.json`). The spike's own loader applied 67 migrations and set the Data API's schemas through Neon's API. The baseline is built from the final schema (spike point 14). `pg` is **not** in `package-lock.json` today (searched 7 Dec 2026), so (b) and (c) both need Mark's yes for a dependency; Better Auth's Postgres adapter needs `pg` in stage 4 anyway.
 
-**Options.**
+**Documentation checks (read 7 Dec 2026).**
 
-| | Option | Cost and risk |
+| Item | Result | Source |
 | --- | --- | --- |
-| (a) | **Supabase CLI pointed at Neon** (`db push --db-url`), plus a separate refresh step | No new dependency now. But it is used outside what it is documented for, it disappears in v4, and it keeps a Supabase tool in a stack meant to be free of Supabase. The refresh is a second command that can be forgotten, and a forgotten refresh makes a new function answer `PGRST202` (spike point 10). Free |
-| (b) | **Our own SQL-file runner** (a short Node script in the repo, using the `pg` driver already in the spike), with a history table, one transaction per file, a checksum per applied file (so an edited applied migration is refused: CLAUDE.md's rule), and the refresh as its last step, chosen per target (Neon API or `NOTIFY pgrst`) | About one PR inside stage 2. Needs Mark's yes for the `pg` driver if it is not already present (CLAUDE.md: ask before a dependency) *(inference: `pg` may already come in through Better Auth's Postgres adapter in stage 4)*. We own its bugs; a runner is small and the rules it must keep are few. Free. Needs a Neon API key per environment, kept as a secret (stage 2 detail) |
-| (c) | **An off-the-shelf runner** (dbmate, Flyway, or Drizzle's migrator) | A tested history table and locking. But a new dependency and a binary in CI, it does not know Neon's refresh (a wrapper is still needed), and Drizzle or Prisma bring a schema model we do not use. Free for the open-source editions |
+| Neon has an API call that refreshes the Data API's schema cache | **Proven by documentation.** `PATCH /projects/{project_id}/branches/{branch_id}/data-api/{database_name}` with an empty body; the page says the schema cache "is always refreshed as part of this operation". Also `neon data-api update` and a Console button | https://neon.com/docs/reference/api/dataapi/update-project-branch-data-api.md ; https://neon.com/docs/data-api/get-started |
+| The cache refreshes itself on DDL, or `NOTIFY pgrst` works on Neon | **Not stated** by Neon (the get-started page says the cache must be refreshed after changes). The spike's finding stands: it does not | as above |
+| Exposed schemas and extra search path are set by API | **Proven by documentation**: the same `PATCH`, `settings.db_schemas`, `settings.db_extra_search_path` | as above |
+| The Supabase CLI's `--db-url` survives | **Contradicted.** The CLI reference says the old flags "still work in v3 but are deprecated and removed in v4"; the replacement is `--remote=<ref\|branch\|url>`. v4 exists only as pre-releases (`v4.0.0-next.93`, 7 Dec 2026) | https://supabase.com/docs/reference/cli/supabase-db-push ; https://github.com/supabase/cli/releases |
+| Better Auth's tables can be written as plain SQL into our own migration files | **Proven by documentation**: `npx @better-auth/cli generate` writes "an SQL file you can run directly" (Kysely adapter); with a `schemaName` it begins `create schema if not exists` | https://www.better-auth.com/docs/concepts/cli ; https://www.better-auth.com/docs/concepts/database |
+| The refresh's own success can be read back by a script | **Needs a trial** (the API returns the Data API's settings; whether a failed refresh is reported is not stated) | |
 
-**Recommendation: (b).** The one step that matters most on Neon, the refresh, is the step no general tool does. A runner that does it every time, and refuses to report success without it, removes a failure the spike showed is easy to make. It is the plan's existing lean (§8 row 1).
+**Options.** (a) **Supabase CLI** with `--remote=<url>` (v3) plus a separate refresh step: no dependency now, but used outside what it is documented for, deprecated flags, a Supabase tool kept after the move, and a refresh that can be forgotten. (b) **Our own runner**: a short Node script with `pg`, a history table, one transaction per file, a checksum per applied file (an edited applied migration is refused), and the refresh as its last step per target (Neon's `PATCH`, or `NOTIFY pgrst` locally), refusing to report success without it. About one PR. (c) **dbmate, Flyway or Drizzle's migrator**: tested history and locking, but a binary or ORM we do not use, and still a wrapper for the refresh.
 
-**To prove first.** On a Neon branch: the runner applies a migration that adds a function, refreshes, and the function answers through the Data API with no hand step (already stage 2's "done when"). The refresh call's own success is read back, not assumed. Running the same file twice writes once. An applied file changed by one byte is refused. **Also to decide in the review:** whether the runner replaces `supabase db push` for staging before the move, or only on the Neon side *(inference: Neon only is safer; the Supabase side keeps its current tool until stage 10)*.
+**Recommendation: (b). Confidence medium-high (was medium).** Why it changed: the one Neon-specific step is now a documented API call, so the runner's hardest part is settled; the CLI's route is now formally deprecated; and Better Auth's schema can be emitted as SQL, so one runner owns every table, Better Auth's included (point 10). Keep `supabase db push` for Supabase staging until stage 10 *(inference: changing a working tool on the old side buys nothing)*. The runner must apply the existing md5-guarded migrations unchanged on the local stack (it never edits a file).
+
+**Trials left.** On a Neon branch: a migration adding a function, the refresh, and the function answering through the Data API with no hand step (already stage 2's "done when"); a deliberately failed refresh is reported; a file run twice writes once; an applied file changed by one byte is refused.
 
 ### 2. Staging once the move is done (§8 row 2)
 
-**Question.** Does staging stay a Neon Free project after stage 8, or become paid?
+**Unchanged.** Free is still 100 CU-hours a project a month, 1 GB a project (20 GB an account), scale-to-zero after 5 minutes and "cannot disable"; Launch $0.106 a CU-hour, $0.35 a GB-month, **no minimum monthly fee** (proven by documentation, https://neon.com/docs/introduction/plans and https://neon.com/pricing , read 7 Dec 2026; the 0.5 GB figure of §5 is no longer shown). Spike: about 2.1 s cold start, one cycle in 26 at 6 to 8 s; a minute job keeps Free awake (182 CU-hours).
 
-**What we already know.** Decision 5: staging is a Neon Free project that may scale to zero. Measured (spike row 2, point 17): about 2.1 s on the first call after 10 idle minutes, occasionally 6 to 8 s. Staging runs no schedule (§7.3), because a minute job keeps a Free compute awake all month (182 CU-hours against 100; spike row 8). Staging's database is 31 MB; Free allows 0.5 or 1 GB (Neon's pages disagree, §5).
-
-**Options.**
-
-| | Option | Cost and risk |
-| --- | --- | --- |
-| (a) | **Stay on Neon Free** | $0. Cold starts in Playwright (inside its 15 s wait; one in 26 near the 8 s statement timeout). No scheduler, so staging shows run-out holds longer than live, and the sweep is run by hand. If CI or a long test session uses up the 100 CU-hours, Neon suspends the compute until the next month *(inference: a busy test month is the likeliest way to reach it)* |
-| (b) | **A paid project in the Launch organisation, scale-to-zero on** | Pay per compute-hour ($0.106; roughly $1 to $10 a month at staging's use *(inference)*). No 100-hour ceiling; same cold start |
-| (c) | **Paid, always on** | About $19 a month (§5). No cold start, and the scheduler could run. Pays for comfort, not for anything a user sees |
-
-**Recommendation: (a)**, as §8 says, with a written trigger for (b): the month's CU-hours pass 70, or a cold start fails a CI run twice in a week. Free tiers are preferred and nothing on staging reaches a customer.
-
-**To prove first.** Staging's first month after stage 8 under 100 CU-hours with real Playwright runs (stage 8's "done when"). A test that needs the sweep calls `platform.release_expired_holds()` itself.
+**Recommendation: (a) Neon Free, $0. Confidence high.** Trigger for (b) (paid, scale-to-zero on, roughly $1 to $10 a month *(inference)*): the month's CU-hours pass 70, or a cold start fails a CI run twice in a week. Trial left: staging's first month under 100 CU-hours with real Playwright runs.
 
 ### 3. Neon plan for live later (§8 row 3)
 
-**Question.** Does live stay on Launch, or move to Scale for the 99.95% uptime promise?
-
-**What we already know.** Decision 4: Launch, always on, Singapore, about $19 a month at 0.25 CU. Scale is about twice the compute price ($0.222 against $0.106 a compute-hour) and is the only plan with an uptime promise (§2, §5). At 50 shops: Launch $50 to $90, Scale $90 to $170 a month (§5).
-
-**Options.** (a) **Stay on Launch**, until a shop asks for an uptime promise in writing. (b) **Scale from go-live**: double the compute bill, a promise no shop has asked for. (c) **Launch, with a size limit raised** as load grows *(inference: compute size is a setting on both plans, so growth alone does not force Scale)*.
-
-**Recommendation: (a)**, with (c) as the growth path. It is §8's recommendation and Mark's preference for cheap plans until the product proves itself. §6.2's reopening events still apply.
-
-**To prove first.** Nothing before go-live. In the first months, watch live's compute use against 0.25 CU (stage 11 measures latency from Singapore).
+**Unchanged.** Launch about $19 a month at 0.25 CU always on; Scale $0.222 a CU-hour with an uptime SLA (prices proven by documentation, plans and pricing pages above, 7 Dec 2026; the 99.95% figure was not re-read: https://neon.com/docs/legal/sla not opened). **Recommendation: (a) Launch, with a larger compute as the growth path. Confidence high.** Nothing to prove before go-live.
 
 ### 4. Our own users table (§8 row 4; spike point 3)
 
-**Question.** What table do the 13 references to `auth.users` point at in the baseline, and how does it sit beside `profiles` and Better Auth's own tables, given that a LINE user may have no email?
+**Question.** What do the 13 `auth.users`/`auth.identities` references point at in the baseline, how does that table sit beside `profiles` and Better Auth's tables, and when is it built?
 
-**What we already know.**
-- On Neon `auth.users` cannot exist: the `auth` schema belongs to Neon once the Data API is on (spike points 1 and 3). The references: `profiles.id`, `memberships.user_id` (two migrations), `audit_events.actor`, four `created_by`/`recorded_by` defaults with foreign keys, the review follow-up's `not exists (select 1 from auth.users …)`, two joins for the member list, and three triggers on `auth.users`/`auth.identities` that make a profile, copy an email change, and record `line_user_id` (`20261024000200_profiles.sql`; `20261109000200_platform_memberships.sql:10,99`; `20261110000100_platform_schema.sql:135,202`; `20261110000200_platform_audit.sql:18`; `20261110000500`, `20261111000200`, `20261113000300`, `20261116000100`, `20261119000100`). Phase 3 adds none: "the 'who' columns are plain ids" (`20261124000100_platform_orders.sql:28`).
-- **LINE gives no email today either.** Both apps' LINE providers ask for `openid profile` with `email_optional: true` (`apps/*/scripts/create-line-provider.mjs`). The spike's LINE token carried no email (row 6). The spike gave such a user a placeholder address that can never be real (`${sub}@line.spike.invalid`, `spike/neon/lib/auth.mjs`).
-- `profiles.email` is already nullable, but `profiles_notify_channels_has_email` requires `'email'` in `notify_channels` for every profile (`20261024000200_profiles.sql`). *(Inference: a LINE-only customer therefore has email as a notification channel and no address to send to, today as well. That is a product question beyond the move, and is noted here only because the users table makes it visible.)*
-- In the spike, Better Auth kept its own tables in its own schema under a restricted login role (no BYPASSRLS, no rights on our tables), with uuid ids so a user's id is the token's `sub`. A security-definer function linked a Better Auth user to the stand-in users table by the same id (`spike/neon/scripts/row6-setup.mjs`).
-- While both stacks run, the table must exist on Supabase too, fed from `auth.users` there (§8 row 4).
+**What we know.** The 13 (§8a.1): 8 foreign keys, 3 triggers (make a profile, copy an email change, record `line_user_id`), 2 function reads. Phase 3's "who" columns and 3M's `marketplace_account_id` are plain ids waiting for this table. LINE gives no email today (`openid profile`, `email_optional: true`); the spike's LINE token had none. `profiles.email` is nullable but `profiles_notify_channels_has_email` requires `'email'` among `notify_channels` *(a product question beyond the move)*. In the spike Better Auth had its own schema under a restricted role, uuid ids, and a security-definer link function wrote the stand-in users row.
 
-**Options.**
+**Documentation checks (read 7 Dec 2026).**
 
-| | Option | Cost and risk |
+| Item | Result | Source |
 | --- | --- | --- |
-| (a) | **Better Auth's own `user` table is the users table**, moved into our schema; the 13 references point at it | One table fewer. But Better Auth's migrations then own a table that seven of our foreign keys and RLS depend on, and its required columns (`email` not null, unique, in Better Auth's default schema *(inference from the spike's placeholder)*) force placeholder emails into our data. An upgrade of Better Auth that alters its table touches our core. On Supabase, `auth.users` would have to feed a table shaped like Better Auth's |
-| (b) | **A table of ours, `public.users` (id uuid, email nullable, created_at)**, that our foreign keys point at; Better Auth's tables stay in their own schema under their own role, and its user's id equals ours. One security-definer function, called when Better Auth makes a user, writes our row and the profile (the spike's `link_better_auth_user` pattern). On Supabase until the cutover, the existing triggers on `auth.users` feed the same table | Our schema stays ours; Better Auth can be upgraded or replaced without touching a foreign key; a missing email is a null, not a fake address. Costs one more table and a link step that must never be skipped. Cutover step 3 loads the users into both. Free |
-| (c) | **`profiles` becomes the users table** (the 13 references point at `profiles`) | No new table. But `profiles` is a marketplace table with user-editable columns and its own policies, and the platform's membership and audit would depend on a marketplace table (INTEGRATION.md §1 ownership: *(inference: probably wrong owner)*) |
+| Better Auth's tables can live in their own Postgres schema | **Proven by documentation**: `database.schemaName`, or `search_path` on the pool | https://www.better-auth.com/docs/adapters/postgresql |
+| Its user ids can be uuids (so its id = ours = the token's `sub`) | **Proven by documentation**: `advanced.database.generateId: "uuid"` | https://www.better-auth.com/docs/concepts/database |
+| Better Auth can hold a user with no email | **Contradicted**: "Better Auth currently requires an email address on every user record"; a provider without one fails with `email_not_found`; support is an open issue (#9124) | https://www.better-auth.com/docs/concepts/oauth |
+| A placeholder address for such a user | **Proven by documentation**: `mapProfileToUser`, with an unroutable example address; the page warns such users get no reset or verification mail | as above |
+| A hook can write our row in the same transaction as Better Auth's insert | **Contradicted for after-hooks**: when the insert is in a transaction, the after-hook "runs after it commits". Before-hooks: not stated | https://www.better-auth.com/docs/concepts/database |
+| The existing triggers on `auth.users` can feed a table of ours on Supabase | **Needs a trial** (it is plain Postgres; Supabase's docs were not read for it) | |
 
-**Recommendation: (b).** It keeps the foreign keys and RLS on a table only our migrations change, handles "no email" honestly, and matches what the spike proved (a restricted Better Auth role, uuid ids, a link function). Better Auth's own email column still needs a value for LINE-only users: keep the spike's unroutable placeholder **inside Better Auth's table only**, never copied into ours *(inference: whether Better Auth can run with a null email for a social account was not tested)*.
+**Options.** (a) **Better Auth's `user` table is the users table**: its required email forces placeholders into the table our keys and RLS hang on, and its upgrades touch our core. (b) **A table of ours** (id uuid, email nullable, created_at), which our keys point at; Better Auth's tables in their own schema, its user id equal to ours; one security-definer function writes our row and the profile. (c) **`profiles`**: a marketplace table with user-editable columns under the platform's membership and audit. **New, for any of them: build it on Supabase first** (a migration that creates the table, fills it from `auth.users`, re-points the 8 keys and the 2 reads, and makes the existing triggers feed it), so the baseline needs only to drop the three feeder triggers.
 
-**To prove first.** On the local stack: Better Auth (as configured for stage 4) creating a LINE user with no email, the link function writing `public.users` and `profiles` in the same request, a staff membership and an audit row referring to it, and a user deleted on one side cascading as today. On Supabase: the existing triggers feeding `public.users` from `auth.users`, so both stacks have the same table. Also settle, in the review, who owns `public.users` (platform or marketplace; INTEGRATION.md §1).
+**Recommendation: (b), built on Supabase first. Confidence medium (unchanged).** What changed, and why it still holds: Better Auth cannot hold a null email, so the placeholder lives **only in Better Auth's own table**, never copied into ours (now a documented pattern, no longer an inference). Its after-hook runs after commit, so the link can no longer be "in the same request" as I wrote on 25 Nov: the link function must be **idempotent and repeatable** (called from the after-hook, and again on the first data call of a session that has no users row), with a reconciliation check in the smoke suite that every Better Auth user has a row of ours. Building on Supabase first moves risk out of stage 2 and lets the Phase 3 and 3M plain ids gain their keys before the move. **Ownership** *(proposal)*: the platform owns it (7 of the 8 keys are the platform's; INTEGRATION.md §1 would need a row); the schema (`platform.users` or `public.users`) is for the review.
+
+**Trials left.** On the local stack: a LINE user with no email signs in, gets a placeholder in Better Auth's table and a null in ours; the link killed between Better Auth's commit and our insert, then repaired on the next call; a membership and an audit row referring to the user; a delete cascading as today. On Supabase: the feeder triggers keep the table equal to `auth.users`.
 
 ### 5. Where the `role: anon` token is signed, and how long it lives (§8 row 5; spike point 5)
 
-**Question.** The Data API refuses a request with no token (401), so every signed-out call needs a signed `role: anon` token. Who signs it, with which key, and for how long?
+**Question.** Every signed-out call needs a signed `role: anon` token (spike: no token is 401). Who signs it, with which key, for how long?
 
-**What we already know.**
-- No token is 401; a token with no `role` claim runs as Neon's `anonymous`, which must never be issued; a token with `role: anon` runs as `anon` once `anon` is granted to `authenticator` (spike row 8). The 207 grants to `anon` stay.
-- The Data API checks tokens against one JWKS address, RS256 or ES256, with a `kid` (`spike/neon/scripts/make-key.mjs`). In the spike, rows 1 to 5 used a key of the spike's own (`spike/neon/lib/token.mjs`, JWKS served as a static file with a 60-second cache, `spike/neon/netlify.toml`), and row 6 used Better Auth's JWT plugin and its `/jwks` route (`spike/neon/lib/auth.mjs`). *(Inference: the Launch project's JWKS address was pointed at one or the other in turn. Whether the Data API accepts a JWKS with two keys, or two addresses, was not tested.)*
-- A one-hour token ran out mid-test and answered 401 `PGRST303` (spike row 2).
-- Today's anon key is a long-lived signed token, public in the browser, which is how Supabase works.
+**Documentation checks (read 7 Dec 2026).**
 
-**Options.**
-
-| | Option | Cost and risk |
+| Item | Result | Source |
 | --- | --- | --- |
-| (a) | **Signed on the server per request** (or cached in the function's memory for a few minutes), short-lived (15 minutes, like the user tokens) | Nothing long-lived exists to leak. Costs a signature per cold function (microseconds, *(inference)*) and needs the private signing key in both sites' environments, the same key that can sign `service_role` |
-| (b) | **One long-lived anon token** (for example a year), signed once by a script, kept in each site's environment and rotated with the key; it may be as public as today's anon key, which the browser client (`packages/db/src/client.ts`) carries | Like today's anon key: no signing at run time, so the signing key need not be in every function. If it leaks, it grants only what `anon` may do, which is already public by design, and the key's rotation ends it. A token that expires unnoticed breaks every signed-out page at once *(inference: an expiry check in the smoke suite and a calendar line in the runbook would cover it)* |
-| (c) | **Signed by Better Auth's JWT plugin** for a pseudo-user | Ties the public path to the sign-in service; an anon token with a `sub` is a confusing shape. Not recommended |
+| A request with no token is refused | **Contradicted by Neon's page, against the spike.** Neon says requests whose token carries no `role` claim, "including unauthenticated or guest access", run as `anonymous`; the spike measured HTTP 401 with no token. Trust the spike; the smoke suite checks it again | https://neon.com/docs/data-api/access-control |
+| The Data API takes a JWKS address | **Proven by documentation** | https://neon.com/docs/data-api/custom-authentication-providers |
+| One JWKS with several keys, or several JWKS entries at once | **Needs a trial.** Not stated; Neon's API has `POST /projects/{project_id}/jwks` with list and delete, scoped by branch and role names, which suggests several entries *(inference)* | https://neon.com/docs/reference/api/projects/add-project-jwks.md |
+| Algorithms Neon accepts | **Not stated** in general (RS256 or ES256 named in a provider note). The spike's ES256 worked | custom-authentication-providers page |
+| PostgREST (the local stack) takes a JWKS with several keys and matches `kid` | **Proven by documentation** | https://docs.postgrest.org/en/stable/references/auth.html |
 
-**Recommendation: (b)**, provided point 10's single key set is adopted, so that the anon token, the service token and the user tokens are checked against one JWKS. It costs nothing at run time and keeps the signing key in as few places as possible. *(Inference: whether the browser still needs a data token after the move, or whether every call goes through our server, is for stage 5; either way the anon token grants only what is public by design.)*
+**Options.** (a) signed per request, short-lived, with the private key in every function; (b) **one long-lived anon token** signed once by a script, kept in each site's environment, rotated with the key; (c) signed by Better Auth for a pseudo-user (not recommended).
 
-**To prove first.** On a Neon branch: one JWKS with two keys (Better Auth's and ours), each `kid` accepted; a forged or expired anon token refused; the anon token able to read exactly what `anon` reads today and nothing more (the public-read tests of the marketplace). If the Data API takes only one key, point 10 decides which side signs everything.
+**Recommendation: (b). Confidence medium (unchanged).** If point 10 adopts one key that we own, every token kind is checked against one JWKS with one key, and the multi-key question only matters during a rotation. The anon token grants only what `anon` grants, which is public by design. Its risk is silent expiry: a calendar line in the runbook and an expiry check in the smoke suite.
+
+**Trials left.** No token (401) and no-`role` token (`anonymous`, must never be issued) on a Neon branch; the anon token reads exactly what `anon` reads today; a forged or expired token refused; during a rotation, two keys in the JWKS, both `kid`s accepted.
 
 ### 6. `public.shop_numbers_readable()` and the rest of `public` [added in §8a]
 
-**Question.** §8's note says `shop_numbers_readable()` calls `auth.role()` directly. When is it re-pointed, and what else in `public` is like it?
+**What changed.** The count is now known (§8a.1): in `public`, **10 functions** read `auth.uid()` (`accept_shop_invite`, `create_shop`, `create_shop_invite`, `flag_bike_model_edit`, `flag_model_child_edit`, `flag_shop_edit`, `is_admin`, `is_shop_member`, `is_shop_owner`, `shop_readiness`), **1** reads `auth.role()` (`shop_numbers_readable`), and **7 policies** read `auth.uid()`. The static test still does not read `public`.
 
-**What we already know.** `20261120000100_marketplace_security_audit.sql:71-72` reads `coalesce((select auth.role()), 'service_role') = 'service_role'`. Stage 2's baseline re-points all 58 `auth.uid()` and 16 `auth.role()` calls (stage 2 detail). **The static test that pins direct uses, `apps/platform/tests/db/caller-functions.test.ts`, reads only the `platform` and `platform_private` schemas** (lines 66, 75, 81), so it does not see `public` (the marketplace's functions and policies, `profiles` among them).
+**Options.** (a) re-point `shop_numbers_readable()` alone now; (b) leave it to the baseline and extend the static test to `public`; (c) leave both; **(d) fold it into point 11 (d)**, which re-points all of these on Supabase and extends the test to `public` at 0. **Recommendation: (d) if point 11 (d) is chosen, else (b). Confidence high.** Ownership note: `public` functions would call `platform_private.app_uid()`; a marketplace function depending on a platform schema needs INTEGRATION.md's word, or a `public` twin of the two functions *(proposal for the review)*. Nothing to prove beyond the test.
 
-**Options.** (a) **Re-point it now** in a small marketplace migration calling `platform_private.app_role()`: one more migration to staging, and a marketplace function would then depend on a platform schema *(inference: an ownership question under INTEGRATION.md §1)*. (b) **Leave it to the baseline, and extend the static test to `public` now**, pinning today's direct uses so the count can only go down there too. (c) Leave it and the test as they are: the baseline's "nothing names `auth.`" check finds it in stage 2 anyway.
+### 7. The service path on Neon, and the price-writing functions [added in §8a]
 
-**Recommendation: (b).** The baseline already does the re-pointing, and a check that catches a new direct use in `public` before stage 2 costs one test change.
+**Question.** How does server code that acts as the service role (online booking through `bookOnline()`, the marketplace's admin pages, `lib/auth/sync-role.ts`, `lib/stations/refresh.ts`, the seed, `packages/db/src/admin.ts`, and from 3M `marketplace_api`) reach Neon? **And, new: how are the price-writing functions made callable only through a server-only login** (Mark, 1 Dec 2026), when staff calls today run as `authenticated` with the user's own token (`apps/platform/lib/staff-booking.ts`) and those functions check the staff member through `app_uid()`?
 
-**To prove first.** The extended test lists the current direct uses in `public` (a number, written into the test); nothing else.
+**What we know.** A SQL-made `service_role` with BYPASSRLS works, and a `role: service_role` token through the Data API sees what RLS hides (spike row 3); a direct pooled connection with `set local role service_role` works and clears at commit, but cannot be done for Neon's `authenticated` (spike row 8, point 7). Booking functions trust `app_role() = 'service_role'` for the online channel. A `service_role` token carries no user, so `app_uid()` is null: it cannot stand in for a staff member's call without losing who did it and every `staff_may()` check.
 
-### 7. The service path on Neon [added in §8a]
+**Documentation checks (read 7 Dec 2026).**
 
-**Question.** How does server code that acts as `service_role` (online booking in `apps/platform/lib/book-online.ts`, the marketplace's admin pages and `lib/auth/sync-role.ts`, `lib/stations/refresh.ts`, the seed, `packages/db/src/admin.ts`) reach Neon? Stage 5 lists two ways and does not choose.
-
-**What we already know.** A `service_role` made in SQL with BYPASSRLS works, and a `role: service_role` token through the Data API sees what RLS hides (spike row 3). A direct pooled connection with `set local role service_role` inside a transaction works, and role and claims are gone after commit (spike row 8). That way cannot be used for `authenticated` (spike point 7). Session settings leak through the pooler (spike row 8). Booking functions check `app_role() = 'service_role'`, which reads the token's claims (phase-3-plan §3.11).
+| Item | Result | Source |
+| --- | --- | --- |
+| The Data API switches to whatever role the token's `role` claim names, if granted to `authenticator` | **Proven by documentation**: it "runs `SET ROLE` to the role the claim names" | https://neon.com/docs/data-api/access-control |
+| PostgREST (local stack) does the same | **Proven by documentation** (`GRANT <role> TO authenticator`) | https://docs.postgrest.org/en/stable/references/auth.html |
+| Both expose the token's claims as `request.jwt.claims` | PostgREST: **proven by documentation** (https://docs.postgrest.org/en/stable/references/transactions.html). Neon: **not stated**; the spike proved it | |
+| A SQL-made role on Neon can have BYPASSRLS | **Not stated** by Neon (its roles page says roles made in SQL do not get `neon_superuser`); the spike proved it | https://neon.com/docs/manage/roles |
+| A role of our own other than `anon` and `service_role`, named by a token, through Neon's Data API | **Needs a trial** (documented in general; only `anon` and `service_role` were run) | |
 
 **Options.**
 
 | | Option | Cost and risk |
 | --- | --- | --- |
-| (a) | **A short-lived `service_role` token signed on the server**, through the same Data API client as every other call | One data path for everything: the same codes, `.single()` wrapper, 8 s timeout and `try_again` handling as today (spike row 5 measured `reserve()` online this way). The signing key is as dangerous as today's service-role key and lives only in server environments |
-| (b) | **A direct pooled connection** with `set local role service_role` and claims set per transaction | A second data path with its own error shapes; `app_role()` must see claims set by hand on every transaction; a forgotten `set local` runs as the owner *(inference: the login role would have to be one without BYPASSRLS to make that harmless)*. A database password in every function that uses it |
-| (c) | **Both**: (a) for app code, (b) for scripts (seed, copy, cutover checks) | Scripts already connect directly (the spike's did); keeps the app on one path |
+| (a) | **A short-lived `service_role` token signed on the server**, through the same Data API client | One data path: same codes, row helpers, 8 s timeout, `try_again`. The key is as dangerous as today's service-role key. Does not by itself meet the price rule for staff calls |
+| (b) | **A direct pooled connection** with `set local role` and claims set per transaction | A second data path; claims set by hand on every transaction; a database password in each function that uses it |
+| (c) | (a) for app code, (b) for scripts only | Scripts already connect directly |
+| **(e), new** | **A server-only role of our own** (for example `platform_server`, `nologin`, no BYPASSRLS, granted to `authenticator`), **the only role with EXECUTE on the price-writing functions** (revoked from `authenticated`). The platform server signs a short-lived token `{role: platform_server, sub: <staff user id>}` after it has checked the session and priced the call. `app_uid()` still gives the staff member, so `staff_may()` and the audit are unchanged; Better Auth's tokens can never carry that role, because their `role` is a constant | One more token kind and one more role; the functions check `app_role()` in `('platform_server', 'service_role')` as they now check `service_role`. Reads stay on the user's own token and RLS. Needs the signing key in the platform's server environment (point 10). $0 |
 
-**Recommendation: (a) for app code, with (c)'s direct connection for scripts only.** It is the shape today's code already has, so stage 5 changes the client factory and not the callers.
+**Recommendation: (a) for service code, (e) for the price-writing functions, and (c)'s direct connection for scripts only (seed, copy, cutover checks). Confidence medium.** Why: (e) is the smallest change that meets Mark's 1 Dec rule without losing who called (a `service_role` token would), and Neon now documents that a token may name any role granted to `authenticator`. It is built at the move, as Mark decided, because on Supabase the platform holds no signing key today. 3M's `marketplace_api` uses (a). **The role belongs in stage 2's bootstrap**, so its design must be agreed before stage 2 even though its callers change in stage 5.
 
-**To prove first.** From a Netlify function, `reserve()` online with a `service_role` token: the same `55P03`, `57014` and `40P01` at the caller (spike row 5 did this from the spike's own function; repeat with the real factory). ESLint keeps the signing helper inside `packages/db`.
+**Trials left.** On a Neon branch: a token naming `platform_server` runs as that role, `app_uid()` is the staff member, `authenticated` is refused the function (`42501`); `reserve_order()` with charges through the real factory answers `55P03`, `57014` and `40P01` as today. ESLint keeps the signing helper inside `packages/db`.
 
 ### 8. Generated types after Supabase CLI v4 [added in §8a]
 
-**Question.** What writes `packages/db/src/database.types.ts` once `--db-url` leaves the CLI?
+**Documentation checks (read 7 Dec 2026).** `--db-url` on `gen types` is deprecated in v3 and removed in v4; `--remote` accepts "a database URL" (**proven by documentation**, https://supabase.com/docs/reference/cli/supabase-gen-types). Whether it works against plain Postgres that is not Supabase: **not stated, needs a trial** (the spike ran 2.121.0 `--db-url` against Neon: same file apart from `graphql_public`). v4 is pre-release only (https://github.com/supabase/cli/releases).
 
-**What we already know.** Today `supabase gen types typescript --local --schema public,graphql_public,platform` (`packages/db/package.json`). Against a Neon address, CLI 2.121.0 with `--db-url` gave the same text apart from `graphql_public`, with `channel_binding` removed from the address (spike row 8). `--db-url` goes away in v4 (§2). Against the local stack (plain Postgres) it was not tried *(inference: it should work the same, since it read Neon's plain Postgres)*.
-
-**Options.** (a) **Pin the CLI to the last version with `--db-url`** and run it against the local stack: no new tool, no change to the generated file; a pinned old tool for one job. (b) **Another generator** (for example a PostgREST-schema or `pg`-catalog generator): a new dependency, and a generated file whose shape differs, so every typed call site may need touching. (c) **Write our own small generator**: fits exactly, but it is code to own for little gain.
-
-**Recommendation: (a).** It keeps the typed call sites unchanged through the move. Reopen only if the pinned CLI stops working.
-
-**To prove first.** The pinned CLI against the local stack of point 9 gives the same file, text for text, as against Neon.
+**Recommendation: keep the CLI for types only: pin 2.x (today `^2.121.0`, which the spike proved) through the move; when the CLI is raised to v3, switch to `--remote=<url>`. Confidence medium (unchanged).** Reopen if the pinned CLI stops working, or after stage 10, when a Supabase tool kept only for types should be weighed against a small generator. Trial left: the same file, text for text, from the local stack of point 9 and from a Neon branch.
 
 ### 9. The local stack's database image [added in §8a]
 
-**Question.** The Compose stack needs Postgres 17 with PostGIS and pg_cron, and "no stock image has both" (§4). Whose image?
+**Documentation checks (read 7 Dec 2026).** Neon on Postgres 17: PostGIS 3.5.7, pg_cron 1.6 (1.6.7 in an example), btree_gist 1.7, pgcrypto 1.3, citext 1.6 (**proven by documentation**, https://neon.com/docs/extensions/pg-extensions). PostgREST has an official image (`postgrest/postgrest`; latest release v16.7, 5 Dec 2026) (https://docs.postgrest.org/en/stable/explanations/install.html , https://github.com/PostgREST/postgrest/releases/latest). Two PostgREST behaviours that **differ from Neon** and that the local stack must neutralise (**proven by documentation**): it applies the switched-to role's settings such as `statement_timeout` (https://docs.postgrest.org/en/stable/references/transactions.html), where Neon applies only the login role's 8 s (spike row 4); and with `db-anon-role` unset, anonymous access is blocked (https://docs.postgrest.org/en/stable/references/configuration.html), which is how to mimic Neon's 401 for no token.
 
-**What we already know.** Neon runs PostGIS 3.5.7, btree_gist 1.7, pgcrypto 1.3 and pg_cron 1.6 on Postgres 17.12 (spike row 8, §2). The race and gate tests use `docker exec … psql` into the database container (§1 row 14, §4).
-
-**Options.** (a) **Our own small Dockerfile** (the official PostGIS image plus the pg_cron package), built in CI and cached: we pin the versions to Neon's; a few minutes per CI build when the cache misses *(inference)*. (b) **A community image that has both**: no build, but an outside image in the test path (and CLAUDE.md's care with untrusted downloads applies). (c) **pg_cron off locally**, scheduling tested only on Neon: smallest image, but the local stack then cannot test the scheduling script of stage 7.
-
-**Recommendation: (a)**, with the Dockerfile in the repo and versions matching Neon's. It needs Mark's yes (a build step in CI).
-
-**To prove first.** The image builds in CI within today's job time; every database test file passes on it (stage 2's "done when").
+**Recommendation: (a) our own small Dockerfile** (the official PostGIS image plus pg_cron and citext at Neon's versions), with the official PostgREST image; the bootstrap sets `statement_timeout = 8s` on `authenticator` only and no setting on `anon`, `authenticated` or `service_role`, and PostgREST runs with no anon role. **Confidence medium (unchanged).** Needs Mark's yes (a build step in CI). Trial left: build time in CI within today's job; every database test file passes on it.
 
 ### 10. One Better Auth for two apps, or two [added in §8a]
 
-**Question.** Moto Mangos and the platform are two Netlify sites on one database. Do they share one user table and one signing key, and does each run its own Better Auth?
+**Documentation checks (read 7 Dec 2026).**
 
-**What we already know.** Decision 7: Better Auth "run in the apps". Today one Supabase project serves both, with one `auth.users`, and each app has its own LINE provider set-up (`apps/*/scripts/create-line-provider.mjs`) and its own sign-in emails (SPEC, Two brands). The Data API trusts one JWKS address (point 5). In the spike, one Better Auth served one site (`spike/neon/lib/auth.mjs`).
+| Item | Result | Source |
+| --- | --- | --- |
+| The JWT plugin can sign with our own function and publish our own JWKS | **Proven by documentation**: `jwt.sign` with `jwks.remoteUrl` (required when `sign` is used); custom key storage through `jwt.adapter` | https://www.better-auth.com/docs/plugins/jwt |
+| Supplying a key pair directly (no `sign` function) | **Not stated** | as above |
+| The payload can be shaped, so `role` is a constant | **Proven by documentation**: `definePayload` (its example copies `user.role`; ours would return the constant) | as above |
+| Algorithms | EdDSA (default), ES256, RSA, PS256, ES512: ES256 is offered (**proven by documentation**); which Neon accepts is not stated (point 5) | as above |
+| Key rotation | **Proven by documentation**: `jwks.rotationInterval`, `gracePeriod` (30 days) | as above |
+| Two Better Auth instances on one set of tables | **Needs a trial** (not stated) | |
+| Cross-domain cookies for two brands | Only cross-**sub**domain cookies are documented; not needed for (b) | https://www.better-auth.com/docs/reference/options |
+
+**Options.** (a) two instances, two key sets; (b) **one user table and one key we own; a Better Auth instance in each app**, each with its own cookies, providers' callbacks and branded emails, both signing through our signer; (c) one sign-in service on one domain.
+
+**Recommendation: (b). Confidence medium (unchanged), with the open question of 25 Nov answered:** Better Auth does not need to hold our key: it calls our signer (`jwt.sign`) and points at our JWKS (`remoteUrl`). So **one signing helper of ours signs all four token kinds** (user, anon, `service_role`, `platform_server`), one key, one JWKS, which points 5 and 7 then rely on. Better Auth's tables are created by our migrations from its generated SQL (point 1), so neither app runs Better Auth's own migrate. **Trial left:** both apps' instances writing to one set of tables at once (sign-up in each, the same Google account in both).
+
+### 11. Two schema histories while both stacks run [added in §8a]
+
+**Question.** From stage 2 to the cutover, Supabase runs 87 migrations plus new ones, and Neon a baseline built from the final schema. How does a migration written in that window reach both, given that **18 migrations re-create functions behind md5 checks** (PRs 141 and 144 the latest) and more are coming?
+
+**What we know (new since 25 Nov).**
+- A guard compares `md5(pg_proc.prosrc)` with the hash the author saw (for example `20261214000100` checks 10 bodies). A guarded migration loads on Neon only if each checked body there is **byte for byte** Supabase's.
+- `pg_dump --schema-only` writes a function body as stored (`prosrc`), so a baseline dumped from Supabase keeps every body it does not rewrite *(inference: true for `plpgsql` and `sql` bodies written as strings; no migration uses `begin atomic`, checked with `grep`)*.
+- **No md5-checked function names `auth.*` in its final body** (§8a.1). So under (a), every guard written so far would pass on the baseline. The risk is narrow and real: a future migration that re-creates one of the **27 rewritten functions** (the RLS helpers `my_tenant_ids`, `has_role`, `is_member`, `my_role`; `audit`; `availability`; `booking_inputs`; …) with a guard would carry Supabase's hash, which differs on Neon. Phase 3 follow-ups and 3M touch exactly those helpers *(inference)*.
+- Neon's schema diff compares **Neon branches only** (https://neon.com/docs/guides/schema-diff , read 7 Dec 2026), so it cannot compare Supabase with Neon: the comparison is ours to build.
 
 **Options.**
 
 | | Option | Cost and risk |
 | --- | --- | --- |
-| (a) | **Two Better Auth instances, two key sets** | Each app fully separate. But the Data API trusts one JWKS address *(inference, see point 5)*, and the same person would be two users unless the tables are shared |
-| (b) | **One user table and one signing key; a Better Auth instance in each app**, each with its own cookies, providers' callback addresses and branded emails, both signing tokens with the same private key and the same `kid`, published at one JWKS address | One person is one user across both brands, as today. One JWKS for the Data API. The private key sits in both sites' environments *(inference: as the service-role key does today in the marketplace and the platform's two library files)*. Needs Better Auth's JWT plugin to sign with a key we give it, not one it generates in its own table *(inference: not checked)* |
-| (c) | **One sign-in service** (one Better Auth on one domain) used by both sites | One place for sessions, but cross-domain sessions for two brands, a third deployable thing, and a function call per sign-in on Netlify Personal's credits |
+| (a) | **Write once, run on both, compare in CI** (today's working rule) | Fails on the first guarded re-creation of a rewritten function, unless that migration carries two hashes or re-points it itself. The rule is easy to forget |
+| (b) | **Freeze schema changes** from stage 2 to the cutover | Simple; holds up Phase 3 follow-ups, the charge rules' remaining stages and 3M's stage 0 (allowed before the cutover, 3M Q3) |
+| (c) | **Two copies of each migration** | Drift |
+| **(d), new** | **Converge Supabase first.** Before the baseline is cut, one migration on Supabase re-points the 27 function bodies, 8 policies and 4 defaults to `app_uid()`/`app_role()` (themselves behind md5 guards, as is the house pattern), and point 4's migration moves the 8 keys and 2 reads to our users table. Then Supabase's schema and the baseline differ only by the three feeder triggers on `auth.users`, and every function body, guarded or not, hashes the same on both. Then (a) for everything after | One migration of moderate size touching the RLS helpers: behaviour must stay identical (the stage 1 test already holds `app_uid()` = `auth.uid()` and `app_role()` = `auth.role()` for anon, owner, staff, service role and no request). `caller-functions.test.ts` widened to `public` and pinned at 0. On staging before stage 2's baseline |
 
-**Recommendation: (b).** It keeps today's single user per person and gives the Data API one key set, which points 5 and 7 then use as well.
+**Recommendation: (d), then (a). Confidence medium (was low).** Why it changed: the count shows the danger is confined to 27 known function bodies, and converging them on Supabase removes it rather than managing it; it also makes the baseline nearly a plain dump, which is much easier to review. The CI comparison is still needed for the window: load the baseline plus every newer migration on the local stack, `pg_dump --schema-only` both, and diff with only the three feeder triggers allowed to differ.
 
-**To prove first.** Both apps' Better Auth instances writing to one set of tables without conflict (two migrations runners must not both own Better Auth's schema *(inference)*); a token from each accepted by the Data API under the one JWKS; Better Auth's JWT plugin signing with a supplied key, or else our own signing helper used for all four token kinds.
-
-### 11. Two schema histories while both stacks run [added in §8a]
-
-**Question.** From stage 2 to the cutover, Supabase runs the 71 migrations plus new ones, and Neon runs a baseline built from the final schema. How does a migration written in that window reach both?
-
-**What we already know.** §7: `main` stays able to run on Supabase until the cutover, and CI runs the database tests on both stacks. Stage 2: one baseline made from the final schema, the applied migrations kept as history and unedited. Three migrations check function bodies by md5 (spike point 14). The plan does not say what happens to a migration written after the baseline is made *(this is the gap)*.
-
-**Options.** (a) **Write each new migration once, so that it loads on both**: it calls `app_uid()`/`app_role()` and names no `auth.` object (CLAUDE.md already requires this of new SQL), and both runners apply it; the baseline is rebuilt from Supabase's final schema just before stage 8, and a CI check compares the two schemas. Low risk if new migrations follow today's rules; the risk is a migration that re-creates an old function body still holding `auth.uid()`. (b) **Freeze schema changes from stage 2 to the cutover**: simplest, but Phase 3 follow-ups or 3M preparation would wait. (c) **Two copies of each migration**: drift waiting to happen.
-
-**Recommendation: (a)**, with the schema comparison in CI, because the build order (Phase 3, then the move, then 3M) leaves few schema changes in the window. **Low confidence**: this needs the reviewer's eye most.
-
-**To prove first.** A CI job that loads the baseline plus every newer migration on the local stack and compares the result (`pg_dump --schema-only`, with `auth.*` re-pointing normalised) to Supabase's schema; one real migration from the window through both.
+**Trials left.** The convergence migration's full database suite on Supabase (CI); the comparison job showing zero differences after it; one real migration from the window (a guarded re-creation) through both.
 
 ### 12. The session check on every request [added in §8a]
 
-**Question.** Today each request checks the session locally (`supabase.auth.getClaims()` in both `proxy.ts` files, `apps/platform/lib/session.ts`, `apps/marketplace/lib/auth/session.ts`): no network call. Will Better Auth add a database call per request?
+**Documentation checks (read 7 Dec 2026).** Better Auth's `session.cookieCache` lets `getSession` skip the database, with `compact`, `jwt` or `jwe` encoding; **revoked sessions stay active elsewhere until the cache expires** (**proven by documentation**, https://www.better-auth.com/docs/concepts/session-management). Its default age is not stated (examples use 5 minutes). Some actions always check the database (2FA verification, account linking, passkeys).
 
-**What we already know.** In the spike, each call first asked Better Auth for the session (`auth.api.getSession`) and then for a token (`auth.api.getToken`) (`spike/neon/netlify/functions/row6.mts`). *(Inference: by default Better Auth's session check reads its session table, which from US East is a round trip to Singapore, about 200 ms on spike row 1's figures, on every page until stage 11.)* Mark accepts a cold start after a quiet spell and no other performance loss.
+**Recommendation: (a) the cookie cache**, its age no longer than the 15-minute Data API token, and the Data API token **signed locally by our signer** from the cached session (point 10) rather than fetched from Better Auth's token route, so a page costs no database round trip for sign-in. **Confidence medium (unchanged).** Trial left (stage 4): page timings with the switch on and off from the same region, within decision 13's line; a revoked session stops within the cache's age.
 
-**Options.** (a) **Better Auth's cookie cache** (a signed, short-lived copy of the session in a cookie, checked without the database), plus the 15-minute Data API token kept in an HttpOnly cookie and reused until it nears expiry: no extra round trip on most requests. A signed-out user's revoked session lives up to the cache's age *(as today: a Supabase token is good until it expires, §3.4 pitfall 8)*. (b) **The database lookup every request**: always current, but a round trip per page, a performance loss Mark has not accepted. (c) **Our own signed session cookie** in place of Better Auth's: more code of ours in the sign-in path.
+### 8a.2 For the Fable design review
 
-**Recommendation: (a)**, with the cache's age no longer than the token's 15 minutes.
+**Read first:** §8a.0, §8a.1 and the Summary above; then points **11, 4, 7, 1** in that order; points 5, 10 and 12 together (they share one key); §7.5 stage 2 and "Stage 2 in detail" (its counts are superseded by §8a.1). Background only: `neon-spike.md` points 1 to 14.
 
-**To prove first.** In stage 4, page timings with the switch on and off from the same function region: a signed-in page no slower than on Supabase by more than decision 13's line (10% or 20 ms). A session revoked in Better Auth stops working within the cache's age.
+**Decide before stage 2 starts**
+
+| Point | Decision | Riskiest assumption to test in the review |
+| --- | --- | --- |
+| 11 | Converge Supabase first (d), or manage two histories (a) | That re-pointing the RLS helpers on Supabase changes no behaviour and no plan shape (they are `stable` SQL functions read in every policy) |
+| 4 | Our own users table, built on Supabase first; its owner and schema | That an idempotent link after Better Auth's commit can never leave a signed-in user without our row in a way RLS mishandles |
+| 7 | The `platform_server` role and which functions it alone may run (its place in the bootstrap) | That a staff call through a server-signed token keeps every check that a user-token call has, and that nothing else can mint that role |
+| 1 | Our own runner, with `pg` as a new dependency (Mark's yes) | That a refresh failure is visible to the runner |
+| 9 | Our own image in CI (Mark's yes for the build step) | That the local stack, with PostgREST's settings neutralised, behaves like Neon where the tests look |
+| 6, 8 | Fold 6 into 11; keep the CLI for types | — |
+
+**Can wait:** 5, 10, 12 (before stage 4 or 5; one decision in practice: one key we own); 2 (after stage 8); 3 (when a shop asks).
+
+**Stage 2 as PRs (proposal).**
+
+| PR | Content | Builder (Mark's 30 Nov rule) |
+| --- | --- | --- |
+| 2a | **Convergence on Supabase** (point 11 d, point 6): re-point 27 bodies, 8 policies, 4 defaults; static test over `public` at 0 | Opus build, independent Fable review (behaviour unchanged, test-proven; it touches who may see what, so the review is required, not optional) |
+| 2b | **Users table on Supabase** (point 4): table, fill, feeder triggers, the 8 keys and 2 reads, the plain-id columns' keys | **Fable build** (sign-up path and every key) |
+| 2c | **Migration runner** (point 1) with checksums and the per-target refresh | Opus build, Fable review |
+| 2d | **Local stack**: image, Compose, PostgREST config, the bootstrap of roles (`anon`, `service_role`, `platform_server`), types from it (points 8, 9) | **Fable build for the bootstrap**; Opus for the image and Compose |
+| 2e | **Harness and CI on both stacks**: `createUser`, client factories, `dbContainer`, default-grants test rewritten | Opus build, Fable review |
+| 2f | **The baseline** (a dump of converged Supabase less the feeder triggers), the "nothing names `auth.`" check, the schema comparison job, the load on a Neon branch prepared in order, one migration through the runner answering via the Data API | **Fable build** |
+
+2a and 2c can start at once; 2b after 2a; 2d and 2e after 2c; 2f last. **Monthly cost of stage 2: $0** (a Neon Free branch for the proof).
 
 ## 9. Sources
 
 **The spike (23 to 24 Nov 2026):** [`neon-spike.md`](neon-spike.md); code and raw results at the git tag `archive/neon-spike-2026-11`, under `spike/neon/`. The spike found two Neon behaviours that Neon does not document: the Data API sets `request.jwt.claims`, and it does not apply a role's settings.
+
+**Read 7 Dec 2026, for the §8a refresh** (each cited where it is used): Neon https://neon.com/docs/reference/api/dataapi/update-project-branch-data-api.md , https://neon.com/docs/data-api/get-started , https://neon.com/docs/data-api/access-control , https://neon.com/docs/data-api/custom-authentication-providers , https://neon.com/docs/reference/api/projects/add-project-jwks.md , https://neon.com/docs/introduction/plans , https://neon.com/pricing , https://neon.com/docs/extensions/pg-extensions , https://neon.com/docs/extensions/pg_cron , https://neon.com/docs/manage/roles , https://neon.com/docs/guides/schema-diff ; Better Auth https://www.better-auth.com/docs/concepts/database , https://www.better-auth.com/docs/adapters/postgresql , https://www.better-auth.com/docs/concepts/oauth , https://www.better-auth.com/docs/concepts/session-management , https://www.better-auth.com/docs/plugins/jwt , https://www.better-auth.com/docs/authentication/line , https://www.better-auth.com/docs/reference/options , https://www.better-auth.com/docs/guides/supabase-migration-guide (in part), https://www.better-auth.com/docs/concepts/cli ; Supabase CLI https://supabase.com/docs/reference/cli/supabase-db-push (in part), https://supabase.com/docs/reference/cli/supabase-gen-types , https://github.com/supabase/cli/releases ; PostgREST https://docs.postgrest.org/en/stable/references/auth.html , https://docs.postgrest.org/en/stable/references/configuration.html , https://docs.postgrest.org/en/stable/references/schema_cache.html , https://docs.postgrest.org/en/stable/references/transactions.html , https://docs.postgrest.org/en/stable/explanations/install.html , https://github.com/PostgREST/postgrest/releases/latest . Read through a tool that fetches pages; quotes in §8a come from page text where the tool returned it, and the two pages marked "in part" were read only partly. Not opened: https://neon.com/docs/legal/sla .
 
 The rest were all read 19 Nov 2026. Most were read through a tool that summarises pages, so short quotes should be checked against the page before being relied on.
 
