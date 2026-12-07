@@ -323,7 +323,7 @@ describe("orders.charge_rules: fixed when the order is created (§7.1)", () => {
     expect(rulesOf((sent.data as { id: string }[])[0].id)).toEqual(DEFAULT_RULES);
   });
 
-  it("never changed afterwards: refused for the service role and for the database's owner (charge_rules_fixed)", async () => {
+  it("never changed afterwards: refused for the service role, and for a plain update by the table's owner while the trigger is on (charge_rules_fixed)", async () => {
     resetShop();
     const bike = await vehicle(shop, 1);
     const booked = await order(shop, [

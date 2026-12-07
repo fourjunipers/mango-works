@@ -3,7 +3,7 @@ import {
   fieldOfSetting,
   readOrderSettingsForm,
   readStaffPermissionsForm,
-  type OrderSettings,
+  type OrderSettingsSent,
   type StaffPermissions,
 } from "./order-settings";
 import { isTryAgain } from "./try-again";
@@ -29,7 +29,7 @@ export type OrderSettingsDb = {
   rpc(
     fn: "save_order_settings" | "save_staff_permissions",
     args:
-      | { p_tenant_id: string; p_settings: OrderSettings }
+      | { p_tenant_id: string; p_settings: OrderSettingsSent }
       | { p_tenant_id: string; p_permissions: StaffPermissions },
   ): PromiseLike<{ data: unknown; error: RpcError }>;
 };

@@ -18,8 +18,9 @@
 -- 3. Written by the database only: a before-insert trigger copies the
 --    shop's rules onto every new order (a committed read, no lock; whatever
 --    the caller sent is replaced), and a before-update trigger refuses any
---    change to them (charge_rules_fixed), for the service role and the
---    database's owner too. Rules are fixed per order at creation, drafts
+--    change to them (charge_rules_fixed), for the service role too. The
+--    table's owner can disable the trigger, as this migration's backfill
+--    does. Rules are fixed per order at creation, drafts
 --    included (Q8).
 -- 4. platform_private.charged_days(starts, ends, zone, day_counting):
 --    rentalDays()'s SQL twin (day counting only; @mango/core rental-days.ts),
