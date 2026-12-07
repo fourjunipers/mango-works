@@ -2355,7 +2355,9 @@
       "no_answer": "No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept.",
       "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list.",
       "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
-      "price_too_high": "A price can only be lowered here: type no more than the line comes to now."
+      "price_too_high": "A price can only be lowered here: type no more than the line comes to now.",
+      "charge_rules_changed": "The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings.",
+      "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason."
     },
     "working": "Working…",
     "back": "Back",
@@ -2563,7 +2565,12 @@
       "confirm": "Return",
       "reason": "Why it is dated before now",
       "now": "Returned now ({time}).",
-      "nothingToPay": "Late, but nothing more to pay: the time is already paid for."
+      "nothingToPay": "Late, but nothing more to pay: the time is already paid for.",
+      "freeBookingCarried": "No late charge: the booking was free, so the late time is free too.",
+      "zeroIsWaiver": "A late charge of {zero} is recorded as waived. Give a reason: it is kept in the order’s history.",
+      "change": "Change the late charge",
+      "changeAmount": "New late charge",
+      "changeReason": "Why it is changed"
     },
     "extend": {
       "title": "Extend {name}",
