@@ -24,10 +24,14 @@ import {
   changeContext,
   editReturnFor,
   extensionFor,
+  lateChargeFor,
   repriceBooking,
   returnFor,
+  swapFor,
+  swapUnitsFor,
   type ChangeContext,
 } from "@/lib/order-changes";
+import { nowSent } from "@/lib/order-change-rules";
 import {
   bookAsStaff,
   planStaffBooking,
@@ -846,5 +850,238 @@ describe("the app's day counts take the order's rules (§2.2)", () => {
     });
     expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
     expect(live(o.orderId).map((c) => c.total)).toEqual([thb(500)]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fable's review of PR 150 (FIX FIRST): B1, S1, N1.
+
+describe("B1: VAT added on top: staff's own late amount is before VAT, as on New order", () => {
+  let profile: string;
+  beforeAll(async () => {
+    const made = await db("owner").rpc("save_tax_profile", {
+      p_tenant_id: shop.id,
+      p_profile: { name: "VAT 7%", rate_bp: 700 },
+    } as never);
+    if (made.error) throw new Error(made.error.message);
+    profile = made.data as unknown as string;
+  });
+  async function vatOnTop(on: boolean) {
+    const { error } = await db("owner").rpc("save_pricing_settings", {
+      p_tenant_id: shop.id,
+      p_settings: (on
+        ? { tax_inclusive: false, default_tax_profile_id: profile }
+        : { tax_inclusive: true, default_tax_profile_id: null }) as never,
+    });
+    if (error) throw new Error(error.message);
+  }
+  async function lateWithVat(late = DAY + 30 * MIN) {
+    const t = lateTimes(late);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    return { o, t };
+  }
+  const changedLines = (chargeId: string) =>
+    Number(
+      run(`select count(*) from platform.order_lines where charge_id = '${chargeId}' and price_change_num is not null;`),
+    );
+
+  it("Return: the dialog's late charge is ฿321 with VAT, ฿300 before it; ฿200 typed stores ฿214, and the preview said so", async () => {
+    await vatOnTop(true);
+    try {
+      const { o, t } = await lateWithVat();
+      // Nothing typed: ฿321 stored (฿300 and 7% on top).
+      const plain = await returnAt(o.orderId, o.rentalIds[0], t.back, "owner");
+      expect(plain.answer, JSON.stringify(plain.answer ?? plain.built)).toMatchObject({ ok: true });
+      expect(lateCharge(o.orderId)?.total).toBe(thb(321));
+      // ฿200 typed on another order like it.
+      const second = await lateWithVat();
+      const { built, answer } = await returnAt(second.o.orderId, second.o.rentalIds[0], second.t.back, "owner", {
+        override: { amount: thb(200), reason: "Agreed" },
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.preview).toMatchObject({ amount: thb(214), beforeTax: thb(300), taxAdded: true });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      expect(lateCharge(second.o.orderId)?.total).toBe(thb(214));
+    } finally {
+      await vatOnTop(false);
+    }
+  });
+
+  it("Return: ฿300 typed (the late charge before VAT) is no change: ฿321 stored, no line marked changed", async () => {
+    await vatOnTop(true);
+    try {
+      const { o, t } = await lateWithVat();
+      const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff", {
+        override: { amount: thb(300), reason: "Same" },
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.preview).toMatchObject({ amount: thb(321), beforeTax: thb(300), taxAdded: true });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      const charge = lateCharge(o.orderId)!;
+      expect(charge.total).toBe(thb(321));
+      expect(changedLines(charge.id)).toBe(0);
+    } finally {
+      await vatOnTop(false);
+    }
+  });
+
+  it("Return: ฿310 typed is above the late charge before VAT: price_too_high", async () => {
+    await vatOnTop(true);
+    try {
+      const { o, t } = await lateWithVat();
+      const { built } = await returnAt(o.orderId, o.rentalIds[0], t.back, "owner", {
+        override: { amount: thb(310), reason: "More" },
+      });
+      expect(built).toMatchObject({ ok: false, reason: "price_too_high" });
+    } finally {
+      await vatOnTop(false);
+    }
+  });
+
+  it("Edit return time: two days late is ฿600 before VAT; ฿200 typed stores ฿214, and the preview said so", async () => {
+    await vatOnTop(true);
+    try {
+      const { o, t } = await lateWithVat();
+      const first = await returnAt(o.orderId, o.rentalIds[0], new Date(t.end.getTime() + 30 * MIN), "owner");
+      expect(first.answer, JSON.stringify(first.answer)).toMatchObject({ ok: true });
+      expect(lateCharge(o.orderId)?.total).toBe(thb(321));
+      const edited = await editReturnAt(o.orderId, o.rentalIds[0], t.back, "owner", {
+        override: { amount: thb(200), reason: "Agreed" },
+      });
+      if (!edited.built.ok) throw new Error(JSON.stringify(edited.built));
+      expect(edited.built.preview).toMatchObject({ amount: thb(214), beforeTax: thb(600), taxAdded: true });
+      expect(edited.answer, JSON.stringify(edited.answer)).toMatchObject({ ok: true });
+      expect(lateTotal(o.orderId)).toBe(thb(214));
+    } finally {
+      await vatOnTop(false);
+    }
+  });
+
+  it("VAT included (as before): no taxAdded and no separate before-VAT figure", async () => {
+    const { o, t } = await lateWithVat();
+    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.amount).toBe(thb(300));
+    expect(built.preview.taxAdded ?? false).toBe(false);
+    expect(built.preview.beforeTax ?? null).toBeNull();
+  });
+});
+
+describe("S1: after a swap to another product, the swap's line is the last period (Extend and the late charge)", () => {
+  let dearer: string;
+  beforeAll(async () => {
+    dearer = (await vehicle(shop, 6)).id;
+    const priced = await db("owner").rpc("save_product_pricing", {
+      p_product_id: dearer,
+      p_settings: { pricing_method: "per_period", price_amount: thb(500), price_period: "day" } as never,
+    });
+    if (priced.error) throw new Error(priced.error.message);
+  });
+  async function swapSettings(keepDiscount: boolean) {
+    const { data, error } = await db("owner").rpc("save_order_settings", {
+      p_tenant_id: shop.id,
+      p_settings: { swap_options: ["remainder"], swap_default: "remainder", swap_keep_discount: keepDiscount } as never,
+    });
+    if (error || !(data as { ok?: boolean } | null)?.ok) throw new Error(error?.message ?? JSON.stringify(data));
+  }
+
+  /**
+   * ฿600 for two days at 20% off (฿480), picked up an hour ago, swapped to
+   * the ฿500 bike (the discount not kept: the swap's line at list), at `at`
+   * (default now).
+   */
+  async function swapped(at?: (start: Date) => Date) {
+    await swapSettings(false);
+    const start = new Date(Date.now() - HOUR);
+    const end = new Date(start.getTime() + 2 * DAY);
+    const o = await book([{ product: bike.id, start, end }], { discountBp: 2000 });
+    await pickUp(o.orderId);
+    const when = at ? at(start) : nowSent();
+    const ctx = await ctxOf(o.orderId, "owner");
+    const offered = await swapUnitsFor(ctx, o.rentalIds[0], when);
+    const built = await swapFor(ctx, o.rentalIds[0], when, {
+      unitId: offered.find((u) => u.productId === dearer)!.unitId,
+      option: "remainder",
+      leftover: "credit",
+      repair: false,
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call("swap_rental_unit", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    }, "owner");
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    return { o, start, end };
+  }
+  afterAll(async () => swapSettings(true));
+
+  /** The rental's period lines as the database returns them: the closed booked one and the swap's. */
+  const periodLines = (rentalId: string) =>
+    JSON.parse(
+      run(
+        `select coalesce(json_agg(json_build_object('amount', amount, 'list', list_price, 'closed', closed_at is not null, 'start', period_start) order by period_start), '[]') from platform.order_lines where rental_id = '${rentalId}' and kind = 'period';`,
+      ),
+    ) as { amount: number; list: number | null; closed: boolean; start: string }[];
+
+  it("mid-period: an added day carries the swap's line (at list), not the closed booked line's 20%: ฿300", async () => {
+    const { o, end } = await swapped();
+    const lines = periodLines(o.rentalIds[0]);
+    expect(lines.filter((l) => l.closed)).toHaveLength(1);
+    const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + DAY));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.total).toBe(thb(300));
+  });
+
+  it("mid-period: a late day carries the swap's line too: ฿300", async () => {
+    const { o, end } = await swapped();
+    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + 30 * MIN));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.amount).toBe(thb(300));
+  });
+
+  it("a swap exactly at the period's start (the same start and end as the booked line): the swap's line still wins, ฿300", async () => {
+    const { o, end } = await swapped((start) => start);
+    const lines = periodLines(o.rentalIds[0]);
+    expect(new Set(lines.map((l) => l.start)).size).toBe(1);
+    const ext = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + DAY));
+    if (!ext.ok) throw new Error(JSON.stringify(ext));
+    expect(ext.preview.total).toBe(thb(300));
+    const late = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + 30 * MIN));
+    if (!late.ok) throw new Error(JSON.stringify(late));
+    expect(late.preview.amount).toBe(thb(300));
+  });
+});
+
+describe("N1: ฿0 typed when the late time already prices at ฿0 is no late charge, never a waiver", () => {
+  it("mid-period (decision G): no_late_charge, no waive_reason", async () => {
+    const back = Date.now() - MIN;
+    const end = back - 16 * HOUR;
+    const o = await book([{ product: bike.id, start: new Date(end - 31 * HOUR), end: new Date(end) }]);
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], new Date(back), "owner", {
+      override: { amount: 0, reason: "Nothing owed" },
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.request).toMatchObject({ no_late_charge: true });
+    expect(built.request).not.toHaveProperty("waive_reason");
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toBeUndefined();
+    expect(lastEvent(o.orderId, "return")).toMatchObject({ late: true, waived: false });
+  });
+
+  it("a free booking (decision H): no_late_charge with free_booking, even from staff with neither permission", async () => {
+    setShop({ changePrice: false, waive: false });
+    const t = lateTimes(DAY + 30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }], { priceChange: 0 });
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff", {
+      override: { amount: 0, reason: "Free" },
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.request).toMatchObject({ no_late_charge: true, free_booking: true });
+    expect(built.request).not.toHaveProperty("waive_reason");
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
   });
 });

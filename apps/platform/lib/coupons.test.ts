@@ -829,3 +829,14 @@ describe("saveCoupon(): the answers of platform.save_coupon()", () => {
     ).rejects.toMatchObject({ code: "23514" });
   });
 });
+
+describe("bookAsStaff(): the shop's charge rules changed before the save (review of PR 150, S2)", () => {
+  it("is refused charge_rules_changed, sent once: never priced again and saved behind staff's back", async () => {
+    const s = staffDb({
+      reserve: { data: null, error: { code: "P0001", message: "charge_rules_changed" } },
+    });
+    const answer = await bookAsStaff(s.db, TENANT, counter());
+    expect(answer).toMatchObject({ ok: false, reason: "charge_rules_changed" });
+    expect(s.called().filter((fn) => fn === "create_order")).toHaveLength(1);
+  });
+});
