@@ -41,7 +41,7 @@ import {
   sqlBackground,
   type TestTenant,
 } from "./helpers";
-import { customer, minutes, name, vehicle } from "./order-status";
+import { between, customer, minutes, name, vehicle } from "./order-status";
 
 // Each case books, picks up and pays through the API: slow on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -344,7 +344,7 @@ describe("the late charge of a return", () => {
   async function lateRental(paid: boolean) {
     await settings({ deposit_mode: "none" });
     const o = await book([
-      { product: bike.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+      { product: bike.id, ...between(-2 * 24 * 60 - 180, -180) },
     ]);
     await pickUp(o.orderId);
     if (paid) await pay(o.orderId, thb(600));
@@ -373,10 +373,8 @@ describe("the late charge of a return", () => {
     });
 
   it("at the booked end is not late (no grace, the default since charge rules CR2), and no charge is built", async () => {
-    const end = minutes(-30);
-    const o = await book([
-      { product: bike.id, start: minutes(-2 * 24 * 60 - 30), end },
-    ]);
+    const { start, end } = between(-2 * 24 * 60 - 30, -30);
+    const o = await book([{ product: bike.id, start, end }]);
     await pickUp(o.orderId);
     const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], end);
     if (!built.ok) throw new Error(JSON.stringify(built));
@@ -499,7 +497,7 @@ describe("edit the return time", () => {
   async function returnedLate(paidLate: boolean) {
     await settings({ deposit_mode: "none" });
     const o = await book([
-      { product: bike.id, start: minutes(-2 * 24 * 60 - 300), end: minutes(-300) },
+      { product: bike.id, ...between(-2 * 24 * 60 - 300, -300) },
     ]);
     await pickUp(o.orderId);
     const at = minutes(-1);
@@ -2151,7 +2149,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       permissions(false);
       await settings({ deposit_mode: "none" });
       const o = await book([
-        { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+        { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
       ]);
       await pickUp(o.orderId);
       const { built, answer } = await sendNow(role, o.orderId, o.rentalIds[0]);
@@ -2167,7 +2165,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
     permissions(false);
     await settings({ deposit_mode: "none" });
     const o = await book([
-      { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+      { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
     ]);
     // Picked up just now (its own time, not moved back to the booked start).
     expect(await call("pick_up", { p_order_id: o.orderId }), "pick up").toMatchObject({ ok: true });
@@ -2274,7 +2272,7 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       permissions(false);
       await settings({ deposit_mode: "none" });
       const o = await book([
-        { product: own.id, start: minutes(-2 * 24 * 60 - 180), end: minutes(-180) },
+        { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
       ]);
       await pickUp(o.orderId);
       const built = await returnFor(await ctxOf(o.orderId), o.rentalIds[0], "now", null, null);
@@ -4017,4 +4015,380 @@ describe("a price change kept through a re-price (S1)", () => {
         await settings({ tax_inclusive: true, default_tax_profile_id: null });
       }
     });
+});
+
+// Issues 138 and 139: which period line is billed, read the same way by the
+// app (billedLines(), lastPeriodOf(), changesToCarry()) and the database
+// (swap_rental_unit()'s pick, price_change_rules_for()).
+describe("the billed period line (issues 138, 139)", () => {
+  type PeriodLine = {
+    id: string;
+    kind: string;
+    seq: number;
+    amount: number;
+    period_end: string;
+    closed: boolean;
+  };
+  /** The rental's period lines on live charges, in the order their charges were written. */
+  const periodLines = (rentalId: string): PeriodLine[] =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(json_build_object('id', l.id, 'kind', c.kind, 'seq', c.seq, 'amount', l.amount, 'period_end', l.period_end, 'closed', l.closed_at is not null) order by c.seq, l.position), '[]')
+         from platform.order_lines l join platform.order_charges c on c.id = l.charge_id
+         where l.rental_id = '${rentalId}' and l.kind = 'period' and c.status <> 'void';`,
+      ).out,
+    ) as PeriodLine[];
+  /**
+   * Gives a line an id that sorts before every other (00000000-...), with
+   * the table's triggers off: nothing points at a period line's id. The
+   * swap's pick broke ties by l.id; this makes the tie fall one way.
+   */
+  const lowest = (lineId: string) =>
+    sql(
+      `set session_replication_role = replica; update platform.order_lines set id = ('00000000' || substr(gen_random_uuid()::text, 9))::uuid where id = '${lineId}' returning id;`,
+    ).out.split("\n").find((l) => /^0{8}-/.test(l))!;
+
+  /** change_rental_dates as the Change dates dialog sends it. */
+  async function moveTo(orderId: string, rentalId: string, start: Date, end: Date, db = staff()) {
+    const built = await repriceBooking(await ctxOf(orderId, db), {
+      dates: new Map([[rentalId, { start, end }]]),
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call(
+      "change_rental_dates",
+      {
+        p_order_id: orderId,
+        p_request: {
+          rentals: [{ rental_id: rentalId, starts_at: start.toISOString(), ends_at: end.toISOString() }],
+          replace: built.repriced.replace,
+          charges: built.repriced.charges,
+          ...(built.repriced.couponAmount !== undefined ? { coupon_amount: built.repriced.couponAmount } : {}),
+        },
+      },
+      db,
+    );
+    expect(answer, `change_rental_dates ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+  }
+
+  /** Swaps the rental to `unitId` now, as the Swap dialog sends it. */
+  async function swapTo(orderId: string, rentalId: string, unitId: string) {
+    const at = nowSent();
+    const built = await swapFor(await ctxOf(orderId), rentalId, at, {
+      unitId,
+      option: "remainder",
+      leftover: "credit",
+      repair: false,
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const { data, error } = await staff().rpc("swap_rental_unit", {
+      p_tenant_id: shop.id,
+      p_order_id: orderId,
+      p_rental_id: rentalId,
+      p_request: built.request,
+    } as never);
+    return { built, data: data as unknown as { ok: boolean; reason?: string } | null, error };
+  }
+
+  // Issue 138: swap_rental_unit() picked "the billed period" as the open
+  // period line holding the swap time, newest period start first, then by
+  // line id: with no taken-back check. A re-price beside a paid charge
+  // leaves two open lines of one period, the paid charge's (taken back by
+  // the difference's credit) and the difference's new line; the pick fell
+  // to the line ids, random UUIDs. On the superseded line the swap closed
+  // it and left the billed one running beside the new bike's period.
+  for (const tie of ["superseded", "billed"] as const)
+    it(`issue 138: a paid booking re-priced (฿600 to ฿800, the same dates), then swapped to a dearer bike: the billed line is closed, the superseded one left (the ${tie} line has the lower id)`, async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const own = await vehicle(shop, 1);
+      const dear = await vehicle(shop, 1);
+      await price(own.id, thb(300));
+      await price(dear.id, thb(500));
+      const start = minutes(-60);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const o = await book([{ product: own.id, start, end }]);
+      await pay(o.orderId, thb(600));
+      // A→B: the bike's price goes up and the order is re-priced (its own
+      // dates again): the paid ฿600 stays, a ฿200 difference beside it.
+      await price(own.id, thb(400));
+      await moveTo(o.orderId, o.rentalIds[0], start, end);
+      expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
+        ["booking", thb(600)],
+        ["difference", thb(200)],
+      ]);
+      await pickUp(o.orderId);
+      // Both period lines open, of the same period: the booking's (taken
+      // back by the difference's credit) and the difference's (billed).
+      let [superseded, billed] = periodLines(o.rentalIds[0]);
+      expect([superseded.kind, superseded.amount, superseded.closed]).toEqual(["booking", thb(600), false]);
+      expect([billed.kind, billed.amount, billed.closed]).toEqual(["difference", thb(800), false]);
+      expect(billed.period_end).toBe(superseded.period_end);
+      if (tie === "superseded") superseded = { ...superseded, id: lowest(superseded.id) };
+      else billed = { ...billed, id: lowest(billed.id) };
+
+      const swapped = await swapTo(o.orderId, o.rentalIds[0], dear.units[0]);
+      expect(swapped.error, swapped.error?.message).toBeNull();
+      expect(swapped.data, JSON.stringify(swapped.data)).toMatchObject({ ok: true });
+      // The database closed the line the app priced the swap from
+      // (billedLines()): the difference's; the superseded line is left.
+      const after = new Map(periodLines(o.rentalIds[0]).map((l) => [l.id, l]));
+      expect(after.get(billed.id)?.closed).toBe(true);
+      expect(after.get(superseded.id)?.closed).toBe(false);
+    });
+
+  // PR 136's case (A→B→A, each step paid), then a swap: three open lines of
+  // the rental hold the swap time, two of them of the same two-day period
+  // (the booking's, taken back, and the newest, billed).
+  it("issue 138: 2 days, 3 days, 2 days again (each paid), then swapped to a dearer bike: the newest line is closed, whatever the ids", async () => {
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    const own = await vehicle(shop, 1);
+    const dear = await vehicle(shop, 1);
+    await price(own.id, thb(300));
+    await price(dear.id, thb(500));
+    const start = minutes(-60);
+    const twoDays = new Date(start.getTime() + 2 * DAY);
+    const o = await book([{ product: own.id, start, end: twoDays }]);
+    await pay(o.orderId, thb(600));
+    await moveTo(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
+    await pay(o.orderId, thb(300));
+    await moveTo(o.orderId, o.rentalIds[0], start, twoDays);
+    await pickUp(o.orderId);
+    const lines = periodLines(o.rentalIds[0]);
+    expect(lines.map((l) => [l.kind, l.amount, l.closed])).toEqual([
+      ["booking", thb(600), false],
+      ["difference", thb(900), false],
+      ["difference", thb(600), false],
+    ]);
+    const first = lowest(lines[0].id);
+    const newest = lines[2].id;
+
+    const swapped = await swapTo(o.orderId, o.rentalIds[0], dear.units[0]);
+    expect(swapped.error, swapped.error?.message).toBeNull();
+    expect(swapped.data, JSON.stringify(swapped.data)).toMatchObject({ ok: true });
+    const after = new Map(periodLines(o.rentalIds[0]).map((l) => [l.id, l]));
+    expect(after.get(newest)?.closed).toBe(true);
+    expect(after.get(first)?.closed).toBe(false);
+    expect(after.get(lines[1].id)?.closed).toBe(false);
+  });
+
+  // Issue 139: the bike's tax changes (7% in its price, then not taxable)
+  // and the order is re-priced at the same price. The 7% group goes down
+  // and what is not taxable goes up by the same amount, so the one call
+  // writes two differences: the new line on the first (up), the credit
+  // taking back the old line on the second (down). That credit matched the
+  // new line too (the same rental, period and amount, on a later charge),
+  // so nothing was billed.
+  describe("issue 139: a re-price that writes two differences", () => {
+    let profile: string;
+    beforeAll(async () => {
+      const made = await shop.members.owner.db.rpc("save_tax_profile", {
+        p_tenant_id: shop.id,
+        p_profile: { name: `VAT 7% ${randomUUID().slice(0, 6)}`, rate_bp: 700 },
+      } as never);
+      if (made.error) throw new Error(made.error.message);
+      profile = made.data as unknown as string;
+    });
+    const vat = () =>
+      settings({
+        deposit_mode: "none",
+        coupons_enabled: false,
+        tax_inclusive: true,
+        default_tax_profile_id: profile,
+      });
+    const noVat = () => settings({ tax_inclusive: true, default_tax_profile_id: null });
+    async function untaxed(productId: string) {
+      const { error } = await shop.members.owner.db.rpc("save_product_pricing", {
+        p_product_id: productId,
+        p_settings: { taxable: false } as never,
+      });
+      if (error) throw new Error(error.message);
+    }
+    /** The kinds and totals of the order's open charges, and each one's VAT. */
+    const openWithVat = (orderId: string) =>
+      JSON.parse(
+        sql(
+          `select coalesce(json_agg(json_build_array(kind, total, tax_total) order by seq), '[]') from platform.order_charges where order_id = '${orderId}' and status = 'open';`,
+        ).out,
+      ) as [string, number, number][];
+
+    /** Each open charge's seq and batch, in the order they were written. */
+    const batches = (orderId: string) =>
+      JSON.parse(
+        sql(
+          `select coalesce(json_agg(json_build_object('seq', seq, 'batch', batch) order by seq), '[]') from platform.order_charges where order_id = '${orderId}' and status = 'open';`,
+        ).out,
+      ) as { seq: number; batch: number }[];
+
+    it("a charge's batch is the database's: a batch sent is overwritten, and neither seq nor batch can be changed, by the owner either", async () => {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const own = await vehicle(shop, 1);
+      await price(own.id, thb(300));
+      const start = ahead(10);
+      const o = await book([{ product: own.id, start, end: new Date(start.getTime() + DAY) }]);
+      const [charge] = batches(o.orderId);
+      expect(charge.batch).toBe(charge.seq);
+      const id = sql(`select id from platform.order_charges where order_id = '${o.orderId}';`).out.trim();
+      // Sent with an insert: overwritten (a charge copied, as the database's
+      // owner, in one transaction of its own).
+      const copied = sql(
+        `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, total, tax_total, snapshot, batch)
+         select tenant_id, order_id, 'difference', currency, priced_at, 0, 0, '{}'::jsonb, 1 from platform.order_charges where id = '${id}'
+         returning seq = batch;`,
+      );
+      expect(copied.failed, copied.failed).toBe("");
+      expect(copied.out.trim().split(/\r?\n/)[0]).toBe("t");
+      const batch = sql(`update platform.order_charges set batch = batch + 1 where id = '${id}';`);
+      expect(batch.failed).toContain("charge_fixed");
+      // seq is an identity column the database fills; with that taken off
+      // (rolled back), the guard still refuses a change.
+      const seq = sql(
+        `begin; alter table platform.order_charges alter column seq drop identity; update platform.order_charges set seq = seq + 1000000 where id = '${id}'; rollback;`,
+      );
+      expect(seq.failed).toContain("charge_fixed");
+      expect(batches(o.orderId)[0]).toEqual(charge);
+    });
+
+    // Fable's review of PR 141, N4: the batch is per transaction and order,
+    // not per function, and a rolled-back savepoint takes its batch with it.
+    // Guards: they pass as soon as they are written.
+    /** A booked day ahead, its extension by a day and a second bike added, both built before any is sent. */
+    async function twoWriters() {
+      await settings({ deposit_mode: "none", coupons_enabled: false });
+      const own = await vehicle(shop, 2);
+      await price(own.id, thb(300));
+      const start = ahead(20);
+      const end = new Date(start.getTime() + DAY);
+      const o = await book([{ product: own.id, start, end }]);
+      const ext = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + DAY));
+      if (!ext.ok) throw new Error(JSON.stringify(ext));
+      const add = await additionFor(await ctxOf(o.orderId), shop.locationId, [
+        { productId: own.id, quantity: 1, start, end },
+      ]);
+      if (!add.ok) throw new Error(JSON.stringify(add));
+      const asStaff = `select set_config('request.jwt.claims', '${JSON.stringify({ sub: shop.members.staff.id, role: "authenticated" })}', true); set local role authenticated;`;
+      const extend = `select platform.extend_rental(p_tenant_id => '${shop.id}', p_order_id => '${o.orderId}', p_rental_id => '${o.rentalIds[0]}', p_request => $j$${JSON.stringify(ext.request)}$j$::jsonb) ->> 'ok';`;
+      const addTo = `select platform.add_to_order(p_tenant_id => '${shop.id}', p_order_id => '${o.orderId}', p_request => $j$${JSON.stringify({ lines: add.lines, charges: [add.charge] })}$j$::jsonb) ->> 'ok';`;
+      return { o, asStaff, extend, addTo };
+    }
+    /** Each charge of the order (void ones too): kind, seq and batch, in the order written. */
+    const written = (orderId: string) =>
+      JSON.parse(
+        sql(
+          `select coalesce(json_agg(json_build_object('kind', kind, 'seq', seq, 'batch', batch) order by seq), '[]') from platform.order_charges where order_id = '${orderId}';`,
+        ).out,
+      ) as { kind: string; seq: number; batch: number }[];
+
+    it("two different charge writers in one transaction, for one order: their charges share one batch, the first one's seq", async () => {
+      const { o, asStaff, extend, addTo } = await twoWriters();
+      const done = sql(["begin;", asStaff, extend, addTo, "commit;"].join("\n"));
+      expect(done.failed, done.failed).toBe("");
+      expect(done.out.split(/\r?\n/).filter((l) => l === "true" || l === "false")).toEqual(["true", "true"]);
+      const all = written(o.orderId);
+      expect(all, JSON.stringify(all)).toHaveLength(3);
+      const [booking, extension, addition] = all;
+      expect([booking.kind, extension.kind]).toEqual(["booking", "extension"]);
+      expect(extension.batch).toBe(extension.seq);
+      expect(addition.batch).toBe(extension.seq);
+      expect(booking.batch).toBeLessThan(extension.batch);
+    });
+
+    it("a charge writer rolled back to a savepoint takes its batch with it: the next writer in the transaction starts a batch of its own", async () => {
+      const { o, asStaff, extend, addTo } = await twoWriters();
+      const before = written(o.orderId);
+      const done = sql(
+        ["begin;", asStaff, "savepoint s;", extend, "rollback to savepoint s;", addTo, "commit;"].join("\n"),
+      );
+      expect(done.failed, done.failed).toBe("");
+      expect(done.out.split(/\r?\n/).filter((l) => l === "true" || l === "false")).toEqual(["true", "true"]);
+      const after = written(o.orderId);
+      // The extension is gone with its savepoint; the addition's charge is
+      // the only new one, in a batch of its own (its own seq), never the
+      // seq the rolled-back extension's charge was given.
+      expect(after).toHaveLength(before.length + 1);
+      const added = after[after.length - 1];
+      expect(added.seq).toBeGreaterThan(before[before.length - 1].seq + 1);
+      expect(added.batch).toBe(added.seq);
+    });
+
+    it("2 days paid with 7% in the price, then not taxable and re-priced (two differences): Return early credits the unused day (฿300), not ฿0", async () => {
+      await vat();
+      try {
+        const own = await vehicle(shop, 1);
+        await price(own.id, thb(300));
+        const start = minutes(-60);
+        const end = new Date(start.getTime() + 2 * DAY);
+        const o = await book([{ product: own.id, start, end }]);
+        await pay(o.orderId, thb(600));
+        await untaxed(own.id);
+        await moveTo(o.orderId, o.rentalIds[0], start, end);
+        // One call, two differences: up (not taxable, the new line) and
+        // down (7%, the old line taken back).
+        expect(openWithVat(o.orderId)).toEqual([
+          ["booking", thb(600), 3925],
+          ["difference", thb(600), 0],
+          ["difference", -thb(600), -3925],
+        ]);
+        // The two differences are one call's: one batch, the seq of the
+        // first, after the booking's.
+        const [booking, up, down] = batches(o.orderId);
+        expect(up.batch).toBe(up.seq);
+        expect(down.batch).toBe(up.seq);
+        expect(down.seq).toBeGreaterThan(up.seq);
+        expect(booking.batch).toBeLessThan(up.batch);
+        await pickUp(o.orderId);
+
+        const built = await earlyReturnFor(await ctxOf(o.orderId), o.rentalIds[0], minutes(-1), "credit");
+        if (!built.ok) throw new Error(JSON.stringify(built));
+        expect(built.preview.credit).toBe(thb(300));
+        const answer = await call("return_early", {
+          p_order_id: o.orderId,
+          p_rental_id: o.rentalIds[0],
+          p_request: built.request,
+        });
+        expect(answer, `return_early ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+        expect(charges(o.orderId).find((c) => c.kind === "early_return")?.total).toBe(-thb(300));
+      } finally {
+        await noVat();
+      }
+    });
+
+    it("the owner's ฿450 special price, paid, then not taxable and re-priced (two differences): a later move by staff still carries it (฿450), and the database takes it", async () => {
+      sql(`update platform.tenants set staff_can_change_price = false where id = '${shop.id}';`);
+      await vat();
+      try {
+        const own = await vehicle(shop, 1);
+        await price(own.id, thb(300));
+        const start = ahead(30);
+        const end = new Date(start.getTime() + 2 * DAY);
+        const answer = await bookAsStaff(shop.members.owner.db as unknown as StaffDb, shop.id, {
+          channel: "walk_in",
+          locationId: shop.locationId,
+          customerId: await customer(shop),
+          lines: [{ productId: own.id, start, end, quantity: 1 }],
+          priceChanges: [{ line: 0, amount: BigInt(thb(450)), reason: "Regular" }],
+          idempotencyKey: randomUUID(),
+        });
+        if (!answer.ok) throw new Error(`book: ${JSON.stringify(answer)}`);
+        const orderId = answer.booking_id;
+        const rentalId = answer.lines.flatMap((l) => l.rental_ids)[0];
+        await pay(orderId, thb(450));
+        await untaxed(own.id);
+        await moveTo(orderId, rentalId, start, end);
+        expect(openWithVat(orderId).map(([k, t]) => [k, t])).toEqual([
+          ["booking", thb(450)],
+          ["difference", thb(450)],
+          ["difference", -thb(450)],
+        ]);
+        // A day later, the same length, by staff (who may not change a
+        // price): the special price is carried, not dropped to ฿600.
+        await moveTo(orderId, rentalId, new Date(start.getTime() + DAY), new Date(end.getTime() + DAY));
+        const total = open(orderId).reduce((sum, c) => sum + c.total, 0);
+        expect(total).toBe(thb(450));
+        const newest = periodLines(rentalId).at(-1)!;
+        expect(newest.amount).toBe(thb(450));
+      } finally {
+        await noVat();
+        sql(`update platform.tenants set staff_can_change_price = true where id = '${shop.id}';`);
+      }
+    });
+  });
 });

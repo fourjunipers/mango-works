@@ -107,9 +107,9 @@ function seed(t: TestTenant) {
       select '${t.id}', unit_id, case when state = 'held' then 'hold' else 'allocation' end,
         tstzrange(starts_at, ends_at + interval '1 hour', '[)'), reservation_id
       from s_orders where state in ('held', 'reserved', 'out', 'returned');
-    insert into platform.order_charges (id, tenant_id, order_id, kind, currency, priced_at, total, tax_total, deposit, snapshot, status, created_at)
+    insert into platform.order_charges (id, tenant_id, order_id, kind, currency, priced_at, total, tax_total, deposit, snapshot, status, created_at, batch)
       select charge_id, '${t.id}', id, 'booking', '${t.currency}', starts_at - interval '2 days', 100000, 0, 0, '{}',
-        case when status = 'canceled' then 'void' else 'open' end, starts_at - interval '2 days'
+        case when status = 'canceled' then 'void' else 'open' end, starts_at - interval '2 days', 1
       from s_orders where status <> 'draft';
     insert into platform.order_lines (tenant_id, order_id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, amount, currency, position)
       select '${t.id}', id, charge_id, rental_id, 'period', product_id, 'vehicle', starts_at, ends_at, 100000, '${t.currency}', 0

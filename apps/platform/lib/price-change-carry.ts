@@ -23,8 +23,8 @@ const ZERO = BigInt(0);
 export type ChangedLine = {
   rental_id: string | null;
   charge_id: string;
-  /** Its charge's order_charges.seq: the order the charges were written in. */
-  charge_seq: number;
+  /** Its charge's order_charges.batch: the call that wrote it (isTakenBack()). */
+  charge_batch: number;
   kind: string;
   period_start: string | null;
   period_end: string | null;
@@ -42,8 +42,9 @@ export type ChangedLine = {
  * rental's change in force is its most recently written period (or extra)
  * line on a live charge in `charges` (the charges a re-price replaces, or
  * the order's live ones), leaving out a line a later credit line took back
- * whole (the same period, minus the same amount, on a charge written after
- * the line's: a re-price beside a paid charge, or a revert; isTakenBack()).
+ * whole (the same period, minus the same amount, on a charge written by a
+ * later call than the line's: a re-price beside a paid charge, or a revert;
+ * isTakenBack()).
  * If that line has no change, the rental has none:
  * a change dropped stays dropped (review of PR 110, S1; Mark, 4 Dec 2026).
  * As the database reads it (price_change_rules_for()).
@@ -84,23 +85,26 @@ export type TakenBackLine = {
   period_start: string | null;
   period_end: string | null;
   amount: number;
-  /** Its charge's order_charges.seq. */
-  charge_seq: number;
+  /** Its charge's order_charges.batch. */
+  charge_batch: number;
 };
 
 /**
  * Whether a line was taken back whole by one of `credits` (live credit
  * lines): the same rental and period, minus the same amount, on a charge
- * written AFTER the line's own (Fable's review of PR 136). Without that
- * last rule a price back where it was (A, B, A) counted the newest line as
- * taken back by the credit that took back the first. Charges are ordered by
- * order_charges.seq, never by created_at (one call's charges tie on it). As
- * the database reads it (price_change_rules_for(), 20261212000100).
+ * written by a LATER call than the line's own (order_charges.batch: every
+ * charge one call writes shares one batch). Without the later call, a price
+ * back where it was (A, B, A) counted the newest line as taken back by the
+ * credit that took back the first (Fable's review of PR 136); with only a
+ * later charge (seq), one call's two differences (one rate up, another down)
+ * took back the up charge's new line by the down charge's credit for the
+ * old one (issue 139). As the database reads it
+ * (platform_private.line_taken_back(), 20261213000100).
  */
 export function isTakenBack(line: TakenBackLine, credits: readonly TakenBackLine[]): boolean {
   return credits.some(
     (t) =>
-      t.charge_seq > line.charge_seq &&
+      t.charge_batch > line.charge_batch &&
       t.rental_id === line.rental_id &&
       t.period_start === line.period_start &&
       t.period_end === line.period_end &&
