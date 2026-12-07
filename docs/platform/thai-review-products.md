@@ -2336,7 +2336,7 @@ From `docs/platform/charge-rules-plan.md` §3.3. **Draft 3 (6 Dec 2026)** change
 
 ## Charge rules CR3: the callers (7 Dec 2026)
 
-Seven strings in `en.json` and `th.json`. Two are from the plan's proposed lines above, used as written there (`OrderChanges.return.zeroIsWaiver`, `OrderChanges.return.freeBookingCarried`), so the lines above are now in `th.json` too. The other five are new: the late-charge amount box on the Return and Edit return time dialogs, and two refusals. Words kept: ค่าคืนรถช้า (late charge), ยกเว้น (waive).
+Ten strings (seven, plus three from the review below). Seven strings in `en.json` and `th.json`. Two are from the plan's proposed lines above, used as written there (`OrderChanges.return.zeroIsWaiver`, `OrderChanges.return.freeBookingCarried`), so the lines above are now in `th.json` too. The other five are new: the late-charge amount box on the Return and Edit return time dialogs, and two refusals. Words kept: ค่าคืนรถช้า (late charge), ยกเว้น (waive).
 
 | Key | English | Thai |
 | --- | --- | --- |
@@ -2347,3 +2347,13 @@ Seven strings in `en.json` and `th.json`. Two are from the plan's proposed lines
 | `OrderChanges.return.changeReason` | Why it is changed | เหตุผลที่เปลี่ยน |
 | `OrderActions.refusal.charge_rules_changed` | The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings. | การตั้งค่าการคิดค่าเช่าของร้านเปลี่ยนไประหว่างคำนวณราคา ยังไม่มีการบันทึก ลองอีกครั้งเพื่อคำนวณตามการตั้งค่าใหม่ |
 | `OrderActions.refusal.waive_reason_needed` | A late charge of 0 takes the charge away: type a reason. | ค่าคืนรถช้า 0 คือการยกเว้นค่าปรับ กรุณาระบุเหตุผล |
+
+### Review fixes (B1, 7 Dec 2026)
+
+Three more, shown only where the shop adds VAT on top (`tax_inclusive` false): the typed late charge is before VAT, as the late charge on screen is. Word kept: VAT (as on the Pricing tab).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.return.lateBeforeTax` | Late charge before VAT | ค่าคืนรถช้าก่อน VAT |
+| `OrderChanges.return.changeAmountBeforeTax` | New late charge, before VAT | ค่าคืนรถช้าใหม่ ก่อน VAT |
+| `OrderChanges.return.withTax` | {amount} before VAT comes to {total} with VAT. | {amount} ก่อน VAT รวม VAT แล้วเป็น {total} |
