@@ -13,6 +13,56 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Neon PR 2a: the caller functions (branch `platform/neon-2a-caller-functions`, 7 Dec 2026)
+
+`docs/platform/neon-move-plan.md` §8a.1, point 11 (d) and point 6, the 2a row of §8a.2. One migration, `20261216000100_platform_caller_functions.sql`, **local only: not on staging, not on live.** **To staging only after 20261214000100 has gone with CR3 (done, 87/87) and after CR3b's 20261215000100 is there.** No app code; generated types unchanged. Independent Fable review before merge.
+
+1. **Every remaining direct `auth.uid()` and `auth.role()` use now calls `platform_private.app_uid()` / `app_role()`**: 26 functions, 9 policies, 4 column defaults. Behaviour unchanged for every caller.
+   - **Functions** (each from its latest definition, behind an md5 check of the prior body, the body otherwise unchanged; signature, language, volatility, definer or invoker mode, search path, owner, grants and comments kept): `platform.availability`, `booking_inputs`; `platform_private.assert_can_change`, `audit`, `audit_row`, `check_timezone`, `has_role`, `is_member`, `is_platform_admin`, `my_role`, `my_tenant_ids`, `platform_admins_audit`, `product_listings_switch_event`, `stock_movements_guard`, `unit_renewals_set_recorded_by`; `public.accept_shop_invite`, `create_shop`, `create_shop_invite`, `flag_bike_model_edit`, `flag_model_child_edit`, `flag_shop_edit`, `is_admin`, `is_shop_member`, `is_shop_owner`, `shop_numbers_readable`, `shop_readiness`. 23 definer, 3 invoker.
+   - **Policies** (`alter policy`, keeping command, roles, permissive mode and the `(select …)` wrapping): `profiles` ×3, `bookings`, `booking_events`, `reviews` ×2, `shop_contacts`, `platform.platform_admins`.
+   - **Defaults:** `created_by` on `unit_blocks`, `stock_movements`, `reservations`; `recorded_by` on `unit_renewals`.
+   - **26, not the plan's 27:** `platform.tenant_members()` only reads `auth.users` (2b's work, as is the `auth.users` read in `unit_renewals_set_recorded_by()`); the plan's "6 `auth.role()` uses" counted two comments. Those two body comments (in `audit()` and `shop_numbers_readable()`) now name `app_role()` too (Mark agreed).
+   - **Nobody loses access, no grant changes:** definer functions run as `postgres`; the 3 invoker functions, the 9 policies and the 4 defaults are reachable only by roles that may execute both functions.
+2. **`app_uid()` and `app_role()` have no `set` clause: the named exception to "every function sets `search_path = ''`"** (the plan's point 11 fallback, the review's F8; Mark, 7 Dec 2026).
+   - **Why:** Postgres never inlines a function with a `set` clause. `auth.uid()` has none, so it inlines. With the clause, the definer helpers that policies call row by row (`is_shop_member()` and the rest) paid one function call per row: the members' read of 5,033 bookings went from 47 ms to 132 ms.
+   - **In its place, every function, type and operator in the two bodies names `pg_catalog`:** `pg_catalog.current_setting`, `::pg_catalog.jsonb`, `::pg_catalog.uuid`, `operator(pg_catalog.->>)`. `nullif()` (which finds its `=` through the search path) is now a `case` with `operator(pg_catalog.=)`. So a caller's search path resolves nothing in them, even one that lists `pg_catalog` after a schema of its own.
+   - **Re-created** behind md5 checks of their prior bodies, in the same migration before the 26. Signature, `language sql`, `stable`, invoker, owner and grants are kept; neither has a comment. The migration's end check allows exactly that difference: the set clause gone and the two new bodies by md5.
+   - **Inlined, shown:** in a policy, the InitPlan holds the expanded body. On the members' read, `is_shop_member()` ran 5,001 times and `app_uid()` was never called as a function (`track_functions = 'all'`; with the clause, 5,135 calls).
+3. **Tests** (`apps/platform/tests/db/caller-functions.test.ts`, 18), each seen red first:
+   - **0 direct uses** in `public`, `platform` and `platform_private` (widened to `public`), plus a probe that a new function, default or policy is caught. Red before the migration.
+   - **The 26 functions' attributes, owner, grants, comment and new body md5**; the 9 policies (command, roles, permissive mode, both expressions); the 4 defaults. Red before; also red on deliberate breaks (a grant revoked, a role added to a policy).
+   - **The caller pairs agree:** anon, owner, staff, service role, no request, empty claims, malformed JSON, `[1,2]`, `{}`, a sub that isn't a uuid, an empty sub, and a numeric, object, null or empty role. Each runs as the owner, as authenticated and as the service role. Red on a hand-edited `app_role()`.
+   - **`app_uid()` and `app_role()`:**
+     - no set clause: red on the old functions;
+     - every name qualified, no `nullif()`: red on the old bodies;
+     - correct under a hostile search path (a schema before `pg_catalog` with its own `current_setting(text, boolean)`, `->>`, `=`, `jsonb` and `uuid`): red with the clause dropped and the bodies left unqualified;
+     - never called as a function: red on the old functions (5,135 calls).
+   - **The anon sweep** (every table anon may read and every function anon may execute, 4 ways each, 132 answers): identical before and after. The only 42501 is `repair_conflicts()`'s, as before.
+   - **Run singly on a fresh reset after merging `main`:**
+
+     | File | Tests passed |
+     | --- | --- |
+     | platform `caller-functions` | 18/18 |
+     | platform `default-grants` | 46/46 |
+     | platform `tenant-isolation` | 29/29 |
+     | platform `security-audit` | 25/25 |
+     | marketplace `rls` | 21/21 |
+     | marketplace `security-audit` | 101/101 |
+
+     Typecheck and lint pass; CI runs the full suite.
+4. **Speed** (decision 13's line: 10% or 20 ms, whichever is larger, on the median and the p95).
+   - **Set-up:** local stack, quiet machine; the demo seeds plus 5,000 extra marketplace bookings. Three reads as authenticated, 40 `explain analyze` runs each, in ms (median / p95):
+
+     | Read | Before | After, first version (with the clause) | After, final (3 runs) |
+     | --- | --- | --- | --- |
+     | Products and prices (BSR staff) | 0.40 / 0.59 | 0.80 / 1.21 (noise; the read doesn't change) | 0.39 / 0.80, 0.31 / 0.52, 0.40 / 0.64 |
+     | `platform.order_list` (BSR staff) | 9.3 / 11.3 | 9.2 / 11.1 on re-runs | 9.0 / 12.6, 8.7 / 10.2, 13.6 / 21.4 |
+     | `public.bookings`, members' read | 47.2 / 65.7 | **132–154 / 152–215** | 45.5 / 47.6, 46.4 / 56.0, 47.3 / 73.5 |
+
+   - **Re-seeded before the final version** (5,001 bookings in place of 5,033): its "before" was 0.31 / 0.49, 8.8 / 10.1 and 47.0 / 55.9.
+   - **`order-reads-speed.test.ts`** (10,000 orders, median of 5) was unchanged: e.g. first page 40–42 before, 42 after; `today_board` 44–49 before, 41 after; `bookings_at_risk` 22–26 before, 22 after.
+5. **Local ports:** 64700–64709 fall in a Windows reserved range, so the local stack `mw_neon_2a` used 64500–64509 (not committed).
+
 ## Neon move stage 3: the sign-in helper (branch `platform/neon-s3-sign-in-helper`, 7 Dec 2026)
 
 `docs/platform/neon-move-plan.md` §7.5 stage 3, still on Supabase Auth. **No migration, no new dependency, no change to RLS, grants or Supabase settings; no behaviour change intended.** Built, pending Fable's independent check; not merged.
