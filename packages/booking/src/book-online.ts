@@ -203,13 +203,6 @@ export type OnlineDeps = {
   now?: () => Date;
 };
 
-/**
- * One online booking, priced again once when the shop's charge rules
- * changed between the price and the save (charge-rules-plan.md §7.3: the
- * database refuses `charge_rules_changed`, nothing written). A second
- * change in that moment is `try_again`.
- */
-
 type OrderAnswer =
   | {
       ok: true;
@@ -299,6 +292,12 @@ export function overMostPerVehicle(
   return null;
 }
 
+/**
+ * One online booking, priced again once when the shop's charge rules
+ * changed between the price and the save (charge-rules-plan.md §7.3: the
+ * database refuses `charge_rules_changed`, nothing written). A second
+ * change in that moment is `try_again`.
+ */
 export async function bookOnline(
   request: OnlineBookingRequest,
   deps: OnlineDeps = {},
