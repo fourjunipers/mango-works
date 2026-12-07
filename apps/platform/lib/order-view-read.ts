@@ -493,7 +493,9 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       // A late return (CR3b): its late charge's price can be changed by a
       // member who may change a price, or waived by one who may waive. An
       // on-time or early return offers nothing; one whose late time comes
-      // to 0 is told so by the dialog (no_late_charge_to_change).
+      // to 0 is told so by the dialog (no_late_charge_to_change). Late by
+      // the ORDER's own grace (orders.charge_rules), as the database and
+      // the builder judge it, never the shop's grace today (review of PR 160).
       if (
         r.stage === "returned" &&
         r.returned_at &&
@@ -501,7 +503,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
         isLate(
           new Date(r.ends_at),
           new Date(r.returned_at),
-          read.settings.late_return_grace_minutes,
+          rulesFromStored(read.order.charge_rules).graceMinutes,
         )
       )
         actions.push({ action: "change_late_charge" });

@@ -110,6 +110,8 @@ export type RentalRow = {
   quantity: number;
   picked_up_at: string | null;
   returned_at: string | null;
+  /** The return that wrote `returned_at`: the rentals returned together share it. */
+  return_id: string | null;
   return_charge_id: string | null;
   late_charged: number | null;
 };
@@ -202,7 +204,7 @@ export async function changeContext(
       db
         .from("rentals")
         .select(
-          "id, parent_rental_id, position, product_id, product_type, location_id, starts_at, ends_at, status, quantity, picked_up_at, returned_at, return_charge_id, late_charged",
+          "id, parent_rental_id, position, product_id, product_type, location_id, starts_at, ends_at, status, quantity, picked_up_at, returned_at, return_id, return_charge_id, late_charged",
         )
         .eq("tenant_id", tenantId)
         .eq("order_id", orderId)
@@ -1230,11 +1232,12 @@ export async function editReturnFor(
 
   // The return's charges: its late charge and the differences beside it.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
-  const sent = differenceBeside(ctx, main, stored, charge, late ? waive : null);
+  const beside = differenceBeside(ctx, main, group, stored, charge, late ? waive : null);
+  if (!beside.ok) return beside;
   let difference: number | null = null;
-  if (sent) {
-    request.difference = sent;
-    difference = Number(sent.total);
+  if (beside.sent) {
+    request.difference = beside.sent;
+    difference = Number(beside.sent.total);
   }
   return {
     ok: true,
@@ -1250,18 +1253,24 @@ export async function editReturnFor(
   };
 }
 
-/** A returned rental and its extras returned with it: the late charge's lines. */
+/**
+ * A returned rental and the rentals returned with it (its extras), in the
+ * order the database numbers them: exactly edit_return()'s `v_rentals`,
+ * the rentals of the same return (`return_id`), the one named first, then
+ * by position, then id. The late charge's lines AND the lines a difference
+ * takes back carry an index into this group, never the rental's place on
+ * the whole order (review of PR 160: a bike that is not first on its order).
+ */
 function returnedGroup(ctx: ChangeContext, main: RentalRow): RentalRow[] {
-  return [
-    main,
-    ...ctx.rentals.filter(
-      (r) =>
-        r.parent_rental_id === main.id &&
-        r.status === "booked" &&
-        r.returned_at === main.returned_at,
-    ),
-  ];
+  if (main.return_id === null) return [main];
+  const others = ctx.rentals
+    .filter((r) => r.id !== main.id && r.return_id === main.return_id)
+    .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return [main, ...others];
 }
+
+/** A stored line of the return's charges names a rental that is not of that return. */
+class OutsideReturn extends Error {}
 
 /**
  * The difference a returned rental's new late charge needs beside the old
@@ -1276,21 +1285,36 @@ function returnedGroup(ctx: ChangeContext, main: RentalRow): RentalRow[] {
 function differenceBeside(
   ctx: ChangeContext,
   main: RentalRow,
+  group: readonly RentalRow[],
   stored: Awaited<ReturnType<typeof readStoredCharges>>,
   charge: RentalChargeRequest | null,
   waive: string | null,
-) {
+): Built<{ sent: NonNullable<ReturnType<typeof lateDifferenceOf>> | null }> | BuildRefused {
   const { returnCharge, beside } = returnCharges(stored, main);
   const withMoney =
     main.late_charged !== null ||
     (returnCharge !== undefined && BigInt(returnCharge.allocated) !== ZERO);
-  if (!withMoney || !returnCharge) return null;
+  if (!withMoney || !returnCharge) return { ok: true, sent: null };
   const current: StoredCharge[] = [returnCharge, ...beside];
-  const sent = lateDifferenceOf(current, charge, (id) => rentalIndexOf(ctx, id), ctx.now.toISOString());
-  if (!sent || BigInt(sent.total) === ZERO) return null;
+  // The lines taken back are numbered by the return's own rentals (`group`,
+  // the database's v_rentals), as the new late lines are. A stored line on
+  // a rental outside that return can't be sent: refused, never index -1.
+  const indexOf = (id: string) => {
+    const index = group.findIndex((r) => r.id === id);
+    if (index < 0) throw new OutsideReturn(id);
+    return index;
+  };
+  let sent: ReturnType<typeof lateDifferenceOf>;
+  try {
+    sent = lateDifferenceOf(current, charge, indexOf, ctx.now.toISOString());
+  } catch (e) {
+    if (e instanceof OutsideReturn) return { ok: false, reason: "invalid_request" };
+    throw e;
+  }
+  if (!sent || BigInt(sent.total) === ZERO) return { ok: true, sent: null };
   if (waive && BigInt(returnCharge.total) > ZERO)
     sent.snapshot = { ...(sent.snapshot as Record<string, unknown>), waived: true, reason: waive };
-  return sent;
+  return { ok: true, sent };
 }
 
 // ------------------------------------------------------------ change the late charge
@@ -1376,7 +1400,9 @@ export async function changeLateFor(
   if (why) request.reason = why;
   if (built.charge) request.late_charge = built.charge;
   if (built.waive) request.waive_reason = built.waive;
-  const sent = differenceBeside(ctx, main, stored, built.charge, built.waive);
+  const beside = differenceBeside(ctx, main, group, stored, built.charge, built.waive);
+  if (!beside.ok) return beside;
+  const sent = beside.sent;
   if (sent) request.difference = sent;
   return {
     ok: true,

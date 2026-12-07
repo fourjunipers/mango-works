@@ -891,13 +891,14 @@ describe("Change late charge on a returned rental", () => {
     orderViewFrom(read(more), NOW).rentals.map((r) =>
       r.actions.some((a) => a.action === "change_late_charge"),
     );
-  // The rental ends 30 Nov 03:00Z; the shop's grace is 60 minutes.
+  // The rental ends 30 Nov 03:00Z; the order was made with 60 minutes' grace.
   const late = { stage: "returned" as const, returned_at: "2026-11-30T05:00:00Z" };
   const noPermission = { ...read().may, change_price: false, waive_late_charge: false };
 
   it("offered on a late return only: not on time, inside the grace, early, or still out", () => {
     expect(
       offered({
+        order: { ...read().order, charge_rules: rules(60) },
         rentals: [
           rental("r1", late),
           rental("r2", { stage: "returned", returned_at: "2026-11-30T03:00:00Z" }),
@@ -907,6 +908,37 @@ describe("Change late charge on a returned rental", () => {
         ],
       }),
     ).toEqual([true, false, false, false, false]);
+  });
+
+  // Review of PR 160: the order's own grace decides, not the shop's today.
+  const rules = (grace: number) => ({
+    version: 1 as const,
+    day_counting: "periods_24h" as const,
+    grace_minutes: grace,
+    late_hourly: false,
+  });
+  const shopGrace = (minutes: number) => ({ ...read().settings, late_return_grace_minutes: minutes });
+  // 90 minutes after the booked end.
+  const ninety = { stage: "returned" as const, returned_at: "2026-11-30T04:30:00Z" };
+
+  it("an order made with no grace, the shop's grace now 2 hours: 90 minutes late is late, offered", () => {
+    expect(
+      offered({
+        order: { ...read().order, charge_rules: rules(0) },
+        settings: shopGrace(120),
+        rentals: [rental("r1", ninety)],
+      }),
+    ).toEqual([true]);
+  });
+
+  it("an order made with 2 hours' grace, the shop's grace now 0: 90 minutes late is inside the grace, not offered", () => {
+    expect(
+      offered({
+        order: { ...read().order, charge_rules: rules(120) },
+        settings: shopGrace(0),
+        rentals: [rental("r1", ninety)],
+      }),
+    ).toEqual([false]);
   });
 
   it("needs the change-price or the waive permission; the edit-return-time permission is not needed", () => {
