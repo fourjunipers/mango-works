@@ -1,0 +1,850 @@
+/**
+ * Charge rules, stage CR3: the callers (docs/platform/charge-rules-plan.md
+ * §2.2, §4.1, §4.3, §4.5, §7.4, §9 row CR3). End to end on the local stack:
+ * each builder in lib/order-changes.ts and lib/staff-booking.ts makes its
+ * request from real rows, the order function stores it, and the stored
+ * money is what the plan's tables say.
+ *
+ *   - new bookings priced with the shop's rules, every later pricing with
+ *     the order's (fixed when it was made, whatever the shop changes later);
+ *   - the late charge: the grace at each boundary, the hourly part-day, the
+ *     extras following their vehicle (decision I), the booking's discount
+ *     carried exactly as Extend carries it (decision B), a free booking
+ *     staying free (decision H), every ฿0 a waiver with a reason (decision
+ *     E), the override as a price change;
+ *   - the two interim problems CR2's gate is for (PROGRESS, CR2 note 8):
+ *     staff without the change-price permission returning a price-changed
+ *     rental late, and an owner's late line dropping the discount.
+ *
+ * Shop: Bangkok (UTC+7, no daylight saving). Amounts are THB minor units.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  changeContext,
+  editReturnFor,
+  extensionFor,
+  repriceBooking,
+  returnFor,
+  type ChangeContext,
+} from "@/lib/order-changes";
+import {
+  bookAsStaff,
+  planStaffBooking,
+  reserveAsStaff,
+  type StaffBooking,
+  type StaffDb,
+} from "@/lib/staff-booking";
+import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
+import { customer, name, vehicle } from "./order-status";
+
+vi.setConfig({ testTimeout: 90_000 });
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const BANGKOK = 7 * HOUR;
+const thb = (baht: number) => baht * 100;
+
+let shop: TestTenant;
+/** ฿300 a day (฿300 × days, 1 to 30), ฿50 an hour. */
+let bike: { id: string; units: string[] };
+/** ฿20 a day, no hourly price. */
+let helmet: string;
+
+type Member = "owner" | "staff";
+const db = (who: Member) => shop.members[who].db;
+
+beforeAll(async () => {
+  shop = await createTenant("cr3callers", {
+    country: "TH",
+    currency: "THB",
+    locale: "th-TH",
+    timezone: "Asia/Bangkok",
+  });
+  bike = await vehicle(shop, 60);
+  const priced = await db("owner").rpc("save_product_pricing", {
+    p_product_id: bike.id,
+    p_settings: {
+      pricing_method: "tiered",
+      own_list: {
+        hourly: thb(50),
+        days: Array.from({ length: 30 }, (_, i) => ({
+          day: i + 1,
+          value: thb(300) * (i + 1),
+          source: "manual",
+        })),
+      },
+    } as never,
+  });
+  if (priced.error) throw new Error(priced.error.message);
+  const made = await db("owner").rpc("create_general_product", {
+    p_tenant_id: shop.id,
+    p_type: "gear",
+    p_name: name("Helmet"),
+    p_track_units: false,
+    p_quantities: [{ location_id: shop.locationId, quantity: 200 }],
+  } as never);
+  if (made.error) throw new Error(made.error.message);
+  helmet = made.data as unknown as string;
+  const helmetPriced = await db("owner").rpc("save_product_pricing", {
+    p_product_id: helmet,
+    p_settings: { pricing_method: "per_period", price_amount: thb(20), price_period: "day" } as never,
+  });
+  if (helmetPriced.error) throw new Error(helmetPriced.error.message);
+}, 120_000);
+afterAll(async () => deleteTenant(shop));
+
+function run(statement: string) {
+  const done = sql(statement);
+  if (done.failed) throw new Error(done.failed);
+  return done.out;
+}
+
+/** The shop's settings, written straight (save_order_settings() has its own tests in CR2). */
+function setShop(values: {
+  grace?: number;
+  dayCounting?: "periods_24h" | "calendar_days";
+  lateHourly?: boolean;
+  changePrice?: boolean;
+  waive?: boolean;
+}) {
+  const tenant: string[] = [];
+  if (values.grace !== undefined) tenant.push(`late_return_grace_minutes = ${values.grace}`);
+  if (values.changePrice !== undefined) tenant.push(`staff_can_change_price = ${values.changePrice}`);
+  if (values.waive !== undefined) tenant.push(`staff_can_waive_late_charge = ${values.waive}`);
+  if (tenant.length > 0)
+    run(`update platform.tenants set ${tenant.join(", ")} where id = '${shop.id}';`);
+  if (values.dayCounting !== undefined || values.lateHourly !== undefined) {
+    run(`
+      insert into platform.pricing_settings (tenant_id, currency, day_counting, late_hourly)
+      values ('${shop.id}', 'THB', '${values.dayCounting ?? "periods_24h"}', ${values.lateHourly ?? false})
+      on conflict (tenant_id) do update
+      set day_counting = coalesce(${values.dayCounting === undefined ? "null" : `'${values.dayCounting}'`}, platform.pricing_settings.day_counting),
+          late_hourly = coalesce(${values.lateHourly === undefined ? "null" : values.lateHourly}, platform.pricing_settings.late_hourly);`);
+  }
+}
+
+beforeEach(() => {
+  setShop({
+    grace: 0,
+    dayCounting: "periods_24h",
+    lateHourly: false,
+    changePrice: true,
+    waive: true,
+  });
+  run(`
+    insert into platform.pricing_settings (tenant_id, currency, deposit_mode)
+    values ('${shop.id}', 'THB', 'none')
+    on conflict (tenant_id) do update set deposit_mode = 'none';`);
+  run(`update platform.tenants set staff_can_edit_return_time = true where id = '${shop.id}';`);
+});
+
+type Line = { product: string; start: Date; end: Date; quantity?: number; parent?: number };
+
+/** An order at the counter, priced and stored as New order does. */
+async function book(
+  lines: Line[],
+  more: {
+    by?: Member;
+    discountBp?: number;
+    discountAmount?: number;
+    priceChange?: number;
+  } = {},
+) {
+  const booking: StaffBooking = {
+    channel: "walk_in",
+    locationId: shop.locationId,
+    customerId: await customer(shop),
+    lines: lines.map((l) => ({
+      productId: l.product,
+      start: l.start,
+      end: l.end,
+      quantity: l.quantity ?? 1,
+      ...(l.parent === undefined ? {} : { parent: l.parent }),
+    })),
+    ...(more.discountBp || more.discountAmount
+      ? {
+          discounts: [
+            {
+              id: "staff",
+              source: "staff" as const,
+              lines: ["0"],
+              ...(more.discountBp
+                ? { percentBp: more.discountBp }
+                : { amount: BigInt(more.discountAmount!) }),
+            },
+          ],
+        }
+      : {}),
+    ...(more.priceChange !== undefined
+      ? { priceChanges: [{ line: 0, amount: BigInt(more.priceChange), reason: "Regular" }] }
+      : {}),
+    idempotencyKey: randomUUID(),
+  };
+  const answer = await bookAsStaff(db(more.by ?? "owner") as unknown as StaffDb, shop.id, booking);
+  if (!answer.ok) throw new Error(`book: ${JSON.stringify(answer)}`);
+  return {
+    orderId: answer.booking_id,
+    rentalIds: answer.lines.flatMap((l) => l.rental_ids),
+  };
+}
+
+async function ctxOf(orderId: string, who: Member = "staff"): Promise<ChangeContext> {
+  const ctx = await changeContext(db(who) as never, shop.id, orderId);
+  if (!("db" in ctx)) throw new Error(`context: ${JSON.stringify(ctx)}`);
+  return ctx;
+}
+
+async function call(fn: string, args: Record<string, unknown>, who: Member = "staff") {
+  const { data, error } = await db(who).rpc(fn as never, { p_tenant_id: shop.id, ...args } as never);
+  if (error) throw new Error(`${fn}: ${error.message}`);
+  return data as unknown as { ok: boolean; reason?: string } & Record<string, unknown>;
+}
+
+async function pay(orderId: string, amount: number) {
+  const done = await call(
+    "record_payment",
+    {
+      p_payment: {
+        order_id: orderId,
+        amount,
+        method: "cash",
+        kind: "payment",
+        idempotency_key: randomUUID(),
+      },
+    },
+    "owner",
+  );
+  expect(done, "payment").toMatchObject({ ok: true });
+}
+
+/** Picked up, as if at the booked start. */
+async function pickUp(orderId: string) {
+  const picked = await call("pick_up", { p_order_id: orderId }, "owner");
+  expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({ ok: true });
+  run(`update platform.rentals set picked_up_at = starts_at where order_id = '${orderId}';`);
+}
+
+type ChargeRow = { id: string; kind: string; status: string; total: number; snapshot: Record<string, unknown> };
+function charges(orderId: string): ChargeRow[] {
+  return JSON.parse(
+    run(
+      `select coalesce(json_agg(json_build_object('id', id, 'kind', kind, 'status', status, 'total', total, 'snapshot', snapshot) order by seq), '[]') from platform.order_charges where order_id = '${orderId}';`,
+    ),
+  ) as ChargeRow[];
+}
+const live = (orderId: string) => charges(orderId).filter((c) => c.status !== "void");
+const lateTotal = (orderId: string) =>
+  live(orderId)
+    .filter((c) => c.kind === "late_return" || c.kind === "difference")
+    .reduce((sum, c) => sum + Number(c.total), 0);
+const lateCharge = (orderId: string) => live(orderId).find((c) => c.kind === "late_return");
+
+/** The return's audit event (the latest of `action`). */
+function lastEvent(orderId: string, action: "return" | "edit_return_time") {
+  return JSON.parse(
+    run(
+      `select after::text from platform.audit_events where entity_id = '${orderId}' and action = '${action}' order by at desc, id desc limit 1;`,
+    ),
+  ) as Record<string, unknown>;
+}
+
+/**
+ * A booking of `days` days whose end was `late` ms before a return a minute
+ * ago: the pickup, the booked end and the return, from one reading of the
+ * clock.
+ */
+function lateTimes(late: number, days = 2) {
+  const back = Date.now() - MIN;
+  const end = back - late;
+  return { start: new Date(end - days * DAY), end: new Date(end), back: new Date(back) };
+}
+
+/** 00:00 in Bangkok at or before `t`. */
+const bangkokMidnight = (t: number) => Math.floor((t + BANGKOK) / DAY) * DAY - BANGKOK;
+
+/** A day well ahead at 00:00 Bangkok (a random one, so tests never clash for bikes). */
+function aheadMidnight() {
+  const base = Date.now() + (400 + Math.floor(Math.random() * 3000)) * DAY;
+  return bangkokMidnight(base);
+}
+
+/** Return at `back` through the Return dialog's builder, as `who`; the answer and what was sent. */
+async function returnAt(
+  orderId: string,
+  rentalId: string,
+  back: Date,
+  who: Member = "staff",
+  more: { waive?: string; override?: { amount: number; reason: string } } = {},
+) {
+  const built = await returnFor(
+    await ctxOf(orderId, who),
+    rentalId,
+    back,
+    more.waive ?? null,
+    // A return dated earlier than two minutes ago needs a reason.
+    "Back earlier",
+    new Date(),
+    more.override ?? null,
+  );
+  if (!built.ok) return { built, answer: null };
+  const answer = await call(
+    "return_rental",
+    { p_order_id: orderId, p_rental_id: rentalId, p_request: built.request },
+    who,
+  );
+  return { built, answer };
+}
+
+async function editReturnAt(
+  orderId: string,
+  rentalId: string,
+  back: Date,
+  who: Member = "staff",
+  more: { waive?: string; override?: { amount: number; reason: string } } = {},
+) {
+  const built = await editReturnFor(
+    await ctxOf(orderId, who),
+    rentalId,
+    back,
+    "Corrected",
+    more.waive ?? null,
+    more.override ?? null,
+  );
+  if (!built.ok) return { built, answer: null };
+  const answer = await call(
+    "edit_return_time",
+    { p_order_id: orderId, p_rental_id: rentalId, p_request: built.request },
+    who,
+  );
+  return { built, answer };
+}
+
+// ---------------------------------------------------------------------------
+
+describe("new bookings are priced with the shop's rules (§2.2, §7.3)", () => {
+  it("calendar days: Mon 18:00 → Tue 09:00 is 2 days, ฿600, and the order keeps the shop's rules", async () => {
+    setShop({ dayCounting: "calendar_days", grace: 30, lateHourly: true });
+    const midnight = aheadMidnight();
+    const start = new Date(midnight + 18 * HOUR);
+    const end = new Date(midnight + DAY + 9 * HOUR);
+    const o = await book([{ product: bike.id, start, end }]);
+    expect(charges(o.orderId).map((c) => [c.kind, c.total])).toEqual([["booking", thb(600)]]);
+    expect(
+      JSON.parse(run(`select charge_rules::text from platform.orders where id = '${o.orderId}';`)),
+    ).toEqual({ version: 1, day_counting: "calendar_days", grace_minutes: 30, late_hourly: true });
+  });
+
+  it("a settings change between the price and the save: charge_rules_changed, and the booking priced again goes through", async () => {
+    const midnight = aheadMidnight();
+    const booking: StaffBooking = {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: await customer(shop),
+      lines: [
+        { productId: bike.id, start: new Date(midnight + 18 * HOUR), end: new Date(midnight + DAY + 9 * HOUR), quantity: 1 },
+      ],
+    };
+    const plan = await planStaffBooking(db("staff") as unknown as StaffDb, shop.id, booking);
+    if (!plan.ok) throw new Error(JSON.stringify(plan));
+    expect(plan.quote.totals.total).toBe(BigInt(thb(300)));
+    setShop({ dayCounting: "calendar_days" });
+    const stale = await reserveAsStaff(db("staff") as unknown as StaffDb, shop.id, {
+      ...booking,
+      lines: [{ ...booking.lines[0], locationId: shop.locationId }],
+      charges: plan.charges,
+      idempotencyKey: randomUUID(),
+    });
+    expect(stale).toMatchObject({ ok: false, reason: "charge_rules_changed" });
+    const again = await bookAsStaff(db("staff") as unknown as StaffDb, shop.id, {
+      ...booking,
+      idempotencyKey: randomUUID(),
+    });
+    if (!again.ok) throw new Error(JSON.stringify(again));
+    expect(charges(again.booking_id).map((c) => c.total)).toEqual([thb(600)]);
+  });
+});
+
+describe("every later pricing uses the order's rules, whatever the shop's are now (§7.1)", () => {
+  it("made on calendar days, extended after the shop went back to 24-hour periods: priced by calendar days", async () => {
+    setShop({ dayCounting: "calendar_days" });
+    const midnight = aheadMidnight();
+    const start = new Date(midnight + 18 * HOUR);
+    const end = new Date(midnight + DAY + 9 * HOUR);
+    const o = await book([{ product: bike.id, start, end }]);
+    setShop({ dayCounting: "periods_24h" });
+    // Mon 18:00 → Wed 09:00 is 3 calendar days (฿900): ฿300 more. On 24-hour
+    // periods it would be 2 days, nothing more.
+    const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(midnight + 2 * DAY + 9 * HOUR));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.total).toBe(thb(300));
+    const answer = await call("extend_rental", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+  });
+
+  it("made with no grace, returned after the shop set a 60-minute grace: late by the order's grace", async () => {
+    const t = lateTimes(30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    setShop({ grace: 60 });
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.late).toBe(true);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(300));
+  });
+
+  it("a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date", async () => {
+    setShop({ dayCounting: "calendar_days" });
+    // 25 calendar days from 10:00 on a day ahead, extended to 40 days: the
+    // months run from 00:00 on the pickup date (decision D, §5.3).
+    const midnight = aheadMidnight();
+    const start = new Date(midnight + 10 * HOUR);
+    const end = new Date(midnight + 24 * DAY + 10 * HOUR);
+    const o = await book([{ product: bike.id, start, end }]);
+    const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(midnight + 39 * DAY + 10 * HOUR));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const wall = new Date(midnight + BANGKOK);
+    const monthOn = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, wall.getUTCDate()) - BANGKOK;
+    expect(built.request.charges.map((c) => c.due_at)).toEqual([
+      end.toISOString(),
+      new Date(monthOn).toISOString(),
+    ]);
+    const answer = await call("extend_rental", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+  });
+});
+
+describe("late returns by the order's rules: the grace, the hourly part-day, the extras (§4.3, decisions F, G, I)", () => {
+  it("24-hour periods, grace 60, back one day and 30 minutes late (Thu 10:30): one day, ฿300", async () => {
+    setShop({ grace: 60 });
+    const t = lateTimes(DAY + 30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.amount).toBe(thb(300));
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(300));
+  });
+
+  it("hourly late on, three hours late (D4): ฿150, not a day", async () => {
+    setShop({ lateHourly: true });
+    const t = lateTimes(3 * HOUR);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(150));
+  });
+
+  it("grace 60 and hourly late on, back a day and two hours late (Thu 12:00): ฿300 + 2 hours = ฿400", async () => {
+    setShop({ grace: 60, lateHourly: true });
+    const t = lateTimes(DAY + 2 * HOUR);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(400));
+  });
+
+  it("grace 60, back 20 minutes after the booked end: not late, no charge", async () => {
+    setShop({ grace: 60 });
+    const t = lateTimes(20 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.late).toBe(false);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toBeUndefined();
+  });
+
+  it("24-hour periods, booked to mid-period (decision G): due Tue 16:00, paid to Wed 10:00, back Wed 09:00 is late with nothing to pay", async () => {
+    // Picked up 31 hours before the booked end (2 days, paid to 48 hours),
+    // back 16 hours after it: still inside the second day.
+    const back = Date.now() - MIN;
+    const end = back - 16 * HOUR;
+    const o = await book([{ product: bike.id, start: new Date(end - 31 * HOUR), end: new Date(end) }]);
+    expect(charges(o.orderId)[0].total).toBe(thb(600));
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], new Date(back));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.request).toMatchObject({ no_late_charge: true });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toBeUndefined();
+  });
+
+  it("decision I: a helmet from Tue 15:00 snaps with its bike to Thu 10:00 (grace 60, back Thu 10:30): ฿300 + ฿20", async () => {
+    setShop({ grace: 60 });
+    const t = lateTimes(DAY + 30 * MIN);
+    const o = await book([
+      { product: bike.id, start: t.start, end: t.end },
+      { product: helmet, start: new Date(t.start.getTime() + DAY + 5 * HOUR), end: t.end, parent: 0 },
+    ]);
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(320));
+  });
+
+  it("calendar days, grace 60: due Wed 10:00 (฿900), back Thu 00:30 is within the grace after midnight: nothing to pay", async () => {
+    setShop({ dayCounting: "calendar_days", grace: 60 });
+    const midnight = bangkokMidnight(Date.now() - 31 * MIN);
+    const back = new Date(midnight + 30 * MIN);
+    const end = new Date(midnight - 14 * HOUR);
+    const start = new Date(end.getTime() - 2 * DAY);
+    const o = await book([{ product: bike.id, start, end }]);
+    expect(charges(o.orderId)[0].total).toBe(thb(900));
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ late: true, amount: 0 });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toBeUndefined();
+    expect(lastEvent(o.orderId, "return")).toMatchObject({ late: true, with_money: false });
+  });
+});
+
+describe("decision B: the late charge carries the booking's discount as Extend does (§4.1 step 4, §4.5)", () => {
+  it("20% off the booking (฿600 → ฿480): one day late is ฿240", async () => {
+    const t = lateTimes(30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }], { discountBp: 2000 });
+    expect(charges(o.orderId)[0].total).toBe(thb(480));
+    await pickUp(o.orderId);
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(240));
+  });
+
+  it("the same with hourly late on, three hours late: ฿150 × 80% = ฿120", async () => {
+    setShop({ lateHourly: true });
+    const t = lateTimes(3 * HOUR);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }], { discountBp: 2000 });
+    await pickUp(o.orderId);
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(120));
+  });
+
+  it("the ratio is the vehicle line's only: the helmet's late day stays ฿20 (bike ฿240 + ฿20)", async () => {
+    const t = lateTimes(30 * MIN);
+    const o = await book(
+      [
+        { product: bike.id, start: t.start, end: t.end },
+        { product: helmet, start: t.start, end: t.end, parent: 0 },
+      ],
+      { discountBp: 2000 },
+    );
+    await pickUp(o.orderId);
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(260));
+  });
+
+  it("no discount: the late day is ฿300, as before", async () => {
+    const t = lateTimes(30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(300));
+  });
+
+  it("a booking that charged ฿0 (100% off) carries nothing: the late day is full price, ฿300", async () => {
+    const t = lateTimes(30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }], { discountBp: 10000 });
+    expect(charges(o.orderId)[0].total).toBe(0);
+    await pickUp(o.orderId);
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(300));
+  });
+
+  it("a ratio that rounds the late charge to ฿0 sends no_late_charge (฿6,000 taken to 1 satang: a day is 0.05 satang)", async () => {
+    const t = lateTimes(30 * MIN, 20);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }], {
+      discountAmount: thb(6000) - 1,
+    });
+    expect(charges(o.orderId)[0].total).toBe(1);
+    await pickUp(o.orderId);
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.request).toMatchObject({ no_late_charge: true });
+    expect(built.request).not.toHaveProperty("free_booking");
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toBeUndefined();
+  });
+
+  describe("a staff price change in force (CR2's gate: ฿600 changed to ฿450 by the owner)", () => {
+    async function changed(late = 30 * MIN) {
+      const t = lateTimes(late);
+      const o = await book([{ product: bike.id, start: t.start, end: t.end }], { priceChange: thb(450) });
+      expect(charges(o.orderId)[0].total).toBe(thb(450));
+      await pickUp(o.orderId);
+      return { o, t };
+    }
+
+    it("the owner's late day carries the change: ฿225, not ฿300 (and not ฿168.75 with the ratio on top)", async () => {
+      const { o, t } = await changed();
+      const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "owner");
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      expect(lateCharge(o.orderId)?.total).toBe(thb(225));
+    });
+
+    it("staff without the change-price permission return it late: taken, ฿225", async () => {
+      setShop({ changePrice: false });
+      const { o, t } = await changed();
+      const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff");
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      expect(lateCharge(o.orderId)?.total).toBe(thb(225));
+    });
+
+    it("and through Edit return time, by staff without the permission: a day later is ฿450 in all", async () => {
+      setShop({ changePrice: false });
+      const { o, t } = await changed(DAY + 30 * MIN);
+      // Returned 30 minutes late (one day, ฿225), then corrected to a day
+      // and 30 minutes late (two days, ฿450; no money on it: replaced).
+      const first = await returnAt(o.orderId, o.rentalIds[0], new Date(t.end.getTime() + 30 * MIN), "staff");
+      expect(first.answer, JSON.stringify(first.answer)).toMatchObject({ ok: true });
+      expect(lateCharge(o.orderId)?.total).toBe(thb(225));
+      const edited = await editReturnAt(o.orderId, o.rentalIds[0], t.back, "staff");
+      expect(edited.answer, JSON.stringify(edited.answer ?? edited.built)).toMatchObject({ ok: true });
+      expect(lateTotal(o.orderId)).toBe(thb(450));
+    });
+  });
+
+  it("Edit return time takes the ratio from the last booked period, never from the late charge: 20% off, one day then two (paid)", async () => {
+    const t = lateTimes(DAY + 30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }], { discountBp: 2000 });
+    await pickUp(o.orderId);
+    const first = await returnAt(o.orderId, o.rentalIds[0], new Date(t.end.getTime() + 30 * MIN));
+    expect(first.answer, JSON.stringify(first.answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)?.total).toBe(thb(240));
+    await pay(o.orderId, thb(480 + 240));
+    const edited = await editReturnAt(o.orderId, o.rentalIds[0], t.back);
+    expect(edited.answer, JSON.stringify(edited.answer ?? edited.built)).toMatchObject({ ok: true });
+    expect(live(o.orderId).map((c) => [c.kind, c.total])).toEqual([
+      ["booking", thb(480)],
+      ["late_return", thb(240)],
+      ["difference", thb(240)],
+    ]);
+  });
+});
+
+describe("decision H: a booking comped by a 100% price change stays free when late", () => {
+  async function comped() {
+    // Staff with neither the waive nor the change-price permission return it.
+    setShop({ changePrice: false, waive: false });
+    const t = lateTimes(DAY + 30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }], { priceChange: 0 });
+    expect(charges(o.orderId)[0].total).toBe(0);
+    await pickUp(o.orderId);
+    return { o, t };
+  }
+
+  it("through Return: recorded late, no charge, the free-booking note, no reason and no permission", async () => {
+    const { o, t } = await comped();
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff");
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.request).toMatchObject({ no_late_charge: true, free_booking: true });
+    expect(built.preview).toMatchObject({ late: true, amount: 0, freeBooking: true });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toBeUndefined();
+    expect(lastEvent(o.orderId, "return")).toMatchObject({ late: true, free_booking: true, waived: false });
+  });
+
+  it("through Edit return time: the same", async () => {
+    const { o, t } = await comped();
+    const first = await returnAt(o.orderId, o.rentalIds[0], new Date(t.end.getTime() + 30 * MIN), "staff");
+    expect(first.answer, JSON.stringify(first.answer)).toMatchObject({ ok: true });
+    const edited = await editReturnAt(o.orderId, o.rentalIds[0], t.back, "staff");
+    if (!edited.built.ok) throw new Error(JSON.stringify(edited.built));
+    expect(edited.built.request).toMatchObject({ no_late_charge: true, free_booking: true });
+    expect(edited.answer, JSON.stringify(edited.answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toBeUndefined();
+    expect(lastEvent(o.orderId, "edit_return_time")).toMatchObject({ free_booking: true });
+  });
+});
+
+describe("decision E and the override: the late charge changed by staff, ฿0 always a waiver with a reason", () => {
+  async function late() {
+    const t = lateTimes(DAY + 30 * MIN);
+    const o = await book([{ product: bike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    return { o, t };
+  }
+
+  it("Return: ฿0 by staff with only the change-price permission is a waiver with the reason", async () => {
+    setShop({ waive: false, changePrice: true });
+    const { o, t } = await late();
+    const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff", {
+      override: { amount: 0, reason: "Flat tyre was ours" },
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.request).toMatchObject({ waive_reason: "Flat tyre was ours" });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toMatchObject({
+      total: 0,
+      snapshot: { waived: true, reason: "Flat tyre was ours" },
+    });
+  });
+
+  it("Return: ฿0 by staff with only the waive permission is a waiver too", async () => {
+    setShop({ waive: true, changePrice: false });
+    const { o, t } = await late();
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff", {
+      override: { amount: 0, reason: "Rain" },
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateCharge(o.orderId)).toMatchObject({ total: 0, snapshot: { waived: true, reason: "Rain" } });
+  });
+
+  it("Return: ฿0 by staff with neither permission is refused; with no reason it is refused before anything is sent", async () => {
+    setShop({ waive: false, changePrice: false });
+    const { o, t } = await late();
+    const refused = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff", {
+      override: { amount: 0, reason: "Rain" },
+    });
+    expect(refused.answer).toMatchObject({ ok: false, reason: "not_allowed" });
+    const blank = await returnAt(o.orderId, o.rentalIds[0], t.back, "owner", {
+      override: { amount: 0, reason: "  " },
+    });
+    expect(blank.built).toMatchObject({ ok: false, reason: "waive_reason_needed" });
+    expect(blank.answer).toBeNull();
+  });
+
+  it("Return: a lower amount is a price change on the late lines (owner: taken, with the reason)", async () => {
+    const { o, t } = await late();
+    const { answer } = await returnAt(o.orderId, o.rentalIds[0], t.back, "owner", {
+      override: { amount: thb(450), reason: "Half a day" },
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    const charge = lateCharge(o.orderId)!;
+    expect(charge.total).toBe(thb(450));
+    expect(
+      run(
+        `select price_change_num || '/' || price_change_den || '|' || override_reason from platform.order_lines where charge_id = '${charge.id}';`,
+      ),
+    ).toBe(`${thb(150)}/${thb(600)}|Half a day`);
+  });
+
+  it("Return: the price change needs the change-price permission (staff without it: refused)", async () => {
+    setShop({ changePrice: false });
+    const { o, t } = await late();
+    const refused = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff", {
+      override: { amount: thb(450), reason: "Half a day" },
+    });
+    expect(refused.answer).toMatchObject({ ok: false, reason: "price_change_not_allowed" });
+    setShop({ changePrice: true });
+    const taken = await returnAt(o.orderId, o.rentalIds[0], t.back, "staff", {
+      override: { amount: thb(450), reason: "Half a day" },
+    });
+    expect(taken.answer, JSON.stringify(taken.answer)).toMatchObject({ ok: true });
+  });
+
+  it("Return: an amount above the late charge is refused (price_too_high)", async () => {
+    const { o, t } = await late();
+    const { built } = await returnAt(o.orderId, o.rentalIds[0], t.back, "owner", {
+      override: { amount: thb(601), reason: "More" },
+    });
+    expect(built).toMatchObject({ ok: false, reason: "price_too_high" });
+  });
+
+  it("Edit return time: ฿0 on a late charge with money leaves a difference carrying waived and the reason; without the keys it is refused", async () => {
+    const { o, t } = await late();
+    const first = await returnAt(o.orderId, o.rentalIds[0], new Date(t.end.getTime() + 30 * MIN));
+    expect(first.answer, JSON.stringify(first.answer)).toMatchObject({ ok: true });
+    await pay(o.orderId, thb(600 + 300));
+    const built = await editReturnFor(await ctxOf(o.orderId), o.rentalIds[0], t.back, "Corrected", null, {
+      amount: 0,
+      reason: "Our mistake",
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const difference = built.request.difference as Record<string, unknown>;
+    expect(difference).toMatchObject({ total: String(-thb(300)), snapshot: { waived: true, reason: "Our mistake" } });
+    // The same difference without the waiver's keys: refused.
+    const bare = {
+      ...built.request,
+      difference: {
+        ...difference,
+        snapshot: Object.fromEntries(
+          Object.entries(difference.snapshot as Record<string, unknown>).filter(
+            ([k]) => k !== "waived" && k !== "reason",
+          ),
+        ),
+      },
+    };
+    delete (bare as Record<string, unknown>).waive_reason;
+    const refused = await call("edit_return_time", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: bare,
+    });
+    expect(refused).toMatchObject({ ok: false });
+    const answer = await call("edit_return_time", {
+      p_order_id: o.orderId,
+      p_rental_id: o.rentalIds[0],
+      p_request: built.request,
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateTotal(o.orderId)).toBe(0);
+    const diff = live(o.orderId).find((c) => c.kind === "difference")!;
+    expect(diff.snapshot).toMatchObject({ waived: true, reason: "Our mistake" });
+  });
+
+  it("N6: after a price change on the late charge and an edit, the late charges add up to rentals.late_charged", async () => {
+    const { o, t } = await late();
+    const first = await returnAt(o.orderId, o.rentalIds[0], new Date(t.end.getTime() + 30 * MIN), "owner", {
+      override: { amount: thb(200), reason: "Deal" },
+    });
+    expect(first.answer, JSON.stringify(first.answer)).toMatchObject({ ok: true });
+    await pay(o.orderId, thb(600 + 200));
+    const edited = await editReturnAt(o.orderId, o.rentalIds[0], t.back, "owner");
+    expect(edited.answer, JSON.stringify(edited.answer ?? edited.built)).toMatchObject({ ok: true });
+    const charged = Number(
+      run(`select late_charged from platform.rentals where id = '${o.rentalIds[0]}';`),
+    );
+    expect(lateTotal(o.orderId)).toBe(charged);
+    // Two late days, the deal carried (฿200 of ฿300 is 1/3 off): ฿400.
+    expect(charged).toBe(thb(400));
+  });
+});
+
+describe("the app's day counts take the order's rules (§2.2)", () => {
+  it("change dates on calendar days: 25 h to 23 h is not fewer days (2 calendar days each), so staff without the change-price permission keep the special price", async () => {
+    setShop({ dayCounting: "calendar_days" });
+    const midnight = aheadMidnight();
+    const start = new Date(midnight + 10 * HOUR);
+    const o = await book([{ product: bike.id, start, end: new Date(start.getTime() + 25 * HOUR) }], {
+      priceChange: thb(500),
+    });
+    setShop({ changePrice: false });
+    const newEnd = new Date(start.getTime() + 23 * HOUR);
+    const built = await repriceBooking(await ctxOf(o.orderId), {
+      dates: new Map([[o.rentalIds[0], { start, end: newEnd }]]),
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.repriced.special ?? []).toEqual([]);
+    const answer = await call("change_rental_dates", {
+      p_order_id: o.orderId,
+      p_request: {
+        rentals: [{ rental_id: o.rentalIds[0], starts_at: start.toISOString(), ends_at: newEnd.toISOString() }],
+        replace: built.repriced.replace,
+        charges: built.repriced.charges,
+      },
+    });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(live(o.orderId).map((c) => c.total)).toEqual([thb(500)]);
+  });
+});
