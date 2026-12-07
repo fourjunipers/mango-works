@@ -2357,7 +2357,8 @@
       "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
       "price_too_high": "A price can only be lowered here: type no more than the line comes to now.",
       "charge_rules_changed": "The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings.",
-      "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason."
+      "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason.",
+      "no_late_charge_to_change": "The late time on this return comes to 0: there is no late charge to change."
     },
     "working": "Working…",
     "back": "Back",

@@ -41,6 +41,7 @@ export type OrderFunction =
   | "swap_rental_unit"
   | "return_early"
   | "edit_return_time"
+  | "change_late_charge"
   | "record_payment"
   | "record_refund"
   | "record_deposit"

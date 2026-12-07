@@ -951,10 +951,18 @@ describe("the same change twice, two at once, and the races", () => {
     const { o, rentalId } = await lateReturned(false);
     const built = await changeLateFor(await ctxOf(o.orderId, "owner"), rentalId, { amount: thb(150), reason: "" });
     if (!built.ok) throw new Error(JSON.stringify(built));
-    const [changed, reverted] = await Promise.all([
+    const [changed, first] = await Promise.all([
       sendAs("owner", o.orderId, rentalId, built.request!),
       call("revert_return", { p_order_id: o.orderId, p_rental_id: rentalId }, "owner"),
     ]);
+    // A revert that read the return before the change landed is told to
+    // try again (its late charge is another one now); sent again, it goes.
+    let reverted = first;
+    if (!reverted.ok) {
+      expect(reverted, JSON.stringify(reverted)).toMatchObject({ ok: false, reason: "try_again" });
+      expect(changed, JSON.stringify(changed)).toMatchObject({ ok: true });
+      reverted = await call("revert_return", { p_order_id: o.orderId, p_rental_id: rentalId }, "owner");
+    }
     expect(reverted, JSON.stringify(reverted)).toMatchObject({ ok: true });
     if (!changed.ok) expect(["not_returned", "try_again"]).toContain(changed.reason);
     expect(rental(rentalId).returned_at).toBeNull();
@@ -1056,7 +1064,9 @@ describe("N4: a difference whose lines all lack a period is not beside the late 
     const { o, rentalId } = await lateReturned(true);
     const done = store(o.orderId, rentalId, {});
     expect(done.failed, done.failed).toBe("");
-    expect(done.out.trim().split("\n").at(-1)?.trim()).toBe("1");
+    // psql's last line is the ROLLBACK; the count is the one before it.
+    const rows = done.out.split("\n").map((l) => l.trim()).filter((l) => l !== "" && l !== "ROLLBACK");
+    expect(rows.at(-1)).toBe("1");
   });
 
   it("the same credit sent with the waiver's keys is refused: it is not the late charge's waiver", async () => {

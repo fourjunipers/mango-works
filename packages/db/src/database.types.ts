@@ -1169,6 +1169,9 @@ isOneToOne: false
               "cc": number,"created_at": string,"id": string,"make": string,"model": string,"request_note": string,"requested_by_tenant_id": string,"requested_by_tenant_name": string,"slug": string,"status": Database["public"]['Enums']["catalog_status"],"transmission": Database["public"]['Enums']["transmission"],"type": Database["public"]['Enums']["bike_type"],"year_from": number,"year_to": number
             }[]
                            },
+"change_late_charge":
+{ Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "change_listing_entry":
 { Args: { "p_catalog_id": string,"p_product_id": string }; Returns: Json
                            },
