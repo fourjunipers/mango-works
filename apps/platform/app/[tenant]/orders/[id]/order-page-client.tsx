@@ -66,6 +66,7 @@ const changeKinds: Record<string, ChangeKind> = {
   swap: "swap",
   change_dates: "change_dates",
   edit_return_time: "edit_return_time",
+  change_late_charge: "change_late_charge",
   return_early: "return_early",
   assign_unit: "assign_unit",
 };

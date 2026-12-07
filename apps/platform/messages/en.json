@@ -2022,6 +2022,7 @@
       "swap": "Swap vehicle",
       "change_dates": "Change dates",
       "edit_return_time": "Edit return time",
+      "change_late_charge": "Change late charge",
       "return_early": "Return early",
       "cancel_rental": "Cancel rental",
       "assign_unit": "Change bike"
@@ -2357,7 +2358,8 @@
       "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
       "price_too_high": "A price can only be lowered here: type no more than the line comes to now.",
       "charge_rules_changed": "The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings.",
-      "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason."
+      "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason.",
+      "no_late_charge_to_change": "The late time on this return comes to 0: there is no late charge to change."
     },
     "working": "Working…",
     "back": "Back",
@@ -2468,6 +2470,7 @@
         "swap": "Vehicle swapped",
         "return_early": "Returned early",
         "edit_return_time": "Return time edited",
+        "change_late_charge": "Late charge changed",
         "archive": "Archived",
         "unarchive": "Unarchived",
         "hold_expired": "Hold ran out",
@@ -2627,6 +2630,17 @@
       "difference": "Difference to what was charged",
       "notAllowed": "The shop's staff permissions don't allow editing a return time.",
       "confirm": "Save the return time"
+    },
+    "changeLate": {
+      "title": "Change the late charge of {name}",
+      "timeStays": "The recorded return time stays as it is.",
+      "current": "Late charge now",
+      "max": "The most it can be",
+      "maxBeforeTax": "The most it can be, before VAT",
+      "reason": "Why it is changed (optional)",
+      "waiveOnly": "You can waive this late charge, but not change its amount.",
+      "notAllowed": "The shop's staff permissions don't allow changing a late charge.",
+      "confirm": "Save the late charge"
     },
     "dates": {
       "title": "Change dates",

@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   extension: vi.fn(),
   editReturn: vi.fn(),
+  changeLate: vi.fn(),
   reprice: vi.fn(),
   swap: vi.fn(),
   call: vi.fn(),
@@ -84,6 +85,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
   swapFor: state.swap,
   extensionFor: state.extension,
   editReturnFor: state.editReturn,
+  changeLateFor: state.changeLate,
   repriceBooking: state.reprice,
 }));
 
@@ -105,6 +107,11 @@ beforeEach(() => {
     preview: { late: false },
     request: { returned_at: HALF_PAST },
   });
+  state.changeLate.mockReset().mockImplementation(async (_ctx, _rental, change) => ({
+    ok: true,
+    preview: { current: 30000, max: 30000, amount: change ? change.amount : null, difference: null },
+    request: change ? { was_amount: 30000, late_charge: {} } : null,
+  }));
   state.reprice.mockReset().mockResolvedValue({
     ok: true,
     repriced: { replace: [], charges: [], total: 100, was: 90 },
@@ -135,6 +142,49 @@ describe("the order page's changes after the shop changed its step (30 to 60 min
       await actions.editReturnTime("bsr", ORDER, RENTAL, HALF_PAST, "Came back then", null),
     ).toEqual({ ok: true });
     expect(state.call).toHaveBeenCalledWith(expect.anything(), "edit_return_time", expect.anything());
+  });
+});
+
+// CR3b (issue 151): the late charge's price, at the same return time.
+describe("Change late charge", () => {
+  it("previewed with nothing typed and with an amount; saved through change_late_charge()", async () => {
+    expect(await actions.previewChangeLate("bsr", ORDER, RENTAL, null)).toMatchObject({
+      ok: true,
+      preview: { current: 30000, max: 30000, amount: null },
+    });
+    expect(state.changeLate).toHaveBeenLastCalledWith(expect.anything(), RENTAL, null);
+    expect(await actions.previewChangeLate("bsr", ORDER, RENTAL, 15000)).toMatchObject({
+      ok: true,
+      preview: { amount: 15000 },
+    });
+    expect(state.call).not.toHaveBeenCalled();
+    expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, 15000, "  Agreed  ")).toEqual({ ok: true });
+    expect(state.changeLate).toHaveBeenLastCalledWith(expect.anything(), RENTAL, {
+      amount: 15000,
+      reason: "Agreed",
+    });
+    expect(state.call).toHaveBeenCalledWith(
+      expect.anything(),
+      "change_late_charge",
+      expect.objectContaining({ p_rental_id: RENTAL, p_request: { was_amount: 30000, late_charge: {} } }),
+    );
+  });
+
+  it("an amount that is no whole number of minor units, or below 0, is refused before anything is read", async () => {
+    for (const amount of [-1, 1.5, Number.NaN])
+      expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, amount, "")).toMatchObject({ ok: false });
+    expect(await actions.previewChangeLate("bsr", ORDER, RENTAL, -1)).toMatchObject({ ok: false });
+    expect(state.changeLate).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the builder's refusal is answered in words and nothing is sent", async () => {
+    state.changeLate.mockResolvedValue({ ok: false, reason: "price_too_high" });
+    expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, 99900, "")).toMatchObject({
+      ok: false,
+      refusal: { reason: "price_too_high" },
+    });
+    expect(state.call).not.toHaveBeenCalled();
   });
 });
 

@@ -36,6 +36,7 @@ import {
   createTenant,
   deleteTenant,
   holding,
+  randomDayAhead,
   seenWaitingForLock,
   sql,
   sqlBackground,
@@ -222,8 +223,7 @@ async function money(orderId: string) {
 
 /** A whole day ahead at 10:00 Bangkok, `n` days from now plus a random offset (no clashes between tests). */
 function ahead(n: number) {
-  const base = Date.now() + (400 + Math.floor(Math.random() * 3000)) * DAY;
-  const day = new Date(base).toISOString().slice(0, 10);
+  const day = new Date(randomDayAhead()).toISOString().slice(0, 10);
   return new Date(Date.parse(`${day}T03:00:00Z`) + n * DAY);
 }
 

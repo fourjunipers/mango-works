@@ -2357,3 +2357,22 @@ Three more, shown only where the shop adds VAT on top (`tax_inclusive` false): t
 | `OrderChanges.return.lateBeforeTax` | Late charge before VAT | ค่าคืนรถช้าก่อน VAT |
 | `OrderChanges.return.changeAmountBeforeTax` | New late charge, before VAT | ค่าคืนรถช้าใหม่ ก่อน VAT |
 | `OrderChanges.return.withTax` | {amount} before VAT comes to {total} with VAT. | {amount} ก่อน VAT รวม VAT แล้วเป็น {total} |
+
+## Charge rules CR3b: Change late charge (7 Dec 2026)
+
+Twelve strings in `en.json` and `th.json`, for the order page's "Change late charge" (a returned late rental's late charge, at the same return time; issue 151). Words kept from CR3: ค่าคืนรถช้า (late charge), VAT.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.rentalAction.change_late_charge` | Change late charge | เปลี่ยนค่าคืนรถช้า |
+| `OrderActions.history.event.change_late_charge` | Late charge changed | เปลี่ยนค่าคืนรถช้าแล้ว |
+| `OrderActions.refusal.no_late_charge_to_change` | The late time on this return comes to 0: there is no late charge to change. | เวลาที่คืนช้าของการคืนรถนี้คิดเป็น 0 ไม่มีค่าคืนรถช้าให้เปลี่ยน |
+| `OrderChanges.changeLate.title` | Change the late charge of {name} | เปลี่ยนค่าคืนรถช้าของ {name} |
+| `OrderChanges.changeLate.timeStays` | The recorded return time stays as it is. | เวลาคืนรถที่บันทึกไว้ไม่เปลี่ยน |
+| `OrderChanges.changeLate.current` | Late charge now | ค่าคืนรถช้าตอนนี้ |
+| `OrderChanges.changeLate.max` | The most it can be | สูงสุดที่ตั้งได้ |
+| `OrderChanges.changeLate.maxBeforeTax` | The most it can be, before VAT | สูงสุดที่ตั้งได้ ก่อน VAT |
+| `OrderChanges.changeLate.reason` | Why it is changed (optional) | เหตุผลที่เปลี่ยน (ไม่บังคับ) |
+| `OrderChanges.changeLate.waiveOnly` | You can waive this late charge, but not change its amount. | คุณยกเว้นค่าคืนรถช้านี้ได้ แต่เปลี่ยนจำนวนเงินไม่ได้ |
+| `OrderChanges.changeLate.notAllowed` | The shop's staff permissions don't allow changing a late charge. | สิทธิ์พนักงานของร้านไม่อนุญาตให้เปลี่ยนค่าคืนรถช้า |
+| `OrderChanges.changeLate.confirm` | Save the late charge | บันทึกค่าคืนรถช้า |

@@ -90,6 +90,8 @@ export type RentalActionKey =
   | "swap"
   | "change_dates"
   | "edit_return_time"
+  /** A returned late rental: its late charge's price, at the same return time (CR3b). */
+  | "change_late_charge"
   | "return_early"
   | "cancel_rental"
   /** Before pickup: assign a bike, or change it for another of the same product. */
