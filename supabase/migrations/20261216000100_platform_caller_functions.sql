@@ -14,7 +14,12 @@
 -- request.jwt.claim.sub and .role settings that auth.* read first, is set by
 -- nothing (stage 0, 20261123000100).
 --
--- What changes (26 functions, 9 policies, 4 column defaults):
+-- What changes (app_uid() and app_role() themselves, then 26 functions,
+-- 9 policies, 4 column defaults):
+--   * app_uid() and app_role() (section 0b): no set clause, so Postgres can
+--     inline them, and every function, type and operator in their bodies
+--     named with pg_catalog in its place. The one named exception to "every
+--     function sets search_path = ''"; the answers do not change.
 --   * 26 functions, re-created from their latest definitions (each named
 --     below), with nothing in the body changed but the call: every
 --     `auth.uid()` becomes `platform_private.app_uid()` and every
@@ -72,12 +77,13 @@
 -- caller-functions.test.ts sweeps everything anon may read or execute and
 -- holds the calls that answer 42501 to the one that did before.
 --
--- Speed: app_uid() and app_role() set search_path, so Postgres does not
--- inline them as it could auth.uid(). The policies wrap the call in
--- (select ...), evaluated once per statement, so their plans keep their
--- shape; the definer helpers that policies call row by row each gain one
--- non-inlined call. Measured before and after on the same stack: PROGRESS,
--- "Neon PR 2a".
+-- Speed: with set search_path = '' Postgres never inlined app_uid() and
+-- app_role(), and the definer helpers that policies call row by row each
+-- gained one function call per row: the members' read of 5,033 bookings
+-- went from 47 ms to 132 ms. Section 0b therefore re-creates the two with
+-- no set clause and every name qualified, so they inline as auth.uid()
+-- does (the review's F8, Mark, 7 Dec 2026). Measured before and after on
+-- the same stack: PROGRESS, "Neon PR 2a".
 --
 -- Lock order: unchanged. `create or replace function` takes no table lock;
 -- `alter policy` and `alter table ... set default` each take their table's
@@ -195,6 +201,18 @@ begin
     raise exception '% other function(s) read auth.uid() or auth.role(): re-point them here too', v_count;
   end if;
 
+  -- app_uid() and app_role() as stage 1 (20261123000100) made them: these
+  -- bodies, with set search_path = '' (section 0b re-creates them).
+  select count(*) into v_count
+  from pg_proc p
+  where (p.oid, md5(p.prosrc)) in (
+      ('platform_private.app_uid()'::regprocedure, '185148c2a93687d4574a2c66df66d3f3'),
+      ('platform_private.app_role()'::regprocedure, 'd42dea270fbdd6311edf8d25e31804e4'))
+    and p.proconfig = array['search_path=""'];
+  if v_count <> 2 then
+    raise exception 'app_uid() and app_role() are not as 20261123000100 left them (% are)', v_count;
+  end if;
+
   perform set_config('search_path', v_search_path, true);
 end;
 $guard$;
@@ -222,6 +240,71 @@ select p.oid, p.polrelid, p.polname, p.polcmd, p.polpermissive, p.polroles,
 from pg_policy p
 where coalesce(pg_get_expr(p.polqual, p.polrelid), '') ||
       coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') ~ 'auth\.(uid|role)\s*\(';
+
+create temporary table caller_pair_before as
+select p.oid,
+  p.proconfig,
+  row(p.proname, p.pronamespace, p.proowner, p.prolang, p.procost, p.prorows,
+      p.provariadic, p.prosupport, p.prokind, p.prosecdef, p.proleakproof,
+      p.proisstrict, p.proretset, p.provolatile, p.proparallel, p.pronargs,
+      p.pronargdefaults, p.prorettype, p.proargtypes, p.proallargtypes,
+      p.proargmodes, p.proargnames, p.protrftypes,
+      p.proacl)::text as attributes,
+  obj_description(p.oid, 'pg_proc') as comment
+from pg_proc p
+where p.oid in ('platform_private.app_uid()'::regprocedure,
+                'platform_private.app_role()'::regprocedure);
+
+-- 0b. app_uid() and app_role(): no set clause, every name qualified -----------------------
+-- THE NAMED EXCEPTION to "every function sets search_path = ''" (neon-move-
+-- plan.md point 11, the review's F8; Mark, 7 Dec 2026). Postgres never
+-- inlines a function that has a set clause. auth.uid() has none and is
+-- inlined; with the clause, app_uid() is called as a function every time,
+-- and the definer helpers that policies call row by row (is_shop_member()
+-- and the rest) call it once per row: the marketplace's members' read of
+-- 5,033 bookings went from 47 ms to 132 ms (median, local, PROGRESS "Neon PR
+-- 2a"). So the two lose the clause, and in its place every function, type
+-- and operator in their bodies names pg_catalog: a caller's search path,
+-- even one that lists pg_catalog after a schema of its own (which then
+-- comes first), resolves nothing in them. nullif() is gone because it
+-- finds its "=" through the search path: a case with operator(pg_catalog.=)
+-- does the same (null and '' both answer null; anything else is cast). The
+-- casts look nothing up by path once their type is named.
+--
+-- Everything else stays: the signature, language sql, stable, security
+-- invoker, the owner, the grants (create or replace keeps them) and no
+-- comment. The answers do not change for any claims (caller-functions.test.ts
+-- holds both against auth.uid() and auth.role(), and under a hostile search
+-- path); section 29 checks that the set clause is the only attribute that
+-- changed.
+
+create or replace function platform_private.app_uid()
+returns uuid
+language sql
+stable
+as $$
+  select (
+    (case
+      when pg_catalog.current_setting('request.jwt.claims', true)
+           operator(pg_catalog.=) ''::pg_catalog.text
+        then null
+      else pg_catalog.current_setting('request.jwt.claims', true)
+    end)::pg_catalog.jsonb operator(pg_catalog.->>) 'sub'::pg_catalog.text
+  )::pg_catalog.uuid
+$$;
+
+create or replace function platform_private.app_role()
+returns text
+language sql
+stable
+as $$
+  select (case
+      when pg_catalog.current_setting('request.jwt.claims', true)
+           operator(pg_catalog.=) ''::pg_catalog.text
+        then null
+      else pg_catalog.current_setting('request.jwt.claims', true)
+    end)::pg_catalog.jsonb operator(pg_catalog.->>) 'role'::pg_catalog.text
+$$;
 
 -- 1 to 26. The functions, each from its latest definition, the call re-pointed ------------
 
@@ -1213,8 +1296,41 @@ begin
   if v_count <> 0 then
     raise exception '% direct auth.uid() or auth.role() use(s) left', v_count;
   end if;
+
+  -- app_uid() and app_role() (section 0b): the same function, the same
+  -- attributes, owner, grants and comment; the set clause, which was
+  -- search_path = '', is gone; and the bodies are the two written above.
+  for r in
+    select b.oid::regprocedure::text as name,
+      p.oid is not null
+        and b.attributes = row(p.proname, p.pronamespace, p.proowner, p.prolang, p.procost,
+          p.prorows, p.provariadic, p.prosupport, p.prokind, p.prosecdef, p.proleakproof,
+          p.proisstrict, p.proretset, p.provolatile, p.proparallel, p.pronargs,
+          p.pronargdefaults, p.prorettype, p.proargtypes, p.proallargtypes,
+          p.proargmodes, p.proargnames, p.protrftypes,
+          p.proacl)::text
+        and b.comment is not distinct from obj_description(p.oid, 'pg_proc')
+        and b.proconfig = array['search_path=""']
+        and p.proconfig is null
+        and md5(p.prosrc) = case p.proname
+          when 'app_uid' then '1e2b0b9f00436619662bcf7ad4f9d4b0'
+          when 'app_role' then '32e8eaf14b8918a0cc1c09bfc54a6137'
+        end as same
+    from caller_pair_before b
+    left join pg_proc p on p.oid = b.oid
+  loop
+    if not r.same then
+      raise exception '% is not as section 0b means it to be', r.name;
+    end if;
+  end loop;
+
+  select count(*) into v_count from caller_pair_before;
+  if v_count <> 2 then
+    raise exception 'expected app_uid() and app_role(), found %', v_count;
+  end if;
 end;
 $check$;
 
 drop table caller_functions_before;
 drop table caller_policies_before;
+drop table caller_pair_before;

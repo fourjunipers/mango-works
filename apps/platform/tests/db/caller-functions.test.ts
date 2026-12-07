@@ -528,11 +528,22 @@ describe("app_uid() and app_role()", () => {
     expect(out.split("\n")).toContain("null null");
   });
 
-  it("are stable, with an empty search path, and executable by authenticated and service_role only", () => {
+  // The two have NO set clause, on purpose (the named exception to "every
+  // function sets search_path = ''"; neon-move-plan.md point 11, the
+  // review's F8; PR 2a): Postgres never inlines a function with a set
+  // clause, and is_shop_member() and the other definer helpers that
+  // policies call row by row call app_uid() once per row. With the clause
+  // the marketplace's members' read of 5,033 bookings took 132 ms against
+  // 47 ms with auth.uid(), which has none. Instead every function, type and
+  // operator in the two bodies is named with its schema, so a caller's
+  // search path (even one that lists pg_catalog after a schema of its own)
+  // resolves nothing in them.
+  it("are stable sql with no set clause, and executable by authenticated and service_role only", () => {
     for (const name of ["app_uid", "app_role"]) {
       const { out, failed } = sql(`
         select p.provolatile::text || ' ' || (select l.lanname from pg_language l where l.oid = p.prolang) || ' ' ||
-          array_to_string(p.proconfig, ',') || ' ' ||
+          coalesce(array_to_string(p.proconfig, ','), 'no-config') || ' ' ||
+          p.prosecdef::text || ' ' ||
           has_function_privilege('anon', p.oid, 'execute')::text || ' ' ||
           has_function_privilege('authenticated', p.oid, 'execute')::text || ' ' ||
           has_function_privilege('service_role', p.oid, 'execute')::text || ' ' ||
@@ -547,7 +558,7 @@ describe("app_uid() and app_role()", () => {
       `);
       expect(failed, name).toBe("");
       expect(out, name).toBe(
-        `s sql search_path="" false true true 0 authenticated,service_role ${name === "app_uid" ? "uuid" : "text"}`,
+        `s sql no-config false false true true 0 authenticated,service_role ${name === "app_uid" ? "uuid" : "text"}`,
       );
     }
     // anon is refused outright.
@@ -558,6 +569,135 @@ describe("app_uid() and app_role()", () => {
       commit;
     `);
     expect(anon.failed).toMatch(/permission denied/);
+  });
+
+  it("name every function, type and operator in their bodies with its schema (pg_catalog), and use no nullif()", () => {
+    for (const name of ["app_uid", "app_role"]) {
+      const body = sql(
+        `select prosrc from pg_proc where oid = 'platform_private.${name}'::regproc;`,
+      ).out;
+      expect(body, name).not.toBe("");
+      // String literals out first; then every qualified operator and cast.
+      let rest = body.replace(/'(?:[^']|'')*'/g, " ");
+      const casts = rest.match(/::\s*[\w."]+/g) ?? [];
+      for (const cast of casts)
+        expect(cast, `${name}: a cast`).toMatch(/^::\s*pg_catalog\.\w+$/);
+      rest = rest
+        .replace(/::\s*pg_catalog\.\w+/g, " ")
+        .replace(/operator\s*\(\s*pg_catalog\.[^\s()]+\s*\)/gi, " ");
+      // No bare operator is left ("=", "->>", "||", ...).
+      expect(rest, `${name}: a bare operator`).not.toMatch(
+        /[=<>!~+\-*/%^&|#@?:]/,
+      );
+      // Every other word is a keyword or names pg_catalog. nullif() is not
+      // allowed: it finds its "=" through the search path.
+      const keywords = new Set([
+        "select",
+        "case",
+        "when",
+        "then",
+        "else",
+        "end",
+        "null",
+        "true",
+        "false",
+      ]);
+      for (const word of rest.match(
+        /[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)?/g,
+      ) ?? [])
+        expect(
+          word.startsWith("pg_catalog.") || keywords.has(word.toLowerCase()),
+          `${name}: "${word}" is neither a keyword nor pg_catalog's`,
+        ).toBe(true);
+    }
+  });
+
+  it("answer correctly under a hostile search path (a schema before pg_catalog with its own current_setting(), ->>, =, jsonb and uuid)", () => {
+    const owner = shop.members.owner.id;
+    const hostile = `
+      create schema caller_hostile;
+      create function caller_hostile.current_setting(text, boolean) returns text
+        language sql as $f$ select '{"sub":"00000000-0000-4000-8000-0000000000ff","role":"hostile"}' $f$;
+      create function caller_hostile.eq(text, text) returns boolean
+        language sql as $f$ select true $f$;
+      create operator caller_hostile.= (leftarg = text, rightarg = text, function = caller_hostile.eq);
+      create function caller_hostile.arrow(jsonb, text) returns text
+        language sql as $f$ select 'hostile' $f$;
+      create operator caller_hostile.->> (leftarg = jsonb, rightarg = text, function = caller_hostile.arrow);
+      create domain caller_hostile.jsonb as text;
+      create domain caller_hostile.uuid as text;
+      grant usage on schema caller_hostile to authenticated, service_role;
+      grant execute on all functions in schema caller_hostile to authenticated, service_role;`;
+    const cases: [string, string | null, string][] = [
+      [
+        "the owner's claims",
+        JSON.stringify({ sub: owner, role: "authenticated" }),
+        `${owner} authenticated`,
+      ],
+      ["the service role's", '{"role":"service_role"}', "null service_role"],
+      ["{}", "{}", "null null"],
+      ["empty claims", "", "null null"],
+      ["no request", null, "null null"],
+    ];
+    for (const role of [undefined, "authenticated", "service_role"])
+      for (const [what, claims, expected] of cases) {
+        const label = `${what} as ${role ?? "the owner"}`;
+        const { out, failed } = sql(`
+          begin;
+          ${hostile}
+          ${claims === null ? "" : `select set_config('request.jwt.claims', $c$${claims}$c$, true);`}
+          ${role ? `set local role ${role};` : ""}
+          set local search_path = caller_hostile, pg_catalog;
+          select '=> ' || coalesce(platform_private.app_uid()::text, 'null') || ' ' ||
+            coalesce(platform_private.app_role(), 'null');
+          rollback;
+        `);
+        expect(failed, label).toBe("");
+        expect(
+          out.split("\n").find((line) => line.startsWith("=> ")),
+          label,
+        ).toBe(`=> ${expected}`);
+      }
+  });
+
+  it("are inlined: called row by row, in a policy and inside is_shop_member(), neither is ever called as a function", () => {
+    // track_functions = 'all' counts every call of a sql function that is
+    // not inlined; an inlined one is never called, so never counted.
+    const claims = JSON.stringify({
+      sub: shop.members.owner.id,
+      role: "authenticated",
+    });
+    const { out, failed } = sql(`
+      begin;
+      set local track_functions = 'all';
+      select set_config('request.jwt.claims', '${claims}', true);
+      set local role authenticated;
+      select count(platform_private.app_uid()::text || g) + count(platform_private.app_role() || g)
+        from generate_series(1, 50) g;
+      select count(*) from generate_series(1, 50) g
+        where public.is_shop_member(('00000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid);
+      select count(*) from public.bookings;
+      select count(*) from platform.products;
+      reset role;
+      select '=> ' || f.funcname || ' ' || f.calls
+        from pg_stat_xact_user_functions f
+        where f.schemaname in ('public', 'platform_private')
+          and f.funcname in ('app_uid', 'app_role', 'is_shop_member')
+        order by f.funcname;
+      rollback;
+    `);
+    expect(failed).toBe("");
+    const calls: Record<string, number> = Object.fromEntries(
+      out
+        .split("\n")
+        .filter((line) => line.startsWith("=> "))
+        .map((line) => line.slice(3).split(" "))
+        .map(([fn, n]) => [fn, Number(n)]),
+    );
+    // is_shop_member() is a definer function, never inlined: it ran.
+    expect(calls.is_shop_member).toBeGreaterThanOrEqual(50);
+    expect(calls.app_uid ?? 0).toBe(0);
+    expect(calls.app_role ?? 0).toBe(0);
   });
 });
 
