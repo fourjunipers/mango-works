@@ -55,6 +55,56 @@ Issue 151 (`docs/platform/charge-rules-plan.md` §7.4, "a price change on an exi
 - **`order-changes.test.ts`, "extend keeps the last period's discount (unpaid)": unexplained.** 15 runs before the build and **10 more while typecheck and lint ran beside it: none failed.** Not fixed, not reproduced.
 - **Both files now draw their start day through `randomDayAhead()` (`tests/db/helpers.ts`) and a failing test's message ends with the day drawn** and how to repeat it (`TEST_START_DAY=<instant>`), so the next one-off failure can be replayed.
 
+## Neon PR 2b: our own users table, `platform.users` (branch `platform/neon-2b-users`, 7 Dec 2026)
+
+`docs/platform/neon-move-plan.md` §8a point 4 (D2 to D4, L1, L2, L4), row 2b of §8a.2. One migration, `20261217000100_platform_users.sql`, **local only: not on staging, not on live.** Opus build; independent Fable review before merge.
+
+1. **`platform.users`** (id uuid, email nullable, created_at, disabled_at): RLS on, **no policy**, no right for any API role, the service role included (D2).
+   - **The one table without a policy.** `tenant-isolation.test.ts` asks every platform table for one; `users` is named there as the exception (no role can reach it, so there is nothing to filter). A `using (false)` policy, as `platform_admin_events` has, is a one-line change if preferred.
+2. **The fill and the keys, in one migration.** `auth.users` is locked, our table is filled from it, the 8 keys and the 2 reads move, then the feeders.
+   - **Keys moved (8):** `profiles.id`, `memberships.user_id`, `platform_admins.user_id` keep `cascade`; `audit_events.actor` and `created_by`/`recorded_by` on `unit_blocks`, `unit_renewals`, `stock_movements`, `reservations` go from `set null` to `no action`.
+   - **Keys added (7), all `no action`:** `customers.created_by`, `customers.marketplace_account_id`, `orders.created_by`, `rentals.picked_up_by`, `rentals.returned_by`, `order_lines.override_by`, `payments.recorded_by`. This is every uuid "who" column in `public`, `platform` and `platform_private` without a key, read from the final schema. **Left without a key on purpose:** `platform_admin_events.actor` and `.user_id` (its rows "are never changed, not even when a user goes", 20261119000100). `orders.cancelled_by` is text (a kind, not an id).
+   - Before each key: a count of ids with no user, refused with the table, column and count. None on the local stack.
+   - **The 2 reads:** `platform.tenant_members()` and `platform_private.unit_renewals_set_recorded_by()` now read `platform.users`. Each is its old body with only that name changed (md5 of the prior body checked before; the test checks old md5 = new body with the name put back).
+   - No column of these tables has an index on the "who" column: a user's delete scans them (as `set null` did before). Rare; not changed here.
+3. **The four feeders.** The three triggers on `auth.users`/`auth.identities` are kept; `handle_new_user()` (our row, then the profile) and `handle_user_email_change()` (our row, then the profile) are re-created behind md5 checks; `handle_line_identity()` is unchanged (it writes the profile only). New: `on_auth_user_deleted` → `platform_private.handle_auth_user_deleted()`.
+4. **Delete (D4, L1, L4).** Our row is deleted if nothing refers to it (profile, memberships, platform admin row cascade). Only on `23503` (a key refuses) is the user wiped and disabled:
+   - a Moto Mangos booking still open (`pending_vendor`, `confirmed_unpaid`, `paid`, `picked_up`) refuses the delete (`23503`, `user_has_open_bookings`), as the bookings key did before;
+   - `memberships`, `platform_admins` **and `public.shop_members`** rows are deleted, so both last-owner rules still refuse (shop_members added: today's cascade removed them too);
+   - the profile's `name`, `email`, `whatsapp`, `line_user_id` are cleared and its `role` goes back to `customer` (an `admin` label must not outlive the person);
+   - finished bookings lose `delivery_address` and `delivery_location`; the booking, prices, events, reviews and Stripe ids stay;
+   - our row: `email` null, `disabled_at` set. A shop's `platform.customers` rows are not touched (a `marketplace_account_id` pointing at the user is history, so that user is disabled, not deleted).
+   - Any other error refuses the delete.
+5. **Locks** (the migration's header has the full reasoning). `lock_timeout` 3 s, transaction-local, before the first lock; it counts per lock, not in total.
+   - Order: `platform.customers`, `orders`, `rentals` (SHARE ROW EXCLUSIVE); `reservations`, `unit_blocks` (ACCESS EXCLUSIVE); `order_lines`, `payments` (SHARE ROW EXCLUSIVE); `stock_movements`, `unit_renewals`, `memberships`, `platform_admins`, `audit_events` (ACCESS EXCLUSIVE); **`auth.users` (ACCESS EXCLUSIVE)**; `public.profiles` (ACCESS EXCLUSIVE).
+   - **`auth.users` is taken ACCESS EXCLUSIVE, not SHARE ROW EXCLUSIVE as the plan wrote.** Dropping a key into `auth.users` takes ACCESS EXCLUSIVE on `auth.users` itself (measured locally, Postgres 17). Taking SHARE ROW EXCLUSIVE first would upgrade at the first drop, and a sign-in that has read `auth.users` and then updates it could deadlock with that upgrade. Stronger than the plan's lock, so a sign-up still cannot land between the fill and the feeders.
+   - Sign-ups cannot deadlock with it (they take `auth.users` then `profiles`, as we do). Bookings meet us first at the booking tables, in a booking's own order; a writer whose order differs could still form a cycle, which Postgres breaks (40P01): the booking answers `try_again`, or the migration rolls back whole and is sent again.
+   - Root CLAUDE.md gains the lock-order line for a `platform.users` row.
+6. **Tests** (each touched file run singly on a fresh reset with 2b applied):
+
+   | File | Tests passed |
+   | --- | --- |
+   | platform `users-table` (new) | 22/22 |
+   | platform `caller-functions` (widened to views and `auth.jwt()`, Fable's N3) | 18/18 |
+   | platform `review-followups`, `security-audit`, `default-grants`, `tenant-isolation`, `team`, `review-fixes`, `recheck-followups` | 165/165 with the two above (205 in all) |
+   | marketplace `rls`, `security-audit`, `phase2` | 137/137 |
+
+   - **Red first** (commit `2817230`, before the migration): `users-table` 16 failed / 5 passed (the 4 "counts as open" cases and `tenant_members()` pass on today's schema, as they should); the widened `caller-functions` check passed (nothing uses `auth.jwt()` or a view today) and its probe sees all 6 kinds.
+   - **Changed tests:** two pinned the old `set null` (`review-followups` "recorded_by is emptied", `security-audit` "only their name goes from the row"); they now pin the wipe and disable. `caller-functions` pins `unit_renewals_set_recorded_by()`'s new body md5. `tenant-isolation` names `users` as the table with no policy.
+   - **Clean-ups:** tests that delete their users still pass; a user with history is now left disabled in `platform.users` (no auth row), which nothing reads.
+   - **Seen once:** in the first red run a helper bug in the new test left 6 Moto Mangos bookings on the seeded shop, and marketplace `rls` then failed (`expected [ { code: 'K7Q4ZP' }, …(6) ] to deeply equal [ { code: 'K7Q4ZP' } ]`). The bookings were removed and the file now deletes every booking it tagged in `afterAll`.
+   - Typecheck and lint pass; CI runs the full suite. Database types regenerated (the new relationships and `users`).
+7. **A sign-up around the fill, tried by hand** (local stack, database reset to `20261216000100`, the migration run through psql in one transaction):
+   - **A sign-up in flight:** an insert into `auth.users` held open 2 s; the migration, started 0.6 s later, waited for it, then committed; the user was in `platform.users` (7 = 7).
+   - **A sign-up during the migration:** the migration held its locks 6 s after its last statement; a sign-up through GoTrue (admin create user) sent 2 s in waited and answered as the migration committed; the user was in `auth.users`, `platform.users` and `profiles` (6 = 6).
+   - **Timeout:** an insert held open 8 s; the migration failed after about 3 s at `lock table auth.users` (55P03) and `platform.users` did not exist afterwards.
+8. **Staging rights, one read-only query** (7 Dec 2026, `begin read only`): `postgres` holds SELECT, UPDATE, DELETE, TRUNCATE, TRIGGER and REFERENCES on `auth.users` and TRIGGER on `auth.identities`; both tables are owned by `supabase_auth_admin`; `postgres` is not a member of it; Postgres 17.11. The local stack answers the same, and there the lock, the key drops and the new trigger work. Nothing else was run on staging; nothing on live.
+9. **Local ports:** stack `mw_neon_2b` on 58210–58219 (not committed).
+10. **First CI run** (PR 159 at `9103638`, 7 Dec 2026): "@mango/platform: RLS + Playwright" failed with 3 of 1541 database tests (3 of 66 files); every other job passed. The demo seed and Playwright were skipped behind it. All three failures were tests, not the migration; fixed in tests only, and the eight files concerned (lock-takers, lock-strength, unit-lock-rules, charge-writers, default-grants, users-table, orders, payments) passed locally, 190/190, after the demo seed ran clean on 2b:
+    - **`lock-takers.test.ts`**: `platform_private.handle_auth_user_deleted` takes row locks and was not on the reviewed list. Added, pointing at the `platform.users` line in root CLAUDE.md's lock order (`b213bb7`).
+    - **`orders.test.ts`** ("one customer per Moto Mangos account in a shop…"): the insert used a made-up account id, now refused by `customers_marketplace_account_id_fkey` (23503). The test now makes a real user for the account, checks that a made-up id is refused, and removes the customers before the user (`fa4bdc4`).
+    - **`payments.test.ts`** ("the currency is held by the payments' own key…"): its list of the table's keys gains `payments_recorded_by_fkey a a` (`fa4bdc4`).
+
 ## Neon move PR 2c: the migration runner (branch `platform/neon-2c-migration-runner`, 7 Dec 2026)
 
 `docs/platform/neon-move-plan.md` §8a point 1, §8a.2 row 2c. **No migration changed, no app code, nothing about how Supabase is pushed** (`supabase db push` stays for Supabase). Opus build; **Fable's review done: MERGE at `7721a80` (7 Dec 2026). Its points A to G go to PR 2d, before any run on Neon** (`neon-move-plan.md` §8a point 1 and row 2d). How-to: `docs/platform/migration-runner.md`.

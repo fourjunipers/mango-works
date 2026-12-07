@@ -701,22 +701,43 @@ describe("save_customer(): owners, managers and staff", () => {
   });
 
   it("one customer per Moto Mangos account in a shop; the same account may be a customer of two shops", async () => {
-    const account = randomUUID();
+    // The account is a real user: since Neon PR 2b the column has a key
+    // into platform.users, so a made-up id is refused (23503).
+    const renter = await createUser("mm-renter");
+    const account = renter.id;
     const row = (shop: TestTenant, name: string) => ({
       tenant_id: shop.id,
       full_name: name,
       marketplace_account_id: account,
     });
-    expect(
-      (await service.from("customers").insert(row(a, "Renter one"))).error,
-    ).toBeNull();
-    expect(
-      (await service.from("customers").insert(row(a, "Renter again"))).error
-        ?.code,
-    ).toBe("23505");
-    expect(
-      (await service.from("customers").insert(row(b, "Renter one"))).error,
-    ).toBeNull();
+    try {
+      expect(
+        (await service.from("customers").insert(row(a, "Renter one"))).error,
+      ).toBeNull();
+      expect(
+        (await service.from("customers").insert(row(a, "Renter again"))).error
+          ?.code,
+      ).toBe("23505");
+      expect(
+        (await service.from("customers").insert(row(b, "Renter one"))).error,
+      ).toBeNull();
+      expect(
+        (
+          await service.from("customers").insert({
+            tenant_id: a.id,
+            full_name: "Nobody",
+            marketplace_account_id: randomUUID(),
+          })
+        ).error?.code,
+        "an account that is not a user",
+      ).toBe("23503");
+    } finally {
+      // The customers first, so the user is removed rather than disabled.
+      sql(
+        `delete from platform.customers where marketplace_account_id = '${account}';`,
+      );
+      await deleteUser(renter);
+    }
   });
 });
 

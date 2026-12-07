@@ -161,6 +161,10 @@ const REVIEWED: Record<string, string> = {
     "Stage 8: the shop's row, then its pricing_settings row; no booking takes either.",
   "platform.claim_outbox_messages":
     "Stage 8: outbox rows only, `for update skip locked`, in id order.",
+
+  // ---- Neon PR 2b (20261217000100), reviewed with that PR.
+  "platform_private.handle_auth_user_deleted":
+    "Neon PR 2b, the delete feeder (root CLAUDE.md, lock order: the `platform.users` line): the user's row (`for no key update` on the wipe path), then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then their Moto Mangos bookings. No advisory lock, no unit, product, listing, coupon or order row.",
 };
 
 const LOCKS =

@@ -857,7 +857,15 @@ describe("every tenant table", () => {
       // so none may exist until one is added here with its own test.
       expect.soft(r.kind, `${r.relation}: kind`).toBe("table");
       expect.soft(r.rls_enabled, `${r.relation}: RLS`).toBe(true);
-      expect.soft(r.policy_count, `${r.relation}: policies`).toBeGreaterThan(0);
+      // The one exception: platform.users (Neon PR 2b, D2) has RLS on, no
+      // policy and no right for any API role, the service role included,
+      // so there is nothing for a policy to filter (users-table.test.ts).
+      if (r.relation === "users")
+        expect.soft(r.policy_count, "users: policies").toBe(0);
+      else
+        expect
+          .soft(r.policy_count, `${r.relation}: policies`)
+          .toBeGreaterThan(0);
       expect
         .soft(r.anon_has_any_privilege, `${r.relation}: anon grant`)
         .toBe(false);

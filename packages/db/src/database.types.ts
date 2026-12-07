@@ -36,6 +36,12 @@ export type Database = {
                   }
                   Relationships: [
                     {
+      foreignKeyName: "audit_events_actor_fkey"
+      columns: ["actor"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "audit_events_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
@@ -146,6 +152,18 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "customers_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customers_marketplace_account_id_fkey"
+      columns: ["marketplace_account_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "customers_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
@@ -230,6 +248,12 @@ isOneToOne: false
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "memberships_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "users"
       referencedColumns: ["id"]
     }
                   ]
@@ -342,6 +366,12 @@ isOneToOne: false
       referencedRelation: "orders"
       referencedColumns: ["tenant_id","id"]
     },{
+      foreignKeyName: "order_lines_override_by_fkey"
+      columns: ["override_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "order_lines_product_fkey"
       columns: ["tenant_id","product_id","product_type"]
 isOneToOne: false
@@ -379,6 +409,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "coupons"
       referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "orders_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "orders_currency_fkey"
       columns: ["tenant_id","currency"]
@@ -468,6 +504,12 @@ isOneToOne: false
       referencedRelation: "orders"
       referencedColumns: ["tenant_id","id"]
     },{
+      foreignKeyName: "payments_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "payments_refunds_fkey"
       columns: ["tenant_id","order_id","refunds_payment_id"]
 isOneToOne: false
@@ -513,7 +555,13 @@ isOneToOne: false
                     "created_at"?: string,"note"?: string | null,"user_id"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "platform_admins_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: true
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"price_rule_products": {
                   Row: {
@@ -836,6 +884,12 @@ isOneToOne: false
       referencedRelation: "rentals"
       referencedColumns: ["tenant_id","order_id","id"]
     },{
+      foreignKeyName: "rentals_picked_up_by_fkey"
+      columns: ["picked_up_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "rentals_product_fkey"
       columns: ["tenant_id","product_id","product_type"]
 isOneToOne: false
@@ -847,6 +901,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "order_charges"
       referencedColumns: ["tenant_id","order_id","id"]
+    },{
+      foreignKeyName: "rentals_returned_by_fkey"
+      columns: ["returned_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "rentals_tenant_id_fkey"
       columns: ["tenant_id"]
@@ -868,6 +928,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "reservations_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "reservations_order_rental_fkey"
       columns: ["tenant_id","booking_id","rental_id"]
 isOneToOne: false
@@ -918,6 +984,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "stock_movements_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "stock_movements_order_line_fkey"
       columns: ["tenant_id","order_line_id"]
 isOneToOne: false
@@ -990,6 +1062,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "unit_blocks_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "unit_blocks_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
@@ -1086,6 +1164,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "unit_renewals_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "unit_renewals_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
@@ -1130,6 +1214,20 @@ isOneToOne: false
       referencedRelation: "products"
       referencedColumns: ["tenant_id","id","type"]
     }
+                  ]
+                },"users": {
+                  Row: {
+                    "created_at": string,"disabled_at": string | null,"email": string | null,"id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"disabled_at"?: string | null,"email"?: string | null,"id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"disabled_at"?: string | null,"email"?: string | null,"id"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 }
           }
