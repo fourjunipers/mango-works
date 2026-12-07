@@ -390,6 +390,8 @@ describe("the two tables: append-only for every role, read like prices, written 
       "payments_currency_fkey a a",
       "payments_deposit_source_fkey a a",
       "payments_order_fkey a a",
+      // Who recorded it (Neon PR 2b): a key into platform.users, no action.
+      "payments_recorded_by_fkey a a",
       "payments_refunds_fkey a a",
       "payments_reverses_fkey a a",
       // The shop's own row: a whole shop goes with its ledger.

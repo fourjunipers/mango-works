@@ -142,7 +142,11 @@ describe("M5: the audit log can't be changed", () => {
     expect(rows()).toBe(before);
   });
 
-  it("still: a user who is named in the log can be deleted, and only their name goes from the row", async () => {
+  // Until PR 2b (20261217000100) audit_events.actor was `on delete set null`
+  // and the account's removal emptied it. Now it points at platform.users,
+  // `on delete no action`: the account goes, our row is wiped and disabled
+  // (D4), and the log keeps the id.
+  it("still: a user who is named in the log can be deleted; the log is unchanged and the user is disabled (PR 2b)", async () => {
     const temp: TestUser = await createUser("audit-actor");
     const added = await service
       .from("memberships")
@@ -173,8 +177,13 @@ describe("M5: the audit log can't be changed", () => {
     expect(
       sql(`select count(*) from auth.users where id = '${temp.id}';`).out,
     ).toBe("0");
-    expect(mine()).toBe("0");
+    expect(Number(mine())).toBeGreaterThan(0);
     expect(total()).toBe(before);
+    expect(
+      sql(
+        `select (email is null) || ' ' || (disabled_at is not null) from platform.users where id = '${temp.id}';`,
+      ).out,
+    ).toBe("true true");
   });
 
   it("no role but the owner may truncate any platform table", () => {
