@@ -28,13 +28,12 @@ import { minorDecimal, parseMinorUnits } from "../lib/money.ts";
 import { quoteInputFor, type PricingInputs } from "../lib/pricing-inputs.ts";
 import { fromLocalInput } from "../lib/shop-time.ts";
 import { exactlyOne } from "@mango/db/rows";
+import { checkSeedTarget } from "../lib/seed-target.ts";
 
 const load = process.argv.includes("--load");
 
 const SHOP = "bsr";
 const OWNER = "owner@bsr.demo.test";
-/** The live project. This script refuses it whatever the variables say. */
-const LIVE_REF = "mfaqydyoweerlqsgwnay";
 
 function fail(message: string): never {
   console.error(`load-bsr-pricing: ${message}`);
@@ -49,9 +48,8 @@ if (!url || !anonKey)
     "set STAGING_SUPABASE_URL and STAGING_ANON_KEY in apps/platform/.env.local",
   );
 if (!password) fail("set DEMO_PASSWORD in apps/platform/.env.local");
-if (url.includes(LIVE_REF)) fail("STAGING_SUPABASE_URL names the live project");
-if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url))
-  fail(`STAGING_SUPABASE_URL points at a local server (${url})`);
+const target = checkSeedTarget(url, true);
+if (!target.ok) fail(target.message);
 
 // ------------------------------------------------------------------ the data
 
