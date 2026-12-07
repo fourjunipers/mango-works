@@ -17,3 +17,7 @@ After a migration, regenerate the types against local Supabase:
 ```bash
 npm run db:types
 ```
+
+## The migration runner (new stack)
+
+`migrate/` holds the runner for the local new stack and Neon (`npm run migrate -- --target …` from the root). Supabase keeps `supabase db push`. How-to: [`docs/platform/migration-runner.md`](../../docs/platform/migration-runner.md).
