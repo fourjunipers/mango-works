@@ -202,8 +202,9 @@ async function call(fn: string, args: Record<string, unknown>, who: Member = "st
   return data as unknown as { ok: boolean; reason?: string } & Record<string, unknown>;
 }
 
-async function pay(orderId: string, amount: number) {
-  const done = await call(
+/** record_payment()'s answer as it is (a race may refuse it). */
+async function payment(orderId: string, amount: number) {
+  return call(
     "record_payment",
     {
       p_payment: {
@@ -216,7 +217,10 @@ async function pay(orderId: string, amount: number) {
     },
     "owner",
   );
-  expect(done, "payment").toMatchObject({ ok: true });
+}
+
+async function pay(orderId: string, amount: number) {
+  expect(await payment(orderId, amount), "payment").toMatchObject({ ok: true });
 }
 
 /** Picked up, as if at the booked start. */
@@ -933,14 +937,20 @@ describe("the same change twice, two at once, and the races", () => {
     const { o, rentalId } = await lateReturned(false);
     const built = await changeLateFor(await ctxOf(o.orderId, "owner"), rentalId, { amount: thb(150), reason: "" });
     if (!built.ok) throw new Error(JSON.stringify(built));
-    const [changed] = await Promise.all([
+    const [changed, paid] = await Promise.all([
       sendAs("owner", o.orderId, rentalId, built.request!),
-      pay(o.orderId, thb(900)),
+      payment(o.orderId, thb(900)),
     ]);
     if (changed.ok) {
+      // The change took the order's row first: ฿750 is owed now, so the
+      // ฿900 payment is refused whole (more than is open) and nothing is paid.
+      expect(paid, JSON.stringify(paid)).toMatchObject({ ok: false, open: thb(750) });
       expectLate(o.orderId, rentalId, thb(150));
-      expect(await money(o.orderId)).toMatchObject({ balance: -thb(150), credit: thb(150) });
+      expect(await money(o.orderId)).toMatchObject({ balance: thb(750), credit: 0 });
     } else {
+      // The payment first: the change, built with no money on the late
+      // charge, is refused and nothing of it is stored.
+      expect(paid, JSON.stringify(paid)).toMatchObject({ ok: true });
       expect(["difference_needed", "try_again"]).toContain(changed.reason);
       expectLate(o.orderId, rentalId, thb(300));
       expect(await money(o.orderId)).toMatchObject({ balance: 0, credit: 0 });
