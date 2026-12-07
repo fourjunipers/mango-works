@@ -1149,3 +1149,116 @@ describe("N5: a waiver through Edit return time when the late charges already ne
     expect((await money(o.orderId)).credit).toBe(credit);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Fable's review of PR 160 (at 17958ac), blocking: a bike that is not first
+// on its order. The database stores a return's difference against the
+// return's own rentals (the one named first, then its extras), so the lines
+// taken back must be numbered by that group, never by the whole order.
+
+describe("a bike that is not first on its order, with money on its late charge (review of PR 160)", () => {
+  /** What one rental's late charges come to: late_charged, else its return's charge when not void. */
+  function lateOf(orderId: string, rentalId: string) {
+    const r = rental(rentalId);
+    if (r.late_charged !== null) return r.late_charged;
+    const own = charges(orderId).find((c) => c.id === r.return_charge_id);
+    return own && own.status !== "void" ? Number(own.total) : 0;
+  }
+
+  /** The rentals the lines of the order's latest difference charge are stored against. */
+  function lastDifferenceRentals(orderId: string) {
+    return JSON.parse(
+      run(
+        `select coalesce(json_agg(distinct l.rental_id), '[]')::text from platform.order_lines l
+         where l.charge_id = (select c.id from platform.order_charges c
+           where c.order_id = '${orderId}' and c.kind = 'difference' order by c.seq desc limit 1);`,
+      ),
+    ) as string[];
+  }
+
+  /**
+   * One order, two bikes at ฿300 a day for two days (and a ฿20-a-day helmet
+   * on the second when asked), each returned a day late, everything paid.
+   */
+  async function twoBikes(more: { helmet?: boolean } = {}) {
+    const t = lateTimes(30 * MIN);
+    const lines: Line[] = [
+      { product: bike.id, start: t.start, end: t.end },
+      { product: bike.id, start: t.start, end: t.end },
+    ];
+    if (more.helmet) lines.push({ product: helmet, start: t.start, end: t.end, parent: 1 });
+    const o = await book(lines);
+    await pickUp(o.orderId);
+    for (const id of o.rentalIds.slice(0, 2)) {
+      const back = await returnAt(o.orderId, id, t.back, "owner");
+      expect(back.answer, JSON.stringify(back)).toMatchObject({ ok: true });
+    }
+    await pay(o.orderId, (await money(o.orderId)).balance);
+    const [first, second] = o.rentalIds;
+    expect(lateOf(o.orderId, first)).toBe(thb(300));
+    expect(lateOf(o.orderId, second)).toBe(more.helmet ? thb(320) : thb(300));
+    return { o, t, first, second };
+  }
+
+  it("the second bike's ฿300 changed to ฿150: a difference of −฿150 on that bike, ฿150 credit, the first bike untouched", async () => {
+    const { o, first, second } = await twoBikes();
+    const { built, answer } = await changeLate(o.orderId, second, thb(150), "Agreed");
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ current: thb(300), amount: thb(150), difference: -thb(150) });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateOf(o.orderId, second)).toBe(thb(150));
+    expect(lateOf(o.orderId, first)).toBe(thb(300));
+    expect(lastDifferenceRentals(o.orderId)).toEqual([second]);
+    expect(await money(o.orderId)).toMatchObject({ credit: thb(150) });
+  });
+
+  it("the second bike's return time edited to on time, with money on its late charge: −฿300 on that bike, ฿300 credit", async () => {
+    const { o, t, first, second } = await twoBikes();
+    const { built, answer } = await editReturnAt(o.orderId, second, new Date(t.end.getTime() - MIN), "owner");
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateOf(o.orderId, second)).toBe(0);
+    expect(lateOf(o.orderId, first)).toBe(thb(300));
+    expect(lastDifferenceRentals(o.orderId)).toEqual([second]);
+    expect(await money(o.orderId)).toMatchObject({ credit: thb(300) });
+  });
+
+  it("bike, bike and a helmet on the second bike: its ฿320 changed to ฿160, the lines on the bike and its helmet", async () => {
+    const { o, first, second } = await twoBikes({ helmet: true });
+    const { built, answer } = await changeLate(o.orderId, second, thb(160));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ current: thb(320), max: thb(320), amount: thb(160) });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateOf(o.orderId, second)).toBe(thb(160));
+    expect(lateOf(o.orderId, first)).toBe(thb(300));
+    expect(lastDifferenceRentals(o.orderId).sort()).toEqual([second, o.rentalIds[2]].sort());
+    expect(await money(o.orderId)).toMatchObject({ credit: thb(160) });
+  });
+
+  it("a second change on the second bike: ฿150, then ฿200 (฿100 credit)", async () => {
+    const { o, first, second } = await twoBikes();
+    const one = await changeLate(o.orderId, second, thb(150));
+    expect(one.answer, JSON.stringify(one)).toMatchObject({ ok: true });
+    const two = await changeLate(o.orderId, second, thb(200));
+    expect(two.answer, JSON.stringify(two)).toMatchObject({ ok: true });
+    expect(lateOf(o.orderId, second)).toBe(thb(200));
+    expect(lateOf(o.orderId, first)).toBe(thb(300));
+    expect(lastDifferenceRentals(o.orderId)).toEqual([second]);
+    expect(await money(o.orderId)).toMatchObject({ credit: thb(100) });
+  });
+
+  it("a waiver on the second bike: ฿0 with its reason on the difference, ฿300 credit", async () => {
+    const { o, first, second } = await twoBikes();
+    const { built, answer } = await changeLate(o.orderId, second, 0, "Our mistake");
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(lateOf(o.orderId, second)).toBe(0);
+    expect(lateOf(o.orderId, first)).toBe(thb(300));
+    expect(live(o.orderId).filter((c) => c.kind === "difference").at(-1)?.snapshot).toMatchObject({
+      waived: true,
+      reason: "Our mistake",
+    });
+    expect(lastDifferenceRentals(o.orderId)).toEqual([second]);
+    expect(await money(o.orderId)).toMatchObject({ credit: thb(300) });
+  });
+});
