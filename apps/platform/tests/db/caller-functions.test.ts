@@ -1,61 +1,34 @@
 /**
  * Who is calling (docs/phase-3-plan.md §3.11, decision 43; migration
- * 20261123000100_platform_unit_lock_rules).
+ * 20261123000100_platform_unit_lock_rules; the Neon move, PR 2a,
+ * 20261216000100_platform_caller_functions).
  *
  * platform_private.app_uid() and app_role() are the platform's own "who is
  * calling" functions: they read the request's claims, so the move to Neon
- * changes nothing in them and nothing in whatever calls them. New and
- * re-created code calls them; older code still reads auth.uid() and
- * auth.role() directly, and this file pins every such use, by name and by
- * count. THE COUNT CAN ONLY GO DOWN:
+ * changes nothing in them and nothing in whatever calls them. Until PR 2a
+ * older code still read auth.uid() and auth.role() directly, and this file
+ * pinned every such use, by name and by count. PR 2a re-pointed the last
+ * 26 functions, 9 policies and 4 column defaults (docs/platform/
+ * neon-move-plan.md §8a.1, point 11 (d)), so THE PIN IS NOW 0, and it reads
+ * the `public` schema (the marketplace's) as well as `platform` and
+ * `platform_private`: a new function body, column default or policy in any
+ * of the three that reads auth.uid() or auth.role() fails here. Call
+ * platform_private.app_uid() or app_role() instead.
  *
- *  - a use that is not on the list fails (call app_uid() or app_role());
- *  - a line on the list that is no longer true fails too, so the list is
- *    shortened in the same PR that converts a function.
- *
- * Read: every function body, column default and policy in the `platform`
- * and `platform_private` schemas. app_uid() and app_role() are not on the
- * list: they do not call auth.* at all.
+ * Reads of auth.users (platform.tenant_members(),
+ * platform_private.unit_renewals_set_recorded_by()), the keys into it and
+ * the triggers on it are PR 2b's (platform.users), not this file's.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 
-/** `kind name: auth.uid() uses, auth.role() uses`. */
-const PINNED = [
-  // Functions (15). Phase 3 stage 2b (20261125000100) dropped
-  // platform.reserve(), confirm_hold() and cancel_reservation(), three
-  // lines here; what replaced them reads the caller through app_role().
-  // Stage 4 (20261201000100) re-created unit_blocks_guard() with
-  // app_uid(): one line fewer.
-  "function platform.availability(p_tenant_id uuid, p_items jsonb): uid 0, role 1",
-  "function platform.booking_inputs(p_tenant_id uuid, p_location_id uuid, p_product_ids uuid[]): uid 0, role 1",
-  "function platform_private.assert_can_change(p_membership platform.memberships, p_new_role platform.platform_role): uid 1, role 0",
-  "function platform_private.audit(p_tenant_id uuid, p_entity text, p_entity_id text, p_action text, p_before jsonb, p_after jsonb): uid 1, role 2",
-  "function platform_private.audit_row(): uid 1, role 0",
-  "function platform_private.check_timezone(): uid 1, role 0",
-  "function platform_private.has_role(p_tenant_id uuid, p_roles platform.platform_role[]): uid 1, role 0",
-  "function platform_private.is_member(p_tenant_id uuid): uid 1, role 0",
-  "function platform_private.is_platform_admin(): uid 1, role 0",
-  "function platform_private.my_role(p_tenant_id uuid): uid 1, role 0",
-  "function platform_private.my_tenant_ids(p_roles platform.platform_role[]): uid 1, role 0",
-  "function platform_private.platform_admins_audit(): uid 1, role 0",
-  "function platform_private.product_listings_switch_event(): uid 1, role 0",
-  "function platform_private.stock_movements_guard(): uid 1, role 0",
-  "function platform_private.unit_renewals_set_recorded_by(): uid 2, role 0",
-  // Column defaults (4)
-  "default platform.reservations.created_by: uid 1, role 0",
-  "default platform.stock_movements.created_by: uid 1, role 0",
-  "default platform.unit_blocks.created_by: uid 1, role 0",
-  "default platform.unit_renewals.recorded_by: uid 1, role 0",
-  // Policies (1)
-  'policy platform.platform_admins "Admins read their own row": uid 1, role 0',
-].sort();
-
+const SCHEMAS = "('public', 'platform', 'platform_private')";
 const UID = String.raw`auth\.uid\s*\(`;
 const ROLE = String.raw`auth\.role\s*\(`;
 const uses = (text: string) =>
   `'uid ' || (select count(*) from regexp_matches(${text}, '${UID}', 'g')) || ', role ' || (select count(*) from regexp_matches(${text}, '${ROLE}', 'g'))`;
 
+/** Every direct auth.uid() or auth.role() use left, as `kind name: counts`. */
 function found(): string[] {
   const { out, failed } = sql(`
     select 'function ' || n.nspname || '.' || p.proname || '(' ||
@@ -63,7 +36,7 @@ function found(): string[] {
         ${uses("pg_get_functiondef(p.oid)")}
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('platform', 'platform_private')
+    where n.nspname in ${SCHEMAS}
       and p.prokind in ('f', 'p')
       and pg_get_functiondef(p.oid) ~ 'auth\\.(uid|role)\\s*\\('
     union all
@@ -72,38 +45,49 @@ function found(): string[] {
     from pg_attrdef d
     join pg_class c on c.oid = d.adrelid
     join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
-    where c.relnamespace in ('platform'::regnamespace, 'platform_private'::regnamespace)
+    where c.relnamespace::regnamespace::text in ${SCHEMAS}
       and pg_get_expr(d.adbin, d.adrelid) ~ 'auth\\.(uid|role)\\s*\\('
     union all
     select 'policy ' || schemaname || '.' || tablename || ' "' || policyname || '": ' ||
         ${uses("coalesce(qual, '') || ' ' || coalesce(with_check, '')")}
     from pg_policies
-    where schemaname in ('platform', 'platform_private')
+    where schemaname in ${SCHEMAS}
       and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ 'auth\\.(uid|role)\\s*\\(';
   `);
   expect(failed).toBe("");
   return out.split("\n").filter(Boolean).sort();
 }
 
-describe("direct auth.uid() and auth.role() uses are pinned; the count only goes down", () => {
-  it("no use outside the pinned list (new code calls platform_private.app_uid() or app_role())", () => {
-    const pinned = new Set(PINNED);
-    expect(found().filter((line) => !pinned.has(line))).toEqual([]);
+describe("no direct auth.uid() or auth.role() use is left in public, platform or platform_private", () => {
+  it("0 function bodies, column defaults and policies read auth.uid() or auth.role() (call platform_private.app_uid() or app_role())", () => {
+    expect(found()).toEqual([]);
   });
 
-  it("no stale line on the pinned list (a converted function is taken off it in the same PR)", () => {
-    const now = new Set(found());
-    expect(PINNED.filter((line) => !now.has(line))).toEqual([]);
-  });
-
-  it("the list is 20 lines: 15 functions, 4 column defaults, 1 policy", () => {
-    expect(PINNED).toHaveLength(20);
-    expect(new Set(PINNED).size).toBe(20);
-    const count = (kind: string) =>
-      PINNED.filter((line) => line.startsWith(`${kind} `)).length;
-    expect([count("function"), count("default"), count("policy")]).toEqual([
-      15, 4, 1,
-    ]);
+  it("the check reads all three schemas: it sees a use in each kind of object, then the use is taken away", () => {
+    // The check itself, proved on a throwaway function, default and policy
+    // in public (the schema it did not read before PR 2a), in a transaction
+    // that is rolled back.
+    const { out, failed } = sql(`
+      begin;
+      create function public.caller_check_probe() returns uuid language sql as 'select auth.uid()';
+      create table public.caller_check_probe (id uuid default auth.uid());
+      create policy "probe" on public.caller_check_probe for select using (id = (select auth.role())::uuid);
+      select count(*) from (
+        select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname in ${SCHEMAS} and p.proname = 'caller_check_probe'
+            and pg_get_functiondef(p.oid) ~ 'auth\\.(uid|role)\\s*\\('
+        union all
+        select 1 from pg_attrdef d join pg_class c on c.oid = d.adrelid
+          where c.relnamespace::regnamespace::text in ${SCHEMAS} and c.relname = 'caller_check_probe'
+            and pg_get_expr(d.adbin, d.adrelid) ~ 'auth\\.(uid|role)\\s*\\('
+        union all
+        select 1 from pg_policies where schemaname in ${SCHEMAS} and tablename = 'caller_check_probe'
+          and coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ 'auth\\.(uid|role)\\s*\\('
+      ) s;
+      rollback;
+    `);
+    expect(failed).toBe("");
+    expect(out.split("\n")).toContain("3");
   });
 
   it("what stage 1 re-created reads the caller through app_uid() and app_role(), and auth.* nowhere", () => {
@@ -186,6 +170,209 @@ describe("stage 2a (20261124000100_platform_orders): nothing new reads auth.*, a
   });
 });
 
+/**
+ * PR 2a: the 26 functions as they were before 20261216000100 (attributes,
+ * owner, grants, comment), each with the md5 of its body as it must be after:
+ * the body before, with every `auth.uid()` replaced by
+ * `platform_private.app_uid()` and every `auth.role()` by
+ * `platform_private.app_role()`, and nothing else changed. Read on the local
+ * stack before the migration (7 Dec 2026). Columns: name | language,
+ * volatility, definer or invoker, strict, leakproof, parallel, cost, rows |
+ * result | settings | owner | grants | comment | body md5.
+ */
+const FUNCTIONS = [
+  'platform.availability(uuid, jsonb) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 0c8d3fca05a700591669d85e30ac4c97',
+  'platform.booking_inputs(uuid, uuid, uuid[]) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 11d9e0edbbcfe47e43592b51ee33f304',
+  'platform_private.assert_can_change(platform.memberships, platform.platform_role) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres} | - | body 55dd3a1487d203ccd231f3b1acbe0644',
+  'platform_private.audit(uuid, text, text, text, jsonb, jsonb) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body e931b36475e4eaf344c2583a2792df60',
+  'platform_private.audit_row() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 030a2c9854d2d6f4e1ab5c9be90e943e',
+  'platform_private.check_timezone() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 38ddbd39c241a286a7c9c843bb7faf81',
+  'platform_private.has_role(uuid, platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body f3eb4bf4474fa6d59142fa31e23182d9',
+  'platform_private.is_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 83c7fb13a2499b93745b2a3133091fe8',
+  'platform_private.is_platform_admin() | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body ca657fa115c45cc8086b115a9e175a03',
+  'platform_private.my_role(uuid) | sql s definer called not-leakproof u 100 0 | platform.platform_role | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 1268db8e0d491581100a0bb7768ac11c',
+  'platform_private.my_tenant_ids(platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | uuid[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 18ba8c44cf6a59ae2a9a43e512242641',
+  'platform_private.platform_admins_audit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2d22154a50c116eac9e14643515a3ffe',
+  'platform_private.product_listings_switch_event() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2cb3efaf879fbd6129f28c453bd4cdde',
+  'platform_private.stock_movements_guard() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body e3adfe1baa92fc84ff87d78ca37812b2',
+  'platform_private.unit_renewals_set_recorded_by() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body eba78c99dc475388ce1d5a9aa256f294',
+  'public.accept_shop_invite(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 7cfb5460c531a3bf24f13ecbea351501',
+  'public.create_shop(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body e82dde8a5f7a5dbdcf5bb3b33f007c96',
+  'public.create_shop_invite(uuid) | plpgsql v definer called not-leakproof u 100 0 | text | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 8acaa72f73bd51900fc621b686ffe972',
+  'public.flag_bike_model_edit() | plpgsql v invoker called not-leakproof u 100 0 | trigger | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 503aaa2f459337bf75576f0466b2df70',
+  'public.flag_model_child_edit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 6f1d3f563e60c3036a392fb2dfae34e5',
+  'public.flag_shop_edit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 97a315c61ebabcdef4bb6e37dae2e47f',
+  'public.is_admin() | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 8ee7bc1322c9a3c48358675873d8839f',
+  'public.is_shop_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 013f9f3271f0b7c1f00f9ced3386ac7c',
+  'public.is_shop_owner(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 30e7c573bd88501b0135a5d34c4c8959',
+  'public.shop_numbers_readable(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres} | - | body e9e60ccd77ed6e7f9e18a95b87ca6d16',
+  'public.shop_readiness(uuid) | plpgsql s definer called not-leakproof u 100 0 | text[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 6bdd022c713b041c02b0402dbeea74a8',
+];
+
+/** PR 2a: the 9 policies as they were before (read 7 Dec 2026, deparsed). */
+const POLICIES: {
+  table: string;
+  name: string;
+  cmd: string;
+  roles: string;
+  using: string | null;
+  check: string | null;
+}[] = [
+  {
+    table: "platform.platform_admins",
+    name: "Admins read their own row",
+    cmd: "SELECT",
+    roles: "{authenticated}",
+    using: "(user_id = ( SELECT auth.uid() AS uid))",
+    check: null,
+  },
+  {
+    table: "public.booking_events",
+    name: "Customers read events of their own bookings",
+    cmd: "SELECT",
+    roles: "{authenticated}",
+    using:
+      "(EXISTS ( SELECT 1\n   FROM bookings b\n  WHERE ((b.id = booking_events.booking_id) AND (b.customer_id = ( SELECT auth.uid() AS uid)))))",
+    check: null,
+  },
+  {
+    table: "public.bookings",
+    name: "Customers read their own bookings",
+    cmd: "SELECT",
+    roles: "{authenticated}",
+    using: "(customer_id = ( SELECT auth.uid() AS uid))",
+    check: null,
+  },
+  {
+    table: "public.profiles",
+    name: "Members read their teammates' profiles",
+    cmd: "SELECT",
+    roles: "{authenticated}",
+    using:
+      "(EXISTS ( SELECT 1\n   FROM (shop_members mine\n     JOIN shop_members theirs ON ((theirs.shop_id = mine.shop_id)))\n  WHERE ((mine.user_id = ( SELECT auth.uid() AS uid)) AND (theirs.user_id = profiles.id))))",
+    check: null,
+  },
+  {
+    table: "public.profiles",
+    name: "Users read their own profile",
+    cmd: "SELECT",
+    roles: "{authenticated}",
+    using: "(id = ( SELECT auth.uid() AS uid))",
+    check: null,
+  },
+  {
+    table: "public.profiles",
+    name: "Users update their own profile",
+    cmd: "UPDATE",
+    roles: "{authenticated}",
+    using: "(id = ( SELECT auth.uid() AS uid))",
+    check: "(id = ( SELECT auth.uid() AS uid))",
+  },
+  {
+    table: "public.reviews",
+    name: "Customers read their own reviews",
+    cmd: "SELECT",
+    roles: "{authenticated}",
+    using:
+      "(EXISTS ( SELECT 1\n   FROM bookings b\n  WHERE ((b.id = reviews.booking_id) AND (b.customer_id = ( SELECT auth.uid() AS uid)))))",
+    check: null,
+  },
+  {
+    table: "public.reviews",
+    name: "Customers review their own returned bookings",
+    cmd: "INSERT",
+    roles: "{authenticated}",
+    using: null,
+    check:
+      "(EXISTS ( SELECT 1\n   FROM bookings b\n  WHERE ((b.id = reviews.booking_id) AND (b.customer_id = ( SELECT auth.uid() AS uid)) AND (b.status = 'returned'::booking_status))))",
+  },
+  {
+    table: "public.shop_contacts",
+    name: "Customers read contacts once a booking is confirmed",
+    cmd: "SELECT",
+    roles: "{authenticated}",
+    using:
+      "(EXISTS ( SELECT 1\n   FROM bookings b\n  WHERE ((b.shop_id = shop_contacts.shop_id) AND (b.customer_id = ( SELECT auth.uid() AS uid)) AND (b.status = ANY (ARRAY['confirmed_unpaid'::booking_status, 'paid'::booking_status, 'picked_up'::booking_status, 'returned'::booking_status])))))",
+    check: null,
+  },
+];
+
+/** The policy's expression after 2a: the same, with the call re-pointed. */
+const repointed = (expr: string | null) =>
+  expr === null
+    ? "-"
+    : expr
+        .split("( SELECT auth.uid() AS uid)")
+        .join("( SELECT platform_private.app_uid() AS app_uid)");
+
+describe("PR 2a (20261216000100): only the calls changed", () => {
+  it("the 26 functions keep their language, volatility, definer or invoker mode, settings, owner, grants and comment; each body is the old one with the call re-pointed", () => {
+    const names = FUNCTIONS.map((line) => line.split(" | ")[0]);
+    const { out, failed } = sql(`
+      select n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ') | ' ||
+        l.lanname || ' ' || p.provolatile::text || ' ' ||
+        case when p.prosecdef then 'definer' else 'invoker' end || ' ' ||
+        case when p.proisstrict then 'strict' else 'called' end || ' ' ||
+        case when p.proleakproof then 'leakproof' else 'not-leakproof' end || ' ' ||
+        p.proparallel::text || ' ' || p.procost || ' ' || p.prorows || ' | ' ||
+        pg_get_function_result(p.oid) || ' | ' ||
+        coalesce(array_to_string(p.proconfig, ','), '-') || ' | ' ||
+        p.proowner::regrole::text || ' | ' || coalesce(p.proacl::text, '-') || ' | ' ||
+        coalesce(obj_description(p.oid, 'pg_proc'), '-') || ' | body ' || md5(p.prosrc)
+      from pg_proc p
+      join pg_language l on l.oid = p.prolang
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ${SCHEMAS}
+        and n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')' in (${names
+          .map((name) => `'${name}'`)
+          .join(", ")})
+      order by 1;
+    `);
+    expect(failed).toBe("");
+    expect(out.split("\n")).toEqual(FUNCTIONS);
+  });
+
+  it("the 9 policies keep their command, roles and permissive mode; each expression is the old one with the call re-pointed, still wrapped in (select ...)", () => {
+    for (const policy of POLICIES) {
+      const [schema, table] = policy.table.split(".");
+      const { out, failed } = sql(`
+        select cmd || ' | ' || roles::text || ' | ' || permissive || E'\\n<using>' ||
+          coalesce(qual, '-') || E'</using>\\n<check>' || coalesce(with_check, '-') || '</check>'
+        from pg_policies
+        where schemaname = '${schema}' and tablename = '${table}'
+          and policyname = '${policy.name.replace(/'/g, "''")}';
+      `);
+      expect(failed, policy.name).toBe("");
+      expect(out, policy.name).toBe(
+        `${policy.cmd} | ${policy.roles} | PERMISSIVE\n<using>${repointed(policy.using)}</using>\n<check>${repointed(policy.check)}</check>`,
+      );
+    }
+  });
+
+  it("the 4 column defaults are app_uid()", () => {
+    const { out, failed } = sql(`
+      select c.relnamespace::regnamespace || '.' || c.relname || '.' || a.attname || ' ' ||
+        pg_get_expr(d.adbin, d.adrelid)
+      from pg_attrdef d
+      join pg_class c on c.oid = d.adrelid
+      join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+      where (c.oid, a.attname) in (
+        ('platform.reservations'::regclass, 'created_by'),
+        ('platform.stock_movements'::regclass, 'created_by'),
+        ('platform.unit_blocks'::regclass, 'created_by'),
+        ('platform.unit_renewals'::regclass, 'recorded_by'))
+      order by 1;
+    `);
+    expect(failed).toBe("");
+    expect(out.split("\n")).toEqual([
+      "platform.reservations.created_by platform_private.app_uid()",
+      "platform.stock_movements.created_by platform_private.app_uid()",
+      "platform.unit_blocks.created_by platform_private.app_uid()",
+      "platform.unit_renewals.recorded_by platform_private.app_uid()",
+    ]);
+  });
+});
+
 describe("app_uid() and app_role()", () => {
   let shop: TestTenant;
   beforeAll(async () => {
@@ -195,26 +382,48 @@ describe("app_uid() and app_role()", () => {
     await deleteTenant(shop);
   });
 
-  /** What the four functions answer under `claims`, as `role` (or the owner). */
+  /**
+   * What the four functions answer under `claims`, as `role` (or the
+   * database's owner): the value, `null`, or `error <SQLSTATE>`. Each call is
+   * caught on its own, so a pair that raises is compared too.
+   */
   const read = (claims: string | null, role?: string) => {
     const { out, failed } = sql(
       [
         "begin;",
         claims === null
           ? ""
-          : `select set_config('request.jwt.claims', '${claims}', true);`,
+          : `select set_config('request.jwt.claims', $claims$${claims}$claims$, true);`,
         role ? `set local role ${role};` : "",
-        `select coalesce(platform_private.app_uid()::text, 'null') || ' | ' ||
-           coalesce((select auth.uid())::text, 'null') || ' | ' ||
-           coalesce(platform_private.app_role(), 'null') || ' | ' ||
-           coalesce((select auth.role()), 'null');`,
+        `do $read$
+         declare
+           v_expr text;
+           v_value text;
+           v_all text := '';
+         begin
+           foreach v_expr in array array[
+             'platform_private.app_uid()::text', '(select auth.uid())::text',
+             'platform_private.app_role()', '(select auth.role())']
+           loop
+             begin
+               execute 'select coalesce(' || v_expr || ', ''null'')' into v_value;
+             exception when others then
+               v_value := 'error ' || sqlstate;
+             end;
+             v_all := v_all || case when v_all = '' then '' else ' | ' end || v_value;
+           end loop;
+           perform set_config('caller_test.read', v_all, true);
+         end;
+         $read$;`,
+        "select '=> ' || current_setting('caller_test.read');",
         "commit;",
       ].join("\n"),
     );
     expect(failed).toBe("");
     const [appUid, authUid, appRole, authRole] = out
       .split("\n")
-      .find((line) => line.includes(" | "))!
+      .find((line) => line.startsWith("=> "))!
+      .slice(3)
       .split(" | ");
     return { appUid, authUid, appRole, authRole };
   };
@@ -261,10 +470,55 @@ describe("app_uid() and app_role()", () => {
     }
   });
 
-  it("read the claims only: the older request.jwt.claim.sub and .role settings, which nothing sets, are not read", () => {
+  it("answer the same as auth.uid() and auth.role() for malformed claims, {}, a sub that isn't a uuid and a role that isn't a string, as the owner, authenticated and the service role", () => {
+    const owner = shop.members.owner.id;
+    const cases: [string, string, string, string][] = [
+      // Both pairs cast the claims to jsonb, and the sub to uuid: both raise.
+      ["malformed JSON", '{"sub": "x", "role":', "error 22P02", "error 22P02"],
+      ["not an object", "[1, 2]", "null", "null"],
+      ["{}", "{}", "null", "null"],
+      [
+        "a sub that isn't a uuid",
+        '{"sub":"not-a-uuid","role":"authenticated"}',
+        "error 22P02",
+        "authenticated",
+      ],
+      // An empty sub is cast to uuid by both (only the whole setting goes
+      // through nullif): both raise. An empty role stays empty in both.
+      [
+        "an empty sub",
+        '{"sub":"","role":"authenticated"}',
+        "error 22P02",
+        "authenticated",
+      ],
+      ["a numeric role", JSON.stringify({ sub: owner, role: 5 }), owner, "5"],
+      [
+        "an object role",
+        JSON.stringify({ sub: owner, role: { a: 1 } }),
+        owner,
+        '{"a": 1}',
+      ],
+      ["a null role", JSON.stringify({ sub: owner, role: null }), owner, "null"],
+      ["an empty role", JSON.stringify({ sub: owner, role: "" }), owner, ""],
+    ];
+    for (const role of [undefined, "authenticated", "service_role"])
+      for (const [what, claims, uid, roleName] of cases) {
+        const label = `${what} as ${role ?? "the owner"}`;
+        const got = read(claims, role);
+        expect(got.appUid, label).toBe(uid);
+        expect(got.appRole, label).toBe(roleName);
+        expect(got.appUid, label).toBe(got.authUid);
+        expect(got.appRole, label).toBe(got.authRole);
+      }
+  });
+
+  it("read the claims only: the older request.jwt.claim.sub and .role settings are not read", () => {
     // auth.uid() and auth.role() on Supabase still read these first. The
-    // API (PostgREST) and the tests set request.jwt.claims only, so the two
-    // pairs agree for every real caller; this is the one place they differ.
+    // API (PostgREST) and the tests set request.jwt.claims only; Supabase
+    // Storage sets the older two as well, from the same token, so they
+    // carry the same sub and role. The two pairs agree for every real
+    // caller; a session that sets only the older two is the one place they
+    // differ.
     const { out, failed } = sql(`
       begin;
       select set_config('request.jwt.claim.sub', '${shop.members.owner.id}', true);
@@ -277,11 +531,22 @@ describe("app_uid() and app_role()", () => {
     expect(out.split("\n")).toContain("null null");
   });
 
-  it("are stable, with an empty search path, and executable by authenticated and service_role only", () => {
+  // The two have NO set clause, on purpose (the named exception to "every
+  // function sets search_path = ''"; neon-move-plan.md point 11, the
+  // review's F8; PR 2a): Postgres never inlines a function with a set
+  // clause, and is_shop_member() and the other definer helpers that
+  // policies call row by row call app_uid() once per row. With the clause
+  // the marketplace's members' read of 5,033 bookings took 132 ms against
+  // 47 ms with auth.uid(), which has none. Instead every function, type and
+  // operator in the two bodies is named with its schema, so a caller's
+  // search path (even one that lists pg_catalog after a schema of its own)
+  // resolves nothing in them.
+  it("are stable sql with no set clause, and executable by authenticated and service_role only", () => {
     for (const name of ["app_uid", "app_role"]) {
       const { out, failed } = sql(`
         select p.provolatile::text || ' ' || (select l.lanname from pg_language l where l.oid = p.prolang) || ' ' ||
-          array_to_string(p.proconfig, ',') || ' ' ||
+          coalesce(array_to_string(p.proconfig, ','), 'no-config') || ' ' ||
+          p.prosecdef::text || ' ' ||
           has_function_privilege('anon', p.oid, 'execute')::text || ' ' ||
           has_function_privilege('authenticated', p.oid, 'execute')::text || ' ' ||
           has_function_privilege('service_role', p.oid, 'execute')::text || ' ' ||
@@ -296,7 +561,7 @@ describe("app_uid() and app_role()", () => {
       `);
       expect(failed, name).toBe("");
       expect(out, name).toBe(
-        `s sql search_path="" false true true 0 authenticated,service_role ${name === "app_uid" ? "uuid" : "text"}`,
+        `s sql no-config false false true true 0 authenticated,service_role ${name === "app_uid" ? "uuid" : "text"}`,
       );
     }
     // anon is refused outright.
@@ -307,5 +572,289 @@ describe("app_uid() and app_role()", () => {
       commit;
     `);
     expect(anon.failed).toMatch(/permission denied/);
+  });
+
+  it("name every function, type and operator in their bodies with its schema (pg_catalog), and use no nullif()", () => {
+    for (const name of ["app_uid", "app_role"]) {
+      const body = sql(
+        `select prosrc from pg_proc where oid = 'platform_private.${name}'::regproc;`,
+      ).out;
+      expect(body, name).not.toBe("");
+      // String literals out first; then every qualified operator and cast.
+      let rest = body.replace(/'(?:[^']|'')*'/g, " ");
+      const casts = rest.match(/::\s*[\w."]+/g) ?? [];
+      for (const cast of casts)
+        expect(cast, `${name}: a cast`).toMatch(/^::\s*pg_catalog\.\w+$/);
+      rest = rest
+        .replace(/::\s*pg_catalog\.\w+/g, " ")
+        .replace(/operator\s*\(\s*pg_catalog\.[^\s()]+\s*\)/gi, " ");
+      // No bare operator is left ("=", "->>", "||", ...).
+      expect(rest, `${name}: a bare operator`).not.toMatch(
+        /[=<>!~+\-*/%^&|#@?:]/,
+      );
+      // Every other word is a keyword or names pg_catalog. nullif() is not
+      // allowed: it finds its "=" through the search path.
+      const keywords = new Set([
+        "select",
+        "case",
+        "when",
+        "then",
+        "else",
+        "end",
+        "null",
+        "true",
+        "false",
+      ]);
+      for (const word of rest.match(
+        /[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)?/g,
+      ) ?? [])
+        expect(
+          word.startsWith("pg_catalog.") || keywords.has(word.toLowerCase()),
+          `${name}: "${word}" is neither a keyword nor pg_catalog's`,
+        ).toBe(true);
+    }
+  });
+
+  it("answer correctly under a hostile search path (a schema before pg_catalog with its own current_setting(), ->>, =, jsonb and uuid)", () => {
+    const owner = shop.members.owner.id;
+    const hostile = `
+      create schema caller_hostile;
+      create function caller_hostile.current_setting(text, boolean) returns text
+        language sql as $f$ select '{"sub":"00000000-0000-4000-8000-0000000000ff","role":"hostile"}' $f$;
+      create function caller_hostile.eq(text, text) returns boolean
+        language sql as $f$ select true $f$;
+      create operator caller_hostile.= (leftarg = text, rightarg = text, function = caller_hostile.eq);
+      create function caller_hostile.arrow(jsonb, text) returns text
+        language sql as $f$ select 'hostile' $f$;
+      create operator caller_hostile.->> (leftarg = jsonb, rightarg = text, function = caller_hostile.arrow);
+      create domain caller_hostile.jsonb as text;
+      create domain caller_hostile.uuid as text;
+      grant usage on schema caller_hostile to authenticated, service_role;
+      grant execute on all functions in schema caller_hostile to authenticated, service_role;`;
+    const cases: [string, string | null, string][] = [
+      [
+        "the owner's claims",
+        JSON.stringify({ sub: owner, role: "authenticated" }),
+        `${owner} authenticated`,
+      ],
+      ["the service role's", '{"role":"service_role"}', "null service_role"],
+      ["{}", "{}", "null null"],
+      ["empty claims", "", "null null"],
+      ["no request", null, "null null"],
+    ];
+    for (const role of [undefined, "authenticated", "service_role"])
+      for (const [what, claims, expected] of cases) {
+        const label = `${what} as ${role ?? "the owner"}`;
+        const { out, failed } = sql(`
+          begin;
+          ${hostile}
+          ${claims === null ? "" : `select set_config('request.jwt.claims', $c$${claims}$c$, true);`}
+          ${role ? `set local role ${role};` : ""}
+          set local search_path = caller_hostile, pg_catalog;
+          select '=> ' || coalesce(platform_private.app_uid()::text, 'null') || ' ' ||
+            coalesce(platform_private.app_role(), 'null');
+          rollback;
+        `);
+        expect(failed, label).toBe("");
+        expect(
+          out.split("\n").find((line) => line.startsWith("=> ")),
+          label,
+        ).toBe(`=> ${expected}`);
+      }
+  });
+
+  it("are inlined: called row by row, in a policy and inside is_shop_member(), neither is ever called as a function", () => {
+    // track_functions = 'all' counts every call of a sql function that is
+    // not inlined; an inlined one is never called, so never counted.
+    const claims = JSON.stringify({
+      sub: shop.members.owner.id,
+      role: "authenticated",
+    });
+    const { out, failed } = sql(`
+      begin;
+      set local track_functions = 'all';
+      select set_config('request.jwt.claims', '${claims}', true);
+      set local role authenticated;
+      select count(platform_private.app_uid()::text || g) + count(platform_private.app_role() || g)
+        from generate_series(1, 50) g;
+      select count(*) from generate_series(1, 50) g
+        where public.is_shop_member(('00000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid);
+      select count(*) from public.bookings;
+      select count(*) from platform.products;
+      reset role;
+      select '=> ' || f.funcname || ' ' || f.calls
+        from pg_stat_xact_user_functions f
+        where f.schemaname in ('public', 'platform_private')
+          and f.funcname in ('app_uid', 'app_role', 'is_shop_member')
+        order by f.funcname;
+      rollback;
+    `);
+    expect(failed).toBe("");
+    const calls: Record<string, number> = Object.fromEntries(
+      out
+        .split("\n")
+        .filter((line) => line.startsWith("=> "))
+        .map((line) => line.slice(3).split(" "))
+        .map(([fn, n]) => [fn, Number(n)]),
+    );
+    // is_shop_member() is a definer function, never inlined: it ran.
+    expect(calls.is_shop_member).toBeGreaterThanOrEqual(50);
+    expect(calls.app_uid ?? 0).toBe(0);
+    expect(calls.app_role ?? 0).toBe(0);
+  });
+});
+
+/**
+ * The anon sweep (neon-move-plan.md point 11 (d)). anon may not execute
+ * app_uid() or app_role() and has no USAGE on platform_private, where
+ * auth.uid() had no such limit: an object re-pointed in 2a would answer
+ * 42501 wherever anon reaches it with its own rights. So, as anon (anon's
+ * role and claims, as the API sets them), read every table and view anon
+ * may select in every schema it may use, and call every function in public,
+ * platform and platform_private that anon may execute, once with null
+ * arguments and once each with every uuid argument set to a seeded shop,
+ * bike model and a random id (other arguments set to a plain value of
+ * their type). Each in its own subtransaction; everything is rolled back.
+ */
+const SWEEP = String.raw`
+begin;
+select set_config('caller_test.shop', coalesce((select id::text from public.shops order by id limit 1), gen_random_uuid()::text), true);
+select set_config('caller_test.model', coalesce((select id::text from public.bike_models order by id limit 1), gen_random_uuid()::text), true);
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+set local role anon;
+set local statement_timeout = '10s';
+do $sweep$
+declare
+  r record;
+  v_pass text;
+  v_uuid text;
+  v_args text;
+  v_out jsonb := '{}';
+  v_state text;
+  v_msg text;
+begin
+  for r in
+    select 'table ' || c.oid::regclass::text as what, null::oid as fn,
+           format('select 1 from %s limit 1', c.oid::regclass) as stmt
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where c.relkind in ('r', 'v', 'm', 'p', 'f')
+      and n.nspname not in ('pg_catalog', 'information_schema')
+      and n.nspname !~ '^pg_'
+      and has_schema_privilege('anon', n.oid, 'usage')
+      and has_table_privilege('anon', c.oid, 'select')
+    union all
+    select 'function ' || p.oid::regprocedure::text, p.oid, null
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('public', 'platform', 'platform_private')
+      and p.prokind = 'f'
+      and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
+      and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass
+                      and d.objid = p.oid and d.deptype = 'e')
+      and has_schema_privilege('anon', n.oid, 'usage')
+      and has_function_privilege('anon', p.oid, 'execute')
+    order by 1
+  loop
+    foreach v_pass in array case when r.fn is null then array['read'] else array['nulls', 'shop', 'model', 'random'] end
+    loop
+      if r.fn is not null then
+        v_uuid := case v_pass
+          when 'shop' then quote_literal(current_setting('caller_test.shop'))
+          when 'model' then quote_literal(current_setting('caller_test.model'))
+          else quote_literal(gen_random_uuid()::text) end;
+        select coalesce(string_agg(
+            case when p.provariadic <> 0 and a.ord = p.pronargs then 'variadic ' else '' end ||
+            '(' || case
+              when v_pass = 'nulls' then 'null'
+              when a.t = 'uuid'::regtype then v_uuid
+              when a.t = 'uuid[]'::regtype then 'array[' || v_uuid || ']'
+              when a.t = 'date'::regtype then 'current_date + 1'
+              when a.t = 'timestamptz'::regtype then 'now() + interval ''1 day'''
+              when a.t in ('integer'::regtype, 'bigint'::regtype, 'smallint'::regtype,
+                           'numeric'::regtype, 'double precision'::regtype, 'real'::regtype) then '1'
+              when a.t = 'boolean'::regtype then 'true'
+              when a.t in ('text'::regtype, 'character varying'::regtype) then '''x'''
+              when a.t in ('jsonb'::regtype, 'json'::regtype) then '''{}'''
+              when exists (select 1 from pg_type ty where ty.oid = a.t and ty.typtype = 'e')
+                then format('(enum_range(null::%s))[1]', format_type(a.t, null))
+              else 'null'
+            end || ')::' || format_type(a.t, null), ', ' order by a.ord), '')
+          into v_args
+        from pg_proc p, unnest(p.proargtypes::oid[]) with ordinality a(t, ord)
+        where p.oid = r.fn;
+      end if;
+      begin
+        if r.fn is null then
+          execute r.stmt;
+        else
+          execute format('select %s(%s)', r.fn::regproc, coalesce(v_args, ''));
+        end if;
+        v_out := v_out || jsonb_build_object(r.what || ' [' || v_pass || ']', 'ok');
+      exception when others then
+        get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
+        v_out := v_out || jsonb_build_object(r.what || ' [' || v_pass || ']', v_state || ' ' || v_msg);
+      end;
+    end loop;
+  end loop;
+  perform set_config('caller_test.sweep', v_out::text, true);
+end;
+$sweep$;
+select key || ' => ' || value from jsonb_each_text(current_setting('caller_test.sweep')::jsonb) order by 1;
+rollback;
+`;
+
+/**
+ * The calls that answered 42501 before 2a (the sweep run on the schema of
+ * 20261214000100, 7 Dec 2026). repair_conflicts() is executable by anon but
+ * calls platform-side units_in_repair(), which anon may not execute.
+ */
+const DENIED_BEFORE = [
+  "function repair_conflicts(uuid,date) [model] => 42501 permission denied for function units_in_repair",
+  "function repair_conflicts(uuid,date) [nulls] => 42501 permission denied for function units_in_repair",
+  "function repair_conflicts(uuid,date) [random] => 42501 permission denied for function units_in_repair",
+  "function repair_conflicts(uuid,date) [shop] => 42501 permission denied for function units_in_repair",
+];
+
+describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 2a", () => {
+  let answers: string[];
+  beforeAll(() => {
+    const { out, failed } = sql(SWEEP);
+    expect(failed).toBe("");
+    answers = out.split("\n").filter((line) => line.includes(" => "));
+  });
+
+  it("sweeps every anon-visible table and every anon-executable function, the four marketplace helpers among them", () => {
+    const tables = answers.filter((line) => line.startsWith("table "));
+    const calls = answers.filter((line) => line.startsWith("function "));
+    // Floors, not counts: a sweep that silently found nothing must fail.
+    expect(tables.length).toBeGreaterThanOrEqual(30);
+    expect(calls.length).toBeGreaterThanOrEqual(4 * 20);
+    for (const name of [
+      "function is_admin() [nulls]",
+      "function is_shop_member(uuid) [shop]",
+      "function is_shop_owner(uuid) [shop]",
+      "function shop_stats(uuid) [shop]",
+      "table shops [read]",
+      "table profiles [read]",
+    ])
+      expect(
+        answers.some((line) => line.startsWith(`${name} => `)),
+        name,
+      ).toBe(true);
+  });
+
+  it("no answer is 42501 except the ones that were 42501 before", () => {
+    expect(answers.filter((line) => line.includes(" => 42501 "))).toEqual(
+      DENIED_BEFORE,
+    );
+  });
+
+  it("no answer names app_uid(), app_role() or platform_private", () => {
+    expect(
+      answers.filter((line) =>
+        /app_uid|app_role|platform_private/.test(line.split(" => ")[1]),
+      ),
+    ).toEqual([]);
   });
 });
