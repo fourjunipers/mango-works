@@ -73,6 +73,28 @@ export function extensionPeriods(input: {
   return edges.slice(0, -1).map((start, i) => ({ start, end: edges[i + 1] }));
 }
 
+/**
+ * The order a rental's period lines are read in for "the last period"
+ * (lastPeriodOf(): what Extend and a late charge carry), latest first and
+ * fully fixed (review of PR 150, S1): the later end, then the later start,
+ * then the line written later, then the greater id. After a swap the closed
+ * booked line and the swap's line share their end; the swap's starts later
+ * (a swap is always strictly inside its period), so it wins, whatever order
+ * the database returns the rows in.
+ */
+export function lastBookedFirst(
+  a: { period_start: string | null; period_end: string | null; created_at: string; id: string },
+  b: { period_start: string | null; period_end: string | null; created_at: string; id: string },
+): number {
+  const at = (v: string | null) => (v === null ? Number.NEGATIVE_INFINITY : Date.parse(v));
+  return (
+    at(b.period_end) - at(a.period_end) ||
+    at(b.period_start) - at(a.period_start) ||
+    Date.parse(b.created_at) - Date.parse(a.created_at) ||
+    (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+  );
+}
+
 /** A charge as an edit sees it: its kind, and the rentals its lines bill. */
 export type ChargeBilling = {
   id: string;
