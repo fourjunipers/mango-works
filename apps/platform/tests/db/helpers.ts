@@ -9,7 +9,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import type { Database } from "@mango/db/database.types";
 import type { Role } from "@/lib/roles";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
@@ -725,6 +725,33 @@ async function endOfTest() {
   sessions.clear();
   console.warn(`Ended sessions a test left behind:\n${left}`);
 }
+
+/**
+ * A random day well ahead (400 to 3,399 days from now), in ms, so tests
+ * never clash for bikes. The day drawn is added to the message of a test
+ * that fails, so a one-off failure names the date it happened on; set
+ * TEST_START_DAY to the instant the message gives to run on that day again
+ * (one test at a time: with the day fixed, tests would clash).
+ */
+const drawnDays: string[] = [];
+export function randomDayAhead(): number {
+  const fixed = process.env.TEST_START_DAY;
+  const base = fixed
+    ? Date.parse(fixed)
+    : Date.now() + (400 + Math.floor(Math.random() * 3000)) * 86_400_000;
+  if (Number.isNaN(base)) throw new Error(`TEST_START_DAY is not a date: ${fixed}`);
+  drawnDays.push(new Date(base).toISOString());
+  return base;
+}
+beforeEach(() => {
+  drawnDays.length = 0;
+});
+afterEach((context) => {
+  if (drawnDays.length === 0) return;
+  for (const error of context.task.result?.errors ?? [])
+    error.message += `
+[random start drawn: ${drawnDays.join(", ")}; repeat with TEST_START_DAY=${drawnDays[0]}]`;
+});
 
 afterEach(endOfTest);
 afterAll(() => {

@@ -38,7 +38,7 @@ import {
   type StaffBooking,
   type StaffDb,
 } from "@/lib/staff-booking";
-import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
+import { createTenant, deleteTenant, randomDayAhead, sql, type TestTenant } from "./helpers";
 import { customer, name, vehicle } from "./order-status";
 
 vi.setConfig({ testTimeout: 90_000 });
@@ -269,8 +269,7 @@ const bangkokMidnight = (t: number) => Math.floor((t + BANGKOK) / DAY) * DAY - B
 
 /** A day well ahead at 00:00 Bangkok (a random one, so tests never clash for bikes). */
 function aheadMidnight() {
-  const base = Date.now() + (400 + Math.floor(Math.random() * 3000)) * DAY;
-  return bangkokMidnight(base);
+  return bangkokMidnight(randomDayAhead());
 }
 
 /** Return at `back` through the Return dialog's builder, as `who`; the answer and what was sent. */
@@ -402,29 +401,53 @@ describe("every later pricing uses the order's rules, whatever the shop's are no
     expect(lateCharge(o.orderId)?.total).toBe(thb(300));
   });
 
-  it("a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date", async () => {
-    setShop({ dayCounting: "calendar_days" });
-    // 25 calendar days from 10:00 on a day ahead, extended to 40 days: the
-    // months run from 00:00 on the pickup date (decision D, §5.3).
-    const midnight = aheadMidnight();
-    const start = new Date(midnight + 10 * HOUR);
-    const end = new Date(midnight + 24 * DAY + 10 * HOUR);
-    const o = await book([{ product: bike.id, start, end }]);
-    const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(midnight + 39 * DAY + 10 * HOUR));
-    if (!built.ok) throw new Error(JSON.stringify(built));
-    const wall = new Date(midnight + BANGKOK);
-    const monthOn = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, wall.getUTCDate()) - BANGKOK;
-    expect(built.request.charges.map((c) => c.due_at)).toEqual([
-      end.toISOString(),
-      new Date(monthOn).toISOString(),
-    ]);
-    const answer = await call("extend_rental", {
-      p_order_id: o.orderId,
-      p_rental_id: o.rentalIds[0],
-      p_request: built.request,
+  // The month after a start date the next month lacks ends on that month's
+  // last day (addWallMonths(), owner decision, 15 Nov 2026): from 31 Jan it
+  // is 28 Feb, not 3 Mar. The random case below once expected the overflow
+  // (Date.UTC(year, month + 1, 31)), so it failed on the 56 start days in
+  // 3,000 whose next month is shorter; the fixed case holds that date.
+  const laterMonths = (
+    title: string,
+    startMidnight: () => number,
+    expected?: string,
+  ) =>
+    it(title, async () => {
+      setShop({ dayCounting: "calendar_days" });
+      // 25 calendar days from 10:00 on a day ahead, extended to 40 days: the
+      // months run from 00:00 on the pickup date (decision D, §5.3).
+      const midnight = startMidnight();
+      const start = new Date(midnight + 10 * HOUR);
+      const end = new Date(midnight + 24 * DAY + 10 * HOUR);
+      const o = await book([{ product: bike.id, start, end }]);
+      const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(midnight + 39 * DAY + 10 * HOUR));
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const wall = new Date(midnight + BANGKOK);
+      // The same date next month, or that month's last day when it is shorter.
+      const lastDay = new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 2, 0)).getUTCDate();
+      const monthOn =
+        Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, Math.min(wall.getUTCDate(), lastDay)) - BANGKOK;
+      if (expected) expect(new Date(monthOn).toISOString()).toBe(expected);
+      expect(built.request.charges.map((c) => c.due_at)).toEqual([
+        end.toISOString(),
+        new Date(monthOn).toISOString(),
+      ]);
+      const answer = await call("extend_rental", {
+        p_order_id: o.orderId,
+        p_rental_id: o.rentalIds[0],
+        p_request: built.request,
+      });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
     });
-    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-  });
+  laterMonths(
+    "a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date",
+    aheadMidnight,
+  );
+  laterMonths(
+    "the same from 31 January: the month ends at 00:00 on 28 February, the month's last day (never 3 March)",
+    () => Date.UTC(2029, 0, 31) - BANGKOK,
+    // 28 Feb 2029 00:00 in Bangkok.
+    "2029-02-27T17:00:00.000Z",
+  );
 });
 
 describe("late returns by the order's rules: the grace, the hourly part-day, the extras (§4.3, decisions F, G, I)", () => {
