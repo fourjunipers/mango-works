@@ -512,10 +512,13 @@ describe("app_uid() and app_role()", () => {
       }
   });
 
-  it("read the claims only: the older request.jwt.claim.sub and .role settings, which nothing sets, are not read", () => {
+  it("read the claims only: the older request.jwt.claim.sub and .role settings are not read", () => {
     // auth.uid() and auth.role() on Supabase still read these first. The
-    // API (PostgREST) and the tests set request.jwt.claims only, so the two
-    // pairs agree for every real caller; this is the one place they differ.
+    // API (PostgREST) and the tests set request.jwt.claims only; Supabase
+    // Storage sets the older two as well, from the same token, so they
+    // carry the same sub and role. The two pairs agree for every real
+    // caller; a session that sets only the older two is the one place they
+    // differ.
     const { out, failed } = sql(`
       begin;
       select set_config('request.jwt.claim.sub', '${shop.members.owner.id}', true);

@@ -10,9 +10,11 @@
 -- real caller (PostgREST sets only that setting; caller-functions.test.ts
 -- holds the two pairs equal for anon, an owner, staff, the service role, no
 -- request, empty claims, malformed JSON, {}, a sub that isn't a uuid and a
--- role that isn't a string). The one difference, the older
--- request.jwt.claim.sub and .role settings that auth.* read first, is set by
--- nothing (stage 0, 20261123000100).
+-- role that isn't a string). The one difference is the older
+-- request.jwt.claim.sub and .role settings, which auth.* read first.
+-- PostgREST sets only request.jwt.claims; Supabase Storage sets the older
+-- two as well, from the same token, so they hold the same sub and role and
+-- the answers are the same (stage 0, 20261123000100).
 --
 -- What changes (app_uid() and app_role() themselves, then 26 functions,
 -- 9 policies, 4 column defaults):
@@ -85,10 +87,16 @@
 -- does (the review's F8, Mark, 7 Dec 2026). Measured before and after on
 -- the same stack: PROGRESS, "Neon PR 2a".
 --
--- Lock order: unchanged. `create or replace function` takes no table lock;
--- `alter policy` and `alter table ... set default` each take their table's
--- ACCESS EXCLUSIVE lock for an instant, one table at a time, and nothing
--- else is held across them.
+-- Locks: the CLI applies this file in one transaction, so every lock it
+-- takes is held until the commit. `create or replace function` takes no
+-- table lock; the 9 `alter policy` and 4 `alter table ... set default`
+-- statements (sections 27 and 28) each take their table's ACCESS EXCLUSIVE
+-- lock, on 10 tables, and those add up: while the migration waits for one
+-- table behind a long read, the tables it already holds block every new
+-- read of them too. So section 27 starts with lock_timeout = '3s' for the
+-- rest of the transaction: a lock not granted in 3 seconds raises 55P03,
+-- the whole transaction rolls back with nothing written, and the push is
+-- simply run again. The lock order of the booking functions is unchanged.
 --
 -- Ordering: after 20261214000100 (charge rules CR2) and 20261215000100;
 -- to staging only after 20261214000100 has gone with CR3, and after
@@ -226,7 +234,7 @@ select p.oid,
       p.proisstrict, p.proretset, p.provolatile, p.proparallel, p.pronargs,
       p.pronargdefaults, p.prorettype, p.proargtypes, p.proallargtypes,
       p.proargmodes, p.proargnames, p.protrftypes, p.proconfig,
-      p.proacl)::text as attributes,
+      p.proacl, pg_get_function_arguments(p.oid))::text as attributes,
   obj_description(p.oid, 'pg_proc') as comment
 from pg_proc p
 where p.pronamespace in ('public'::regnamespace, 'platform'::regnamespace,
@@ -249,7 +257,7 @@ select p.oid,
       p.proisstrict, p.proretset, p.provolatile, p.proparallel, p.pronargs,
       p.pronargdefaults, p.prorettype, p.proargtypes, p.proallargtypes,
       p.proargmodes, p.proargnames, p.protrftypes,
-      p.proacl)::text as attributes,
+      p.proacl, pg_get_function_arguments(p.oid))::text as attributes,
   obj_description(p.oid, 'pg_proc') as comment
 from pg_proc p
 where p.oid in ('platform_private.app_uid()'::regprocedure,
@@ -1136,6 +1144,12 @@ begin
 end;
 $function$;
 
+-- From here on each statement takes a table's ACCESS EXCLUSIVE lock, held to
+-- the end of the file's one transaction: give up on any of them after 3
+-- seconds (55P03, nothing written) rather than queue every read of the
+-- tables already taken behind a long one (the header's "Lock order").
+select set_config('lock_timeout', '3s', true);
+
 -- 27. The 9 policies: the same expressions, the call re-pointed ----------------------------
 -- Each as first written (the migration named), `(select auth.uid())` now
 -- `(select platform_private.app_uid())`. Command, roles and permissive
@@ -1228,7 +1242,7 @@ begin
         p.proisstrict, p.proretset, p.provolatile, p.proparallel, p.pronargs,
         p.pronargdefaults, p.prorettype, p.proargtypes, p.proallargtypes,
         p.proargmodes, p.proargnames, p.protrftypes, p.proconfig,
-        p.proacl)::text as same_attributes,
+        p.proacl, pg_get_function_arguments(p.oid))::text as same_attributes,
       b.comment is not distinct from obj_description(p.oid, 'pg_proc') as same_comment,
       p.prosrc = replace(replace(b.prosrc, 'auth.uid()', 'platform_private.app_uid()'),
                          'auth.role()', 'platform_private.app_role()') as same_body
@@ -1273,6 +1287,20 @@ begin
     raise exception 'expected 9 policies, re-pointed %', v_count;
   end if;
 
+  -- The 4 column defaults are app_uid() now.
+  select count(*) into v_count
+  from pg_attrdef d
+  join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+  where (d.adrelid, a.attname) in (
+      ('platform.unit_blocks'::regclass, 'created_by'),
+      ('platform.stock_movements'::regclass, 'created_by'),
+      ('platform.reservations'::regclass, 'created_by'),
+      ('platform.unit_renewals'::regclass, 'recorded_by'))
+    and pg_get_expr(d.adbin, d.adrelid) = 'platform_private.app_uid()';
+  if v_count <> 4 then
+    raise exception 'the four created_by and recorded_by defaults are not app_uid() (% are)', v_count;
+  end if;
+
   -- No function body, column default or policy in the three schemas reads
   -- auth.uid() or auth.role() any more.
   select count(*) into v_count
@@ -1308,7 +1336,7 @@ begin
           p.proisstrict, p.proretset, p.provolatile, p.proparallel, p.pronargs,
           p.pronargdefaults, p.prorettype, p.proargtypes, p.proallargtypes,
           p.proargmodes, p.proargnames, p.protrftypes,
-          p.proacl)::text
+          p.proacl, pg_get_function_arguments(p.oid))::text
         and b.comment is not distinct from obj_description(p.oid, 'pg_proc')
         and b.proconfig = array['search_path=""']
         and p.proconfig is null

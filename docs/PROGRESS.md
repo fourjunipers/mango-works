@@ -62,6 +62,18 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
    - **Re-seeded before the final version** (5,001 bookings in place of 5,033): its "before" was 0.31 / 0.49, 8.8 / 10.1 and 47.0 / 55.9.
    - **`order-reads-speed.test.ts`** (10,000 orders, median of 5) was unchanged: e.g. first page 40–42 before, 42 after; `today_board` 44–49 before, 41 after; `bookings_at_risk` 22–26 before, 22 after.
 5. **Local ports:** 64700–64709 fall in a Windows reserved range, so the local stack `mw_neon_2a` used 64500–64509 (not committed).
+6. **Fable's review (PR 155 at `9ff55f2`), fixed:**
+   - **S1, locks:** the CLI applies the file in one transaction, so the ACCESS EXCLUSIVE locks of the 9 `alter policy` and 4 `alter table … set default` statements (10 tables) add up, held until the commit. One open read on `public.bookings` kept the migration waiting while it held `profiles`, and new reads of both stalled. Section 27 now starts with `set_config('lock_timeout', '3s', true)`, and the header says so.
+     - On a timeout: 55P03, the transaction rolls back with nothing written, and the push is simply run again.
+     - **Tested by hand on the local stack:**
+       - A read on `public.bookings` was held open 25 s in another session.
+       - The migration failed after about 3 s with 55P03 at the `bookings` policy.
+       - Nothing was written: no `schema_migrations` row, `app_uid()` still had its set clause and old body, and `is_shop_member()`, the `profiles` policy and the `unit_blocks` default were unchanged.
+       - Once the read committed, a second run applied cleanly.
+   - **N1:** "nothing sets the older settings" was wrong. Supabase Storage sets `request.jwt.claim.sub` and `.role` as well as `request.jwt.claims`, from the same token, so the answers are the same. Reworded in the migration and the test.
+   - **N2:** the end check also compares argument defaults (`audit()` and `my_tenant_ids()` have them) and checks that the 4 column defaults are now `app_uid()`.
+   - **N3, for 2b:** the "0 uses" test reads function bodies, column defaults and policies only. A **view** that calls `auth.uid()` or `auth.role()`, and any use of **`auth.jwt()`**, slip past it. 2b widens the test to views and to `auth.jwt()`.
+   - **Found by Fable, not fixed here:** a shop owner's deleted photos may stay in storage: issue 157, labelled `needs-fable-review`.
 
 ## Neon move stage 3: the sign-in helper (branch `platform/neon-s3-sign-in-helper`, 7 Dec 2026)
 
