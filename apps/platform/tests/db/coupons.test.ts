@@ -2199,6 +2199,7 @@ describe("both booking paths, on real rows: decideDiscounts → quote() → rese
     const booking = (fn: string) => fn === "create_order";
     /** A member's client that does something else just before it. */
     const then = (between: () => Promise<unknown>): StaffDb => ({
+      from: (table) => staff().from(table),
       rpc(fn, args) {
         const call = () => staff().rpc(fn, args);
         return booking(fn) ? between().then(call) : call();
@@ -2256,6 +2257,7 @@ describe("both booking paths, on real rows: decideDiscounts → quote() → rese
     // booking takes the last use before the page's reserve().
     const other = await coupon({ max_uses: 1 }, tenant);
     const slowPage: OnlineDb = {
+      from: (table) => server.from(table),
       rpc(fn, args) {
         const call = () => server.rpc(fn, args);
         return booking(fn)

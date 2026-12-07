@@ -40,7 +40,8 @@ import {
   type FoldedLine,
   type MadeLine,
 } from "./order-lines";
-import { isOrderTryAgain } from "./try-again";
+import { readShopChargeRules, type RulesDb } from "./charge-rules";
+import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
 
 /**
  * The one server entry point for online bookings (docs/phase-2-plan.md §2.3,
@@ -193,7 +194,7 @@ export type OnlineDb = {
     data: unknown;
     error: { code?: string; message: string } | null;
   }>;
-};
+} & RulesDb;
 
 export type OnlineDeps = {
   /** The service-role client on the platform schema. */
@@ -291,10 +292,28 @@ export function overMostPerVehicle(
   return null;
 }
 
+/**
+ * One online booking, priced again once when the shop's charge rules
+ * changed between the price and the save (charge-rules-plan.md §7.3: the
+ * database refuses `charge_rules_changed`, nothing written). A second
+ * change in that moment is `try_again`.
+ */
 export async function bookOnline(
   request: OnlineBookingRequest,
   deps: OnlineDeps = {},
 ): Promise<OnlineBookingAnswer> {
+  const first = await bookOnce(request, deps);
+  if (first !== RULES_CHANGED) return first;
+  const again = await bookOnce(request, deps);
+  return again === RULES_CHANGED ? { ok: false, reason: "try_again", line: null } : again;
+}
+
+const RULES_CHANGED = Symbol("charge_rules_changed");
+
+async function bookOnce(
+  request: OnlineBookingRequest,
+  deps: OnlineDeps,
+): Promise<OnlineBookingAnswer | typeof RULES_CHANGED> {
   if (!ONLINE.includes(request.channel)) {
     throw new RangeError("bookOnline() is for online channels only");
   }
@@ -330,7 +349,7 @@ export async function bookOnline(
   const productIds = [...new Set(request.lines.map((line) => line.productId))];
 
   // The reads. None takes a lock; create_order() checks stock again under its own.
-  const [inputs, availability, pricing, coupon, completedRentals] = await Promise.all([
+  const [inputs, availability, pricing, coupon, completedRentals, rules] = await Promise.all([
     read<BookingInputs>(db, "booking_inputs", {
       p_tenant_id: request.tenantId,
       p_location_id: request.locationId,
@@ -357,6 +376,10 @@ export async function bookOnline(
       : Promise.resolve<CouponInputs | null>(null),
     // The customer's completed rentals, from real orders (stage 12).
     completedRentalsOf(db, request.tenantId, request.customerId),
+    // The shop's charge rules (charge-rules-plan.md §2.2): a new booking is
+    // priced with them, and the order keeps them (the database copies the
+    // same rules onto it and checks the charge against them).
+    readShopChargeRules(db, request.tenantId),
   ]);
 
   // The most per vehicle (product_extras.max_quantity), before anything
@@ -404,6 +427,7 @@ export async function bookOnline(
             ? null
             : String(request.lines[index].parent),
       })),
+      { rules },
     ),
     now,
     timeZone: inputs.location.timezone,
@@ -422,7 +446,7 @@ export async function bookOnline(
   }
 
   const answer = offer(
-    offerInputsOf(inputs),
+    offerInputsOf(inputs, rules.dayCounting),
     lineAvailabilityOf(availability),
     discounts.quote,
     asked,
@@ -496,6 +520,7 @@ export async function bookOnline(
     if (isOrderTryAgain(error)) {
       return { ok: false, reason: "try_again", line: null };
     }
+    if (isChargeRulesChanged(error)) return RULES_CHANGED;
     throw Object.assign(new Error(error.message), { code: error.code });
   }
   const made = data as OrderAnswer;

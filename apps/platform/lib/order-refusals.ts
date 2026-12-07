@@ -117,6 +117,11 @@ export const refusalReasons = [
   "price_change_not_allowed",
   // A staff price change on New order (20261208000100)
   "price_too_high",
+  // The shop's charge rules changed between the price and the save (CR2,
+  // 20261214000100): priced again once by the caller, then this
+  "charge_rules_changed",
+  // ฿0 on a late charge is a waiver and needs its reason (CR3, decision E)
+  "waive_reason_needed",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",

@@ -147,10 +147,26 @@ function spy(
     reserve?: Reply;
     /** customer_completed_rentals()'s answer: a count, or a refusal. */
     completed?: number | { ok: false; reason: string };
+    /** The shop's charge rules, as its tenants and pricing_settings rows hold them. */
+    rules?: { day_counting: string; late_hourly: boolean; grace: number };
   } = {},
 ) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   const db: OnlineDb = {
+    // The shop's charge rules (CR3): its pricing_settings and tenants rows.
+    from(table) {
+      const row =
+        table === "pricing_settings"
+          ? scene.rules
+            ? { day_counting: scene.rules.day_counting, late_hourly: scene.rules.late_hourly }
+            : null
+          : { late_return_grace_minutes: scene.rules?.grace ?? 0 };
+      return {
+        select: () => ({
+          eq: () => Promise.resolve({ data: row ? [row] : [], error: null }),
+        }),
+      };
+    },
     rpc(fn, args) {
       calls.push({ fn, args });
       const answers: Record<string, Reply> = {
@@ -450,6 +466,22 @@ describe("bookOnline(): offer() first, reserve() only when it passes", () => {
     });
     // Two days at 45.00.
     expect(answer.ok && answer.quote.totals.total).toBe(BigInt(9000));
+  });
+
+  it("the shop's charge rules (CR3): Mon 10:00 → Wed 10:00 on calendar days is 3 days, and the charge carries the rules", async () => {
+    const s = spy({ rules: { day_counting: "calendar_days", late_hourly: true, grace: 30 } });
+    const answer = await bookOnline(asked(), { db: s.db, now: () => now });
+    expect(answer.ok && answer.quote.totals.total).toBe(BigInt(13500));
+    const order = s.calls.find((c) => c.fn === "create_order")!.args.p_order as {
+      charges: { total: string; snapshot: { charge_rules: unknown } }[];
+    };
+    expect(order.charges[0].total).toBe("13500");
+    expect(order.charges[0].snapshot.charge_rules).toEqual({
+      version: 1,
+      day_counting: "calendar_days",
+      grace_minutes: 30,
+      late_hourly: true,
+    });
   });
 
   it("helmets booked with the scooter are priced as its extra: the ones that come free with it (product_extras) are not charged", async () => {
@@ -838,6 +870,7 @@ describe("bookOnline(): what reserve() answers", () => {
     // Only from reserve(): a read that timed out says nothing about a booking.
     const s = spy();
     const slowRead: OnlineDb = {
+      from: (table) => s.db.from(table),
       rpc: (fn, args) =>
         fn === "pricing_inputs"
           ? Promise.resolve({
@@ -893,6 +926,7 @@ describe("bookOnline(): what reserve() answers", () => {
     // A read that fails is thrown too, and reserve() is not reached.
     const s = spy();
     const failing: OnlineDb = {
+      from: (table) => s.db.from(table),
       rpc: (fn, args) =>
         fn === "availability"
           ? Promise.resolve({

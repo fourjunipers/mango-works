@@ -24,7 +24,7 @@ import {
   getPriceCheckReads,
   type PriceCheckProduct,
 } from "@/lib/new-order-data";
-import { getPricingInputs } from "@/lib/pricing-data";
+import { getPricingInputs, getShopChargeRules } from "@/lib/pricing-data";
 import { pricingRowOf } from "@/lib/pricing-inputs";
 import { canPricing } from "@/lib/pricing-permissions";
 import { formatInstant } from "@/lib/shop-time";
@@ -160,18 +160,23 @@ async function Checker({
   t: T;
 }) {
   const span = spanOf(asked, timeZone);
-  const reads =
+  const [reads, rules] =
     span === "invalid"
-      ? null
-      : await getPriceCheckReads(
-          tenantId,
-          asked.locationId,
-          products.map((p) => p.id),
-          span,
-        );
+      ? [null, null]
+      : await Promise.all([
+          getPriceCheckReads(
+            tenantId,
+            asked.locationId,
+            products.map((p) => p.id),
+            span,
+          ),
+          // The minimum days are counted by the shop's day counting (review
+          // of PR 150, N2).
+          getShopChargeRules(tenantId),
+        ]);
   const answers =
     reads && span !== "invalid"
-      ? answersFor(reads.inputs, reads.rows, span, asked.channel, now)
+      ? answersFor(reads.inputs, reads.rows, span, asked.channel, now, rules?.dayCounting)
       : [];
   const byId = new Map(products.map((p) => [p.id, p]));
   // A product with nothing at this location is left out; a service always shows.
@@ -461,9 +466,13 @@ async function ChosenPrice({
   currency: string;
   t: T;
 }) {
-  const inputs = await getPricingInputs(tenantId, [product.id]);
+  const [inputs, rules] = await Promise.all([
+    getPricingInputs(tenantId, [product.id]),
+    getShopChargeRules(tenantId),
+  ]);
   return (
     <CheckPrice
+      rules={rules}
       compact
       slug={slug}
       productId={product.id}

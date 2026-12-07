@@ -21,6 +21,7 @@ import {
   readChangeSettings,
   repriceBooking,
   returnFor,
+  type LateOverride,
   swapFor,
   swapUnitsFor,
   type ChangeContext,
@@ -181,14 +182,34 @@ export async function previewReturn(
   orderId: string,
   rentalId: string,
   returnedAt: string,
+  /** Staff's own amount, as typed (before VAT where the shop adds it): the preview says what it comes to. */
+  amount: number | null = null,
 ): Promise<ActionResult<{ preview: LatePreview }>> {
   const at = instant(returnedAt);
-  if (!at) return bad();
+  const own = overrideOf(amount === null ? null : { amount, reason: "preview" });
+  if (!at || own === false) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await lateChargeFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at));
+  const built = await lateChargeFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at), own);
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
+}
+
+/**
+ * Staff's own amount for the late charge, as sent (charge-rules-plan §4.5):
+ * a whole number of minor units, 0 or more, and a reason of up to 500
+ * characters. False: not that shape.
+ */
+function overrideOf(asked: LateOverride | null): LateOverride | null | false {
+  if (asked === null || asked === undefined) return null;
+  if (
+    typeof asked !== "object" ||
+    !Number.isSafeInteger(asked.amount) ||
+    asked.amount < 0 ||
+    typeof asked.reason !== "string"
+  )
+    return false;
+  return { amount: asked.amount, reason: asked.reason.trim().slice(0, 500) };
 }
 
 /**
@@ -203,9 +224,11 @@ export async function returnRental(
   returnedAt: string,
   waiveReason: string | null,
   reason: string | null = null,
+  override: LateOverride | null = null,
 ): Promise<ActionResult> {
   const at = instant(returnedAt);
-  if (!at) return bad();
+  const own = overrideOf(override);
+  if (!at || own === false) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   // A time picked before now needs staff_can_edit_return_time and a reason:
@@ -216,6 +239,8 @@ export async function returnRental(
     returnedAt === "now" ? "now" : at,
     waiveReason,
     reason,
+    new Date(),
+    own,
   );
   if (!built.ok) return refused(built);
   const request = built.request;
@@ -517,12 +542,22 @@ export async function previewEditReturn(
   rentalId: string,
   returnedAt: string,
   waive: boolean,
+  /** Staff's own amount, as typed (before VAT where the shop adds it): the preview says what it comes to. */
+  amount: number | null = null,
 ): Promise<ActionResult<{ preview: EditReturnPreview }>> {
   const at = instant(returnedAt);
-  if (!at) return bad();
+  const own = overrideOf(amount === null ? null : { amount, reason: "preview" });
+  if (!at || own === false) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await editReturnFor(o.ctx, rentalId, at, "preview", waive ? "preview" : null);
+  const built = await editReturnFor(
+    o.ctx,
+    rentalId,
+    at,
+    "preview",
+    waive ? "preview" : null,
+    own,
+  );
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
 }
@@ -535,10 +570,12 @@ export async function editReturnTime(
   returnedAt: string,
   reason: string,
   waiveReason: string | null,
+  override: LateOverride | null = null,
 ): Promise<ActionResult> {
   const at = instant(returnedAt);
   const why = reason.trim().slice(0, 500);
-  if (!at || !why) return bad();
+  const own = overrideOf(override);
+  if (!at || !why || own === false) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await editReturnFor(
@@ -547,6 +584,7 @@ export async function editReturnTime(
     at,
     why,
     waiveReason?.trim().slice(0, 500) || null,
+    own,
   );
   if (!built.ok) return refused(built);
   const answer = await orderCall(o.db, "edit_return_time", {

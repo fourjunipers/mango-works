@@ -1,6 +1,7 @@
 import {
   getCurrencyLocked,
   getPricingInputs,
+  getShopChargeRules,
   getProductPricingExtras,
   getSharedLists,
   getTaxProfiles,
@@ -43,7 +44,7 @@ export async function PricingTab({
   productId: string;
   type: ProductType;
 }) {
-  const [inputs, extras, shared, taxProfiles, locked, orderSettings] =
+  const [inputs, extras, shared, taxProfiles, locked, orderSettings, rules] =
     await Promise.all([
       getPricingInputs(tenant.id, [productId]),
       getProductPricingExtras(tenant.id, productId),
@@ -51,6 +52,7 @@ export async function PricingTab({
       getTaxProfiles(tenant.id),
       getCurrencyLocked(tenant.id),
       readShopOrderSettings(tenant.id),
+      getShopChargeRules(tenant.id),
     ]);
   const currency = tenant.currency;
   const row = pricingRowOf(inputs, productId);
@@ -94,6 +96,7 @@ export async function PricingTab({
       type={type}
       currency={currency}
       timeZone={tenant.timezone}
+      rules={rules}
       timeStepMinutes={orderSettings.timeStepMinutes}
       canEdit={canPricing(role, "write")}
       fixesCurrency={!locked}
