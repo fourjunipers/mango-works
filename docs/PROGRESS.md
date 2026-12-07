@@ -13,6 +13,35 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## On staging: migration 20261214000100, charge rules CR2 (7 Dec 2026, 12:37 Bangkok)
+
+**On staging since 7 Dec 2026, 87/87; not on live.** Migration `20261214000100_platform_charge_rules` (CR2, PR 145) pushed to staging (`mango-works-staging`, `qafhmdxsodeqkeznafaq`) at 05:37 UTC on 7 Dec 2026 (12:37 in Bangkok), on the owner's word after Fable's re-check of PR 150 ("Push to staging, then merge, in this order"), from the CR3 branch at `0535acb` (PR 150's head, every CI job green), with `supabase db push --db-url` (CLI 2.121.0; never `--linked`, never `--include-all`). PR 150 was squash-merged straight after (`27232aa`, `--match-head-commit`). Live (`mfaqydyoweerlqsgwnay`) was not touched.
+
+- **The CR2 gate (CR2 item 8) is closed for staging:** staging has the migration and `main` has CR3's code together. **Live still needs both together**: `20261214000100` must not go to live without CR3's code deployed with it (until then the return paths refuse staff late returns on price-changed rentals and price owners' late lines at list).
+- **Before:** staging had 86, latest `20261213000100`; 0 orders and 0 `order_charges` rows. The connection string was read from `apps/platform/.env.local` into each command's own environment, checked before each use to have the user name `postgres.qafhmdxsodeqkeznafaq` and to name live's ref nowhere, and never printed. Read-only checks ran in `begin read only` through `psql` from the local Supabase Postgres image.
+- **Dry run:** exactly `20261214000100_platform_charge_rules.sql`; no seeds, no roles.
+- **After:** 87/87, latest `20261214000100`. Staging and a local stack at the same migrations (`mw_cr3_callers`) agree byte for byte on `md5(pg_get_functiondef())`, grants, `search_path`, `lock_timeout` and security definer for all fifteen functions the migration creates (five) or re-creates (ten); on the two `orders` triggers (`orders_charge_rules`, `orders_charge_rules_fixed`, enabled), the `orders_charge_rules_check` constraint and the new columns (`orders.charge_rules` not null with the default rules; `pricing_settings.day_counting` `periods_24h`, `late_hourly` false; `tenants.late_return_grace_minutes` 0, `no_show_wait_minutes` 60). `lock_timeout = 6s` on `return_rental`, `edit_return_time`, `cancel_order`, `save_order_settings`, as locally.
+
+  | Function | `md5(pg_get_functiondef())` |
+  | --- | --- |
+  | `platform.cancel_order(uuid,uuid,text,text)` | `802db8fcd2023b5871b6da3f35105375` |
+  | `platform.edit_return_time(uuid,uuid,uuid,jsonb)` | `9c8e63b6720dc1a3781336141118d067` |
+  | `platform.order_view(uuid,uuid)` | `6f0076d3259d887164c955e03312c1b0` |
+  | `platform.return_rental(uuid,uuid,uuid,jsonb)` | `592647c7dddd6484db7e3dbad070cb54` |
+  | `platform.save_order_settings(uuid,jsonb)` | `3a5fcb531e50a20b4c5a87de28fa2fda` |
+  | `platform.today_board(uuid,uuid)` | `38e746895ae3dcc3b25d1379a3cd1159` |
+  | `platform_private.charged_days(timestamp with time zone,timestamp with time zone,text,text)` | `993ccbf0bfee89f143073feb51e08787` |
+  | `platform_private.default_charge_rules()` | `04872817dff631c888b36f76370b35f6` |
+  | `platform_private.edit_charges(uuid,uuid,jsonb,text[])` | `1a411bc96ea56c5a78666f1734dd2105` |
+  | `platform_private.order_settings(uuid)` | `2c04ba8bfaffe30f0a27d79c2984d825` |
+  | `platform_private.orders_charge_rules()` | `fbb16440034d15ee6189a95dffb92a2d` |
+  | `platform_private.orders_charge_rules_fixed()` | `9ecc42f1ea2ecaa9b4e2c3b808d5c64a` |
+  | `platform_private.rentals_past_end(timestamp with time zone,uuid)` | `27fbabf577685241b74b57ab6718bd42` |
+  | `platform_private.shop_charge_rules(uuid)` | `901ea46e18371a8a4b8ae5bb49983471` |
+  | `platform_private.store_charges(uuid,uuid,text,jsonb,uuid[],integer,boolean,text[])` | `7d0ed5afec55e3cfae723e786dc27c64` |
+
+- **Shops:** all 3 tenants have grace 0 and no-show wait 60; the one `pricing_settings` row has 24-hour counting and hourly late off, and the two shops without a row take the same from the column defaults; `platform_private.shop_charge_rules()` equals `default_charge_rules()` for all 3. **Orders:** 0 on staging, so none without `charge_rules` (the column is `not null`).
+
 ## Neon move stage 3: the sign-in helper (branch `platform/neon-s3-sign-in-helper`, 7 Dec 2026)
 
 `docs/platform/neon-move-plan.md` §7.5 stage 3, still on Supabase Auth. **No migration, no new dependency, no change to RLS, grants or Supabase settings; no behaviour change intended.** Built, pending Fable's independent check; not merged.
@@ -58,7 +87,7 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 5. **App:** the Today board judges "within the grace" per item from `grace_minutes`; the order page's no-show time comes from `no_show_wait_minutes`; the fallbacks are grace 0 and no-show wait 60.
 6. **Plan §7.4 corrected:** a carried change under 100% never rounds a late amount to ฿0 ("never a free period"; 99.99% off ฿20 leaves ฿0.01). Tested in `charge-rules.test.ts`.
 7. **Known until CR3:** the app does not send `charge_rules` in snapshots yet. On a shop whose rules are not the default, a priced charge from the app is refused `charge_rules_changed` until CR3. Every live and staging shop has the default rules after the migration. **The grace box on Settings › Orders is hidden until CR4** (review of PR 144, B1), because any non-default rule refuses priced charges until CR3; the form sends no grace and the stored value stays 0. The strings `OrderPage.cancel.noShowFrom`/`noShowNow` still say "grace" (CR4).
-8. **Gate (review of PR 144, B2; closed by CR3, PR 150): 20261214000100 (CR2) goes to staging and live only together with CR3's changes, because until CR3 the return paths refuse staff late returns on price-changed rentals and drop the discount from owners' late lines.** `return_rental()` and `edit_return_time()` now call `set_price_change_rules()`, and nothing carries a price change onto late lines until CR3: staff without change-price rights get `price_change_not_allowed` for the whole return (or the edit) on a price-changed rental, and an owner's late line is priced at list (฿300 instead of the carried ฿225 on a ฿600 → ฿450 booking). Extend already carries the change; CR3's carry fixes both.
+8. **Gate (review of PR 144, B2; closed by CR3, PR 150; on staging together since 7 Dec 2026, live still needs both together): 20261214000100 (CR2) goes to staging and live only together with CR3's changes, because until CR3 the return paths refuse staff late returns on price-changed rentals and drop the discount from owners' late lines.** `return_rental()` and `edit_return_time()` now call `set_price_change_rules()`, and nothing carries a price change onto late lines until CR3: staff without change-price rights get `price_change_not_allowed` for the whole return (or the edit) on a price-changed rental, and an owner's late line is priced at list (฿300 instead of the carried ฿225 on a ฿600 → ฿450 booking). Extend already carries the change; CR3's carry fixes both.
 9. **For CR3 (review of PR 144, not fixed here):** N4, a difference whose lines all lack a period counts as beside the late charge; N5, a waiver through Edit return time when the late charges already net to ฿0 stores no charge and no waiver keys, only the audit event; N6, the difference guard sums charges while `edit_return_time()` works from `rentals.late_charged`, so a price change on a late charge would make them differ.
 10. **Existing DB tests** that assumed a 60-minute default grace were given an explicit grace or on-time times (order-status, rental-changes, return-time-rule, order-jobs, order-follow-ups, order-reads, board-wording); default-grants lists the two new triggers.
 
