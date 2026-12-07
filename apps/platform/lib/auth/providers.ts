@@ -1,14 +1,16 @@
-/** Social sign-in providers, in the Supabase naming. */
-export type OAuthProvider = "google" | "custom:line";
+import type { OAuthProvider as HelperProvider } from "@mango/db/auth/browser";
+
+/** Social sign-in providers staff can use, by the sign-in helper's names. */
+export type OAuthProvider = Extract<HelperProvider, "google" | "line">;
 
 const known: Record<string, OAuthProvider> = {
   google: "google",
-  line: "custom:line",
+  line: "line",
 };
 
 /**
  * NEXT_PUBLIC_AUTH_PROVIDERS, e.g. "line,google". Only list providers that are
- * configured in the Supabase project, or their buttons fail. Staff see LINE
+ * configured with the sign-in provider (Supabase Auth), or their buttons fail. Staff see LINE
  * first (SPEC › Tech stack: LINE login matters for Thai staff).
  */
 export function enabledProviders(
@@ -20,5 +22,5 @@ export function enabledProviders(
       .map((p) => known[p.trim().toLowerCase()])
       .filter((p): p is OAuthProvider => !!p),
   );
-  return (["custom:line", "google"] as const).filter((p) => listed.has(p));
+  return (["line", "google"] as const).filter((p) => listed.has(p));
 }

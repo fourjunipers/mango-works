@@ -27,9 +27,14 @@ vi.mock("react", async (original) => ({
   // No request to remember things for in a unit test.
   cache: <T>(fn: T) => fn,
 }));
+vi.mock("@mango/db/auth/server", () => ({
+  getSessionUser: async () =>
+    state.claims
+      ? { id: state.claims.sub, email: state.claims.email ?? null }
+      : null,
+}));
 vi.mock("@mango/db/server", () => ({
   createClient: async () => ({
-    auth: { getClaims: async () => ({ data: { claims: state.claims } }) },
     from: () => ({
       select: () => ({
         // Rows, as the query answers before exactlyOne() counts them.

@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
+import { getSessionUser } from "@mango/db/auth/server";
 import { createClient } from "@mango/db/server";
 import { isAdminEmail, parseAdminEmails } from "./admin-emails";
 import { removeAdminRole } from "./sync-role";
@@ -18,14 +19,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // Session checks compare token expiry with the clock, so they must run per
   // request, never in a prerender (Next.js rejects Date.now() there).
   await connection();
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
-  if (!claims) return null;
-  return {
-    id: claims.sub,
-    email: typeof claims.email === "string" ? claims.email : null,
-  };
+  return getSessionUser();
 });
 
 /** The signed-in user, or a redirect to /login that comes back to `next`. */
