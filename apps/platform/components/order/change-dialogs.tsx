@@ -357,12 +357,22 @@ function LateChangeFields({
   onChange,
   currency,
   money,
+  beforeTax,
+  withTax,
 }: {
   id: string;
   change: LateChange;
   onChange: (next: LateChange) => void;
   currency: string;
   money: (minor: number) => string;
+  /**
+   * The shop adds VAT on top (review of PR 150, B1): the late charge before
+   * VAT, which the amount is typed against, as on New order. Null: VAT is
+   * in the price (or none), and the amount is the charge itself.
+   */
+  beforeTax: number | null;
+  /** With VAT on top: what the typed amount comes to with VAT, once priced. */
+  withTax: number | null;
 }) {
   const t = useTranslations("OrderChanges");
   const minor = change.on ? parseMoney(change.amount, currency) : null;
@@ -379,7 +389,13 @@ function LateChangeFields({
       </label>
       {change.on && (
         <>
-          <Field label={t("return.changeAmount")} htmlFor={`${id}-late-amount`}>
+          {beforeTax !== null && (
+            <Row label={t("return.lateBeforeTax")} value={money(beforeTax)} />
+          )}
+          <Field
+            label={beforeTax !== null ? t("return.changeAmountBeforeTax") : t("return.changeAmount")}
+            htmlFor={`${id}-late-amount`}
+          >
             <input
               id={`${id}-late-amount`}
               className={inputClass}
@@ -391,6 +407,11 @@ function LateChangeFields({
           {minor === 0 && (
             <p className="text-sm" data-testid="late-zero-is-waiver">
               {t("return.zeroIsWaiver", { zero: money(0) })}
+            </p>
+          )}
+          {beforeTax !== null && minor !== null && minor > 0 && withTax !== null && (
+            <p className="text-sm" data-testid="late-with-tax">
+              {t("return.withTax", { amount: money(minor), total: money(withTax) })}
             </p>
           )}
           <Field label={t("return.changeReason")} htmlFor={`${id}-late-why`}>
@@ -438,6 +459,15 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   const [change, setChange] = useState<LateChange>(noLateChange);
   const changing = change.on && !waiving && !nothingToPay;
   const override = changing ? lateOverrideOf(change, p.order.currency) : null;
+  // With VAT on top, the amount typed is before VAT: priced to show what it
+  // comes to with VAT before staff save (review of PR 150, B1).
+  const typed = override && override !== "bad" && override.amount > 0 ? override.amount : null;
+  const withTaxPreview = usePreview<{ preview: LatePreview }>(
+    late?.taxAdded && typed !== null
+      ? () => previewReturn(p.slug, p.order.id, p.rental.id, at, typed)
+      : null,
+    [at, typed, late?.taxAdded],
+  );
   return (
     <>
       {may.edit_return_time ? (
@@ -499,8 +529,11 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
           onChange={setChange}
           currency={p.order.currency}
           money={p.f.money}
+          beforeTax={late.taxAdded ? (late.beforeTax ?? null) : null}
+          withTax={withTaxPreview.value?.preview.amount ?? null}
         />
       )}
+      {changing && <PreviewRefusal p={withTaxPreview} order={p.order} />}
       {late?.late && !nothingToPay && mayWaive && !changing && (
         <>
           <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -1003,6 +1036,14 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
   const [change, setChange] = useState<LateChange>(noLateChange);
   const changing = change.on && !waiving && !nothingToPay;
   const override = changing ? lateOverrideOf(change, p.order.currency) : null;
+  // With VAT on top, the amount typed is before VAT (review of PR 150, B1).
+  const typed = override && override !== "bad" && override.amount > 0 ? override.amount : null;
+  const withTaxPreview = usePreview<{ preview: EditReturnPreview }>(
+    may.edit_return_time && x?.taxAdded && typed !== null
+      ? () => previewEditReturn(p.slug, p.order.id, p.rental.id, at, false, typed)
+      : null,
+    [at, typed, x?.taxAdded],
+  );
   if (!may.edit_return_time)
     return <p className="text-sm text-destructive">{t("editReturn.notAllowed")}</p>;
   return (
@@ -1031,8 +1072,11 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
           onChange={setChange}
           currency={p.order.currency}
           money={p.f.money}
+          beforeTax={x.taxAdded ? (x.beforeTax ?? null) : null}
+          withTax={withTaxPreview.value?.preview.amount ?? null}
         />
       )}
+      {changing && <PreviewRefusal p={withTaxPreview} order={p.order} />}
       {x?.late && !nothingToPay && mayWaive && !changing && (
         <>
           <label className="flex min-h-11 items-center gap-2 text-sm">

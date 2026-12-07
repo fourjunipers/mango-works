@@ -2570,7 +2570,10 @@
       "zeroIsWaiver": "ค่าคืนรถช้า {zero} จะบันทึกเป็นการยกเว้น กรุณาระบุเหตุผล ซึ่งจะเก็บไว้ในประวัติของออเดอร์",
       "change": "เปลี่ยนค่าคืนรถช้า",
       "changeAmount": "ค่าคืนรถช้าใหม่",
-      "changeReason": "เหตุผลที่เปลี่ยน"
+      "changeReason": "เหตุผลที่เปลี่ยน",
+      "lateBeforeTax": "ค่าคืนรถช้าก่อน VAT",
+      "changeAmountBeforeTax": "ค่าคืนรถช้าใหม่ ก่อน VAT",
+      "withTax": "{amount} ก่อน VAT รวม VAT แล้วเป็น {total}"
     },
     "extend": {
       "title": "ขยายเวลาเช่า {name}",

@@ -2570,7 +2570,10 @@
       "zeroIsWaiver": "A late charge of {zero} is recorded as waived. Give a reason: it is kept in the order’s history.",
       "change": "Change the late charge",
       "changeAmount": "New late charge",
-      "changeReason": "Why it is changed"
+      "changeReason": "Why it is changed",
+      "lateBeforeTax": "Late charge before VAT",
+      "changeAmountBeforeTax": "New late charge, before VAT",
+      "withTax": "{amount} before VAT comes to {total} with VAT."
     },
     "extend": {
       "title": "Extend {name}",

@@ -182,12 +182,15 @@ export async function previewReturn(
   orderId: string,
   rentalId: string,
   returnedAt: string,
+  /** Staff's own amount, as typed (before VAT where the shop adds it): the preview says what it comes to. */
+  amount: number | null = null,
 ): Promise<ActionResult<{ preview: LatePreview }>> {
   const at = instant(returnedAt);
-  if (!at) return bad();
+  const own = overrideOf(amount === null ? null : { amount, reason: "preview" });
+  if (!at || own === false) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await lateChargeFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at));
+  const built = await lateChargeFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at), own);
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
 }
@@ -539,12 +542,22 @@ export async function previewEditReturn(
   rentalId: string,
   returnedAt: string,
   waive: boolean,
+  /** Staff's own amount, as typed (before VAT where the shop adds it): the preview says what it comes to. */
+  amount: number | null = null,
 ): Promise<ActionResult<{ preview: EditReturnPreview }>> {
   const at = instant(returnedAt);
-  if (!at) return bad();
+  const own = overrideOf(amount === null ? null : { amount, reason: "preview" });
+  if (!at || own === false) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await editReturnFor(o.ctx, rentalId, at, "preview", waive ? "preview" : null);
+  const built = await editReturnFor(
+    o.ctx,
+    rentalId,
+    at,
+    "preview",
+    waive ? "preview" : null,
+    own,
+  );
   if (!built.ok) return refused(built);
   return { ok: true, preview: built.preview };
 }
