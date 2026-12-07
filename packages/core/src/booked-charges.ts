@@ -46,8 +46,10 @@ import {
   type QuoteInput,
   type QuoteLineInput,
 } from "./quote";
-import { rentalDays } from "./rental-days";
+import { chargeRulesOf, rentalDays } from "./rental-days";
 import { addWallMonths, fromWallClock, toWallClock } from "./zoned";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ZERO = BigInt(0);
 
@@ -98,10 +100,18 @@ const isLong = (line: QuoteLineInput) =>
     rules: line.span.rules,
   }) > LONG_RENTAL_DAYS;
 
-/** The month boundaries of a rental, date to date from its own pickup. */
+/**
+ * The month boundaries of a rental, date to date from its own pickup: at
+ * the pickup's time of day, or on calendar days from 00:00 on the pickup
+ * date, as `rentalMonths()` counts them (charge-rules-plan.md §5.3).
+ */
 function months(line: QuoteLineInput): Date[] {
   const { start, end, timeZone } = line.span;
-  const wall = toWallClock(start, timeZone);
+  const real = toWallClock(start, timeZone);
+  const wall =
+    chargeRulesOf(line.span.rules).dayCounting === "calendar_days"
+      ? real - (((real % DAY_MS) + DAY_MS) % DAY_MS)
+      : real;
   const out = [start];
   for (let month = 1; out[out.length - 1].getTime() < end.getTime(); month++) {
     if (month > 1200) throw new RangeError("A booking of more than 100 years");

@@ -191,7 +191,7 @@ describe("the stored form", () => {
       for (const [path, value] of numbers) {
         expect(Number.isSafeInteger(value), path).toBe(true);
         expect(path).toMatch(
-          /(version|exponent|quantity|included_per_vehicle|_bp|count|days|months|hours|periods|periods_inside)$/,
+          /(version|exponent|quantity|included_per_vehicle|_bp|count|days|months|hours|periods|periods_inside|minutes)$/,
         );
       }
     }
@@ -276,6 +276,7 @@ describe("the stored form", () => {
       [
         "version",
         "returning_discount_at_booking",
+        "charge_rules",
         "currency",
         "exponent",
         "priced_at",
@@ -1318,17 +1319,22 @@ describe("version 1 to 2: returning_discount_at_booking (stage 12, Mark 5 Dec 20
         ...VERSION_1,
         discounts: [entry("staff", "500"), entry("returning_customer", total)],
       });
-      expect(up.version).toBe(2);
+      expect(up.version).toBe(SNAPSHOT_VERSION);
       expect(up.returning_discount_at_booking, total).toBe(true);
     }
   });
 
   it("is false when it holds none, and the lines only take the new version", () => {
-    for (const discounts of [[], [entry("staff", "500"), entry("coupon", "800")]]) {
+    for (const discounts of [
+      [],
+      [entry("staff", "500"), entry("coupon", "800")],
+    ]) {
       const up = upgradeSnapshot({ ...VERSION_1, discounts });
       expect(up.returning_discount_at_booking).toBe(false);
       expect(up.discounts).toEqual(discounts);
-      expect(up.lines).toEqual([{ version: 2, id: "bike", amount: "60000" }]);
+      expect(up.lines).toEqual([
+        { version: SNAPSHOT_VERSION, id: "bike", amount: "60000" },
+      ]);
     }
   });
 
@@ -1347,7 +1353,7 @@ describe("version 1 to 2: returning_discount_at_booking (stage 12, Mark 5 Dec 20
   it("new snapshots are written as version 2, with whether the booking took the discount (false when not said)", () => {
     const quoteInput = input({ lines: [line("bike", bike300(), { days: 2 })] });
     expect(roundTrip(quoteInput, contextFor(quoteInput)).stored).toMatchObject({
-      version: 2,
+      version: SNAPSHOT_VERSION,
       returning_discount_at_booking: false,
     });
     const { stored, read } = roundTrip(quoteInput, {

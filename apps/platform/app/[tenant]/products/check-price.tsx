@@ -767,6 +767,8 @@ function basisText(
     case "free":
       return t("basis.free");
     case "continuation":
+    // Check a price prices bookings only: a late return's wording is CR4's.
+    case "late_return":
       return "";
   }
 }
