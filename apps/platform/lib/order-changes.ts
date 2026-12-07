@@ -141,24 +141,24 @@ async function rows<T>(
 }
 
 /**
- * Each charge's order_charges.seq (the order the charges were written in;
- * isTakenBack() compares it, Fable's review of PR 136), as a function of a
+ * Each charge's order_charges.batch (the call that wrote it; isTakenBack()
+ * compares it: Fable's review of PR 136, issue 139), as a function of a
  * line's charge id. Read after the lines it is asked for: a charge is never
  * deleted, so every line read already has its charge here.
  */
-async function chargeSeqs(ctx: ChangeContext): Promise<(chargeId: string) => number> {
-  const charges = await rows<{ id: string; seq: number }>(
+async function chargeBatches(ctx: ChangeContext): Promise<(chargeId: string) => number> {
+  const charges = await rows<{ id: string; batch: number }>(
     ctx.db
       .from("order_charges")
-      .select("id, seq")
+      .select("id, batch")
       .eq("tenant_id", ctx.tenantId)
       .eq("order_id", ctx.orderId),
   );
-  const seqOf = new Map(charges.map((c) => [c.id, Number(c.seq)]));
+  const batchOf = new Map(charges.map((c) => [c.id, Number(c.batch)]));
   return (chargeId) => {
-    const seq = seqOf.get(chargeId);
-    if (seq === undefined) throw new Error(`No charge ${chargeId} on the order`);
-    return seq;
+    const batch = batchOf.get(chargeId);
+    if (batch === undefined) throw new Error(`No charge ${chargeId} on the order`);
+    return batch;
   };
 }
 
@@ -168,7 +168,7 @@ async function chargeSeqs(ctx: ChangeContext): Promise<(chargeId: string) => num
  */
 async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
   const voided = new Set(ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id));
-  const found = await rows<Omit<ChangedLine, "live" | "charge_seq">>(
+  const found = await rows<Omit<ChangedLine, "live" | "charge_batch">>(
     ctx.db
       .from("order_lines")
       .select(
@@ -178,8 +178,8 @@ async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
       .eq("order_id", ctx.orderId)
       .in("kind", ["period", "extra", "credit"]),
   );
-  const seqOf = await chargeSeqs(ctx);
-  return found.map((l) => ({ ...l, charge_seq: seqOf(l.charge_id), live: !voided.has(l.charge_id) }));
+  const batchOf = await chargeBatches(ctx);
+  return found.map((l) => ({ ...l, charge_batch: batchOf(l.charge_id), live: !voided.has(l.charge_id) }));
 }
 
 /** What every builder reads first: the order as the page reads it, its rentals and live reservations. */
@@ -467,17 +467,17 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
   const voided = new Set(
     ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
   );
-  // Not a line taken back whole by a later credit (on a charge written
-  // after the line's: Fable's review of PR 136; a re-price beside a paid
-  // charge, a revert): the line written in its place is the last period
+  // Not a line taken back whole by a later credit (on a charge written by
+  // a later call than the line's: Fable's review of PR 136, issue 139; a
+  // re-price beside a paid charge, a revert): the line written in its place is the last period
   // (review of PR 110: an extension after a dropped special price kept the
   // superseded line's discount).
   const credits = (await changedLines(ctx)).filter((l) => l.live && l.kind === "credit");
-  const seqOf = await chargeSeqs(ctx);
+  const batchOf = await chargeBatches(ctx);
   const last = lines.find(
     (l) =>
       !voided.has(l.charge_id) &&
-      !isTakenBack({ ...l, rental_id: rentalId, charge_seq: seqOf(l.charge_id) }, credits),
+      !isTakenBack({ ...l, rental_id: rentalId, charge_batch: batchOf(l.charge_id) }, credits),
   );
   if (!last) return null;
   const charged = BigInt(last.amount);
@@ -646,10 +646,12 @@ async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
       .in("kind", ["period", "extra"])
       .is("closed_at", null),
   );
-  // A line a later credit line took back whole (on a charge written after
-  // the line's: Fable's review of PR 136; a re-price beside a paid
-  // charge, a revert) is billed no more: the line written in its place is
-  // (review of PR 110: Return early credited both).
+  // A line a later credit line took back whole (on a charge written by a
+  // later call than the line's: Fable's review of PR 136, issue 139; a
+  // re-price beside a paid charge, a revert) is billed no more: the line
+  // written in its place is (review of PR 110: Return early credited both).
+  // swap_rental_unit() picks the billed period by the same rule
+  // (platform_private.line_taken_back(), issue 138).
   const credits = await rows<{
     charge_id: string;
     rental_id: string | null;
@@ -665,12 +667,12 @@ async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
       .in("rental_id", rentalIds)
       .eq("kind", "credit"),
   );
-  const seqOf = await chargeSeqs(ctx);
+  const batchOf = await chargeBatches(ctx);
   const live = credits
     .filter((c) => !voided.has(c.charge_id))
-    .map((c) => ({ ...c, charge_seq: seqOf(c.charge_id) }));
+    .map((c) => ({ ...c, charge_batch: batchOf(c.charge_id) }));
   return found.filter(
-    (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_seq: seqOf(l.charge_id) }, live),
+    (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_batch: batchOf(l.charge_id) }, live),
   );
 }
 
