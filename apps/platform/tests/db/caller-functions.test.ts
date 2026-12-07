@@ -218,7 +218,10 @@ const FUNCTIONS = [
   'platform_private.platform_admins_audit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2d22154a50c116eac9e14643515a3ffe',
   'platform_private.product_listings_switch_event() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2cb3efaf879fbd6129f28c453bd4cdde',
   'platform_private.stock_movements_guard() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body e3adfe1baa92fc84ff87d78ca37812b2',
-  'platform_private.unit_renewals_set_recorded_by() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body eba78c99dc475388ce1d5a9aa256f294',
+  // PR 2b (20261217000100) re-pointed its read of auth.users at
+  // platform.users: the md5 is 2a's body (eba78c99dc475388ce1d5a9aa256f294)
+  // with that one name changed (users-table.test.ts checks it).
+  'platform_private.unit_renewals_set_recorded_by() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body ffedf09d84cf477dcb481e77fcb9b233',
   'public.accept_shop_invite(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 7cfb5460c531a3bf24f13ecbea351501',
   'public.create_shop(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body e82dde8a5f7a5dbdcf5bb3b33f007c96',
   'public.create_shop_invite(uuid) | plpgsql v definer called not-leakproof u 100 0 | text | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 8acaa72f73bd51900fc621b686ffe972',

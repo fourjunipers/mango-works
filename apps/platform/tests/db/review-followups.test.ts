@@ -223,7 +223,7 @@ describe("unit_renewals.recorded_by is set in the database from the caller", () 
       sql(
         `select (email is null) || ' ' || (disabled_at is not null) from platform.users where id = '${temp.id}';`,
       ).out,
-    ).toBe("t t");
+    ).toBe("true true");
   });
 });
 

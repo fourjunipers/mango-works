@@ -178,6 +178,25 @@ export async function deleteUser(user: TestUser | undefined) {
   if (user) await serviceClient().auth.admin.deleteUser(user.id);
 }
 
+/**
+ * Deletes a user's account through Auth (a delete in auth.users) and
+ * returns Auth's error, for tests of what that delete does (PR 2b: removed,
+ * or wiped and disabled, or refused).
+ */
+export async function deleteAccount(id: string) {
+  const { error } = await serviceClient().auth.admin.deleteUser(id);
+  return { error };
+}
+
+/** Changes a user's email through Auth, confirmed, and returns Auth's error. */
+export async function changeAccountEmail(id: string, email: string) {
+  const { error } = await serviceClient().auth.admin.updateUserById(id, {
+    email,
+    email_confirm: true,
+  });
+  return { error };
+}
+
 /** An approved catalog entry to hang test models on; removed with removeCatalogEntry. */
 export async function createCatalogEntry(label: string): Promise<string> {
   const { data, error } = await exactlyOne(

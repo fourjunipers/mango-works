@@ -183,7 +183,7 @@ describe("M5: the audit log can't be changed", () => {
       sql(
         `select (email is null) || ' ' || (disabled_at is not null) from platform.users where id = '${temp.id}';`,
       ).out,
-    ).toBe("t t");
+    ).toBe("true true");
   });
 
   it("no role but the owner may truncate any platform table", () => {

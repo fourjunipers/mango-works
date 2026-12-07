@@ -24,8 +24,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   anonClient,
+  changeAccountEmail,
   createTenant,
   createUser,
+  deleteAccount,
   deleteTenant,
   serviceClient,
   sql,
@@ -44,7 +46,18 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  // Every Moto Mangos booking this file made carries its tag: none may stay
+  // on the seeded shop, even after a test that failed half way.
+  const left = sql(`
+    begin;
+    set local session_replication_role = replica;
+    delete from public.reviews where booking_id in (select id from public.bookings where stripe_customer_id = 'cus_${tag}');
+    delete from public.booking_events where booking_id in (select id from public.bookings where stripe_customer_id = 'cus_${tag}');
+    delete from public.bookings where stripe_customer_id = 'cus_${tag}';
+    commit;
+  `);
   await deleteTenant(shop);
+  expect(left.failed).toBe("");
 }, 120_000);
 
 const uuid = (value: string) => {
@@ -175,10 +188,7 @@ describe("the feeders keep platform.users equal to auth.users", () => {
   it("an email change is carried to our row and the profile", async () => {
     const user = await createUser("users2b-email");
     const next = `next-${randomUUID().slice(0, 8)}@platform-test.test`;
-    const { error } = await service.auth.admin.updateUserById(user.id, {
-      email: next,
-      email_confirm: true,
-    });
+    const { error } = await changeAccountEmail(user.id, next);
     expect(error).toBeNull();
     expect(ourRow(user.id)).toBe(`${next}|false`);
     expect(profileOf(user.id).split("|")[1]).toBe(next);
@@ -270,10 +280,11 @@ const USER_KEYS = [
 describe("the keys", () => {
   it("the 8 keys moved from auth.users and the 7 new ones on Phase 3's plain ids point at platform.users", () => {
     const out = sqlValue(`
-      select c.conrelid::regclass || '.' || a.attname || ' ' ||
+      select r.relnamespace::regnamespace || '.' || r.relname || '.' || a.attname || ' ' ||
         case c.confdeltype when 'a' then 'no action' when 'c' then 'cascade'
           when 'n' then 'set null' when 'r' then 'restrict' else c.confdeltype::text end
       from pg_constraint c
+      join pg_class r on r.oid = c.conrelid
       join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
       where c.contype = 'f' and c.confrelid = 'platform.users'::regclass
       order by 1;
@@ -302,6 +313,24 @@ describe("the keys", () => {
   });
 });
 
+describe("the two reads of auth.users", () => {
+  it("tenant_members() and unit_renewals_set_recorded_by() are their old bodies with auth.users renamed platform.users, and nothing else", () => {
+    // The md5s of the bodies before 20261217000100 (its section 2 checks them too).
+    expect(
+      sqlValue(`
+        select string_agg(p.oid::regprocedure || ' ' || md5(replace(p.prosrc, 'platform.users', 'auth.users')) || ' ' ||
+          (p.prosrc like '%platform.users%'), ', ' order by p.oid::regprocedure::text)
+        from pg_proc p
+        where p.oid in ('platform.tenant_members(uuid)'::regprocedure,
+          'platform_private.unit_renewals_set_recorded_by()'::regprocedure);
+      `),
+    ).toBe(
+      "platform_private.unit_renewals_set_recorded_by() eba78c99dc475388ce1d5a9aa256f294 true, " +
+        "platform.tenant_members(uuid) 2e0f070372fabc729d67fd6d159c71f0 true",
+    );
+  });
+});
+
 // ----------------------------------------------------------------- delete
 
 describe("deleting a user in auth.users (D4)", () => {
@@ -316,7 +345,7 @@ describe("deleting a user in auth.users (D4)", () => {
       .insert({ user_id: user.id });
     expect(admin.error).toBeNull();
 
-    const { error } = await service.auth.admin.deleteUser(user.id);
+    const { error } = await deleteAccount(user.id);
     expect(error).toBeNull();
     expect(authCount(user.id)).toBe("0");
     expect(ourRow(user.id)).toBe("");
@@ -345,7 +374,7 @@ describe("deleting a user in auth.users (D4)", () => {
       `select count(*) from platform.audit_events where actor = '${user.id}';`,
     );
 
-    const { error } = await service.auth.admin.deleteUser(user.id);
+    const { error } = await deleteAccount(user.id);
     expect(error).toBeNull();
     expect(authCount(user.id)).toBe("0");
     expect(ourRow(user.id)).toBe("<null>|true");
@@ -369,7 +398,7 @@ describe("deleting a user in auth.users (D4)", () => {
     try {
       const owner = lonely.members.owner;
       // Without history: the cascade reaches the membership and is refused.
-      const plain = await service.auth.admin.deleteUser(owner.id);
+      const plain = await deleteAccount(owner.id);
       expect(plain.error).not.toBeNull();
       expect(authCount(owner.id)).toBe("1");
       expect(ourRow(owner.id)).toBe(`${owner.email}|false`);
@@ -383,7 +412,7 @@ describe("deleting a user in auth.users (D4)", () => {
         p_quantities: [{ location_id: lonely.locationId, quantity: 1 }],
       });
       expect(made).toBeNull();
-      const refused = await service.auth.admin.deleteUser(owner.id);
+      const refused = await deleteAccount(owner.id);
       expect(refused.error).not.toBeNull();
       expect(authCount(owner.id)).toBe("1");
       expect(ourRow(owner.id)).toBe(`${owner.email}|false`);
@@ -409,13 +438,13 @@ describe("deleting a user in auth.users (D4)", () => {
       values ('${shopId}', '${user.id}', 'owner') returning shop_id;
     `);
     try {
-      const refused = await service.auth.admin.deleteUser(user.id);
+      const refused = await deleteAccount(user.id);
       expect(refused.error).not.toBeNull();
       expect(authCount(user.id)).toBe("1");
       expect(ourRow(user.id)).toBe(`${user.email}|false`);
       // With history too: the wipe deletes their shop_members row itself, and is refused.
       await giveHistory(user);
-      const again = await service.auth.admin.deleteUser(user.id);
+      const again = await deleteAccount(user.id);
       expect(again.error).not.toBeNull();
       expect(authCount(user.id)).toBe("1");
       expect(ourRow(user.id)).toBe(`${user.email}|false`);
@@ -432,7 +461,7 @@ describe("deleting a user in auth.users (D4)", () => {
         delete from public.shops where id = '${shopId}';
         commit;
       `);
-      await service.auth.admin.deleteUser(user.id);
+      await deleteAccount(user.id);
     }
   });
 });
@@ -503,7 +532,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
     const open = booking(user.id, "paid");
     try {
       const before = [bookingRecord(done), bookingRecord(open)];
-      const { error } = await service.auth.admin.deleteUser(user.id);
+      const { error } = await deleteAccount(user.id);
       expect(error).not.toBeNull();
       expect(authCount(user.id)).toBe("1");
       expect(ourRow(user.id)).toBe(`${user.email}|false`);
@@ -514,7 +543,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
       );
     } finally {
       removeBookings([done, open]);
-      await service.auth.admin.deleteUser(user.id);
+      await deleteAccount(user.id);
     }
   });
 
@@ -523,12 +552,12 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
       const user = await createUser("users2b-open-kind");
       const id = booking(user.id, open);
       try {
-        const { error } = await service.auth.admin.deleteUser(user.id);
+        const { error } = await deleteAccount(user.id);
         expect(error).not.toBeNull();
         expect(authCount(user.id)).toBe("1");
       } finally {
         removeBookings([id]);
-        await service.auth.admin.deleteUser(user.id);
+        await deleteAccount(user.id);
       }
     });
 
@@ -546,7 +575,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
     const elsewhere = await createUser("users2b-bystander");
     const theirs = booking(elsewhere.id, "returned");
     try {
-      const { error } = await service.auth.admin.deleteUser(user.id);
+      const { error } = await deleteAccount(user.id);
       expect(error).toBeNull();
       expect(ourRow(user.id)).toBe("<null>|true");
       expect(profileOf(user.id)).toBe("<null>|<null>|<null>|<null>|customer");
@@ -568,7 +597,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
       );
     } finally {
       removeBookings([...ids, theirs]);
-      await service.auth.admin.deleteUser(elsewhere.id);
+      await deleteAccount(elsewhere.id);
     }
   });
 
@@ -584,7 +613,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
         `select full_name || '|' || email || '|' || marketplace_account_id from platform.customers where id = '${customer}';`,
       );
     const before = row();
-    const { error } = await service.auth.admin.deleteUser(user.id);
+    const { error } = await deleteAccount(user.id);
     expect(error).toBeNull();
     // The account is named by the shop's record: that is history, so ours is disabled.
     expect(ourRow(user.id)).toBe("<null>|true");
