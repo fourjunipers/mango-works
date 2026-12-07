@@ -1,15 +1,17 @@
-/** Social sign-in providers the login page offers, in the Supabase naming. */
-export type OAuthProvider = "google" | "custom:line" | "apple";
+import type { OAuthProvider } from "@mango/db/auth/browser";
+
+/** Social sign-in providers the login page offers, by the sign-in helper's names. */
+export type { OAuthProvider };
 
 const known: Record<string, OAuthProvider> = {
   google: "google",
-  line: "custom:line",
+  line: "line",
   apple: "apple",
 };
 
 /**
  * NEXT_PUBLIC_AUTH_PROVIDERS, e.g. "google,line". Only list providers that are
- * configured in the Supabase project, or their buttons will fail.
+ * configured with the sign-in provider (Supabase Auth), or their buttons will fail.
  */
 export function enabledProviders(
   value = process.env.NEXT_PUBLIC_AUTH_PROVIDERS,
@@ -26,7 +28,7 @@ export function providerOrder(
   forVendor: boolean,
 ): OAuthProvider[] {
   const order: OAuthProvider[] = forVendor
-    ? ["custom:line", "google"]
-    : ["google", "custom:line", "apple"];
+    ? ["line", "google"]
+    : ["google", "line", "apple"];
   return order.filter((p) => providers.includes(p));
 }

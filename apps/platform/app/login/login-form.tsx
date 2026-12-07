@@ -6,10 +6,14 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass } from "@/components/form";
 import type { OAuthProvider } from "@/lib/auth/providers";
-import { createClient } from "@mango/db/client";
+import {
+  sendSignInLink,
+  signInWithPassword,
+  signInWithProvider,
+} from "@mango/db/auth/browser";
 
 const providerLabel = {
-  "custom:line": "line",
+  line: "line",
   google: "google",
 } as const satisfies Record<OAuthProvider, string>;
 
@@ -43,37 +47,28 @@ export function LoginForm({
   const errorFor = refused ? "signin-error" : undefined;
 
   async function signInWith(provider: OAuthProvider) {
-    await createClient().auth.signInWithOAuth({
-      provider,
-      options: {
-        redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
-      },
+    await signInWithProvider(provider, {
+      redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
     });
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setStatus("busy");
-    const supabase = createClient();
 
     if (mode === "password") {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      if (error) return setStatus("wrongPassword");
+      const { ok } = await signInWithPassword({ email, password });
+      if (!ok) return setStatus("wrongPassword");
       router.replace(next);
       router.refresh();
       return;
     }
 
-    const { error } = await supabase.auth.signInWithOtp({
+    const { ok } = await sendSignInLink({
       email,
-      options: {
-        emailRedirectTo: `${location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
-      },
+      redirectTo: `${location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
     });
-    setStatus(error ? "sendFailed" : "sent");
+    setStatus(ok ? "sent" : "sendFailed");
   }
 
   function switchMode() {

@@ -46,6 +46,32 @@ describe("extensionPeriods(): one charge per month period added", () => {
     ]);
   });
 
+  it("the order's rules (CR3): on calendar days the months run from 00:00 on the pickup date", () => {
+    const rules = { dayCounting: "calendar_days" } as const;
+    // Picked up 18:00 on 11 Jan in Bangkok: month one ends at 00:00 on 11 Feb
+    // (10 Feb 17:00 UTC), not at 18:00 on 11 Feb.
+    const periods = extensionPeriods({
+      rentalStart: new Date("2027-01-11T11:00:00Z"),
+      wasEnd: new Date("2027-02-05T11:00:00Z"),
+      newEnd: new Date("2027-03-01T03:00:00Z"),
+      timeZone: "Asia/Bangkok",
+      rules,
+    });
+    expect(periods.map((p) => p.end.toISOString())).toEqual([
+      "2027-02-10T17:00:00.000Z",
+      "2027-03-01T03:00:00.000Z",
+    ]);
+    // The same on 24-hour periods: cut at 18:00 on 11 Feb.
+    expect(
+      extensionPeriods({
+        rentalStart: new Date("2027-01-11T11:00:00Z"),
+        wasEnd: new Date("2027-02-05T11:00:00Z"),
+        newEnd: new Date("2027-03-01T03:00:00Z"),
+        timeZone: "Asia/Bangkok",
+      }).map((p) => p.end.toISOString()),
+    ).toEqual(["2027-02-11T11:00:00.000Z", "2027-03-01T03:00:00.000Z"]);
+  });
+
   it("a long rental is cut at each month from its own pickup", () => {
     const periods = extensionPeriods({
       rentalStart: new Date("2027-01-11T03:00:00Z"),

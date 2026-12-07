@@ -9,6 +9,7 @@
  */
 
 import type { LineAvailability, OfferInputs } from "@mango/core/booking-rules";
+import type { DayCounting } from "@mango/core/rental-days";
 
 /** platform.booking_inputs() as it arrives. */
 export type BookingInputs = {
@@ -72,10 +73,18 @@ export type AvailabilityRow = {
   } | null;
 };
 
-/** The rules of a location and its products, for offer(). */
-export function offerInputsOf(inputs: BookingInputs): OfferInputs {
+/**
+ * The rules of a location and its products, for offer(). `dayCounting`:
+ * the shop's (charge-rules-plan.md §2.1), so the minimum days count charged
+ * days; absent, 24-hour periods.
+ */
+export function offerInputsOf(
+  inputs: BookingInputs,
+  dayCounting?: DayCounting,
+): OfferInputs {
   return {
     location: {
+      ...(dayCounting ? { dayCounting } : {}),
       timeZone: inputs.location.timezone,
       hours: inputs.location.hours,
       closures: inputs.location.closures,

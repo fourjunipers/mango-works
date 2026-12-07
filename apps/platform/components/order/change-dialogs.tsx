@@ -34,6 +34,7 @@ import type {
   EarlyPreview,
   EditReturnPreview,
   ExtensionPreview,
+  LateOverride,
   LatePreview,
   SpecialPrice,
   SwapPreview,
@@ -331,6 +332,103 @@ const mayOf = (read: OrderViewRead) =>
 
 // ------------------------------------------------------------ return
 
+/**
+ * Staff's own amount for the late charge (charge-rules-plan §4.5, decision
+ * E): a member with the change-price permission types a lower amount (a
+ * price change on the late lines) or 0 (recorded as a waiver, with the
+ * reason). The server prices and checks it (price_too_high,
+ * price_change_not_allowed, waive_reason_needed).
+ */
+type LateChange = { on: boolean; amount: string; reason: string };
+const noLateChange: LateChange = { on: false, amount: "", reason: "" };
+
+/** What is sent: null with the box off; "bad" while the amount can't be read or a 0 has no reason. */
+function lateOverrideOf(change: LateChange, currency: string): LateOverride | null | "bad" {
+  if (!change.on) return null;
+  const minor = parseMoney(change.amount, currency);
+  if (minor === null || minor < 0) return "bad";
+  if (minor === 0 && change.reason.trim() === "") return "bad";
+  return { amount: minor, reason: change.reason };
+}
+
+function LateChangeFields({
+  id,
+  change,
+  onChange,
+  currency,
+  money,
+  beforeTax,
+  withTax,
+}: {
+  id: string;
+  change: LateChange;
+  onChange: (next: LateChange) => void;
+  currency: string;
+  money: (minor: number) => string;
+  /**
+   * The shop adds VAT on top (review of PR 150, B1): the late charge before
+   * VAT, which the amount is typed against, as on New order. Null: VAT is
+   * in the price (or none), and the amount is the charge itself.
+   */
+  beforeTax: number | null;
+  /** With VAT on top: what the typed amount comes to with VAT, once priced. */
+  withTax: number | null;
+}) {
+  const t = useTranslations("OrderChanges");
+  const minor = change.on ? parseMoney(change.amount, currency) : null;
+  return (
+    <>
+      <label className="flex min-h-11 items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="size-5"
+          checked={change.on}
+          onChange={(e) => onChange({ ...change, on: e.target.checked })}
+        />
+        {t("return.change")}
+      </label>
+      {change.on && (
+        <>
+          {beforeTax !== null && (
+            <Row label={t("return.lateBeforeTax")} value={money(beforeTax)} />
+          )}
+          <Field
+            label={beforeTax !== null ? t("return.changeAmountBeforeTax") : t("return.changeAmount")}
+            htmlFor={`${id}-late-amount`}
+          >
+            <input
+              id={`${id}-late-amount`}
+              className={inputClass}
+              inputMode="decimal"
+              value={change.amount}
+              onChange={(e) => onChange({ ...change, amount: e.target.value })}
+            />
+          </Field>
+          {minor === 0 && (
+            <p className="text-sm" data-testid="late-zero-is-waiver">
+              {t("return.zeroIsWaiver", { zero: money(0) })}
+            </p>
+          )}
+          {beforeTax !== null && minor !== null && minor > 0 && withTax !== null && (
+            <p className="text-sm" data-testid="late-with-tax">
+              {t("return.withTax", { amount: money(minor), total: money(withTax) })}
+            </p>
+          )}
+          <Field label={t("return.changeReason")} htmlFor={`${id}-late-why`}>
+            <input
+              id={`${id}-late-why`}
+              className={inputClass}
+              maxLength={500}
+              value={change.reason}
+              onChange={(e) => onChange({ ...change, reason: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+    </>
+  );
+}
+
 function ReturnBody(p: Inner & { rental: RentalView }) {
   const t = useTranslations("OrderChanges");
   const ids = useId();
@@ -356,6 +454,20 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   // whole day): nothing to pay and nothing to waive (Mark, 3 Dec 2026).
   const nothingToPay = late?.late === true && late.amount === 0;
   const waiving = waive && !nothingToPay;
+  // A waiver from the waive or the change-price permission (decision E).
+  const mayWaive = may.waive_late_charge || may.change_price;
+  const [change, setChange] = useState<LateChange>(noLateChange);
+  const changing = change.on && !waiving && !nothingToPay;
+  const override = changing ? lateOverrideOf(change, p.order.currency) : null;
+  // With VAT on top, the amount typed is before VAT: priced to show what it
+  // comes to with VAT before staff save (review of PR 150, B1).
+  const typed = override && override !== "bad" && override.amount > 0 ? override.amount : null;
+  const withTaxPreview = usePreview<{ preview: LatePreview }>(
+    late?.taxAdded && typed !== null
+      ? () => previewReturn(p.slug, p.order.id, p.rental.id, at, typed)
+      : null,
+    [at, typed, late?.taxAdded],
+  );
   return (
     <>
       {may.edit_return_time ? (
@@ -394,7 +506,11 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
               {t("return.late", { time: p.f.when(late.lateFrom) })}
             </p>
             {nothingToPay ? (
-              <p data-testid="late-nothing-to-pay">{t("return.nothingToPay")}</p>
+              late.freeBooking ? (
+                <p data-testid="late-free-booking">{t("return.freeBookingCarried")}</p>
+              ) : (
+                <p data-testid="late-nothing-to-pay">{t("return.nothingToPay")}</p>
+              )
             ) : (
               !waive &&
               late.amount !== null && (
@@ -406,7 +522,19 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
           <p>{t("return.onTime", { time: p.f.when(late.lateFrom) })}</p>
         )}
       </div>
-      {late?.late && !nothingToPay && may.waive_late_charge && (
+      {late?.late && !nothingToPay && may.change_price && !waive && (
+        <LateChangeFields
+          id={ids}
+          change={change}
+          onChange={setChange}
+          currency={p.order.currency}
+          money={p.f.money}
+          beforeTax={late.taxAdded ? (late.beforeTax ?? null) : null}
+          withTax={withTaxPreview.value?.preview.amount ?? null}
+        />
+      )}
+      {changing && <PreviewRefusal p={withTaxPreview} order={p.order} />}
+      {late?.late && !nothingToPay && mayWaive && !changing && (
         <>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
@@ -435,7 +563,10 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         label={t("return.confirm")}
         busy={p.busy}
         disabled={
-          !late || (waiving && why.trim() === "") || (backDated && because.trim() === "")
+          !late ||
+          (waiving && why.trim() === "") ||
+          (backDated && because.trim() === "") ||
+          override === "bad"
         }
         testId="return-confirm"
         onBack={p.onClose}
@@ -448,6 +579,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
               at,
               waiving ? why : null,
               backDated ? because : null,
+              override === "bad" ? null : override,
             ),
           )
         }
@@ -899,6 +1031,19 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
   // nothing about the time's price.
   const nothingToPay = x?.late === true && x.amount === 0 && !waive;
   const waiving = waive;
+  // A waiver from the waive or the change-price permission (decision E).
+  const mayWaive = may.waive_late_charge || may.change_price;
+  const [change, setChange] = useState<LateChange>(noLateChange);
+  const changing = change.on && !waiving && !nothingToPay;
+  const override = changing ? lateOverrideOf(change, p.order.currency) : null;
+  // With VAT on top, the amount typed is before VAT (review of PR 150, B1).
+  const typed = override && override !== "bad" && override.amount > 0 ? override.amount : null;
+  const withTaxPreview = usePreview<{ preview: EditReturnPreview }>(
+    may.edit_return_time && x?.taxAdded && typed !== null
+      ? () => previewEditReturn(p.slug, p.order.id, p.rental.id, at, false, typed)
+      : null,
+    [at, typed, x?.taxAdded],
+  );
   if (!may.edit_return_time)
     return <p className="text-sm text-destructive">{t("editReturn.notAllowed")}</p>;
   return (
@@ -920,7 +1065,19 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
           onChange={(e) => setWhy(e.target.value)}
         />
       </Field>
-      {x?.late && !nothingToPay && may.waive_late_charge && (
+      {x?.late && !nothingToPay && may.change_price && !waive && (
+        <LateChangeFields
+          id={ids}
+          change={change}
+          onChange={setChange}
+          currency={p.order.currency}
+          money={p.f.money}
+          beforeTax={x.taxAdded ? (x.beforeTax ?? null) : null}
+          withTax={withTaxPreview.value?.preview.amount ?? null}
+        />
+      )}
+      {changing && <PreviewRefusal p={withTaxPreview} order={p.order} />}
+      {x?.late && !nothingToPay && mayWaive && !changing && (
         <>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input
@@ -956,7 +1113,7 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
             </p>
             {nothingToPay ? (
               <p className="text-sm" data-testid="edit-late-nothing-to-pay">
-                {t("return.nothingToPay")}
+                {x.freeBooking ? t("return.freeBookingCarried") : t("return.nothingToPay")}
               </p>
             ) : (
               x.late &&
@@ -973,12 +1130,22 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
       <Footer
         label={t("editReturn.confirm")}
         busy={p.busy}
-        disabled={!x || why.trim() === "" || (waiving && waiveWhy.trim() === "")}
+        disabled={
+          !x || why.trim() === "" || (waiving && waiveWhy.trim() === "") || override === "bad"
+        }
         testId="edit-return-confirm"
         onBack={p.onClose}
         onConfirm={() =>
           p.submit(() =>
-            editReturnTime(p.slug, p.order.id, p.rental.id, at, why, waiving ? waiveWhy : null),
+            editReturnTime(
+              p.slug,
+              p.order.id,
+              p.rental.id,
+              at,
+              why,
+              waiving ? waiveWhy : null,
+              override === "bad" ? null : override,
+            ),
           )
         }
       />

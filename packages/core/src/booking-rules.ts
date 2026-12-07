@@ -339,6 +339,8 @@ export type LocationRules = {
   bookingCutoffMinutes: number | null;
   minDaysAdvance: number | null;
   minDaysWalkin: number | null;
+  /** The shop's day counting (charge-rules-plan.md §2.1). Absent: 24-hour periods. */
+  dayCounting?: DayCounting;
 };
 
 /** A product's own rules and its Moto Mangos listing, if it has one. */
@@ -370,6 +372,7 @@ export function rulesFor(
     bookingCutoffMinutes: location.bookingCutoffMinutes,
     minDaysAdvance: product.minDaysAdvance ?? location.minDaysAdvance,
     minDaysWalkin: product.minDaysWalkin ?? location.minDaysWalkin,
+    ...(location.dayCounting ? { dayCounting: location.dayCounting } : {}),
   };
 }
 

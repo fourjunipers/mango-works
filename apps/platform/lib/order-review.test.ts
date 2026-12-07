@@ -17,6 +17,7 @@ import {
   addedDeposit,
   mergedCharge,
   BACK_DATED_AFTER_MS,
+  lastBookedFirst,
   NOW_MARGIN_MS,
   nowSent,
   returnRequest,
@@ -308,5 +309,46 @@ describe("New order's checks", () => {
     expect(draftProblem(draft())).toBeNull();
     for (const channel of ["phone", "booking_page", "marketplace", "api"])
       expect(draftProblem(draft({ channel } as never)), channel).toBe("invalid_request");
+  });
+});
+
+describe("lastBookedFirst(): the last period of a rental, in a fixed order (review of PR 150, S1)", () => {
+  // A ฿600 booking from Mon 10:00 to Wed 10:00, swapped to another bike on
+  // Tue 10:00: the booked line is closed, the swap's line runs from the swap
+  // to the same end. The swap's line is the last period, whichever order the
+  // rows come in.
+  const booked = {
+    id: "b0000000-0000-4000-8000-000000000002",
+    period_start: "2027-03-01T03:00:00.000Z",
+    period_end: "2027-03-03T03:00:00.000Z",
+    created_at: "2027-03-01T03:00:00.000Z",
+  };
+  const swapped = {
+    id: "a0000000-0000-4000-8000-000000000001",
+    period_start: "2027-03-02T03:00:00.000Z",
+    period_end: "2027-03-03T03:00:00.000Z",
+    created_at: "2027-03-02T03:00:01.000Z",
+  };
+
+  it("the same end: the later start wins, in either order", () => {
+    expect([booked, swapped].sort(lastBookedFirst)[0]).toBe(swapped);
+    expect([swapped, booked].sort(lastBookedFirst)[0]).toBe(swapped);
+  });
+
+  it("a swap at the period's start (the same start and end): the line written later wins, in either order", () => {
+    const atStart = { ...swapped, period_start: booked.period_start };
+    expect([booked, atStart].sort(lastBookedFirst)[0]).toBe(atStart);
+    expect([atStart, booked].sort(lastBookedFirst)[0]).toBe(atStart);
+  });
+
+  it("written in the same moment: the greater id, in either order", () => {
+    const twin = { ...booked, id: "c0000000-0000-4000-8000-000000000003" };
+    expect([booked, twin].sort(lastBookedFirst)[0]).toBe(twin);
+    expect([twin, booked].sort(lastBookedFirst)[0]).toBe(twin);
+  });
+
+  it("a later end always wins", () => {
+    const longer = { ...booked, period_end: "2027-03-04T03:00:00.000Z" };
+    expect([swapped, longer].sort(lastBookedFirst)[0]).toBe(longer);
   });
 });

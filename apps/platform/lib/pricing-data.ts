@@ -6,6 +6,8 @@ import type { PricingInputs } from "./pricing-inputs";
 import type { SharedList, TaxProfile } from "./pricing-preview";
 import type { DaySource } from "@mango/core/price-list";
 import { atMostOne } from "@mango/db/rows";
+import { readShopChargeRules, type RulesDb } from "@mango/booking/charge-rules";
+import type { FullChargeRules } from "@mango/core/rental-days";
 
 /**
  * Reads for the Pricing tab, the price lists screen and the Products list's
@@ -289,4 +291,14 @@ export async function getTaxProfileNames(tenantId: string) {
     .eq("tenant_id", tenantId);
   if (error) throw error;
   return new Map(data.map((p) => [p.id, p.name]));
+}
+
+/**
+ * The shop's charge rules now (day counting, hourly late charging, the
+ * grace), as a new booking would take them: what Check a price prices a
+ * sample with (charge-rules-plan §2.2).
+ */
+export async function getShopChargeRules(tenantId: string): Promise<FullChargeRules> {
+  const supabase = await createClient();
+  return readShopChargeRules(supabase as unknown as RulesDb, tenantId);
 }

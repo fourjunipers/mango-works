@@ -406,3 +406,21 @@ describe("recent searches", () => {
     expect(readRecent(JSON.stringify([A, 3, "x", B]))).toEqual([A, B]);
   });
 });
+
+describe("Price check: the shop's day counting (review of PR 150, N2)", () => {
+  // Mon 18:00 to Tue 09:00 in New York (EDT): 15 hours. With two days the
+  // least at the counter, 24-hour periods count 1 day (too short) and
+  // calendar days count 2 (Monday and Tuesday).
+  const when = { start: new Date("2027-07-05T22:00:00Z"), end: new Date("2027-07-06T13:00:00Z") };
+  const rows = [row(BIKE, "vehicle", 3, 8)];
+
+  it("24-hour periods: one day, too short", () => {
+    const [bike] = answersFor(inputs({ minWalkin: 2 }), rows, when, "walk_in", now, "periods_24h");
+    expect(bike.refused).toMatchObject({ ok: false, reason: "too_short", days: 1, minDays: 2 });
+  });
+
+  it("calendar days: two days, bookable", () => {
+    const [bike] = answersFor(inputs({ minWalkin: 2 }), rows, when, "walk_in", now, "calendar_days");
+    expect(bike.refused).toBeNull();
+  });
+});

@@ -5,6 +5,7 @@ import {
   type BookingChannel,
   type BookingHow,
 } from "@mango/core/booking-rules";
+import type { DayCounting } from "@mango/core/rental-days";
 import { listingOfferFromPeaks } from "@mango/core/listing";
 import {
   lineAvailabilityOf,
@@ -140,8 +141,14 @@ export function answersFor(
   span: { start: Date; end: Date },
   channel: PriceCheckChannel,
   now: Date,
+  /**
+   * The shop's day counting (its charge rules now): the minimum days are
+   * counted by it, as a new booking is (review of PR 150, N2). Absent:
+   * 24-hour periods.
+   */
+  dayCounting?: DayCounting,
 ): ProductAnswer[] {
-  const offer = offerInputsOf(inputs);
+  const offer = offerInputsOf(inputs, dayCounting);
   const how = howFor(channel);
   const rules = new Map(offer.products.map((p) => [p.productId, p]));
   return rows.map((row) => {

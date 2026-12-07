@@ -32,17 +32,39 @@ export const supabasePatterns = [
  * `@mango/db/rows`, which count the rows themselves. A `no-restricted-properties`
  * rule, so it doesn't clash with the apps' own `no-restricted-syntax`.
  *
+ * `singleRowRule` is the ban alone, for the files allowed `.auth` (below);
+ * everywhere else gets `restrictedPropertiesRule`, which holds both bans.
  * An app config block that sets `no-restricted-properties` itself must spread
- * this back in (`"no-restricted-properties": [...singleRowRule, { ...yours }]`):
- * flat config replaces a rule's options for the files that block matches, it
- * doesn't merge them, so the ban would silently stop there.
+ * that back in (`"no-restricted-properties": [...restrictedPropertiesRule,
+ * { ...yours }]`): flat config replaces a rule's options for the files that
+ * block matches, it doesn't merge them, so the bans would silently stop there.
  */
-export const singleRowRule = [
+const singleRowProperties = ["single", "maybeSingle"].map((property) => ({
+  property,
+  message: `Use ${property === "single" ? "exactlyOne()" : "atMostOne()"} from @mango/db/rows, never .${property}() (root CLAUDE.md, the Neon rules).`,
+}));
+
+export const singleRowRule = ["error", ...singleRowProperties];
+
+/**
+ * Sign-in goes through one helper (root CLAUDE.md, the Neon rules):
+ * `@mango/db/auth/browser`, `/server` and `/proxy`. Any reach into a
+ * client's `.auth` (a call, `["auth"]`, or `const { auth } = ...`) is refused
+ * outside packages/db/src/auth, so no sign-in, session, "who is this" or
+ * Auth admin call can go around it. The exceptions are each app's short
+ * `authAllowed` list (test and e2e helpers, scripts; eslint/next.mjs).
+ */
+export const authProperty = {
+  property: "auth",
+  message:
+    'Sign-in, sessions and "who is this" go through @mango/db/auth (browser, server, proxy), never a client\'s .auth (root CLAUDE.md, the Neon rules).',
+};
+
+/** Both bans: `.single()` / `.maybeSingle()` and `.auth`. */
+export const restrictedPropertiesRule = [
   "error",
-  ...["single", "maybeSingle"].map((property) => ({
-    property,
-    message: `Use ${property === "single" ? "exactlyOne()" : "atMostOne()"} from @mango/db/rows, never .${property}() (root CLAUDE.md, the Neon rules).`,
-  })),
+  ...singleRowProperties,
+  authProperty,
 ];
 
 /** packages/core is pure TypeScript: no React, Next.js or Supabase. */

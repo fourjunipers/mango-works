@@ -433,7 +433,7 @@ Mark chose none of (a), (b) or (c) as written. The rule is:
 
 **Recommendation: (a).** The privacy notice already says booking details go to the shop (apps/marketplace CLAUDE.md).
 
-**Neon.** **Changes the key.** `marketplace_account_id` points at the user of the users table chosen in neon-move-plan §8a point 4 (recommended `public.users`), not `auth.users`; as a plain id (no foreign key), as stage 2a did for "who" columns, it needs no change *(inference)*.
+**Neon.** **Changes the key.** `marketplace_account_id` points at the user of the users table chosen in neon-move-plan §8a point 4 (decided `platform.users`, Mark, 7 Dec 2026), not `auth.users`; as a plain id (no foreign key), as stage 2a did for "who" columns, it needs no change *(inference)*.
 
 **Prove before deciding.** Two bookings at one shop by one account give one customer; a booking at a second shop gives a second; an upsert under a race (class 3.6, two bookings at once) gives one row.
 

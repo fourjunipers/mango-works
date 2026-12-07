@@ -3,7 +3,7 @@ import { enabledProviders } from "./providers";
 
 describe("enabledProviders", () => {
   it("lists configured providers, LINE first", () => {
-    expect(enabledProviders("google, LINE")).toEqual(["custom:line", "google"]);
+    expect(enabledProviders("google, LINE")).toEqual(["line", "google"]);
     expect(enabledProviders("google")).toEqual(["google"]);
   });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChargeRules } from "@mango/core/rental-days";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronDown } from "lucide-react";
@@ -59,6 +60,7 @@ export function CheckPrice({
   channel = "walk_in",
   title,
   compact = false,
+  rules,
 }: {
   slug: string;
   productId: string;
@@ -97,6 +99,11 @@ export function CheckPrice({
    * its own for them, and the heading for screen readers only.
    */
   compact?: boolean;
+  /**
+   * The shop's charge rules (day counting), as a new booking takes them
+   * (charge-rules-plan §2.2). Absent: the default rules.
+   */
+  rules?: ChargeRules;
 }) {
   const t = useTranslations("Pricing");
   const locale = useLocale();
@@ -163,7 +170,7 @@ export function CheckPrice({
     ? checkPrice({
         inputs,
         row,
-        sample: { ...span, quantity: count(quantity), timeZone },
+        sample: { ...span, quantity: count(quantity), timeZone, rules },
         extras: extras.map((e) => ({
           productId: e.extra_product_id,
           quantity: count(extraCounts[e.extra_product_id] || "0"),

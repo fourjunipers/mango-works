@@ -8,6 +8,8 @@ import {
   type ChangedLine,
 } from "./price-change-carry";
 import { planBookedCharges } from "@mango/core/booked-charges";
+import { rentalDays, type FullChargeRules } from "@mango/core/rental-days";
+import { rulesFromStored } from "@mango/booking/charge-rules";
 import { spreadPriceChange } from "@mango/core/price-change";
 import { couponDiscountId, returningCustomerDiscount } from "@mango/core/discounts";
 import {
@@ -65,6 +67,7 @@ import {
   lateFrom,
   nowSent,
   repricedSet,
+  lastBookedFirst,
   returnRequest,
   swapNewCharged,
   type SwapOption,
@@ -126,6 +129,8 @@ export type ChangeContext = {
   rentals: RentalRow[];
   reservations: ReservationRow[];
   timeZone: string;
+  /** The order's charge rules (orders.charge_rules): every pricing of a change uses them. */
+  rules: FullChargeRules;
   now: Date;
 };
 
@@ -218,6 +223,7 @@ export async function changeContext(
     rentals,
     reservations,
     timeZone: read.order.time_zone ?? "UTC",
+    rules: rulesFromStored(read.order.charge_rules),
     now: new Date(),
   };
 }
@@ -319,10 +325,12 @@ export async function readChangeSettings(
   };
 }
 
+/** A span priced by the order's rules (charge-rules-plan §7.1). */
 const span = (ctx: ChangeContext, start: Date | string, end: Date | string) => ({
   start: new Date(start),
   end: new Date(end),
   timeZone: ctx.timeZone,
+  rules: ctx.rules,
 });
 
 /** What a plan's charges come to, each priced as it will be stored. */
@@ -345,67 +353,230 @@ function priced(input: QuoteInput): Extract<Quote, { ok: true }> | BuildRefused 
 
 export type LatePreview = {
   late: boolean;
-  /** When the return becomes late: the end plus the grace. */
+  /** When the return becomes late: the end plus the order's grace. */
   lateFrom: string;
   /** The late charge, when late (minor units). */
   amount: number | null;
+  /**
+   * Late with nothing to pay because the rental carries a 100% staff price
+   * change (decision H): the free booking stays free.
+   */
+  freeBooking?: boolean;
+  /**
+   * The shop adds VAT on top (tax_inclusive off): staff's own amount is
+   * typed before VAT, as on New order (review of PR 150, B1), and `amount`
+   * is what it comes to with VAT.
+   */
+  taxAdded?: boolean;
+  /** With VAT on top: the late charge before VAT, before staff's own amount (minor units). */
+  beforeTax?: number;
 };
 
 /**
- * The late charge of a return at `returnedAt` (§6.3): each rental returned
- * (the one named, then its extras that are out, by position) billed from
- * its own end to the return time, priced as a continuation of the rental
- * (extensionPrice through quote(): `rentalStart`). Null when not late.
+ * Staff's own amount for the late charge (charge-rules-plan §4.5, decision
+ * E): ฿0 is a waiver with the reason (the waive or the change-price
+ * permission); a lower amount is a staff price change on the late lines
+ * (the change-price permission), never above what the late charge comes to.
+ */
+export type LateOverride = { amount: number; reason: string };
+
+type LatePriced =
+  | {
+      ok: true;
+      charge: RentalChargeRequest | null;
+      /** What the late time comes to (minor units): 0 is nothing to pay. */
+      amount: number;
+      freeBooking: boolean;
+      /** The waiver's reason, when staff typed ฿0. */
+      waive: string | null;
+      /** The late charge before VAT and before staff's own amount (the lines' sum). */
+      beforeTax: number;
+      /** The shop adds VAT on top: staff's own amount is before VAT. */
+      taxAdded: boolean;
+    }
+  | BuildRefused;
+
+/**
+ * The late charge of `group` (the vehicle first, then its extras returned
+ * with it) returned at `returnedAt` (charge-rules-plan §4.1, §4.3, §4.5):
+ *  - each rental billed from its own booked end to the return, as a late
+ *    line (quote()'s `lateReturn`) by the ORDER's rules: its grace, its day
+ *    counting, its hourly part-day; an extra follows its vehicle's grace
+ *    boundaries (decision I);
+ *  - the booking's discount carried exactly as Extend carries it (decision
+ *    B): a staff price change in force, the same percentage off each line
+ *    of a changed rental (marked carried, so staff without the change-price
+ *    permission may send it); otherwise the vehicle's last booked period's
+ *    discount ratio (carryDiscount()), never both;
+ *  - 0 after that (a few hours billed nothing, a ratio that rounds to 0) is
+ *    "nothing to pay": no charge, with `freeBooking` when the vehicle
+ *    carries a 100% change (decision H);
+ *  - `override`: ฿0 a waiver with its reason, unless the late time already
+ *    prices at ฿0 (then "nothing to pay", as above: review of PR 150, N1);
+ *    a lower amount a price change on the late lines, one ratio off what
+ *    they come to before any carry. The amount is the lines' sum: before
+ *    VAT where the shop adds VAT on top, as on New order (B1).
+ */
+async function priceLate(
+  ctx: ChangeContext,
+  group: RentalRow[],
+  returnedAt: Date,
+  override: LateOverride | null,
+): Promise<LatePriced> {
+  const main = group[0];
+  if (override && (!Number.isInteger(override.amount) || override.amount < 0))
+    return { ok: false, reason: "invalid_request" };
+  const billed = group.filter((r) => new Date(r.ends_at).getTime() < returnedAt.getTime());
+  const lines: LineRequest[] = billed.map((r, k) => ({
+    id: String(group.indexOf(r)),
+    productId: r.product_id,
+    quantity: r.quantity,
+    span: span(ctx, r.ends_at, returnedAt),
+    lateReturn: { rentalStart: new Date(r.starts_at) },
+    extraOf: k > 0 && billed[0] === main ? "0" : null,
+  }));
+  const pricing = await readPricing(ctx, billed.map((r) => r.product_id));
+  const bare: QuoteInput = {
+    ...quoteInputFor(pricing, lines),
+    deposit: { shop: { mode: "none" } },
+  };
+  const plain = priced(bare);
+  if (!plain.ok) return plain;
+
+  // Decision B: the change in force on the order's charges that are not
+  // void (as return_rental() reads it), else the last booked period's ratio.
+  const open = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
+  const carry = changesToCarry(await changedLines(ctx), open.map((c) => c.id), (id) => {
+    const k = group.findIndex((r) => r.id === id);
+    return k < 0 ? "" : String(k);
+  });
+  carry.delete("");
+  let input = bare;
+  if (!carry.has("0") && plain.lines[0]?.id === "0") {
+    const last = await lastPeriodOf(ctx, main.id, main.ends_at);
+    if (last) {
+      const list = plain.lines[0].listPrice;
+      const off = discountTo(list, carryDiscount(list, last));
+      if (off > ZERO)
+        input = {
+          ...input,
+          discounts: [{ id: "keep_last_discount", source: "staff", lines: ["0"], amount: off }],
+        };
+    }
+  }
+  const kept = carryOnto(input, carry);
+  const carried = priced(kept.input);
+  if (!carried.ok) return carried;
+  const computed = carried.lines.reduce((sum, l) => sum + l.amount, ZERO);
+  const shown = {
+    beforeTax: Number(computed),
+    taxAdded: pricing.settings?.tax_inclusive === false,
+  };
+
+  // Nothing to pay already (a few hours billed nothing, a carried ratio
+  // that rounds to 0, a free booking): no_late_charge whatever staff typed.
+  if (computed === ZERO) {
+    const ratio = carry.get("0");
+    return {
+      ok: true,
+      charge: null,
+      amount: 0,
+      freeBooking: ratio !== undefined && ratio.num === ratio.den,
+      waive: null,
+      ...shown,
+    };
+  }
+  if (override?.amount === 0) {
+    const waive = override.reason.trim();
+    if (!waive) return { ok: false, reason: "waive_reason_needed" };
+    return { ok: true, charge: null, amount: 0, freeBooking: false, waive, ...shown };
+  }
+  if (override && BigInt(override.amount) !== computed) {
+    const asked = BigInt(override.amount);
+    if (asked > computed) return { ok: false, reason: "price_too_high" };
+    // One ratio off the late lines' price before any carry, spread so the
+    // lines add up to exactly the amount typed (as New order spreads one).
+    const bases = plain.lines.map((l) => l.amount);
+    const base = bases.reduce((sum, b) => sum + b, ZERO);
+    const offs = spreadPriceChange(bases, base - asked);
+    const changed: QuoteInput = {
+      ...bare,
+      discounts: plain.lines.flatMap((l, i) =>
+        offs[i] > ZERO
+          ? [{ id: `price_change_${l.id}`, source: "staff" as const, lines: [l.id], amount: offs[i] }]
+          : [],
+      ),
+    };
+    const q = priced(changed);
+    if (!q.ok) return q;
+    if (q.lines.reduce((sum, l) => sum + l.amount, ZERO) !== asked)
+      return { ok: false, reason: "invalid_request" };
+    const charge = lateChargeOf(
+      snapshotQuote(changed, snapshotContextFor(pricing, lines, { pricedAt: ctx.now })),
+      (id) => Number(id),
+    );
+    const reason = override.reason.trim();
+    for (const line of charge.lines as Record<string, unknown>[]) {
+      if (line.kind !== "period" && line.kind !== "extra") continue;
+      line.price_changed = true;
+      line.price_change_num = (base - asked).toString();
+      line.price_change_den = base.toString();
+      if (reason) line.override_reason = reason;
+    }
+    return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, ...shown };
+  }
+
+  const charge = lateChargeOf(
+    snapshotQuote(kept.input, snapshotContextFor(pricing, lines, { pricedAt: ctx.now })),
+    (id) => Number(id),
+  );
+  markCarried(charge.lines as Record<string, unknown>[], kept.offs);
+  return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, ...shown };
+}
+
+/**
+ * The late charge of a return at `returnedAt` (§6.3): the rental named and
+ * its extras that are out, priced by priceLate(). Null when not late (by
+ * the order's grace).
  */
 export async function lateChargeFor(
   ctx: ChangeContext,
   rentalId: string,
   returnedAt: Date,
+  override: LateOverride | null = null,
 ): Promise<
-  | Built<{ preview: LatePreview; charge: RentalChargeRequest | null }>
+  | Built<{ preview: LatePreview; charge: RentalChargeRequest | null; waive: string | null }>
   | BuildRefused
 > {
   const group = withExtras(ctx, rentalId, isOut(ctx));
   const main = group[0];
   if (!main) return { ok: false, reason: "not_found" };
-  const grace = ctx.read.settings.late_return_grace_minutes;
+  const grace = ctx.rules.graceMinutes;
   const late = isLate(new Date(main.ends_at), returnedAt, grace);
   const preview: LatePreview = {
     late,
     lateFrom: lateFrom(new Date(main.ends_at), grace).toISOString(),
     amount: null,
   };
-  if (!late) return { ok: true, preview, charge: null };
-  const billed = group.filter(
-    (r) => new Date(r.ends_at).getTime() < returnedAt.getTime(),
-  );
-  const lines: LineRequest[] = billed.map((r, k) => ({
-    id: String(group.indexOf(r)),
-    productId: r.product_id,
-    quantity: r.quantity,
-    span: span(ctx, r.ends_at, returnedAt),
-    rentalStart: new Date(r.starts_at),
-    extraOf: k > 0 && billed[0] === main ? "0" : null,
-  }));
-  const pricing = await readPricing(ctx, billed.map((r) => r.product_id));
-  const input = quoteInputFor(pricing, lines);
-  const q = priced(input);
-  if (!q.ok) return q;
-  const snapshot = snapshotQuote(
-    { ...input, deposit: { shop: { mode: "none" } } },
-    snapshotContextFor(pricing, lines, { pricedAt: ctx.now }),
-  );
-  const charge = lateChargeOf(snapshot, (id) => Number(id));
-  preview.amount = Number(charge.total);
-  return { ok: true, preview, charge };
+  if (!late) return { ok: true, preview, charge: null, waive: null };
+  const built = await priceLate(ctx, group, returnedAt, override);
+  if (!built.ok) return built;
+  preview.amount = built.waive ? 0 : built.amount;
+  if (built.freeBooking) preview.freeBooking = true;
+  if (built.taxAdded) {
+    preview.taxAdded = true;
+    preview.beforeTax = built.beforeTax;
+  }
+  return { ok: true, preview, charge: built.charge, waive: built.waive };
 }
 
 /**
  * return_rental()'s request as the Return dialog sends it: "now" (staff
  * kept the dialog's now) priced at nowFor(), or the time staff picked
  * with their reason; the late charge priced at that time (returnRequest()
- * says what goes in). The action and its database test both build it here,
- * so the test sends what the screen sends (re-check of PR 106).
+ * says what goes in), or staff's own amount for it (`override`). The action
+ * and its database test both build it here, so the test sends what the
+ * screen sends (re-check of PR 106).
  */
 export async function returnFor(
   ctx: ChangeContext,
@@ -414,13 +585,15 @@ export async function returnFor(
   waiveReason: string | null,
   reason: string | null,
   now: Date = new Date(),
+  override: LateOverride | null = null,
 ): Promise<
   | Built<{ preview: LatePreview; request: Record<string, unknown> }>
   | BuildRefused
 > {
   const at = asked === "now" ? nowFor(ctx, rentalId, now) : asked;
-  const built = await lateChargeFor(ctx, rentalId, at);
+  const built = await lateChargeFor(ctx, rentalId, at, override);
   if (!built.ok) return built;
+  const waive = built.waive ?? waiveReason;
   return {
     ok: true,
     preview: built.preview,
@@ -431,9 +604,11 @@ export async function returnFor(
       lateFrom: new Date(built.preview.lateFrom),
       late: built.preview.late,
       charge: built.charge,
-      amount: built.preview.amount,
-      waiveReason,
+      // A waiver typed as ฿0 is a waiver, never "nothing to pay".
+      amount: built.waive ? null : built.preview.amount,
+      waiveReason: waive,
       reason,
+      freeBooking: built.preview.freeBooking,
     }),
   };
 }
@@ -446,7 +621,17 @@ export type ExtensionPreview = {
 };
 
 /** The last billed period of a rental: what "keep the last period's discount" carries. */
-async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
+async function lastPeriodOf(
+  ctx: ChangeContext,
+  rentalId: string,
+  /**
+   * The rental's booked end, for a late charge: only periods it booked
+   * count, never a late charge's lines or a difference beside it (they
+   * start at the booked end), so Edit return time takes the ratio from the
+   * last booked period, as Return did.
+   */
+  bookedTo?: string,
+) {
   const lines = await rows<{
     amount: number;
     season_total: number | null;
@@ -454,16 +639,20 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
     period_start: string | null;
     period_end: string | null;
     charge_id: string;
+    created_at: string;
+    id: string;
   }>(
     ctx.db
       .from("order_lines")
-      .select("amount, season_total, list_price, period_start, period_end, charge_id")
+      .select("amount, season_total, list_price, period_start, period_end, charge_id, created_at, id")
       .eq("tenant_id", ctx.tenantId)
       .eq("order_id", ctx.orderId)
       .eq("rental_id", rentalId)
-      .eq("kind", "period")
-      .order("period_end", { ascending: false }),
+      .eq("kind", "period"),
   );
+  // Latest first in a fixed order (lastBookedFirst(): after a swap, the
+  // swap's line before the closed booked line it ends with).
+  lines.sort(lastBookedFirst);
   const voided = new Set(
     ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
   );
@@ -477,6 +666,8 @@ async function lastPeriodOf(ctx: ChangeContext, rentalId: string) {
   const last = lines.find(
     (l) =>
       !voided.has(l.charge_id) &&
+      (bookedTo === undefined ||
+        (l.period_end !== null && Date.parse(l.period_end) <= Date.parse(bookedTo))) &&
       !isTakenBack({ ...l, rental_id: rentalId, charge_batch: batchOf(l.charge_id) }, credits),
   );
   if (!last) return null;
@@ -529,6 +720,7 @@ export async function extensionFor(
     wasEnd,
     newEnd,
     timeZone: ctx.timeZone,
+    rules: ctx.rules,
   });
   // A staff price change on a rental it extends carries on, the same
   // percentage off the added time, without asking (Mark, 4 Dec 2026,
@@ -748,6 +940,7 @@ export async function earlyReturnFor(
           end,
           at,
           timeZone: ctx.timeZone,
+          rules: ctx.rules,
           pricing: pricingRow,
           priceBeforeDiscount: BigInt(l.amount),
           charged: BigInt(l.amount),
@@ -810,7 +1003,10 @@ export async function earlyReturnFor(
   preview.special = {
     rentalId: main.id,
     amount: Number(charged),
-    days: Math.round((Date.parse(main.ends_at) - Date.parse(main.starts_at)) / 86_400_000),
+    days: rentalDays(new Date(main.starts_at), new Date(main.ends_at), {
+      timeZone: ctx.timeZone,
+      rules: ctx.rules,
+    }),
     percentBp: Number((ratio.num * BigInt(10_000) + ratio.den / BigInt(2)) / ratio.den),
   };
   if (choice === "keep") {
@@ -907,11 +1103,15 @@ export type EditReturnPreview = LatePreview & {
 };
 
 /**
- * edit_return_time()'s request (§6.3): the new late charge (or a waiver,
- * or no_late_charge when the late time prices at 0),
- * and when the return's late charge holds money (or a difference was
- * stored beside it before) the difference against what it comes to now
- * (lateDifferenceOf: every charge of that return, paid or not).
+ * edit_return_time()'s request (§6.3): the new late charge priced by
+ * priceLate() at the new time (the order's rules, the carry, a free
+ * booking), or a waiver, or no_late_charge when the late time prices at 0;
+ * and when the return's late charge holds money (or a difference was stored
+ * beside it before) the difference against what it comes to now
+ * (lateDifferenceOf: every charge of that return, paid or not). A waiver
+ * there (the late charges netted to 0 with money on them) carries the
+ * waiver's keys on the difference (decision E). `override`: staff's own
+ * amount, as on Return.
  */
 export async function editReturnFor(
   ctx: ChangeContext,
@@ -919,6 +1119,7 @@ export async function editReturnFor(
   returnedAt: Date,
   reason: string,
   waiveReason: string | null,
+  override: LateOverride | null = null,
 ): Promise<
   | Built<{ preview: EditReturnPreview; request: Record<string, unknown> }>
   | BuildRefused
@@ -935,48 +1136,36 @@ export async function editReturnFor(
         r.returned_at === main.returned_at,
     ),
   ];
-  const grace = ctx.read.settings.late_return_grace_minutes;
+  const grace = ctx.rules.graceMinutes;
   const late = isLate(new Date(main.ends_at), returnedAt, grace);
   let charge: RentalChargeRequest | null = null;
-  if (late && !waiveReason) {
-    const billed = group.filter(
-      (r) => new Date(r.ends_at).getTime() < returnedAt.getTime(),
-    );
-    const lines: LineRequest[] = billed.map((r, k) => ({
-      id: String(group.indexOf(r)),
-      productId: r.product_id,
-      quantity: r.quantity,
-      span: span(ctx, r.ends_at, returnedAt),
-      rentalStart: new Date(r.starts_at),
-      extraOf: k > 0 && billed[0] === main ? "0" : null,
-    }));
-    const pricing = await readPricing(ctx, billed.map((r) => r.product_id));
-    const input = {
-      ...quoteInputFor(pricing, lines),
-      deposit: { shop: { mode: "none" as const } },
-    };
-    const q = priced(input);
-    if (!q.ok) return q;
-    charge = lateChargeOf(
-      snapshotQuote(input, snapshotContextFor(pricing, lines, { pricedAt: ctx.now })),
-      (id) => Number(id),
-    );
+  let waive = waiveReason?.trim() || null;
+  let freeBooking = false;
+  let beforeTax: number | null = null;
+  if (late && !waive) {
+    const built = await priceLate(ctx, group, returnedAt, override);
+    if (!built.ok) return built;
+    charge = built.charge;
+    waive = built.waive;
+    freeBooking = built.freeBooking;
+    if (built.taxAdded) beforeTax = built.beforeTax;
   }
   // Late with the late time priced at 0 (a few hours booked are billed a
-  // whole day): no_late_charge, never a 0 charge or a waiver, as the Return
-  // dialog sends it (returnRequest(); Mark, 4 Dec 2026, migration
-  // 20261208000100). Against a late charge with money it is a new late
-  // amount of 0: the difference below credits what that charge holds.
-  if (charge && BigInt(charge.total) === ZERO) charge = null;
-  const free = late && !waiveReason && charge === null;
+  // whole day, a carried ratio that rounds to 0): no_late_charge, never a 0
+  // charge or a waiver, as the Return dialog sends it (returnRequest();
+  // Mark, 4 Dec 2026, migration 20261208000100). Against a late charge
+  // with money it is a new late amount of 0: the difference below credits
+  // what that charge holds.
+  const free = late && !waive && charge === null;
   const request: Record<string, unknown> = {
     returned_at: returnedAt.toISOString(),
     was_returned_at: main.returned_at,
     reason,
   };
   if (charge) request.late_charge = charge;
-  if (late && waiveReason) request.waive_reason = waiveReason;
+  if (late && waive) request.waive_reason = waive;
   if (free) request.no_late_charge = true;
+  if (free && freeBooking) request.free_booking = true;
 
   // The return's charges: its late charge and the differences beside it.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
@@ -999,6 +1188,11 @@ export async function editReturnFor(
       ctx.now.toISOString(),
     );
     if (sent && BigInt(sent.total) !== ZERO) {
+      // A waiver that takes the late charges to 0 with money on the late
+      // charge: the difference carries the waiver's keys (store_charges(),
+      // CR2; decision E).
+      if (late && waive && BigInt(returnCharge.total) > ZERO)
+        sent.snapshot = { ...(sent.snapshot as Record<string, unknown>), waived: true, reason: waive };
       request.difference = sent;
       difference = Number(sent.total);
     }
@@ -1009,6 +1203,8 @@ export async function editReturnFor(
       late,
       lateFrom: lateFrom(new Date(main.ends_at), grace).toISOString(),
       amount: charge ? Number(charge.total) : late ? 0 : null,
+      ...(free && freeBooking ? { freeBooking: true } : {}),
+      ...(beforeTax !== null ? { taxAdded: true, beforeTax } : {}),
       difference,
     },
     request,
@@ -1257,6 +1453,7 @@ export async function swapFor(
             end: periodEnd,
             at,
             timeZone: ctx.timeZone,
+            rules: ctx.rules,
             pricing: oldPricing,
             priceBeforeDiscount: BigInt(
               Math.max(current.season_total ?? current.amount, current.amount),
@@ -1823,17 +2020,20 @@ export async function repriceBooking(
     const ratio = carry.get(id);
     const asked = change.dates?.get(r.id);
     if (!ratio || !asked) continue;
-    // Fewer rental days (Mark, 4 Dec 2026): whole days of 24 hours counted
-    // up, as edit_charges() counts them; a move within the same number of
-    // days carries the price without asking.
-    const daysOf = (ms: number) => Math.ceil(ms / 86_400_000);
-    const was = Date.parse(r.ends_at) - Date.parse(r.starts_at);
-    if (daysOf(asked.end.getTime() - asked.start.getTime()) >= daysOf(was)) continue;
+    // Fewer rental days (Mark, 4 Dec 2026): counted by the order's charge
+    // rules, as edit_charges() counts them (charged_days(), CR2); a move
+    // within the same number of days carries the price without asking.
+    const daysOf = (start: Date, end: Date) =>
+      start.getTime() < end.getTime()
+        ? rentalDays(start, end, { timeZone: ctx.timeZone, rules: ctx.rules })
+        : 0;
+    const wasDays = daysOf(new Date(r.starts_at), new Date(r.ends_at));
+    if (daysOf(asked.start, asked.end) >= wasDays) continue;
     const lines = current.flatMap((c) => c.lines).filter((l) => l.rental_id === r.id && l.kind === "period");
     special.push({
       rentalId: r.id,
       amount: lines.reduce((sum, l) => sum + Number(l.amount), 0),
-      days: Math.round(was / 86_400_000),
+      days: wasDays,
       percentBp: Number((ratio.num * BigInt(10_000) + ratio.den / BigInt(2)) / ratio.den),
     });
     const choice = change.priceChoice?.get(r.id) ?? "recalculate";
