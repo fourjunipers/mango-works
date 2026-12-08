@@ -21,6 +21,13 @@ RUN apt-get update \
       postgresql-17-cron=1.6.8-2.pgdg13+1 \
  && rm -rf /var/lib/apt/lists/*
 
+# The database's text order: libc C.UTF-8, Neon's stated default
+# (https://neon.com/docs/reference/compatibility, "Collation support"). The
+# postgres image's own default is en_US.utf8, which sorts text another way.
+# initdb reads this on the image's first start only: a volume made before
+# this line must be deleted once (docs/platform/new-stack.md).
+ENV POSTGRES_INITDB_ARGS="--locale-provider=libc --locale=C.UTF-8 --encoding=UTF8"
+
 # Run once, by the image's first start, on the empty database: the two roles
 # Neon's Data API brings (local only), then the bootstrap Neon runs too.
 COPY local-roles.sh /docker-entrypoint-initdb.d/10-local-roles.sh
