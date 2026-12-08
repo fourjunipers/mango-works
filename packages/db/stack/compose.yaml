@@ -1,0 +1,50 @@
+# The local new stack (neon-move-plan.md §8a point 9): our database image and
+# the official PostgREST, standing in for a Neon database and its Data API.
+# How-to: docs/platform/new-stack.md. Every port is on loopback only.
+#
+# The defaults are for a throwaway local stack (like the Supabase CLI's own
+# postgres/postgres): never a password or key of staging or live.
+name: ${MW_STACK_PROJECT:-mw-stack}
+
+services:
+  db:
+    build: .
+    image: mango-works/db:local
+    environment:
+      POSTGRES_PASSWORD: ${MW_STACK_DB_PASSWORD:-postgres}
+      AUTHENTICATOR_PASSWORD: ${MW_STACK_AUTHENTICATOR_PASSWORD:-authenticator}
+    ports:
+      - "127.0.0.1:${MW_STACK_DB_PORT:-55532}:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      # On loopback TCP, so the image's first start (initdb, the bootstrap)
+      # is over before the database reports ready.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  rest:
+    # PostgREST v16.7 (5 Dec 2026), pinned by digest.
+    image: postgrest/postgrest:v16.7@sha256:0afce71736e4864fddcfe3c77b8cea5861e62252dba3639dc449ebfea6c643b4
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${MW_STACK_AUTHENTICATOR_PASSWORD:-authenticator}@db:5432/postgres
+      # As on Neon (§7.5 stage 2): public and platform, never platform_private.
+      PGRST_DB_SCHEMAS: public,platform
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_DB_MAX_ROWS: "1000"
+      # HS256 locally; Neon checks our JWKS instead (stage 4).
+      PGRST_JWT_SECRET: ${MW_STACK_JWT_SECRET:-local-new-stack-jwt-secret-not-for-any-real-use}
+      # No PGRST_DB_ANON_ROLE: a request with no token is refused (401), as on
+      # Neon. The signed-out path sends a token whose role is anon.
+      PGRST_DB_CHANNEL_ENABLED: "true"
+      PGRST_LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:${MW_STACK_REST_PORT:-55533}:3000"
+
+volumes:
+  db:
