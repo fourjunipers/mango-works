@@ -6,7 +6,7 @@ The database stack the platform moves to (`docs/platform/neon-move-plan.md`, PR 
 
 | Part | What |
 | --- | --- |
-| `Dockerfile` | `postgres:17` (pinned by digest) with PostGIS 3.5.2 and pg_cron 1.6 from the Debian packages. Neon has PostGIS 3.5.7; no package of it exists for Postgres 17, so 3.5.2 is the nearest. btree_gist, citext and pgcrypto come with Postgres |
+| `Dockerfile` | `postgres:17` (pinned by digest) with PostGIS 3.5.2 and pg_cron 1.6 from the Debian packages. Neon has PostGIS 3.5.7; no package of it exists for Postgres 17, so 3.5.2 is the nearest. btree_gist, citext and pgcrypto come with Postgres. The database is made **libc `C.UTF-8`** (`POSTGRES_INITDB_ARGS`), Neon's stated default (https://neon.com/docs/reference/compatibility, "Collation support"); the `postgres` image's own default, `en_US.utf8`, sorts text another way (PR 2e) |
 | `local-roles.sh` | Local only: makes `authenticator` (the one login role; `statement_timeout = 8s`) and `authenticated`. On Neon those are Neon's roles, never made or altered by us |
 | `bootstrap.sql` | The same file runs locally and on Neon: roles `anon`, `service_role` (`bypassrls`) and `platform_server` (no `bypassrls`), all `nologin`, each granted to `authenticator` `with inherit false, set true` (stated, so nothing depends on whether Neon's `authenticator` inherits); schema `extensions` with PostGIS and pgcrypto. It may run again; it refuses a role that exists with other attributes rather than changing it |
 | `compose.yaml` | The image and PostgREST v16.7 (pinned by digest). Schemas `public` and `platform`. **No anon role:** a request with no token is refused (401, `PGRST302`). Locally there is no `anonymous` role either: Neon's is never used by our grants |
@@ -21,6 +21,8 @@ docker compose stop                     # stop, keep the data
 docker compose down                     # remove the containers, keep the volume
 docker compose down -v                  # and the volume (a fresh database next time)
 ```
+
+**A volume made before PR 2e must be deleted once** (`docker compose down -v`, then load the baseline again): the database's locale is fixed when the volume is first made, and older volumes are `en_US.utf8`. `bootstrap.stack.test.mts` ("the locale") fails on such a volume.
 
 | Variable | Default | What |
 | --- | --- | --- |
@@ -58,6 +60,30 @@ npm run test:stack -w @mango/db      # the stack's own tests
 - `types.stack.test.mts`: `supabase gen types` against the stack equals `packages/db/src/database.types.ts`, apart from the `graphql_public` schema (Supabase's GraphQL API, which the new stack does not have).
 
 In CI all of this runs in the job "@mango/db: migration runner".
+
+## The app suites on the new stack (PR 2e)
+
+Every database test file of both apps runs on either stack. `MW_DB_STACK=new` picks the new stack; without it, Supabase as before.
+
+```bash
+# the stack up, the baseline and every migration loaded (above), then:
+MW_DB_STACK=new MW_STACK_PROJECT=<project> npm run test:db -w @mango/platform
+MW_DB_STACK=new MW_STACK_PROJECT=<project> npm run test:db -w @mango/marketplace
+```
+
+What changes on the new stack, all in test code (`packages/db/testing/`, exported as `@mango/db/testing`; the apps' `tests/db/helpers.ts`, `global-setup.ts` and `vitest.db.config.mts`). No app code changes.
+
+- **The global setup** checks that the baseline is loaded, runs the two test-setup files, then `notify pgrst`. The marketplace's also loads `supabase/seed.sql` once, with `auth.users` and `auth.identities` read as the stand-in's tables.
+  - `test-setup/users-stand-in.sql` adds schema `test_auth` with `users` and `identities` and the four feeder triggers on them, calling the same functions as on Supabase (`handle_new_user()`, `handle_user_email_change()`, `platform_private.handle_auth_user_deleted()`, `handle_line_identity()`). So a user made, renamed or deleted in a test runs the same database rules as on Supabase.
+  - `test-setup/platform-server-grants.sql` is the Neon-only step of PR 2f, as one file. It grants `platform_server` USAGE on `platform` and EXECUTE on the 14 price-writing functions, revokes EXECUTE on them from `authenticated`, and ends with a check.
+- **A small proxy** (`127.0.0.1:55534`, `MW_STACK_PROXY_PORT`) passes `/rest/v1/*` to PostgREST, so supabase-js works unchanged. Anything else (GoTrue, Storage) answers 404 with code `MW_NEW_STACK`.
+- **Tokens are signed locally** with the stack's secret: the anon and service keys, and each member's token. `createUser()` inserts into `test_auth.users`, and `deleteUser()`, `deleteAccount()` and `changeAccountEmail()` work on the same rows. Only loopback addresses are accepted, on both stacks.
+- **The 14 price-writing functions.** A call to one of them through the API is sent with a `platform_server` token carrying the member's `sub` (`priceWriterFetch()`). SQL a test writes by hand goes through `asStackCaller()` (`testing/sql-caller.mts`). On the new stack it runs only the statement that calls one of the 14 as a member as `platform_server`, with the member's claims; the role and claims go back straight after it. A member's call outside a transaction, with the claims set for the session (`set_config(..., false)`, as the race files do), runs in a transaction of its own with the role and claims set local to it. It refuses a script it can't read with certainty. On Supabase both send everything as written.
+- **Only test code imports `@mango/db/testing`.** The booking boundary test (`packages/booking/src/book-online.test.ts`) skips the folder in its walk for paths round `bookOnline()` (the harness names `create_order` among the 14 and signs the tests' `service_role` token), and fails if anything but test code imports it.
+- **Grant pins:** `PRICE_WRITER_MEMBER` in the platform's `tests/db/helpers.ts` is `authenticated`'s EXECUTE on the 14: "true" on Supabase, "false" on the new stack. It is the one grant that differs.
+- **The skip list** (`tests/db/stack-skips.ts` in each app) is closed. It names the tests that need what the new stack does not have (pg_cron, the `auth` schema, Storage), each with its reason. A stale entry fails twice: in the unit test `tests/stack-skips.test.ts`, and when the file runs on the new stack.
+
+In CI: "@mango/platform: database tests (new stack)" and "@mango/marketplace: database tests (new stack)", beside the Supabase jobs, which are unchanged. Playwright stays on Supabase.
 
 ## The baseline
 

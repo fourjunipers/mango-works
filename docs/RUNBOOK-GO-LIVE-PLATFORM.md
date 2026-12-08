@@ -299,6 +299,20 @@ Since 16 Nov 2026 both Netlify sites publish production from the **`release`** b
 - **`main` is merged into `release` only when Mark says "publish".** That merge is the production deploy, and the one that costs credits. Nobody else starts it, and no session does it as part of merging a PR.
 - **This is about the sites' code only.** Migrations reach live as [How migrations reach live](#how-migrations-reach-live) says: by hand, only from `main`, on Mark's word. A migration that the published code needs must be on live before `release` is moved past the commit that needs it.
 - Not checked in Netlify itself (no Netlify access from the repo): the production branch setting of each site is under Site configuration › Build & deploy › Branches and deploy contexts.
+- **The Moto Mangos site (`bike-booking-th`) and staging** (Mark, 8 Dec 2026). Every context but production now uses **staging**: deploy previews, branch deploys, the preview server and local development get staging's database address and publishable key, and staging's secret key in all of them except local development, where it is empty. **Production still uses live.** `NEXT_PUBLIC_SITE_URL` is `https://main--bike-booking-th.netlify.app` for previews, branch deploys and the preview server.
+  - **Builds from before 18:34 on 8 Dec 2026 keep live's keys** (Netlify bakes the variables in at build time): don't test on an old preview link; open a new deploy.
+  - **Staging's Supabase sign-in:** Google with its own OAuth client ("Supabase staging"), and LINE (`custom:line`, the Bike Booking channel, which lists both callback addresses, live's and staging's). Staging's redirect list has the test site and its previews. Mark signed in on the test site on 8 Dec 2026.
+  - **After the next "publish", test a real Google and a real LINE sign-in on the live site.** That also proves production's secret key survived the Netlify edit.
+  - **Supabase retires its legacy API keys in early 2027.** Live's publishable key is already the new kind (`sb_publishable_…`); **check which kind live's secret key is before the publish** (new: `sb_secret_…`; legacy: a `service_role` JWT), and move it to the new kind if it is legacy.
+- **Before any publish, Mark reads live's text order** (neon-move-plan.md open point 18), with three checks: the address names the live project before connecting; one `begin read only` transaction; these two selects and nothing else:
+
+  ```sql
+  select datname, datlocprovider, datcollate, datctype, datlocale from pg_database where datname = current_database();
+  select string_agg(x, ' < ' order by x) from (values ('anna'),('Bob'),('Zoe'),('mark'),('Émile'),('กานต์'),('เก่ง'),('ขวัญ')) v(x);
+  ```
+
+  Staging gave ICU `en-US` on 8 Dec 2026 (`anna < Bob < Émile < mark < Zoe < กานต์ < เก่ง < ขวัญ`). The result goes into docs/PROGRESS.md.
+- **Before any publish, test a real Google sign-in and a real LINE sign-in** on the deploy being published (not on local, not with a test user made by a script): the sign-in paths are the ones no automated test reaches with the real providers.
 
 ## Netlify environment variables
 

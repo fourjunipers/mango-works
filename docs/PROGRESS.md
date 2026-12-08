@@ -13,6 +13,89 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## PR 167: first save asks the currency question (merged 8 Dec 2026 as `411bd4f`)
+
+Closes #164: Charge rules and Settings › Orders ask the shop's currency on a shop's first save. UI only; no migration; no Fable review. Two small follow-ups landed in PR 2e: the `›` in a test title of `order-settings-form.test.tsx` (saved as UTF-8; it was a lone cp1252 byte) and the comment on `hasPricingRow` in `lib/order-settings-data.ts` (a row means a first save **has** happened).
+
+## Neon PR 2e: the database tests on both stacks (branch `platform/neon-2e-test-harness`, 8 Dec 2026)
+
+`docs/platform/neon-move-plan.md` §8a.2 row 2e, and Fable's F1, L1 and L2 from the review of PR 166. Opus build; awaits Fable's review. How-to: `docs/platform/new-stack.md` › The app suites on the new stack. Neon and live were not touched. On staging, two read-only selects only (point 4 below).
+
+1. **PR 166 (Neon PR 2d) merged as `5063b42`** after Fable's MERGE. Fable's findings:
+   - **F1** (default privileges in any schema or none) is closed here, in the runner and in the snapshot.
+   - **L1** (standalone enums and domains in the emptiness check) is closed here.
+   - **L2** (a schema-cache refresh when a file ends the transaction) is closed here.
+   - **L3** is now a stage 7 rule: no job function calls an extension function unqualified.
+   Each closed finding has a test that was seen red first.
+2. **The switch.** `MW_DB_STACK=new` runs every database test file of both apps on the new stack. Without it they run on Supabase, as before. All of this is test code (`packages/db/testing/`, `@mango/db/testing`); no app code changes.
+   - **Users:** a stand-in users table carries the four feeder triggers.
+   - **Tokens** are signed locally.
+   - **The 14 price-writing functions** are called through `platform_server` with the member's `sub`, both through the API (`priceWriterFetch()`) and in hand-written SQL (`asStackCaller()`). In SQL, only the statement that calls one of the 14 changes; the role goes back straight after it, and a script the rewriter can't read with certainty is refused. It has 29 unit tests.
+   - **Point 7's Neon-only step** is one SQL file, ready for 2f (`packages/db/testing/test-setup/platform-server-grants.sql`).
+   - **Trials:** `price-writers.test.ts` checks a mechanic, another shop's member, a user with no membership and a call with no `sub`: the same answers on both stacks, nothing written.
+3. **Three real differences between the stacks, all found by the suites:**
+   - **The ten currency keys.** The ten `(tenant_id, currency)` keys to `platform.tenants` refused a tenant's delete on the new stack.
+     - Cause: Postgres fires a parent's key triggers in name order, which follows creation order. The Supabase replay made the keys in migration order; the baseline, a pg_dump, makes them by name. So on the new stack the "no action" check ran before the cascade.
+     - Fix: migration **`20261219000100_platform_currency_keys_cascade`** makes all ten `on delete cascade`, which works in any order. Its locks are taken up front, in the CLAUDE.md lock order: `tenants`, `orders`, `unit_financials`, `unit_renewal_costs`, `product_pricing`, `price_templates`, `pricing_settings`, `coupons`, `order_charges`, `order_lines`, `payments`, `ACCESS EXCLUSIVE`, with a 3 s lock timeout. On update, the coupons' key still cascades and the other nine still refuse.
+     - Tests first: `currency-keys.test.ts` 1a was red on both stacks and named the ten; 1b was red on the new stack and green on Supabase; 1c (the audit rows refuse) passed on both. All are green on both after the fix.
+     - **The baseline is not reordered:** any dump and restore would undo the order, so the order is never relied on.
+     - The baseline still supersedes 91 migrations; the repo now has 92. **The migration is local only, and stays off staging and live until Mark says "push to staging".**
+   - **Text order.** The image's database was `en_US.utf8`. It is now **libc `C.UTF-8`**, Neon's stated default, set in the Dockerfile and checked by a stack test that was seen red. Existing local volumes must be deleted once. Read on 8 Dec 2026, read-only:
+
+     | Database | Provider, collate, ctype, locale | `anna, Bob, Zoe, mark, Émile, กานต์, เก่ง, ขวัญ` sorted |
+     | --- | --- | --- |
+     | New stack (rebuilt) | libc, `C.UTF-8`, `C.UTF-8`, none | `Bob < Zoe < anna < mark < Émile < กานต์ < ขวัญ < เก่ง` |
+     | Staging | **ICU**, `en_US.UTF-8`, `en_US.UTF-8`, `en-US` | `anna < Bob < Émile < mark < Zoe < กานต์ < เก่ง < ขวัญ` |
+     | Local Supabase | **ICU**, `en_US.UTF-8`, `en_US.UTF-8`, `en-US` | `anna < Bob < Émile < mark < Zoe < กานต์ < เก่ง < ขวัญ` (the same as staging) |
+
+     So Neon's default sorts differently from staging and local Supabase. **Open point 18** in the plan lists every place where the database's text order reaches a person or decides which rows come back, and the option of creating the Neon database itself with ICU `en-US` so no screen changes; PR 2f tries that option's three questions on the Neon branch (the Data API on such a database, whether the owner role may create it, what `cron.database_name` must then be). **The local stack stays on `C.UTF-8` for this PR. Mark decides after 2f, before stage 8;** no app code changed here.
+   - **A user's delete and booking events.** `public.booking_events.actor_id` was `on delete set null`, but the table is append-only (its trigger raises P0001 on any update), so that action could only raise, and the order Postgres ran the keys in decided the answer.
+     - On the new stack a customer with a finished booking was refused (P0001) where Supabase wiped and disabled them (L4's "only finished bookings" test: red on the new stack, green on Supabase).
+     - On both stacks a shop staff member who acted on a booking event and has no booking of their own was refused (Supabase: `Database error deleting user`, the log's `booking_events is append-only`), never wiped.
+     - Fix (Mark's OK to change this marketplace table, 8 Dec 2026): migration **`20261219000200_marketplace_booking_events_actor_keep`** makes the key **`on delete no action`** (not `restrict`: see the Postgres 18 note below), same name, not deferrable, validated. The event keeps its actor and the user is wiped and disabled (D4). Locks: `public.profiles`, then `public.booking_events`, `ACCESS EXCLUSIVE`, 3 s lock timeout, the order the user-delete path and a booking's writer take them in. No function, trigger, grant or policy changes; `database.types.ts` regenerated and identical.
+     - Tests first (`users-table.test.ts`), seen red: 1a pins every key that acts on a user's delete, reached by cascades from `platform.users`, with its reason (red on both: the extra `booking_events_actor_id_fkey`); 1b is L4's "only finished bookings" (red on the new stack, green on Supabase); 1c the staff member above (red on both); 1d a last Moto Mangos shop owner who also acted on events is refused and nothing changes (green on both, before and after). All green on both after the migration.
+     - **Local only, like `20261219000100`: both stay off staging and live until Mark says "push to staging".** The repo now has 93 migrations; the baseline still supersedes 91.
+4. **Differences named per stack, none in behaviour:**
+   - `PRICE_WRITER_MEMBER`: `authenticated`'s EXECUTE on the 14, true on Supabase and false on the new stack. Used by the grant pins in `default-grants.test.ts` and `order-status.test.ts`.
+   - `platform.users`'s stored ACL: the owner's rights written out on Supabase, `NULL` on the new stack (pg_dump writes no default ACL). The same rights on both.
+   - The anon sweep's floor of tables: 30 on Supabase, whose own services add schemas; 25 on the new stack.
+5. **The skip list** (`tests/db/stack-skips.ts`, closed; a stale entry fails a unit test and the file's own run):
+   - Platform, 12 tests, each with its reason in the file:
+     - **pg_cron** (the new stack has the extension but runs no schedule of ours; Neon staging has none): `availability.test.ts` "the sweep is scheduled every minute"; `scheduled-jobs-held.test.ts` holdJobsOff, h2, h3, h5 and S1.
+     - **The `auth` schema** (Neon's own; the new stack has the stand-in `test_auth`): `caller-functions.test.ts`, 4 (the direct-use check's self-test, no key to `auth.users` on stage 2a's tables, and the two `app_uid()`/`app_role()` against `auth.uid()`/`auth.role()` comparisons); `users-table.test.ts`, 2 (the four feeders on `auth.users`/`auth.identities`, and no key into `auth.*`). Tests split for this keep their other half running on both stacks.
+     - Storage: none needed.
+   - The marketplace's list is empty.
+   - **Three test-harness fixes found by the final runs** (no behaviour difference): the SQL rewriter now runs a member's call made with session-level claims outside a transaction (the race files) in a transaction of its own; the marketplace's `security-audit.test.ts` reaches the database through `dbContainer()`, not a hard-coded Supabase container; the stack's default-privilege and new-object comparisons with the replay are compared as sets, because the catalog's `order by` follows the collation (C.UTF-8 now).
+   - **The booking boundary test** (`book-online.test.ts`) flagged the harness, which names `create_order` among the 14: it now skips `packages/db/testing` and fails if anything but test code imports it.
+6. **CI:** "@mango/platform: database tests (new stack)" and "@mango/marketplace: database tests (new stack)", beside the Supabase jobs, which are unchanged. Playwright stays on Supabase.
+7. **Test counts:** final full runs, 8 Dec 2026, after the merge of `origin/main` (`411bd4f`); each failure named here was fixed and its file run again green on both stacks:
+   | Suite | Supabase | New stack |
+   | --- | --- | --- |
+   | Platform database (70 files, 1,625 tests) | 1,620 passed, 4 skipped (new-stack-only tests), 1 failed then fixed (`price-writers`: `platform_server` does not exist on Supabase) | 1,611 passed, 12 skipped (the list above), 2 failed then fixed (the race file's session claims) |
+   | Marketplace database (8 files) | 188 passed | 182 passed, 6 failed then fixed (`security-audit`'s container), then 188 passed |
+   | `@mango/db` stack tests | n/a | 38 passed, 2 failed then fixed (collation order), then 40 passed |
+   | `@mango/db` runner (database) | n/a | 62 passed |
+   | Unit, all workspaces | marketplace 374, platform 1,158, booking 67, core 906, db 407: all passed | |
+   Typecheck and lint clean in every workspace. Local Supabase ran with both new migrations applied (`migration up`).
+8. **Mark's decisions, 8 Dec 2026, issue #152:**
+   - After a swap that **charged the new bike's price**, extensions and late days use the new price (฿500).
+   - After a **no-charge** swap, they stay at the old price (฿300).
+9. **Runbook** (`docs/RUNBOOK-GO-LIVE-PLATFORM.md`), **the Moto Mangos site and staging** (Mark, 8 Dec 2026):
+   - The site `bike-booking-th` now uses **staging** for deploy previews, branch deploys, the preview server and local development: staging's database address and publishable key, and its secret key in all of these except local development, where it is empty. **Production still uses live.**
+   - `NEXT_PUBLIC_SITE_URL` is `https://main--bike-booking-th.netlify.app` for previews, branch deploys and the preview server.
+   - **Builds from before 18:34 that day keep live's keys:** don't test on old preview links.
+   - Staging's Supabase has Google sign-in (its own client, "Supabase staging") and LINE (`custom:line`, the Bike Booking channel, which now lists both callback addresses). Its redirect list has the test site and its previews. Mark signed in on the test site.
+   - **After the next "publish", test a real Google and LINE sign-in on the live site**, which also proves production's secret key survived the Netlify edit.
+   - **Supabase retires legacy API keys in early 2027.** Live's publishable key is the new kind; check which kind its secret key is before the publish.
+   - Before a publish, Mark also reads live's text order (two selects, read-only).
+10. **Plan notes:**
+    - Neon's Data API is enabled with "Grant public schema access" unticked.
+    - Stage 8's copy replaces `stations`, `ranking_settings` and `vehicle_types` whole, never merges them.
+    - Row 2f runs the grants snapshot and `newObjectProbe` on the Neon branch, and reads its locale back.
+    - Before a "publish", Mark runs the two locale selects on live, read-only.
+    - **Before any move to Postgres 18:** Postgres 18 reports a `restrict` key's refusal as 23001, not 23503. Seven keys are `restrict` (among them `bookings_customer_id_fkey` and `audit_events_tenant_id_fkey`), and the delete feeder and the apps look for 23503. Both sides are on 17; before 18, list every `restrict` key and every check for 23503 (plan, the note before "where a price is trusted").
+11. **Known, for later:** a later migration revokes MAINTAIN from `anon` and `authenticated` (Postgres 17's new table right, which the old grants carry).
+
 ## Neon PR 2d: the local stack and the baseline (branch `platform/neon-2d-local-stack`, 8 Dec 2026)
 
 `docs/platform/neon-move-plan.md` §8a.2 row 2d, and Fable's A to G from the review of PR 158. **No migration added or changed, no app code, no new dependency; Neon, staging and live not touched.** Opus build; awaits Fable's review. How-to: `docs/platform/new-stack.md`; the runner: `docs/platform/migration-runner.md`.
