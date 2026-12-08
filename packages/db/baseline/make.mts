@@ -176,7 +176,12 @@ async function main() {
       ]);
       const schema = filterSchemaDump(
         schemaDump,
-        banner("The baseline's schema: public, platform and platform_private"),
+        banner("The baseline's schema: public, platform and platform_private") +
+          "--\n" +
+          "-- It ends with service_role's default privileges in platform\n" +
+          "-- (20261110000100), written without FOR ROLE: they bind to the role\n" +
+          "-- that loads the baseline, so every later run on that database must\n" +
+          "-- use the same role.\n",
       );
 
       // The reference rows: every table that holds rows on a fresh replay is

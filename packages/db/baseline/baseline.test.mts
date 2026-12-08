@@ -33,8 +33,27 @@ describe("the committed baseline", () => {
     expect(namingFindings(splitDump(rows).entries)).toEqual([]);
   });
 
+  it("holds service_role's three default privileges in platform, last and with no FOR ROLE, and no other", () => {
+    const defaults = schema.match(/^ALTER DEFAULT PRIVILEGES .*$/gm);
+    expect(defaults).toEqual([
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON SEQUENCES TO service_role;",
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON FUNCTIONS TO service_role;",
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON TABLES TO service_role;",
+    ]);
+    // After every object and grant: nothing but the three follows the first.
+    const { entries } = splitDump(schema);
+    const first = entries.findIndex((e) =>
+      /; Type: DEFAULT ACL;/.test(e.header),
+    );
+    expect(entries.slice(first).map((e) => e.header)).toEqual([
+      "Name: DEFAULT PRIVILEGES FOR SEQUENCES; Type: DEFAULT ACL; Schema: platform; Owner: -",
+      "Name: DEFAULT PRIVILEGES FOR FUNCTIONS; Type: DEFAULT ACL; Schema: platform; Owner: -",
+      "Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: platform; Owner: -",
+    ]);
+  });
+
   it("holds none of the allow-listed entries", () => {
-    expect(schema).not.toMatch(/; Type: DEFAULT ACL;/);
+    expect(schema).not.toMatch(/^ALTER DEFAULT PRIVILEGES FOR ROLE/m);
     expect(schema).not.toMatch(/^CREATE SCHEMA public;/m);
     expect(schema).not.toMatch(/TO postgres;/);
     expect(schema).not.toMatch(/^CREATE TRIGGER on_auth_/m);
@@ -87,22 +106,60 @@ describe("the filter", () => {
     "--\n-- PostgreSQL database dump\n--\n\n\\restrict abc123\n\nSET x = 1;\n\n",
     "--\n-- Name: public; Type: SCHEMA; Schema: -; Owner: -\n--\n\nCREATE SCHEMA public;\n\n\n",
     "--\n-- Name: f(); Type: FUNCTION; Schema: platform; Owner: -\n--\n\nCREATE FUNCTION platform.f() RETURNS int LANGUAGE sql AS $$select 1$$;\n\n\n",
+    ...["SEQUENCES", "FUNCTIONS", "TABLES"].map(
+      (k) =>
+        `--\n-- Name: DEFAULT PRIVILEGES FOR ${k}; Type: DEFAULT ACL; Schema: platform; Owner: -\n--\n\nALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA platform GRANT ${k === "FUNCTIONS" ? "EXECUTE" : "ALL"} ON ${k} TO service_role;\n\n\n`,
+    ),
     "--\n-- Name: SCHEMA public; Type: ACL; Schema: -; Owner: -\n--\n\nGRANT USAGE ON SCHEMA public TO postgres;\nGRANT USAGE ON SCHEMA public TO anon;\n\n\n",
-    "--\n-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: -\n--\n\nALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO anon;\n\n\n",
+    "--\n-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: -\n--\n\nALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon;\n\n\n",
+    "--\n-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: -\n--\n\nALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON TABLES TO anon;\n\n\n",
     "--\n-- PostgreSQL database dump complete\n--\n\n\\unrestrict abc123\n\n",
   ].join("");
 
-  it("leaves out the public schema, the default ACLs and the grant to postgres, keeps the rest whole", () => {
+  it("leaves out the public schema, public's default ACLs and the grant to postgres, keeps the rest whole", () => {
     const { sql, dropped } = filterSchemaDump(stripPsql(dump), "-- banner\n");
     expect(sql).not.toMatch(/^\\/m);
     expect(sql).not.toMatch(/CREATE SCHEMA public/);
-    expect(sql).not.toMatch(/DEFAULT PRIVILEGES/);
+    expect(sql).not.toMatch(/FOR ROLE/);
+    expect(sql).not.toMatch(/IN SCHEMA public/);
     expect(sql).not.toMatch(/TO postgres/);
     expect(sql).toContain("GRANT USAGE ON SCHEMA public TO anon;\n");
     expect(sql).toContain(
       "CREATE FUNCTION platform.f() RETURNS int LANGUAGE sql AS $$select 1$$;\n",
     );
-    expect(dropped).toHaveLength(3);
+    expect(dropped).toEqual([
+      "Name: public; Type: SCHEMA; Schema: -; Owner: -",
+      "Name: SCHEMA public; Type: ACL; Schema: -; Owner: - (its line GRANT USAGE ON SCHEMA public TO postgres;)",
+      "Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: - (role postgres)",
+      "Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: public; Owner: - (role supabase_admin)",
+    ]);
+  });
+
+  it("keeps service_role's default privileges in platform, with no FOR ROLE, after everything else", () => {
+    const { sql } = filterSchemaDump(stripPsql(dump), "");
+    const tail = sql.slice(
+      sql.indexOf("GRANT USAGE ON SCHEMA public TO anon;"),
+    );
+    expect(tail.match(/^ALTER DEFAULT PRIVILEGES .*$/gm)).toEqual([
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON SEQUENCES TO service_role;",
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT EXECUTE ON FUNCTIONS TO service_role;",
+      "ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON TABLES TO service_role;",
+    ]);
+    expect(sql.match(/ALTER DEFAULT PRIVILEGES/g)).toHaveLength(3);
+  });
+
+  it("stops at a default privilege it does not know", () => {
+    expect(() =>
+      filterSchemaDump(
+        stripPsql(
+          dump.replace(
+            "SCHEMA public GRANT ALL ON TABLES TO anon",
+            "SCHEMA platform GRANT ALL ON TABLES TO anon",
+          ),
+        ),
+        "",
+      ),
+    ).toThrow(/an unexpected default privilege/);
   });
 
   it("refuses a dump with a CR", () => {
@@ -112,7 +169,7 @@ describe("the filter", () => {
   it("finds a name that is not allowed", () => {
     const raw = splitDump(stripPsql(dump)).entries;
     // The raw dump names the postgres role; the filter takes those out.
-    expect(namingFindings(raw)).toHaveLength(2);
+    expect(namingFindings(raw)).toHaveLength(6);
     // make.mts refuses to write a baseline that names one.
     expect(() =>
       filterSchemaDump(

@@ -4,6 +4,11 @@
 -- to 20261218000100. Do not edit: a baseline is never changed once
 -- loaded; a schema change is a new migration.
 --
+-- It ends with service_role's default privileges in platform
+-- (20261110000100), written without FOR ROLE: they bind to the role
+-- that loads the baseline, so every later run on that database must
+-- use the same role.
+--
 -- PostgreSQL database dump
 --
 
@@ -30912,6 +30917,27 @@ GRANT ALL ON TABLE public.stations TO service_role;
 GRANT SELECT,MAINTAIN ON TABLE public.vehicle_types TO anon;
 GRANT SELECT,MAINTAIN ON TABLE public.vehicle_types TO authenticated;
 GRANT ALL ON TABLE public.vehicle_types TO service_role;
+
+
+--
+-- Name: DEFAULT PRIVILEGES FOR SEQUENCES; Type: DEFAULT ACL; Schema: platform; Owner: -
+--
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON SEQUENCES TO service_role;
+
+
+--
+-- Name: DEFAULT PRIVILEGES FOR FUNCTIONS; Type: DEFAULT ACL; Schema: platform; Owner: -
+--
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON FUNCTIONS TO service_role;
+
+
+--
+-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: platform; Owner: -
+--
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA platform GRANT ALL ON TABLES TO service_role;
 
 
 --

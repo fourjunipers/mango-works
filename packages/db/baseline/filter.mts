@@ -96,13 +96,16 @@ export function filterSchemaDump(dump: string, banner: string): Filtered {
   const { preamble, entries, trailer } = splitDump(dump);
   const dropped: string[] = [];
   const kept: Entry[] = [];
+  const defaults: Entry[] = [];
   for (const e of entries) {
     if (/^Name: public; Type: SCHEMA;/.test(e.header)) {
       dropped.push(e.header);
       continue;
     }
     if (/; Type: DEFAULT ACL;/.test(e.header)) {
-      dropped.push(e.header);
+      const kept = keptDefaultAcl(e);
+      if (kept) defaults.push(kept);
+      else dropped.push(defaultAclName(e));
       continue;
     }
     if (/^Name: SCHEMA public; Type: ACL;/.test(e.header)) {
@@ -117,6 +120,13 @@ export function filterSchemaDump(dump: string, banner: string): Filtered {
     }
     kept.push(e);
   }
+  if (defaults.length !== 3)
+    throw new Error(
+      `expected service_role's 3 default privileges in platform, found ${defaults.length}: check the allow-list`,
+    );
+  // Last, after every object and grant, so they change nothing the dump
+  // itself creates.
+  kept.push(...defaults);
   const findings = namingFindings(kept);
   if (findings.length)
     throw new Error(
@@ -131,6 +141,57 @@ export function filterSchemaDump(dump: string, banner: string): Filtered {
     stripPsql(trailer);
   assertPlainSql("schema.sql", sql);
   return { sql, dropped };
+}
+
+const DEFAULT_ACL =
+  /^ALTER DEFAULT PRIVILEGES FOR ROLE (\w+) IN SCHEMA (\w+) (GRANT|REVOKE) .*;$/;
+const SERVICE_ROLE_DEFAULT =
+  /^ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA platform (GRANT (?:ALL|EXECUTE) ON (?:TABLES|SEQUENCES|FUNCTIONS) TO service_role;)$/;
+
+function statements(e: Entry): string[] {
+  return e.text
+    .split("\n")
+    .filter((l) => l.trim() !== "" && !l.startsWith("--"));
+}
+
+/** "<header> (role <owner>)": two entries in one schema share a header. */
+function defaultAclName(e: Entry): string {
+  const roles = [
+    ...new Set(statements(e).map((l) => DEFAULT_ACL.exec(l)?.[1] ?? "?")),
+  ];
+  return `${e.header} (role ${roles.join(", ")})`;
+}
+
+/**
+ * service_role's default privileges in platform (20261110000100) are kept,
+ * written without `FOR ROLE postgres` so they bind to the role that loads the
+ * baseline (postgres locally, the owner role on Neon). The others are left
+ * out (allow-list: postgres's and supabase_admin's in public); anything else
+ * stops the script.
+ */
+function keptDefaultAcl(e: Entry): Entry | null {
+  const lines = statements(e);
+  const m = lines.map((l) => SERVICE_ROLE_DEFAULT.exec(l));
+  if (lines.length === 1 && m[0])
+    return {
+      header: e.header,
+      text: e.text.replace(
+        lines[0],
+        `ALTER DEFAULT PRIVILEGES IN SCHEMA platform ${m[0][1]}`,
+      ),
+    };
+  for (const l of lines) {
+    const d = DEFAULT_ACL.exec(l);
+    if (
+      !d ||
+      d[2] !== "public" ||
+      !["postgres", "supabase_admin"].includes(d[1])
+    )
+      throw new Error(
+        `an unexpected default privilege: ${l} (check the allow-list)`,
+      );
+  }
+  return null;
 }
 
 export function filterRowsDump(
