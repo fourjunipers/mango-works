@@ -16,4 +16,11 @@ export type StackSkip = {
   reason: string;
 };
 
-export const STACK_SKIPS: readonly StackSkip[] = [];
+export const STACK_SKIPS: readonly StackSkip[] = [
+  {
+    file: "availability.test.ts",
+    test: "holds > the sweep is scheduled every minute",
+    reason:
+      "pg_cron: reads cron.job. The baseline schedules no job (allow-list, pg_cron); stage 7 schedules them on live only. The sweep itself runs on both stacks (the test before it)",
+  },
+];
