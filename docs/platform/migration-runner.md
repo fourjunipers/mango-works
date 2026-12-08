@@ -1,6 +1,6 @@
 # The migration runner (new stack)
 
-Our own runner for the local new stack and Neon (`docs/platform/neon-move-plan.md` §8a point 1, built in PR 2c). **Supabase keeps `supabase db push`**: the runner refuses every Supabase host, staging and live included. Code: `packages/db/migrate/`; its tests: `packages/db/migrate/*.test.mts`.
+Our own runner for the local new stack and Neon (`docs/platform/neon-move-plan.md` §8a point 1, built in PR 2c; Fable's A to G from the review of PR 158 added in PR 2d). **Supabase keeps `supabase db push`**: the runner refuses every Supabase host, staging and live included. Code: `packages/db/migrate/`; its tests: `packages/db/migrate/*.test.mts`.
 
 ## Running it
 
@@ -27,14 +27,14 @@ The address may carry only `sslmode` and `channel_binding`. Neon targets always 
 
 - `supabase/migrations/`: every migration, as today.
 - `supabase/neon-only/`: migrations for the new stack only (the Supabase CLI never reads it). Both folders are **one sequence by timestamp**; a timestamp is used in one folder only.
-- `supabase/baseline/` (PR 2d): `baseline.json` and the SQL files it names:
+- `supabase/baseline/`: `baseline.json` and the SQL files it names (made by `npm run baseline:make -w @mango/db`, see `docs/platform/new-stack.md`):
 
   ```json
   { "files": ["schema.sql", "reference-rows.sql"],
     "superseded": [{ "version": "20261024000100", "name": "…", "checksum": "<sha-256>" }] }
   ```
 
-  `npm run migrate -- checksums` prints the list `superseded` is cut from.
+  `npm run migrate -- checksums` prints the list `superseded` is cut from. The files are plain SQL that `pg`'s `query()` runs: a psql line (`\restrict`, `\connect`, …) or `COPY … FROM stdin` is refused before anything runs (G), and so is an empty `superseded` list (C).
 
 File names are `<14-digit timestamp>_<snake_case>.sql`; another `.sql` name is refused.
 
@@ -49,10 +49,15 @@ File names are `<14-digit timestamp>_<snake_case>.sql`; another `.sql` name is r
 | Checksums (sha-256) over the bytes as git stores them: `.gitattributes` stores text with LF, so CRLF becomes LF and nothing else changes. The runner also **applies** those bytes, so a CRLF checkout writes no CR into a function body. An applied file changed by one byte, renamed or missing is refused | `files.test.mts` › checksums; `runner.db.test.mts` › checksums |
 | A file older than the newest applied one is refused (no out-of-order apply), whichever folder it is in | `runner.db.test.mts` › order |
 | The refresh runs at the end of every run, even when nothing was applied: `NOTIFY pgrst, 'reload schema'` locally, Neon's `PATCH …/branches/{branch}/data-api/{database}` on Neon. The run fails if it fails | `runner.db.test.mts` › the refresh; `refresh.test.mts` (a fake Neon on loopback) |
-| The baseline: on a database with no history, load it, write every superseded version with its checksum as applied (via `baseline`), then apply newer files. Refused if a superseded file differs from the list, or a file it should supersede is missing from it. A failing baseline leaves nothing. With no baseline, an empty database is refused | `runner.db.test.mts` › the baseline (a small fixture in `migrate/fixtures`); `files.test.mts` › the baseline |
-| Live is refused unless the checkout is on `main` with every migration committed | `targets.test.mts`, `cli.test.mts` |
+| The baseline: on a database with no history, load it, write every superseded version with its checksum as applied (via `baseline`), then apply newer files. Refused if a superseded file differs from the list, or a file it should supersede is missing from it. A failing baseline leaves nothing. With no baseline, an empty database is refused | `runner.db.test.mts` › the baseline (a small fixture in `migrate/fixtures`); `files.test.mts` › the baseline; on the new stack, the repository's own baseline: `stack/baseline.stack.test.mts` |
+| **C.** "Already loaded" is judged from `migration_history.baseline`, never from `applied` being empty: history emptied after a load does not load it again. Refused, naming both checksums: a baseline edited after it was loaded. Refused: a loaded database whose baseline is gone from the checkout; more than one baseline row; a database migrated from files (no baseline recorded) when the checkout has one; a baseline into a database that is not empty | `runner-2d.db.test.mts` › C |
+| **B.** The database knows its target: one row in `migration_history.target` (`local`, `staging` or `live`), written in the baseline's transaction (or, with no baseline, the first file's). A run, dry runs included, whose `--target` differs is refused before anything is applied; so is history with no target row | `runner-2d.db.test.mts` › B |
+| **D.** One transaction per file, checked: `pg_current_xact_id()` is read before the file and again after its history insert; if they differ, the run fails naming the file, and the file gets no history row | `runner-2d.db.test.mts` › D |
+| **E.** A commit refused with a Postgres code (a deferred constraint) says "failed at commit, nothing kept: <code> …"; "the commit's answer was lost" is kept for an error without a code (the connection gone) | `runner-2d.db.test.mts` › E |
+| **F.** `keepAlive: true` on every connection | `runner.test.mts` › F. keepAlive |
+| Live is refused unless the checkout is on `main` with every migration committed, and (**A**) after `git fetch origin main`, `HEAD` equals `origin/main` | `targets.test.mts`, `cli.test.mts` |
 | Neon-only files merged with `supabase/migrations` by timestamp | `files.test.mts`, `runner.db.test.mts` › order |
-| History in a schema of its own, `migration_history` (`applied`, `baseline`), not exposed by the Data API and outside `public`, `platform` and `platform_private`; no access for any other role | `runner.db.test.mts` › the history table |
+| History in a schema of its own, `migration_history` (`applied`, `baseline`, `target`), not exposed by the Data API and outside `public`, `platform` and `platform_private`; no access for any other role | `runner.db.test.mts` › the history table |
 | Never Supabase: refused by host before connecting (exactly, or by suffix, `supabase.co`, `.com`, `.in`, `.net`, `.red`, `.io`, `.green`, and any host naming `supabase`), then by an allow-list (local: loopback; Neon: `ep-….neon.tech`), then after connecting by Supabase's roles | `targets.test.mts`, `cli.test.mts`, `runner.db.test.mts` › never a Supabase database |
 | A dry run lists what would apply and changes nothing (no lock, no history schema, no refresh) | `runner.db.test.mts` › the dry run |
 
@@ -65,14 +70,13 @@ File names are `<14-digit timestamp>_<snake_case>.sql`; another `.sql` name is r
 
 ## Its own tests
 
-Unit tests run with `npm test -w @mango/db`. The database tests need one plain Postgres 17 (no Supabase stack):
+Unit tests run with `npm test -w @mango/db`. The database tests run against the new stack's Postgres (`docs/platform/new-stack.md`); a plain Postgres 17 works too:
 
 ```bash
-docker run -d --name <name> -e POSTGRES_PASSWORD=<pw> -p 127.0.0.1:<port>:5432 postgres:17
 MIGRATE_TEST_ADMIN_URL=postgresql://postgres:<pw>@127.0.0.1:<port>/postgres npm run test:migrate -w @mango/db
 ```
 
-On Windows pick a port outside the reserved ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`). Each test makes a database of its own. In CI: the job "@mango/db: migration runner".
+On Windows pick a port outside the reserved ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`). Each test makes a database of its own. In CI: the job "@mango/db: migration runner", which builds the new stack and runs these and the stack's own tests.
 
 ## Not proved here (PR 2f, on a Neon branch)
 

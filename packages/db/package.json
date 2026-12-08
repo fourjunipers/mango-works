@@ -22,7 +22,9 @@
     "lint": "eslint",
     "test": "vitest run",
     "db:types": "supabase gen types typescript --local --schema public,graphql_public,platform --workdir ../.. > src/database.types.ts",
-    "test:migrate": "vitest run --config migrate/vitest.db.config.mts"
+    "test:migrate": "vitest run --config migrate/vitest.db.config.mts",
+    "test:stack": "vitest run --config stack/vitest.stack.config.mts",
+    "baseline:make": "node baseline/make.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

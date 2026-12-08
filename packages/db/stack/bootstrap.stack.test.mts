@@ -1,0 +1,253 @@
+// The bootstrap's own test (neon-move-plan.md §8a point 11: role attributes
+// and the grants to authenticator are not in a schema dump, so they are
+// checked here), and the image's extensions.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  BOOTSTRAP,
+  bootstrappedDatabase,
+  query,
+  stackUrl,
+  withClient,
+} from "./helpers.mts";
+
+type Role = {
+  rolname: string;
+  rolsuper: boolean;
+  rolinherit: boolean;
+  rolcreaterole: boolean;
+  rolcreatedb: boolean;
+  rolcanlogin: boolean;
+  rolreplication: boolean;
+  rolbypassrls: boolean;
+};
+
+const ROLES = [
+  "anon",
+  "authenticated",
+  "authenticator",
+  "platform_server",
+  "service_role",
+];
+
+describe("the roles", () => {
+  it("each has exactly its attributes", async () => {
+    const rows = await query<Role>(
+      stackUrl(),
+      `select rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin,
+              rolreplication, rolbypassrls
+         from pg_roles where rolname = any($1) order by rolname`,
+      [ROLES],
+    );
+    const none = {
+      rolsuper: false,
+      rolinherit: false,
+      rolcreaterole: false,
+      rolcreatedb: false,
+      rolreplication: false,
+    };
+    expect(rows).toEqual([
+      { rolname: "anon", ...none, rolcanlogin: false, rolbypassrls: false },
+      {
+        rolname: "authenticated",
+        ...none,
+        rolcanlogin: false,
+        rolbypassrls: false,
+      },
+      // The login role: the only one a connection names.
+      {
+        rolname: "authenticator",
+        ...none,
+        rolcanlogin: true,
+        rolbypassrls: false,
+      },
+      // Never treated as service_role: no bypassrls (§8a point 7).
+      {
+        rolname: "platform_server",
+        ...none,
+        rolcanlogin: false,
+        rolbypassrls: false,
+      },
+      // Sees past RLS (spike row 3).
+      {
+        rolname: "service_role",
+        ...none,
+        rolcanlogin: false,
+        rolbypassrls: true,
+      },
+    ]);
+  });
+
+  it("authenticator may take exactly anon, authenticated, service_role and platform_server", async () => {
+    const rows = await query<{
+      role: string;
+      admin: boolean;
+      inherit: boolean;
+      set: boolean;
+    }>(
+      stackUrl(),
+      `select r.rolname as role, m.admin_option as admin, m.inherit_option as inherit, m.set_option as set
+         from pg_auth_members m
+         join pg_roles r on r.oid = m.roleid
+         join pg_roles u on u.oid = m.member
+        where u.rolname = 'authenticator' order by 1`,
+    );
+    expect(rows.map((r) => r.role)).toEqual([
+      "anon",
+      "authenticated",
+      "platform_server",
+      "service_role",
+    ]);
+    // Explicit, so nothing depends on whether authenticator inherits (Neon's
+    // authenticator is Neon's): no admin, no inherit, set only.
+    for (const r of rows)
+      expect([r.role, r.admin, r.inherit, r.set]).toEqual([
+        r.role,
+        false,
+        false,
+        true,
+      ]);
+  });
+
+  it("no other role is a member of service_role or platform_server, and authenticator is a member of nothing else", async () => {
+    const rows = await query<{ role: string; member: string }>(
+      stackUrl(),
+      `select r.rolname as role, u.rolname as member
+         from pg_auth_members m
+         join pg_roles r on r.oid = m.roleid
+         join pg_roles u on u.oid = m.member
+        where r.rolname in ('service_role', 'platform_server', 'anon', 'authenticated')
+          and u.rolname <> 'authenticator'
+          and not u.rolsuper`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("statement_timeout = 8s on authenticator only; no role a token can name carries a setting", async () => {
+    const rows = await query<{ role: string; setconfig: string[] }>(
+      stackUrl(),
+      `select r.rolname as role, s.setconfig
+         from pg_db_role_setting s join pg_roles r on r.oid = s.setrole
+        where r.rolname = any($1) order by 1`,
+      [ROLES],
+    );
+    expect(rows).toEqual([
+      { role: "authenticator", setconfig: ["statement_timeout=8s"] },
+    ]);
+  });
+
+  it("the bootstrap grants with inherit false and set true even to an authenticator that inherits", async () => {
+    const sql = readFileSync(BOOTSTRAP, "utf8");
+    await withClient(stackUrl(), async (c) => {
+      await c.query("begin");
+      try {
+        await c.query("alter role authenticator inherit");
+        await c.query(
+          "revoke anon, service_role, platform_server from authenticator",
+        );
+        await c.query(sql);
+        const { rows } = await c.query<{
+          role: string;
+          inherit: boolean;
+          set: boolean;
+        }>(
+          `select r.rolname as role, m.inherit_option as inherit, m.set_option as set
+             from pg_auth_members m
+             join pg_roles r on r.oid = m.roleid
+             join pg_roles u on u.oid = m.member
+            where u.rolname = 'authenticator' and r.rolname <> 'authenticated' order by 1`,
+        );
+        expect(rows).toEqual([
+          { role: "anon", inherit: false, set: true },
+          { role: "platform_server", inherit: false, set: true },
+          { role: "service_role", inherit: false, set: true },
+        ]);
+      } finally {
+        await c.query("rollback");
+      }
+    });
+  });
+
+  it("the local roles script grants authenticated the same way", () => {
+    const script = readFileSync(
+      join(import.meta.dirname, "local-roles.sh"),
+      "utf8",
+    );
+    expect(script).toMatch(
+      /^grant authenticated to authenticator with inherit false, set true;$/m,
+    );
+  });
+
+  it("the bootstrap refuses a role that is there with other attributes, rather than changing it", async () => {
+    const sql = readFileSync(BOOTSTRAP, "utf8");
+    await withClient(stackUrl(), async (c) => {
+      await c.query("begin");
+      try {
+        await c.query("alter role platform_server bypassrls");
+        await expect(c.query(sql)).rejects.toThrow(
+          /role platform_server exists with other attributes/,
+        );
+      } finally {
+        await c.query("rollback");
+      }
+    });
+  });
+});
+
+describe("schema extensions", () => {
+  it("holds PostGIS and pgcrypto after the bootstrap, and nothing names the auth schema", async () => {
+    const db = await bootstrappedDatabase();
+    // Run twice: the bootstrap may be run again on a database that has it.
+    await query(db.url, readFileSync(BOOTSTRAP, "utf8"));
+    const ext = await query<{ extname: string; schema: string }>(
+      db.url,
+      `select e.extname, n.nspname as schema from pg_extension e
+         join pg_namespace n on n.oid = e.extnamespace order by 1`,
+    );
+    expect(ext).toEqual([
+      { extname: "pgcrypto", schema: "extensions" },
+      { extname: "plpgsql", schema: "pg_catalog" },
+      { extname: "postgis", schema: "extensions" },
+    ]);
+    const usage = await query<{ role: string; usage: boolean }>(
+      db.url,
+      `select r as role, has_schema_privilege(r, 'extensions', 'usage') as usage
+         from unnest(array['anon', 'authenticated', 'service_role', 'platform_server']) r order by 1`,
+    );
+    expect(usage).toEqual([
+      { role: "anon", usage: true },
+      { role: "authenticated", usage: true },
+      { role: "platform_server", usage: false },
+      { role: "service_role", usage: true },
+    ]);
+    expect(
+      await query(
+        db.url,
+        "select nspname from pg_namespace where nspname in ('auth', 'storage', 'cron', 'vault')",
+      ),
+    ).toEqual([]);
+  });
+
+  it("the image offers the extensions at Neon's versions where a package exists (§8a point 9)", async () => {
+    const rows = await query<{ name: string; default_version: string }>(
+      stackUrl(),
+      `select name, default_version from pg_available_extensions
+        where name in ('postgis', 'pg_cron', 'btree_gist', 'pgcrypto', 'citext') order by 1`,
+    );
+    expect(rows).toEqual([
+      { name: "btree_gist", default_version: "1.7" },
+      { name: "citext", default_version: "1.6" },
+      // pg_cron is installed in the image, never created by the baseline.
+      { name: "pg_cron", default_version: "1.6" },
+      { name: "pgcrypto", default_version: "1.3" },
+      // Neon: 3.5.7. No package of it exists for Postgres 17 (Dockerfile).
+      { name: "postgis", default_version: "3.5.2" },
+    ]);
+    const [{ v }] = await query<{ v: string }>(
+      stackUrl(),
+      "select current_setting('server_version') as v",
+    );
+    expect(v).toMatch(/^17\./);
+  });
+});

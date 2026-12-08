@@ -1,18 +1,23 @@
 // The migration runner for the new stack (local and Neon). Its guarantees are
-// neon-move-plan.md §8a point 1's list; each has a test (migrate/*.test.mts).
+// neon-move-plan.md §8a point 1's list, and Fable's A to G from the review of
+// PR 158; each has a test (migrate/*.test.mts).
 //
 // One run:
 //   1. read supabase/migrations and supabase/neon-only as one sequence by
-//      timestamp, and the baseline if there is one;
+//      timestamp, and the baseline if there is one (plain SQL only, G);
 //   2. connect (the "lock session"), refuse a database with Supabase's roles,
 //      take the session advisory lock (waiting for another run if need be);
-//   3. read history, refuse an edited, renamed or missing applied file, an
-//      out-of-order file and a file with its own transaction control: all
-//      before anything is applied;
-//   4. on an empty database, load the baseline and write what it supersedes as
-//      applied, in one transaction;
+//   3. read history, the target the database was made for (B) and the
+//      baseline it was loaded from (C); refuse another target, an edited,
+//      renamed or missing applied file, an out-of-order file, a file with its
+//      own transaction control, and a baseline that is edited, missing or
+//      would load into a database that is not empty: all before anything is
+//      applied;
+//   4. on an empty database, load the baseline, write what it supersedes as
+//      applied and the target, in one transaction;
 //   5. apply each pending file in a fresh session, in one transaction with its
-//      history row, after checking the run still holds its lock;
+//      history row, after checking the run still holds its lock, and that the
+//      file left the transaction as it found it (D);
 //   6. refresh the schema cache, even when nothing was applied; the run fails
 //      if the refresh fails.
 // A dry run does 1 to 3 read-only (no lock, no history schema) and prints the
@@ -63,6 +68,17 @@ type HistoryRow = {
   checksum: string;
 };
 
+/** What the database says about itself, read before anything is planned. */
+export type DatabaseState = {
+  history: HistoryRow[];
+  /** The target written by the first run (B); null if none was written. */
+  target: string | null;
+  /** The checksums of the baselines it was loaded from (C): none, or one. */
+  baselines: string[];
+  /** Objects already in public, platform or platform_private (a baseline loads only where there are none). */
+  objects: string[];
+};
+
 const HISTORY_DDL = `
 create schema if not exists ${HISTORY_SCHEMA};
 revoke all on schema ${HISTORY_SCHEMA} from public;
@@ -78,13 +94,21 @@ create table if not exists ${HISTORY_SCHEMA}.baseline (
   checksum text primary key check (checksum ~ '^[0-9a-f]{64}$'),
   loaded_at timestamptz not null default clock_timestamp()
 );
+create table if not exists ${HISTORY_SCHEMA}.target (
+  one boolean primary key default true check (one),
+  name text not null check (name in ('local', 'staging', 'live')),
+  written_at timestamptz not null default clock_timestamp()
+);
 revoke all on all tables in schema ${HISTORY_SCHEMA} from public;
 `;
 
 const id = (f: { version: string; name: string }) => `${f.version}_${f.name}`;
 
-async function connect(target: Target): Promise<pg.Client> {
-  const c = new pg.Client({
+/** How the runner connects: the parts of the checked address, never the
+ * string; TCP keepalive on, so a long file on a connection that looks idle
+ * is not dropped by the network (F). */
+export function clientConfig(target: Target): pg.ClientConfig {
+  return {
     host: target.connection.host,
     port: target.connection.port,
     user: target.connection.user,
@@ -93,7 +117,12 @@ async function connect(target: Target): Promise<pg.Client> {
     ssl: target.connection.ssl ? { rejectUnauthorized: true } : false,
     application_name: "mango-migrate",
     connectionTimeoutMillis: 30_000,
-  });
+    keepAlive: true,
+  };
+}
+
+async function connect(target: Target): Promise<pg.Client> {
+  const c = new pg.Client(clientConfig(target));
   // A connection that ends under us (terminated, network) must fail the step
   // that uses it, not crash the process.
   c.on("error", () => {});
@@ -111,16 +140,28 @@ function lineOf(sql: string, position: unknown): string {
 /** Everything that is refused before anything is applied. */
 export function planRun(
   files: MigrationFile[],
-  history: HistoryRow[],
+  db: DatabaseState,
   baseline: Baseline | null,
   requireBaseline: boolean,
+  targetName: string,
 ): {
   loadBaseline: Baseline | null;
   pending: MigrationFile[];
   refusals: string[];
 } {
+  const { history } = db;
   const refusals: string[] = [];
   const byVersion = new Map(files.map((f) => [f.version, f]));
+
+  // B: the database knows its target.
+  if (db.target !== null && db.target !== targetName)
+    refusals.push(
+      `this database was made for the ${db.target} target (migration_history.target); this run is for ${targetName}`,
+    );
+  else if (db.target === null && history.length > 0)
+    refusals.push(
+      "this database has history but no target recorded (migration_history.target): it was not made by this runner as it is now; look before running",
+    );
 
   for (const h of history) {
     const f = byVersion.get(h.version);
@@ -142,7 +183,35 @@ export function planRun(
   let pending = files.filter((f) => !applied.has(f.version));
   let loadBaseline: Baseline | null = null;
 
-  if (history.length === 0 && baseline) {
+  // C: whether a baseline was loaded is the database's to say.
+  if (db.baselines.length > 1) {
+    refusals.push(
+      `this database records ${db.baselines.length} baselines (migration_history.baseline); a database is loaded from one`,
+    );
+  } else if (db.baselines.length === 1) {
+    const loaded = db.baselines[0];
+    if (!baseline)
+      refusals.push(
+        `this database was loaded from a baseline (checksum ${loaded}) that is not in this checkout (supabase/baseline)`,
+      );
+    else if (baseline.checksum !== loaded)
+      refusals.push(
+        `the baseline was edited after it was loaded: loaded ${loaded}, the checkout's is ${baseline.checksum}. A loaded baseline is never edited; a schema change is a new migration. A new baseline loads only into an empty database`,
+      );
+    if (history.length === 0)
+      refusals.push(
+        `the baseline is already loaded (checksum ${loaded}), but history is empty: it is never loaded twice; look before running`,
+      );
+  } else if (history.length > 0) {
+    if (baseline)
+      refusals.push(
+        "this database has history but records no baseline: a baseline is loaded only into an empty database",
+      );
+  } else if (baseline) {
+    if (db.objects.length)
+      refusals.push(
+        `a baseline is loaded only into an empty database; this one already holds ${db.objects.slice(0, 5).join(", ")}${db.objects.length > 5 ? `, and ${db.objects.length - 5} more` : ""}`,
+      );
     loadBaseline = baseline;
     const superseded = new Set(baseline.superseded.map((s) => s.version));
     for (const s of baseline.superseded) {
@@ -156,18 +225,20 @@ export function planRun(
           `the baseline supersedes ${id(s)}, but supabase/migrations/${id(f)}.sql differs from its list (name or checksum)`,
         );
     }
-    const newest = baseline.superseded.at(-1)?.version ?? "";
+    const newest = baseline.superseded.at(-1)!.version;
     pending = pending.filter((f) => !superseded.has(f.version));
     for (const f of pending)
       if (f.version <= newest)
         refusals.push(
           `${id(f)} (${f.folder}) is older than the baseline's newest migration (${newest}) but not on its list`,
         );
-  } else if (history.length === 0 && requireBaseline) {
+  } else if (requireBaseline) {
     refusals.push(
-      "this database has no history and there is no baseline (supabase/baseline/baseline.json, made in PR 2d): the old migrations cannot replay on plain Postgres",
+      "this database has no history and there is no baseline (supabase/baseline/baseline.json): the old migrations cannot replay on plain Postgres",
     );
-  } else if (history.length > 0) {
+  }
+
+  if (history.length > 0) {
     const newest = history
       .map((h) => h.version)
       .sort()
@@ -197,6 +268,64 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   } catch (e) {
     throw new Error(redact((e as Error).message, opts.target.secrets));
   }
+}
+
+async function readState(c: pg.Client): Promise<DatabaseState> {
+  const { rows: t } = await c.query<{
+    applied: string | null;
+    baseline: string | null;
+    target: string | null;
+  }>(
+    `select to_regclass('${HISTORY_SCHEMA}.applied')::text as applied,
+            to_regclass('${HISTORY_SCHEMA}.baseline')::text as baseline,
+            to_regclass('${HISTORY_SCHEMA}.target')::text as target`,
+  );
+  const state: DatabaseState = {
+    history: [],
+    target: null,
+    baselines: [],
+    objects: [],
+  };
+  if (t[0].applied)
+    state.history = (
+      await c.query<HistoryRow>(
+        `select version, name, folder, checksum from ${HISTORY_SCHEMA}.applied order by version`,
+      )
+    ).rows;
+  if (t[0].baseline)
+    state.baselines = (
+      await c.query<{ checksum: string }>(
+        `select checksum from ${HISTORY_SCHEMA}.baseline order by loaded_at, checksum`,
+      )
+    ).rows.map((r) => r.checksum);
+  if (t[0].target)
+    state.target =
+      (
+        await c.query<{ name: string }>(
+          `select name from ${HISTORY_SCHEMA}.target`,
+        )
+      ).rows[0]?.name ?? null;
+  // What a baseline would collide with: schemas platform and platform_private,
+  // and any relation, function or type of our three schemas (not an
+  // extension's).
+  state.objects = (
+    await c.query<{ name: string }>(
+      `select 'schema ' || nspname as name from pg_catalog.pg_namespace
+        where nspname in ('platform', 'platform_private')
+       union all
+       select n.nspname || '.' || c.relname from pg_catalog.pg_class c
+         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname in ('public', 'platform', 'platform_private')
+          and not exists (select from pg_catalog.pg_depend d where d.objid = c.oid and d.deptype = 'e')
+       union all
+       select n.nspname || '.' || p.proname || '()' from pg_catalog.pg_proc p
+         join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public', 'platform', 'platform_private')
+          and not exists (select from pg_catalog.pg_depend d where d.objid = p.oid and d.deptype = 'e')
+       order by 1`,
+    )
+  ).rows.map((r) => r.name);
+  return state;
 }
 
 async function runInner(opts: RunOptions): Promise<RunResult> {
@@ -261,18 +390,14 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
       await lock.query(`begin; ${HISTORY_DDL} commit;`);
     }
 
-    let history: HistoryRow[] = [];
-    const { rows: t } = await lock.query<{ t: string | null }>(
-      `select to_regclass('${HISTORY_SCHEMA}.applied')::text as t`,
+    const state = await readState(lock);
+    const p = planRun(
+      files,
+      state,
+      baseline,
+      opts.requireBaseline,
+      target.name,
     );
-    if (t[0].t)
-      history = (
-        await lock.query<HistoryRow>(
-          `select version, name, folder, checksum from ${HISTORY_SCHEMA}.applied order by version`,
-        )
-      ).rows;
-
-    const p = planRun(files, history, baseline, opts.requireBaseline);
     if (p.refusals.length)
       throw new Error(
         `refused, nothing applied:\n- ${p.refusals.join("\n- ")}`,
@@ -280,7 +405,7 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
     if (p.loadBaseline) {
       const sup = p.loadBaseline.superseded;
       result.plan.push(
-        `load baseline (supersedes ${sup.length} files, to ${sup.at(-1)?.version ?? "none"})`,
+        `load baseline (supersedes ${sup.length} files, to ${sup.at(-1)!.version})`,
       );
     }
     for (const f of p.pending) result.plan.push(`apply ${id(f)} (${f.folder})`);
@@ -303,10 +428,18 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
           "the run's migration lock was lost (its session ended); nothing of this step was kept",
         );
     };
+    // B: the first step that commits writes the target, in its own transaction.
+    let writeTarget = state.target === null;
+    const targetRow = async (c: pg.Client) => {
+      if (!writeTarget) return;
+      await c.query(`insert into ${HISTORY_SCHEMA}.target (name) values ($1)`, [
+        target.name,
+      ]);
+    };
 
     try {
       if (p.loadBaseline) {
-        await inOneTransaction(target, "the baseline", async (c) => {
+        await inOneTransaction(target, "the baseline", async (c, check) => {
           for (const b of p.loadBaseline!.files) {
             try {
               await c.query(b.sql);
@@ -315,6 +448,7 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
                 `${b.path}${lineOf(b.sql, (e as { position?: unknown }).position)}: ${(e as Error).message}`,
               );
             }
+            await check(b.path);
           }
           for (const s of p.loadBaseline!.superseded)
             await c.query(
@@ -325,8 +459,10 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
             `insert into ${HISTORY_SCHEMA}.baseline (checksum) values ($1)`,
             [p.loadBaseline!.checksum],
           );
+          await targetRow(c);
           await stillLocked(c);
         });
+        writeTarget = false;
         result.baselineLoaded = true;
         log(
           `loaded the baseline; ${p.loadBaseline.superseded.length} superseded migrations written as applied`,
@@ -335,20 +471,11 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
 
       for (const f of p.pending) {
         const started = Date.now();
-        await inOneTransaction(target, id(f), async (c) => {
-          try {
-            await c.query(f.sql);
-          } catch (e) {
-            throw new Error(
-              `${(e as Error).message}${lineOf(f.sql, (e as { position?: unknown }).position)}`,
-            );
-          }
-          await c.query(
-            `insert into ${HISTORY_SCHEMA}.applied (version, name, folder, checksum, via) values ($1, $2, $3, $4, 'file')`,
-            [f.version, f.name, f.folder, f.checksum],
-          );
+        await applyFile(target, f, async (c) => {
+          await targetRow(c);
           await stillLocked(c);
         });
+        writeTarget = false;
         result.applied.push(id(f));
         log(`applied ${f.folder}/${id(f)}.sql (${Date.now() - started} ms)`);
       }
@@ -378,11 +505,51 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
   }
 }
 
-/** One step in a fresh session, in one transaction: all of it, or none. */
-async function inOneTransaction(
+/** One migration file and its history row, in one transaction, in a fresh
+ * session. The transaction is checked after the file, before its history row
+ * is written (D), so a file that ends it never gets one. */
+export async function applyFile(
+  target: Target,
+  f: MigrationFile,
+  beforeCommit: (c: pg.Client) => Promise<void> = async () => {},
+): Promise<void> {
+  await inOneTransaction(target, id(f), async (c, check) => {
+    try {
+      await c.query(f.sql);
+    } catch (e) {
+      throw new Error(
+        `${(e as Error).message}${lineOf(f.sql, (e as { position?: unknown }).position)}`,
+      );
+    }
+    await check("the file");
+    await c.query(
+      `insert into ${HISTORY_SCHEMA}.applied (version, name, folder, checksum, via) values ($1, $2, $3, $4, 'file')`,
+      [f.version, f.name, f.folder, f.checksum],
+    );
+    await beforeCommit(c);
+  });
+}
+
+/** A step that ended or replaced the runner's transaction (D). */
+class TransactionChanged extends Error {}
+
+/**
+ * One step in a fresh session, in one transaction: all of it, or none.
+ *
+ * D: the transaction's id is read when it begins and again after the step
+ * (and wherever the step calls `check`); if it changed, something in the step
+ * committed or rolled back under the runner, and the run fails loudly, naming
+ * the step. E: a commit refused with a Postgres code (a deferred constraint)
+ * kept nothing; only a commit with no answer at all (the connection gone) is
+ * left for history to tell.
+ */
+export async function inOneTransaction(
   target: Target,
   what: string,
-  body: (c: pg.Client) => Promise<void>,
+  body: (
+    c: pg.Client,
+    check: (where: string) => Promise<void>,
+  ) => Promise<void>,
 ): Promise<void> {
   let c: pg.Client;
   try {
@@ -393,11 +560,28 @@ async function inOneTransaction(
     );
   }
   try {
+    let xid = "";
+    const check = async (where: string) => {
+      const { rows } = await c.query<{ x: string }>(
+        "select pg_catalog.pg_current_xact_id()::text as x",
+      );
+      if (rows[0].x !== xid)
+        throw new TransactionChanged(
+          `${what}: ${where} ended or replaced the runner's transaction (transaction ${xid} became ${rows[0].x}). What ran before that point may be committed, and no history row was written for it. Look at the database before running again`,
+        );
+    };
     try {
       await c.query("begin");
-      await body(c);
+      xid = (
+        await c.query<{ x: string }>(
+          "select pg_catalog.pg_current_xact_id()::text as x",
+        )
+      ).rows[0].x;
+      await body(c, check);
+      await check("the step");
     } catch (e) {
       await c.query("rollback").catch(() => {});
+      if (e instanceof TransactionChanged) throw e;
       throw new Error(
         `${what} failed, and nothing of it was kept: ${(e as Error).message}`,
       );
@@ -405,6 +589,11 @@ async function inOneTransaction(
     try {
       await c.query("commit");
     } catch (e) {
+      const code = (e as { code?: unknown }).code;
+      if (typeof code === "string" && code)
+        throw new Error(
+          `${what} failed at commit, nothing kept: ${code} ${(e as Error).message}`,
+        );
       // The connection can end after Postgres committed and before it said so.
       // The history row is in the same transaction, so history tells: the
       // next run applies the step again only if it did not commit.

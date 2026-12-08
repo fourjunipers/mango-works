@@ -1,0 +1,463 @@
+{
+  "files": [
+    "schema.sql",
+    "reference-rows.sql"
+  ],
+  "superseded": [
+    {
+      "checksum": "5effc73cb477226d3e8afe86db46a202dc9bcbb24d140414a805f6e033489056",
+      "name": "enable_postgis",
+      "version": "20261022000000"
+    },
+    {
+      "checksum": "694d4c5c3ce975d7ebec776628b0439ba26f9ba7cb9728c782b91df0611c9a08",
+      "name": "enums",
+      "version": "20261024000100"
+    },
+    {
+      "checksum": "131b2b5c84d3f931f97ace9f115aadacd358cf2f64441bf1f0eb9026a2e29f86",
+      "name": "profiles",
+      "version": "20261024000200"
+    },
+    {
+      "checksum": "f2217f2f2dc386d007a1cdcf85fa7e778e7edc178e790e567081f73914bb75ca",
+      "name": "shops",
+      "version": "20261024000300"
+    },
+    {
+      "checksum": "7601499febcc5f0a6a157fcaeb95055c222b2bfd626330244d061429b0578411",
+      "name": "fleet",
+      "version": "20261024000400"
+    },
+    {
+      "checksum": "005727a8a01114d85eb17f9ae517c833f815a12acc5bc9486230995dbd486bf2",
+      "name": "promotions",
+      "version": "20261024000500"
+    },
+    {
+      "checksum": "c241adffd58df580e78ecac72d439df2f89030d6e4110140ceec1e4c1b386152",
+      "name": "bookings",
+      "version": "20261024000600"
+    },
+    {
+      "checksum": "e7e25ee32692b7a6cdb487ab9047a377d644c0057660ab42fa185b8be0d133bf",
+      "name": "phase2_enums",
+      "version": "20261104000100"
+    },
+    {
+      "checksum": "5507b16982f7403ca28acea666fadcfa68ded9e40fb6bc351c9179a0960dc8c2",
+      "name": "bike_catalog",
+      "version": "20261104000200"
+    },
+    {
+      "checksum": "5d0ae04f8721377303b83b0056d34203d408967821473db246389caa9d01ce6a",
+      "name": "whats_included",
+      "version": "20261104000300"
+    },
+    {
+      "checksum": "ab50d606496f52bb50f6832b464c44ffb4859d4950434fd66c4fb3fa3038fe28",
+      "name": "shop_extras",
+      "version": "20261104000400"
+    },
+    {
+      "checksum": "871095acfd2be3cae3c44b9643b182310c8c11a170fc8b8895577cfa1a205591",
+      "name": "shop_setup",
+      "version": "20261104000500"
+    },
+    {
+      "checksum": "b6943ce901869e5c2c73457df4a94d452566445fbd66965ba11f4cb509cc8582",
+      "name": "storage",
+      "version": "20261104000600"
+    },
+    {
+      "checksum": "1a763be6c38e1df9ab478ff990d297aa888fe1e48f319ed9b0108fb4fd9dfd9c",
+      "name": "shop_coordinates",
+      "version": "20261104000700"
+    },
+    {
+      "checksum": "ae34441292023afc5e7e14f7c44aa798c28a194ee141b946cc2da77038f92bb1",
+      "name": "catalog_photo_uploads",
+      "version": "20261104000800"
+    },
+    {
+      "checksum": "f634b464abd48e308cec04c3b4ef6434fe7a39eae40d5ed8417b59cbe6db0121",
+      "name": "country_currency",
+      "version": "20261104000900"
+    },
+    {
+      "checksum": "035b4d3322279882d75616c75fe871814861a08754a0c376de517f2d82b771c7",
+      "name": "helmet_types_refund_days",
+      "version": "20261104001000"
+    },
+    {
+      "checksum": "325e2c2be039a5f2aa5f2e747f60101f672dea709dcbd167300d134365059d8a",
+      "name": "yearly_closures",
+      "version": "20261104001100"
+    },
+    {
+      "checksum": "58cbafcdf7c024b1fa16b527db248dc2d775038430dd8d59ee62899c0fd81cac",
+      "name": "drop_catalog_generation",
+      "version": "20261104001200"
+    },
+    {
+      "checksum": "8c213bce7806bea31cbec3c336ef416571e48df380460f2126c26ee7cf358e98",
+      "name": "price_after_30",
+      "version": "20261104001300"
+    },
+    {
+      "checksum": "6961318183832f20b26335cd88c0bedb7b067dac789f10b3aef276abd23df5ca",
+      "name": "fleet_modes",
+      "version": "20261105000100"
+    },
+    {
+      "checksum": "5b01c75e2781cd8a2b9cdf61dc8d5d53bb3943190ad2a84e8951397c2167b204",
+      "name": "request_window_max",
+      "version": "20261106000100"
+    },
+    {
+      "checksum": "e2eae87d0e1fb2880f9151c7d245b28d8a68f39e5da3116625c0f6b34d4ce022",
+      "name": "submit_anytime",
+      "version": "20261106000200"
+    },
+    {
+      "checksum": "468470f1a5e9a0a43c1714dddd52a354aade7380913cb15e2a714997cfc0749e",
+      "name": "stations",
+      "version": "20261107000100"
+    },
+    {
+      "checksum": "0bd14b4d46143cd3cd2536bb230e8ede300e11ee7a090ad42092be240711961b",
+      "name": "search",
+      "version": "20261107000200"
+    },
+    {
+      "checksum": "2e7052583e02cbdcc6acca451aa02db08f0494dfef79fd3236c16cac2175b759",
+      "name": "catalog_slug_years",
+      "version": "20261107000300"
+    },
+    {
+      "checksum": "980996350b85108bb1ad23be2cc6b7eed8f6da629f19ea0e219639ff493aa72f",
+      "name": "drop_price_after_30",
+      "version": "20261108000100"
+    },
+    {
+      "checksum": "2ab6b9e06516cad59d0304b571805c6360ae13fa9861a166c6b839e45f99a643",
+      "name": "platform_tenants",
+      "version": "20261109000100"
+    },
+    {
+      "checksum": "f27c70d1565652d29a08fe1b4106867a885c7cbeb1926ede876876701eadfe35",
+      "name": "platform_memberships",
+      "version": "20261109000200"
+    },
+    {
+      "checksum": "88f264ce4243c10ce3d852f4b23815b8edf671417aee88e89f6fe1480ea98dcf",
+      "name": "platform_rls_report",
+      "version": "20261109000300"
+    },
+    {
+      "checksum": "40b90622cc70d18871e8dda0825e2d4e7b42b3491c26c6afc4fe9ef0aab79895",
+      "name": "platform_schema",
+      "version": "20261110000100"
+    },
+    {
+      "checksum": "d88750da14952033d6c15fde353ab0e9181063ecd319d76304ea8eee50a4fc6b",
+      "name": "platform_audit",
+      "version": "20261110000200"
+    },
+    {
+      "checksum": "06312f2c7c7020d7f8b5c2c2dccc26d9021cb0fb7b7f8110bea33b2b81e5e60a",
+      "name": "platform_locations",
+      "version": "20261110000300"
+    },
+    {
+      "checksum": "e86896458fa036bae5fafbd291b4d2dfe7a0726ba2db29bf7a30e386a86570a6",
+      "name": "platform_catalog_link",
+      "version": "20261110000400"
+    },
+    {
+      "checksum": "33c57fc3c0f396793d9b2ddbc791b1589a8f4431b1feac52a1dcfceaf94d224a",
+      "name": "platform_fleet",
+      "version": "20261110000500"
+    },
+    {
+      "checksum": "f5b27ffb4f635a4f46b88393a33889d1dbf08d18b661b8b90aee0cadebfbe1d1",
+      "name": "platform_grants_report",
+      "version": "20261111000100"
+    },
+    {
+      "checksum": "0ab1eeff5e6302a38a4155f36464858e9b3790a76cd3284677aed9e951ebdf24",
+      "name": "platform_fleet_followups",
+      "version": "20261111000200"
+    },
+    {
+      "checksum": "7e579eef066a52be400a69dfa0d05921c1bb6f51fcc18c9580f9079d33b7dc1e",
+      "name": "platform_own_models",
+      "version": "20261111000300"
+    },
+    {
+      "checksum": "6d1503762141637e0569d6e686ae373f4916eeeabdd761fa57de36f2f66f9ec3",
+      "name": "platform_unit_block_lock",
+      "version": "20261111000400"
+    },
+    {
+      "checksum": "95bf211b9f0f7ce268e7fa8602189a128f815283198b892a25bc0c19f7f30862",
+      "name": "platform_required_specs",
+      "version": "20261111000500"
+    },
+    {
+      "checksum": "bc3a4e959720f7185e2a6e6c0263472d4138181f958839fe8476967af903059c",
+      "name": "platform_specs_motorbikes_only",
+      "version": "20261111000600"
+    },
+    {
+      "checksum": "cc82993f319ee24dab02d1c1fdb29de7e0a3352db26034784684549ae34b2483",
+      "name": "platform_catalog_private_fields",
+      "version": "20261111000700"
+    },
+    {
+      "checksum": "ed6b15a61f6a0652254b4929d99e9baffc9ade00ce79b7097109659696b5ec60",
+      "name": "platform_audit_caller_check",
+      "version": "20261111000800"
+    },
+    {
+      "checksum": "f98721083fac5b86512de6505251b95afeaddb750ce7fc49e2235a5e021ddc72",
+      "name": "platform_owner_lock",
+      "version": "20261111000900"
+    },
+    {
+      "checksum": "5b93393c16cfef54d2a77f027764899323a0cd03d481bff802dae5bee70101ec",
+      "name": "platform_sold_units_blocks",
+      "version": "20261111001000"
+    },
+    {
+      "checksum": "4519dce6943ad6fac242af59b54e6075b890c6884bad72562b056dbbab91bebc",
+      "name": "platform_review_gaps",
+      "version": "20261111001100"
+    },
+    {
+      "checksum": "59f542df9c6ae8114dcb0728bf2ae0b7a8dd2591bea9f4bf6c947d768d2a8b7d",
+      "name": "platform_clamp_booking_counts",
+      "version": "20261111001200"
+    },
+    {
+      "checksum": "49f34a759baa114b4414519af0d9b09e3fdbd7f12520506c465ca606e8e4d8eb",
+      "name": "platform_cc_range",
+      "version": "20261111001300"
+    },
+    {
+      "checksum": "45ca9fff1a2b9dc292992bfe4caec2d3f78551e72f866f0c7047b93b59b94844",
+      "name": "platform_no_default_grants",
+      "version": "20261112000100"
+    },
+    {
+      "checksum": "ed3c16ca7e6d5d8ab3800fc63036d1da3848a24bcc921de998b87e104f965c0d",
+      "name": "platform_lock_strength",
+      "version": "20261112000200"
+    },
+    {
+      "checksum": "088060563b85dc732eeb6c453966cd57f19a589056864a9fdc206c9776c6acaa",
+      "name": "marketplace_catalog_requester_private",
+      "version": "20261112000300"
+    },
+    {
+      "checksum": "be06b368b13b40df1d2d8f5e8b4782199e170cc3a0c811c000d7d73c244f4853",
+      "name": "platform_reject_reason",
+      "version": "20261112000400"
+    },
+    {
+      "checksum": "6531da428a05091e2280cfa7395117985719e192a52ad23651c07e5b7e45f08a",
+      "name": "marketplace_station_osm_refresh",
+      "version": "20261112100000"
+    },
+    {
+      "checksum": "289fa31717a2f47819a79adba2187a138e812327f2836f7ba7a2fa1d297a9b7b",
+      "name": "platform_fleet_rework",
+      "version": "20261113000100"
+    },
+    {
+      "checksum": "533a3f657be4a6dbbaa45a752aa4adfcb228b83383ec69b481f8c51a67c3fc33",
+      "name": "platform_products",
+      "version": "20261113000200"
+    },
+    {
+      "checksum": "ffc4609e9717b66ea1b87419b0f062718dfedabb1f5a114bdaa9617f8b33bd3d",
+      "name": "platform_products_stage_b",
+      "version": "20261113000300"
+    },
+    {
+      "checksum": "d9a7e8a56ba930f779a3151b24bc35b13e38c277f8c7832c9da4205d1dca28d2",
+      "name": "platform_gear_stock_rework",
+      "version": "20261114000100"
+    },
+    {
+      "checksum": "226c534f237b141e9edaff20286ad7128a2239608fc1804fea871f2307ef112d",
+      "name": "platform_product_listings",
+      "version": "20261114000200"
+    },
+    {
+      "checksum": "371b2f8f2718249a71b64dc7ecc153d1996f685c249b5ff84e31a97451ccd007",
+      "name": "platform_product_pricing",
+      "version": "20261115000100"
+    },
+    {
+      "checksum": "16d91301731e35d84d2f041e6fdeef8875f0e90c4c8c34b355718c25a0e80c40",
+      "name": "platform_tax_profile_in_use",
+      "version": "20261115000200"
+    },
+    {
+      "checksum": "e886ba34eae718483ce2f524baae839387d23e339bf31d156c08473fe291c3c2",
+      "name": "platform_reservations",
+      "version": "20261116000100"
+    },
+    {
+      "checksum": "5663e999d26b65e3c9c11b1a5a87e6422861f450d4b406bbdf5f2374dd9f00dc",
+      "name": "platform_availability",
+      "version": "20261116000200"
+    },
+    {
+      "checksum": "a52d8c191e0629945d0f07a8d55091b3722bf2dde78b01de9484f7efb7564239",
+      "name": "platform_booking_rules",
+      "version": "20261116000300"
+    },
+    {
+      "checksum": "ab2b783de359535ab5318fa6575e8484f35ae79fc9b232589dcbeb3780bf4678",
+      "name": "platform_product_extras",
+      "version": "20261117000100"
+    },
+    {
+      "checksum": "caf9c7e8753f35176968d32b077f644428ea59ced97cea081311f8e00f5c3c83",
+      "name": "platform_extras_opt_out",
+      "version": "20261117000200"
+    },
+    {
+      "checksum": "53538f9f825b6488fd07dd257138fc95db9da7c60ec55318955b17c5d38a7c76",
+      "name": "platform_coupons",
+      "version": "20261118000100"
+    },
+    {
+      "checksum": "ce87eaea45c983ee438e5149f49f40eaef67c60fadec1a0b186641f44b804824",
+      "name": "platform_review_followups",
+      "version": "20261119000100"
+    },
+    {
+      "checksum": "613e6fd5c9a2e794f9003bc016d8b66e9809e7e403b03ae23215c8ef842f900e",
+      "name": "marketplace_security_audit",
+      "version": "20261120000100"
+    },
+    {
+      "checksum": "8916aa99d726393f66a2388b5641946615c2296c10c559bae2b8f4ee6a87c1be",
+      "name": "platform_security_audit",
+      "version": "20261120000200"
+    },
+    {
+      "checksum": "99fffc5a77330791db5894b8186e74dfed5dfa7f6e5e0f6dd81f3bb0caf72b99",
+      "name": "platform_unit_lock_rules",
+      "version": "20261123000100"
+    },
+    {
+      "checksum": "f926216a4a6f80cbc20b8a8f34f3b8dd5c2d0d89ffd2b9a2d979bc3b6bcc66a4",
+      "name": "platform_orders",
+      "version": "20261124000100"
+    },
+    {
+      "checksum": "f1fdfec202a7b92b9efba4bb79b8e814f76f4538e1bcace9ff6525d1de9259ab",
+      "name": "platform_order_core",
+      "version": "20261125000100"
+    },
+    {
+      "checksum": "1dab573f33dc7ab2d5dd92efca1ef63b4e99eb2e825385291162650e40b20ea0",
+      "name": "platform_payments_ledger",
+      "version": "20261130000100"
+    },
+    {
+      "checksum": "4d016d9ffd26282e9b9d9103675eab0e6965e730034d77153f63a4d34b8515de",
+      "name": "platform_order_status",
+      "version": "20261201000100"
+    },
+    {
+      "checksum": "ffa65e2b7947e28e45f6dd79804d253a6dca9640a0a6323d34955a901523bd2b",
+      "name": "platform_order_edits",
+      "version": "20261202000100"
+    },
+    {
+      "checksum": "694083b81e95d434cb07fb6d75d7389dc5040e0adcf7fabbad91b627de56dd79",
+      "name": "platform_rental_changes",
+      "version": "20261203000100"
+    },
+    {
+      "checksum": "a7b66933b3b223ceff489dde4e3daa4fe76042493a357afdd1a0b7316a1f68c0",
+      "name": "platform_order_reads",
+      "version": "20261204000100"
+    },
+    {
+      "checksum": "8271fe068ca24ce58ea8a4efb53db8dd0bdc085ae8dbbc7c42f28d0a0de43a2b",
+      "name": "platform_order_jobs",
+      "version": "20261205000100"
+    },
+    {
+      "checksum": "d60463a80a0ff83033777f19d6d2dc7cdfce04a93fe2bd88b0d7202924fac5ab",
+      "name": "platform_deposit_fixes",
+      "version": "20261206000100"
+    },
+    {
+      "checksum": "e085d5efc58ed98f468db410ead2dc10a44bcc509d04c5326290a62b2c966239",
+      "name": "platform_return_time_rule",
+      "version": "20261207000100"
+    },
+    {
+      "checksum": "e8109cb6b20356013600e42fe2a07c497fb51ea0f5ef38cfd25cbf97290f36ca",
+      "name": "platform_order_follow_ups",
+      "version": "20261208000100"
+    },
+    {
+      "checksum": "77f6dfdcf5ce62d420c9c6a46741f685caac6ef3d4f50151b7fb6c2de4326714",
+      "name": "platform_customer_completed_rentals",
+      "version": "20261209000100"
+    },
+    {
+      "checksum": "f409704f34019498c08abaafa4ae8b9d9d8fb5c1095fca1e57548f880b9d850e",
+      "name": "platform_timeline_overdue",
+      "version": "20261210000100"
+    },
+    {
+      "checksum": "a40c359f3a74aebb475d10911b495ea316edf7eb7c7e34a6ed222e1907b9a8f2",
+      "name": "platform_returning_flag_on_difference",
+      "version": "20261211000200"
+    },
+    {
+      "checksum": "73b40c6b5782e0d605ca8b6eba2abc402bc8a8383f538a0848cac0eccdaa40e0",
+      "name": "platform_taken_back_order",
+      "version": "20261212000100"
+    },
+    {
+      "checksum": "e13eade8522f425bd192ab5b2ff9083ae7c7648e49e28e9c05d321b8e0f3d14d",
+      "name": "platform_billed_period_batch",
+      "version": "20261213000100"
+    },
+    {
+      "checksum": "f57d7486e2290dd665bf548e30f10a6389ad6c2437bdbaf2a5b3ee9fc2717501",
+      "name": "platform_charge_rules",
+      "version": "20261214000100"
+    },
+    {
+      "checksum": "b0b6acc2e97a51343b6579309633e534dac0b5a01c2eacb40ade08eb01f437cb",
+      "name": "platform_late_charge_change",
+      "version": "20261215000100"
+    },
+    {
+      "checksum": "925757284b63540f874617d95b287d90ea1155087cbec089f2e1860498380f4b",
+      "name": "platform_caller_functions",
+      "version": "20261216000100"
+    },
+    {
+      "checksum": "9a17211adcd3f10403ab9ccfc76c90e350c089d5616e9997be89d9427d2ac117",
+      "name": "platform_users",
+      "version": "20261217000100"
+    },
+    {
+      "checksum": "3dc97b4039f435360b40939fa543f49d75c3161acf4fa0b582796c01bc1c71c1",
+      "name": "platform_refuse_disabled_user",
+      "version": "20261218000100"
+    }
+  ]
+}

@@ -180,6 +180,61 @@ describe("the baseline", () => {
     expect(() => readBaseline(dir)).toThrow(/baseline.json/);
   });
 
+  // Fable's review of PR 158, G: the baseline's files are plain SQL that pg's
+  // query() can run, so no psql line and no COPY … FROM stdin.
+  it.each([
+    ["a \\restrict line", "\\restrict abc123\ncreate table a (id int);\n"],
+    ["a \\unrestrict line", "create table a (id int);\n\\unrestrict abc123\n"],
+    ["a \\connect line", "\\connect other\ncreate table a (id int);\n"],
+    ["COPY from stdin", "COPY public.a (id) FROM stdin;\n1\n\\.\n"],
+  ])("G. refuses a baseline file with %s", (_label, sql) => {
+    const dir = folder({
+      "schema.sql": sql,
+      "baseline.json": JSON.stringify({
+        files: ["schema.sql"],
+        superseded: [
+          { version: "20260101000100", name: "a", checksum: "0".repeat(64) },
+        ],
+      }),
+    });
+    expect(() => readBaseline(dir)).toThrow(/schema\.sql/);
+  });
+
+  it("C. refuses a baseline whose superseded list is empty", () => {
+    const dir = folder({
+      "schema.sql": "select 1;\n",
+      "baseline.json": JSON.stringify({
+        files: ["schema.sql"],
+        superseded: [],
+      }),
+    });
+    expect(() => readBaseline(dir)).toThrow(/superseded/);
+  });
+
+  it("the repository's baseline: plain SQL, LF only, superseding every migration it was made from", () => {
+    const b = readBaseline(join(REPO, "supabase/baseline"))!;
+    expect(
+      b.files.map((f) => f.path.replace(/\\/g, "/").split("/").at(-1)),
+    ).toEqual(["schema.sql", "reference-rows.sql"]);
+    const files = readFolder(join(REPO, "supabase/migrations"), "migrations");
+    expect(b.superseded.length).toBe(91);
+    for (const s of b.superseded) {
+      const f = files.find((x) => x.version === s.version);
+      expect(f, s.version).toBeDefined();
+      expect([f!.name, f!.checksum]).toEqual([s.name, s.checksum]);
+    }
+    // Every migration up to the newest superseded one is on the list.
+    const newest = b.superseded.at(-1)!.version;
+    expect(
+      files.filter((f) => f.version <= newest).map((f) => f.version),
+    ).toEqual(b.superseded.map((s) => s.version));
+    for (const f of b.files) {
+      expect(f.sql).not.toMatch(/\r/);
+      expect(f.sql).not.toMatch(/^\\/m);
+      expect(f.sql).not.toMatch(/^COPY /m);
+    }
+  });
+
   it("the fixture baseline's list matches its fixture migrations", () => {
     const fixture = join(import.meta.dirname, "fixtures");
     const files = readFolder(join(fixture, "migrations"), "migrations");
