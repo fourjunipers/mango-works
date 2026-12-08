@@ -4,6 +4,7 @@ import { createClient } from "@mango/db/platform-server";
 import { BackLink } from "@/components/back-link";
 import { requireTab } from "@/lib/access";
 import { readOrderHistory, readOrderView } from "@/lib/order-data";
+import { withLateHours } from "@/lib/late-hours-data";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { depositSourcesOf, type LedgerRow } from "@/lib/order-page";
 import { OrderPageClient } from "./order-page-client";
@@ -30,9 +31,11 @@ export default async function OrderPage({
   const { membership } = await requireTab(slug, "orders");
   const tenantId = membership.tenant.id;
   const t = await getTranslations("OrderActions");
-  const read = /^[0-9a-f-]{36}$/i.test(id)
+  const viewed = /^[0-9a-f-]{36}$/i.test(id)
     ? await readOrderView(tenantId, id)
     : ({ ok: false, reason: "not_found" } as const);
+  // A late line's hourly part-day, from its stored snapshot (CR4).
+  const read = viewed.ok ? await withLateHours(tenantId, viewed) : viewed;
   if (!read.ok) {
     return (
       <>

@@ -374,6 +374,12 @@ export type LatePreview = {
   taxAdded?: boolean;
   /** With VAT on top: the late charge before VAT, before staff's own amount (minor units). */
   beforeTax?: number;
+  /**
+   * The vehicle's hourly part-day, when the order's rules charge the last
+   * part of a late day by the hour (charge rules CR4's wording: "Late 3
+   * hours at ฿50/hour", or capped at the day). Minor units, one unit.
+   */
+  hours?: { hours: number; hourly: number; capped: boolean; dayPrice: number };
 };
 
 /**
@@ -403,6 +409,8 @@ type LatePriced =
        * discount, whatever the late charge was changed to before.
        */
       max: number;
+      /** The vehicle line's hourly part-day, if it has one (LatePreview.hours). */
+      hours: LatePreview["hours"] | null;
     }
   | BuildRefused;
 
@@ -528,10 +536,24 @@ async function priceLate(
     if (!most.ok) return most;
     ceiling = most.total;
   }
+  // The vehicle line's hourly part-day, for the dialog's words (CR4).
+  const vehicleBasis = plain.lines.find((l) => l.id === "0")?.unit.basis;
+  const partDay =
+    vehicleBasis?.kind === "late_return" && vehicleBasis.hours !== null
+      ? vehicleBasis.hours
+      : null;
   const shown = {
     beforeTax: Number(computed),
     taxAdded: pricing.settings?.tax_inclusive === false,
     max: Number(ceiling),
+    hours: partDay
+      ? {
+          hours: partDay.hours,
+          hourly: Number(partDay.hourly),
+          capped: partDay.capped,
+          dayPrice: Number(partDay.dayPrice),
+        }
+      : null,
   };
 
   // Nothing to pay already (a few hours billed nothing, a carried ratio
@@ -635,6 +657,7 @@ export async function lateChargeFor(
   if (!built.ok) return built;
   preview.amount = built.waive ? 0 : built.amount;
   if (built.freeBooking) preview.freeBooking = true;
+  if (built.hours && !built.waive) preview.hours = built.hours;
   if (built.taxAdded) {
     preview.taxAdded = true;
     preview.beforeTax = built.beforeTax;
@@ -1205,6 +1228,7 @@ export async function editReturnFor(
   let waive = waiveReason?.trim() || null;
   let freeBooking = false;
   let beforeTax: number | null = null;
+  let hours: LatePreview["hours"] | null = null;
   if (late && !waive) {
     const built = await priceLate(ctx, group, returnedAt, override);
     if (!built.ok) return built;
@@ -1212,6 +1236,7 @@ export async function editReturnFor(
     waive = built.waive;
     freeBooking = built.freeBooking;
     if (built.taxAdded) beforeTax = built.beforeTax;
+    if (!built.waive) hours = built.hours;
   }
   // Late with the late time priced at 0 (a few hours booked are billed a
   // whole day, a carried ratio that rounds to 0): no_late_charge, never a 0
@@ -1247,6 +1272,7 @@ export async function editReturnFor(
       amount: charge ? Number(charge.total) : late ? 0 : null,
       ...(free && freeBooking ? { freeBooking: true } : {}),
       ...(beforeTax !== null ? { taxAdded: true, beforeTax } : {}),
+      ...(hours ? { hours } : {}),
       difference,
     },
     request,

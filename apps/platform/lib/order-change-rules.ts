@@ -19,7 +19,9 @@ const ZERO = BigInt(0);
 const DAY_MS = 86_400_000;
 
 /**
- * Late = the recorded return is after the booked end plus the shop's grace
+ * Late = the recorded return is after the booked end plus the ORDER's grace
+ * (orders.charge_rules, fixed when the order was made; never the shop's
+ * grace of today)
  * (return_rental(), edit_return_time(): `late_return_grace_minutes`).
  */
 export function isLate(
@@ -360,4 +362,20 @@ export function mergedCharge(
     snapshot: charges[0]?.snapshot ?? {},
     lines: charges.flatMap((c) => c.lines),
   };
+}
+
+/**
+ * Whether a late-charge dialog's Confirm must wait for its "with VAT" line
+ * (Fable's N9, charge rules CR4): where the shop adds VAT on top, the
+ * amount staff type is before VAT, and they must see what it comes to with
+ * VAT before they save. So Confirm stays disabled while that line is being
+ * priced (and while it is refused). VAT in the price, or nothing typed:
+ * nothing to wait for.
+ */
+export function waitsForTax(input: {
+  taxAdded: boolean | undefined;
+  typed: number | null;
+  priced: boolean;
+}): boolean {
+  return input.taxAdded === true && input.typed !== null && !input.priced;
 }

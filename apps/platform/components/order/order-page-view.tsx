@@ -183,6 +183,19 @@ export function OrderPageView({
             currency={order.currency}
             timeZone={order.timeZone}
           />
+          {/* The rules the order was made with (orders.charge_rules), never
+              the shop's of today: every later pricing of it uses them
+              (charge-rules-plan §7.1, CR4). */}
+          <p
+            data-testid="charge-rules-line"
+            className="mt-2 px-1 text-xs text-muted-foreground"
+          >
+            {t("chargeRules.line", {
+              rule: t(`chargeRules.${order.chargeRules.dayCounting}`),
+              grace: order.chargeRules.graceMinutes,
+              hourly: order.chargeRules.lateHourly ? "true" : "false",
+            })}
+          </p>
         </div>
         <aside className="flex flex-col gap-3 @4xl:col-start-3 @4xl:row-span-3 @4xl:row-start-1 @4xl:gap-4">
           <PaymentsCard

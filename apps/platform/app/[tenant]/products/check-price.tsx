@@ -156,6 +156,8 @@ export function CheckPrice({
   const span = sampleSpan(
     by === "days" ? { by, pickup, days: count(days) } : { by, pickup, dropoff },
     timeZone,
+    // On calendar days N days ends at the end of the Nth date (CR4).
+    rules?.dayCounting,
   );
   const row =
     priced.kind === "draft"

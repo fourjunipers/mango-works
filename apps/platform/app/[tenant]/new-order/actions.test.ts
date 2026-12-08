@@ -30,7 +30,6 @@ vi.mock("@/lib/order-data", () => ({
   readShopOrderSettings: async () => ({
     timeStepMinutes: state.step,
     holdMinutes: 60,
-    lateReturnGraceMinutes: 60,
     staffCanChangePrice: state.staffCanChangePrice,
   }),
 }));

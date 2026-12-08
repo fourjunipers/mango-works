@@ -40,6 +40,8 @@ export type OrderSettings = {
   overdue_customer_days: number[];
   end_of_rental_email: boolean;
   archive_after_days: number;
+  /** The Moto Mangos no-show wait (charge rules CR2, plan Q3). */
+  no_show_wait_minutes: number;
   swap_options: SwapChoice[];
   swap_default: SwapChoice;
   swap_keep_discount: boolean;
@@ -48,12 +50,10 @@ export type OrderSettings = {
 };
 
 /**
- * What Settings › Orders sends: every setting but the grace (review of
- * PR 144, B1). Any grace above 0 makes the shop's charge rules non-default,
- * and until charge rules CR3 sends the rules with each charge,
- * store_charges() refuses every priced charge on such a shop. So the form
- * has no grace box until CR4's settings card, and save_order_settings()
- * keeps the stored grace (0) when the key is not sent.
+ * What Settings › Orders sends: every setting but the grace, which is on
+ * Settings › Pricing and tax's Charge rules card from charge rules CR4
+ * (charge-rules-plan §3.3) and is saved there; save_order_settings() keeps
+ * a key that is not sent as it is.
  */
 export type OrderSettingsSent = Omit<
   OrderSettings,
@@ -64,7 +64,7 @@ export type StaffPermissions = Record<StaffPermission, boolean>;
 
 /**
  * The Moto Mangos no-show wait when a read has none (tenants.no_show_wait_minutes,
- * charge rules CR2: 60 by default; Settings › Orders gains it in CR4).
+ * charge rules CR2: 60 by default; set on Settings › Orders from CR4).
  */
 export const defaultNoShowWaitMinutes = 60;
 
@@ -79,6 +79,7 @@ export const defaultOrderSettings: OrderSettings = {
   overdue_customer_days: [],
   end_of_rental_email: true,
   archive_after_days: 7,
+  no_show_wait_minutes: 60,
   swap_options: [...swapOptions],
   swap_default: "remainder",
   swap_keep_discount: true,
@@ -98,6 +99,7 @@ export const defaultStaffPermissions: StaffPermissions = {
 /** The limits save_order_settings() holds each number to. */
 export const limits = {
   grace: { min: 0, max: 1440 },
+  noShowWait: { min: 0, max: 1440 },
   archive: { min: 1, max: 365 },
   day: { min: 1, max: 365 },
   /** platform_private.json_day_list(): at most this many days in a list. */
@@ -176,6 +178,13 @@ export function readOrderSettingsForm(
   );
   if (archive === null) errors.archive_after_days = "errors.archive";
 
+  const noShowWait = wholeBetween(
+    get("no_show_wait_minutes"),
+    limits.noShowWait.min,
+    limits.noShowWait.max,
+  );
+  if (noShowWait === null) errors.no_show_wait_minutes = "errors.noShowWait";
+
   const swaps = swapOptions.filter(
     (o) => get(orderField.swapOption(o)) === "on",
   );
@@ -201,6 +210,7 @@ export function readOrderSettingsForm(
       overdue_customer_days: customerDays!,
       end_of_rental_email: get("end_of_rental_email") === "on",
       archive_after_days: archive!,
+      no_show_wait_minutes: noShowWait!,
       swap_options: swaps,
       swap_default: swapDefault,
       swap_keep_discount: get("swap_keep_discount") === "on",
@@ -230,6 +240,8 @@ export function fieldOfSetting(setting: string | null | undefined): string {
       return "time_step_minutes";
     case "late_return_grace_minutes":
       return "late_return_grace_minutes";
+    case "no_show_wait_minutes":
+      return "no_show_wait_minutes";
     case "overdue_alert_days":
     case "overdue_customer_days":
     case "archive_after_days":
@@ -250,6 +262,8 @@ export function errorOfSetting(field: string): string {
       return "errors.timeStep";
     case "late_return_grace_minutes":
       return "errors.grace";
+    case "no_show_wait_minutes":
+      return "errors.noShowWait";
     case "overdue_alert_days":
     case "overdue_customer_days":
       return "errors.dayList";
