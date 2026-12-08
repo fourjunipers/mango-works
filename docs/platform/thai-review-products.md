@@ -2376,3 +2376,32 @@ Twelve strings in `en.json` and `th.json`, for the order page's "Change late cha
 | `OrderChanges.changeLate.waiveOnly` | You can waive this late charge, but not change its amount. | คุณยกเว้นค่าคืนรถช้านี้ได้ แต่เปลี่ยนจำนวนเงินไม่ได้ |
 | `OrderChanges.changeLate.notAllowed` | The shop's staff permissions don't allow changing a late charge. | สิทธิ์พนักงานของร้านไม่อนุญาตให้เปลี่ยนค่าคืนรถช้า |
 | `OrderChanges.changeLate.confirm` | Save the late charge | บันทึกค่าคืนรถช้า |
+
+## Charge rules CR4: the screens (8 Dec 2026)
+
+The plan's proposed lines above are now in `th.json`, as written there, except two: `OrderChanges.return.discountKept` is not built yet (see `docs/PROGRESS.md`, CR4), and `OrderView.history.lateFreeBooking` became `OrderActions.history.returnedLateFreeBooking` below, without `{who}`, because the History card already shows who did it under each line. `OrderView.chargeRules` is built as `OrderPage.chargeRules.line`, with the same words. `Settings.orders.times.grace` and `graceHelp` are gone (the grace moved to the Charge rules card). Words kept: เวลาผ่อนผัน (grace), ค่าคืนรถช้า (late charge), เวลารอ (wait), ไม่มารับรถ (no-show), ออเดอร์ (order).
+
+**New or changed in CR4, not in the plan's lines:**
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.pricing.chargeRules.newOrdersOnly` | A change applies to new orders only. Each order keeps the rules it was made with, and its later charges, extensions and late returns are priced by them. | การเปลี่ยนแปลงมีผลกับออเดอร์ใหม่เท่านั้น ออเดอร์แต่ละรายการใช้กฎตอนที่สร้าง และค่าเช่าภายหลัง การต่อเวลา และการคืนรถช้าจะคิดตามกฎนั้น |
+| `Settings.pricing.chargeRules.save` | Save charge rules | บันทึกกฎการคิดค่าเช่า |
+| `Settings.pricing.chargeRules.errors.grace` | Enter whole minutes from 0 to 1,440. | กรุณาใส่จำนวนนาทีเต็ม 0 ถึง 1,440 |
+| `Settings.pricing.chargeRules.errors.dayCounting` | Choose how days are counted. | กรุณาเลือกวิธีนับวันเช่า |
+| `Settings.pricing.chargeRules.errors.ownerOrManager` | Only an owner or a manager can change the charge rules. | เฉพาะเจ้าของหรือผู้จัดการเท่านั้นที่เปลี่ยนกฎการคิดค่าเช่าได้ |
+| `Settings.pricing.chargeRules.errors.tryAgain` | Someone else is saving at the same moment. Nothing was saved: try again. | มีผู้อื่นกำลังบันทึกในเวลาเดียวกัน ยังไม่ได้บันทึก กรุณาลองอีกครั้ง |
+| `Settings.pricing.chargeRules.errors.saveFailed` | Could not save. Nothing was changed: try again. | บันทึกไม่สำเร็จ ไม่มีการเปลี่ยนแปลง กรุณาลองอีกครั้ง |
+| `Settings.pricing.chargeRules.history.title` | Recent changes | การเปลี่ยนแปลงล่าสุด |
+| `Settings.pricing.chargeRules.history.system` | The system | ระบบ |
+| `Settings.pricing.chargeRules.history.formerMember` | Someone no longer in the team | ผู้ที่ไม่ได้อยู่ในทีมแล้ว |
+| `Settings.orders.errors.noShowWait` | Enter whole minutes from 0 to 1,440. | กรุณาใส่จำนวนนาทีเต็ม 0 ถึง 1,440 |
+| `OrderPage.chargeRules.periods_24h` | 24-hour periods | ทุก 24 ชั่วโมง |
+| `OrderPage.chargeRules.calendar_days` | calendar days | ตามวันปฏิทิน |
+| `OrderPage.cancel.noShowFrom` (changed: "grace" is now "wait") | On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' wait. | ออเดอร์จาก Moto Mangos เลือก “ลูกค้าไม่มา” ได้ตั้งแต่ {time}: เวลารับรถบวกเวลารอ {minutes} นาที |
+| `OrderPage.cancel.noShowNow` (changed: "grace" is now "wait") | The pickup time and the no-show wait have passed. | เลยเวลารับรถและเวลารอแล้ว |
+| `OrderActions.history.returnedLateFreeBooking` | Returned late, no late charge: carried from the free booking | คืนรถช้า ไม่มีค่าคืนรถช้า ตามการจองที่ไม่มีค่าใช้จ่าย |
+| `OrderActions.history.returnedLateWaived` | Returned late, late charge waived | คืนรถช้า ยกเว้นค่าคืนรถช้า |
+| `Emails.overdueStaff.since` (changed: the order's grace, not the shop's) | Late since {overdueAt} (the end plus the order's grace time): {days, plural, one {# day} other {# days}}. | เกินกำหนดตั้งแต่ {overdueAt} (เวลาสิ้นสุดบวกเวลาผ่อนผันของออเดอร์): {days, plural, other {# วัน}} |
+
+**Question for Korn:** the rule line on the order page joins its parts with commas: คิดค่าเช่าตามวันปฏิทิน, ผ่อนผัน 30 นาที, คืนช้าคิดรายชั่วโมง. Does that read naturally, or should the parts be joined with spaces, as Thai usually does?
