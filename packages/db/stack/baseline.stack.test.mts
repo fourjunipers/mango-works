@@ -14,7 +14,9 @@ import {
   PRINTED_DIFFERENTLY,
 } from "../baseline/allow-list.mts";
 import {
+  EVERY_SCHEMA,
   newObjectProbe,
+  otherGrantees,
   snapshot,
   type DefaultPrivilege,
   type Snapshot,
@@ -253,6 +255,36 @@ describe("the grants snapshot: anon, authenticated, service_role, platform_serve
       );
       expect(lines, f).toContainEqual(expect.stringMatching(/\| EXECUTE$/));
     }
+  });
+});
+
+describe("no right to any other role (Fable's F1 on PR 166)", () => {
+  it("no grant and no default privilege, in any schema or none, gives a right to a role outside the five, the owner and neon_superuser", async () => {
+    expect(await otherGrantees(db.url)).toEqual([]);
+  });
+
+  it("the check sees such a grant, and a default privilege with no schema (a fresh database, no baseline)", async () => {
+    const other = await bootstrappedDatabase();
+    await query(
+      other.url,
+      `grant usage on schema extensions to authenticator;
+       alter default privileges grant select on tables to authenticator;
+       alter default privileges in schema public grant execute on functions to authenticator;`,
+    );
+    expect(await otherGrantees(other.url)).toEqual([
+      `authenticator | default privileges ${EVERY_SCHEMA} r | postgres | SELECT`,
+      "authenticator | default privileges public f | postgres | EXECUTE",
+      "authenticator | schema | extensions | USAGE",
+    ]);
+  });
+
+  it("the snapshot reads default privileges with no schema: the new stack has none, as the replay", () => {
+    expect(
+      loaded.defaultPrivileges.filter((d) => d.schema === EVERY_SCHEMA),
+    ).toEqual([]);
+    expect(
+      REPLAY.defaultPrivileges.filter((d) => d.schema === EVERY_SCHEMA),
+    ).toEqual([]);
   });
 });
 

@@ -31,13 +31,18 @@ export type Snapshot = {
   /** Reference tables: row count and an md5 over the rows in text order. */
   rows: Record<string, { count: number; md5: string }>;
   /**
-   * Default privileges (pg_default_acl) in the three schemas, one entry per
-   * schema, object type and owner. The owner's name is kept for the
+   * Default privileges (pg_default_acl) in the three schemas and those with
+   * no schema (every schema; `schema` reads EVERY_SCHEMA), one entry per
+   * schema, object type and owner (Fable's F1 on PR 166: read with a left
+   * join, so an entry with no schema is not missed). The owner's name is kept for the
    * allow-list but never compared (postgres here, the owner role on Neon);
    * a grant to the owner itself reads `owner`.
    */
   defaultPrivileges: DefaultPrivilege[];
 };
+
+/** DefaultPrivilege.schema of an entry with no schema: it holds in every schema. */
+export const EVERY_SCHEMA = "(every schema)";
 
 export type DefaultPrivilege = {
   schema: string;
@@ -254,7 +259,7 @@ export async function snapshot(
     out.defaultPrivileges = (
       await all<DefaultPrivilege>(
         c,
-        `select n.nspname as schema, d.defaclobjtype::text as type,
+        `select coalesce(n.nspname, '${EVERY_SCHEMA}') as schema, d.defaclobjtype::text as type,
                 pg_catalog.pg_get_userbyid(d.defaclrole)::text as owner,
                 coalesce((select pg_catalog.array_agg(x.line order by x.line)
                             from (select case when a.grantee = 0 then 'PUBLIC'
@@ -264,8 +269,8 @@ export async function snapshot(
                                            || case when a.is_grantable then ' | grantable' else '' end as line
                                     from pg_catalog.aclexplode(d.defaclacl) a) x), '{}') as acl
            from pg_catalog.pg_default_acl d
-           join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace
-          where n.nspname in ${IN_SCHEMAS}
+           left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace
+          where d.defaclnamespace = 0 or n.nspname in ${IN_SCHEMAS}
           order by 1, 2, 3`,
       )
     ).map((d) => ({ ...d, acl: [...d.acl] }));
@@ -376,6 +381,68 @@ export async function newObjectProbe(url: string): Promise<string[]> {
     return rows.map((r) => r.line);
   } finally {
     await c.query("rollback").catch(() => {});
+    await c.end();
+  }
+}
+
+/**
+ * Every right given to a role outside GRANTEES, the object's (or the
+ * default-privilege entry's) own owner and neon_superuser, one line each:
+ * on the three schemas and extensions and everything in the three, and in
+ * every default-privilege entry, whatever its schema or none (Fable's F1 on
+ * PR 166). The new stack must have none.
+ */
+export async function otherGrantees(url: string): Promise<string[]> {
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    const known = GRANTEES.filter((g) => g !== "PUBLIC")
+      .map((g) => `'${g}'`)
+      .join(", ");
+    const { rows } = await c.query<{ line: string }>(
+      `with g as (
+         select 'schema' as kind, n.nspname::text as obj, n.nspowner as owner, a.grantee, a.privilege_type
+           from pg_catalog.pg_namespace n, pg_catalog.aclexplode(n.nspacl) a
+          where n.nspname in ${IN_SCHEMAS.replace(")", ", 'extensions')")}
+         union all
+         select 'relation', n.nspname || '.' || c.relname, c.relowner, a.grantee, a.privilege_type
+           from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace,
+                pg_catalog.aclexplode(c.relacl) a
+          where n.nspname in ${IN_SCHEMAS}
+         union all
+         select 'column', n.nspname || '.' || c.relname || '.' || at.attname, c.relowner, a.grantee, a.privilege_type
+           from pg_catalog.pg_attribute at
+           join pg_catalog.pg_class c on c.oid = at.attrelid
+           join pg_catalog.pg_namespace n on n.oid = c.relnamespace,
+                pg_catalog.aclexplode(at.attacl) a
+          where n.nspname in ${IN_SCHEMAS} and at.attacl is not null
+         union all
+         select 'function', n.nspname || '.' || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')',
+                p.proowner, a.grantee, a.privilege_type
+           from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace,
+                pg_catalog.aclexplode(p.proacl) a
+          where n.nspname in ${IN_SCHEMAS}
+         union all
+         select 'type', n.nspname || '.' || t.typname, t.typowner, a.grantee, a.privilege_type
+           from pg_catalog.pg_type t join pg_catalog.pg_namespace n on n.oid = t.typnamespace,
+                pg_catalog.aclexplode(t.typacl) a
+          where n.nspname in ${IN_SCHEMAS}
+         union all
+         select 'default privileges ' || coalesce(n.nspname, '${EVERY_SCHEMA}') || ' ' || d.defaclobjtype::text,
+                pg_catalog.pg_get_userbyid(d.defaclrole), d.defaclrole, a.grantee, a.privilege_type
+           from pg_catalog.pg_default_acl d
+           left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace,
+                pg_catalog.aclexplode(d.defaclacl) a
+       )
+       select pg_catalog.pg_get_userbyid(g.grantee) || ' | ' || g.kind || ' | ' || g.obj || ' | ' || g.privilege_type as line
+         from g
+        where g.grantee <> 0
+          and g.grantee <> g.owner
+          and pg_catalog.pg_get_userbyid(g.grantee) not in (${known}, 'neon_superuser')
+        order by 1`,
+    );
+    return rows.map((r) => r.line);
+  } finally {
     await c.end();
   }
 }
