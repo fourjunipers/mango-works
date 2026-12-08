@@ -2,9 +2,11 @@
 // addresses, a fresh database with the bootstrap run in it, loading the
 // baseline through the runner, and tokens for PostgREST.
 import { createHmac, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import pg from "pg";
+import { readBaseline, readFolder } from "../migrate/files.mts";
 import { run, type RunResult } from "../migrate/runner.mts";
 import { parseTarget } from "../migrate/targets.mts";
 
@@ -75,10 +77,43 @@ export async function bootstrappedDatabase(): Promise<{
 
 /** The runner on the repository's folders, as `npm run migrate -- --target local` runs it. */
 export async function migrate(url: string): Promise<RunResult> {
+  return runOn(
+    url,
+    join(REPO, "supabase/migrations"),
+    join(REPO, "supabase/neon-only"),
+  );
+}
+
+let superseded: string | undefined;
+/**
+ * The runner with the baseline and only the migrations it supersedes, nothing
+ * newer and no Neon-only file: what the replay snapshot was made from. A
+ * migration added later changes nothing here.
+ */
+export async function migrateBaselineOnly(url: string): Promise<RunResult> {
+  if (!superseded) {
+    const baseline = readBaseline(join(REPO, "supabase/baseline"));
+    if (!baseline) throw new Error("supabase/baseline holds no baseline");
+    const versions = new Set(baseline.superseded.map((s) => s.version));
+    const dir = mkdtempSync(join(tmpdir(), "mw-superseded-"));
+    const src = join(REPO, "supabase/migrations");
+    for (const f of readFolder(src, "migrations"))
+      if (versions.has(f.version))
+        copyFileSync(f.path, join(dir, basename(f.path)));
+    superseded = dir;
+  }
+  return runOn(url, superseded, join(superseded, "no-neon-only"));
+}
+
+function runOn(
+  url: string,
+  migrationsDir: string,
+  neonOnlyDir: string,
+): Promise<RunResult> {
   return run({
     target: parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: url }),
-    migrationsDir: join(REPO, "supabase/migrations"),
-    neonOnlyDir: join(REPO, "supabase/neon-only"),
+    migrationsDir,
+    neonOnlyDir,
     baselineDir: join(REPO, "supabase/baseline"),
     requireBaseline: true,
     dryRun: false,

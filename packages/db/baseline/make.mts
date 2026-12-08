@@ -26,7 +26,12 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
 import { readFolder } from "../migrate/files.mts";
-import { snapshot, SCHEMAS, tablesWithRows } from "./catalog.mts";
+import {
+  newObjectProbe,
+  snapshot,
+  SCHEMAS,
+  tablesWithRows,
+} from "./catalog.mts";
 import { filterRowsDump, filterSchemaDump } from "./filter.mts";
 import { topLevelRowWrites } from "./inserts.mts";
 import {
@@ -195,6 +200,7 @@ async function main() {
         r.url,
         refs.map((x) => ({ table: x.table, columns: x.columns })),
       );
+      const newObjects = await newObjectProbe(r.url);
 
       await c.query(`drop schema if exists ${SCRATCH} cascade`);
       await c.query(`create schema ${SCRATCH}`);
@@ -248,6 +254,7 @@ async function main() {
           from: `a fresh Supabase replay of ${migrations.length} migrations, to ${newest.version}`,
           dropped: schema.dropped,
           reference: refs,
+          newObjects,
           ...snap,
         }),
       );

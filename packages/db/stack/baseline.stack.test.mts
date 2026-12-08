@@ -3,16 +3,34 @@
 // applied; the schema, the reference rows and the grants then equal the
 // Supabase replay's (packages/db/baseline/replay-snapshot.json, made by
 // make.mts from the same replay as the baseline), apart from the allow-list.
+// The runner gets the baseline and only the migrations it supersedes, so a
+// migration added later never changes what is compared here (the types and
+// PostgREST tests run every file).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { PRINTED_DIFFERENTLY } from "../baseline/allow-list.mts";
-import { snapshot, type Snapshot } from "../baseline/catalog.mts";
+import {
+  DEFAULT_PRIVILEGES_LEFT_OUT,
+  PRINTED_DIFFERENTLY,
+} from "../baseline/allow-list.mts";
+import {
+  newObjectProbe,
+  snapshot,
+  type DefaultPrivilege,
+  type Snapshot,
+} from "../baseline/catalog.mts";
 import { readBaseline, readFolder } from "../migrate/files.mts";
-import { bootstrappedDatabase, migrate, query, REPO } from "./helpers.mts";
+import {
+  bootstrappedDatabase,
+  migrateBaselineOnly,
+  query,
+  REPO,
+  withClient,
+} from "./helpers.mts";
 
 type ReplaySnapshot = Snapshot & {
   reference: { table: string; columns: string[]; generated: string[] }[];
+  newObjects: string[];
 };
 const REPLAY: ReplaySnapshot = JSON.parse(
   readFileSync(
@@ -37,7 +55,7 @@ let loaded: Snapshot;
 
 beforeAll(async () => {
   db = await bootstrappedDatabase();
-  const first = await migrate(db.url);
+  const first = await migrateBaselineOnly(db.url);
   expect(first.baselineLoaded).toBe(true);
   loaded = await snapshot(
     db.url,
@@ -55,19 +73,28 @@ describe("the runner and the baseline", () => {
       db.url,
       "select version, via, checksum from migration_history.applied order by version",
     );
-    const files = readFolder(join(REPO, "supabase/migrations"), "migrations");
+    const files = new Map(
+      readFolder(join(REPO, "supabase/migrations"), "migrations").map((f) => [
+        f.version,
+        f.checksum,
+      ]),
+    );
     const baseline = readBaseline(join(REPO, "supabase/baseline"))!;
+    expect(baseline.superseded).toHaveLength(91);
     expect(history).toHaveLength(91);
     expect(history.map((h) => [h.version, h.via, h.checksum])).toEqual(
-      files.slice(0, 91).map((f) => [f.version, "baseline", f.checksum]),
+      baseline.superseded.map((f) => [f.version, "baseline", f.checksum]),
     );
+    // Each is the repository's file, byte for byte.
+    for (const f of baseline.superseded)
+      expect(files.get(f.version), f.version).toBe(f.checksum);
     expect(
       await query(db.url, "select checksum from migration_history.baseline"),
     ).toEqual([{ checksum: baseline.checksum }]);
     expect(
       await query(db.url, "select name from migration_history.target"),
     ).toEqual([{ name: "local" }]);
-    const again = await migrate(db.url);
+    const again = await migrateBaselineOnly(db.url);
     expect([again.baselineLoaded, again.applied, again.refreshed]).toEqual([
       false,
       [],
@@ -226,5 +253,98 @@ describe("the grants snapshot: anon, authenticated, service_role, platform_serve
       );
       expect(lines, f).toContainEqual(expect.stringMatching(/\| EXECUTE$/));
     }
+  });
+});
+
+describe("default privileges: new objects behave as on Supabase", () => {
+  // Compared without the owner's name: postgres on the replay and locally,
+  // the owner role on Neon, whichever role runs the runner.
+  const unowned = (d: DefaultPrivilege) => ({
+    schema: d.schema,
+    type: d.type,
+    acl: d.acl,
+  });
+
+  it("the default-privilege entries of the three schemas equal the replay's, apart from the six named", () => {
+    const leftOut = (d: DefaultPrivilege) =>
+      DEFAULT_PRIVILEGES_LEFT_OUT.some(
+        (x) =>
+          x.schema === d.schema && x.type === d.type && x.owner === d.owner,
+      );
+    // Each of the six is still on the replay.
+    for (const x of DEFAULT_PRIVILEGES_LEFT_OUT)
+      expect(
+        REPLAY.defaultPrivileges.some(
+          (d) =>
+            d.schema === x.schema && d.type === x.type && d.owner === x.owner,
+        ),
+        JSON.stringify(x),
+      ).toBe(true);
+    expect(loaded.defaultPrivileges.map(unowned)).toEqual(
+      REPLAY.defaultPrivileges.filter((d) => !leftOut(d)).map(unowned),
+    );
+    // And they belong to the role that ran the runner.
+    for (const d of loaded.defaultPrivileges) expect(d.owner).toBe("postgres");
+  });
+
+  it("a new table, sequence and function, made by the runner's role in public and platform, get what they get on the replay", async () => {
+    expect(await newObjectProbe(db.url)).toEqual(REPLAY.newObjects);
+  });
+
+  it("in platform, service_role may use a new table, sequence and function", async () => {
+    const probe = await newObjectProbe(db.url);
+    expect(probe).toEqual(
+      expect.arrayContaining([
+        "platform table service_role select:true insert:true update:true delete:true",
+        "platform sequence service_role usage:true select:true update:true",
+        "platform function service_role execute:true",
+      ]),
+    );
+  });
+
+  it("a new table or sequence in public or platform is closed to anon and authenticated (and PUBLIC)", async () => {
+    const probe = await newObjectProbe(db.url);
+    for (const s of ["public", "platform"]) {
+      for (const r of ["anon", "authenticated"]) {
+        expect(probe).toContain(
+          `${s} table ${r} select:false insert:false update:false delete:false`,
+        );
+        expect(probe).toContain(
+          `${s} sequence ${r} usage:false select:false update:false`,
+        );
+      }
+      expect(probe).toContain(`${s} table PUBLIC privileges:none`);
+      expect(probe).toContain(`${s} sequence PUBLIC privileges:none`);
+    }
+  });
+
+  it("a new function is executable by PUBLIC in both schemas, as on the replay: every function revokes it by name", async () => {
+    const probe = await newObjectProbe(db.url);
+    for (const s of ["public", "platform"]) {
+      expect(REPLAY.newObjects).toContain(
+        `${s} function PUBLIC privileges:EXECUTE`,
+      );
+      expect(probe).toContain(`${s} function PUBLIC privileges:EXECUTE`);
+    }
+  });
+
+  it("platform_server gets no table or sequence by default", async () => {
+    const rows = await withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(
+          "create table platform.zz_ps_probe (id serial primary key)",
+        );
+        return (
+          await c.query<{ line: string }>(
+            `select pg_catalog.has_table_privilege('platform_server', 'platform.zz_ps_probe', 'select, insert, update, delete')
+                      || ' ' || pg_catalog.has_sequence_privilege('platform_server', 'platform.zz_ps_probe_id_seq', 'usage, select, update') as line`,
+          )
+        ).rows;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+    expect(rows).toEqual([{ line: "false false" }]);
   });
 });

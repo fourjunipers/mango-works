@@ -21,9 +21,10 @@ export const ALLOW_LIST: Allowed[] = [
     why: "Storage moves to R2 in stage 6; no storage schema on Neon",
   },
   {
-    what: "Default privileges: for role postgres in schemas platform and public, and for role supabase_admin in public (9 entries)",
-    where: "schema.sql: every DEFAULT ACL entry of the dump is left out",
-    why: "There is no postgres role on Neon (spike point 12) and no supabase_admin; new objects get no grants by default there, so the default-grants rule holds without them",
+    what: "Default privileges in schema public: postgres's three (tables, sequences, functions) and supabase_admin's three (6 entries)",
+    where:
+      "schema.sql: these DEFAULT ACL entries of the dump are left out (DEFAULT_PRIVILEGES_LEFT_OUT)",
+    why: "postgres's only hold the owner's own rights: what is left once 20261112000100 revoked Supabase's own defaults, which the new stack never had. supabase_admin's apply only to objects supabase_admin creates, and there is no supabase_admin on Neon. Without them a new table or sequence in public is closed to anon, authenticated and service_role on both stacks; a new function is executable by PUBLIC on both (Postgres' own default), so each function still revokes it by name. The three in platform (service_role, 20261110000100) are kept",
   },
   {
     what: "GRANT USAGE ON SCHEMA public TO postgres",
@@ -46,6 +47,15 @@ export const ALLOW_LIST: Allowed[] = [
     why: "Not used by our schema. The bootstrap installs PostGIS and pgcrypto; the baseline adds btree_gist and citext, the two that migrations created",
   },
 ];
+
+/** The default-privilege entries left out (schema, object type, owner on the replay). */
+export const DEFAULT_PRIVILEGES_LEFT_OUT: {
+  schema: string;
+  type: string;
+  owner: string;
+}[] = ["postgres", "supabase_admin"].flatMap((owner) =>
+  ["r", "S", "f"].map((type) => ({ schema: "public", type, owner })),
+);
 
 /**
  * Catalog lines that print differently on the new stack although the rule is

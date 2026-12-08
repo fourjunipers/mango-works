@@ -2,6 +2,7 @@
 // and the grants to authenticator are not in a schema dump, so they are
 // checked here), and the image's extensions.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BOOTSTRAP,
@@ -98,8 +99,15 @@ describe("the roles", () => {
       "platform_server",
       "service_role",
     ]);
+    // Explicit, so nothing depends on whether authenticator inherits (Neon's
+    // authenticator is Neon's): no admin, no inherit, set only.
     for (const r of rows)
-      expect([r.role, r.admin, r.set]).toEqual([r.role, false, true]);
+      expect([r.role, r.admin, r.inherit, r.set]).toEqual([
+        r.role,
+        false,
+        false,
+        true,
+      ]);
   });
 
   it("no other role is a member of service_role or platform_server, and authenticator is a member of nothing else", async () => {
@@ -127,6 +135,48 @@ describe("the roles", () => {
     expect(rows).toEqual([
       { role: "authenticator", setconfig: ["statement_timeout=8s"] },
     ]);
+  });
+
+  it("the bootstrap grants with inherit false and set true even to an authenticator that inherits", async () => {
+    const sql = readFileSync(BOOTSTRAP, "utf8");
+    await withClient(stackUrl(), async (c) => {
+      await c.query("begin");
+      try {
+        await c.query("alter role authenticator inherit");
+        await c.query(
+          "revoke anon, service_role, platform_server from authenticator",
+        );
+        await c.query(sql);
+        const { rows } = await c.query<{
+          role: string;
+          inherit: boolean;
+          set: boolean;
+        }>(
+          `select r.rolname as role, m.inherit_option as inherit, m.set_option as set
+             from pg_auth_members m
+             join pg_roles r on r.oid = m.roleid
+             join pg_roles u on u.oid = m.member
+            where u.rolname = 'authenticator' and r.rolname <> 'authenticated' order by 1`,
+        );
+        expect(rows).toEqual([
+          { role: "anon", inherit: false, set: true },
+          { role: "platform_server", inherit: false, set: true },
+          { role: "service_role", inherit: false, set: true },
+        ]);
+      } finally {
+        await c.query("rollback");
+      }
+    });
+  });
+
+  it("the local roles script grants authenticated the same way", () => {
+    const script = readFileSync(
+      join(import.meta.dirname, "local-roles.sh"),
+      "utf8",
+    );
+    expect(script).toMatch(
+      /^grant authenticated to authenticator with inherit false, set true;$/m,
+    );
   });
 
   it("the bootstrap refuses a role that is there with other attributes, rather than changing it", async () => {

@@ -1,4 +1,141 @@
 {
+  "defaultPrivileges": [
+    {
+      "acl": [
+        "service_role | EXECUTE"
+      ],
+      "owner": "postgres",
+      "schema": "platform",
+      "type": "f"
+    },
+    {
+      "acl": [
+        "service_role | DELETE",
+        "service_role | INSERT",
+        "service_role | MAINTAIN",
+        "service_role | REFERENCES",
+        "service_role | SELECT",
+        "service_role | TRIGGER",
+        "service_role | TRUNCATE",
+        "service_role | UPDATE"
+      ],
+      "owner": "postgres",
+      "schema": "platform",
+      "type": "r"
+    },
+    {
+      "acl": [
+        "service_role | SELECT",
+        "service_role | UPDATE",
+        "service_role | USAGE"
+      ],
+      "owner": "postgres",
+      "schema": "platform",
+      "type": "S"
+    },
+    {
+      "acl": [
+        "owner | EXECUTE"
+      ],
+      "owner": "postgres",
+      "schema": "public",
+      "type": "f"
+    },
+    {
+      "acl": [
+        "anon | EXECUTE",
+        "authenticated | EXECUTE",
+        "postgres | EXECUTE",
+        "service_role | EXECUTE"
+      ],
+      "owner": "supabase_admin",
+      "schema": "public",
+      "type": "f"
+    },
+    {
+      "acl": [
+        "owner | DELETE",
+        "owner | INSERT",
+        "owner | MAINTAIN",
+        "owner | REFERENCES",
+        "owner | SELECT",
+        "owner | TRIGGER",
+        "owner | TRUNCATE",
+        "owner | UPDATE"
+      ],
+      "owner": "postgres",
+      "schema": "public",
+      "type": "r"
+    },
+    {
+      "acl": [
+        "anon | DELETE",
+        "anon | INSERT",
+        "anon | MAINTAIN",
+        "anon | REFERENCES",
+        "anon | SELECT",
+        "anon | TRIGGER",
+        "anon | TRUNCATE",
+        "anon | UPDATE",
+        "authenticated | DELETE",
+        "authenticated | INSERT",
+        "authenticated | MAINTAIN",
+        "authenticated | REFERENCES",
+        "authenticated | SELECT",
+        "authenticated | TRIGGER",
+        "authenticated | TRUNCATE",
+        "authenticated | UPDATE",
+        "postgres | DELETE",
+        "postgres | INSERT",
+        "postgres | MAINTAIN",
+        "postgres | REFERENCES",
+        "postgres | SELECT",
+        "postgres | TRIGGER",
+        "postgres | TRUNCATE",
+        "postgres | UPDATE",
+        "service_role | DELETE",
+        "service_role | INSERT",
+        "service_role | MAINTAIN",
+        "service_role | REFERENCES",
+        "service_role | SELECT",
+        "service_role | TRIGGER",
+        "service_role | TRUNCATE",
+        "service_role | UPDATE"
+      ],
+      "owner": "supabase_admin",
+      "schema": "public",
+      "type": "r"
+    },
+    {
+      "acl": [
+        "owner | SELECT",
+        "owner | UPDATE",
+        "owner | USAGE"
+      ],
+      "owner": "postgres",
+      "schema": "public",
+      "type": "S"
+    },
+    {
+      "acl": [
+        "anon | SELECT",
+        "anon | UPDATE",
+        "anon | USAGE",
+        "authenticated | SELECT",
+        "authenticated | UPDATE",
+        "authenticated | USAGE",
+        "postgres | SELECT",
+        "postgres | UPDATE",
+        "postgres | USAGE",
+        "service_role | SELECT",
+        "service_role | UPDATE",
+        "service_role | USAGE"
+      ],
+      "owner": "supabase_admin",
+      "schema": "public",
+      "type": "S"
+    }
+  ],
   "dropped": [
     "Name: public; Type: SCHEMA; Schema: -; Owner: -",
     "Name: SCHEMA public; Type: ACL; Schema: -; Owner: - (its line GRANT USAGE ON SCHEMA public TO postgres;)",
@@ -2598,6 +2735,32 @@
     "service_role | table | public.vehicle_types | TRIGGER",
     "service_role | table | public.vehicle_types | TRUNCATE",
     "service_role | table | public.vehicle_types | UPDATE"
+  ],
+  "newObjects": [
+    "platform function anon execute:true",
+    "platform function authenticated execute:true",
+    "platform function PUBLIC privileges:EXECUTE",
+    "platform function service_role execute:true",
+    "platform sequence anon usage:false select:false update:false",
+    "platform sequence authenticated usage:false select:false update:false",
+    "platform sequence PUBLIC privileges:none",
+    "platform sequence service_role usage:true select:true update:true",
+    "platform table anon select:false insert:false update:false delete:false",
+    "platform table authenticated select:false insert:false update:false delete:false",
+    "platform table PUBLIC privileges:none",
+    "platform table service_role select:true insert:true update:true delete:true",
+    "public function anon execute:true",
+    "public function authenticated execute:true",
+    "public function PUBLIC privileges:EXECUTE",
+    "public function service_role execute:true",
+    "public sequence anon usage:false select:false update:false",
+    "public sequence authenticated usage:false select:false update:false",
+    "public sequence PUBLIC privileges:none",
+    "public sequence service_role usage:false select:false update:false",
+    "public table anon select:false insert:false update:false delete:false",
+    "public table authenticated select:false insert:false update:false delete:false",
+    "public table PUBLIC privileges:none",
+    "public table service_role select:false insert:false update:false delete:false"
   ],
   "reference": [
     {

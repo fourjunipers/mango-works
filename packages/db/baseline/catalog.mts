@@ -30,6 +30,22 @@ export type Snapshot = {
   grants: string[];
   /** Reference tables: row count and an md5 over the rows in text order. */
   rows: Record<string, { count: number; md5: string }>;
+  /**
+   * Default privileges (pg_default_acl) in the three schemas, one entry per
+   * schema, object type and owner. The owner's name is kept for the
+   * allow-list but never compared (postgres here, the owner role on Neon);
+   * a grant to the owner itself reads `owner`.
+   */
+  defaultPrivileges: DefaultPrivilege[];
+};
+
+export type DefaultPrivilege = {
+  schema: string;
+  /** r tables, S sequences, f functions, T types, n schemas. */
+  type: string;
+  owner: string;
+  /** grantee | privilege [| grantable], sorted. */
+  acl: string[];
 };
 
 const IN_SCHEMAS = `(${SCHEMAS.map((s) => `'${s}'`).join(", ")})`;
@@ -59,6 +75,7 @@ export async function snapshot(
       types: {},
       grants: [],
       rows: {},
+      defaultPrivileges: [],
     };
 
     for (const f of await all<{ id: string; prosrc: string; def: string }>(
@@ -234,6 +251,25 @@ export async function snapshot(
       )
     ).map((r) => r.line);
 
+    out.defaultPrivileges = (
+      await all<DefaultPrivilege>(
+        c,
+        `select n.nspname as schema, d.defaclobjtype::text as type,
+                pg_catalog.pg_get_userbyid(d.defaclrole)::text as owner,
+                coalesce((select pg_catalog.array_agg(x.line order by x.line)
+                            from (select case when a.grantee = 0 then 'PUBLIC'
+                                              when a.grantee = d.defaclrole then 'owner'
+                                              else pg_catalog.pg_get_userbyid(a.grantee)::text end
+                                           || ' | ' || a.privilege_type
+                                           || case when a.is_grantable then ' | grantable' else '' end as line
+                                    from pg_catalog.aclexplode(d.defaclacl) a) x), '{}') as acl
+           from pg_catalog.pg_default_acl d
+           join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace
+          where n.nspname in ${IN_SCHEMAS}
+          order by 1, 2, 3`,
+      )
+    ).map((d) => ({ ...d, acl: [...d.acl] }));
+
     for (const t of referenceTables) {
       const [schema, name] = t.table.split(".");
       const q = `${pg.escapeIdentifier(schema)}.${pg.escapeIdentifier(name)}`;
@@ -277,6 +313,69 @@ export async function tablesWithRows(url: string): Promise<string[]> {
     }
     return out;
   } finally {
+    await c.end();
+  }
+}
+
+/**
+ * What a new table, sequence and function get, made by the connecting role in
+ * public and platform: one line per schema, kind and role (PUBLIC from the
+ * ACL itself; a role through has_*_privilege, PUBLIC's grants included).
+ * Everything is rolled back. On the replay the role is postgres, the role
+ * migrations run as; on the new stack, the runner's.
+ */
+export async function newObjectProbe(url: string): Promise<string[]> {
+  const c = new pg.Client({ connectionString: url });
+  await c.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local search_path = ''");
+    for (const s of ["public", "platform"]) {
+      await c.query(
+        `create table ${s}.zz_default_probe (id serial primary key)`,
+      );
+      await c.query(
+        `create function ${s}.zz_default_probe() returns int language sql as 'select 1'`,
+      );
+    }
+    const { rows } = await c.query<{ line: string }>(
+      `select s || ' ' || k || ' ' || r || ' ' ||
+              case
+                when r = 'PUBLIC' then
+                  'privileges:' || coalesce(case k
+                    when 'table' then (select pg_catalog.string_agg(a.privilege_type, ',' order by a.privilege_type)
+                                         from pg_catalog.pg_class c,
+                                              pg_catalog.aclexplode(coalesce(c.relacl, pg_catalog.acldefault('r'::"char", c.relowner))) a
+                                        where c.oid = (s || '.zz_default_probe')::pg_catalog.regclass and a.grantee = 0)
+                    when 'sequence' then (select pg_catalog.string_agg(a.privilege_type, ',' order by a.privilege_type)
+                                         from pg_catalog.pg_class c,
+                                              pg_catalog.aclexplode(coalesce(c.relacl, pg_catalog.acldefault('s'::"char", c.relowner))) a
+                                        where c.oid = (s || '.zz_default_probe_id_seq')::pg_catalog.regclass and a.grantee = 0)
+                    else (select pg_catalog.string_agg(a.privilege_type, ',' order by a.privilege_type)
+                            from pg_catalog.pg_proc p,
+                                 pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f'::"char", p.proowner))) a
+                           where p.oid = (s || '.zz_default_probe()')::pg_catalog.regprocedure and a.grantee = 0)
+                  end, 'none')
+                else
+                  case k
+                    when 'table' then 'select:' || pg_catalog.has_table_privilege(r, s || '.zz_default_probe', 'select')
+                                   || ' insert:' || pg_catalog.has_table_privilege(r, s || '.zz_default_probe', 'insert')
+                                   || ' update:' || pg_catalog.has_table_privilege(r, s || '.zz_default_probe', 'update')
+                                   || ' delete:' || pg_catalog.has_table_privilege(r, s || '.zz_default_probe', 'delete')
+                    when 'sequence' then 'usage:' || pg_catalog.has_sequence_privilege(r, s || '.zz_default_probe_id_seq', 'usage')
+                                   || ' select:' || pg_catalog.has_sequence_privilege(r, s || '.zz_default_probe_id_seq', 'select')
+                                   || ' update:' || pg_catalog.has_sequence_privilege(r, s || '.zz_default_probe_id_seq', 'update')
+                    else 'execute:' || pg_catalog.has_function_privilege(r, s || '.zz_default_probe()', 'execute')
+                  end
+              end as line
+         from pg_catalog.unnest(array['public', 'platform']) s,
+              pg_catalog.unnest(array['table', 'sequence', 'function']) k,
+              pg_catalog.unnest(array['PUBLIC', 'anon', 'authenticated', 'service_role']) r
+        order by s, k, r`,
+    );
+    return rows.map((r) => r.line);
+  } finally {
+    await c.query("rollback").catch(() => {});
     await c.end();
   }
 }
