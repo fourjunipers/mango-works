@@ -1371,14 +1371,19 @@ function pathsRoundBookOnline(files: Map<string, string>): string[] {
 }
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
-// Not paths a customer's booking can take: tests, and the scripts run by
-// hand with the service role (the seed).
+// Not paths a customer's booking can take: tests, the scripts run by hand
+// with the service role (the seed), and the database tests' own helpers
+// (packages/db/testing, `@mango/db/testing`: the new stack's harness, which
+// names the 14 price writers and signs the tests' service_role token). That
+// folder is skipped only because nothing but test code imports it, which the
+// last test below holds.
 const SKIPPED = new Set([
   "node_modules",
   ".next",
   ".netlify",
   "e2e",
   "tests",
+  "testing",
   "scripts",
   "public",
   "test-results",
@@ -1603,4 +1608,49 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
       expect(ONLINE_CHANNEL.test(staffPath)).toBe(false);
     },
   );
+
+  it("the database tests' helpers (packages/db/testing), which the walk skips, are imported by test code only", () => {
+    const listed = execFileSync(
+      "git",
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps", "packages"],
+      { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    )
+      .split("\0")
+      .filter(Boolean);
+    // The one folder named "testing" is the helpers' own.
+    expect(
+      [...new Set(listed.filter((p) => p.split("/").includes("testing")).map((p) => p.slice(0, p.indexOf("/testing/") + 8)))],
+    ).toEqual(["packages/db/testing"]);
+    const IMPORTS_TESTING =
+      /["'`]@mango\/db\/testing(?:\/[^"'`]*)?["'`]|["'`](?:\.\.?\/)+(?:[^"'`]*\/)?testing\/[^"'`]*["'`]/;
+    const isTestCode = (path: string) => {
+      const parts = path.split("/");
+      const name = parts[parts.length - 1];
+      return (
+        parts.includes("tests") ||
+        parts.includes("testing") ||
+        /\.test\./.test(name) ||
+        /^vitest(\.[a-z]+)?\.config\.m?ts$/.test(name)
+      );
+    };
+    const outside: string[] = [];
+    for (const path of new Set(listed)) {
+      if (path.split("/").includes("node_modules")) continue;
+      if (!/\.(ts|tsx|mts|mjs|js|jsx)$/.test(path) || isTestCode(path)) continue;
+      let source: string;
+      try {
+        source = readFileSync(join(root, path), "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw error;
+      }
+      if (IMPORTS_TESTING.test(source)) outside.push(path);
+    }
+    expect(outside).toEqual([]);
+    // The check itself catches an import, both ways it can be written.
+    expect(IMPORTS_TESTING.test(`import { sql } from "@mango/db/testing";`)).toBe(true);
+    expect(IMPORTS_TESTING.test(`import { x } from "@mango/db/testing/sql-caller";`)).toBe(true);
+    expect(IMPORTS_TESTING.test(`import { x } from "../../packages/db/testing/stack.mts";`)).toBe(true);
+    expect(IMPORTS_TESTING.test(`import { x } from "@mango/db/admin";`)).toBe(false);
+  });
 });
