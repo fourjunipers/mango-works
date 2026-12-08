@@ -2,7 +2,7 @@
 title: Set the charge rules (how days are counted and late returns are charged)
 summary: Choose how the shop counts rental days, how much grace a late return gets, and whether the last part of a late day is charged by the hour.
 roles: [owner, manager]
-keywords: [charge rules, day counting, 24-hour periods, calendar days, grace time, grace period, late return, late charge, hourly late charge, overdue, กฎการคิดค่าเช่า, นับวัน, วันตามปฏิทิน, ระยะผ่อนผัน, คืนช้า, ค่าปรับคืนช้า]
+keywords: [charge rules, day counting, 24-hour periods, calendar days, grace time, grace period, late return, late charge, hourly late charge, overdue, กฎการคิดค่าเช่า, นับวัน, วันตามปฏิทิน, ระยะผ่อนผัน, คืนช้า, ค่าปรับคืนช้า, ค่าคืนรถช้า, เวลาผ่อนผัน]
 screens: [/[tenant]/settings/pricing]
 updated: 2026-12-08
 ---

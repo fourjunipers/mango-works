@@ -2,7 +2,7 @@
 title: Change a late charge
 summary: Lower the late charge on a returned rental, or waive it, without changing the recorded return time.
 roles: [owner, manager, staff]
-keywords: [change late charge, lower late charge, waive late charge, late fee, discount late return, goodwill, late return, ลดค่าปรับ, ยกเว้นค่าปรับ, ค่าปรับคืนช้า]
+keywords: [change late charge, lower late charge, waive late charge, late fee, discount late return, goodwill, late return, ลดค่าปรับ, ยกเว้นค่าปรับ, ค่าปรับคืนช้า, ค่าคืนรถช้า]
 screens: [/[tenant]/orders/[id]]
 updated: 2026-12-08
 ---
