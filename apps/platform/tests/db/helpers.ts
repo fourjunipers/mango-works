@@ -1,3 +1,4 @@
+import { asStackCaller as stackCaller } from "@mango/db/testing/sql-caller";
 import {
   execFileSync,
   spawn,
@@ -22,7 +23,6 @@ import {
   memberToken,
   onNewStack,
   platformServerToken,
-  PRICE_WRITERS,
   priceWriterFetch,
 } from "@mango/db/testing";
 
@@ -41,6 +41,18 @@ const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
  * (vitest.db.config.mts).
  */
 export const NEW_STACK = onNewStack();
+
+/**
+ * The one grant that differs between the stacks, for every test that pins a
+ * function's grants: `authenticated`'s EXECUTE on the 14 price-writing
+ * functions, "true" on Supabase and "false" on the new stack. There the test
+ * setup (packages/db/testing/test-setup/platform-server-grants.sql, the
+ * Neon-only step of PR 2f) revokes it and grants EXECUTE to
+ * `platform_server` (neon-move-plan.md §8a point 7): a member's own token
+ * can't call them, the platform's server calls them for the member
+ * (price-writers.test.ts). Every other grant is the same on both stacks.
+ */
+export const PRICE_WRITER_MEMBER = String(!NEW_STACK);
 
 // Never run these against a hosted project: they create and delete users.
 // On either stack: the API address, and on the new one its database too
@@ -448,7 +460,7 @@ const psql = () => [
  */
 export function sql(statements: string): { out: string; failed: string } {
   const run = spawnSync("docker", [...psql(), "-v", "ON_ERROR_STOP=1"], {
-    input: statements,
+    input: asStackCaller(statements),
     encoding: "utf8",
   });
   return { out: run.stdout.trim(), failed: run.status === 0 ? "" : run.stderr };
@@ -471,7 +483,7 @@ export function sqlWithWarnings(statements: string): {
   stderr: string;
 } {
   const run = spawnSync("docker", [...psql(), "-v", "ON_ERROR_STOP=1"], {
-    input: statements,
+    input: asStackCaller(statements),
     encoding: "utf8",
   });
   return {
@@ -481,32 +493,34 @@ export function sqlWithWarnings(statements: string): {
   };
 }
 
-/** SQL run as a signed-in user, the way the API would run it. */
+/**
+ * SQL run as a signed-in user, the way the API would run it: as
+ * `authenticated` with the member's id. A call of one of the 14 in it runs
+ * as `platform_server` on the new stack, by asStackCaller() below.
+ */
 export function sqlAs(userId: string, statement: string) {
-  return sql(["begin;", asMember(userId, statement), statement, "commit;"].join("\n"));
+  const claims = JSON.stringify({ sub: userId, role: "authenticated" });
+  return sql(
+    [
+      "begin;",
+      `select set_config('request.jwt.claims', '${claims}', true);`,
+      "set local role authenticated;",
+      statement,
+      "commit;",
+    ].join("
+"),
+  );
 }
-
-/** The 14 price-writing functions (§8a point 7), as `platform.<name>(`. */
-const PRICE_WRITER_CALL = new RegExp(
-  `\\bplatform\\.(${PRICE_WRITERS.join("|")})\\s*\\(`,
-);
 
 /**
- * The per-stack caller for SQL a test runs as a member, the SQL twin of
- * priceWriterFetch(): the two statements that make the session the member,
- * to put inside the transaction before `statement`. As `authenticated` with
- * the member's id, except on the new stack when `statement` calls one of the
- * 14 price-writing functions: then as `platform_server` with the member's
- * id, as the platform's server will call them (§8a point 7).
+ * The same rule for SQL a test writes by hand (a held booking, a race): on
+ * the new stack only the statement that calls one of the 14 as a member runs
+ * as `platform_server`, with the member's id kept in `sub`, and the role and
+ * claims go back straight after it; every other statement keeps its own role.
+ * It refuses a script it can't read with certainty (packages/db/testing/
+ * sql-caller.mts). On Supabase the script is sent as written.
  */
-export function asMember(userId: string, statement = ""): string {
-  const role =
-    NEW_STACK && PRICE_WRITER_CALL.test(statement)
-      ? "platform_server"
-      : "authenticated";
-  const claims = JSON.stringify({ sub: userId, role });
-  return `select set_config('request.jwt.claims', '${claims}', true); set local role ${role};`;
-}
+const asStackCaller = (statements: string) => stackCaller(statements, NEW_STACK);
 
 /** The psql sessions this file has open: holders, waiters, gates. */
 const sessions = new Set<ChildProcess>();
@@ -529,7 +543,7 @@ export function sqlBackground(
       sessions.delete(child);
       resolve({ out: out.trim(), failed: code === 0 ? "" : err });
     });
-    child.stdin.end(statements);
+    child.stdin.end(asStackCaller(statements));
   });
 }
 
