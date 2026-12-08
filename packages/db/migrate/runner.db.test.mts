@@ -681,12 +681,15 @@ describe("the command line against the database", () => {
     expect(r.out).not.toContain(u.toString());
   });
 
-  it("an empty database with no baseline in the repo is refused (the baseline comes in PR 2d)", async () => {
+  it("an empty database without the bootstrap: the repository's baseline fails and leaves nothing", async () => {
+    // A new database has no schema extensions (the bootstrap makes it), so
+    // the baseline's first statement fails and its transaction keeps nothing.
     const db = await freshDatabase();
     const r = run_(db.url, ["--target", "local"]);
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/baseline/);
+    expect(r.out).toMatch(/the baseline failed, and nothing of it was kept/);
     expect(r.out).not.toContain(db.url);
     expect(await history(db.url)).toEqual([]);
+    expect(await tableExists(db.url, "platform.orders")).toBe(false);
   });
 });

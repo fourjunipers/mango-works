@@ -88,6 +88,23 @@ export function mergeFolders(
 }
 
 /**
+ * Why a baseline file is not plain SQL that pg's query() can run, or null
+ * (Fable's review of PR 158, G): a psql line (`\restrict`, `\connect`, …)
+ * or COPY … FROM stdin. pg_dump writes both; make.mts strips the first and
+ * dumps rows with --column-inserts.
+ */
+export function notPlainSql(sql: string): string | null {
+  const lines = sql.split("\n");
+  for (const [k, line] of lines.entries()) {
+    if (line.startsWith("\\"))
+      return `line ${k + 1}: a psql line (${line.split(" ")[0]}), which pg's query() cannot run`;
+    if (/^COPY\b.*\bFROM\s+stdin\b/i.test(line))
+      return `line ${k + 1}: COPY … FROM stdin, which pg's query() cannot run (dump rows with --column-inserts)`;
+  }
+  return null;
+}
+
+/**
  * The baseline: a folder holding `baseline.json` and the SQL files it names.
  *
  *   { "files": ["schema.sql", "reference-rows.sql"],
@@ -121,7 +138,10 @@ export function readBaseline(dir: string): Baseline | null {
     if (!path.startsWith(root + sep))
       return bad(`${f} is outside the baseline's folder`);
     if (!existsSync(path)) return bad(`${f} does not exist`);
-    return { path, sql: asCommitted(readFileSync(path)) };
+    const sql = asCommitted(readFileSync(path));
+    const why = notPlainSql(sql);
+    if (why) return bad(`${f} ${why}`);
+    return { path, sql };
   });
   const superseded = (m.superseded as unknown[]).map((s) => {
     const x = s as Partial<Superseded>;
@@ -135,6 +155,12 @@ export function readBaseline(dir: string): Baseline | null {
       return bad(`superseded ${x.version} has no sha-256 checksum`);
     return { version: x.version, name: x.name, checksum: x.checksum };
   });
+  // A baseline stands for the migrations it replaces; one that names none
+  // would load and then let every old file run after it (the review's C).
+  if (superseded.length === 0)
+    bad(
+      "`superseded` is empty: a baseline lists every migration it stands for",
+    );
   superseded.sort((x, y) => (x.version < y.version ? -1 : 1));
   for (let k = 1; k < superseded.length; k++)
     if (superseded[k].version === superseded[k - 1].version)

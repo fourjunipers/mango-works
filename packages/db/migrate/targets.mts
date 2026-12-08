@@ -247,7 +247,11 @@ export function assertLiveOnMain(target: TargetName, repoRoot: string): void {
       `refused: live runs only from main with every migration committed; not committed:\n${dirty}`,
     );
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: "pipe" }).trim();
+    execFileSync("git", args, {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: "pipe",
+    }).trim();
   try {
     git("fetch", "--quiet", "origin", "main");
   } catch (e) {
@@ -261,7 +265,9 @@ export function assertLiveOnMain(target: TargetName, repoRoot: string): void {
     head = git("rev-parse", "--verify", "HEAD");
     remote = git("rev-parse", "--verify", "refs/remotes/origin/main");
   } catch {
-    throw new Error("refused: live runs only at origin/main, which this checkout cannot read");
+    throw new Error(
+      "refused: live runs only at origin/main, which this checkout cannot read",
+    );
   }
   if (head !== remote)
     throw new Error(
