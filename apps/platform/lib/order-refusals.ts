@@ -122,6 +122,9 @@ export const refusalReasons = [
   "charge_rules_changed",
   // ฿0 on a late charge is a waiver and needs its reason (CR3, decision E)
   "waive_reason_needed",
+  // A late return whose late time comes to ฿0: Change late charge has
+  // nothing to change (CR3b, 20261215000100)
+  "no_late_charge_to_change",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",

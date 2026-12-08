@@ -885,6 +885,86 @@ describe("Change bike before pickup (assign_order_units)", () => {
   });
 });
 
+// CR3b (issue 151): a late return's late charge can be changed.
+describe("Change late charge on a returned rental", () => {
+  const offered = (more: Partial<OrderViewRead>) =>
+    orderViewFrom(read(more), NOW).rentals.map((r) =>
+      r.actions.some((a) => a.action === "change_late_charge"),
+    );
+  // The rental ends 30 Nov 03:00Z; the order was made with 60 minutes' grace.
+  const late = { stage: "returned" as const, returned_at: "2026-11-30T05:00:00Z" };
+  const noPermission = { ...read().may, change_price: false, waive_late_charge: false };
+
+  it("offered on a late return only: not on time, inside the grace, early, or still out", () => {
+    expect(
+      offered({
+        order: { ...read().order, charge_rules: rules(60) },
+        rentals: [
+          rental("r1", late),
+          rental("r2", { stage: "returned", returned_at: "2026-11-30T03:00:00Z" }),
+          rental("r3", { stage: "returned", returned_at: "2026-11-30T04:00:00Z" }),
+          rental("r4", { stage: "returned", returned_at: "2026-11-29T03:00:00Z" }),
+          rental("r5", { stage: "out" }),
+        ],
+      }),
+    ).toEqual([true, false, false, false, false]);
+  });
+
+  // Review of PR 160: the order's own grace decides, not the shop's today.
+  const rules = (grace: number) => ({
+    version: 1 as const,
+    day_counting: "periods_24h" as const,
+    grace_minutes: grace,
+    late_hourly: false,
+  });
+  const shopGrace = (minutes: number) => ({ ...read().settings, late_return_grace_minutes: minutes });
+  // 90 minutes after the booked end.
+  const ninety = { stage: "returned" as const, returned_at: "2026-11-30T04:30:00Z" };
+
+  it("an order made with no grace, the shop's grace now 2 hours: 90 minutes late is late, offered", () => {
+    expect(
+      offered({
+        order: { ...read().order, charge_rules: rules(0) },
+        settings: shopGrace(120),
+        rentals: [rental("r1", ninety)],
+      }),
+    ).toEqual([true]);
+  });
+
+  it("an order made with 2 hours' grace, the shop's grace now 0: 90 minutes late is inside the grace, not offered", () => {
+    expect(
+      offered({
+        order: { ...read().order, charge_rules: rules(120) },
+        settings: shopGrace(0),
+        rentals: [rental("r1", ninety)],
+      }),
+    ).toEqual([false]);
+  });
+
+  it("needs the change-price or the waive permission; the edit-return-time permission is not needed", () => {
+    expect(offered({ rentals: [rental("r1", late)], may: noPermission })).toEqual([false]);
+    for (const one of ["change_price", "waive_late_charge"] as const)
+      expect(
+        offered({
+          rentals: [rental("r1", late)],
+          may: { ...noPermission, [one]: true, edit_return_time: false },
+        }),
+        one,
+      ).toEqual([true]);
+  });
+
+  it("never on a cancelled or archived order", () => {
+    for (const status of ["canceled", "archived"] as const)
+      expect(
+        offered({
+          order: { ...read().order, status, state: status },
+          rentals: [rental("r1", late)],
+        }),
+        status,
+      ).toEqual([false]);
+  });
+});
+
 // A staff price change's reason is optional (Mark, 4 Dec 2026): the page
 // knows the change by price_changed (override_by), with or without one.
 describe("a staff price change on the page", () => {

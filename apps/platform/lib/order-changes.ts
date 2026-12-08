@@ -6,6 +6,7 @@ import {
   isTakenBack,
   markCarried,
   type ChangedLine,
+  type Ratio,
 } from "./price-change-carry";
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { rentalDays, type FullChargeRules } from "@mango/core/rental-days";
@@ -85,6 +86,7 @@ import {
  *   swap_rental_unit   the swap charge, the later months re-issued
  *   return_early       credit lines for the unused parts
  *   edit_return_time   the new late charge, or a difference beside a paid one
+ *   change_late_charge the late charge's price changed at the same return time
  *   change_rental_dates, cancel_rental, swap_order_coupon
  *                      the booking re-priced (replace, charges, coupon)
  *   add_to_order / save_order lines   an addition charge for the new lines
@@ -108,6 +110,8 @@ export type RentalRow = {
   quantity: number;
   picked_up_at: string | null;
   returned_at: string | null;
+  /** The return that wrote `returned_at`: the rentals returned together share it. */
+  return_id: string | null;
   return_charge_id: string | null;
   late_charged: number | null;
 };
@@ -200,7 +204,7 @@ export async function changeContext(
       db
         .from("rentals")
         .select(
-          "id, parent_rental_id, position, product_id, product_type, location_id, starts_at, ends_at, status, quantity, picked_up_at, returned_at, return_charge_id, late_charged",
+          "id, parent_rental_id, position, product_id, product_type, location_id, starts_at, ends_at, status, quantity, picked_up_at, returned_at, return_id, return_charge_id, late_charged",
         )
         .eq("tenant_id", tenantId)
         .eq("order_id", orderId)
@@ -393,8 +397,31 @@ type LatePriced =
       beforeTax: number;
       /** The shop adds VAT on top: staff's own amount is before VAT. */
       taxAdded: boolean;
+      /**
+       * The most staff may type (the lines' sum, before VAT where it is
+       * added on top): what the late time comes to with the booking's own
+       * discount, whatever the late charge was changed to before.
+       */
+      max: number;
     }
   | BuildRefused;
+
+/**
+ * The charges of a return that are not void: its late charge and the
+ * differences stored beside it (`difference_of` names the late charge).
+ */
+function returnCharges<C extends { id: string; kind: string; snapshot: unknown }>(
+  stored: readonly C[],
+  main: RentalRow,
+): { returnCharge: C | undefined; beside: C[] } {
+  const returnCharge = stored.find((c) => c.id === main.return_charge_id);
+  const beside = stored.filter((c) => {
+    if (c.kind !== "difference") return false;
+    const of = (c.snapshot as { difference_of?: string[] } | null)?.difference_of;
+    return Array.isArray(of) && main.return_charge_id !== null && of.includes(main.return_charge_id);
+  });
+  return { returnCharge, beside };
+}
 
 /**
  * The late charge of `group` (the vehicle first, then its extras returned
@@ -415,7 +442,14 @@ type LatePriced =
  *    prices at ฿0 (then "nothing to pay", as above: review of PR 150, N1);
  *    a lower amount a price change on the late lines, one ratio off what
  *    they come to before any carry. The amount is the lines' sum: before
- *    VAT where the shop adds VAT on top, as on New order (B1).
+ *    VAT where the shop adds VAT on top, as on New order (B1);
+ *  - the most that can be typed (CR3b, Mark, 7 Dec 2026) is what the late
+ *    time comes to with the BOOKING's own discount, ignoring any change
+ *    staff made to this return's late charge before: a late day of ฿300 cut
+ *    to ฿150 can go back up to ฿300, and a waived one can be set to ฿200.
+ *    With nothing typed the earlier change is still carried (฿300 cut to
+ *    ฿200, corrected to two days: ฿400), because the late charge's own
+ *    lines are then the rental's change in force.
  */
 async function priceLate(
   ctx: ChangeContext,
@@ -446,31 +480,58 @@ async function priceLate(
   // Decision B: the change in force on the order's charges that are not
   // void (as return_rental() reads it), else the last booked period's ratio.
   const open = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
-  const carry = changesToCarry(await changedLines(ctx), open.map((c) => c.id), (id) => {
+  const changed = await changedLines(ctx);
+  const lineOf = (id: string) => {
     const k = group.findIndex((r) => r.id === id);
     return k < 0 ? "" : String(k);
-  });
+  };
+  const carry = changesToCarry(changed, open.map((c) => c.id), lineOf);
   carry.delete("");
-  let input = bare;
-  if (!carry.has("0") && plain.lines[0]?.id === "0") {
-    const last = await lastPeriodOf(ctx, main.id, main.ends_at);
-    if (last) {
-      const list = plain.lines[0].listPrice;
-      const off = discountTo(list, carryDiscount(list, last));
-      if (off > ZERO)
-        input = {
-          ...input,
-          discounts: [{ id: "keep_last_discount", source: "staff", lines: ["0"], amount: off }],
-        };
+  // The same with this return's late charge and the differences beside it
+  // left out: the booking's own change, for the most that can be typed.
+  const ofReturn = returnCharges(open, main);
+  const lateIds = new Set([...ofReturn.beside.map((c) => c.id), main.return_charge_id ?? ""]);
+  const own = changesToCarry(changed, open.map((c) => c.id).filter((id) => !lateIds.has(id)), lineOf);
+  own.delete("");
+  const sameCarry =
+    own.size === carry.size &&
+    [...own].every(([k, r]) => carry.get(k)?.num === r.num && carry.get(k)?.den === r.den);
+  // The late lines with a carry on them: its changes per line, else the
+  // vehicle's last booked period's ratio.
+  let lastRatio: Awaited<ReturnType<typeof lastPeriodOf>> | undefined;
+  const carriedBy = async (changes: Map<string, Ratio>) => {
+    let input = bare;
+    if (!changes.has("0") && plain.lines[0]?.id === "0") {
+      if (lastRatio === undefined) lastRatio = await lastPeriodOf(ctx, main.id, main.ends_at);
+      if (lastRatio) {
+        const list = plain.lines[0].listPrice;
+        const off = discountTo(list, carryDiscount(list, lastRatio));
+        if (off > ZERO)
+          input = {
+            ...input,
+            discounts: [{ id: "keep_last_discount", source: "staff", lines: ["0"], amount: off }],
+          };
+      }
     }
-  }
-  const kept = carryOnto(input, carry);
-  const carried = priced(kept.input);
+    const kept = carryOnto(input, changes);
+    const quoted = priced(kept.input);
+    if (!quoted.ok) return quoted;
+    return { ok: true as const, kept, total: quoted.lines.reduce((sum, l) => sum + l.amount, ZERO) };
+  };
+  const carried = await carriedBy(carry);
   if (!carried.ok) return carried;
-  const computed = carried.lines.reduce((sum, l) => sum + l.amount, ZERO);
+  const kept = carried.kept;
+  const computed = carried.total;
+  let ceiling = computed;
+  if (!sameCarry) {
+    const most = await carriedBy(own);
+    if (!most.ok) return most;
+    ceiling = most.total;
+  }
   const shown = {
     beforeTax: Number(computed),
     taxAdded: pricing.settings?.tax_inclusive === false,
+    max: Number(ceiling),
   };
 
   // Nothing to pay already (a few hours billed nothing, a carried ratio
@@ -493,11 +554,22 @@ async function priceLate(
   }
   if (override && BigInt(override.amount) !== computed) {
     const asked = BigInt(override.amount);
-    if (asked > computed) return { ok: false, reason: "price_too_high" };
+    if (asked > ceiling) return { ok: false, reason: "price_too_high" };
     // One ratio off the late lines' price before any carry, spread so the
     // lines add up to exactly the amount typed (as New order spreads one).
     const bases = plain.lines.map((l) => l.amount);
     const base = bases.reduce((sum, b) => sum + b, ZERO);
+    if (asked === base) {
+      // Back up to the late time's price with nothing off (the booking has
+      // no discount to carry): the lines as they are priced, no change on
+      // them. An earlier change to the late charge is dropped, which the
+      // database takes from a member who may change a price.
+      const charge = lateChargeOf(
+        snapshotQuote(bare, snapshotContextFor(pricing, lines, { pricedAt: ctx.now })),
+        (id) => Number(id),
+      );
+      return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, ...shown };
+    }
     const offs = spreadPriceChange(bases, base - asked);
     const changed: QuoteInput = {
       ...bare,
@@ -1126,16 +1198,7 @@ export async function editReturnFor(
 > {
   const main = ctx.rentals.find((r) => r.id === rentalId);
   if (!main || !main.returned_at) return { ok: false, reason: "not_returned" };
-  // A returned rental's extras returned with it: the late charge's lines.
-  const group = [
-    main,
-    ...ctx.rentals.filter(
-      (r) =>
-        r.parent_rental_id === rentalId &&
-        r.status === "booked" &&
-        r.returned_at === main.returned_at,
-    ),
-  ];
+  const group = returnedGroup(ctx, main);
   const grace = ctx.rules.graceMinutes;
   const late = isLate(new Date(main.ends_at), returnedAt, grace);
   let charge: RentalChargeRequest | null = null;
@@ -1169,33 +1232,12 @@ export async function editReturnFor(
 
   // The return's charges: its late charge and the differences beside it.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
-  const returnCharge = stored.find((c) => c.id === main.return_charge_id);
-  const beside = stored.filter((c) => {
-    if (c.kind !== "difference") return false;
-    const of = (c.snapshot as { difference_of?: string[] } | null)?.difference_of;
-    return Array.isArray(of) && main.return_charge_id !== null && of.includes(main.return_charge_id);
-  });
-  const withMoney =
-    main.late_charged !== null ||
-    (returnCharge !== undefined && BigInt(returnCharge.allocated) !== ZERO);
+  const beside = differenceBeside(ctx, main, group, stored, charge, late ? waive : null);
+  if (!beside.ok) return beside;
   let difference: number | null = null;
-  if (withMoney && returnCharge) {
-    const current: StoredCharge[] = [returnCharge, ...beside];
-    const sent = lateDifferenceOf(
-      current,
-      charge,
-      (id) => rentalIndexOf(ctx, id),
-      ctx.now.toISOString(),
-    );
-    if (sent && BigInt(sent.total) !== ZERO) {
-      // A waiver that takes the late charges to 0 with money on the late
-      // charge: the difference carries the waiver's keys (store_charges(),
-      // CR2; decision E).
-      if (late && waive && BigInt(returnCharge.total) > ZERO)
-        sent.snapshot = { ...(sent.snapshot as Record<string, unknown>), waived: true, reason: waive };
-      request.difference = sent;
-      difference = Number(sent.total);
-    }
+  if (beside.sent) {
+    request.difference = beside.sent;
+    difference = Number(beside.sent.total);
   }
   return {
     ok: true,
@@ -1207,6 +1249,164 @@ export async function editReturnFor(
       ...(beforeTax !== null ? { taxAdded: true, beforeTax } : {}),
       difference,
     },
+    request,
+  };
+}
+
+/**
+ * A returned rental and the rentals returned with it (its extras), in the
+ * order the database numbers them: exactly edit_return()'s `v_rentals`,
+ * the rentals of the same return (`return_id`), the one named first, then
+ * by position, then id. The late charge's lines AND the lines a difference
+ * takes back carry an index into this group, never the rental's place on
+ * the whole order (review of PR 160: a bike that is not first on its order).
+ */
+function returnedGroup(ctx: ChangeContext, main: RentalRow): RentalRow[] {
+  if (main.return_id === null) return [main];
+  const others = ctx.rentals
+    .filter((r) => r.id !== main.id && r.return_id === main.return_id)
+    .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return [main, ...others];
+}
+
+/** A stored line of the return's charges names a rental that is not of that return. */
+class OutsideReturn extends Error {}
+
+/**
+ * The difference a returned rental's new late charge needs beside the old
+ * one: when the return's late charge holds money (or a difference was
+ * stored beside it before), the new late charge (null: none) less what the
+ * return's late charges come to now (lateDifferenceOf: every charge of that
+ * return, paid or not). Null when there is no money, or nothing changes.
+ * `waive`: the waiver's reason; a waiver that takes the late charges to 0
+ * with money on the late charge puts the waiver's keys on the difference
+ * (store_charges(), CR2; decision E).
+ */
+function differenceBeside(
+  ctx: ChangeContext,
+  main: RentalRow,
+  group: readonly RentalRow[],
+  stored: Awaited<ReturnType<typeof readStoredCharges>>,
+  charge: RentalChargeRequest | null,
+  waive: string | null,
+): Built<{ sent: NonNullable<ReturnType<typeof lateDifferenceOf>> | null }> | BuildRefused {
+  const { returnCharge, beside } = returnCharges(stored, main);
+  const withMoney =
+    main.late_charged !== null ||
+    (returnCharge !== undefined && BigInt(returnCharge.allocated) !== ZERO);
+  if (!withMoney || !returnCharge) return { ok: true, sent: null };
+  const current: StoredCharge[] = [returnCharge, ...beside];
+  // The lines taken back are numbered by the return's own rentals (`group`,
+  // the database's v_rentals), as the new late lines are. A stored line on
+  // a rental outside that return can't be sent: refused, never index -1.
+  const indexOf = (id: string) => {
+    const index = group.findIndex((r) => r.id === id);
+    if (index < 0) throw new OutsideReturn(id);
+    return index;
+  };
+  let sent: ReturnType<typeof lateDifferenceOf>;
+  try {
+    sent = lateDifferenceOf(current, charge, indexOf, ctx.now.toISOString());
+  } catch (e) {
+    if (e instanceof OutsideReturn) return { ok: false, reason: "invalid_request" };
+    throw e;
+  }
+  if (!sent || BigInt(sent.total) === ZERO) return { ok: true, sent: null };
+  if (waive && BigInt(returnCharge.total) > ZERO)
+    sent.snapshot = { ...(sent.snapshot as Record<string, unknown>), waived: true, reason: waive };
+  return { ok: true, sent };
+}
+
+// ------------------------------------------------------------ change the late charge
+
+export type LateChangePreview = {
+  /** What the return's late charges come to now (with VAT). */
+  current: number;
+  /** The most that can be typed: before VAT where the shop adds VAT on top. */
+  max: number;
+  /** What the amount typed comes to (with VAT); null with nothing typed. */
+  amount: number | null;
+  /** The difference stored beside a late charge with money on it. */
+  difference: number | null;
+  /** The shop adds VAT on top: the amount typed is before VAT. */
+  taxAdded?: boolean;
+};
+
+/**
+ * change_late_charge()'s request (charge rules CR3b, issue 151; plan
+ * §7.4): the price of a returned rental's late charge changed at the SAME
+ * return time. `change`: staff's amount and reason, or null for what the
+ * dialog shows before anything is typed.
+ *  - the late lines are priced again at the recorded time by priceLate():
+ *    ฿0 is a waiver with its reason; any other amount up to `max` (what
+ *    the late time comes to with the booking's own discount, whatever the
+ *    late charge was changed to before) is the charge with nothing typed, a
+ *    price change on the late lines, or the lines at their full price;
+ *  - no money on the late charge: the request carries the new charge and
+ *    the database voids the old one. With money: the difference beside it
+ *    too (differenceBeside()), with the waiver's keys on a ฿0;
+ *  - `was_returned_at` and `was_amount` say what this was built on, so a
+ *    second change made meanwhile answers try_again.
+ * Refused here, in words: a rental not returned, an early return, a return
+ * that is not late, one whose late time prices at ฿0 (nothing to change),
+ * and the amount it already is.
+ */
+export async function changeLateFor(
+  ctx: ChangeContext,
+  rentalId: string,
+  change: LateOverride | null,
+): Promise<
+  | Built<{ preview: LateChangePreview; request: Record<string, unknown> | null }>
+  | BuildRefused
+> {
+  const main = ctx.rentals.find((r) => r.id === rentalId);
+  if (!main || !main.returned_at) return { ok: false, reason: "not_returned" };
+  if (ctx.read.charges.some((c) => c.id === main.return_charge_id && c.kind === "early_return"))
+    return { ok: false, reason: "early_return" };
+  const returnedAt = new Date(main.returned_at);
+  if (!isLate(new Date(main.ends_at), returnedAt, ctx.rules.graceMinutes))
+    return { ok: false, reason: "not_late" };
+  const group = returnedGroup(ctx, main);
+  const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
+  const { returnCharge } = returnCharges(stored, main);
+  // As the database reads it: late_charged once a difference was stored,
+  // else the return's charge when it is not void.
+  const current = main.late_charged ?? (returnCharge ? Number(returnCharge.total) : 0);
+  const priced = await priceLate(ctx, group, returnedAt, null);
+  if (!priced.ok) return priced;
+  if (priced.max === 0) return { ok: false, reason: "no_late_charge_to_change" };
+  const preview: LateChangePreview = {
+    current,
+    max: priced.max,
+    amount: null,
+    difference: null,
+    ...(priced.taxAdded ? { taxAdded: true } : {}),
+  };
+  if (!change) return { ok: true, preview, request: null };
+
+  const built = await priceLate(ctx, group, returnedAt, change);
+  if (!built.ok) return built;
+  // A late time that prices at 0 with what is carried now, with an amount
+  // typed: nothing this builder can send (priceLate() answers "nothing to
+  // pay" whatever was typed).
+  if (!built.charge && !built.waive) return { ok: false, reason: "no_late_charge_to_change" };
+  const next = built.waive ? 0 : built.amount;
+  if (next === current) return { ok: false, reason: "unchanged" };
+  const request: Record<string, unknown> = {
+    was_returned_at: main.returned_at,
+    was_amount: current,
+  };
+  const why = change.reason.trim();
+  if (why) request.reason = why;
+  if (built.charge) request.late_charge = built.charge;
+  if (built.waive) request.waive_reason = built.waive;
+  const beside = differenceBeside(ctx, main, group, stored, built.charge, built.waive);
+  if (!beside.ok) return beside;
+  const sent = beside.sent;
+  if (sent) request.difference = sent;
+  return {
+    ok: true,
+    preview: { ...preview, amount: next, difference: sent ? Number(sent.total) : null },
     request,
   };
 }

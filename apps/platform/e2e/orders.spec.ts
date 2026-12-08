@@ -716,6 +716,82 @@ test("a late return with nothing more to pay is taken late, no charge, by staff 
   }
 });
 
+test("Change late charge: a returned late rental's late charge is halved, the return time stays (CR3b, issue 151)", async ({
+  page,
+}) => {
+  test.setTimeout(3 * 60_000);
+  // A vehicle of its own at ฿400 a day (issue 114), booked in the past for
+  // two days and due back three hours ago: returned now, it is late.
+  const own = await ownVehicle("late change", { perDay: 400, prefix: "ORD" });
+  // The owner: may always change a price, whatever the staff permissions
+  // another test is changing meanwhile.
+  await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
+  const url = await reserveOne(
+    page,
+    own.name,
+    { ...bangkokNow(30, -(2 * 24 * 60 + 180)), returnAt: bangkokNow(30, -180) },
+    own.plates[0],
+  );
+  await page.getByTestId("main-action").click();
+  const deposit = page
+    .getByRole("dialog")
+    .getByRole("checkbox", { name: /Take the deposit now/ });
+  if (await deposit.isVisible()) await deposit.uncheck();
+  await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
+  await expect(status(page)).toHaveText("Picked up");
+  await page.getByTestId("main-action").click();
+  await page.getByTestId("change-return").getByTestId("return-confirm").click();
+  await expect(status(page)).toHaveText("Returned");
+
+  const lateCharges = async () => {
+    const { data, error } = await service()
+      .from("order_charges")
+      .select("status, total")
+      .eq("order_id", orderIdOf(url))
+      .eq("kind", "late_return")
+      .eq("status", "open");
+    if (error) throw error;
+    return data.map((c) => Number(c.total));
+  };
+  const returnedAt = async () => {
+    const { data, error } = await service()
+      .from("rentals")
+      .select("returned_at")
+      .eq("order_id", orderIdOf(url))
+      .is("parent_rental_id", null);
+    if (error) throw error;
+    return data.map((r) => r.returned_at);
+  };
+  const [was] = await lateCharges();
+  expect(was).toBeGreaterThan(0);
+  const at = await returnedAt();
+  // Half of it, in baht (the amount typed is in the currency's major unit).
+  const half = Math.floor(was / 200);
+
+  await page.getByRole("button", { name: "Change late charge", exact: true }).click();
+  const sheet = page.getByTestId("change-change_late_charge");
+  await expect(sheet).toContainText("The recorded return time stays as it is.");
+  await expect(sheet.getByTestId("change-late-now")).toContainText("Late charge now");
+  await expect(sheet.getByTestId("change-late-now")).toContainText("The most it can be");
+  // Nothing typed: nothing to save.
+  await expect(sheet.getByTestId("change-late-confirm")).toBeDisabled();
+  await sheet.getByLabel("New late charge").fill(String(half));
+  await sheet.getByLabel("Why it is changed (optional)").fill("Agreed at the counter");
+  await expect(sheet.getByTestId("change-late-preview")).toContainText("New late charge");
+  // The dialog fits the screen (375 px on the phone project).
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await sheet.getByTestId("change-late-confirm").click();
+  await expect(
+    page.getByTestId("history").filter({ hasText: "Late charge changed" }).or(page.getByTestId("refusal")),
+  ).toBeVisible();
+  expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+  await expect(page.getByTestId("history")).toContainText("Agreed at the counter");
+  expect(await lateCharges()).toEqual([half * 100]);
+  expect(await returnedAt()).toEqual(at);
+});
+
 test("mechanics and drivers can't open an order or New order", async ({
   page,
 }) => {

@@ -9,11 +9,13 @@ import {
   assignOptions,
   assignUnit,
   changeDates,
+  changeLateCharge,
   editReturnTime,
   extendRental,
   previewAdd,
   previewChangeDates,
   previewCoupon,
+  previewChangeLate,
   previewEditReturn,
   previewExtend,
   previewReturn,
@@ -33,6 +35,7 @@ import type { ActionResult } from "@/lib/order-calls";
 import type {
   EarlyPreview,
   EditReturnPreview,
+  LateChangePreview,
   ExtensionPreview,
   LateOverride,
   LatePreview,
@@ -75,6 +78,7 @@ export type ChangeKind =
   | "swap"
   | "return_early"
   | "edit_return_time"
+  | "change_late_charge"
   | "change_dates"
   | "cancel_rental"
   | "add_products"
@@ -122,6 +126,7 @@ const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
   swap: "swap.title",
   return_early: "early.title",
   edit_return_time: "editReturn.title",
+  change_late_charge: "changeLate.title",
   change_dates: "dates.title",
   add_products: "add.title",
   coupon: "coupon.title",
@@ -178,6 +183,9 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         {kind === "return_early" && rental && <EarlyBody {...inner} rental={rental} />}
         {kind === "edit_return_time" && rental && (
           <EditReturnBody {...inner} rental={rental} />
+        )}
+        {kind === "change_late_charge" && rental && (
+          <ChangeLateBody {...inner} rental={rental} />
         )}
         {kind === "change_dates" && <DatesBody {...inner} />}
         {kind === "add_products" && <AddBody {...inner} />}
@@ -1147,6 +1155,129 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
               override === "bad" ? null : override,
             ),
           )
+        }
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ change late charge
+
+/**
+ * Change late charge (CR3b, issue 151): the price of a returned rental's
+ * late charge, at the same return time. A member who may change a price
+ * types the new amount (before VAT where the shop adds it) with a reason
+ * if they like; 0 is a waiver and needs the reason. A member who may only
+ * waive can only take it to 0. The server prices and checks everything;
+ * this shows its figures.
+ */
+function ChangeLateBody(p: Inner & { rental: RentalView }) {
+  const t = useTranslations("OrderChanges");
+  const ids = useId();
+  const may = mayOf(p.read);
+  const allowed = may.change_price || may.waive_late_charge;
+  const waiveOnly = !may.change_price;
+  const [amount, setAmount] = useState("");
+  const [why, setWhy] = useState("");
+  const start = usePreview<{ preview: LateChangePreview }>(
+    allowed ? () => previewChangeLate(p.slug, p.order.id, p.rental.id, null) : null,
+    [p.rental.id],
+  );
+  const x = start.value?.preview;
+  const parsed = waiveOnly ? 0 : parseMoney(amount, p.order.currency);
+  const minor = parsed !== null && parsed >= 0 ? parsed : null;
+  const bad = !waiveOnly && amount.trim() !== "" && minor === null;
+  const typed = usePreview<{ preview: LateChangePreview }>(
+    allowed && x && minor !== null && (waiveOnly || amount.trim() !== "")
+      ? () => previewChangeLate(p.slug, p.order.id, p.rental.id, minor)
+      : null,
+    [p.rental.id, minor, x !== undefined],
+  );
+  const y = typed.value?.preview;
+  if (!allowed) return <p className="text-sm text-destructive">{t("changeLate.notAllowed")}</p>;
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{t("changeLate.timeStays")}</p>
+      <div data-testid="change-late-now" className="flex flex-col gap-1 rounded-lg border p-3">
+        {!x ? (
+          !start.refusal && <span className="text-sm text-muted-foreground">{t("pricing")}</span>
+        ) : (
+          <>
+            <Row label={t("changeLate.current")} value={p.f.money(x.current)} />
+            {!waiveOnly && (
+              <Row
+                label={x.taxAdded ? t("changeLate.maxBeforeTax") : t("changeLate.max")}
+                value={p.f.money(x.max)}
+              />
+            )}
+          </>
+        )}
+      </div>
+      <PreviewRefusal p={start} order={p.order} />
+      {x && (
+        <>
+          {waiveOnly ? (
+            <p className="text-sm" data-testid="change-late-waive-only">
+              {t("changeLate.waiveOnly")}
+            </p>
+          ) : (
+            <Field
+              label={x.taxAdded ? t("return.changeAmountBeforeTax") : t("return.changeAmount")}
+              htmlFor={`${ids}-amount`}
+            >
+              <input
+                id={`${ids}-amount`}
+                className={inputClass}
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </Field>
+          )}
+          {minor === 0 && (waiveOnly || amount.trim() !== "") && (
+            <p className="text-sm" data-testid="late-zero-is-waiver">
+              {t("return.zeroIsWaiver", { zero: p.f.money(0) })}
+            </p>
+          )}
+          <Field
+            label={minor === 0 ? t("return.waiveReason") : t("changeLate.reason")}
+            htmlFor={`${ids}-why`}
+          >
+            <input
+              id={`${ids}-why`}
+              className={inputClass}
+              maxLength={500}
+              value={why}
+              onChange={(e) => setWhy(e.target.value)}
+            />
+          </Field>
+          {y && y.amount !== null && (
+            <div
+              data-testid="change-late-preview"
+              className="flex flex-col gap-1 rounded-lg border p-3"
+            >
+              {x.taxAdded && minor !== null && minor > 0 && (
+                <p className="text-sm" data-testid="late-with-tax">
+                  {t("return.withTax", { amount: p.f.money(minor), total: p.f.money(y.amount) })}
+                </p>
+              )}
+              <Row label={t("return.changeAmount")} value={p.f.money(y.amount)} strong />
+              {y.difference !== null && (
+                <Row label={t("editReturn.difference")} value={p.f.money(y.difference)} />
+              )}
+            </div>
+          )}
+          <PreviewRefusal p={typed} order={p.order} />
+        </>
+      )}
+      <Footer
+        label={t("changeLate.confirm")}
+        busy={p.busy}
+        disabled={!x || !y || bad || minor === null || (minor === 0 && why.trim() === "")}
+        testId="change-late-confirm"
+        onBack={p.onClose}
+        onConfirm={() =>
+          p.submit(() => changeLateCharge(p.slug, p.order.id, p.rental.id, minor ?? 0, why))
         }
       />
     </>

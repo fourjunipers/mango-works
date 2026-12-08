@@ -35,6 +35,7 @@ export const historyEvents = [
   "swap",
   "return_early",
   "edit_return_time",
+  "change_late_charge",
   "archive",
   "unarchive",
   "hold_expired",
