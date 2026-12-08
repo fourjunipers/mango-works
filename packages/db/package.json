@@ -15,7 +15,8 @@
     "./platform-server": "./src/platform-server.ts",
     "./public": "./src/public.ts",
     "./rows": "./src/rows.ts",
-    "./server": "./src/server.ts"
+    "./server": "./src/server.ts",
+    "./testing": "./testing/stack.mts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

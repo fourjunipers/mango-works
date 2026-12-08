@@ -3,6 +3,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@mango/db/database.types";
+import {
+  assertLocal,
+  composeDbContainer,
+  createStackUser,
+  deleteStackUser,
+  memberToken,
+  onNewStack,
+  withStackDb,
+} from "@mango/db/testing";
 
 export type Db = SupabaseClient<Database>;
 
@@ -10,10 +19,17 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
-if (!url?.startsWith("http://127.0.0.1")) {
-  // Never run these against a hosted project: they create and delete users.
-  throw new Error("DB tests only run against local Supabase (127.0.0.1)");
-}
+/**
+ * The stack these tests run on (MW_DB_STACK; packages/db/testing/stack.mts):
+ * the local Supabase stack by default, or the new one (Postgres and
+ * PostgREST, as on Neon), where `url` is the test proxy in front of
+ * PostgREST and the two keys are locally signed tokens
+ * (vitest.db.config.mts), and the seed was loaded by the suite's setup.
+ */
+export const NEW_STACK = onNewStack();
+
+// Never run these against a hosted project: they create and delete users.
+assertLocal(url, "NEXT_PUBLIC_SUPABASE_URL");
 
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 
@@ -42,8 +58,20 @@ export function anonClient(): Db {
   return createClient<Database>(url, anonKey, options);
 }
 
-/** A client signed in as `email`, using an admin-generated magic link. */
+/**
+ * A client signed in as `email`: on Supabase with an admin-generated magic
+ * link; on the new stack with a locally signed token for that user's id.
+ */
 export async function signedInClient(email: string): Promise<Db> {
+  if (NEW_STACK) {
+    const rows = await withStackDb((c) =>
+      c.query<{ id: string }>("select id from platform.users where email = $1", [
+        email,
+      ]),
+    );
+    if (rows.rows.length !== 1) throw new Error(`No one user with email ${email}`);
+    return createClient<Database>(url, memberToken(rows.rows[0].id), options);
+  }
   const { data, error } = await serviceClient().auth.admin.generateLink({
     type: "magiclink",
     email,
@@ -62,6 +90,9 @@ export async function signedInClient(email: string): Promise<Db> {
 /** Creates a confirmed user for one test file; delete it with deleteUser. */
 export async function createUser(prefix: string) {
   const email = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@bike-booking.test`;
+  // New stack: a row in the stand-in users table, whose trigger runs
+  // handle_new_user() as a sign-up does.
+  if (NEW_STACK) return { id: await createStackUser(email), email };
   const { data, error } = await serviceClient().auth.admin.createUser({
     email,
     email_confirm: true,
@@ -71,6 +102,12 @@ export async function createUser(prefix: string) {
 }
 
 export async function deleteUser(id: string) {
+  // New stack: the stand-in's delete runs handle_auth_user_deleted(), as
+  // GoTrue's does on Supabase. Its answer is not checked, as on Supabase.
+  if (NEW_STACK) {
+    await deleteStackUser(id);
+    return;
+  }
   await serviceClient().auth.admin.deleteUser(id);
 }
 
@@ -105,14 +142,10 @@ export async function deleteTenant(tenantId: string | undefined) {
   if (!/^[0-9a-f-]{36}$/i.test(tenantId)) {
     throw new Error(`Not a tenant id: ${tenantId}`);
   }
-  // This checkout's local database container, named after project_id in
-  // supabase/config.toml (another checkout may run its own beside it).
-  const config = readFileSync(
-    fileURLToPath(new URL("../../../../supabase/config.toml", import.meta.url)),
-    "utf8",
-  );
-  const project = /^project_id\s*=\s*"([^"]+)"/m.exec(config)?.[1];
-  if (!project) throw new Error("No project_id in supabase/config.toml");
+  // This checkout's local database container: on Supabase named after
+  // project_id in supabase/config.toml (another checkout may run its own
+  // beside it), on the new stack its Compose project's database service.
+  const container = NEW_STACK ? composeDbContainer() : supabaseDbContainer();
   const statements = [
     "begin;",
     "set local lock_timeout = '5s';",
@@ -126,7 +159,7 @@ export async function deleteTenant(tenantId: string | undefined) {
     const child = spawn("docker", [
       "exec",
       "-i",
-      `supabase_db_${project}`,
+      container,
       "psql",
       "-U",
       "postgres",
@@ -143,4 +176,14 @@ export async function deleteTenant(tenantId: string | undefined) {
     child.stdin.end(statements);
   });
   if (failed) throw new Error(`deleteTenant ${tenantId}: ${failed}`);
+}
+
+function supabaseDbContainer(): string {
+  const config = readFileSync(
+    fileURLToPath(new URL("../../../../supabase/config.toml", import.meta.url)),
+    "utf8",
+  );
+  const project = /^project_id\s*=\s*"([^"]+)"/m.exec(config)?.[1];
+  if (!project) throw new Error("No project_id in supabase/config.toml");
+  return `supabase_db_${project}`;
 }

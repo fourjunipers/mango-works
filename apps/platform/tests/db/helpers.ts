@@ -13,6 +13,18 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import type { Database } from "@mango/db/database.types";
 import type { Role } from "@/lib/roles";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
+import {
+  assertLocal,
+  changeStackUserEmail,
+  composeDbContainer,
+  createStackUser,
+  deleteStackUser,
+  memberToken,
+  onNewStack,
+  platformServerToken,
+  PRICE_WRITERS,
+  priceWriterFetch,
+} from "@mango/db/testing";
 
 /** Clients point at the `platform` schema, like the app (`.schema("public")` for the catalog). */
 export type Db = SupabaseClient<Database, "platform">;
@@ -21,10 +33,19 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
-if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url ?? "")) {
-  // Never run these against a hosted project: they create and delete users.
-  throw new Error("DB tests only run against local Supabase (127.0.0.1)");
-}
+/**
+ * The stack these tests run on (MW_DB_STACK; packages/db/testing/stack.mts):
+ * the local Supabase stack by default, or the new one (Postgres and
+ * PostgREST, as on Neon). On the new stack `url` is the test proxy in front
+ * of PostgREST and the two keys are locally signed tokens
+ * (vitest.db.config.mts).
+ */
+export const NEW_STACK = onNewStack();
+
+// Never run these against a hosted project: they create and delete users.
+// On either stack: the API address, and on the new one its database too
+// (checked in newStack()).
+assertLocal(url, "NEXT_PUBLIC_SUPABASE_URL");
 
 const options = {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -44,9 +65,60 @@ const password = randomBytes(12).toString("hex");
 
 export type TestUser = { id: string; email: string; db: Db };
 
+/**
+ * A client signed in as `userId` on the new stack: their own locally signed
+ * token, with the 14 price-writing functions sent through a `platform_server`
+ * token carrying their id (priceWriterFetch(); neon-move-plan.md §8a point
+ * 7), as the platform's server will send them.
+ */
+function newStackMemberClient(userId: string): Db {
+  return createClient<Database, "platform">(url, memberToken(userId), {
+    ...options,
+    global: { fetch: priceWriterFetch(userId) },
+  });
+}
+
+/**
+ * A client with the person's OWN token for every call, the 14 included:
+ * what a staff call is on Supabase today, and on the new stack a call that
+ * the price-writing grants refuse. For the trials of §8a point 7.
+ */
+export function ownTokenClient(user: TestUser): Db {
+  return NEW_STACK
+    ? createClient<Database, "platform">(url, memberToken(user.id), options)
+    : user.db;
+}
+
+/**
+ * A client whose every call carries a `platform_server` token for `userId`
+ * (no `sub` when undefined). New stack only: Supabase has no such role in
+ * use (point 7's grants are Neon-only).
+ */
+export function platformServerClient(userId: string | undefined): Db {
+  if (!NEW_STACK) throw new Error("platform_server is used on the new stack only");
+  return createClient<Database, "platform">(url, platformServerToken(userId), {
+    ...options,
+    global: {
+      // A fresh 60-second token on every call.
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("authorization", `Bearer ${platformServerToken(userId)}`);
+        return fetch(input, { ...init, headers });
+      },
+    },
+  });
+}
+
 /** Creates a confirmed user and returns a client signed in as them. */
 export async function createUser(label: string): Promise<TestUser> {
   const email = `${label}-${randomUUID().slice(0, 8)}@platform-test.test`;
+  if (NEW_STACK) {
+    // No sign-in server: a row in the stand-in users table, whose trigger
+    // runs handle_new_user() as a sign-up does (platform.users, the
+    // profile), and a token signed here.
+    const id = await createStackUser(email, { name: `Test ${label}` });
+    return { id, email, db: newStackMemberClient(id) };
+  }
   const service = serviceClient();
   const { data, error } = await service.auth.admin.createUser({
     email,
@@ -151,7 +223,6 @@ export async function deleteTenant(tenant: TestTenant | undefined) {
   if (!/^[0-9a-f-]{36}$/i.test(tenant.id)) {
     throw new Error(`Not a tenant id: ${tenant.id}`);
   }
-  const service = serviceClient();
   // In a session of its own, never blocking this process, and with a short
   // lock timeout: if something still holds one of the shop's rows, this
   // fails loudly and soon rather than wait behind it.
@@ -170,32 +241,47 @@ export async function deleteTenant(tenant: TestTenant | undefined) {
     throw new Error(`deleteTenant ${tenant.id}: ${removed.failed}`);
   }
   for (const member of Object.values(tenant.members)) {
-    await service.auth.admin.deleteUser(member.id);
+    await deleteAccount(member.id);
   }
 }
 
 export async function deleteUser(user: TestUser | undefined) {
-  if (user) await serviceClient().auth.admin.deleteUser(user.id);
+  if (user) await deleteAccount(user.id);
 }
 
 /**
- * Deletes a user's account through Auth (a delete in auth.users) and
- * returns Auth's error, for tests of what that delete does (PR 2b: removed,
- * or wiped and disabled, or refused).
+ * Deletes a user's account and returns the error, for tests of what that
+ * delete does (PR 2b: removed, or wiped and disabled, or refused). On
+ * Supabase through Auth (a delete in auth.users); on the new stack a delete
+ * in the stand-in users table, whose trigger runs the same
+ * platform_private.handle_auth_user_deleted().
  */
 export async function deleteAccount(id: string) {
+  if (NEW_STACK) return { error: await deleteStackUser(id) };
   const { error } = await serviceClient().auth.admin.deleteUser(id);
   return { error };
 }
 
-/** Changes a user's email through Auth, confirmed, and returns Auth's error. */
+/**
+ * Changes a user's email, confirmed, and returns the error: through Auth on
+ * Supabase; on the new stack in the stand-in, whose trigger runs the same
+ * handle_user_email_change().
+ */
 export async function changeAccountEmail(id: string, email: string) {
+  if (NEW_STACK) return { error: await changeStackUserEmail(id, email) };
   const { error } = await serviceClient().auth.admin.updateUserById(id, {
     email,
     email_confirm: true,
   });
   return { error };
 }
+
+/**
+ * The sign-in server's users table: GoTrue's auth.users on Supabase, the
+ * stand-in test_auth.users on the new stack (packages/db/testing/test-setup).
+ * For a test that counts a user's row there by SQL.
+ */
+export const AUTH_USERS = NEW_STACK ? "test_auth.users" : "auth.users";
 
 /** An approved catalog entry to hang test models on; removed with removeCatalogEntry. */
 export async function createCatalogEntry(label: string): Promise<string> {
@@ -312,6 +398,8 @@ export const modelSpec = {
 let container: string | undefined;
 function dbContainer(): string {
   if (container) return container;
+  // The new stack: its Compose project's database service.
+  if (NEW_STACK) return (container = composeDbContainer());
   const config = readFileSync(
     fileURLToPath(new URL("../../../../supabase/config.toml", import.meta.url)),
     "utf8",
@@ -395,16 +483,29 @@ export function sqlWithWarnings(statements: string): {
 
 /** SQL run as a signed-in user, the way the API would run it. */
 export function sqlAs(userId: string, statement: string) {
-  const claims = JSON.stringify({ sub: userId, role: "authenticated" });
-  return sql(
-    [
-      "begin;",
-      `select set_config('request.jwt.claims', '${claims}', true);`,
-      "set local role authenticated;",
-      statement,
-      "commit;",
-    ].join("\n"),
-  );
+  return sql(["begin;", asMember(userId, statement), statement, "commit;"].join("\n"));
+}
+
+/** The 14 price-writing functions (§8a point 7), as `platform.<name>(`. */
+const PRICE_WRITER_CALL = new RegExp(
+  `\\bplatform\\.(${PRICE_WRITERS.join("|")})\\s*\\(`,
+);
+
+/**
+ * The per-stack caller for SQL a test runs as a member, the SQL twin of
+ * priceWriterFetch(): the two statements that make the session the member,
+ * to put inside the transaction before `statement`. As `authenticated` with
+ * the member's id, except on the new stack when `statement` calls one of the
+ * 14 price-writing functions: then as `platform_server` with the member's
+ * id, as the platform's server will call them (§8a point 7).
+ */
+export function asMember(userId: string, statement = ""): string {
+  const role =
+    NEW_STACK && PRICE_WRITER_CALL.test(statement)
+      ? "platform_server"
+      : "authenticated";
+  const claims = JSON.stringify({ sub: userId, role });
+  return `select set_config('request.jwt.claims', '${claims}', true); set local role ${role};`;
 }
 
 /** The psql sessions this file has open: holders, waiters, gates. */
