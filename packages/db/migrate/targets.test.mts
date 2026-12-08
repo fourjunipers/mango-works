@@ -1,6 +1,7 @@
 // Guarantees: the runner never targets Supabase (refused by host before any
 // connection); a target is always named; the lock is taken on Neon's direct
-// connection, never the pooler; live is refused unless the checkout is on main.
+// connection, never the pooler; live is refused unless the checkout is on main
+// at origin/main, fetched first.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -199,14 +200,22 @@ describe("a target", () => {
   });
 });
 
-describe("live is refused unless the checkout is on main", () => {
+describe("live is refused unless the checkout is on main, at origin/main", () => {
+  // A repository with an origin (a bare one beside it) that main was pushed to.
   function repo(
     branch: string,
-    { dirty = false, detached = false } = {},
-  ): string {
-    const dir = mkdtempSync(join(tmpdir(), "mw-migrate-git-"));
+    {
+      dirty = false,
+      detached = false,
+      origin = true,
+    }: { dirty?: boolean; detached?: boolean; origin?: boolean } = {},
+  ): { dir: string; git: (...args: string[]) => string; bare: string } {
+    const root = mkdtempSync(join(tmpdir(), "mw-migrate-git-"));
+    const dir = join(root, "work");
+    const bare = join(root, "origin.git");
+    mkdirSync(dir);
     const git = (...args: string[]) =>
-      execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+      execFileSync("git", args, { cwd: dir, stdio: "pipe", encoding: "utf8" });
     git("init", "-q", "-b", "main");
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "test");
@@ -217,6 +226,13 @@ describe("live is refused unless the checkout is on main", () => {
     );
     git("add", ".");
     git("commit", "-q", "-m", "one");
+    if (origin) {
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], {
+        stdio: "pipe",
+      });
+      git("remote", "add", "origin", bare);
+      git("push", "-q", "origin", "main");
+    }
     if (branch !== "main") git("checkout", "-q", "-b", branch);
     if (detached) git("checkout", "-q", "--detach");
     if (dirty)
@@ -224,33 +240,69 @@ describe("live is refused unless the checkout is on main", () => {
         join(dir, "supabase/migrations/20260101000200_b.sql"),
         "select 2;\n",
       );
-    return dir;
+    return { dir, git, bare };
   }
 
-  it("on main: allowed", () => {
-    expect(() => assertLiveOnMain("live", repo("main"))).not.toThrow();
+  it("on main at origin/main: allowed", () => {
+    expect(() => assertLiveOnMain("live", repo("main").dir)).not.toThrow();
   });
 
   it("on another branch: refused", () => {
     expect(() =>
-      assertLiveOnMain("live", repo("platform/some-branch")),
+      assertLiveOnMain("live", repo("platform/some-branch").dir),
     ).toThrow(/live runs only from main/);
   });
 
   it("detached: refused", () => {
     expect(() =>
-      assertLiveOnMain("live", repo("main", { detached: true })),
+      assertLiveOnMain("live", repo("main", { detached: true }).dir),
     ).toThrow(/live runs only from main/);
   });
 
   it("on main with a migration that is not committed: refused", () => {
     expect(() =>
-      assertLiveOnMain("live", repo("main", { dirty: true })),
+      assertLiveOnMain("live", repo("main", { dirty: true }).dir),
     ).toThrow(/commit/);
   });
 
-  it("staging and local may run from any branch", () => {
-    expect(() => assertLiveOnMain("staging", repo("feature"))).not.toThrow();
-    expect(() => assertLiveOnMain("local", repo("feature"))).not.toThrow();
+  // Fable's review of PR 158, A: live first fetches origin's main, then
+  // refuses unless HEAD is exactly origin/main.
+  it("on main with a commit origin does not have: refused", () => {
+    const r = repo("main");
+    writeFileSync(join(r.dir, "local.txt"), "x\n");
+    r.git("add", ".");
+    r.git("commit", "-q", "-m", "not pushed");
+    expect(() => assertLiveOnMain("live", r.dir)).toThrow(/origin\/main/);
+  });
+
+  it("on main behind origin/main (fetched first, so a stale checkout is seen): refused", () => {
+    const r = repo("main");
+    // Someone else pushes to origin's main; this checkout has not fetched.
+    const other = join(r.dir, "..", "other");
+    execFileSync("git", ["clone", "-q", r.bare, other], { stdio: "pipe" });
+    const og = (...args: string[]) =>
+      execFileSync("git", args, { cwd: other, stdio: "pipe" });
+    og("config", "user.email", "test@example.com");
+    og("config", "user.name", "test");
+    writeFileSync(join(other, "theirs.txt"), "y\n");
+    og("add", ".");
+    og("commit", "-q", "-m", "theirs");
+    og("push", "-q", "origin", "main");
+    expect(() => assertLiveOnMain("live", r.dir)).toThrow(/origin\/main/);
+  });
+
+  it("with no origin to fetch from: refused", () => {
+    expect(() =>
+      assertLiveOnMain("live", repo("main", { origin: false }).dir),
+    ).toThrow(/origin/);
+  });
+
+  it("staging and local may run from any branch, with no fetch", () => {
+    expect(() =>
+      assertLiveOnMain("staging", repo("feature", { origin: false }).dir),
+    ).not.toThrow();
+    expect(() =>
+      assertLiveOnMain("local", repo("feature", { origin: false }).dir),
+    ).not.toThrow();
   });
 });

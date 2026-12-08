@@ -210,7 +210,9 @@ export function parseTarget(
   };
 }
 
-/** Live runs only from a checkout on main, with every migration committed. */
+/** Live runs only from a checkout on main, with every migration committed,
+ * at exactly origin/main: it fetches origin's main first, so a checkout that
+ * is ahead of origin or behind it is refused (Fable's review of PR 158, A). */
 export function assertLiveOnMain(target: TargetName, repoRoot: string): void {
   if (target !== "live") return;
   let branch = "";
@@ -243,5 +245,26 @@ export function assertLiveOnMain(target: TargetName, repoRoot: string): void {
   if (dirty)
     throw new Error(
       `refused: live runs only from main with every migration committed; not committed:\n${dirty}`,
+    );
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: "pipe" }).trim();
+  try {
+    git("fetch", "--quiet", "origin", "main");
+  } catch (e) {
+    throw new Error(
+      `refused: live runs only at origin/main, and \`git fetch origin main\` failed: ${(e as { stderr?: string }).stderr?.trim() || (e as Error).message}`,
+    );
+  }
+  let head = "";
+  let remote = "";
+  try {
+    head = git("rev-parse", "--verify", "HEAD");
+    remote = git("rev-parse", "--verify", "refs/remotes/origin/main");
+  } catch {
+    throw new Error("refused: live runs only at origin/main, which this checkout cannot read");
+  }
+  if (head !== remote)
+    throw new Error(
+      `refused: live runs only at origin/main; this checkout's HEAD is ${head.slice(0, 12)}, origin/main is ${remote.slice(0, 12)} (pull or push first)`,
     );
 }
