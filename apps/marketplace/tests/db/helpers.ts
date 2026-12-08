@@ -145,7 +145,7 @@ export async function deleteTenant(tenantId: string | undefined) {
   // This checkout's local database container: on Supabase named after
   // project_id in supabase/config.toml (another checkout may run its own
   // beside it), on the new stack its Compose project's database service.
-  const container = NEW_STACK ? composeDbContainer() : supabaseDbContainer();
+  const container = dbContainer();
   const statements = [
     "begin;",
     "set local lock_timeout = '5s';",
@@ -176,6 +176,15 @@ export async function deleteTenant(tenantId: string | undefined) {
     child.stdin.end(statements);
   });
   if (failed) throw new Error(`deleteTenant ${tenantId}: ${failed}`);
+}
+
+/**
+ * This checkout's local database container: on Supabase named after
+ * project_id in supabase/config.toml (another checkout may run its own
+ * beside it), on the new stack its Compose project's database service.
+ */
+export function dbContainer(): string {
+  return NEW_STACK ? composeDbContainer() : supabaseDbContainer();
 }
 
 function supabaseDbContainer(): string {

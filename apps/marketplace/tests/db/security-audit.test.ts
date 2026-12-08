@@ -1,10 +1,9 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   anonClient,
   createUser,
+  dbContainer,
   deleteUser,
   seed,
   serviceClient,
@@ -23,18 +22,13 @@ import { exactlyOne } from "@mango/db/rows";
 const DENIED = "42501";
 const CHECK = "23514";
 
-/** SQL straight in this checkout's local database, as its superuser. */
+/** SQL straight in this checkout's local database, as its superuser (on either stack). */
 function psql(statements: string): Promise<{ out: string; failed: string }> {
-  const config = readFileSync(
-    fileURLToPath(new URL("../../../../supabase/config.toml", import.meta.url)),
-    "utf8",
-  );
-  const project = /^project_id\s*=\s*"([^"]+)"/m.exec(config)?.[1];
   return new Promise((resolve) => {
     const child = spawn("docker", [
       "exec",
       "-i",
-      `supabase_db_${project}`,
+      dbContainer(),
       "psql",
       "-U",
       "postgres",
