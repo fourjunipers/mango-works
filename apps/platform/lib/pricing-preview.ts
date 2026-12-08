@@ -11,7 +11,7 @@
 
 import type { BookingChannel } from "@mango/core/booking-rules";
 import { quote, type Quote } from "@mango/core/quote";
-import type { ChargeRules } from "@mango/core/rental-days";
+import type { ChargeRules, DayCounting } from "@mango/core/rental-days";
 import {
   RETURNING_DISCOUNT_ID,
   type DiscountDecision,
@@ -414,6 +414,7 @@ export function sampleSpan(
     | { by: "days"; pickup: LocalDateTime; days: number }
     | { by: "dates"; pickup: LocalDateTime; dropoff: LocalDateTime },
   timeZone: string,
+  _dayCounting: DayCounting = "periods_24h",
 ): { start: Date; end: Date } | null {
   const start = fromLocalInput(sample.pickup, timeZone);
   if (!start) return null;

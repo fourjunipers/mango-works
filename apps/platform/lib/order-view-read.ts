@@ -30,6 +30,7 @@
  * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
  * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
+import { DEFAULT_RULES } from "@mango/core/rental-days";
 import { isLate } from "./order-change-rules";
 import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
@@ -146,6 +147,11 @@ export type OrderViewRead = {
     note: string | null;
     periods: { unit?: string; count?: number } | null;
     void: boolean;
+    /**
+     * Not from order_view(): a late charge's hourly part-day, read from the
+     * line's stored snapshot beside it (lib/late-hours-data.ts, CR4).
+     */
+    late_hours?: { hours: number; hourly: number; capped: boolean; day_price: number } | null;
   }[];
   charges: {
     id: string;
@@ -812,6 +818,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
           }
         : null,
     noShowWaitMinutes: read.settings.no_show_wait_minutes ?? defaultNoShowWaitMinutes,
+    chargeRules: DEFAULT_RULES, // CR4 stub
     main,
     more,
     notes: o.notes,

@@ -6,6 +6,7 @@ import {
   type PricingDraft,
 } from "./pricing-form";
 import type { PricingInputs } from "./pricing-inputs";
+import { rentalDays } from "@mango/core/rental-days";
 import {
   draftRow,
   previewQuote,
@@ -359,5 +360,35 @@ describe("the Products list's price", () => {
       kind: "none",
     });
     expect(priceSummary(undefined)).toEqual({ kind: "none" });
+  });
+});
+
+describe("Check a price by number of days, on calendar days (CR4)", () => {
+  const counted = (days: number, dayCounting: "periods_24h" | "calendar_days", z = zone) => {
+    const s = sampleSpan({ by: "days", pickup: "2027-01-04T10:00", days }, z, dayCounting)!;
+    return rentalDays(s.start, s.end, { timeZone: z, rules: { dayCounting } });
+  };
+  it("7 days is 7 calendar days, not 8", () => {
+    expect(counted(7, "calendar_days")).toBe(7);
+  });
+  it("every count from 1 to 40 is itself, in both modes", () => {
+    for (let days = 1; days <= 40; days++) {
+      expect(counted(days, "calendar_days")).toBe(days);
+      expect(counted(days, "periods_24h")).toBe(days);
+    }
+  });
+  it("across a clock change and where the clocks skip midnight", () => {
+    for (const z of ["America/New_York", "America/Santiago", "Europe/London"])
+      for (const pickup of ["2027-03-13T10:00", "2027-09-04T10:00", "2027-10-30T10:00"])
+        for (const days of [1, 2, 7]) {
+          const s = sampleSpan({ by: "days", pickup, days }, z, "calendar_days")!;
+          expect(
+            rentalDays(s.start, s.end, { timeZone: z, rules: { dayCounting: "calendar_days" } }),
+          ).toBe(days);
+        }
+  });
+  it("on 24-hour periods the return is still the same time, days later", () => {
+    const s = sampleSpan({ by: "days", pickup: "2027-01-04T10:00", days: 7 }, zone)!;
+    expect(s.end.getTime() - s.start.getTime()).toBe(7 * 24 * 3600 * 1000);
   });
 });

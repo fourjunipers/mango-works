@@ -1,3 +1,4 @@
+import { DEFAULT_RULES } from "@mango/core/rental-days";
 /**
  * Sample orders for the order page's components (lib/order-view.ts), for
  * their tests and for looking at them before stage 9 connects real data.
@@ -93,7 +94,12 @@ const customers = {
   },
 } satisfies Record<string, CustomerView>;
 
-const noCancel = { cancel: null, noShowWaitMinutes: 60, returnLocationName: null };
+const noCancel = {
+  cancel: null,
+  noShowWaitMinutes: 60,
+  returnLocationName: null,
+  chargeRules: DEFAULT_RULES,
+};
 
 // ------------------------------------------------------------ 1. reserved
 
@@ -715,6 +721,7 @@ export const canceledOrder: OrderView = {
     credit: 60000,
   },
   noShowWaitMinutes: 60,
+  chargeRules: DEFAULT_RULES,
   main: { action: "restore", rentalId: null, productName: null },
   more: [{ action: "refund" }, { action: "write_off" }],
   notes: "Flight changed; may book again in January.",

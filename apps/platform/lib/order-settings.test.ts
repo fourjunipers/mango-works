@@ -26,6 +26,7 @@ function form(change: Record<string, string> = {}) {
     overdue_customer_days: "",
     end_of_rental_email: "on",
     archive_after_days: "7",
+    no_show_wait_minutes: "60",
     [orderField.swapOption("remainder")]: "on",
     [orderField.swapOption("prorated")]: "on",
     [orderField.swapOption("no_charge")]: "on",
@@ -74,13 +75,23 @@ describe("the fallbacks (charge rules CR2, plan §2.2)", () => {
 });
 
 /**
- * The defaults the form sends: every setting but the grace, which the form
- * no longer has (charge rules CR2, review B1: any grace above 0 makes the
- * shop's rules non-default, and until CR3 that refuses every priced charge;
- * CR4's settings card brings it back).
+ * The defaults the form sends: every setting but the grace, which lives on
+ * Settings › Pricing and tax's Charge rules card from CR4 (charge-rules-plan
+ * §3.3); the no-show wait takes its place here (Q3).
  */
-const { late_return_grace_minutes: _grace, ...formDefaults } =
-  defaultOrderSettings;
+const formDefaults = {
+  time_step_minutes: defaultOrderSettings.time_step_minutes,
+  overdue_alert_days: defaultOrderSettings.overdue_alert_days,
+  overdue_customer_days: defaultOrderSettings.overdue_customer_days,
+  end_of_rental_email: defaultOrderSettings.end_of_rental_email,
+  archive_after_days: defaultOrderSettings.archive_after_days,
+  no_show_wait_minutes: defaultNoShowWaitMinutes,
+  swap_options: defaultOrderSettings.swap_options,
+  swap_default: defaultOrderSettings.swap_default,
+  swap_keep_discount: defaultOrderSettings.swap_keep_discount,
+  leftover_options: defaultOrderSettings.leftover_options,
+  leftover_default: defaultOrderSettings.leftover_default,
+};
 
 describe("readOrderSettingsForm", () => {
   it("reads a full form into what save_order_settings() takes", () => {
@@ -88,7 +99,21 @@ describe("readOrderSettingsForm", () => {
     expect(read).toEqual({ ok: true, payload: formDefaults });
   });
 
-  it("never reads or sends a grace, whatever the form holds (until CR4)", () => {
+  it("reads the no-show wait, whole minutes from 0 to 1,440 (CR4)", () => {
+    for (const [typed, minutes] of [["0", 0], ["90", 90], ["1440", 1440]] as const) {
+      const read = readOrderSettingsForm(form({ no_show_wait_minutes: typed }));
+      expect(read.ok && read.payload.no_show_wait_minutes).toBe(minutes);
+    }
+    for (const typed of ["-1", "1441", "1.5", "", "x"])
+      expect(readOrderSettingsForm(form({ no_show_wait_minutes: typed }))).toEqual({
+        ok: false,
+        errors: { no_show_wait_minutes: "errors.noShowWait" },
+      });
+    expect(fieldOfSetting("no_show_wait_minutes")).toBe("no_show_wait_minutes");
+    expect(errorOfSetting("no_show_wait_minutes")).toBe("errors.noShowWait");
+  });
+
+  it("never reads or sends a grace: it is on the Charge rules card (CR4)", () => {
     for (const grace of ["30", "0", "x", ""]) {
       const read = readOrderSettingsForm(
         form({ late_return_grace_minutes: grace }),
@@ -254,7 +279,7 @@ describe("saveOrderSettings", () => {
       },
     ]);
   });
-  it("sends no grace, so the stored grace stays as it is (until CR4)", async () => {
+  it("sends no grace, so the card's grace stays as it is (CR4)", async () => {
     const { db, calls } = fakeDb({ data: { ok: true } });
     await saveOrderSettings(db, "t1", form({ late_return_grace_minutes: "30" }));
     const sent = (calls[0].args as { p_settings: Record<string, unknown> })

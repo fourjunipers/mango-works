@@ -2,10 +2,8 @@
  * Settings › Orders' form, rendered to HTML (no DOM test setup in
  * apps/platform: react-dom/server, as components/order/order-page.test.tsx).
  *
- * Charge rules CR2, review B1: the grace box is hidden until CR4's settings
- * card. Any grace above 0 makes the shop's charge rules non-default, and
- * until CR3 sends the rules with each charge, store_charges() refuses every
- * priced charge on such a shop (charge_rules_changed).
+ * Charge rules CR4: the grace moved to Settings › Pricing and tax's Charge
+ * rules card; Settings › Orders has the Moto Mangos no-show wait instead.
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
@@ -41,8 +39,8 @@ function render(graceMinutes: number) {
   );
 }
 
-describe("Settings › Orders until charge rules CR4", () => {
-  it("has no grace box, so the form sends no grace", () => {
+describe("Settings › Orders from charge rules CR4", () => {
+  it("has no grace box (it moved to the Charge rules card), so the form sends no grace", () => {
     for (const grace of [0, 30]) {
       const html = render(grace);
       expect(html).not.toContain('name="late_return_grace_minutes"');
@@ -56,7 +54,18 @@ describe("Settings › Orders until charge rules CR4", () => {
       "overdue_alert_days",
       "archive_after_days",
       "swap_default",
+      "no_show_wait_minutes",
     ])
       expect(html).toContain(`name="${name}"`);
+  });
+  it("shows the Moto Mangos no-show wait as its own setting", () => {
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+        <OrderSettingsForm slug="s" settings={{ ...defaultOrderSettings, no_show_wait_minutes: 45 }} />
+      </NextIntlClientProvider>,
+    );
+    expect(html).toContain('name="no_show_wait_minutes"');
+    expect(html).toContain('value="45"');
+    expect(html).toContain("Wait before a Moto Mangos no-show (minutes)");
   });
 });

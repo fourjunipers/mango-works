@@ -361,3 +361,14 @@ export function mergedCharge(
     lines: charges.flatMap((c) => c.lines),
   };
 }
+
+/**
+ * Fable's N9 (stub until CR4's build).
+ */
+export function waitsForTax(_input: {
+  taxAdded: boolean | undefined;
+  typed: number | null;
+  priced: boolean;
+}): boolean {
+  return false;
+}

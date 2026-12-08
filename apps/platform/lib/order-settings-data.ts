@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@mango/db/platform-server";
 import { exactlyOne } from "@mango/db/rows";
 import {
+  defaultNoShowWaitMinutes,
   defaultOrderSettings,
   staffPermissions,
   type OrderSettings,
@@ -26,7 +27,7 @@ export async function getOrderSettings(tenantId: string): Promise<{
       supabase
         .from("tenants")
         .select(
-          `time_step_minutes, late_return_grace_minutes, overdue_alert_days, overdue_customer_days, end_of_rental_email, archive_after_days, ${staffPermissions.join(", ")}`,
+          `time_step_minutes, late_return_grace_minutes, no_show_wait_minutes, overdue_alert_days, overdue_customer_days, end_of_rental_email, archive_after_days, ${staffPermissions.join(", ")}`,
         )
         .eq("id", tenantId),
     ),
@@ -50,6 +51,7 @@ export async function getOrderSettings(tenantId: string): Promise<{
       overdue_customer_days: row.overdue_customer_days as number[],
       end_of_rental_email: row.end_of_rental_email as boolean,
       archive_after_days: row.archive_after_days as number,
+      no_show_wait_minutes: (row.no_show_wait_minutes as number | undefined) ?? defaultNoShowWaitMinutes,
       swap_options: p.swap_options ?? defaultOrderSettings.swap_options,
       swap_default: p.swap_default ?? defaultOrderSettings.swap_default,
       swap_keep_discount:

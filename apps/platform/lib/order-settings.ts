@@ -40,6 +40,8 @@ export type OrderSettings = {
   overdue_customer_days: number[];
   end_of_rental_email: boolean;
   archive_after_days: number;
+  /** The Moto Mangos no-show wait (charge rules CR2, plan Q3). */
+  no_show_wait_minutes: number;
   swap_options: SwapChoice[];
   swap_default: SwapChoice;
   swap_keep_discount: boolean;
@@ -79,6 +81,7 @@ export const defaultOrderSettings: OrderSettings = {
   overdue_customer_days: [],
   end_of_rental_email: true,
   archive_after_days: 7,
+  no_show_wait_minutes: 60,
   swap_options: [...swapOptions],
   swap_default: "remainder",
   swap_keep_discount: true,
@@ -201,6 +204,7 @@ export function readOrderSettingsForm(
       overdue_customer_days: customerDays!,
       end_of_rental_email: get("end_of_rental_email") === "on",
       archive_after_days: archive!,
+      no_show_wait_minutes: defaultNoShowWaitMinutes, // CR4 stub
       swap_options: swaps,
       swap_default: swapDefault,
       swap_keep_discount: get("swap_keep_discount") === "on",

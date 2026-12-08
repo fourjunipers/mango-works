@@ -318,7 +318,10 @@ describe("the cancel dialog", () => {
       ["other", true],
     ]);
     expect(text(before)).toContain("10:30");
-    expect(text(before)).toContain("60 minutes' grace");
+    // The no-show wait is its own setting from charge rules CR2 (Q3): the
+    // words say "wait", not "grace" (CR4).
+    expect(text(before)).toContain("60 minutes' wait");
+    expect(text(before)).not.toContain("grace");
     const after = form({
       channel: "marketplace",
       pickupAt: motoMangosOrder.firstPickupAt,
@@ -503,5 +506,53 @@ describe("Deposit card test ids", () => {
     const ids = [...html.matchAll(/data-testid="(deposit-[^"]+)"/g)].map((m) => m[1]);
     expect(ids.length).toBeGreaterThanOrEqual(2);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("charge rules CR4 on the order page", () => {
+  const rulesLine = (order: OrderView, locale: "en" | "th" = "en") =>
+    text(part(render(<OrderPageView order={order} now={FIXTURE_NOW} />, locale), "charge-rules-line"));
+
+  it("says which rules the order was made with", () => {
+    expect(rulesLine(returnedOrder)).toContain("Charged by 24-hour periods");
+    expect(rulesLine(returnedOrder)).not.toContain("grace");
+    const order: OrderView = {
+      ...returnedOrder,
+      chargeRules: { dayCounting: "calendar_days", graceMinutes: 60, lateHourly: true },
+    };
+    expect(rulesLine(order)).toContain(
+      "Charged by calendar days, 60 min grace time, late hours by the hour",
+    );
+    expect(rulesLine(order, "th")).toContain("ตามวันปฏิทิน");
+  });
+
+  const lateLine = (lateHours: NonNullable<OrderView["rentals"][number]["lines"][number]["lateHours"]>) => {
+    const r = returnedOrder.rentals[0];
+    const order: OrderView = {
+      ...returnedOrder,
+      rentals: [
+        {
+          ...r,
+          lines: [
+            ...r.lines,
+            { ...r.lines[0], id: "lin-late", chargeId: "chg-late", amount: lateHours.capped ? lateHours.dayPrice : lateHours.hours * lateHours.hourly, lateHours },
+          ],
+        },
+        ...returnedOrder.rentals.slice(1),
+      ],
+    };
+    return text(part(render(<OrderLines order={order} />), "line-lin-late"));
+  };
+
+  it("words a late line charged by the hour", () => {
+    expect(lateLine({ hours: 3, hourly: 5000, capped: false, dayPrice: 30000 })).toContain(
+      "Late 3 hours at THB 50.00/hour",
+    );
+    expect(lateLine({ hours: 1, hourly: 5000, capped: false, dayPrice: 30000 })).toContain(
+      "Late 1 hour at THB 50.00/hour",
+    );
+    expect(lateLine({ hours: 9, hourly: 5000, capped: true, dayPrice: 30000 })).toContain(
+      "Late 9 hours, charged as one day (THB 300.00)",
+    );
   });
 });
