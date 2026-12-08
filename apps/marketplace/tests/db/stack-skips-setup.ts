@@ -7,12 +7,22 @@ import { beforeAll, beforeEach } from "vitest";
 import { onNewStack } from "@mango/db/testing";
 import { STACK_SKIPS } from "./stack-skips";
 
-type Named = { name: string; suite?: Named; tasks?: Named[]; type?: string };
+type Named = {
+  name: string;
+  suite?: Named;
+  tasks?: Named[];
+  type?: string;
+  filepath?: string;
+};
 
-/** "describe > ... > test", without the file. */
+/**
+ * "describe > ... > test", without the file. A top-level describe has no
+ * `suite` (vitest hangs it off `file`), so the walk stops at the file, not
+ * at the first task without a parent.
+ */
 export function fullName(task: Named): string {
   const names: string[] = [];
-  for (let t: Named | undefined = task; t && t.suite; t = t.suite)
+  for (let t: Named | undefined = task; t && t.filepath === undefined; t = t.suite)
     names.unshift(t.name);
   return names.join(" > ");
 }
