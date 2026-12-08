@@ -86,7 +86,7 @@ describe("Settings › Orders from charge rules CR4", () => {
   });
 });
 
-describe("Settings � Orders first save (issue 164)", () => {
+describe("Settings › Orders first save (issue 164)", () => {
   function ask(firstSave: boolean) {
     asked.length = 0;
     renderToStaticMarkup(
