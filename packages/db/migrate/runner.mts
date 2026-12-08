@@ -77,6 +77,13 @@ export type DatabaseState = {
   baselines: string[];
   /** Objects already in public, platform or platform_private (a baseline loads only where there are none). */
   objects: string[];
+  /**
+   * Default privileges (pg_default_acl, in any schema or none) that give a
+   * right to a role other than the entry's own owner and neon_superuser,
+   * one line per right: a baseline never loads under them (Fable's F1 on PR
+   * 166), because every object it makes would carry them.
+   */
+  defaultPrivileges: string[];
 };
 
 const HISTORY_DDL = `
@@ -212,6 +219,10 @@ export function planRun(
       refusals.push(
         `a baseline is loaded only into an empty database; this one already holds ${db.objects.slice(0, 5).join(", ")}${db.objects.length > 5 ? `, and ${db.objects.length - 5} more` : ""}`,
       );
+    if (db.defaultPrivileges.length)
+      refusals.push(
+        `a baseline is not loaded under default privileges that give rights to another role (every object it makes would carry them); this database has: ${db.defaultPrivileges.join("; ")}. Remove them (alter default privileges … revoke) and run again`,
+      );
     loadBaseline = baseline;
     const superseded = new Set(baseline.superseded.map((s) => s.version));
     for (const s of baseline.superseded) {
@@ -285,6 +296,7 @@ async function readState(c: pg.Client): Promise<DatabaseState> {
     target: null,
     baselines: [],
     objects: [],
+    defaultPrivileges: [],
   };
   if (t[0].applied)
     state.history = (
@@ -306,8 +318,8 @@ async function readState(c: pg.Client): Promise<DatabaseState> {
         )
       ).rows[0]?.name ?? null;
   // What a baseline would collide with: schemas platform and platform_private,
-  // and any relation, function or type of our three schemas (not an
-  // extension's).
+  // and any relation, function, enum or domain of our three schemas (not an
+  // extension's; a table's own row type comes with its relation).
   state.objects = (
     await c.query<{ name: string }>(
       `select 'schema ' || nspname as name from pg_catalog.pg_namespace
@@ -322,9 +334,38 @@ async function readState(c: pg.Client): Promise<DatabaseState> {
          join pg_catalog.pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'platform', 'platform_private')
           and not exists (select from pg_catalog.pg_depend d where d.objid = p.oid and d.deptype = 'e')
+       union all
+       select 'type ' || n.nspname || '.' || t.typname from pg_catalog.pg_type t
+         join pg_catalog.pg_namespace n on n.oid = t.typnamespace
+        where n.nspname in ('public', 'platform', 'platform_private')
+          and t.typtype in ('e', 'd')
+          and not exists (select from pg_catalog.pg_depend d where d.objid = t.oid and d.deptype = 'e')
        order by 1`,
     )
   ).rows.map((r) => r.name);
+  // F1: every default privilege, whatever its schema (none: every schema),
+  // that gives a right to anyone but the entry's own role and
+  // neon_superuser (Neon's own entries give it rights; PUBLIC counts as
+  // another role).
+  state.defaultPrivileges = (
+    await c.query<{ line: string }>(
+      `select pg_catalog.pg_get_userbyid(d.defaclrole)
+              || case when d.defaclnamespace = 0 then ' in every schema'
+                      else ' in schema ' || n.nspname end
+              || ' on ' || case d.defaclobjtype when 'r' then 'tables' when 'S' then 'sequences'
+                                                when 'f' then 'functions' when 'T' then 'types'
+                                                when 'n' then 'schemas' else d.defaclobjtype::text end
+              || ': ' || a.privilege_type || ' to '
+              || case when a.grantee = 0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+              || case when a.is_grantable then ' with grant option' else '' end as line
+         from pg_catalog.pg_default_acl d
+         left join pg_catalog.pg_namespace n on n.oid = d.defaclnamespace,
+              pg_catalog.aclexplode(d.defaclacl) a
+        where a.grantee <> d.defaclrole
+          and (a.grantee = 0 or pg_catalog.pg_get_userbyid(a.grantee) <> 'neon_superuser')
+        order by 1`,
+    )
+  ).rows.map((r) => r.line);
   return state;
 }
 
@@ -481,7 +522,14 @@ async function runInner(opts: RunOptions): Promise<RunResult> {
       }
     } catch (e) {
       // What committed before the failure is kept; bring the cache up to it.
-      if (result.applied.length || result.baselineLoaded)
+      // A step that ended the runner's transaction (D) may have committed
+      // part of itself under it, with no history row: refresh for that too
+      // (Fable's L2 on PR 166).
+      if (
+        result.applied.length ||
+        result.baselineLoaded ||
+        e instanceof TransactionChanged
+      )
         await refresh().catch(() => {});
       throw e;
     }
