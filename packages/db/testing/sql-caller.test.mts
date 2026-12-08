@@ -103,6 +103,30 @@ describe("asStackCaller", () => {
     );
   });
 
+  it("a member's claims set for the session and a call on its own (the race files): the call runs in a transaction of its own as platform_server, and nothing is left set", () => {
+    const session = `select set_config('request.jwt.claims', '${MEMBER}', false);`;
+    const out = asStackCaller(`${session}\n${CALL}\nselect 1;`, true);
+    expect(lines(out)).toEqual([
+      session,
+      "\\o /dev/null",
+      "begin;",
+      `set local request.jwt.claims = '${SERVER}';`,
+      "set local role platform_server;",
+      "\\o",
+      CALL,
+      "\\o /dev/null",
+      "commit;",
+      "\\o",
+      "select 1;",
+    ]);
+    // A later transaction starts with the session's claims: still a member.
+    const two = asStackCaller(`${session}\nbegin;\nset local role authenticated;\n${CALL}\ncommit;`, true);
+    expect(lines(two)).toContain("set local role platform_server;");
+    // Service-role claims for the session: left as written.
+    const service = `select set_config('request.jwt.claims', '{"role":"service_role"}', false);\n${CALL}`;
+    expect(asStackCaller(service, true)).toBe(service);
+  });
+
   it("a call as service_role, anon, platform_server or the plain superuser is left as written", () => {
     for (const prefix of [
       `select set_config('request.jwt.claims', '{"role":"service_role"}', true);\nset local role service_role;`,
@@ -168,6 +192,18 @@ describe("asStackCaller", () => {
 
     it("a member's call outside a transaction", () =>
       refuses(`${asMember}\n${CALL}`, /outside a transaction/));
+
+    it("claims set for the session inside a transaction", () =>
+      refuses(
+        `begin;\nselect set_config('request.jwt.claims', '${MEMBER}', false);\n${CALL}\ncommit;`,
+        /for the session inside a transaction/,
+      ));
+
+    it("set local role outside a transaction", () =>
+      refuses(
+        `select set_config('request.jwt.claims', '${MEMBER}', false);\nset local role authenticated;\n${CALL}`,
+        /outside a transaction/,
+      ));
 
     it("a session-level role", () =>
       refuses(`begin;\nset role authenticated;\n${CALL}\ncommit;`, /session-level role/));

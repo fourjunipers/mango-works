@@ -175,23 +175,29 @@ type State = {
   /** The claims text, as set; null: none; UNKNOWN: set some way not read. */
   claims: string | null | typeof UNKNOWN;
 };
-const fresh = (inTransaction: boolean): State => ({ inTransaction, role: null, claims: null });
 
 const sqlText = (s: string) => `'${s.replaceAll("'", "''")}'`;
 
-/** The claims a set_config() or a `set local` of request.jwt.claims sets, if it does. */
-function claimsSet(piece: Piece): string | null | typeof UNKNOWN | undefined {
+/**
+ * The claims a set_config() or a `set` of request.jwt.claims sets, if it
+ * does, and whether for the transaction (`local`) or the session.
+ */
+function claimsSet(
+  piece: Piece,
+): { value: string; local: boolean } | typeof UNKNOWN | undefined {
   if (!piece.text.includes("request.jwt.claims")) return undefined;
   const call =
-    /^\s*select\s+set_config\(\s*'request\.jwt\.claims'\s*,\s*'((?:[^']|'')*)'\s*,\s*true\s*\)\s*;?\s*$/i.exec(
+    /^\s*select\s+set_config\(\s*'request\.jwt\.claims'\s*,\s*'((?:[^']|'')*)'\s*,\s*(true|false)\s*\)\s*;?\s*$/i.exec(
       stripComments(piece.text),
     );
-  if (call) return call[1].replaceAll("''", "'");
+  if (call)
+    return { value: call[1].replaceAll("''", "'"), local: call[2].toLowerCase() === "true" };
   const set =
-    /^\s*set\s+local\s+request\.jwt\.claims\s*(?:=|to)\s*'((?:[^']|'')*)'\s*;?\s*$/i.exec(
+    /^\s*set\s+(local\s+|session\s+)?request\.jwt\.claims\s*(?:=|to)\s*'((?:[^']|'')*)'\s*;?\s*$/i.exec(
       stripComments(piece.text),
     );
-  if (set) return set[1].replaceAll("''", "'");
+  if (set)
+    return { value: set[2].replaceAll("''", "'"), local: /^local/i.test(set[1] ?? "") };
   return UNKNOWN;
 }
 
@@ -220,6 +226,14 @@ export function asStackCaller(script: string, newStack: boolean): string {
       unsure("a call is not written as platform.<name>(");
   }
 
+  // Claims set for the session (set_config(..., false) outside a
+  // transaction): what every transaction starts with.
+  let sessionClaims: string | null = null;
+  const fresh = (inTransaction: boolean): State => ({
+    inTransaction,
+    role: null,
+    claims: sessionClaims,
+  });
   let state = fresh(false);
   const savepoints: { name: string; state: State }[] = [];
   let out = "";
@@ -249,6 +263,8 @@ export function asStackCaller(script: string, newStack: boolean): string {
       if (at !== -1) savepoints.length = at;
     } else if ((m = /^set local role ("[^"]+"|\w+)/.exec(code))) {
       if (isCall) unsure("one statement both sets the role and calls");
+      if (!state.inTransaction)
+        unsure("it uses set local outside a transaction (where it does nothing)");
       state.role = m[1] === "none" ? null : m[1].replaceAll('"', "");
     } else if (/^reset role\b/.test(code)) {
       state.role = null;
@@ -258,8 +274,14 @@ export function asStackCaller(script: string, newStack: boolean): string {
     const claims = claimsSet(p);
     if (claims !== undefined) {
       if (isCall) unsure("one statement both sets the claims and calls");
-      if (claims === UNKNOWN) unsure("it sets request.jwt.claims in a way not read here (not set_config(..., true) with a literal)");
-      state.claims = claims;
+      if (claims === UNKNOWN) unsure("it sets request.jwt.claims in a way not read here (not set_config() with a literal)");
+      const { value, local } = claims as { value: string; local: boolean };
+      if (local && !state.inTransaction)
+        unsure("it uses set local outside a transaction (where it does nothing)");
+      if (!local && state.inTransaction)
+        unsure("it sets request.jwt.claims for the session inside a transaction");
+      if (!local) sessionClaims = value;
+      state.claims = value;
     }
     if (!isCall) {
       out += p.text;
@@ -287,11 +309,21 @@ export function asStackCaller(script: string, newStack: boolean): string {
       out += p.text;
       continue;
     }
-    if (!state.inTransaction) unsure("the call is outside a transaction (set local would do nothing)");
     if (claimsText === null || parsed === null)
       unsure("it calls as authenticated with no claims");
     const server = JSON.stringify({ ...parsed, role: "platform_server" });
     const lead = /^\s*/.exec(p.text)![0];
+    if (!state.inTransaction) {
+      // A member's call on its own, with the claims set for the session (the
+      // race files): it runs in a transaction of its own, as it would have
+      // (one statement is one transaction), with the server's role and claims
+      // set local to it, so both are gone when it ends, committed or not.
+      out +=
+        `${lead}\n\\o /dev/null\nbegin;\nset local request.jwt.claims = ${sqlText(server)};\nset local role platform_server;\n\\o\n` +
+        p.text.slice(lead.length) +
+        `\n\\o /dev/null\ncommit;\n\\o\n`;
+      continue;
+    }
     out +=
       `${lead}\n\\o /dev/null\nset local request.jwt.claims = ${sqlText(server)};\nset local role platform_server;\n\\o\n` +
       p.text.slice(lead.length) +
