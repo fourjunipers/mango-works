@@ -48,10 +48,13 @@ $$;
 
 -- The login role may take each of them (PostgREST and the Data API run
 -- `set role` to the token's `role` claim). `authenticated` is granted to it
--- already: by Neon, or locally by local-roles.sh.
-grant anon to authenticator;
-grant service_role to authenticator;
-grant platform_server to authenticator;
+-- already: by Neon, or locally by local-roles.sh. Each membership says its
+-- options, so nothing depends on whether Neon's authenticator inherits: never
+-- inherited (authenticator gets a role's rights only by `set role`), set
+-- allowed. Run again, the grant sets the same options.
+grant anon to authenticator with inherit false, set true;
+grant service_role to authenticator with inherit false, set true;
+grant platform_server to authenticator with inherit false, set true;
 
 -- Schema `extensions`, as on Supabase (the review's F11), with PostGIS and
 -- pgcrypto in it. btree_gist and citext, which migrations created, come with

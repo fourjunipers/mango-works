@@ -16,5 +16,5 @@ psql -v ON_ERROR_STOP=1 -v pw="$AUTHENTICATOR_PASSWORD" \
 create role authenticator login noinherit nocreatedb nocreaterole nobypassrls password :'pw';
 alter role authenticator set statement_timeout = '8s';
 create role authenticated nologin noinherit nocreatedb nocreaterole nobypassrls;
-grant authenticated to authenticator;
+grant authenticated to authenticator with inherit false, set true;
 SQL
