@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 import { PageHeader } from "@/components/page";
 import { requireArea } from "@/lib/access";
 import { getOrderSettings } from "@/lib/order-settings-data";
+import { getCurrencyLocked } from "@/lib/pricing-data";
+import { firstPricingSave } from "@/lib/pricing-settings";
 import { OrderSettingsForm, StaffPermissionsForm } from "./order-settings-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,15 +27,32 @@ export default async function OrderSettingsPage({
 }: PageProps<"/[tenant]/settings/orders">) {
   const { tenant: slug } = await params;
   const { membership } = await requireArea(slug, "settings");
-  const [t, read] = await Promise.all([
+  const { tenant } = membership;
+  const [t, tPricing, read, locked] = await Promise.all([
     getTranslations("Settings.orders"),
-    getOrderSettings(membership.tenant.id),
+    getTranslations("Settings.pricing"),
+    getOrderSettings(tenant.id),
+    getCurrencyLocked(tenant.id),
   ]);
+  const firstSave = firstPricingSave(read.hasPricingRow, locked);
   return (
     <>
       <PageHeader title={t("title")} intro={t("intro")} />
+      {firstSave && (
+        <p
+          role="note"
+          className="mb-6 max-w-3xl rounded-md border border-highlight-border bg-highlight p-3 text-sm text-highlight-foreground"
+        >
+          {tPricing("firstSaveNote", { currency: tenant.currency })}
+        </p>
+      )}
       <div className="max-w-3xl space-y-8">
-        <OrderSettingsForm slug={slug} settings={read.settings} />
+        <OrderSettingsForm
+          slug={slug}
+          currency={tenant.currency}
+          firstSave={firstSave}
+          settings={read.settings}
+        />
         <StaffPermissionsForm slug={slug} permissions={read.permissions} />
       </div>
     </>

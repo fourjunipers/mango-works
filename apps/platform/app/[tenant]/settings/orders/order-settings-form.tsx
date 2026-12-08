@@ -74,16 +74,24 @@ function CheckGroup({
  * Settings › Orders, the order settings (Phase 3 stage 10): one Save for
  * all of them, through save_order_settings(), which saves everything sent
  * or nothing. The grace is on the Charge rules card (Settings › Pricing
- * and tax) from charge rules CR4.
+ * and tax) from charge rules CR4. The swap and leftover choices live in the
+ * pricing settings row, so a first save here makes it and fixes the shop's
+ * currency: the form asks first (issue 164).
  */
 export function OrderSettingsForm({
   slug,
+  currency,
+  firstSave,
   settings,
 }: {
   slug: string;
+  currency: string;
+  /** No pricing settings row yet and the currency not yet fixed: ask before saving. */
+  firstSave: boolean;
   settings: OrderSettings;
 }) {
   const t = useTranslations("Settings.orders");
+  const tPricing = useTranslations("Settings.pricing");
   const tSwap = useTranslations("OrderChanges.swap.options");
   const tLeftover = useTranslations("OrderChanges.leftover");
   const errorText = useErrorText();
@@ -95,6 +103,9 @@ export function OrderSettingsForm({
       action={saveOrderSettingsAction}
       hidden={{ slug }}
       submitLabel={t("saveSettings")}
+      confirmIf={() =>
+        firstSave ? tPricing("firstSaveConfirm", { currency }) : undefined
+      }
       errorText={errorText}
       className="space-y-5"
     >

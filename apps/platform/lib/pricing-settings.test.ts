@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  firstPricingSave,
   parseRateBp,
   profileNameError,
   settingsDraft,
@@ -143,5 +144,14 @@ describe("tax profiles", () => {
     expect(usualTaxProfile("TH")).toEqual({ name: "VAT 7%", rateBp: 700 });
     expect(usualTaxProfile("VN")).toBeNull();
     expect(usualTaxProfile("JP")).toBeNull();
+  });
+});
+
+describe("firstPricingSave", () => {
+  it("is a first save only with no settings row and the currency not yet fixed", () => {
+    expect(firstPricingSave(false, false)).toBe(true);
+    expect(firstPricingSave(true, false)).toBe(false);
+    expect(firstPricingSave(false, true)).toBe(false);
+    expect(firstPricingSave(true, true)).toBe(false);
   });
 });
