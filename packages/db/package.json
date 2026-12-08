@@ -16,7 +16,8 @@
     "./public": "./src/public.ts",
     "./rows": "./src/rows.ts",
     "./server": "./src/server.ts",
-    "./testing": "./testing/stack.mts"
+    "./testing": "./testing/stack.mts",
+    "./testing/sql-caller": "./testing/sql-caller.mts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

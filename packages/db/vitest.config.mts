@@ -8,6 +8,7 @@ export default defineConfig({
       "src/**/*.test.ts",
       "migrate/**/*.test.mts",
       "baseline/**/*.test.mts",
+      "testing/**/*.test.mts",
     ],
     exclude: ["migrate/**/*.db.test.mts"],
     environment: "node",
