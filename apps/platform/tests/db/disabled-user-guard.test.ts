@@ -11,9 +11,10 @@
  * waiting for the wipe's lock on the profile landed once the wipe committed.
  *
  * The guard is one trigger function, platform_private.refuse_disabled_user():
- * before insert on public.shop_members, public.bookings and
- * platform.memberships, and before update on public.profiles. It refuses
- * with 42501 (`user_disabled`).
+ * before insert on public.shop_members, public.bookings,
+ * platform.memberships and public.reviews (whose user is the booking's
+ * customer), and before update on public.profiles. It refuses with 42501
+ * (`user_disabled`).
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -51,6 +52,7 @@ afterAll(async () => {
   const left = sql(`
     begin;
     set local session_replication_role = replica;
+    delete from public.reviews where booking_id in (select id from public.bookings where stripe_customer_id = 'cus_${tag}');
     delete from public.booking_events where booking_id in (select id from public.bookings where stripe_customer_id = 'cus_${tag}');
     delete from public.bookings where stripe_customer_id = 'cus_${tag}';
     delete from public.shop_invites where shop_id in (select id from public.shops where name like '%${tag}%');
@@ -165,6 +167,22 @@ const INSERTS: Record<string, (user: string) => string> = {
     values ('${shop.id}', '${user}', 'staff');`,
 };
 
+/** A returned Moto Mangos booking of the user's, tagged for clean-up; answers its id. */
+function returnedBooking(user: string): string {
+  return returned(`
+    insert into public.bookings (code, customer_id, shop_id, bike_model_id, start_at, end_at, mode,
+      delivery_fee, rental_total, rental_after_promo, fee, due_at_shop, status, stripe_customer_id)
+    values ('${code()}', '${user}', '${SHOP}', '${MODEL}', now() - interval '5 days', now() - interval '3 days',
+      'request', 0, 3000, 3000, 300, 2700, 'returned', 'cus_${tag}') returning id;
+  `);
+}
+
+/** The review of a booking: `rating` or "" when there is none. */
+const reviewOf = (booking: string) =>
+  sqlValue(
+    `select rating::text from public.reviews where booking_id = '${uuid(booking)}';`,
+  );
+
 // ---------------------------------------------------------------- the guard
 
 describe("platform_private.refuse_disabled_user(): the function and its triggers", () => {
@@ -181,7 +199,7 @@ describe("platform_private.refuse_disabled_user(): the function and its triggers
     ).toBe('true|search_path=""|false|false|false');
   });
 
-  it("is attached before insert on shop_members, bookings and memberships, and before update on profiles", () => {
+  it("is attached before insert on shop_members, bookings, memberships and reviews, and before update on profiles", () => {
     expect(
       sqlValue(`
         select string_agg(
@@ -196,7 +214,8 @@ describe("platform_private.refuse_disabled_user(): the function and its triggers
       `),
     ).toBe(
       "bookings before insert row, platform.memberships before insert row, " +
-        "profiles before update row, shop_members before insert row",
+        "profiles before update row, reviews before insert row, " +
+        "shop_members before insert row",
     );
   });
 });
@@ -266,6 +285,25 @@ describe("a wiped user with a token from before the delete", () => {
     ).toBe("0");
     expect(namedBy(user.id)).toBe("0 0 0");
     expect(profileOf(user.id)).toBe(WIPED);
+  });
+
+  it("can't review their returned booking, and nothing is written", async () => {
+    const user = await createUser("guard2b-review");
+    await giveHistory(user);
+    const booking = returnedBooking(user.id);
+    const { error: deleted } = await deleteAccount(user.id);
+    expect(deleted).toBeNull();
+    expect(ourRow(user.id)).toBe("<null>|true");
+    // shop_id and bike_model_id are filled from the booking by a trigger.
+    const { data, error } = await user.db
+      .schema("public")
+      .from("reviews")
+      .insert({ booking_id: booking, rating: 5 } as never)
+      .select("booking_id");
+    expect(error?.code).toBe("42501");
+    expect(error?.message).toContain("user_disabled");
+    expect(data).toBeNull();
+    expect(reviewOf(booking)).toBe("");
   });
 
   it("can't accept an invite, and the invite stays unused", async () => {
@@ -355,6 +393,28 @@ describe("the guard refuses nothing else", () => {
       ),
     ).toBe("0");
     expect(namedBy(user.id)).toBe("0 0 0");
+  });
+
+  it("a normal customer still reviews their returned booking", async () => {
+    const user = await createUser("guard2b-reviewer");
+    const booking = returnedBooking(user.id);
+    try {
+      const { error } = await user.db
+        .schema("public")
+        .from("reviews")
+        .insert({ booking_id: booking, rating: 4 } as never);
+      expect(error).toBeNull();
+      expect(reviewOf(booking)).toBe("4");
+    } finally {
+      sql(`
+        begin;
+        set local session_replication_role = replica;
+        delete from public.reviews where booking_id = '${booking}';
+        delete from public.bookings where id = '${booking}';
+        commit;
+      `);
+      await deleteAccount(user.id);
+    }
   });
 
   it("a normal user updates their profile, makes a shop and accepts an invite as before", async () => {
