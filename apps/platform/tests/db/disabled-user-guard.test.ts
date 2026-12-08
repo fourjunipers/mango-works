@@ -218,6 +218,39 @@ describe("a wiped user with a token from before the delete", () => {
     expect(profileOf(user.id)).toBe(WIPED);
   });
 
+  it("an update of their profile that waited while the wipe committed is refused, and writes nothing", async () => {
+    const user = await createUser("guard2b-profile-race");
+    await giveHistory(user);
+    const gate = await closedGate();
+    const marker = `wipe profile ${randomUUID().slice(0, 8)}`;
+    // The wipe, held open after its last write with the profile's row in hand.
+    const wipe = sqlBackground(`
+      begin;
+      delete from auth.users where id = '${user.id}';
+      ${gate.wait(marker)}
+      commit;
+    `);
+    await holding(marker, wipe);
+    // Through the API with the user's own token, as the gap would be used.
+    // A query builder sends nothing until it is awaited: .then() sends it now.
+    const update = user.db
+      .schema("public")
+      .from("profiles")
+      .update({ name: "Back Again", whatsapp: "+66811111111" })
+      .eq("id", user.id)
+      .select("id")
+      .then((answer) => answer);
+    await seenWaitingForLock(`UPDATE "public"."profiles"`);
+    await gate.open();
+    expect((await wipe).failed).toBe("");
+    const { data, error } = await update;
+    expect(error?.code).toBe("42501");
+    expect(error?.message).toContain("user_disabled");
+    expect(data).toBeNull();
+    expect(ourRow(user.id)).toBe("<null>|true");
+    expect(profileOf(user.id)).toBe(WIPED);
+  }, 60_000);
+
   it("can't make a shop with create_shop(), and nothing is written", async () => {
     const user = await wipedUser("guard2b-create");
     const { data, error } = await user.db
