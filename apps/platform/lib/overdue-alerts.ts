@@ -2,7 +2,8 @@
  * Late rentals on the Dashboard (Phase 3 stage 8; decision 28: overdue
  * alerts go to the Dashboard while emails are off). The read is
  * platform.overdue_alerts() (migration 20261205000100): rentals out past
- * their end plus the shop's grace, with whole days late counted in the
+ * their end plus each order's own grace (orders.charge_rules, charge rules
+ * CR2), with whole days late counted in the
  * place's own calendar. No customer and no money: everyone in the shop sees
  * the board.
  */

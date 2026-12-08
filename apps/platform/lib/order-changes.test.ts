@@ -16,7 +16,7 @@ import {
 
 const big = (n: number) => BigInt(n);
 
-describe("late or not (the shop's grace)", () => {
+describe("late or not (the order's grace)", () => {
   const end = new Date("2027-01-10T10:00:00Z");
   it("is late only after the end plus the grace", () => {
     expect(isLate(end, new Date("2027-01-10T10:59:00Z"), 60)).toBe(false);
