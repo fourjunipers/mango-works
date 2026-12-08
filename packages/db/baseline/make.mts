@@ -64,7 +64,16 @@ function args(argv: string[]) {
 function pgDump(r: Replay, args: string[]): string {
   return execFileSync(
     "docker",
-    ["exec", r.container, "pg_dump", "-U", "postgres", "-d", "postgres", ...args],
+    [
+      "exec",
+      r.container,
+      "pg_dump",
+      "-U",
+      "postgres",
+      "-d",
+      "postgres",
+      ...args,
+    ],
     { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
 }
@@ -126,7 +135,10 @@ async function referenceColumns(
 
 async function main() {
   const o = args(process.argv.slice(2));
-  const migrations = readFolder(join(REPO, "supabase/migrations"), "migrations");
+  const migrations = readFolder(
+    join(REPO, "supabase/migrations"),
+    "migrations",
+  );
   const newest = migrations.at(-1)!;
   const r = prepareReplay(o.projectId, o.portBase);
   if (!o.reuse) startReplay(r);

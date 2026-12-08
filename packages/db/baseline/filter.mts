@@ -15,7 +15,8 @@ export function splitDump(dump: string): {
   entries: Entry[];
   trailer: string;
 } {
-  if (dump.includes("\r")) throw new Error("the dump holds a CR: expected LF only");
+  if (dump.includes("\r"))
+    throw new Error("the dump holds a CR: expected LF only");
   const parts = dump.split(/(?=^--\n-- Name: )/m);
   const preamble = parts.shift() ?? "";
   const entries: Entry[] = [];
@@ -47,8 +48,11 @@ export function assertPlainSql(name: string, text: string): void {
   const psql = text.match(PSQL_LINE);
   if (psql) throw new Error(`${name}: a psql line: ${psql[0]}`);
   if (/^COPY\b[^\n]*\bFROM stdin;$/im.test(text))
-    throw new Error(`${name}: COPY … FROM stdin (dump the rows with --column-inserts)`);
-  if (text.includes("\r")) throw new Error(`${name}: a CR (the baseline is LF only)`);
+    throw new Error(
+      `${name}: COPY … FROM stdin (dump the rows with --column-inserts)`,
+    );
+  if (text.includes("\r"))
+    throw new Error(`${name}: a CR (the baseline is LF only)`);
 }
 
 /** What the baseline may never name, and where an entry may (NAMING_EXCEPTIONS). */
@@ -58,7 +62,10 @@ const FORBIDDEN: [RegExp, string][] = [
   [/\bcron\./, "cron."],
   [/\bvault\./, "vault."],
   [/\bsupabase_[a-z_]+\b/, "a supabase_ role"],
-  [/\b(?:TO|FROM|ROLE|OWNER TO|AUTHORIZATION)\s+"?postgres"?\b/i, "the postgres role"],
+  [
+    /\b(?:TO|FROM|ROLE|OWNER TO|AUTHORIZATION)\s+"?postgres"?\b/i,
+    "the postgres role",
+  ],
   [/\bcreate\s+extension\s+(?:if\s+not\s+exists\s+)?"?pg_cron/i, "pg_cron"],
 ];
 
@@ -101,7 +108,9 @@ export function filterSchemaDump(dump: string, banner: string): Filtered {
     if (/^Name: SCHEMA public; Type: ACL;/.test(e.header)) {
       const line = "GRANT USAGE ON SCHEMA public TO postgres;\n";
       if (!e.text.includes(line))
-        throw new Error("the public schema's grants have no grant to postgres: check the allow-list");
+        throw new Error(
+          "the public schema's grants have no grant to postgres: check the allow-list",
+        );
       kept.push({ header: e.header, text: e.text.replace(line, "") });
       dropped.push(`${e.header} (its line ${line.trim()})`);
       continue;
@@ -110,7 +119,9 @@ export function filterSchemaDump(dump: string, banner: string): Filtered {
   }
   const findings = namingFindings(kept);
   if (findings.length)
-    throw new Error(`the baseline would name what it must not:\n- ${findings.join("\n- ")}`);
+    throw new Error(
+      `the baseline would name what it must not:\n- ${findings.join("\n- ")}`,
+    );
   const sql =
     banner +
     stripPsql(preamble) +
@@ -130,7 +141,8 @@ export function filterRowsDump(
   let sql = stripPsql(dump);
   for (const [from, to] of Object.entries(rename)) {
     const re = new RegExp(`^INSERT INTO ${from.replace(".", "\\.")} `, "gm");
-    if (!re.test(sql)) throw new Error(`the rows dump has no insert into ${from}`);
+    if (!re.test(sql))
+      throw new Error(`the rows dump has no insert into ${from}`);
     sql = sql.replace(re, `INSERT INTO ${to} `);
   }
   sql = sql.replace(

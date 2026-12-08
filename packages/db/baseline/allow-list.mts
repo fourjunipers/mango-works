@@ -11,7 +11,8 @@ export type Allowed = { what: string; where: string; why: string };
 export const ALLOW_LIST: Allowed[] = [
   {
     what: "The four feeder triggers: on_auth_user_created, on_auth_user_email_changed, on_auth_user_deleted (auth.users) and on_auth_identity_created (auth.identities)",
-    where: "schema auth, outside the three dumped schemas: never in the baseline",
+    where:
+      "schema auth, outside the three dumped schemas: never in the baseline",
     why: "auth.users cannot exist on Neon (spike point 3). Their four functions (public.handle_new_user(), public.handle_user_email_change(), public.handle_line_identity(), platform_private.handle_auth_user_deleted()) stay, byte for byte, with no trigger: none names auth.*",
   },
   {
@@ -55,16 +56,20 @@ export const ALLOWED_MISSING_FUNCTIONS: string[] = [];
  * for byte. Matched against the dump's entry header ("Name: …; Type: …;
  * Schema: …").
  */
-export const NAMING_EXCEPTIONS: { entry: string; names: string; why: string }[] =
-  [
-    {
-      entry: "Name: TABLE users; Type: COMMENT; Schema: platform;",
-      names: "auth.",
-      why: "The table's comment says how Supabase keeps it filled (its feeder triggers on auth.users). A comment, not a reference",
-    },
-    {
-      entry: "Name: schedule_order_jobs(); Type: FUNCTION; Schema: platform_private;",
-      names: "cron.",
-      why: "Calls cron.schedule() when run; nothing runs it on the new stack. Stage 7 may run it on live once pg_cron exists. Kept so its md5 is Supabase's",
-    },
-  ];
+export const NAMING_EXCEPTIONS: {
+  entry: string;
+  names: string;
+  why: string;
+}[] = [
+  {
+    entry: "Name: TABLE users; Type: COMMENT; Schema: platform;",
+    names: "auth.",
+    why: "The table's comment says how Supabase keeps it filled (its feeder triggers on auth.users). A comment, not a reference",
+  },
+  {
+    entry:
+      "Name: schedule_order_jobs(); Type: FUNCTION; Schema: platform_private;",
+    names: "cron.",
+    why: "Calls cron.schedule() when run; nothing runs it on the new stack. Stage 7 may run it on live once pg_cron exists. Kept so its md5 is Supabase's",
+  },
+];
