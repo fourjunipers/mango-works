@@ -172,7 +172,11 @@ The booking as above, current status. The marketplace also needs, in the booking
 These are what the temporary implementation does today. Unit-tested TypeScript versions are in `packages/core` (`@mango/core`, named below); the SQL versions in `supabase/migrations/20261107000200_search.sql` follow them, and `apps/marketplace/tests/db/search.test.ts` checks both give the same answers.
 
 ### 4.1 Rental days (`packages/core/src/rental-days.ts`)
-Every started 24 hours is a day: `days = max(1, ceil((end − start) / 24 h))`. 10:00 Mon → 10:00 Tue is 1 day; → 10:00 Wed is 2 days; → 10:30 Tue is 2 days. There is no grace period on the price; the time a bike needs between rentals is the shop's buffer after return.
+Every started 24 hours is a day, **by default**: `days = max(1, ceil((end − start) / 24 h))`. 10:00 Mon → 10:00 Tue is 1 day; → 10:00 Wed is 2 days; → 10:30 Tue is 2 days. A shop can instead count **calendar days**: the pickup date and the return date each count, in the location's time zone (Mon 18:00 → Tue 09:00 is 2 days; a return at exactly 00:00 ends the day before). `rentalDays()` takes the shop's rules (`ChargeRules`, `packages/core/src/rental-days.ts`) and is still the only place a day is counted.
+
+**The grace is not part of a booking's price.** A booking or a quote never uses it. It applies only to a recorded return later than the booked end: a vehicle back within the shop's grace time (minutes, 0 by default) after the booked end, or after each later day boundary, pays nothing more. (The earlier text, "There is no grace period on the price", holds for bookings and quotes only.) The time a bike needs between rentals is still the shop's buffer after return.
+
+**Which rules a booking uses.** The shop's rules at the moment the order is made; the order keeps them (`orders.charge_rules`), and every later price of that order uses them, so a settings change never re-prices an existing order. Moto Mangos quotes use the shop's rules. Detail: `docs/platform/charge-rules-plan.md`.
 
 ### 4.2 Price for a number of days (`packages/core/src/pricing.ts`, `priceForDays`)
 - Each listing has a total for every length from 1 to 30 days. Shops enter anchors (1 and 30 days required, 7/14/21 optional); the days between are filled at equal steps, rounded to the nearest ฿10, and any single day can be edited by hand.

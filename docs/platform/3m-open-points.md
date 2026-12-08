@@ -18,7 +18,7 @@
 | --- | --- | --- | --- |
 | 1 | Request-to-book: statuses, accept, decline, timeouts | (a) `request_status` pending → accepted / declined / expired; expiry fixed at creation; accept runs `reserve_core` on the `requested` order | Medium |
 | 2 | Do pending requests count against the cap and the dates? | (a) A `requested` reservation with no block, counted by `marketplace_peaks()` only | Medium |
-| 3 | Who may cancel a Moto Mangos order, and when | (b) Customer through Moto Mangos; shop with a reason from a list, always counted as the shop's; system for unpaid fee, expiry. **No-show only after the pickup time (plus grace): decided by Mark, 26 Nov 2026** | Medium (no-show: decided) |
+| 3 | Who may cancel a Moto Mangos order, and when | (b) Customer through Moto Mangos; shop with a reason from a list, always counted as the shop's; system for unpaid fee, expiry. **No-show only after the pickup time (plus grace): decided by Mark, 26 Nov 2026** *Since charge rules CR2 this is the no-show wait (`tenants.no_show_wait_minutes`, 60 by default), not the late-return grace.* | Medium (no-show: decided) |
 | 4 | The fee on each kind of cancellation | (a) `fee-lifecycle.ts` as it stands, driven by `cancelled_by` + `cancel_reason`; two reasons added | High |
 | 5 | How the fee amount reaches the order's negative line | **Decided by Mark, 26 Nov 2026:** the server works out base and fee from one quote with the shared package; never from the browser or chosen by the caller; the database checks the line against the fee rule | Decided |
 | 6 **[added]** | The fee record and the order in one transaction | (a) `create_booking` writes the fee record in the same transaction | Medium |
@@ -109,7 +109,7 @@
 
 **Recommendation: (b)**, with (c) as a later addition if shops ask. A shop cancel and a decline both send `booking.cancelled` / `.declined` with `by = shop`.
 
-**No-show: decided by Mark, 26 Nov 2026.** On a Moto Mangos order a no-show can be marked **only after the pickup time has passed**: from the pickup time plus the shop's late-return grace (decision 21's 60 minutes by default), as recommended here. **This differs on purpose from the management platform**, where staff may mark a no-show on their own orders at any time (order screen prototype, answer 9). The difference exists because a Moto Mangos no-show keeps the renter's fee (point 4), so it must not be markable before the renter could have arrived. So the no-show check in the order functions depends on the channel: refused before pickup plus grace for `marketplace`, allowed at any time for every other channel.
+**No-show: decided by Mark, 26 Nov 2026.** On a Moto Mangos order a no-show can be marked **only after the pickup time has passed**: from the pickup time plus the shop's late-return grace (decision 21's 60 minutes by default), as recommended here. **This differs on purpose from the management platform**, where staff may mark a no-show on their own orders at any time (order screen prototype, answer 9). The difference exists because a Moto Mangos no-show keeps the renter's fee (point 4), so it must not be markable before the renter could have arrived. So the no-show check in the order functions depends on the channel: refused before pickup plus grace for `marketplace`, allowed at any time for every other channel. *Since charge rules CR2 this is the no-show wait (`tenants.no_show_wait_minutes`, 60 by default), not the late-return grace.*
 
 **Neon.** No change.
 
