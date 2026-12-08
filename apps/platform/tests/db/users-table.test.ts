@@ -641,6 +641,139 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
 
 // --------------------------------------------------------- tenant_members()
 
+// ------------------------------------------- the user-delete path (PR 2e)
+
+/**
+ * Every key that acts on delete (cascade, set null, set default) and that a
+ * user's delete reaches, following cascades from platform.users. The delete
+ * feeder (platform_private.handle_auth_user_deleted()) turns a key's refusal
+ * (23503) into a wipe and refuses on any other error, and Postgres runs a
+ * parent's key triggers in name order, which a dump and restore can change.
+ * So a key here whose action can raise something else (a trigger that
+ * refuses the update or delete) would make the answer depend on that order:
+ * found by PR 2e, where booking_events' set-null hit its append-only guard
+ * on the new stack before the bookings key refused. The catalog can't tell
+ * which triggers refuse, so the list is pinned, each key with why it is
+ * safe; a new one fails here until someone has thought about it.
+ */
+const ACTING_ON_USER_DELETE: Record<string, string> = {
+  "platform.memberships.memberships_user_id_fkey c -> platform.users":
+    "A last owner's guard raises, but the wipe deletes the same rows and raises too: refused either way",
+  "platform.platform_admins.platform_admins_user_id_fkey c -> platform.users":
+    "Its trigger only writes an event",
+  "profiles.profiles_id_fkey c -> platform.users":
+    "The profile goes with the user; what points at it is listed here too",
+  "shop_invites.shop_invites_created_by_fkey n -> profiles":
+    "No trigger on shop_invites, and the column is nullable",
+  "shop_invites.shop_invites_used_by_fkey n -> profiles":
+    "No trigger on shop_invites, and the column is nullable",
+  "shop_members.shop_members_user_id_fkey c -> profiles":
+    "A last owner's guard raises, but the wipe deletes the same rows and raises too: refused either way",
+};
+
+describe("the user-delete path does not depend on the order Postgres runs its keys (PR 2e)", () => {
+  it("every key that acts on delete, reached from platform.users by cascades, is one of the pinned list", () => {
+    const keys = sqlValue(`
+      with recursive reach(t) as (
+        select 'platform.users'::regclass::oid
+        union
+        select c.conrelid from pg_constraint c join reach r on c.confrelid = r.t
+        where c.contype = 'f' and c.confdeltype = 'c'
+      )
+      select coalesce(string_agg(c.conrelid::regclass::text || '.' || c.conname || ' '
+               || c.confdeltype::text || ' -> ' || c.confrelid::regclass::text, E'\\n'
+               order by c.conrelid::regclass::text collate "C", c.conname collate "C"), '')
+      from pg_constraint c
+      where c.contype = 'f' and c.confdeltype in ('c', 'n', 'd')
+        and c.confrelid in (select t from reach);`);
+    expect(keys.split("\n")).toEqual(
+      Object.keys(ACTING_ON_USER_DELETE).sort(),
+    );
+  });
+});
+
+describe("a wipe and booking events (PR 2e)", () => {
+  /** The actor of a booking event. */
+  const actorOf = (bookingId: string) =>
+    sqlValue(
+      `select coalesce(string_agg(coalesce(actor_id::text, '<null>'), ','), '') from public.booking_events where booking_id = '${uuid(bookingId)}' and actor_type = 'vendor';`,
+    );
+  const vendorEvent = (bookingId: string, actor: string) =>
+    sqlValue(`
+      insert into public.booking_events (booking_id, actor_type, actor_id, event)
+      values ('${uuid(bookingId)}', 'vendor', '${uuid(actor)}', 'confirmed');`);
+
+  it("a shop staff member who acted on booking events and has no bookings of their own is wiped and disabled; the events keep their actor; their shop access is gone", async () => {
+    const staff = await createUser("users2e-staff");
+    const customer = await createUser("users2e-customer");
+    const theirs = booking(customer.id, "returned");
+    sqlValue(`
+      insert into public.shop_members (shop_id, user_id, role)
+      values ('${SHOP}', '${staff.id}', 'staff') returning shop_id;`);
+    vendorEvent(theirs, staff.id);
+    try {
+      const { error } = await deleteAccount(staff.id);
+      expect(error).toBeNull();
+      expect(ourRow(staff.id)).toBe("<null>|true");
+      expect(profileOf(staff.id).split("|").slice(0, 4)).toEqual([
+        "<null>",
+        "<null>",
+        "<null>",
+        "<null>",
+      ]);
+      expect(actorOf(theirs)).toBe(staff.id);
+      expect(
+        sqlValue(
+          `select count(*) from public.shop_members where user_id = '${staff.id}';`,
+        ),
+      ).toBe("0");
+    } finally {
+      removeBookings([theirs]);
+      sql(`delete from public.shop_members where user_id = '${staff.id}';`);
+      await deleteAccount(customer.id);
+      await deleteAccount(staff.id);
+    }
+  });
+
+  it("a last Moto Mangos shop owner who also acted on booking events is refused, and nothing changes", async () => {
+    const owner = await createUser("users2e-last-owner");
+    const customer = await createUser("users2e-customer2");
+    const shopId = returned(`
+      insert into public.shops (name, slug)
+      values ('Shop 2e ${tag}', 'users2e-${tag}') returning id;
+    `);
+    sqlValue(`
+      insert into public.shop_members (shop_id, user_id, role)
+      values ('${shopId}', '${owner.id}', 'owner') returning shop_id;`);
+    const theirs = booking(customer.id, "returned");
+    vendorEvent(theirs, owner.id);
+    try {
+      const { error } = await deleteAccount(owner.id);
+      expect(error).not.toBeNull();
+      expect(authCount(owner.id)).toBe("1");
+      expect(ourRow(owner.id)).toBe(`${owner.email}|false`);
+      expect(profileOf(owner.id).split("|")[1]).toBe(owner.email);
+      expect(actorOf(theirs)).toBe(owner.id);
+      expect(
+        sqlValue(
+          `select count(*) from public.shop_members where shop_id = '${shopId}' and user_id = '${owner.id}';`,
+        ),
+      ).toBe("1");
+    } finally {
+      removeBookings([theirs]);
+      sql(`
+        begin;
+        set local session_replication_role = replica;
+        delete from public.shop_members where shop_id = '${shopId}';
+        delete from public.shops where id = '${shopId}';
+        commit;
+      `);
+      await deleteAccount(customer.id);
+      await deleteAccount(owner.id);
+    }
+  });
+});
+
 describe("platform.tenant_members() answers as before", () => {
   it("the same rows as the old query on auth.users, also when a profile has no email", async () => {
     const owner = shop.members.owner;
