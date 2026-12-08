@@ -297,6 +297,13 @@ describe("default privileges: new objects behave as on Supabase", () => {
     acl: d.acl,
   });
 
+  /** The same entries in one fixed order (by their JSON, code unit order). */
+  const bySet = <T,>(xs: T[]): T[] =>
+    [...xs].sort((a, b) => {
+      const [x, y] = [JSON.stringify(a), JSON.stringify(b)];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
   it("the default-privilege entries of the three schemas equal the replay's, apart from the six named", () => {
     const leftOut = (d: DefaultPrivilege) =>
       DEFAULT_PRIVILEGES_LEFT_OUT.some(
@@ -312,15 +319,18 @@ describe("default privileges: new objects behave as on Supabase", () => {
         ),
         JSON.stringify(x),
       ).toBe(true);
-    expect(loaded.defaultPrivileges.map(unowned)).toEqual(
-      REPLAY.defaultPrivileges.filter((d) => !leftOut(d)).map(unowned),
+    // Compared as sets: the catalog's `order by` follows the database's
+    // collation (the replay's en_US against the stack's C.UTF-8, PR 2e).
+    expect(bySet(loaded.defaultPrivileges.map(unowned))).toEqual(
+      bySet(REPLAY.defaultPrivileges.filter((d) => !leftOut(d)).map(unowned)),
     );
     // And they belong to the role that ran the runner.
     for (const d of loaded.defaultPrivileges) expect(d.owner).toBe("postgres");
   });
 
   it("a new table, sequence and function, made by the runner's role in public and platform, get what they get on the replay", async () => {
-    expect(await newObjectProbe(db.url)).toEqual(REPLAY.newObjects);
+    // As a set, for the same reason (the probe's `order by s, k, r`).
+    expect(bySet(await newObjectProbe(db.url))).toEqual(bySet(REPLAY.newObjects));
   });
 
   it("in platform, service_role may use a new table, sequence and function", async () => {
