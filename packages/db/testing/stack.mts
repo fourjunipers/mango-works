@@ -211,10 +211,15 @@ export function startRestProxy(
     }
     const headers: http.OutgoingHttpHeaders = { ...req.headers, host: target.host };
     delete headers.apikey;
+    // Hop-by-hop: each side of the proxy keeps its own connection.
+    delete headers.connection;
+    delete headers["keep-alive"];
     const upstream = http.request(
       {
         hostname: target.hostname,
         port: target.port,
+        // A fresh connection per request: never one PostgREST has closed.
+        agent: false,
         method: req.method,
         path: path.slice("/rest/v1".length) || "/",
         headers,
@@ -230,6 +235,9 @@ export function startRestProxy(
     });
     req.pipe(upstream);
   });
+  // The client closes its idle connections, never the proxy: Node's own 5 s
+  // would close one just as fetch reuses it (ECONNRESET in a long suite).
+  server.keepAliveTimeout = 0;
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(s.proxyPort, "127.0.0.1", () => resolve(server));
