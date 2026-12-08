@@ -294,6 +294,10 @@ export async function changeAccountEmail(id: string, email: string) {
  * For a test that counts a user's row there by SQL.
  */
 export const AUTH_USERS = NEW_STACK ? "test_auth.users" : "auth.users";
+/** The same for the sign-in server's identities table. */
+export const AUTH_IDENTITIES = NEW_STACK
+  ? "test_auth.identities"
+  : "auth.identities";
 
 /** An approved catalog entry to hang test models on; removed with removeCatalogEntry. */
 export async function createCatalogEntry(label: string): Promise<string> {
@@ -507,8 +511,7 @@ export function sqlAs(userId: string, statement: string) {
       "set local role authenticated;",
       statement,
       "commit;",
-    ].join("
-"),
+    ].join("\n"),
   );
 }
 
