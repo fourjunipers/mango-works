@@ -379,7 +379,7 @@ describe("the two tables: append-only for every role, read like prices, written 
     ).toBe(thb(300));
   });
 
-  it("the currency is held by the payments' own key, with no cascade; a row can't name another shop's order", async () => {
+  it("the currency is held by the payments' own key, with no cascade on update (it goes with the shop on delete); a row can't name another shop's order", async () => {
     const { out } = sql(`
       select conname || ' ' || confdeltype::text || ' ' || confupdtype::text
       from pg_constraint
@@ -387,7 +387,8 @@ describe("the two tables: append-only for every role, read like prices, written 
       order by conname;`);
     expect(out.split("\n")).toEqual([
       "payments_capture_fkey a a",
-      "payments_currency_fkey a a",
+      // Goes with the shop on delete (20261219000100); no action on update.
+      "payments_currency_fkey c a",
       "payments_deposit_source_fkey a a",
       "payments_order_fkey a a",
       // Who recorded it (Neon PR 2b): a key into platform.users, no action.

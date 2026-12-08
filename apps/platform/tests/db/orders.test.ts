@@ -1637,7 +1637,8 @@ describe("a shop's currency is held by its orders and charges (S8)", () => {
       expect(after.error).toBeNull();
       expect(after.data).toEqual([{ currency: "EUR" }]);
 
-      // No action on update and on delete, for all three.
+      // No action on update, for all three; on delete each goes with the
+      // shop, as its tenant_id key does (20261219000100).
       expect(
         sql(
           `select conname || ' ' || confupdtype::text || confdeltype::text from pg_constraint
@@ -1645,9 +1646,9 @@ describe("a shop's currency is held by its orders and charges (S8)", () => {
            order by 1;`,
         ).out.split("\n"),
       ).toEqual([
-        "order_charges_currency_fkey aa",
-        "order_lines_currency_fkey aa",
-        "orders_currency_fkey aa",
+        "order_charges_currency_fkey ac",
+        "order_lines_currency_fkey ac",
+        "orders_currency_fkey ac",
       ]);
     } finally {
       await deleteTenant(shop);
