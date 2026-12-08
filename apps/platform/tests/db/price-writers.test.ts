@@ -170,10 +170,18 @@ afterAll(async () => {
 
 describe("the 14 price-writing functions refuse the same callers on both stacks", () => {
   it("there are 14, each security definer, and on the new stack only platform_server and service_role may call them", () => {
+    // On Supabase platform_server does not exist (the new stack's bootstrap
+    // makes it; PR 2f makes it on Neon): nobody can call anything as it.
+    expect(
+      sqlValue(`select count(*) from pg_roles where rolname = 'platform_server';`),
+    ).toBe(NEW_STACK ? "1" : "0");
+    const server = NEW_STACK
+      ? `' platform_server:' || has_function_privilege('platform_server', p.oid, 'execute')`
+      : `' platform_server:false'`;
     const out = sqlValue(`
       select string_agg(p.proname || ' ' || p.prosecdef
                || ' authenticated:' || has_function_privilege('authenticated', p.oid, 'execute')
-               || ' platform_server:' || has_function_privilege('platform_server', p.oid, 'execute'),
+               || ${server},
              E'\\n' order by p.proname collate "C")
       from pg_proc p
       where p.pronamespace = 'platform'::regnamespace
