@@ -405,6 +405,40 @@
         "percentHelp": "Such as 10 or 12.5.",
         "rentals": "Completed rentals needed",
         "rentalsHelp": "How many rentals at this shop make a customer “returning”. Usually 1."
+      },
+      "chargeRules": {
+        "title": "Charge rules",
+        "intro": "How the time a vehicle is out turns into days to pay for. New bookings use these rules; a booking already made keeps the rules it was made with.",
+        "dayCounting": "Count days by",
+        "periods24h": "24-hour periods",
+        "periods24hHelp": "Every started 24 hours from pickup is a day. Mon 10:00 to Tue 10:00 is 1 day; to Tue 10:30 is 2 days.",
+        "calendarDays": "Calendar days",
+        "calendarDaysHelp": "The pickup day and the return day each count, whatever the time. Mon 18:00 to Tue 09:00 is 2 days.",
+        "grace": "Grace time on returns (minutes)",
+        "graceHelp": "A vehicle back within this time after its booked return time pays nothing more. Once a rental is charged by the day, the same grace applies each time a new day would start: that time on later days, or midnight if you count calendar days. Past the grace, the late time counts from when that day started. 0 means no grace time. The overdue alert waits for it too. 0 to 1,440.",
+        "lateHourly": "Charge late returns by the hour",
+        "lateHourlyHelp": "The last part of a day a vehicle is late is charged at the product’s hourly price, never more than the price of that full day.",
+        "lateHourlyNoPrice": "{count, plural, one {# product has no hourly price, so a late return of it is charged the full day.} other {# products have no hourly price, so a late return of them is charged the full day.}}",
+        "lateHourlyShortBookings": "An hourly price also prices bookings shorter than a day by the hour.",
+        "example": "Example at {day}/day and {hour}/hour, picked up Mon 10:00, due back Wed 10:00, returned Wed 13:00: {total}",
+        "newOrdersOnly": "A change applies to new orders only. Each order keeps the rules it was made with, and its later charges, extensions and late returns are priced by them.",
+        "save": "Save charge rules",
+        "errors": {
+          "grace": "Enter whole minutes from 0 to 1,440.",
+          "dayCounting": "Choose how days are counted.",
+          "ownerOrManager": "Only an owner or a manager can change the charge rules.",
+          "tryAgain": "Someone else is saving at the same moment. Nothing was saved: try again.",
+          "saveFailed": "Could not save. Nothing was changed: try again."
+        },
+        "history": {
+          "title": "Recent changes",
+          "dayCounting": "{who} set day counting to {value}",
+          "grace": "{who} set the grace time on returns to {minutes} minutes",
+          "lateHourlyOn": "{who} turned on hourly charging for late returns",
+          "lateHourlyOff": "{who} turned off hourly charging for late returns",
+          "system": "The system",
+          "formerMember": "Someone no longer in the team"
+        }
       }
     },
     "seasons": {
@@ -623,8 +657,8 @@
         "intro": "Applies to every new choice. Times already saved are kept as they are.",
         "step": "Time step for pickup and return times",
         "stepHelp": "Every date-and-time picker lists times this far apart: New order, the order page and the price checks.",
-        "grace": "Grace time for late returns (minutes)",
-        "graceHelp": "A vehicle back within this time after its return time has no late charge, and no overdue alert is sent. 0 to 1,440."
+        "noShowWait": "Wait before a Moto Mangos no-show (minutes)",
+        "noShowWaitHelp": "A Moto Mangos booking can be marked a no-show only once this time has passed after its pickup time. 0 to 1,440."
       },
       "alerts": {
         "title": "Overdue alerts and emails",
@@ -681,7 +715,8 @@
         "leftoverDefault": "The choice picked first must be one of those ticked.",
         "ownerOrManager": "Only an owner or a manager can change the order settings.",
         "tryAgain": "Someone else is saving at the same moment. Nothing was saved: try again.",
-        "saveFailed": "Could not save. Nothing was changed: try again."
+        "saveFailed": "Could not save. Nothing was changed: try again.",
+        "noShowWait": "Enter whole minutes from 0 to 1,440."
       }
     }
   },
@@ -2175,8 +2210,8 @@
         "other": "Other"
       },
       "noShowAnyTime": "The customer isn't coming or didn't come. Can be marked at any time, also before the pickup time.",
-      "noShowFrom": "On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' grace.",
-      "noShowNow": "The pickup time and its grace have passed.",
+      "noShowFrom": "On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' wait.",
+      "noShowNow": "The pickup time and the no-show wait have passed.",
       "note": "What happened",
       "byChoice": {
         "customer": "Customer",
@@ -2220,6 +2255,11 @@
     },
     "notes": {
       "title": "Notes"
+    },
+    "chargeRules": {
+      "line": "Charged by {rule}{grace, select, 0 {} other {, {grace} min grace time}}{hourly, select, true {, late hours by the hour} other {}}",
+      "periods_24h": "24-hour periods",
+      "calendar_days": "calendar days"
     }
   },
   "Emails": {
@@ -2240,7 +2280,7 @@
     "overdueStaff": {
       "subject": "Overdue: order #{number}, {days, plural, one {# day} other {# days}} late",
       "late": "Still out on order #{number}, due back at {endsAt}: {items}.",
-      "since": "Late since {overdueAt} (the end plus your grace time): {days, plural, one {# day} other {# days}}.",
+      "since": "Late since {overdueAt} (the end plus the order's grace time): {days, plural, one {# day} other {# days}}.",
       "action": "Open the order to call or message the customer."
     },
     "renewalReminder": {
@@ -2493,7 +2533,9 @@
         "price_change_restored": "Special price restored (early return undone)"
       },
       "returnedLateNothingToPay": "Returned late, nothing to pay",
-      "priceChangeKept": "Price change kept ({percent} off)"
+      "priceChangeKept": "Price change kept ({percent} off)",
+      "returnedLateFreeBooking": "Returned late, no late charge: carried from the free booking",
+      "returnedLateWaived": "Returned late, late charge waived"
     }
   },
   "NewOrderForm": {
@@ -2576,7 +2618,10 @@
       "changeReason": "Why it is changed",
       "lateBeforeTax": "Late charge before VAT",
       "changeAmountBeforeTax": "New late charge, before VAT",
-      "withTax": "{amount} before VAT comes to {total} with VAT."
+      "withTax": "{amount} before VAT comes to {total} with VAT.",
+      "lateHours": "Late {hours, plural, one {# hour} other {# hours}} at {hourly}/hour",
+      "lateHoursCapped": "Late {hours, plural, one {# hour} other {# hours}}, charged as one day ({amount})",
+      "withinGrace": "Within the grace time: no late charge."
     },
     "extend": {
       "title": "Extend {name}",
