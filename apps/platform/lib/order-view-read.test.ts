@@ -153,6 +153,53 @@ describe("displayStatus", () => {
   });
 });
 
+describe("orderViewFrom: charge rules CR4", () => {
+  it("the order's own rules, from orders.charge_rules; the default rules without them", () => {
+    const base = read();
+    expect(orderViewFrom(base, NOW).chargeRules).toEqual({
+      dayCounting: "periods_24h",
+      graceMinutes: 0,
+      lateHourly: false,
+    });
+    expect(
+      orderViewFrom(
+        {
+          ...base,
+          order: {
+            ...base.order,
+            charge_rules: { version: 1, day_counting: "calendar_days", grace_minutes: 60, late_hourly: true },
+          },
+          // The shop's grace today is not the order's.
+          settings: { late_return_grace_minutes: 15, time_step_minutes: 15 },
+        },
+        NOW,
+      ).chargeRules,
+    ).toEqual({ dayCounting: "calendar_days", graceMinutes: 60, lateHourly: true });
+  });
+
+  it("a late line's hourly part-day, from its stored snapshot", () => {
+    const view = orderViewFrom(
+      read({
+        lines: [
+          line("l1", "c1", "r1"),
+          line("l2", "c1", "r1", {
+            late_hours: { hours: 3, hourly: 5000, capped: false, day_price: 30000 },
+          }),
+        ],
+      }),
+      NOW,
+    );
+    const lines = view.rentals[0].lines;
+    expect(lines.find((l) => l.id === "l1")?.lateHours ?? null).toBeNull();
+    expect(lines.find((l) => l.id === "l2")?.lateHours).toEqual({
+      hours: 3,
+      hourly: 5000,
+      capped: false,
+      dayPrice: 30000,
+    });
+  });
+});
+
 describe("orderViewFrom", () => {
   it("the no-show wait comes from order_view()'s no_show_wait_minutes, 60 when the read has none (charge rules CR2)", () => {
     expect(

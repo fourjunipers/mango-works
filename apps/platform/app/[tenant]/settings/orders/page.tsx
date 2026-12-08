@@ -12,8 +12,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Settings › Orders (Phase 3 stage 10; plan §9, §3.6, §3.10, §9.1): the
- * time step every date-and-time picker follows, the late-return grace, the
- * overdue alert days for the shop and the customer, the end-of-rental
+ * time step every date-and-time picker follows, the Moto Mangos no-show
+ * wait (the late-return grace is on Settings › Pricing and tax's Charge
+ * rules card from charge rules CR4), the overdue alert days for the shop and the customer, the end-of-rental
  * email, when settled orders are archived, the swap and leftover choices,
  * and the six staff permissions. Owners and managers: anyone else is
  * answered "Page not found" (requireArea), and the database refuses them

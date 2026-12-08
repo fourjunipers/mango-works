@@ -245,6 +245,7 @@ function SubLine({
   rental: RentalView | null;
 }) {
   const t = useTranslations("OrderPage");
+  const tChanges = useTranslations("OrderChanges");
   const words = useChargeWords(f);
   const charge = order.charges.find((c) => c.id === l.chargeId);
   const chip = l.void
@@ -299,6 +300,20 @@ function SubLine({
         )}
       </span>
       <span className="col-span-2 row-start-2 text-xs text-muted-foreground @xl:col-span-1 @xl:row-start-auto">
+        {l.lateHours && (
+          <span className="mr-1" data-testid="late-hours">
+            {l.lateHours.capped
+              ? tChanges("return.lateHoursCapped", {
+                  hours: l.lateHours.hours,
+                  amount: f.money(l.lateHours.dayPrice),
+                })
+              : tChanges("return.lateHours", {
+                  hours: l.lateHours.hours,
+                  hourly: f.money(l.lateHours.hourly),
+                })}
+            {l.listPrice !== null && " · "}
+          </span>
+        )}
         {l.listPrice !== null && (
           <>
             {t.rich("lines.list", {

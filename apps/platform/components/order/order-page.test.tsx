@@ -24,6 +24,7 @@ import {
 import { CancelForm, type CancelFormProps } from "./cancel-dialog";
 import { DateTimePicker } from "./date-time-picker";
 import { DepositCard } from "./deposit-card";
+import { HistoryCard } from "./history-card";
 import { orderFormat } from "./format";
 import { OrderLines } from "./order-lines";
 import { OrderPageView } from "./order-page-view";
@@ -318,7 +319,10 @@ describe("the cancel dialog", () => {
       ["other", true],
     ]);
     expect(text(before)).toContain("10:30");
-    expect(text(before)).toContain("60 minutes' grace");
+    // The no-show wait is its own setting from charge rules CR2 (Q3): the
+    // words say "wait", not "grace" (CR4).
+    expect(text(before)).toContain("60 minutes' wait");
+    expect(text(before)).not.toContain("grace");
     const after = form({
       channel: "marketplace",
       pickupAt: motoMangosOrder.firstPickupAt,
@@ -503,5 +507,85 @@ describe("Deposit card test ids", () => {
     const ids = [...html.matchAll(/data-testid="(deposit-[^"]+)"/g)].map((m) => m[1]);
     expect(ids.length).toBeGreaterThanOrEqual(2);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("charge rules CR4 on the order page", () => {
+  const rulesLine = (order: OrderView, locale: "en" | "th" = "en") =>
+    text(part(render(<OrderPageView order={order} now={FIXTURE_NOW} />, locale), "charge-rules-line"));
+
+  it("says which rules the order was made with", () => {
+    expect(rulesLine(returnedOrder)).toContain("Charged by 24-hour periods");
+    expect(rulesLine(returnedOrder)).not.toContain("grace");
+    const order: OrderView = {
+      ...returnedOrder,
+      chargeRules: { dayCounting: "calendar_days", graceMinutes: 60, lateHourly: true },
+    };
+    expect(rulesLine(order)).toContain(
+      "Charged by calendar days, 60 min grace time, late hours by the hour",
+    );
+    expect(rulesLine(order, "th")).toContain("ตามวันปฏิทิน");
+  });
+
+  const lateLine = (lateHours: NonNullable<OrderView["rentals"][number]["lines"][number]["lateHours"]>) => {
+    const r = returnedOrder.rentals[0];
+    const order: OrderView = {
+      ...returnedOrder,
+      rentals: [
+        {
+          ...r,
+          lines: [
+            ...r.lines,
+            { ...r.lines[0], id: "lin-late", chargeId: "chg-late", amount: lateHours.capped ? lateHours.dayPrice : lateHours.hours * lateHours.hourly, lateHours },
+          ],
+        },
+        ...returnedOrder.rentals.slice(1),
+      ],
+    };
+    return text(part(render(<OrderLines order={order} />), "line-lin-late"));
+  };
+
+  it("words a late line charged by the hour", () => {
+    expect(lateLine({ hours: 3, hourly: 5000, capped: false, dayPrice: 30000 })).toContain(
+      "Late 3 hours at THB 50.00/hour",
+    );
+    expect(lateLine({ hours: 1, hourly: 5000, capped: false, dayPrice: 30000 })).toContain(
+      "Late 1 hour at THB 50.00/hour",
+    );
+    expect(lateLine({ hours: 9, hourly: 5000, capped: true, dayPrice: 30000 })).toContain(
+      "Late 9 hours, charged as one day (THB 300.00)",
+    );
+  });
+});
+
+describe("History: late returns (charge rules CR4)", () => {
+  const line = (detail: Record<string, unknown>, locale: "en" | "th" = "en") =>
+    text(
+      render(
+        <HistoryCard
+          events={[{ at: "2026-11-26T03:00:00Z", event: "return", by: "Nok", detail }]}
+          currency="THB"
+          timeZone="UTC"
+        />,
+        locale,
+      ),
+    );
+  it("a waived late charge says so, with its reason", () => {
+    const t = line({ late: true, waived: true, waive_reason: "Flat tyre on the way back" });
+    expect(t).toContain("Returned late, late charge waived");
+    expect(t).toContain("Flat tyre on the way back");
+  });
+  it("a free booking returned late says the late time was free too (decision H)", () => {
+    expect(line({ late: true, waived: false, with_money: false, free_booking: true })).toContain(
+      "Returned late, no late charge: carried from the free booking",
+    );
+    expect(line({ late: true, waived: false, with_money: false, free_booking: true }, "th")).toContain(
+      "ตามการจองที่ไม่มีค่าใช้จ่าย",
+    );
+  });
+  it("nothing to pay is still said as before", () => {
+    expect(line({ late: true, waived: false, with_money: false })).toContain(
+      "Returned late, nothing to pay",
+    );
   });
 });

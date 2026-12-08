@@ -1,3 +1,4 @@
+import type { FullChargeRules } from "@mango/core/rental-days";
 /**
  * The order page's view model (docs/phase-3-plan.md §9, §9.1, §9.2): exactly
  * what the page shows, and nothing it has to work out. Stage 9 fills it from
@@ -184,6 +185,21 @@ export type LineView = {
   void: boolean;
   /** When a swap or an early return closed this period. */
   closedAt: string | null;
+  /**
+   * A late charge's hourly part-day (charge-rules-plan §6.4), from the line's
+   * stored snapshot: "Late 3 hours at ฿50/hour". Absent on any other line.
+   */
+  lateHours?: LateHours | null;
+};
+
+/** The hourly part-day of a late charge's line, as its snapshot stored it. */
+export type LateHours = {
+  hours: number;
+  /** Minor units, one unit. */
+  hourly: number;
+  /** Charged as the whole day: `dayPrice`. */
+  capped: boolean;
+  dayPrice: number;
 };
 
 export type RentalView = {
@@ -482,6 +498,12 @@ export type OrderView = {
   cancel: CancelView | null;
   /** The shop's no-show wait (tenants.no_show_wait_minutes), for the Moto Mangos no-show rule. */
   noShowWaitMinutes: number;
+  /**
+   * The charge rules the order was made with (orders.charge_rules, fixed
+   * then; charge-rules-plan §7.1): the page's rule line. Never the shop's
+   * rules of today.
+   */
+  chargeRules: FullChargeRules;
   main: MainAction | null;
   more: MoreAction[];
   notes: string | null;

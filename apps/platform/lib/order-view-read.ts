@@ -146,6 +146,11 @@ export type OrderViewRead = {
     note: string | null;
     periods: { unit?: string; count?: number } | null;
     void: boolean;
+    /**
+     * Not from order_view(): a late charge's hourly part-day, read from the
+     * line's stored snapshot beside it (lib/late-hours-data.ts, CR4).
+     */
+    late_hours?: { hours: number; hourly: number; capped: boolean; day_price: number } | null;
   }[];
   charges: {
     id: string;
@@ -415,6 +420,14 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       overrideReason: l.override_reason,
       void: l.void,
       closedAt: l.closed_at,
+      lateHours: l.late_hours
+        ? {
+            hours: l.late_hours.hours,
+            hourly: l.late_hours.hourly,
+            capped: l.late_hours.capped,
+            dayPrice: l.late_hours.day_price,
+          }
+        : null,
     };
   };
 
@@ -812,6 +825,8 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
           }
         : null,
     noShowWaitMinutes: read.settings.no_show_wait_minutes ?? defaultNoShowWaitMinutes,
+    // The rules the order was made with, never the shop's of today (CR4).
+    chargeRules: rulesFromStored(read.order.charge_rules),
     main,
     more,
     notes: o.notes,

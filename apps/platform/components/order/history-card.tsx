@@ -88,8 +88,7 @@ export function HistoryCard({
           {[...events].reverse().map((e, i) => {
             const amount =
               typeof e.detail.amount === "number" ? e.detail.amount : null;
-            const reason =
-              text(e.detail.reason) ?? text(e.detail.waive_reason);
+            const reason = text(e.detail.reason) ?? text(e.detail.waive_reason);
             return (
               <li
                 key={`${e.at}-${i}`}
@@ -99,15 +98,28 @@ export function HistoryCard({
                 <span>
                   {e.event === "return" &&
                   e.detail.late === true &&
-                  e.detail.with_money === false
-                    ? t("returnedLateNothingToPay")
-                    : e.event === "price_change_kept" &&
-                        typeof e.detail.percent_bp === "number"
-                      ? // A change a re-price carried (review of PR 110, S1).
-                        t("priceChangeKept", { percent: f.percent(e.detail.percent_bp) })
-                      : isEvent(e.event)
-                      ? t(`event.${e.event}`)
-                      : e.event}
+                  e.detail.free_booking === true
+                    ? // Decision H: a free booking's late time is free too
+                      // (charge rules CR4). order_history() must pass
+                      // free_booking through for this line to show.
+                      t("returnedLateFreeBooking")
+                    : e.event === "return" &&
+                        e.detail.late === true &&
+                        e.detail.waived === true
+                      ? t("returnedLateWaived")
+                      : e.event === "return" &&
+                          e.detail.late === true &&
+                          e.detail.with_money === false
+                        ? t("returnedLateNothingToPay")
+                        : e.event === "price_change_kept" &&
+                            typeof e.detail.percent_bp === "number"
+                          ? // A change a re-price carried (review of PR 110, S1).
+                            t("priceChangeKept", {
+                              percent: f.percent(e.detail.percent_bp),
+                            })
+                          : isEvent(e.event)
+                            ? t(`event.${e.event}`)
+                            : e.event}
                   {amount !== null && ` · ${f.money(amount)}`}
                   {reason && (
                     <span className="text-muted-foreground"> · {reason}</span>

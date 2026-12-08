@@ -11,7 +11,8 @@
 
 import type { BookingChannel } from "@mango/core/booking-rules";
 import { quote, type Quote } from "@mango/core/quote";
-import type { ChargeRules } from "@mango/core/rental-days";
+import type { ChargeRules, DayCounting } from "@mango/core/rental-days";
+import { fromWallClock, startOfZonedDay } from "@mango/core/zoned";
 import {
   RETURNING_DISCOUNT_ID,
   type DiscountDecision,
@@ -407,13 +408,19 @@ export type LocalDateTime = string;
 /**
  * The sample rental's pickup and return. By number of days: from the pickup,
  * that many calendar days later at the same time on the shop's clock (so a
- * night when the clocks change is still one day). By dates: as typed.
+ * night when the clocks change is still one day). On calendar days
+ * (charge rules CR4) that would count one day more, since the pickup day and
+ * the return day each count: the return is then 00:00 at the end of the last
+ * day, so 7 days is Monday 10:00 to the next Monday 00:00 (Monday to Sunday,
+ * 7 dates), a 00:00 return ending the day before (charge-rules-plan §4.2).
+ * By dates: as typed.
  */
 export function sampleSpan(
   sample:
     | { by: "days"; pickup: LocalDateTime; days: number }
     | { by: "dates"; pickup: LocalDateTime; dropoff: LocalDateTime },
   timeZone: string,
+  dayCounting: DayCounting = "periods_24h",
 ): { start: Date; end: Date } | null {
   const start = fromLocalInput(sample.pickup, timeZone);
   if (!start) return null;
@@ -429,9 +436,15 @@ export function sampleSpan(
     sample.days,
   );
   const pad = (n: number) => String(n).padStart(2, "0");
-  const end = fromLocalInput(
-    `${date.year}-${pad(date.month)}-${pad(date.day)}T${match[4]}`,
-    timeZone,
-  );
-  return end ? { start, end } : null;
+  const day = `${date.year}-${pad(date.month)}-${pad(date.day)}`;
+  // On calendar days: the first instant of the day after the last one,
+  // which is 00:00 except where the clocks skip midnight.
+  const end =
+    dayCounting === "calendar_days"
+      ? startOfZonedDay(
+          fromWallClock(Date.parse(`${day}T12:00:00Z`), timeZone),
+          timeZone,
+        )
+      : fromLocalInput(`${day}T${match[4]}`, timeZone);
+  return end && end.getTime() > start.getTime() ? { start, end } : null;
 }

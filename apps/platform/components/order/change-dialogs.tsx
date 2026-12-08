@@ -46,6 +46,7 @@ import type {
 import {
   BACK_DATED_AFTER_MS,
   swapChoicesFor,
+  waitsForTax,
   type SwapOption,
 } from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
@@ -359,6 +360,29 @@ function lateOverrideOf(change: LateChange, currency: string): LateOverride | nu
   return { amount: minor, reason: change.reason };
 }
 
+/**
+ * How the vehicle's last part-day was charged, when the order's rules
+ * charge late hours by the hour (charge rules CR4): "Late 3 hours at
+ * ฿50/hour", or "Late 9 hours, charged as one day (฿300)".
+ */
+function LateHoursWords({
+  hours,
+  money,
+}: {
+  hours: LatePreview["hours"] | undefined;
+  money: (minor: number) => string;
+}) {
+  const t = useTranslations("OrderChanges");
+  if (!hours) return null;
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="late-hours">
+      {hours.capped
+        ? t("return.lateHoursCapped", { hours: hours.hours, amount: money(hours.dayPrice) })
+        : t("return.lateHours", { hours: hours.hours, hourly: money(hours.hourly) })}
+    </p>
+  );
+}
+
 function LateChangeFields({
   id,
   change,
@@ -522,12 +546,20 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
             ) : (
               !waive &&
               late.amount !== null && (
-                <Row label={t("return.lateCharge")} value={p.f.money(late.amount)} strong />
+                <>
+                  <Row label={t("return.lateCharge")} value={p.f.money(late.amount)} strong />
+                  <LateHoursWords hours={late.hours} money={p.f.money} />
+                </>
               )
             )}
           </>
         ) : (
-          <p>{t("return.onTime", { time: p.f.when(late.lateFrom) })}</p>
+          <>
+            {Date.parse(shownAt) > Date.parse(p.rental.returnAt) && (
+              <p data-testid="late-within-grace">{t("return.withinGrace")}</p>
+            )}
+            <p>{t("return.onTime", { time: p.f.when(late.lateFrom) })}</p>
+          </>
         )}
       </div>
       {late?.late && !nothingToPay && may.change_price && !waive && (
@@ -574,7 +606,12 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
           !late ||
           (waiving && why.trim() === "") ||
           (backDated && because.trim() === "") ||
-          override === "bad"
+          override === "bad" ||
+          waitsForTax({
+            taxAdded: late?.taxAdded,
+            typed,
+            priced: withTaxPreview.value !== null,
+          })
         }
         testId="return-confirm"
         onBack={p.onClose}
@@ -1126,7 +1163,12 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
             ) : (
               x.late &&
               x.amount !== null &&
-              !waive && <Row label={t("return.lateCharge")} value={p.f.money(x.amount)} />
+              !waive && (
+                <>
+                  <Row label={t("return.lateCharge")} value={p.f.money(x.amount)} />
+                  <LateHoursWords hours={x.hours} money={p.f.money} />
+                </>
+              )
             )}
             {x.difference !== null && (
               <Row label={t("editReturn.difference")} value={p.f.money(x.difference)} strong />
@@ -1139,7 +1181,15 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
         label={t("editReturn.confirm")}
         busy={p.busy}
         disabled={
-          !x || why.trim() === "" || (waiving && waiveWhy.trim() === "") || override === "bad"
+          !x ||
+          why.trim() === "" ||
+          (waiving && waiveWhy.trim() === "") ||
+          override === "bad" ||
+          waitsForTax({
+            taxAdded: x?.taxAdded,
+            typed,
+            priced: withTaxPreview.value !== null,
+          })
         }
         testId="edit-return-confirm"
         onBack={p.onClose}
@@ -1273,7 +1323,16 @@ function ChangeLateBody(p: Inner & { rental: RentalView }) {
       <Footer
         label={t("changeLate.confirm")}
         busy={p.busy}
-        disabled={!x || !y || bad || minor === null || (minor === 0 && why.trim() === "")}
+        disabled={
+          !x ||
+          !y ||
+          bad ||
+          minor === null ||
+          (minor === 0 && why.trim() === "") ||
+          // The typed amount's preview (its with-VAT line) is y itself: it
+          // is null while being priced, so Confirm waits for it (N9).
+          waitsForTax({ taxAdded: x?.taxAdded, typed: minor, priced: y !== undefined })
+        }
         testId="change-late-confirm"
         onBack={p.onClose}
         onConfirm={() =>

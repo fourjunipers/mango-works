@@ -12,7 +12,7 @@
  * read leaves out for mechanics and drivers.
  *
  * Late returns carry stage 8's overdue_alerts() facts when the rental is
- * past the shop's grace too: the whole days late, counted in the place's
+ * past the order's own grace too: the whole days late, counted in the place's
  * calendar. A return late but still inside the grace is on the board with
  * the time it was due (every overdue_alerts() rental is a late return here,
  * not the other way round).
@@ -107,7 +107,7 @@ export type BoardWords = {
 
 /**
  * How late a late return is: whole days late (overdue_alerts()), still
- * inside the shop's grace, or late with no day count; null for anything
+ * inside the order's own grace, or late with no day count; null for anything
  * that isn't a late return.
  */
 export type Lateness = { days: number } | "grace" | "late" | null;
