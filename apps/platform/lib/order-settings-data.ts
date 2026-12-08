@@ -18,6 +18,8 @@ import {
  * Nothing here writes (lib/order-settings-save.ts).
  */
 export async function getOrderSettings(tenantId: string): Promise<{
+  /** The shop has a pricing settings row (a first save has not happened). */
+  hasPricingRow: boolean;
   settings: OrderSettings;
   permissions: StaffPermissions;
 }> {
@@ -43,6 +45,7 @@ export async function getOrderSettings(tenantId: string): Promise<{
   const row = shop.data as unknown as Record<string, unknown>;
   const p = (pricing.data[0] ?? {}) as Partial<OrderSettings>;
   return {
+    hasPricingRow: pricing.data.length > 0,
     settings: {
       time_step_minutes:
         row.time_step_minutes as OrderSettings["time_step_minutes"],

@@ -15,7 +15,11 @@ import {
 } from "@/lib/pricing-data";
 import { suggestedStep } from "@/lib/pricing-form";
 import { canPricing } from "@/lib/pricing-permissions";
-import { settingsDraft, usualTaxProfile } from "@/lib/pricing-settings";
+import {
+  firstPricingSave,
+  settingsDraft,
+  usualTaxProfile,
+} from "@/lib/pricing-settings";
 import { minorDecimal } from "@/lib/money";
 import { getTaxProfileUses } from "@/lib/settings-data";
 import { PricingSettingsForm } from "./pricing-settings-form";
@@ -55,7 +59,7 @@ export default async function PricingSettingsPage({
       getMemberNames(tenant.id),
     ]);
   const settings = inputs.settings;
-  const firstSave = settings === null && !locked;
+  const firstSave = firstPricingSave(settings !== null, locked);
   const defaultStep = minorDecimal(
     suggestedStep(tenant.currency),
     tenant.currency,
@@ -91,6 +95,7 @@ export default async function PricingSettingsPage({
         rules={rules}
         withoutHourly={withoutHourly}
         history={history}
+        firstSave={firstSave}
         names={Object.fromEntries(names)}
         disabled={!canBooking(role, "order_settings")}
       />

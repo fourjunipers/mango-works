@@ -41,6 +41,16 @@ export type SettingsDraft = {
   returningRentals: string;
 };
 
+/**
+ * Whether a save here would be the shop's first: no pricing settings row yet
+ * and the currency not yet fixed by a price. That save makes the row, which
+ * fixes the shop's currency for good, so every form that can make it says so
+ * and asks first (Settings.pricing.firstSaveNote and firstSaveConfirm).
+ */
+export function firstPricingSave(hasSettingsRow: boolean, locked: boolean) {
+  return !hasSettingsRow && !locked;
+}
+
 /** The most completed rentals save_pricing_settings() takes. */
 export const MAX_RETURNING_RENTALS = 1000;
 
