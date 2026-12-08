@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | Orders, rentals, charges, lines, ledger, status machine, edits, rental changes, reads, jobs (Phase 3 stages 1 to 10 and follow-ups) | Built; migrations 1 to 12 on staging, 81/81; none on live | Used as they are; re-created only where §2 says |
 | Phase 3 stage 11 (Gantt) and stage 12 (customer coupons, wrap-up) | PR 113 open; stage 12 not opened | Needed first: stage 12 brings the demo seed in every status and the coupon form |
-| Charge rules (pickup-day and return-day) | Not planned (SPEC: "after Phase 3, before 3M"). **Now planned in [`docs/platform/charge-rules-plan.md`](platform/charge-rules-plan.md)** (draft 7, 6 Dec 2026, after Fable's design review and re-checks and Mark's decisions A to I): day counting, grace on return at the booked end and each later day boundary, hourly late charge, late charges carrying the booking's discount; fixed on each order | **Needed first** (Mark, 5 Dec 2026). 3M stage 3's pricing inputs carry the shop's rules and stage 6b prices with the order's (charge-rules plan §7.5) |
+| Charge rules (pickup-day and return-day) | **Built** (CR1 to CR4; docs in CR5). Planned in [`docs/platform/charge-rules-plan.md`](platform/charge-rules-plan.md) (Mark's decisions A to I): day counting, grace on return at the booked end and each later day boundary, hourly late charge, late charges carrying the booking's discount; fixed on each order | **Needed first** (Mark, 5 Dec 2026), now done. 3M stage 3's pricing inputs carry the shop's rules and stage 6b prices with the order's (charge-rules plan §7.5) |
 | Neon move | Spike done, Go (23 Nov 2026); stage 4a (`exactlyOne()`/`atMostOne()`) done; stages 2 to 9 not started | **Cutover done first** (decision 1). 3M is written for Neon (§6) |
 | `create_order` for `channel = marketplace` | Service role only; modes `instant` and `now`; listing rows `for no key update` after the product rows, with the cap counted by `marketplace_peaks()`; `request` refused as `invalid_request` ("3M"); an archived customer raises `customer_not_found` | `create_booking` sits on it (§4.3) |
 | `bookOnline()` in `@mango/booking` (decision 15) | Built (stage 2b). Its static test covers both apps and refuses a marketplace file that calls `create_order()` directly | The marketplace books only through it; the test is extended to `create_booking` (stage 4b) |
@@ -91,7 +91,7 @@ Accept line (SPEC): **search results identical before and after on a seeded data
 | A standard receipt from Mango Works for the fee, not a tax invoice | Decision 26; restated by Mark; Korn (K1) to confirm before the first real fee (Mark, 5 Dec 2026) | §3.7 |
 | A Moto Mangos order carries a negative `marketplace_fee` line, so it settles and auto-archives | Decision 38; way A of §3.4 unless Korn (K2) sees a tax reason against it; K2 a gate for stage 4a (Mark, 5 Dec 2026) | §3.4 |
 | The server works out the fee with the shared package; the database checks it | Mark, 26 Nov 2026 (point 5) | §3.3 |
-| No-show on a Moto Mangos order only from pickup plus grace | Mark, 26 Nov 2026; built in stage 4 | §5 |
+| No-show on a Moto Mangos order only from pickup plus the no-show wait (`tenants.no_show_wait_minutes`, 60 by default) | Mark, 26 Nov 2026; built in stage 4 | §5 |
 | Channel pricing; the renter pays the Moto Mangos price, also at the counter; no upward override at the counter | Mark, 1 Dec 2026 (point 10) | §3.2, §5 |
 | Every Moto Mangos booking pays the fee, through the shop's own link too; a stable link per shop | Mark, 18 and 26 Nov 2026 (point 11) | Stage 8 |
 | One fixed cancellation rule for Moto Mangos; a shop's cancellation-fee setting never applies | Payments-design decision 14 | §3.6 |
@@ -296,7 +296,7 @@ The fee is fixed by what the customer booked, when they booked (Mark, 5 Dec 2026
 | Event | Fee |
 | --- | --- |
 | Customer cancels more than 3 days (calendar, pickup's clock time) before pickup | Not charged, or refunded in full |
-| Customer cancels within 3 days; no-show (after pickup plus grace) | Kept |
+| Customer cancels within 3 days; no-show (after pickup plus the no-show wait) | Kept |
 | Shop declines, request expires, shop cancels | Not charged, or refunded in full |
 | Fee unpaid at the deadline (2 days before pickup) | `cancel_unpaid_booking` cancels it (`system`, `fee_unpaid`); nothing charged |
 | A second unpaid booking for overlapping dates, found after the booking | Cancelled by the system (`duplicate_unpaid`); nothing charged |
@@ -513,7 +513,7 @@ If the change can't be made at once only for want of a unit or room under the in
 | --- | --- | --- | --- |
 | `accept_request`, `decline_request`, `accept_date_change`, `decline_date_change` | New | Members (`request` rule) and the server | Request declined: not charged or refunded; date change declined: unchanged |
 | `cancel_order` | Server only (members `not_allowed`) | Members too, with a reason from a list, **always recorded `cancelled_by = shop`**; the server for the customer (`cancel_booking`) and the system (`cancel_unpaid_booking`) | Per §3.6 |
-| No-show | From pickup plus grace (built) | Unchanged | Kept |
+| No-show | From pickup plus the no-show wait (built) | Unchanged | Kept |
 | `save_order`, `change_rental_dates`, `swap_order_coupon` | Members refused (`channel`); server allowed | **Refused for everyone**, `marketplace_order`. **Dates change only through the renter's path** (§4.8): `change_booking_dates`, and the shop's `accept_date_change` / `decline_date_change` for a date-change request | A renter's date change before the fee is charged re-works it |
 | `cancel_rental` | Members refused (`cancel`); server allowed | **Refused for everyone**, `marketplace_order` | — |
 | `unreserve_order` | Members refused; server allowed | **Refused for everyone**, `marketplace_order` | — |

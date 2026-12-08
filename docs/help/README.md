@@ -70,6 +70,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 - [Take a payment on an order](en/orders/take-a-payment.md)
 - [Refund or write off an order's credit](en/orders/refund-or-write-off-credit.md)
+- [Change a late charge](en/orders/change-a-late-charge.md): lower it or waive it, the return time stays
 
 ### Products and prices (`en/products`)
 
@@ -104,6 +105,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Switch coupons on or off for the shop](en/pricing-settings/accept-coupons.md)
 - [Set up the returning-customer discount](en/pricing-settings/returning-customer-discount.md)
 - [Offer extras with every vehicle](en/pricing-settings/extras-for-every-vehicle.md)
+- [Set the charge rules](en/pricing-settings/charge-rules.md): how days are counted, the grace time, late hours by the hour
 
 ### Seasons (`en/seasons`)
 
