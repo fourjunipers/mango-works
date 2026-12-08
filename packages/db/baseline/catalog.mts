@@ -86,7 +86,11 @@ export async function snapshot(
           and not exists (select from pg_catalog.pg_depend d where d.objid = c.oid and d.deptype = 'e')
         union all
        select n.nspname || '.' || c.relname,
-              'column ' || a.attnum || ' ' || a.attname || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod)
+              -- The column's place among the table's columns, not attnum: a
+              -- dropped column leaves a gap in attnum on a replay, and none
+              -- on a table made in one statement.
+              'column ' || pg_catalog.row_number() over (partition by a.attrelid order by a.attnum)
+                || ' ' || a.attname || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod)
                 || case when a.attnotnull then ' not null' else '' end
                 || coalesce(' default ' || pg_catalog.pg_get_expr(d.adbin, d.adrelid), '')
                 || case when a.attidentity <> '' then ' identity ' || a.attidentity::text else '' end
@@ -119,8 +123,9 @@ export async function snapshot(
         union all
        select n.nspname || '.' || c.relname,
               'policy ' || p.polname || ' ' || p.polcmd::text || ' ' || case when p.polpermissive then 'permissive' else 'restrictive' end
-                || ' to ' || coalesce((select pg_catalog.string_agg(case when r = 0 then 'public' else pg_catalog.pg_get_userbyid(r)::text end, ',' order by 1)
-                                         from pg_catalog.unnest(p.polroles) r), '')
+                || ' to ' || coalesce((select pg_catalog.string_agg(x.name, ',' order by x.name)
+                                         from (select case when r = 0 then 'public' else pg_catalog.pg_get_userbyid(r)::text end as name
+                                                 from pg_catalog.unnest(p.polroles) r) x), '')
                 || coalesce(' using (' || pg_catalog.pg_get_expr(p.polqual, p.polrelid) || ')', '')
                 || coalesce(' check (' || pg_catalog.pg_get_expr(p.polwithcheck, p.polrelid) || ')', '')
          from pg_catalog.pg_policy p

@@ -47,8 +47,41 @@ export const ALLOW_LIST: Allowed[] = [
   },
 ];
 
-/** Object names left out of the comparison of functions, relations and grants: none. */
-export const ALLOWED_MISSING_FUNCTIONS: string[] = [];
+/**
+ * Catalog lines that print differently on the new stack although the rule is
+ * the same, each with its reason: the stack tests accept exactly these.
+ */
+export const PRINTED_DIFFERENTLY: {
+  relation: string;
+  replay: string;
+  stack: string;
+  why: string;
+}[] = [
+  {
+    relation: "platform.price_rules",
+    replay:
+      "constraint price_rules_adjust_bp_check CHECK ((((adjust_bp >= '-9999'::integer) AND (adjust_bp <= 100000)) AND (adjust_bp <> 0)))",
+    stack:
+      "constraint price_rules_adjust_bp_check CHECK (((adjust_bp >= '-9999'::integer) AND (adjust_bp <= 100000) AND (adjust_bp <> 0)))",
+    why: "20261115000100 wrote `adjust_bp between -9999 and 100000 and adjust_bp <> 0`: BETWEEN becomes a nested AND, which pg_dump prints in brackets, and Postgres flattens the brackets when it reads the dump back. The same three conditions, the same rule",
+  },
+  {
+    relation: "platform.pricing_settings",
+    replay:
+      "constraint pricing_settings_leftover_options_check CHECK ((((cardinality(leftover_options) >= 1) AND (cardinality(leftover_options) <= 3)) AND (leftover_options <@ ARRAY['credit'::text, 'refund'::text, 'no_charge'::text]) AND (leftover_default = ANY (leftover_options))))",
+    stack:
+      "constraint pricing_settings_leftover_options_check CHECK (((cardinality(leftover_options) >= 1) AND (cardinality(leftover_options) <= 3) AND (leftover_options <@ ARRAY['credit'::text, 'refund'::text, 'no_charge'::text]) AND (leftover_default = ANY (leftover_options))))",
+    why: "The same as price_rules: a BETWEEN (cardinality between 1 and 3) nested in an AND, flattened when the dump is read back",
+  },
+  {
+    relation: "platform.pricing_settings",
+    replay:
+      "constraint pricing_settings_swap_options_check CHECK ((((cardinality(swap_options) >= 1) AND (cardinality(swap_options) <= 4)) AND (swap_options <@ ARRAY['remainder'::text, 'prorated'::text, 'no_charge'::text, 'manual'::text]) AND (swap_default = ANY (swap_options))))",
+    stack:
+      "constraint pricing_settings_swap_options_check CHECK (((cardinality(swap_options) >= 1) AND (cardinality(swap_options) <= 4) AND (swap_options <@ ARRAY['remainder'::text, 'prorated'::text, 'no_charge'::text, 'manual'::text]) AND (swap_default = ANY (swap_options))))",
+    why: "The same as price_rules: a BETWEEN (cardinality between 1 and 4) nested in an AND, flattened when the dump is read back",
+  },
+];
 
 /**
  * Places in the baseline that may name `auth.`, `cron.` or `storage.`: each

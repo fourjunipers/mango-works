@@ -4,3 +4,4 @@ package-lock.json
 apps
 supabase
 packages/db/src/database.types.ts
+packages/db/baseline/replay-snapshot.json
