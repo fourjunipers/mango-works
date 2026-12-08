@@ -44,7 +44,7 @@ describe("Settings › Orders from charge rules CR4", () => {
     for (const grace of [0, 30]) {
       const html = render(grace);
       expect(html).not.toContain('name="late_return_grace_minutes"');
-      expect(html).not.toContain(en.Settings.orders.times.grace);
+      expect(html).not.toContain(en.Settings.pricing.chargeRules.grace);
     }
   });
   it("still has the other order settings", () => {
