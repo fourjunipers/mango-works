@@ -42,6 +42,7 @@ export function ChargeRulesCard({
   withoutHourly,
   history,
   names,
+  firstSave,
   disabled,
 }: {
   slug: string;
@@ -52,6 +53,8 @@ export function ChargeRulesCard({
   history: ChargeRuleChange[];
   /** Members' names by user id, for the history. */
   names: Record<string, string>;
+  /** No settings row yet and the currency not yet fixed: ask before saving. */
+  firstSave: boolean;
   /** Not an owner or a manager: shown, not changed. */
   disabled: boolean;
 }) {
@@ -90,6 +93,9 @@ export function ChargeRulesCard({
         hidden={{ slug }}
         submitLabel={t("save")}
         showSubmit={!disabled}
+        confirmIf={() =>
+          firstSave ? tPricing("firstSaveConfirm", { currency }) : undefined
+        }
         errorText={errorText}
       >
         <fieldset disabled={disabled} className="min-w-0">

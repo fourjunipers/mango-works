@@ -55,7 +55,7 @@ Under the card, **Recent changes** lists the last changes to these settings and 
 
 Each order keeps the rules it was made with. Its later charges, extensions and late returns are priced by them. Changing the settings never re-prices an order that already exists. The order page shows the rules it uses on a line such as "Charged by 24-hour periods, 60 min grace time, late hours by the hour". To use new rules for a booking, make a new order.
 
-The first time a shop saves any pricing setting, its currency becomes fixed and can't be changed after that. Saving this card for the first time does the same: the card asks no question of its own, but the page shows "Saving here for the first time fixes the shop's currency as {currency}. It can't be changed after that." above it.
+The first time a shop saves any pricing setting, its currency becomes fixed and can't be changed after that. Saving this card for the first time does the same: the page shows "Saving here for the first time fixes the shop's currency as {currency}. It can't be changed after that." above the card, and the card asks "Saving fixes the shop's currency as {currency}, and it can't be changed after that. Save?" before it saves. Choose Cancel and nothing is saved; what you typed stays. Once the currency is fixed, the card asks nothing.
 
 ## Common problems
 
