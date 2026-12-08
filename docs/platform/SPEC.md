@@ -665,6 +665,7 @@ Stage D of the products redesign is merged as of 16 Nov 2026: one Products list,
 - **Seasons:** a date range with a percentage increase or decrease, for all products or chosen ones, once or every year; each charged day belongs to the calendar day it starts on.
 - **Deposits:** each shop chooses none, a percentage of the order, a fixed amount per order, or per vehicle (with an optional shop amount). Deposits are never taxed.
 - **Tax:** shop tax profiles with a default (one tap adds VAT 7% in Thailand); prices include tax or have it added on top. VAT is worked out once per invoice and rate, not per line. Each payment gets its own tax invoice; a credit note only for a refund.
+- **Charge rules** (Settings › Pricing and tax, `docs/platform/charge-rules-plan.md`): days are counted in **24-hour periods** (the default: every started 24 hours is a day) or in **calendar days** (the pickup date and the return date each count). A **grace time on returns** (minutes, 0 by default) forgives a vehicle back just after its booked return time, and again just after each later day boundary. **Late returns by the hour** is an option: the last part of a late day is charged at the product's hourly price, never more than that full day. Each order keeps the rules it was made with, and a settings change applies to new orders only. A late charge carries the booking's discount, as an extension does. A rental under 24 hours uses the hourly price, capped at what the day count would cost. Staff can change a late charge afterwards (**Change late charge**); a late charge of 0 is always recorded as a waiver with a reason.
 - **Coupons:** an on/off switch now; coupon creation in Phase 2.
 - **One pricer:** `quote()` in `@mango/core` prices every screen; Check a price and Save always agree.
 
@@ -672,7 +673,6 @@ Stage D of the products redesign is merged as of 16 Nov 2026: one Products list,
 
 - **Phase 2:** booking-side pricing and customer coupons. Every order line snapshots the tax rate, profile name and id, whether prices included tax, the tax amount, list price, season adjustments, discounts, deposit and currency, and never re-reads a profile.
 - **Phase 3:** billed periods per rental, Extend rental, Swap bike, early return.
-- **Charge rules** (pickup-day and return-day): after Phase 3, before 3M.
 - **Go-live:** BSR's real prices loaded on live with the D7 script, naming only active tax profiles.
 - **Before self-serve sign-up:** revisit the rule that any pricing setting fixes a shop's currency.
 

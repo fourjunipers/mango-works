@@ -4,7 +4,7 @@ summary: Price a sample rental of a product, with seasons, extras, a coupon and 
 roles: [owner, manager, staff]
 keywords: [check price, quote, price calculator, how much, test price, sample rental, breakdown, total, VAT, ตรวจสอบราคา, คำนวณราคา, ราคาเท่าไร, ใบเสนอราคา]
 screens: [/[tenant]/products/[id]]
-updated: 2026-11-26
+updated: 2026-12-08
 ---
 
 # Check a price
@@ -20,6 +20,7 @@ Who can use it: owners, managers and staff. Mechanics and drivers have no Pricin
 1. Open the product's **Pricing** tab and scroll to **Check a price**.
 2. Under **Sample rental by**, choose **Number of days** or **Dates**.
 3. Set the **Pickup** (it starts tomorrow at 10:00) and either **Days** (1 to 1,000) or **Return**.
+   If the shop counts calendar days (see [Set the charge rules](../pricing-settings/charge-rules.md)), "7 days" ends at midnight after the 7th date.
 4. Set **How many** (1 to 99).
 5. Optional, for a vehicle with extras: under **Extras taken with it**, type how many of each extra go with the rental (0 to 99). An extra with some included free says "N included with each".
 6. Optional: type a **Coupon code** and press **Apply**. Press **Remove the code** to take it off.
