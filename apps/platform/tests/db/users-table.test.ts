@@ -35,6 +35,9 @@ import {
   sqlValue,
   type TestTenant,
   type TestUser,
+  AUTH_USERS,
+  AUTH_IDENTITIES,
+  NEW_STACK,
 } from "./helpers";
 
 const service = serviceClient();
@@ -77,7 +80,7 @@ const returned = (statement: string) =>
   uuid(sqlValue(statement).split("\n")[0]);
 
 const authCount = (id: string) =>
-  sqlValue(`select count(*) from auth.users where id = '${uuid(id)}';`);
+  sqlValue(`select count(*) from ${AUTH_USERS} where id = '${uuid(id)}';`);
 
 /** The profile's personal details, `name|email|whatsapp|line|role`. */
 const profileOf = (id: string) =>
@@ -146,7 +149,14 @@ describe("platform.users: the table", () => {
       sqlValue(
         `select coalesce(relacl::text, '<default>') from pg_class where oid = 'platform.users'::regclass;`,
       ),
-    ).toBe("{postgres=arwdDxtm/postgres}");
+    ).toBe(
+      // The same rights, stored two ways: on Supabase the revokes left the
+      // owner's own rights written out; the new stack's baseline is a
+      // pg_dump, which writes no ACL that equals the default (the owner's
+      // rights, nobody else's), so it loads as NULL. The count above checks
+      // the rights themselves on both.
+      NEW_STACK ? "<default>" : "{postgres=arwdDxtm/postgres}",
+    );
 
     const owner = shop.members.owner;
     for (const [who, db] of [
@@ -176,7 +186,7 @@ describe("the feeders keep platform.users equal to auth.users", () => {
     expect(
       sqlValue(`
         select u.created_at = a.created_at
-        from platform.users u join auth.users a using (id)
+        from platform.users u join ${AUTH_USERS} a using (id)
         where u.id = '${user.id}';
       `),
     ).toBe("t");
@@ -199,10 +209,10 @@ describe("the feeders keep platform.users equal to auth.users", () => {
     const lineId = `U${randomUUID().replace(/-/g, "")}`;
     const made = sql(`
       begin;
-      insert into auth.users (id, instance_id, aud, role, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+      insert into ${AUTH_USERS} (id, instance_id, aud, role, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
       values ('${id}', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
         '{"provider": "custom:line", "providers": ["custom:line"]}', '{"name": "Line ${tag}"}', now(), now());
-      insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
+      insert into ${AUTH_IDENTITIES} (provider_id, user_id, identity_data, provider, created_at, updated_at)
       values ('${lineId}', '${id}', '{"sub": "${lineId}"}', 'custom:line', now(), now());
       commit;
     `);
@@ -214,7 +224,7 @@ describe("the feeders keep platform.users equal to auth.users", () => {
       );
     } finally {
       // No history: the delete removes our row and the profile too.
-      expect(sql(`delete from auth.users where id = '${id}';`).failed).toBe("");
+      expect(sql(`delete from ${AUTH_USERS} where id = '${id}';`).failed).toBe("");
       expect(ourRow(id)).toBe("");
       expect(
         sqlValue(`select count(*) from public.profiles where id = '${id}';`),
@@ -225,7 +235,7 @@ describe("the feeders keep platform.users equal to auth.users", () => {
   it("across the whole database: every auth user has our row with the same email; every row of ours without one is disabled", () => {
     expect(
       sqlValue(`
-        select count(*) from auth.users a
+        select count(*) from ${AUTH_USERS} a
         left join platform.users u using (id)
         where u.id is null or u.email is distinct from a.email
           or u.disabled_at is not null or u.created_at is distinct from a.created_at;
@@ -234,7 +244,7 @@ describe("the feeders keep platform.users equal to auth.users", () => {
     expect(
       sqlValue(`
         select count(*) from platform.users u
-        where not exists (select 1 from auth.users a where a.id = u.id)
+        where not exists (select 1 from ${AUTH_USERS} a where a.id = u.id)
           and (u.disabled_at is null or u.email is not null);
       `),
     ).toBe("0");
@@ -292,7 +302,7 @@ describe("the keys", () => {
     expect(out.split("\n")).toEqual(USER_KEYS);
   });
 
-  it("nothing in public, platform or platform_private points at auth.*, and no function body reads auth.users or auth.identities", () => {
+  it("nothing in public, platform or platform_private points at auth.*", () => {
     expect(
       sqlValue(`
         select count(*) from pg_constraint c
@@ -301,6 +311,9 @@ describe("the keys", () => {
           and c.connamespace::regnamespace::text in ('public', 'platform', 'platform_private');
       `),
     ).toBe("0");
+  });
+
+  it("no function body in public, platform or platform_private reads auth.users or auth.identities", () => {
     expect(
       sqlValue(`
         select coalesce(string_agg(p.oid::regprocedure::text, ', '), '')
@@ -325,8 +338,13 @@ describe("the two reads of auth.users", () => {
           'platform_private.unit_renewals_set_recorded_by()'::regprocedure);
       `),
     ).toBe(
-      "platform_private.unit_renewals_set_recorded_by() eba78c99dc475388ce1d5a9aa256f294 true, " +
+      // The same two, joined in the database's text order: on the new stack
+      // libc C.UTF-8 puts "platform." before "platform_private." ("." before
+      // "_"); Supabase's order puts it after (neon-move-plan.md open point 18).
+      (NEW_STACK ? (l: string[]) => [l[1], l[0]] : (l: string[]) => l)([
+        "platform_private.unit_renewals_set_recorded_by() eba78c99dc475388ce1d5a9aa256f294 true",
         "platform.tenant_members(uuid) 2e0f070372fabc729d67fd6d159c71f0 true",
+      ]).join(", "),
     );
   });
 });
@@ -632,7 +650,7 @@ describe("platform.tenant_members() answers as before", () => {
         select string_agg(concat_ws('|', m.id, m.user_id, m.role, p.name, coalesce(p.email, u.email), m.created_at), E'\\n'
           order by m.role, coalesce(p.name, u.email), m.id)
         from platform.memberships m
-        join auth.users u on u.id = m.user_id
+        join ${AUTH_USERS} u on u.id = m.user_id
         left join public.profiles p on p.id = m.user_id
         where m.tenant_id = '${shop.id}';
       `);

@@ -24,7 +24,13 @@
  * (platform.users) and are checked in users-table.test.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
+import {
+  createTenant,
+  deleteTenant,
+  sql,
+  type TestTenant,
+  NEW_STACK,
+} from "./helpers";
 
 const SCHEMAS = "('public', 'platform', 'platform_private')";
 const UID = String.raw`auth\.uid\s*\(`;
@@ -162,7 +168,7 @@ describe("stage 2a (20261124000100_platform_orders): nothing new reads auth.*, a
       ).not.toMatch(/auth\./);
   });
 
-  it("the two created_by defaults are app_uid(); no column of the six tables has a key to auth.users", () => {
+  it("the two created_by defaults are app_uid()", () => {
     const defaults = sql(`
       select c.relname || '.' || a.attname || ' ' || pg_get_expr(d.adbin, d.adrelid)
       from pg_attrdef d
@@ -177,6 +183,9 @@ describe("stage 2a (20261124000100_platform_orders): nothing new reads auth.*, a
       "customers.created_by platform_private.app_uid()",
       "orders.created_by platform_private.app_uid()",
     ]);
+  });
+
+  it("no column of the six tables has a key to auth.users", () => {
     const keys = sql(`
       select count(*)
       from pg_constraint k
@@ -854,7 +863,9 @@ describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 
     const tables = answers.filter((line) => line.startsWith("table "));
     const calls = answers.filter((line) => line.startsWith("function "));
     // Floors, not counts: a sweep that silently found nothing must fail.
-    expect(tables.length).toBeGreaterThanOrEqual(30);
+    // On Supabase its own services' schemas add anon-readable tables; the
+    // new stack has public's and extensions' only (25, PR 2e).
+    expect(tables.length).toBeGreaterThanOrEqual(NEW_STACK ? 25 : 30);
     expect(calls.length).toBeGreaterThanOrEqual(4 * 20);
     for (const name of [
       "function is_admin() [nulls]",
