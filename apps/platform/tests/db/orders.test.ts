@@ -582,6 +582,7 @@ describe("save_customer(): owners, managers and staff", () => {
       ["U+2007 figure space", spaced(" ")],
       ["U+202F narrow no-break space", spaced(" ")],
       ["U+0085 next line", spaced("\u0085")],
+      ["U+001C file separator", spaced("\u001c")],
       ["U+00A0 around a bracketed zero", "+66 (0) 81 234 5678"],
     ];
     const STAGING_SPACES = [
@@ -600,6 +601,30 @@ describe("save_customer(): owners, managers and staff", () => {
         "+66812345678",
       );
     }
+  });
+
+  // The email check takes the same 29 spaces as the phone cleaner, so it
+  // refuses on every database what staging's [[:space:]] refuses (and so
+  // never less than the customers_email_check constraint, whose class is a
+  // part of the 29 under every provider).
+  it("refuses an email with a space the locale providers disagree on inside it (U+00A0, U+001C) on every database; a plain address is stored", async () => {
+    const db = a.members.staff.db;
+    for (const [what, email] of [
+      ["U+00A0 no-break space", "anna b@example.test"],
+      ["U+001C file separator", "anna@exam\u001cple.test"],
+    ] as const) {
+      const refused = await save(db, a, { full_name: "Email", email });
+      expect(refused.error?.message, what).toBe("invalid_customer");
+      expect(refused.error?.code, what).toBe("22023");
+    }
+    const saved = await save(db, a, {
+      full_name: "Email",
+      email: "anna.b@example.test",
+    });
+    expect(saved.error).toBeNull();
+    expect((await customerOf((saved.data as Saved).id)).email).toBe(
+      "anna.b@example.test",
+    );
   });
 
   it("refuses what it can't store, with nothing written: no name, an unknown key, a wrong type, a bad email, country or language, a phone too long, an id that is not one", async () => {
