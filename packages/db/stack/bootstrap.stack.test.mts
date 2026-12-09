@@ -251,3 +251,28 @@ describe("schema extensions", () => {
     expect(v).toMatch(/^17\./);
   });
 });
+
+// The database's text order (PR 2e). Neon's stated default is C.UTF-8
+// (https://neon.com/docs/reference/compatibility, "Collation support"); the
+// image's own default was en_US.utf8, which sorts text another way. The
+// image's initdb arguments set it (Dockerfile), and every database made
+// later copies it from template1.
+describe("the locale", () => {
+  const LOCALE = `select datlocprovider::text, datcollate, datctype, datlocale
+                    from pg_database where datname = current_database()`;
+  const C_UTF8 = {
+    datlocprovider: "c",
+    datcollate: "C.UTF-8",
+    datctype: "C.UTF-8",
+    datlocale: null,
+  };
+
+  it("the stack's postgres database is libc C.UTF-8, as Neon's default", async () => {
+    expect(await query(stackUrl(), LOCALE)).toEqual([C_UTF8]);
+  });
+
+  it("so is a database made later, bootstrapped as on Neon", async () => {
+    const db = await bootstrappedDatabase();
+    expect(await query(db.url, LOCALE)).toEqual([C_UTF8]);
+  });
+});

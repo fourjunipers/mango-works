@@ -896,7 +896,7 @@ describe("holds", () => {
     }
   });
 
-  it("the sweep releases every hold that has run out and leaves the others; it is scheduled every minute", async () => {
+  it("the sweep releases every hold that has run out and leaves the others", async () => {
     const bike = await vehicle(3);
     const line = { product_id: bike.id, starts_at: at(1), ends_at: at(2) };
     const gone = booked(await staffBook("staff", [line], { hold: true }));
@@ -921,7 +921,9 @@ describe("holds", () => {
     }
     expect((await sweep()).error).toBeNull();
     expect(await held(bike.id)).toBe("expired,expired,held | hold");
+  });
 
+  it("the sweep is scheduled every minute", () => {
     expect(
       sql(
         `select schedule || ' ' || command from cron.job where jobname = 'platform-release-expired-holds';`,

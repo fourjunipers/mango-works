@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { sql } from "./helpers";
+import { PRICE_WRITER_MEMBER as priceWriterMember, sql } from "./helpers";
 
 const migrationsDir = fileURLToPath(
   new URL("../../../../supabase/migrations", import.meta.url),
@@ -506,7 +506,7 @@ describe("booking core: reservations and its functions", () => {
       // name, anon, authenticated, service_role, PUBLIC
       // Phase 2's cancel_reservation() and reserve(), as orders.
       "platform.cancel_order false true true false",
-      "platform.create_order false true true false",
+      `platform.create_order false ${priceWriterMember} true false`,
       // Read by the reservations policy, and by the availability read,
       // which runs as its caller: a member, or the server (stage 2).
       "platform_private.booking_roles false true true false",
@@ -708,7 +708,7 @@ describe("booking rules: the stage 3 functions and columns", () => {
       'platform.booking_inputs false true true false | false search_path=""',
       // reserve() was re-created in stage 3, grants restated; it is
       // create_order() since Phase 3 stage 2b, with the same grants.
-      'platform.create_order false true true false | true search_path="",lock_timeout=6s',
+      `platform.create_order false ${priceWriterMember} true false | true search_path="",lock_timeout=6s`,
       // Owners and managers (checked inside). Not the server's.
       'platform.save_booking_rules false true false false | true search_path=""',
       'platform_private.booking_roles false true true false | false search_path=""',
@@ -815,7 +815,7 @@ describe("extras: product_extras and the stage 5 functions", () => {
       'platform.assign_order_units false true false false | true search_path="",lock_timeout=6s',
       'platform.cancel_order false true true false | true search_path="",lock_timeout=6s',
       'platform.confirm_order false true true false | true search_path="",lock_timeout=6s',
-      'platform.create_order false true true false | true search_path="",lock_timeout=6s',
+      `platform.create_order false ${priceWriterMember} true false | true search_path="",lock_timeout=6s`,
       'platform.move_unit false true true false | true search_path="",lock_timeout=6s',
       // Re-created in stage 5, grants restated: the read runs as its caller.
       'platform.pricing_inputs false true true false | false search_path=""',
@@ -911,7 +911,7 @@ describe("coupons: the three tables and the stage 8 functions", () => {
       'platform.confirm_order false true true false | true search_path="",lock_timeout=6s',
       // The read: as its caller, so RLS decides. Members and the server.
       'platform.coupon_inputs false true true false | false search_path=""',
-      'platform.create_order false true true false | true search_path="",lock_timeout=6s',
+      `platform.create_order false ${priceWriterMember} true false | true search_path="",lock_timeout=6s`,
       'platform.currency_locked false true true false | true search_path=""',
       'platform.pricing_inputs false true true false | false search_path=""',
       // The scheduled sweep: the server's and the database job's. No lock
@@ -1251,11 +1251,11 @@ describe("orders, stage 2b: the order functions, their cores and helpers", () =>
       'platform.assign_order_units false true false false | true search_path="",lock_timeout=6s',
       'platform.cancel_order false true true false | true search_path="",lock_timeout=6s',
       'platform.confirm_order false true true false | true search_path="",lock_timeout=6s',
-      'platform.create_order false true true false | true search_path="",lock_timeout=6s',
+      `platform.create_order false ${priceWriterMember} true false | true search_path="",lock_timeout=6s`,
       // Re-created to know about orders; grants as before, no lock timeout.
       'platform.currency_locked false true true false | true search_path=""',
-      'platform.hold_order false true true false | true search_path="",lock_timeout=6s',
-      'platform.reserve_order false true true false | true search_path="",lock_timeout=6s',
+      `platform.hold_order false ${priceWriterMember} true false | true search_path="",lock_timeout=6s`,
+      `platform.reserve_order false ${priceWriterMember} true false | true search_path="",lock_timeout=6s`,
     ]);
   });
 
@@ -1359,7 +1359,7 @@ describe("stage 12: customer_completed_rentals()", () => {
       order by 1;
     `);
     expect(rows).toEqual([
-      'platform.swap_order_coupon false true true false | true v search_path="",lock_timeout=6s',
+      `platform.swap_order_coupon false ${priceWriterMember} true false | true v search_path="",lock_timeout=6s`,
       'platform_private.took_returning_discount false false false false | true s search_path=""',
     ]);
   });

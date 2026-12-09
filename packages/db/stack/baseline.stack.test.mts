@@ -14,7 +14,9 @@ import {
   PRINTED_DIFFERENTLY,
 } from "../baseline/allow-list.mts";
 import {
+  EVERY_SCHEMA,
   newObjectProbe,
+  otherGrantees,
   snapshot,
   type DefaultPrivilege,
   type Snapshot,
@@ -256,6 +258,38 @@ describe("the grants snapshot: anon, authenticated, service_role, platform_serve
   });
 });
 
+describe("no right to any other role (Fable's F1 on PR 166)", () => {
+  it("no grant and no default privilege, in any schema or none, gives a right to a role outside the five, the owner and neon_superuser", async () => {
+    expect(await otherGrantees(db.url)).toEqual([]);
+  });
+
+  it("the check sees such a grant, and a default privilege with no schema (a fresh database, no baseline)", async () => {
+    const other = await bootstrappedDatabase();
+    await query(
+      other.url,
+      `grant usage on schema extensions to authenticator;
+       alter default privileges grant select on tables to authenticator;
+       alter default privileges in schema public grant execute on functions to authenticator;`,
+    );
+    expect(await otherGrantees(other.url)).toEqual([
+      `authenticator | default privileges ${EVERY_SCHEMA} r | postgres | SELECT`,
+      "authenticator | default privileges public f | postgres | EXECUTE",
+      "authenticator | schema | extensions | USAGE",
+    ]);
+  });
+
+  it("the snapshot reads default privileges with no schema: the new stack has none", () => {
+    expect(
+      loaded.defaultPrivileges.filter((d) => d.schema === EVERY_SCHEMA),
+    ).toEqual([]);
+    // Only the new stack's half. replay-snapshot.json was made before the
+    // catalog query read default privileges with no schema (F1, PR 2e), so
+    // it can hold no such entry whatever the replay has: a check of it would
+    // prove nothing. It is not edited by hand; it gains them the next time
+    // the snapshot is made from a replay.
+  });
+});
+
 describe("default privileges: new objects behave as on Supabase", () => {
   // Compared without the owner's name: postgres on the replay and locally,
   // the owner role on Neon, whichever role runs the runner.
@@ -264,6 +298,13 @@ describe("default privileges: new objects behave as on Supabase", () => {
     type: d.type,
     acl: d.acl,
   });
+
+  /** The same entries in one fixed order (by their JSON, code unit order). */
+  const bySet = <T,>(xs: T[]): T[] =>
+    [...xs].sort((a, b) => {
+      const [x, y] = [JSON.stringify(a), JSON.stringify(b)];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
 
   it("the default-privilege entries of the three schemas equal the replay's, apart from the six named", () => {
     const leftOut = (d: DefaultPrivilege) =>
@@ -280,15 +321,18 @@ describe("default privileges: new objects behave as on Supabase", () => {
         ),
         JSON.stringify(x),
       ).toBe(true);
-    expect(loaded.defaultPrivileges.map(unowned)).toEqual(
-      REPLAY.defaultPrivileges.filter((d) => !leftOut(d)).map(unowned),
+    // Compared as sets: the catalog's `order by` follows the database's
+    // collation (the replay's en_US against the stack's C.UTF-8, PR 2e).
+    expect(bySet(loaded.defaultPrivileges.map(unowned))).toEqual(
+      bySet(REPLAY.defaultPrivileges.filter((d) => !leftOut(d)).map(unowned)),
     );
     // And they belong to the role that ran the runner.
     for (const d of loaded.defaultPrivileges) expect(d.owner).toBe("postgres");
   });
 
   it("a new table, sequence and function, made by the runner's role in public and platform, get what they get on the replay", async () => {
-    expect(await newObjectProbe(db.url)).toEqual(REPLAY.newObjects);
+    // As a set, for the same reason (the probe's `order by s, k, r`).
+    expect(bySet(await newObjectProbe(db.url))).toEqual(bySet(REPLAY.newObjects));
   });
 
   it("in platform, service_role may use a new table, sequence and function", async () => {

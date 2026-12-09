@@ -6,10 +6,18 @@
 // The two shops are made here as the database's owner with fresh ids, so the
 // test can run again on the same stack; they are left behind (a local stack
 // is throwaway; CI's starts empty).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import {
+  cacheFingerprint,
+  SCHEMA_FINGERPRINT_SQL,
+  waitForRestReady,
+} from "../testing/stack.mts";
 import {
   migrate,
   rest,
+  restAdminUrl,
   stackUrl,
   token,
   uuid,
@@ -54,15 +62,17 @@ beforeAll(async () => {
     }
     await c.query("commit");
   });
-  // PostgREST reloads its schema cache asynchronously after the NOTIFY.
-  for (let k = 0; k < 50; k++) {
-    const r = await rest("/stations?select=name_en&limit=1", {
-      jwt: token({ role: "anon" }),
-    });
-    if (r.status === 200) break;
-    await new Promise((res) => setTimeout(res, 200));
-  }
+  // PostgREST reloads its schema cache asynchronously after the NOTIFY (and
+  // on a fresh volume only when its reconnect back-off ends): wait until it
+  // holds the schema as it is, as the apps' test setup does.
+  await waitForRestReady({ adminUrl: restAdminUrl(), expected: await fingerprint() });
 }, 120_000);
+
+/** SCHEMA_FINGERPRINT_SQL's rows on the stack's database. */
+const fingerprint = () =>
+  withClient(stackUrl(), async (c) =>
+    (await c.query<{ x: string }>(SCHEMA_FINGERPRINT_SQL)).rows.map((r) => r.x),
+  );
 
 const both = `tenant_id=in.(${A.tenant},${B.tenant})`;
 const products = (jwt: string, filter = both) =>
@@ -70,6 +80,26 @@ const products = (jwt: string, filter = both) =>
     jwt,
     profile: "platform",
   });
+
+describe("the test setup's readiness signal (PR 2e)", () => {
+  it("the catalog's fingerprint equals PostgREST's own schema cache, line for line", async () => {
+    const r = await fetch(`${restAdminUrl()}/schema_cache`);
+    expect(r.status).toBe(200);
+    const have = cacheFingerprint(await r.json());
+    const want = await fingerprint();
+    expect(have).toEqual(want);
+    // Not trivially: every exposed relation and routine is in it.
+    expect(want.filter((x) => x.startsWith("R ")).length).toBeGreaterThan(50);
+    expect(want.filter((x) => x.startsWith("F ")).length).toBeGreaterThan(100);
+  });
+
+  it("PostgREST's admin server, like every port of the stack, is published on loopback only", () => {
+    const compose = readFileSync(join(import.meta.dirname, "compose.yaml"), "utf8");
+    const ports = [...compose.matchAll(/^\s*-\s*"([^"]*:\d+)"\s*$/gm)].map((m) => m[1]);
+    expect(ports.some((p) => p.endsWith(":3001"))).toBe(true);
+    for (const p of ports) expect(p, p).toMatch(/^127\.0\.0\.1:/);
+  });
+});
 
 describe("no token", () => {
   it("is refused (401), as on Neon: PostgREST has no anon role", async () => {

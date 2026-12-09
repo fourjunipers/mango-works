@@ -68,6 +68,7 @@ jobs:
       MIGRATE_TEST_ADMIN_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -82,6 +83,81 @@ jobs:
         run: npm run test:migrate -w @mango/db
       - name: The new stack's tests
         run: npm run test:stack -w @mango/db
+      - name: The stack's logs
+        if: failure()
+        working-directory: packages/db/stack
+        run: docker compose logs --no-color
+
+  # The apps' database tests on the new stack (Neon move, PR 2e): the same
+  # test files as the Supabase jobs below, with MW_DB_STACK=new, against the
+  # image of packages/db/stack and PostgREST, the baseline and every newer
+  # migration loaded by the runner. No Supabase stack and no Playwright
+  # (those stay on Supabase). Tests that need Supabase itself are skipped by
+  # each app's closed list (tests/db/stack-skips.ts), each with its reason.
+  # The test setup (packages/db/testing/test-setup) runs before each suite.
+  platform-db-new-stack:
+    name: "@mango/platform: database tests (new stack)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      MW_DB_STACK: new
+      MW_STACK_PROJECT: mw-stack-ci
+      MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
+      MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
+      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
+      MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+      MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
+      MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the image and start the new stack
+        working-directory: packages/db/stack
+        run: docker compose up -d --build --wait
+      - name: Load the baseline and every newer migration
+        run: npm run migrate -- --target local
+      - name: Platform database tests on the new stack
+        run: npm run test:db -w @mango/platform
+      - name: The stack's logs
+        if: failure()
+        working-directory: packages/db/stack
+        run: docker compose logs --no-color
+
+  marketplace-db-new-stack:
+    name: "@mango/marketplace: database tests (new stack)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      MW_DB_STACK: new
+      MW_STACK_PROJECT: mw-stack-ci
+      MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
+      MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
+      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
+      MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+      MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
+      MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the image and start the new stack
+        working-directory: packages/db/stack
+        run: docker compose up -d --build --wait
+      - name: Load the baseline and every newer migration
+        run: npm run migrate -- --target local
+      - name: Marketplace database tests on the new stack (the seed is loaded by the suite's setup)
+        run: npm run test:db -w @mango/marketplace
       - name: The stack's logs
         if: failure()
         working-directory: packages/db/stack

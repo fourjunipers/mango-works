@@ -22,6 +22,8 @@ import {
   type Db,
   type TestTenant,
   type TestUser,
+  AUTH_USERS,
+  deleteAccount,
 } from "./helpers";
 
 // Gate tests: sized for a busy machine (helpers.ts, GATE_TIMEOUTS).
@@ -175,7 +177,7 @@ describe("M5: the audit log can't be changed", () => {
     const before = total();
     await deleteUser(temp);
     expect(
-      sql(`select count(*) from auth.users where id = '${temp.id}';`).out,
+      sql(`select count(*) from ${AUTH_USERS} where id = '${temp.id}';`).out,
     ).toBe("0");
     expect(Number(mine())).toBeGreaterThan(0);
     expect(total()).toBe(before);
@@ -534,7 +536,7 @@ describe("deleting a user account never leaves a shop without an owner", () => {
     const lonely = await createTenant("audit-lonely");
     try {
       const owner = lonely.members.owner;
-      const refused = await service.auth.admin.deleteUser(owner.id);
+      const refused = await deleteAccount(owner.id);
       expect(refused.error).not.toBeNull();
       expect(
         sql(`
@@ -554,10 +556,10 @@ describe("deleting a user account never leaves a shop without an owner", () => {
         .from("memberships")
         .insert({ tenant_id: lonely.id, user_id: second.id, role: "owner" });
       expect(added.error).toBeNull();
-      const gone = await service.auth.admin.deleteUser(owner.id);
+      const gone = await deleteAccount(owner.id);
       expect(gone.error).toBeNull();
       // ...and now the second is the last.
-      const last = await service.auth.admin.deleteUser(second.id);
+      const last = await deleteAccount(second.id);
       expect(last.error).not.toBeNull();
       lonely.members.owner = { ...second, membershipId: "" };
     } finally {
@@ -623,7 +625,7 @@ describe("deleting a user account never leaves a shop without an owner", () => {
     await service
       .from("memberships")
       .insert({ tenant_id: other.id, user_id: temp.id, role: "manager" });
-    const { error } = await service.auth.admin.deleteUser(temp.id);
+    const { error } = await deleteAccount(temp.id);
     expect(error).toBeNull();
   });
 

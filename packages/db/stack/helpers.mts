@@ -27,6 +27,11 @@ export function restUrl(): string {
   return process.env.MW_STACK_REST_URL ?? "http://127.0.0.1:55533";
 }
 
+/** PostgREST's admin server (/ready, /schema_cache): compose.yaml's port. */
+export function restAdminUrl(): string {
+  return process.env.MW_STACK_REST_ADMIN_URL ?? "http://127.0.0.1:55535";
+}
+
 /** The stack's PostgREST secret: compose.yaml's default unless set. */
 export function jwtSecret(): string {
   return (

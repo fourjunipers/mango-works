@@ -32,6 +32,7 @@ import {
   sqlValue,
   type TestTenant,
   type TestUser,
+  AUTH_USERS,
 } from "./helpers";
 
 const service = serviceClient();
@@ -245,7 +246,7 @@ describe("a wiped user with a token from before the delete", () => {
     // The wipe, held open after its last write with the profile's row in hand.
     const wipe = sqlBackground(`
       begin;
-      delete from auth.users where id = '${user.id}';
+      delete from ${AUTH_USERS} where id = '${user.id}';
       ${gate.wait(marker)}
       commit;
     `);
@@ -345,7 +346,7 @@ describe("an insert that names a disabled user", () => {
       // The wipe, held open after its last write with every lock in hand.
       const wipe = sqlBackground(`
         begin;
-        delete from auth.users where id = '${user.id}';
+        delete from ${AUTH_USERS} where id = '${user.id}';
         ${gate.wait(marker)}
         commit;
       `);

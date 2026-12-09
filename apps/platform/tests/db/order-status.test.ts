@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  PRICE_WRITER_MEMBER,
   createTenant,
   deleteTenant,
   GATE_TIMEOUTS,
@@ -349,7 +350,8 @@ describe("who may make each transition", () => {
       "archive_order true true false",
       "pick_up true true false",
       "pickup_blockers true true false",
-      "return_rental true true false",
+      // One of the 14 price writers: per stack (helpers.ts).
+      `return_rental ${PRICE_WRITER_MEMBER} true false`,
       "revert_pickup true false false",
       "revert_return true false false",
       "unarchive_order true true false",

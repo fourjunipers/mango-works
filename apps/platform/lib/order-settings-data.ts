@@ -18,7 +18,7 @@ import {
  * Nothing here writes (lib/order-settings-save.ts).
  */
 export async function getOrderSettings(tenantId: string): Promise<{
-  /** The shop has a pricing settings row (a first save has not happened). */
+  /** The shop has a pricing settings row (a first save has happened). */
   hasPricingRow: boolean;
   settings: OrderSettings;
   permissions: StaffPermissions;
