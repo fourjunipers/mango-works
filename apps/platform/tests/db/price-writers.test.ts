@@ -2,8 +2,8 @@
  * The 14 price-writing functions and `platform_server` (neon-move-plan.md
  * §8a point 7, trials; PR 2e). Runs on both stacks.
  *
- * On the new stack the test setup (packages/db/testing/test-setup/
- * platform-server-grants.sql, the Neon-only step of PR 2f) revokes the 14
+ * On the new stack the Neon-only step (supabase/neon-only/
+ * 20261220000100_platform_server_grants.sql, PR 2f) revokes the 14
  * from `authenticated` and grants them to `platform_server`, which the
  * platform's server will name in a token carrying the staff member's id.
  * Inside the functions that caller is judged as a member, exactly as
@@ -253,6 +253,8 @@ describe.runIf(NEW_STACK)("platform_server can do nothing else", () => {
           and (case when c.relkind = 'S'
                  then has_sequence_privilege('platform_server', c.oid, 'usage, select, update')
                  else has_table_privilege('platform_server', c.oid, 'select, insert, update, delete, truncate, references, trigger')
+                   -- A right on one column is no table right (Fable's L2 on PR 168).
+                   or has_any_column_privilege('platform_server', c.oid, 'select, insert, update, references')
                end);`),
     ).toBe("0");
     expect(

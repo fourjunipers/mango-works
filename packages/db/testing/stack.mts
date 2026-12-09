@@ -322,6 +322,14 @@ export async function prepareNewStack(
       throw new Error(
         "The new stack has no schema: load it first (npm run migrate -- --target local)",
       );
+    const step = await c.query(
+      `select exists (select 1 from migration_history.applied
+                       where version = '20261220000100' and folder = 'neon-only') as applied`,
+    );
+    if (!step.rows[0].applied)
+      throw new Error(
+        "The new stack lacks the Neon-only step 20261220000100 (point 7's grants): run npm run migrate -- --target local",
+      );
     await c.query(
       readFileSync(join(TEST_SETUP_DIR, "users-stand-in.sql"), "utf8"),
     );

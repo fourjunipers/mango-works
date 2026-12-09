@@ -94,6 +94,9 @@ begin
            then has_sequence_privilege('platform_server', c.oid, 'usage, select, update')
            else has_table_privilege('platform_server', c.oid,
                   'select, insert, update, delete, truncate, references, trigger')
+             -- A right on one column is no table right (Fable's L2 on PR 168).
+             or has_any_column_privilege('platform_server', c.oid,
+                  'select, insert, update, references')
          end);
   if v_other is not null then
     raise exception 'platform-server-grants: platform_server holds a right on %', v_other;
