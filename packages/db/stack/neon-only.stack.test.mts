@@ -6,7 +6,7 @@
 // where it could before) and not by authenticated. The test setup no longer
 // runs it.
 import { beforeAll, describe, expect, it } from "vitest";
-import { bootstrappedDatabase, migrate, query } from "./helpers.mts";
+import { bootstrappedDatabase, migrate, query, withClient } from "./helpers.mts";
 
 const FOURTEEN = [
   "create_order",
@@ -82,5 +82,39 @@ describe("the Neon-only step on a fresh database", () => {
                 has_schema_privilege('platform_server', 'platform_private', 'usage') as private`,
       ),
     ).toEqual([{ platform: true, private: false }]);
+  });
+});
+
+/** Every function, procedure or trigger function whose body names
+ * platform_server, in any case, in any schema but the system's. */
+const NAMING_SQL = `
+  select n.nspname || '.' || p.proname as fn
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname not in ('pg_catalog', 'information_schema')
+     and p.prosrc ~* 'platform_server'
+   order by 1`;
+
+describe("no function body names platform_server (neon-move-plan.md §8a point 7)", () => {
+  // A platform_server caller goes down the member branch because every role
+  // test compares with 'service_role' only. Naming platform_server beside it
+  // would let a staff call skip the member rules.
+  it("none, after every migration and the Neon-only step", async () => {
+    expect(await query(db.url, NAMING_SQL)).toEqual([]);
+  });
+
+  it("the check sees one (made in a transaction that is rolled back)", async () => {
+    const seen = await withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(
+          `create function platform.zz_names_it() returns boolean language sql
+             as $$ select platform_private.app_role() in ('service_role', 'Platform_Server') $$`,
+        );
+        return (await c.query(NAMING_SQL)).rows;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+    expect(seen).toEqual([{ fn: "platform.zz_names_it" }]);
   });
 });
