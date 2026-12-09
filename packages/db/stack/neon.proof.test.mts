@@ -1,0 +1,379 @@
+// The proof on a real Neon branch (neon-move-plan.md §8a.2 row 2f), against
+// the branch's own database after `npm run migrate -- --target staging` has
+// loaded it, prepared in the plan's order: the Data API enabled while the
+// database was empty ("Use Neon Auth" and "Grant public schema access"
+// unticked), its exposed schemas and search path set through Neon's API,
+// the bootstrap, the baseline, the files after it, the refresh.
+//
+// Never run in CI: it needs a Neon branch and its keys, from an env file that
+// is never committed (docs/platform/migration-runner.md › PR 2f's proof):
+//   NEON_STAGING_DATABASE_URL, _API_KEY, _PROJECT_ID, _BRANCH_ID: the branch
+//   NEON_PROOF_JWT_PRIVATE_KEY (a P-256 JWK), NEON_PROOF_JWT_KID: the key whose
+//   public half the branch's Data API trusts (a registered JWKS address)
+//   npm run test:neon -w @mango/db   (with node --env-file=<that file>)
+// It reads and probes; the only writes are newObjectProbe's, rolled back.
+import { createPrivateKey, createSign, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import pg from "pg";
+import { beforeAll, describe, expect, it } from "vitest";
+import { PRINTED_DIFFERENTLY } from "../baseline/allow-list.mts";
+import {
+  newObjectProbe,
+  otherGrantees,
+  snapshot,
+  type Snapshot,
+} from "../baseline/catalog.mts";
+import { readBaseline, readFolder } from "../migrate/files.mts";
+import { REPO } from "./helpers.mts";
+
+type ReplaySnapshot = Snapshot & {
+  reference: { table: string; columns: string[]; generated: string[] }[];
+  newObjects: string[];
+};
+const REPLAY: ReplaySnapshot = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, "../baseline/replay-snapshot.json"),
+    "utf8",
+  ),
+);
+
+const env = process.env;
+const READY = Boolean(
+  env.NEON_STAGING_DATABASE_URL &&
+    env.NEON_STAGING_API_KEY &&
+    env.NEON_STAGING_PROJECT_ID &&
+    env.NEON_STAGING_BRANCH_ID &&
+    env.NEON_PROOF_JWT_PRIVATE_KEY &&
+    env.NEON_PROOF_JWT_KID,
+);
+
+/** The 14 price-writing functions (§8a point 7). */
+const FOURTEEN: Record<string, string[]> = {
+  create_order: ["p_tenant_id", "p_order"],
+  hold_order: ["p_tenant_id", "p_order_id", "p_request"],
+  reserve_order: ["p_tenant_id", "p_order_id", "p_request"],
+  save_order: ["p_tenant_id", "p_order_id", "p_request"],
+  add_to_order: ["p_tenant_id", "p_order_id", "p_request"],
+  change_rental_dates: ["p_tenant_id", "p_order_id", "p_request"],
+  swap_order_coupon: ["p_tenant_id", "p_order_id", "p_request"],
+  cancel_rental: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+  return_rental: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+  extend_rental: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+  swap_rental_unit: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+  return_early: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+  edit_return_time: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+  change_late_charge: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+};
+
+/**
+ * What may differ from the Supabase replay on the branch's database, each
+ * with its reason. Everything else must be equal.
+ */
+const ALLOWED = {
+  // Point 7's Neon-only step (20261220000100): the 14 leave authenticated
+  // and go to platform_server, which gets USAGE on platform for them.
+  grantsOnlyOnReplay: (g: string) =>
+    /^authenticated \| function \| platform\.([a-z_]+)\(.*\) \| EXECUTE$/.exec(
+      g,
+    )?.[1] ?? "",
+  grantsOnlyOnNeon: (g: string) =>
+    g === "platform_server | schema | platform | USAGE" ||
+    (/^platform_server \| function \| platform\.([a-z_]+)\(.*\) \| EXECUTE$/.exec(
+      g,
+    )?.[1] ?? "") in FOURTEEN,
+  // 20261219000100 (the ten currency keys on delete cascade) and
+  // 20261219000200 (booking_events.actor_id on delete no action), both after
+  // the baseline: only these tables, only those keys' lines.
+  relations: [
+    "platform.coupons",
+    "platform.order_charges",
+    "platform.order_lines",
+    "platform.orders",
+    "platform.payments",
+    "platform.price_templates",
+    "platform.pricing_settings",
+    "platform.product_pricing",
+    "platform.unit_financials",
+    "platform.unit_renewal_costs",
+    "public.booking_events",
+  ],
+  relationLine: (line: string) =>
+    /_currency_fkey\b|\bbooking_events_actor_id_fkey\b/.test(line),
+  // Neon's own, made with the database (read 9 Dec 2026): cloud_admin's
+  // default privileges in public for neon_superuser, which F1 allows.
+  neonDefaultPrivileges: ["public S cloud_admin", "public r cloud_admin"],
+};
+
+const b64 = (o: unknown) =>
+  Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString(
+    "base64url",
+  );
+
+/** An ES256 token signed with the proof's key, 5 minutes. */
+function token(claims: Record<string, unknown>): string {
+  const key = createPrivateKey({
+    key: JSON.parse(env.NEON_PROOF_JWT_PRIVATE_KEY!),
+    format: "jwk",
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64({ alg: "ES256", typ: "JWT", kid: env.NEON_PROOF_JWT_KID });
+  const body = b64({ iat: now, exp: now + 300, ...claims });
+  const sig = createSign("SHA256")
+    .update(`${head}.${body}`)
+    .sign({ key, dsaEncoding: "ieee-p1363" })
+    .toString("base64url");
+  return `${head}.${body}.${sig}`;
+}
+
+async function neonApi(path: string): Promise<{ status: number; body: any }> {
+  const r = await fetch(
+    `https://console.neon.tech/api/v2/projects/${env.NEON_STAGING_PROJECT_ID}/branches/${env.NEON_STAGING_BRANCH_ID}${path}`,
+    {
+      headers: {
+        authorization: `Bearer ${env.NEON_STAGING_API_KEY}`,
+        accept: "application/json",
+      },
+    },
+  );
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+
+const database = () => new URL(env.NEON_STAGING_DATABASE_URL!).pathname.slice(1);
+
+async function query<R extends pg.QueryResultRow>(
+  sql: string,
+  params: unknown[] = [],
+): Promise<R[]> {
+  const c = new pg.Client({ connectionString: env.NEON_STAGING_DATABASE_URL });
+  await c.connect();
+  try {
+    return (await c.query<R>(sql, params)).rows;
+  } finally {
+    await c.end();
+  }
+}
+
+let restUrl: string;
+let settings: Record<string, unknown>;
+let loaded: Snapshot;
+
+async function rpc(
+  fn: string,
+  claims: Record<string, unknown> | null,
+  args: Record<string, unknown>,
+) {
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "content-type": "application/json",
+    "content-profile": "platform",
+  };
+  if (claims) headers.authorization = `Bearer ${token(claims)}`;
+  const r = await fetch(`${restUrl}/rpc/${fn}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(args),
+  });
+  const text = await r.text();
+  let code: string | null = null;
+  try {
+    code = JSON.parse(text)?.code ?? null;
+  } catch {
+    /* not JSON */
+  }
+  return { status: r.status, code };
+}
+
+describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
+  beforeAll(async () => {
+    const api = await neonApi(`/data-api/${database()}`);
+    expect(api.status).toBe(200);
+    restUrl = api.body.url;
+    settings = api.body.settings;
+    loaded = await snapshot(
+      env.NEON_STAGING_DATABASE_URL!,
+      REPLAY.reference.map((r) => ({ table: r.table, columns: r.columns })),
+    );
+  }, 180_000);
+
+  it("the Data API reads back as set through Neon's API: exactly public and platform exposed, never platform_private", () => {
+    expect(settings.db_schemas).toEqual(["public", "platform"]);
+    expect(settings.db_extra_search_path).toBe("public,extensions");
+  });
+
+  it("the runner loaded it: target staging, the baseline with its 91, then every file after it, in order", async () => {
+    expect(
+      await query("select name from migration_history.target"),
+    ).toEqual([{ name: "staging" }]);
+    const baseline = readBaseline(join(REPO, "supabase/baseline"))!;
+    const later = [
+      ...readFolder(join(REPO, "supabase/migrations"), "migrations"),
+      ...readFolder(join(REPO, "supabase/neon-only"), "neon-only"),
+    ]
+      .filter((f) => !baseline.superseded.some((s) => s.version === f.version))
+      .sort((a, b) => (a.version < b.version ? -1 : 1));
+    const history = await query<{ version: string; via: string; folder: string }>(
+      "select version, via, folder from migration_history.applied order by version",
+    );
+    expect(history.filter((h) => h.via === "baseline")).toHaveLength(91);
+    expect(history.filter((h) => h.via === "file")).toEqual(
+      later.map((f) => ({ version: f.version, via: "file", folder: f.folder })),
+    );
+  });
+
+  it("every function equals the replay's, byte for byte", () => {
+    expect(Object.keys(loaded.functions).sort()).toEqual(
+      Object.keys(REPLAY.functions).sort(),
+    );
+    for (const [k, v] of Object.entries(REPLAY.functions))
+      expect(loaded.functions[k], k).toEqual(v);
+  });
+
+  it("tables, types and reference rows equal the replay's, apart from the keys of the two migrations after the baseline and the three CHECKs printed differently", () => {
+    // The allow-list's three CHECK constraints, as the replay prints them,
+    // read as the stack does (the same rule; allow-list.mts says why).
+    const replayRelations = Object.fromEntries(
+      Object.entries(REPLAY.relations).map(([k, lines]) => [
+        k,
+        lines
+          .map(
+            (l) =>
+              PRINTED_DIFFERENTLY.find((d) => d.relation === k && d.replay === l)
+                ?.stack ?? l,
+          )
+          .sort(),
+      ]),
+    );
+    const sorted = (xs: string[] | undefined) => (xs ? [...xs].sort() : xs);
+    const names = Object.keys({ ...REPLAY.relations, ...loaded.relations });
+    const differ = names.filter(
+      (k) =>
+        JSON.stringify(replayRelations[k]) !==
+        JSON.stringify(sorted(loaded.relations[k])),
+    );
+    expect(differ.sort()).toEqual(ALLOWED.relations);
+    for (const k of differ) {
+      const a = replayRelations[k] ?? [];
+      const b = loaded.relations[k] ?? [];
+      const changed = [
+        ...a.filter((l) => !b.includes(l)),
+        ...b.filter((l) => !a.includes(l)),
+      ];
+      expect(changed.filter((l) => !ALLOWED.relationLine(l)), k).toEqual([]);
+    }
+    expect(loaded.types).toEqual(REPLAY.types);
+    expect(loaded.rows).toEqual(REPLAY.rows);
+  });
+
+  it("the grants snapshot equals the replay's apart from the Neon-only step's 14 (and platform_server's USAGE on platform)", () => {
+    const onlyReplay = REPLAY.grants.filter((g) => !loaded.grants.includes(g));
+    const onlyNeon = loaded.grants.filter((g) => !REPLAY.grants.includes(g));
+    expect(onlyReplay.map(ALLOWED.grantsOnlyOnReplay).sort()).toEqual(
+      Object.keys(FOURTEEN).sort(),
+    );
+    expect(onlyNeon.filter((g) => !ALLOWED.grantsOnlyOnNeon(g))).toEqual([]);
+    expect(onlyNeon).toHaveLength(15);
+  });
+
+  it("no grant and no default privilege gives a right to a role outside the five, the owner and neon_superuser (F1)", async () => {
+    expect(await otherGrantees(env.NEON_STAGING_DATABASE_URL!)).toEqual([]);
+  });
+
+  it("default privileges: the owner role's three in platform (as the replay's), and Neon's own two in public", () => {
+    const key = (d: { schema: string; type: string; owner: string }) =>
+      `${d.schema} ${d.type} ${d.owner}`;
+    const owner = decodeURIComponent(
+      new URL(env.NEON_STAGING_DATABASE_URL!).username,
+    );
+    const ours = loaded.defaultPrivileges.filter(
+      (d) => !ALLOWED.neonDefaultPrivileges.includes(key(d)),
+    );
+    expect(ours.map((d) => d.owner)).toEqual([owner, owner, owner]);
+    // As sets: the catalog's order follows the collation (C.UTF-8 here).
+    const unowned = (xs: typeof ours) =>
+      xs
+        .map((d) => JSON.stringify({ schema: d.schema, type: d.type, acl: d.acl }))
+        .sort();
+    expect(unowned(ours)).toEqual(
+      unowned(REPLAY.defaultPrivileges.filter((d) => d.schema === "platform")),
+    );
+    expect(
+      loaded.defaultPrivileges
+        .filter((d) => ALLOWED.neonDefaultPrivileges.includes(key(d)))
+        .flatMap((d) => d.acl)
+        .every((a) => a.startsWith("neon_superuser | ")),
+    ).toBe(true);
+  });
+
+  it("no default privilege with no schema (Fable's L1 on PR 168 would need one)", async () => {
+    expect(
+      await query(
+        "select pg_get_userbyid(defaclrole) as owner, defaclobjtype as type from pg_default_acl where defaclnamespace = 0",
+      ),
+    ).toEqual([]);
+  });
+
+  it("a new table, sequence and function made by the owner role get what they get on the replay (newObjectProbe)", async () => {
+    const set = (xs: string[]) => [...xs].sort();
+    expect(set(await newObjectProbe(env.NEON_STAGING_DATABASE_URL!))).toEqual(
+      set(REPLAY.newObjects),
+    );
+  });
+
+  it("the database's text order is Neon's default: builtin C.UTF-8 (open point 18)", async () => {
+    expect(
+      await query(
+        "select datlocprovider, datcollate, datctype, datlocale from pg_database where datname = current_database()",
+      ),
+    ).toEqual([
+      {
+        datlocprovider: "b",
+        datcollate: "C.UTF-8",
+        datctype: "C.UTF-8",
+        datlocale: "C.UTF-8",
+      },
+    ]);
+  });
+
+  it("through the Data API: no token and a forged signature are refused", async () => {
+    expect(await rpc("create_order", null, {})).toEqual({
+      status: 401,
+      code: "PGRST302",
+    });
+    const forged = token({ role: "authenticated" }).split(".");
+    forged[2] = Buffer.alloc(64, 1).toString("base64url");
+    const r = await fetch(`${restUrl}/rpc/create_order`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${forged.join(".")}`,
+        "content-type": "application/json",
+        "content-profile": "platform",
+      },
+      body: "{}",
+    });
+    expect(r.status).toBe(401);
+  });
+
+  it("through the Data API: authenticated is refused each of the 14 (42501); platform_server reaches each (no 401, 403 or 404)", async () => {
+    const args = (fn: string) =>
+      Object.fromEntries(
+        FOURTEEN[fn].map((a) => [a, a === "p_order" || a === "p_request" ? {} : randomUUID()]),
+      );
+    const sub = randomUUID();
+    for (const fn of Object.keys(FOURTEEN)) {
+      expect(
+        await rpc(fn, { role: "authenticated", sub }, args(fn)),
+        fn,
+      ).toEqual({ status: 403, code: "42501" });
+      // A tenant that does not exist: refused inside the function, nothing written.
+      const ps = await rpc(fn, { role: "platform_server", sub }, args(fn));
+      expect([401, 403, 404], `${fn}: ${JSON.stringify(ps)}`).not.toContain(
+        ps.status,
+      );
+    }
+  }, 120_000);
+});
+
+describe.skipIf(READY)("the Neon proof", () => {
+  it("is skipped: no Neon branch configured (see the header)", () => {});
+});

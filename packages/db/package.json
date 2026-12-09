@@ -26,6 +26,7 @@
     "db:types": "supabase gen types typescript --local --schema public,graphql_public,platform --workdir ../.. > src/database.types.ts",
     "test:migrate": "vitest run --config migrate/vitest.db.config.mts",
     "test:stack": "vitest run --config stack/vitest.stack.config.mts",
+    "test:neon": "vitest run --config stack/vitest.neon.config.mts",
     "baseline:make": "node baseline/make.mts"
   },
   "dependencies": {
