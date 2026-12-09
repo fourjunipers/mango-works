@@ -296,8 +296,10 @@ export const TEST_SETUP_DIR = join(import.meta.dirname, "test-setup");
 
 /**
  * The new stack's test setup, run before each database suite (each file can
- * run again): the stand-in for the sign-in server's users, and the grants
- * the Neon-only step of PR 2f will make. Then the demo seed, once, if
+ * run again): the stand-in for the sign-in server's users. The grants of
+ * point 7 are no longer made here: since PR 2f they are the Neon-only step
+ * (supabase/neon-only/20261220000100_platform_server_grants.sql), which the
+ * runner applies with the rest. Then the demo seed, once, if
  * `seed` (the marketplace's tests read it). Last, it waits until PostgREST
  * has loaded its schema cache with the schema as it is (waitForRestReady(),
  * at most 60 s), so no test meets a 503 from a PostgREST still starting.
@@ -320,8 +322,9 @@ export async function prepareNewStack(
       throw new Error(
         "The new stack has no schema: load it first (npm run migrate -- --target local)",
       );
-    for (const file of ["users-stand-in.sql", "platform-server-grants.sql"])
-      await c.query(readFileSync(join(TEST_SETUP_DIR, file), "utf8"));
+    await c.query(
+      readFileSync(join(TEST_SETUP_DIR, "users-stand-in.sql"), "utf8"),
+    );
     if (seed) {
       const seeded = await c.query(
         "select exists (select 1 from platform.users where id = 'a0000000-0000-4000-8000-000000000001') as yes",
