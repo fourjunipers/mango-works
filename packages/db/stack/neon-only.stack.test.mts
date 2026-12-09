@@ -1,0 +1,77 @@
+// Point 7's Neon-only step (neon-move-plan.md §8a point 7, D5; row 2f): the
+// runner applies supabase/neon-only/20261220000100_platform_server_grants.sql
+// on the new stack (local and Neon), never on Supabase. On a fresh database
+// it runs after the baseline and the migrations before it, and leaves the 14
+// price-writing functions callable by platform_server and service_role and
+// not by authenticated. The test setup no longer runs it.
+import { beforeAll, describe, expect, it } from "vitest";
+import { bootstrappedDatabase, migrate, query } from "./helpers.mts";
+
+const FOURTEEN = [
+  "create_order",
+  "hold_order",
+  "reserve_order",
+  "save_order",
+  "add_to_order",
+  "change_rental_dates",
+  "cancel_rental",
+  "return_rental",
+  "extend_rental",
+  "swap_rental_unit",
+  "return_early",
+  "edit_return_time",
+  "change_late_charge",
+  "swap_order_coupon",
+];
+
+let db: { name: string; url: string };
+
+beforeAll(async () => {
+  db = await bootstrappedDatabase();
+  await migrate(db.url);
+}, 180_000);
+
+describe("the Neon-only step on a fresh database", () => {
+  it("is recorded as applied from supabase/neon-only, after the last migration before it", async () => {
+    const rows = await query<{ version: string; folder: string; via: string }>(
+      db.url,
+      `select version, folder, via from migration_history.applied
+        where version >= '20261219000000' order by version`,
+    );
+    expect(rows.slice(0, 3)).toEqual([
+      { version: "20261219000100", folder: "migrations", via: "file" },
+      { version: "20261219000200", folder: "migrations", via: "file" },
+      { version: "20261220000100", folder: "neon-only", via: "file" },
+    ]);
+  });
+
+  it("leaves each of the 14 executable by platform_server and service_role, not by authenticated, anon or PUBLIC", async () => {
+    const rows = await query<{ line: string }>(
+      db.url,
+      `select p.proname || ' ps:' || has_function_privilege('platform_server', p.oid, 'execute')
+              || ' sr:' || has_function_privilege('service_role', p.oid, 'execute')
+              || ' au:' || has_function_privilege('authenticated', p.oid, 'execute')
+              || ' an:' || has_function_privilege('anon', p.oid, 'execute')
+              || ' pu:' || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null) as line
+         from pg_proc p
+        where p.pronamespace = 'platform'::regnamespace and p.proname = any ($1)
+        order by p.proname`,
+      [FOURTEEN],
+    );
+    expect(rows.map((r) => r.line)).toEqual(
+      [...FOURTEEN]
+        .sort()
+        .map((f) => `${f} ps:true sr:true au:false an:false pu:false`),
+    );
+  });
+
+  it("gives platform_server USAGE on platform and nothing on platform_private", async () => {
+    expect(
+      await query(
+        db.url,
+        `select has_schema_privilege('platform_server', 'platform', 'usage') as platform,
+                has_schema_privilege('platform_server', 'platform_private', 'usage') as private`,
+      ),
+    ).toEqual([{ platform: true, private: false }]);
+  });
+});
