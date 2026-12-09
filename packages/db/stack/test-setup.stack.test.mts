@@ -39,6 +39,10 @@ describe("platform-server-grants.sql: its end check", () => {
 
   it.each([
     ["a right on a table", "grant select on platform.orders to platform_server", /holds a right on platform\.orders/],
+    // Fable's L2 on PR 168: a right on one column is no table right, so
+    // has_table_privilege() misses it; has_any_column_privilege() does not.
+    ["a right on one column of a table", "grant select (id) on platform.orders to platform_server", /holds a right on platform\.orders/],
+    ["an update right on one column of a public table", "grant update (name) on public.vehicle_types to platform_server", /holds a right on public\.vehicle_types/],
     ["a right on a sequence", "grant usage on sequence public.booking_events_id_seq to platform_server", /holds a right on public\.booking_events_id_seq/],
     ["USAGE on platform_private", "grant usage on schema platform_private to platform_server", /USAGE on platform_private/],
     ["EXECUTE on another platform function", "grant execute on function platform.availability(uuid, jsonb) to platform_server", /may execute platform\.availability/],
