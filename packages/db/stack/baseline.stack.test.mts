@@ -278,13 +278,15 @@ describe("no right to any other role (Fable's F1 on PR 166)", () => {
     ]);
   });
 
-  it("the snapshot reads default privileges with no schema: the new stack has none, as the replay", () => {
+  it("the snapshot reads default privileges with no schema: the new stack has none", () => {
     expect(
       loaded.defaultPrivileges.filter((d) => d.schema === EVERY_SCHEMA),
     ).toEqual([]);
-    expect(
-      REPLAY.defaultPrivileges.filter((d) => d.schema === EVERY_SCHEMA),
-    ).toEqual([]);
+    // Only the new stack's half. replay-snapshot.json was made before the
+    // catalog query read default privileges with no schema (F1, PR 2e), so
+    // it can hold no such entry whatever the replay has: a check of it would
+    // prove nothing. It is not edited by hand; it gains them the next time
+    // the snapshot is made from a replay.
   });
 });
 
