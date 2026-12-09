@@ -335,6 +335,86 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     ]);
   });
 
+  // Open point 18 (neon-move-plan.md): the three providers answer the
+  // regular-expression classes and the case functions differently. Every
+  // code point from U+0001 to U+FFFD, through each, on the local stack (libc
+  // C.UTF-8), here (builtin C.UTF-8) and on staging (ICU en-US): the table
+  // under point 18. This keeps Neon's side of it, so a run against Neon
+  // shows the difference as long as it lasts: what [[:space:]] matches, and
+  // how many code points each check takes (the local stack's count beside).
+  it("the builtin provider's classes and case functions (open point 18: libc and ICU answer differently)", async () => {
+    const BMP = "from generate_series(1, 65533) cp where cp not between 55296 and 57343";
+    const [space] = await query<{ cps: string[] }>(
+      `select array_agg(to_hex(cp) order by cp) as cps ${BMP} and chr(cp) ~ '^[[:space:]]$'`,
+    );
+    expect(space.cps).toEqual([
+      "9", "a", "b", "c", "d", "20",
+      "85", "a0", // next line, no-break space: not on the local stack
+      "1680", "2000", "2001", "2002", "2003", "2004", "2005", "2006",
+      "2007", // figure space: not on the local stack
+      "2008", "2009", "200a", "2028", "2029",
+      "202f", // narrow no-break space: not on the local stack
+      "205f", "3000",
+      // Staging also has 1c to 1f, the four information separators.
+    ]);
+    const count = (test: string) => `count(*) filter (where ${test})::int`;
+    const [n] = await query<Record<string, number>>(String.raw`
+      select ${count(String.raw`chr(cp) ~ '^\s$'`)} as s,
+             ${count(`chr(cp) ~ '^[[:upper:]]$'`)} as upper_class,
+             ${count(`chr(cp) ~ '^[[:lower:]]$'`)} as lower_class,
+             ${count(`chr(cp) ~ '^[[:alpha:]]$'`)} as alpha,
+             ${count(`chr(cp) ~ '^[[:alnum:]]$'`)} as alnum,
+             ${count(String.raw`chr(cp) ~ '^\w$'`)} as w,
+             ${count(`chr(cp) ~ '^[[:digit:]]$'`)} as digit,
+             ${count(String.raw`chr(cp) ~ '^\d$'`)} as d,
+             ${count(`chr(cp) ~ '^[[:punct:]]$'`)} as punct,
+             ${count(`chr(cp) ~ '^[[:print:]]$'`)} as print,
+             ${count(`chr(cp) ~ '^[[:graph:]]$'`)} as graph,
+             ${count(`chr(cp) ~ '^[[:cntrl:]]$'`)} as cntrl,
+             ${count(`upper(chr(cp)) <> chr(cp)`)} as upper_changes,
+             ${count(`lower(chr(cp)) <> chr(cp)`)} as lower_changes,
+             ${count(`initcap(chr(cp)) <> chr(cp)`)} as initcap_changes
+      ${BMP}`);
+    expect(n).toEqual({
+      s: 25, // local 21
+      upper_class: 1169, // local 1205
+      lower_class: 1639, // local 1646
+      alpha: 49880, // local 50282
+      alnum: 49890, // local 50292
+      w: 49891, // local 50293
+      digit: 10, // local 10; staging 370
+      d: 10,
+      punct: 4422, // local 11683
+      print: 61972, // local 61989
+      graph: 61955, // local 61975
+      cntrl: 64, // local 64
+      upper_changes: 1190, // local 1195
+      lower_changes: 1173, // local 1178
+      initcap_changes: 1190, // local 1195
+    });
+    const [r] = await query<Record<string, unknown>>(`
+      select (select string_agg(w, ' < ' order by w) from unnest(array[
+                'anna','Bob','Zoe','mark','Émile','กานต์','เก่ง','ขวัญ','zoë',
+                'Zürich','ångström','_x','1a','Ab','aB']) w) as sorted,
+             upper('émile ß ǆ ﬁ ı i ŉ') as up,
+             lower('ÉMILE İ Σ ǅ') as low,
+             initcap('élan vital ǆungla') as initcap,
+             'ǅ' ~ '^[[:upper:]]$' as titlecase_upper,
+             '๑' ~ '^[[:alpha:]]$' as thai_digit_alpha,
+             '๑' ~ '^[[:digit:]]$' as thai_digit_digit`);
+    expect(r).toEqual({
+      // Code-point order, as on the local stack; staging sorts by ICU en-US.
+      sorted:
+        "1a < Ab < Bob < Zoe < Zürich < _x < aB < anna < mark < zoë < Émile < ångström < กานต์ < ขวัญ < เก่ง",
+      up: "ÉMILE ß Ǆ ﬁ I I ŉ", // staging: ÉMILE SS Ǆ FI I I ʼN
+      low: "émile i σ ǆ", // staging: émile i̇ σ ǆ
+      initcap: "Élan Vital Ǆungla", // staging: Élan Vital ǅungla
+      titlecase_upper: false, // local: true
+      thai_digit_alpha: false, // local: true
+      thai_digit_digit: false, // staging: true
+    });
+  });
+
   it("through the Data API: no token and a forged signature are refused", async () => {
     expect(await rpc("create_order", null, {})).toEqual({
       status: 401,
