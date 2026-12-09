@@ -10,7 +10,12 @@ import {
   ALLOWED_CLASS_USES,
   CLASS_USES_SQL,
 } from "../baseline/posix-classes.mts";
-import { bootstrappedDatabase, migrate, query, withClient } from "./helpers.mts";
+import {
+  bootstrappedDatabase,
+  migrate,
+  query,
+  withClient,
+} from "./helpers.mts";
 
 const FOURTEEN = [
   "create_order",
@@ -149,7 +154,8 @@ describe("no function body or constraint uses a POSIX class or a class shorthand
           `create function platform.zz_upper_class(p text) returns boolean language sql
              as $$ select p ~ '^[[:upper:]]' $$`,
         );
-        return (await c.query<{ name: string; pin: string }>(CLASS_USES_SQL)).rows;
+        return (await c.query<{ name: string; pin: string }>(CLASS_USES_SQL))
+          .rows;
       } finally {
         await c.query("rollback");
       }

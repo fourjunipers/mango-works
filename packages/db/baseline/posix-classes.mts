@@ -65,43 +65,44 @@ export function namedClasses(sql: string): string[] {
  * once point 18 is settled. A function is pinned by md5(prosrc), a
  * constraint by pg_get_constraintdef().
  */
-export const ALLOWED_CLASS_USES: { name: string; pin: string; why: string }[] = [
-  {
-    name: "platform.customers customers_email_check",
-    pin: String.raw`CHECK (((length((email)::text) <= 320) AND ((email)::text ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'::text)))`,
-    why: "[^@[:space:]]: an email with U+0085, U+00A0, U+2007 or U+202F inside is refused on Neon and staging, stored locally; U+001C to U+001F refused on staging only. save_customer() refuses staging's 29 before the row is written",
-  },
-  {
-    name: "platform.order_list(uuid,jsonb)",
-    pin: "240a903e2b6aa2fe7749e9008872d3ba",
-    why: "\\D in the phone search: ICU keeps other-script digits (Thai ๐ to ๙) where libc and builtin drop them",
-  },
-  {
-    name: "platform.platform_open_policies()",
-    pin: "67899526b74ed10eb4010894e5cf5258",
-    why: "[\\s()] over policy text, a check on the schema; no customer data",
-  },
-  {
-    name: "platform.revert_return(uuid,uuid,uuid)",
-    pin: "187dfac0f1ea0710c7e1a531ad1394e1",
-    why: "^-?\\d+$ on a JSON value: ICU also takes other-script digits, which the cast after it refuses",
-  },
-  {
-    name: "platform_private.edit_charges(uuid,uuid,jsonb,text[])",
-    pin: "1600454f19a3b926a6921e5b24da2279",
-    why: "^\\d{4}- on a date: ICU also takes other-script digits, which the cast after it refuses",
-  },
-  {
-    name: "platform_private.norm(text)",
-    pin: "050aab40f4bc35e1b56f9641d15e04af",
-    why: "\\s+ in the names of products, makes, models and unit labels, inside three unique indexes; each provider takes out a different set of spaces",
-  },
-  {
-    name: "public.check_shop_links()",
-    pin: "ede7f202a2cc8b79090b8eff0f10b5f3",
-    why: "[[:cntrl:]] in a photo's file name: the same 64 code points on all three providers",
-  },
-];
+export const ALLOWED_CLASS_USES: { name: string; pin: string; why: string }[] =
+  [
+    {
+      name: "platform.customers customers_email_check",
+      pin: String.raw`CHECK (((length((email)::text) <= 320) AND ((email)::text ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'::text)))`,
+      why: "[^@[:space:]]: an email with U+0085, U+00A0, U+2007 or U+202F inside is refused on Neon and staging, stored locally; U+001C to U+001F refused on staging only. save_customer() refuses staging's 29 before the row is written",
+    },
+    {
+      name: "platform.order_list(uuid,jsonb)",
+      pin: "240a903e2b6aa2fe7749e9008872d3ba",
+      why: "\\D in the phone search: ICU keeps other-script digits (Thai ๐ to ๙) where libc and builtin drop them",
+    },
+    {
+      name: "platform.platform_open_policies()",
+      pin: "67899526b74ed10eb4010894e5cf5258",
+      why: "[\\s()] over policy text, a check on the schema; no customer data",
+    },
+    {
+      name: "platform.revert_return(uuid,uuid,uuid)",
+      pin: "187dfac0f1ea0710c7e1a531ad1394e1",
+      why: "^-?\\d+$ on a JSON value: ICU also takes other-script digits, which the cast after it refuses",
+    },
+    {
+      name: "platform_private.edit_charges(uuid,uuid,jsonb,text[])",
+      pin: "1600454f19a3b926a6921e5b24da2279",
+      why: "^\\d{4}- on a date: ICU also takes other-script digits, which the cast after it refuses",
+    },
+    {
+      name: "platform_private.norm(text)",
+      pin: "050aab40f4bc35e1b56f9641d15e04af",
+      why: "\\s+ in the names of products, makes, models and unit labels, inside three unique indexes; each provider takes out a different set of spaces",
+    },
+    {
+      name: "public.check_shop_links()",
+      pin: "ede7f202a2cc8b79090b8eff0f10b5f3",
+      why: "[[:cntrl:]] in a photo's file name: the same 64 code points on all three providers",
+    },
+  ];
 
 /** Every function body and constraint in the database that names a class,
  * with its pin, in name order. */

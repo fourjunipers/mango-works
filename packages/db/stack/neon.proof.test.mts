@@ -41,11 +41,11 @@ const REPLAY: ReplaySnapshot = JSON.parse(
 const env = process.env;
 const READY = Boolean(
   env.NEON_STAGING_DATABASE_URL &&
-    env.NEON_STAGING_API_KEY &&
-    env.NEON_STAGING_PROJECT_ID &&
-    env.NEON_STAGING_BRANCH_ID &&
-    env.NEON_PROOF_JWT_PRIVATE_KEY &&
-    env.NEON_PROOF_JWT_KID,
+  env.NEON_STAGING_API_KEY &&
+  env.NEON_STAGING_PROJECT_ID &&
+  env.NEON_STAGING_BRANCH_ID &&
+  env.NEON_PROOF_JWT_PRIVATE_KEY &&
+  env.NEON_PROOF_JWT_KID,
 );
 
 /** The 14 price-writing functions (§8a point 7). */
@@ -126,7 +126,12 @@ function token(claims: Record<string, unknown>): string {
   return `${head}.${body}.${sig}`;
 }
 
-async function neonApi(path: string): Promise<{ status: number; body: any }> {
+/** The Data API's read-back: its address and settings. */
+type DataApi = { url: string; settings: Record<string, unknown> };
+
+async function neonApi(
+  path: string,
+): Promise<{ status: number; body: DataApi }> {
   const r = await fetch(
     `https://console.neon.tech/api/v2/projects/${env.NEON_STAGING_PROJECT_ID}/branches/${env.NEON_STAGING_BRANCH_ID}${path}`,
     {
@@ -139,7 +144,8 @@ async function neonApi(path: string): Promise<{ status: number; body: any }> {
   return { status: r.status, body: await r.json().catch(() => null) };
 }
 
-const database = () => new URL(env.NEON_STAGING_DATABASE_URL!).pathname.slice(1);
+const database = () =>
+  new URL(env.NEON_STAGING_DATABASE_URL!).pathname.slice(1);
 
 async function query<R extends pg.QueryResultRow>(
   sql: string,
@@ -202,9 +208,9 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
   });
 
   it("the runner loaded it: target staging, the baseline with its 91, then every file after it, in order", async () => {
-    expect(
-      await query("select name from migration_history.target"),
-    ).toEqual([{ name: "staging" }]);
+    expect(await query("select name from migration_history.target")).toEqual([
+      { name: "staging" },
+    ]);
     const baseline = readBaseline(join(REPO, "supabase/baseline"))!;
     const later = [
       ...readFolder(join(REPO, "supabase/migrations"), "migrations"),
@@ -212,7 +218,11 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     ]
       .filter((f) => !baseline.superseded.some((s) => s.version === f.version))
       .sort((a, b) => (a.version < b.version ? -1 : 1));
-    const history = await query<{ version: string; via: string; folder: string }>(
+    const history = await query<{
+      version: string;
+      via: string;
+      folder: string;
+    }>(
       "select version, via, folder from migration_history.applied order by version",
     );
     expect(history.filter((h) => h.via === "baseline")).toHaveLength(91);
@@ -245,8 +255,9 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
         lines
           .map(
             (l) =>
-              PRINTED_DIFFERENTLY.find((d) => d.relation === k && d.replay === l)
-                ?.stack ?? l,
+              PRINTED_DIFFERENTLY.find(
+                (d) => d.relation === k && d.replay === l,
+              )?.stack ?? l,
           )
           .sort(),
       ]),
@@ -266,7 +277,10 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
         ...a.filter((l) => !b.includes(l)),
         ...b.filter((l) => !a.includes(l)),
       ];
-      expect(changed.filter((l) => !ALLOWED.relationLine(l)), k).toEqual([]);
+      expect(
+        changed.filter((l) => !ALLOWED.relationLine(l)),
+        k,
+      ).toEqual([]);
     }
     expect(loaded.types).toEqual(REPLAY.types);
     expect(loaded.rows).toEqual(REPLAY.rows);
@@ -299,7 +313,9 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     // As sets: the catalog's order follows the collation (C.UTF-8 here).
     const unowned = (xs: typeof ours) =>
       xs
-        .map((d) => JSON.stringify({ schema: d.schema, type: d.type, acl: d.acl }))
+        .map((d) =>
+          JSON.stringify({ schema: d.schema, type: d.type, acl: d.acl }),
+        )
         .sort();
     expect(unowned(ours)).toEqual(
       unowned(REPLAY.defaultPrivileges.filter((d) => d.schema === "platform")),
@@ -350,18 +366,37 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
   // shows the difference as long as it lasts: what [[:space:]] matches, and
   // how many code points each check takes (the local stack's count beside).
   it("the builtin provider's classes and case functions (open point 18: libc and ICU answer differently)", async () => {
-    const BMP = "from generate_series(1, 65533) cp where cp not between 55296 and 57343";
+    const BMP =
+      "from generate_series(1, 65533) cp where cp not between 55296 and 57343";
     const [space] = await query<{ cps: string[] }>(
       `select array_agg(to_hex(cp) order by cp) as cps ${BMP} and chr(cp) ~ '^[[:space:]]$'`,
     );
     expect(space.cps).toEqual([
-      "9", "a", "b", "c", "d", "20",
-      "85", "a0", // next line, no-break space: not on the local stack
-      "1680", "2000", "2001", "2002", "2003", "2004", "2005", "2006",
+      "9",
+      "a",
+      "b",
+      "c",
+      "d",
+      "20",
+      "85",
+      "a0", // next line, no-break space: not on the local stack
+      "1680",
+      "2000",
+      "2001",
+      "2002",
+      "2003",
+      "2004",
+      "2005",
+      "2006",
       "2007", // figure space: not on the local stack
-      "2008", "2009", "200a", "2028", "2029",
+      "2008",
+      "2009",
+      "200a",
+      "2028",
+      "2029",
       "202f", // narrow no-break space: not on the local stack
-      "205f", "3000",
+      "205f",
+      "3000",
       // Staging also has 1c to 1f, the four information separators.
     ]);
     const count = (test: string) => `count(*) filter (where ${test})::int`;
@@ -444,7 +479,10 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
   it("through the Data API: authenticated is refused each of the 14 (42501); platform_server reaches each (no 401, 403 or 404)", async () => {
     const args = (fn: string) =>
       Object.fromEntries(
-        FOURTEEN[fn].map((a) => [a, a === "p_order" || a === "p_request" ? {} : randomUUID()]),
+        FOURTEEN[fn].map((a) => [
+          a,
+          a === "p_order" || a === "p_request" ? {} : randomUUID(),
+        ]),
       );
     const sub = randomUUID();
     for (const fn of Object.keys(FOURTEEN)) {
