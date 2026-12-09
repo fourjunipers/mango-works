@@ -312,7 +312,9 @@ Since 16 Nov 2026 both Netlify sites publish production from the **`release`** b
   ```
 
   Staging gave ICU `en-US` on 8 Dec 2026 (`anna < Bob < Émile < mark < Zoe < กานต์ < เก่ง < ขวัญ`). The result goes into docs/PROGRESS.md.
-- **Before any publish, test a real Google sign-in and a real LINE sign-in** on the deploy being published (not on local, not with a test user made by a script): the sign-in paths are the ones no automated test reaches with the real providers.
+- **Real Google and LINE sign-ins, around every publish** (not on local, not with a test user made by a script): the sign-in paths are the ones no automated test reaches with the real providers. Non-production deploys use staging (above), so the deploy being published can't be tried on live before it is live:
+  - **before the publish**, test both on the test site (staging, `main--bike-booking-th.netlify.app`, a deploy built after 18:34 on 8 Dec 2026);
+  - **straight after it**, test both on the live site.
 
 ## Netlify environment variables
 
