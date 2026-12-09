@@ -399,6 +399,7 @@ The spike makes stage 2 larger than first planned: before, the `auth` schema cou
 - **The reference rows are replaced whole, never merged** (PR 2e): the copy deletes `public.stations`, `public.ranking_settings` and `public.vehicle_types` as the baseline loaded them and writes the source's rows in their place, ids included. The baseline's station ids are made again at load (PR 2d), so a merge by id would keep two copies of each station.
 - **Staging's sites and previews** must not have Netlify's team-login protection where Neon or a provider has to reach them (point 16).
 - **Every migration run after this,** on staging and on live, ends with the schema-cache refresh; the runbook says so.
+- **Before the copy, the open point 18 check** (Mark, 9 Dec 2026): `platform_private.norm()` is inside three unique indexes and `customers_email_check` is checked again on the copy, and the providers' space and case rules differ (staging's `[[:space:]]`/`\s` match U+001C to U+001F, Neon's do not). A read-only check on live finds rows whose `norm()` inputs or customer emails hold any code point where the providers differ (and the letters whose `lower()` differs, for the name and plate indexes); if any exist, Mark decides before copying. Point 18's provider choice says how `norm()`'s three indexes are rebuilt.
 
 **Files after decision 49** (private files in each shop's Google Drive, designed in `docs/platform/file-storage-design.md`): only public photos move to R2, so §2's "private documents by presigned address" and §5's "50 GB of files with documents" no longer apply; at 50 shops the public photos stay inside R2's free 10 GB. Private files are outside the restore window as well as outside R2: the shop's Drive is their only copy.
 
@@ -500,6 +501,59 @@ Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to 
 2. **May the owner role create it?** Neon's `neondb_owner` has `CREATEDB`; check that it can create a database with the ICU provider (and `TEMPLATE template0`), or whether it must be made in the console or through the API.
 3. **What must `cron.database_name` then be?** pg_cron runs its jobs in one database, named by `cron.database_name` (set by Neon, not by us). If our database is not the default `neondb`, check whether Neon lets that setting name it, or whether the jobs must be scheduled with `cron.schedule_in_database()`.
 **Mark decides after 2f, before stage 8.**
+
+*Neon's `C.UTF-8` is the builtin provider, not libc, and staging is ICU* (PR 2f, read 9 Dec 2026; staging read with SELECTs only). Three providers answer differently:
+
+| | Local stack and CI (PR 2e) | Neon (every database) | Supabase staging (and live) |
+| --- | --- | --- | --- |
+| `datlocprovider` | `c` (libc) | `b` (builtin) | `i` (ICU) |
+| `datcollate`, `datctype` | `C.UTF-8`, `C.UTF-8` | `C.UTF-8`, `C.UTF-8` | `en_US.UTF-8`, `en_US.UTF-8` |
+| `datlocale` | none | `C.UTF-8` | `en-US` |
+| Postgres | 17.12 | 17.12 | 17.11 |
+
+Every code point from U+0001 to U+FFFD (surrogates left out, 63,485 in all) through each regular-expression class and the three case functions, one character at a time. The number is how many code points answer differently between the two named:
+
+| Check | Local vs Neon | Staging vs local | Staging vs Neon | Which way, with examples |
+| --- | --- | --- | --- | --- |
+| `[[:space:]]`, `\s`, `[^[:space:]]`, `\S` | 4 | 8 | 4 | Local matches 21, Neon 25, staging 29 (lists below) |
+| `[[:upper:]]` | 36 | 78 | 42 | Titlecase letters (ǅ ǈ ǋ ǲ, Greek ᾈ…) are upper only locally; Roman numerals (Ⅰ Ⅱ…) are upper on Neon and local, not on staging |
+| `[[:lower:]]` | 7 | 201 | 194 | ª, º and modifier letters (ʰ ʱ…) are lower on Neon and local, not staging; titlecase letters lower only locally |
+| `[[:alpha:]]` | 402 | 1,317 | 915 | Digits of other scripts (**Thai ๐ to ๙**, Lao, Indic…) are letters only locally; combining marks (U+0345, Hebrew points) letters on Neon and local, not staging |
+| `[[:alnum:]]` | 402 | 957 | 1,275 | As `[[:alpha:]]`, with staging's `[[:digit:]]` below: only `[0-9]` answers the same on all three providers |
+| `[[:digit:]]`, `\d` | 0 | 360 | 360 | Staging counts the digits of other scripts (Arabic-Indic ٠ to ٩, Devanagari, **Thai ๐ to ๙**…); local and Neon only 0 to 9. Only `[0-9]` is the same on all three |
+| `\w`, `[[:alnum:]_]` | 402 | 957 | 1,275 | As `[[:alnum:]]`: `\w` is `[[:alnum:]_]` on every provider |
+| `[[:punct:]]` | 7,261 | 11,058 | 3,797 | Local counts the private-use area (U+E000 to U+F8FF); staging does not count `$ + < = > ^` and other symbols, which local and Neon do |
+| `[[:print:]]` | 17 | 6,462 | 6,445 | Staging leaves out the private-use area and format characters (U+00AD, U+0600…); local counts newer letters Neon does not |
+| `[[:graph:]]` | 20 | 63 | 43 | Mostly format characters; U+00A0 is graphic only locally |
+| `[[:cntrl:]]`, `[[:blank:]]`, `[[:xdigit:]]` | 0 | 0 | 0 | |
+| `upper()` | 5 | 107 | 102 | Staging uses full case mapping: `ß` → `SS`, `ŉ` → `ʼN`, `ǰ` → `J̌`; local and Neon keep them. Local alone upper-cases five newer letters (ƛ, ɤ, ᲊ, ꟍ, ꟛ) |
+| `lower()` | 5 | 6 | 1 | `İ` → `i̇` (i and a combining dot) on staging, `i` on local and Neon; local alone lower-cases the five newer capitals |
+| `initcap()` | 5 | 112 | 107 | Staging title-cases digraphs (`ǆ` → `ǅ`) and `ß` → `Ss`; local and Neon upper-case them (`Ǆ`, `ß`) |
+
+`[[:space:]]` (and `\s`) match, exactly:
+
+- **Local:** U+0009 to U+000D, U+0020, U+1680, U+2000 to U+2006, U+2008 to U+200A, U+2028, U+2029, U+205F, U+3000 (21).
+- **Neon:** the local 21, and U+0085 (next line), U+00A0 (no-break space), U+2007 (figure space), U+202F (narrow no-break space) (25).
+- **Staging:** Neon's 25, and U+001C to U+001F (the four information separators) (29).
+
+The sort order of the 15 words checked in PR 2f (`1a < Ab < Bob < … < กานต์ < ขวัญ < เก่ง`) is the same on local and Neon: both are code-point order. Staging sorts by ICU `en-US`, which is the question of point 18 above.
+
+**What reaches the schema today** (every function body and constraint in the database, read on the local stack; views, indexes, column defaults, policies, triggers and domains hold none):
+
+- `platform.save_customer()`: `[[:space:]]` in the phone cleaner (twice) and in the email check (three times). **A phone typed with no-break spaces was stored as `+66812345678` on staging and Neon but as typed on the local stack**, and an email with U+00A0 inside was refused on staging and stored locally. Fixed by `20261220000200_platform_save_customer_spaces.sql` (PR 2f; waits for Mark's "push to staging"): the five uses name staging's 29 spaces, on every provider, so live keeps what it does today.
+- `platform.customers`' `customers_email_check` constraint: `[^@[:space:]]`. An email with U+0085, U+00A0, U+2007 or U+202F inside passes it locally, U+001C to U+001F pass it on Neon and locally; `save_customer()` refuses all 29 before the row is written.
+- `platform_private.norm()`: `\s+`, in the names of products, makes, models and unit labels. **It is inside three unique indexes** (`products_name_idx`, `products_own_make_model_idx`, `units_label_idx`) and the make-and-model match, and each provider takes out a different set of spaces.
+- `platform.order_list()`: `\D` in the phone search. ICU keeps other-script digits (Thai ๐ to ๙) where libc and builtin drop them.
+- `platform.revert_return()` (`^-?\d+$`) and `platform_private.edit_charges()` (`^\d{4}-`): ICU also takes other-script digits, which the cast after each refuses.
+- `platform.platform_open_policies()`: `[\s()]` over policy text (a check on the schema, no data).
+- `public.check_shop_links()`: `[[:cntrl:]]` (the same 64 code points on all three).
+- `lower()` in the unique indexes on location, price-template and tax-profile names and on plates, in `norm()` and a slug maker; `upper()` on order codes and nationality. ICU's full case mapping (`ß` → `SS`, `İ` → `i̇`) and the five newer letters differ.
+
+**Until point 18 is settled, no migration after the baseline, no Neon-only step and no function body or constraint in the database may use a POSIX class (`[[:digit:]]` included) or `\s \S \w \W \d \D`.** Name the characters instead: **only `[0-9]` answers the same on all three providers** for digits, and an explicit list for spaces, as `save_customer()` does. The baseline's own uses above, `save_customer()` apart, are an exact allow-list: each function pinned to the md5 of its body, the constraint to its printed definition, so a new class inside an allowed object still fails (`packages/db/baseline/posix-classes.mts`; checked over the files by `posix-classes.test.mts` and over the database by `neon-only.stack.test.mts`, with a self-test). `neon.proof.test.mts` keeps Neon's answers, so a run against Neon shows the differences as long as they last.
+
+**For stage 8's copy (Mark, 9 Dec 2026).** `norm()` is in three unique indexes and `customers_email_check` is checked again on every row the copy writes; staging's (and live's) `[[:space:]]` and `\s` match U+001C to U+001F where Neon's do not, and the providers differ on the other code points in the table above. So **before the stage 8 copy, a read-only check on live** looks for rows whose `norm()` inputs (`products.name`, `make`, `model`, `units.label`) or `customers.email` hold any code point where the providers differ, and, for the `lower()` indexes, any of the letters whose case mapping differs; **if any exist, Mark decides before copying.** **Point 18's choice of provider must also say how `norm()`'s three indexes are rebuilt** (on the copy they are built anew by Neon's provider; a change of provider afterwards needs a `reindex`).
+
+**An input to point 18 (Mark, 9 Dec 2026): whichever provider is chosen for Neon's databases (ICU `en-US`, or Neon's builtin `C.UTF-8`), the local image and CI follow it, in one later PR.** The local image stays libc `C.UTF-8` until then.
 
 `public.shop_numbers_readable()` still calls `auth.role()` directly (PR 57, `20261120000100`); it is §8a point 6, re-pointed with the rest by point 11 (d).
 
