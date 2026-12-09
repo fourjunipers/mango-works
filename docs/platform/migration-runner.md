@@ -81,6 +81,16 @@ MIGRATE_TEST_ADMIN_URL=postgresql://postgres:<pw>@127.0.0.1:<port>/postgres npm 
 
 On Windows pick a port outside the reserved ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`). Each test makes a database of its own. In CI: the job "@mango/db: migration runner", which builds the new stack and runs these and the stack's own tests.
 
-## Not proved here (PR 2f, on a Neon branch)
+## Proved on a Neon branch (PR 2f, 9 Dec 2026)
 
-The PATCH's exact request against the real API (an empty JSON body), whether Neon reports a failed refresh, and a function added by a run answering through the Data API with no step by hand.
+On a Neon Free project made for the proof only (Postgres 17, Singapore), with the owner role `neondb_owner` and the target name `staging`:
+
+- **The refresh is `PATCH …/branches/{b}/data-api/{db}` with the body `{}`**, answered 201. It took 4.3 to 4.8 s each time. The settings (`db_schemas`, `db_extra_search_path`, `db_max_rows`) go in the same call's `settings` and read back through `GET` on the same path (not in Neon's reference, but it answers).
+- **Enabling the Data API refuses `db_schemas` that names a schema not yet made** (400, "schema does not exist"). So a new project is enabled with the defaults first, then the schemas are set by `PATCH` once the baseline has made them (stage 2's order).
+- **A function added by a run answered through the Data API with no step by hand**: `20261220000200` and a throwaway probe migration, each followed by the runner's refresh, answered at once. Without the refresh the new function stayed 404 `PGRST202` for 90 s: Neon does not reload on its own after a migration.
+- **Straight after the baseline** the API sometimes served the new schemas without a refresh (0.2 to 0.7 s after the commit); it never answered 503. Before a refresh the API answered 404 `PGRST205` (empty cache), 404 `PGRST202` or 406 `PGRST106` (a schema not in the cache).
+- **Not seen:** a failed refresh. Neon's answer to one is still unknown; the runner treats any answer but 2xx as a failure.
+
+### Running the proof again
+
+The keys live in `.env.neon-proof.local` at the main checkout's root (git-ignored, never committed): `NEON_STAGING_DATABASE_URL` (the direct address), `NEON_STAGING_API_KEY`, `NEON_STAGING_PROJECT_ID`, `NEON_STAGING_BRANCH_ID`, and for the Data API calls `NEON_PROOF_JWT_PRIVATE_KEY`, `NEON_PROOF_JWT_KID`, `NEON_PROOF_JWKS_URL`. Load them only through `node --env-file`; then `npm run test:neon -w @mango/db` runs `packages/db/stack/neon.proof.test.mts` against the branch (never in CI), and the stack tests run there with `MW_STACK_DB_URL` set to the branch's address. The keys and the project are for the proof only and are deleted once PR 2f is merged.
