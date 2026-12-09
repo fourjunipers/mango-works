@@ -13,7 +13,7 @@ import {
   cacheFingerprint,
   SCHEMA_FINGERPRINT_SQL,
   waitForRestReady,
-} from "../testing/rest-ready.mts";
+} from "../testing/stack.mts";
 import {
   migrate,
   rest,

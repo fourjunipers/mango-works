@@ -3,7 +3,7 @@
 // tests started while PostgREST was still in its reconnect back-off and got
 // 503 PGRST002). A fake PostgREST and a fake clock: no stack needed.
 import { describe, expect, it } from "vitest";
-import { cacheFingerprint, waitForRestReady, type Fetch } from "./rest-ready.mts";
+import { cacheFingerprint, waitForRestReady, type Fetch } from "./stack.mts";
 
 const ADMIN = "http://127.0.0.1:55535";
 
