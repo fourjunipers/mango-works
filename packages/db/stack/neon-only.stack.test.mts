@@ -2,8 +2,9 @@
 // runner applies supabase/neon-only/20261220000100_platform_server_grants.sql
 // on the new stack (local and Neon), never on Supabase. On a fresh database
 // it runs after the baseline and the migrations before it, and leaves the 14
-// price-writing functions callable by platform_server and service_role and
-// not by authenticated. The test setup no longer runs it.
+// price-writing functions callable by platform_server (and by service_role
+// where it could before) and not by authenticated. The test setup no longer
+// runs it.
 import { beforeAll, describe, expect, it } from "vitest";
 import { bootstrappedDatabase, migrate, query } from "./helpers.mts";
 
@@ -45,7 +46,12 @@ describe("the Neon-only step on a fresh database", () => {
     ]);
   });
 
-  it("leaves each of the 14 executable by platform_server and service_role, not by authenticated, anon or PUBLIC", async () => {
+  // service_role keeps what it had: 12 of the 14. edit_return_time and
+  // change_late_charge were granted to authenticated only (§8a point 7's
+  // table), so on the new stack only platform_server may call them.
+  const STAFF_ONLY = ["change_late_charge", "edit_return_time"];
+
+  it("leaves each of the 14 executable by platform_server (and service_role as before), not by authenticated, anon or PUBLIC", async () => {
     const rows = await query<{ line: string }>(
       db.url,
       `select p.proname || ' ps:' || has_function_privilege('platform_server', p.oid, 'execute')
@@ -61,7 +67,10 @@ describe("the Neon-only step on a fresh database", () => {
     expect(rows.map((r) => r.line)).toEqual(
       [...FOURTEEN]
         .sort()
-        .map((f) => `${f} ps:true sr:true au:false an:false pu:false`),
+        .map(
+          (f) =>
+            `${f} ps:true sr:${!STAFF_ONLY.includes(f)} au:false an:false pu:false`,
+        ),
     );
   });
 

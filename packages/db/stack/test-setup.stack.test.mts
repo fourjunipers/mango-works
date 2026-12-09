@@ -1,5 +1,5 @@
-// The test setup's grants file (testing/test-setup/platform-server-grants.sql),
-// which PR 2f turns into the Neon-only step as it stands: its end check
+// Point 7's Neon-only step (supabase/neon-only/20261220000100_platform_server_grants.sql,
+// the test setup's grants file until PR 2f): its end check
 // refuses any grant to platform_server beyond the 14 price writers (PR 2e).
 // Each case runs in a transaction that is rolled back.
 import { readFileSync } from "node:fs";
@@ -8,7 +8,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { migrate, stackUrl, withClient } from "./helpers.mts";
 
 const FILE = readFileSync(
-  join(import.meta.dirname, "../testing/test-setup/platform-server-grants.sql"),
+  join(
+    import.meta.dirname,
+    "../../../supabase/neon-only/20261220000100_platform_server_grants.sql",
+  ),
   "utf8",
 );
 
@@ -31,7 +34,7 @@ beforeAll(async () => {
   await migrate(stackUrl());
 }, 120_000);
 
-describe("platform-server-grants.sql: its end check", () => {
+describe("the Neon-only grants step: its end check", () => {
   it("passes on the stack as it is, and again (it may run twice)", async () => {
     expect(await run("")).toBeNull();
     expect(await run(FILE)).toBeNull();
