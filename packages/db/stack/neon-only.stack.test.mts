@@ -6,6 +6,10 @@
 // where it could before) and not by authenticated. The test setup no longer
 // runs it.
 import { beforeAll, describe, expect, it } from "vitest";
+import {
+  ALLOWED_CLASS_USES,
+  CLASS_USES_SQL,
+} from "../baseline/posix-classes.mts";
 import { bootstrappedDatabase, migrate, query, withClient } from "./helpers.mts";
 
 const FOURTEEN = [
@@ -39,10 +43,11 @@ describe("the Neon-only step on a fresh database", () => {
       `select version, folder, via from migration_history.applied
         where version >= '20261219000000' order by version`,
     );
-    expect(rows.slice(0, 3)).toEqual([
+    expect(rows.slice(0, 4)).toEqual([
       { version: "20261219000100", folder: "migrations", via: "file" },
       { version: "20261219000200", folder: "migrations", via: "file" },
       { version: "20261220000100", folder: "neon-only", via: "file" },
+      { version: "20261220000200", folder: "migrations", via: "file" },
     ]);
   });
 
@@ -116,5 +121,44 @@ describe("no function body names platform_server (neon-move-plan.md §8a point 7
       }
     });
     expect(seen).toEqual([{ fn: "platform.zz_names_it" }]);
+  });
+});
+
+describe("no function body or constraint uses a POSIX class or a class shorthand, apart from the baseline's own, each pinned (neon-move-plan.md, open point 18)", () => {
+  // The three locale providers we run (libc locally, builtin on Neon, ICU
+  // on Supabase) match different characters for each class: until point 18
+  // is settled, name the characters instead (posix-classes.mts says why).
+  // save_customer() is not on the list: 20261220000200 names its spaces.
+  it("the uses are exactly the allow-list, each with its pin", async () => {
+    expect(await query(db.url, CLASS_USES_SQL)).toEqual(
+      ALLOWED_CLASS_USES.map(({ name, pin }) => ({ name, pin })).sort((a, b) =>
+        a.name < b.name ? -1 : 1,
+      ),
+    );
+  });
+
+  it("the check sees an allowed function given one more \\s, and a new one (made in a transaction that is rolled back)", async () => {
+    const seen = await withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(String.raw`
+          create or replace function platform_private.norm(p_text text) returns text
+            language sql immutable set search_path = ''
+            as $$ select regexp_replace(regexp_replace(lower(coalesce(p_text, '')), '\s+', '', 'g'), '^\s', '') $$`);
+        await c.query(
+          `create function platform.zz_upper_class(p text) returns boolean language sql
+             as $$ select p ~ '^[[:upper:]]' $$`,
+        );
+        return (await c.query<{ name: string; pin: string }>(CLASS_USES_SQL)).rows;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+    const pins = new Map(ALLOWED_CLASS_USES.map((u) => [u.name, u.pin]));
+    const unlisted = seen.filter((r) => pins.get(r.name) !== r.pin);
+    expect(unlisted.map((r) => r.name)).toEqual([
+      "platform.zz_upper_class(text)",
+      "platform_private.norm(text)",
+    ]);
   });
 });
