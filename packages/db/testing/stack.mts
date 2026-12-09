@@ -17,6 +17,13 @@ import { readFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import pg from "pg";
+import { SCHEMA_FINGERPRINT_SQL, waitForRestReady } from "./rest-ready.mts";
+
+export {
+  cacheFingerprint,
+  SCHEMA_FINGERPRINT_SQL,
+  waitForRestReady,
+} from "./rest-ready.mts";
 
 export type Stack = "supabase" | "new";
 
@@ -84,14 +91,18 @@ export function newStack(env: NodeJS.ProcessEnv = process.env) {
   const dbUrl =
     env.MW_STACK_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:55532/postgres";
   const restUrl = env.MW_STACK_REST_URL ?? "http://127.0.0.1:55533";
+  const restAdminUrl = env.MW_STACK_REST_ADMIN_URL ?? "http://127.0.0.1:55535";
   const proxyPort = Number(env.MW_STACK_PROXY_PORT ?? "55534");
   assertLocal(dbUrl, "MW_STACK_DB_URL");
   assertLocal(restUrl, "MW_STACK_REST_URL");
+  assertLocal(restAdminUrl, "MW_STACK_REST_ADMIN_URL");
   if (!Number.isInteger(proxyPort) || proxyPort <= 0)
     throw new Error(`MW_STACK_PROXY_PORT is not a port: ${env.MW_STACK_PROXY_PORT}`);
   return {
     dbUrl,
     restUrl: restUrl.replace(/\/$/, ""),
+    /** PostgREST's admin server (/ready, /schema_cache), loopback only. */
+    restAdminUrl: restAdminUrl.replace(/\/$/, ""),
     /** Where the tests and the apps' factories find PostgREST: the proxy. */
     apiUrl: `http://127.0.0.1:${proxyPort}`,
     proxyPort,
@@ -294,13 +305,21 @@ export const TEST_SETUP_DIR = join(import.meta.dirname, "test-setup");
  * The new stack's test setup, run before each database suite (each file can
  * run again): the stand-in for the sign-in server's users, and the grants
  * the Neon-only step of PR 2f will make. Then the demo seed, once, if
- * `seed` (the marketplace's tests read it).
+ * `seed` (the marketplace's tests read it). Last, it waits until PostgREST
+ * has loaded its schema cache with the schema as it is (waitForRestReady(),
+ * at most 60 s), so no test meets a 503 from a PostgREST still starting.
+ *
+ * It sends no NOTIFY of its own: nothing it changes is in PostgREST's schema
+ * cache (the stand-in's schema is not exposed, triggers and EXECUTE grants
+ * are not in the cache, the seed writes rows; checked 9 Dec 2026, the cache
+ * byte for byte the same before and after). The reload that matters is the
+ * runner's, after the last migration.
  */
 export async function prepareNewStack(
   { seed }: { seed: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  await withStackDb(async (c) => {
+  const expected = await withStackDb(async (c) => {
     const baseline = await c.query(
       "select to_regclass('platform.users') is not null as loaded",
     );
@@ -310,14 +329,16 @@ export async function prepareNewStack(
       );
     for (const file of ["users-stand-in.sql", "platform-server-grants.sql"])
       await c.query(readFileSync(join(TEST_SETUP_DIR, file), "utf8"));
-    await c.query("notify pgrst, 'reload schema'");
-    if (!seed) return;
-    const seeded = await c.query(
-      "select exists (select 1 from platform.users where id = 'a0000000-0000-4000-8000-000000000001') as yes",
-    );
-    if (seeded.rows[0].yes) return;
-    await c.query(seedForNewStack());
+    if (seed) {
+      const seeded = await c.query(
+        "select exists (select 1 from platform.users where id = 'a0000000-0000-4000-8000-000000000001') as yes",
+      );
+      if (!seeded.rows[0].yes) await c.query(seedForNewStack());
+    }
+    const { rows } = await c.query<{ x: string }>(SCHEMA_FINGERPRINT_SQL);
+    return rows.map((r) => r.x);
   }, env);
+  await waitForRestReady({ adminUrl: newStack(env).restAdminUrl, expected });
 }
 
 /**

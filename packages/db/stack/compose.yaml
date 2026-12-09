@@ -43,8 +43,12 @@ services:
       # Neon. The signed-out path sends a token whose role is anon.
       PGRST_DB_CHANNEL_ENABLED: "true"
       PGRST_LOG_LEVEL: warn
+      # The admin server (/ready, /schema_cache): the test setup waits on it
+      # until the schema cache is loaded with the schema as it is (PR 2e).
+      PGRST_ADMIN_SERVER_PORT: "3001"
     ports:
       - "127.0.0.1:${MW_STACK_REST_PORT:-55533}:3000"
+      - "127.0.0.1:${MW_STACK_REST_ADMIN_PORT:-55535}:3001"
 
 volumes:
   db:

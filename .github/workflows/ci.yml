@@ -68,6 +68,7 @@ jobs:
       MIGRATE_TEST_ADMIN_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -107,6 +108,7 @@ jobs:
       MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
       MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -140,6 +142,7 @@ jobs:
       MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
       MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
