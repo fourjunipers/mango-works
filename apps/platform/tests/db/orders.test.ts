@@ -568,6 +568,40 @@ describe("save_customer(): owners, managers and staff", () => {
     expect(found.data).toEqual([{ id }]);
   });
 
+  // [[:space:]] matches different characters under each locale provider
+  // (neon-move-plan.md, open point 18): staging's ICU took the no-break
+  // spaces out of a phone, the local stack's libc did not. From
+  // 20261220000200 the cleaner names its spaces: staging's 29, on every
+  // provider, so live keeps what it does today.
+  it("takes out of a phone the same spaces on every database: a no-break, figure, narrow no-break space, a next line, and each of the 29 staging's [[:space:]] took", async () => {
+    const db = a.members.staff.db;
+    const spaced = (s: string) => `+66${s}81${s}234${s}5678`;
+    const cases: [string, string][] = [
+      ["a plain space", spaced(" ")],
+      ["U+00A0 no-break space", spaced(" ")],
+      ["U+2007 figure space", spaced(" ")],
+      ["U+202F narrow no-break space", spaced(" ")],
+      ["U+0085 next line", spaced("\u0085")],
+      ["U+00A0 around a bracketed zero", "+66 (0) 81 234 5678"],
+    ];
+    const STAGING_SPACES = [
+      0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0,
+      0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
+      0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+    ];
+    for (const cp of STAGING_SPACES) {
+      const hex = `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+      cases.push([hex, spaced(String.fromCodePoint(cp))]);
+    }
+    for (const [what, typed] of cases) {
+      const saved = await save(db, a, { full_name: "Phone", phone: typed });
+      expect(saved.error, what).toBeNull();
+      expect((await customerOf((saved.data as Saved).id)).phone, what).toBe(
+        "+66812345678",
+      );
+    }
+  });
+
   it("refuses what it can't store, with nothing written: no name, an unknown key, a wrong type, a bad email, country or language, a phone too long, an id that is not one", async () => {
     const db = a.members.owner.db;
     const before = sql(
