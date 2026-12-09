@@ -221,12 +221,19 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     );
   });
 
-  it("every function equals the replay's, byte for byte", () => {
+  it("every function equals the replay's, byte for byte, apart from save_customer(), which 20261220000200 re-creates", () => {
     expect(Object.keys(loaded.functions).sort()).toEqual(
       Object.keys(REPLAY.functions).sort(),
     );
+    const SAVE_CUSTOMER =
+      "platform.save_customer(p_tenant_id uuid, p_customer jsonb)";
     for (const [k, v] of Object.entries(REPLAY.functions))
-      expect(loaded.functions[k], k).toEqual(v);
+      if (k !== SAVE_CUSTOMER) expect(loaded.functions[k], k).toEqual(v);
+    // Its new body (the snapshot keeps an md5): the same as on the local
+    // stack after 20261220000200.
+    expect(loaded.functions[SAVE_CUSTOMER]!.prosrc).toBe(
+      "f346947de143f7d730c09d91f7e584a4",
+    );
   });
 
   it("tables, types and reference rows equal the replay's, apart from the keys of the two migrations after the baseline and the three CHECKs printed differently", () => {
