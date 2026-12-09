@@ -237,7 +237,8 @@ export function asStackCaller(script: string, newStack: boolean): string {
   let state = fresh(false);
   const savepoints: { name: string; state: State }[] = [];
   let out = "";
-  for (const p of pieces) {
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i];
     if (p.kind === "meta") {
       out += p.text;
       continue;
@@ -313,6 +314,15 @@ export function asStackCaller(script: string, newStack: boolean): string {
       unsure("it calls as authenticated with no claims");
     const server = JSON.stringify({ ...parsed, role: "platform_server" });
     const lead = /^\s*/.exec(p.text)![0];
+    // A call ended by \g, \gx or \gset (not ";"): that meta-command is what
+    // sends it, so it goes straight after the call, before the lines that
+    // put the role and claims back (else they would join the call's query).
+    const sender = pieces[i + 1];
+    let call = p.text.slice(lead.length);
+    if (sender?.kind === "meta" && /^\\(g|gx|gset)(\s|$)/.test(sender.code)) {
+      call = `${call.trimEnd()}\n${sender.code}`;
+      i++;
+    }
     if (!state.inTransaction) {
       // A member's call on its own, with the claims set for the session (the
       // race files): it runs in a transaction of its own, as it would have
@@ -320,13 +330,13 @@ export function asStackCaller(script: string, newStack: boolean): string {
       // set local to it, so both are gone when it ends, committed or not.
       out +=
         `${lead}\n\\o /dev/null\nbegin;\nset local request.jwt.claims = ${sqlText(server)};\nset local role platform_server;\n\\o\n` +
-        p.text.slice(lead.length) +
+        call +
         `\n\\o /dev/null\ncommit;\n\\o\n`;
       continue;
     }
     out +=
       `${lead}\n\\o /dev/null\nset local request.jwt.claims = ${sqlText(server)};\nset local role platform_server;\n\\o\n` +
-      p.text.slice(lead.length) +
+      call +
       `\n\\o /dev/null\nset local role ${role ?? "none"};\nset local request.jwt.claims = ${sqlText(claimsText!)};\n\\o\n`;
   }
   return out;

@@ -163,6 +163,23 @@ describe("asStackCaller", () => {
     );
   });
 
+  it("a call that itself ends in \\g, \\gx or \\gset: the meta-command runs the call, and the role and claims go back after it", () => {
+    for (const meta of ["\\g", "\\gx", "\\gset", "\\gset r_", "\\g /dev/null"]) {
+      const call = "select platform.create_order('t'::uuid, '{}'::jsonb)::text as answer";
+      const out = asStackCaller(`begin;\n${asMember}\n${call} ${meta}\nselect 1;\ncommit;`, true);
+      expect(lines(out), meta).toEqual([
+        "begin;",
+        ...lines(asMember),
+        ...lines(before()),
+        call,
+        meta,
+        ...lines(after("authenticated")),
+        "select 1;",
+        "commit;",
+      ]);
+    }
+  });
+
   it("keeps a dollar-quoted argument that is only data", () => {
     const call = "select platform.save_order('t'::uuid, 'o'::uuid, $j${\"a\":\"it's\"}$j$::jsonb) ->> 'ok';";
     const script = `begin;\n${asMember}\n${call}\ncommit;`;
