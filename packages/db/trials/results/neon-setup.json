@@ -1,0 +1,90 @@
+{
+  "at": "2026-12-10T14:00:54.974Z",
+  "createDatabase": [
+    {
+      "statement": "create database mango_trials template template0 encoding 'UTF8' locale_provider icu icu_locale 'en-US' lc_collate 'en_US.UTF-8' lc_ctype 'en_US.UTF-8'",
+      "result": "ok"
+    }
+  ],
+  "databaseLocale": {
+    "datlocprovider": "i",
+    "datcollate": "en_US.UTF-8",
+    "datctype": "en_US.UTF-8",
+    "datlocale": "en-US",
+    "daticurules": null
+  },
+  "serverVersion": "17.12 (8929cf4)",
+  "owner": "neondb_owner",
+  "jwksReadBack": {
+    "status": 200,
+    "kids": [
+      "trials-2026-12-a"
+    ]
+  },
+  "jwksUrl": "https://trials--mango-neon-trials.netlify.app/.well-known/jwks.json",
+  "relationsBeforeEnable": 0,
+  "enableDataApi": {
+    "status": 201,
+    "keys": [
+      "url"
+    ]
+  },
+  "jwksEntries": {
+    "status": 200,
+    "entries": [
+      {
+        "id": "d1d93bdb-2443-422b-81b4-0f5f39ecd599",
+        "url": "https://trials--mango-neon-trials.netlify.app/.well-known/jwks.json",
+        "provider": "mango-trials",
+        "aud": null,
+        "roles": [
+          "authenticator"
+        ]
+      }
+    ]
+  },
+  "roles": [
+    {
+      "rolname": "anon",
+      "rolcanlogin": false,
+      "rolbypassrls": false
+    },
+    {
+      "rolname": "anonymous",
+      "rolcanlogin": false,
+      "rolbypassrls": false
+    },
+    {
+      "rolname": "authenticated",
+      "rolcanlogin": false,
+      "rolbypassrls": false
+    },
+    {
+      "rolname": "authenticator",
+      "rolcanlogin": true,
+      "rolbypassrls": false
+    },
+    {
+      "rolname": "platform_server",
+      "rolcanlogin": false,
+      "rolbypassrls": false
+    },
+    {
+      "rolname": "service_role",
+      "rolcanlogin": false,
+      "rolbypassrls": true
+    }
+  ],
+  "refresh": {
+    "status": 201,
+    "ms": 4258
+  },
+  "dataApiSettings": {
+    "db_aggregates_enabled": true,
+    "db_anon_role": "anonymous",
+    "db_schemas": [
+      "public"
+    ],
+    "jwt_role_claim_key": ".role"
+  }
+}

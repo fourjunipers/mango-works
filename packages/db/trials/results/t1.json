@@ -1,0 +1,168 @@
+{
+  "phase": "t1",
+  "at": "2026-12-10T14:03:02.002Z",
+  "before": {
+    "A": {
+      "ok": true,
+      "status": 200,
+      "code": null
+    },
+    "B": {
+      "ok": false,
+      "status": 400,
+      "code": "null"
+    }
+  },
+  "bAcceptedAfterS": 1,
+  "bTrace": [
+    {
+      "s": 1,
+      "r": true
+    }
+  ],
+  "bothKeys": {
+    "A anon": {
+      "ran as role": 5
+    },
+    "A authenticated": {
+      "ran as role": 5
+    },
+    "A service_role": {
+      "ran as role": 5
+    },
+    "A platform_server": {
+      "ran as role": 5
+    },
+    "B anon": {
+      "ran as role": 5
+    },
+    "B authenticated": {
+      "ran as role": 5
+    },
+    "B service_role": {
+      "ran as role": 5
+    },
+    "B platform_server": {
+      "ran as role": 5
+    }
+  },
+  "forgeries": {
+    "no token": {
+      "status": 401,
+      "code": "PGRST302",
+      "ranAs": null,
+      "msg": "missing authentication credentials: required authorization bearer token in JWT format"
+    },
+    "changed payload, A's signature kept": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "signature error"
+    },
+    "key C (not in the set) under kid A": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "signature error"
+    },
+    "key C under its own kid": {
+      "status": 400,
+      "code": "null",
+      "ranAs": null,
+      "msg": "jwk not found"
+    },
+    "key C, no kid": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "missing key id"
+    },
+    "alg none, kid A": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "signature algorithm not supported"
+    },
+    "alg none, no kid": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "missing key id"
+    },
+    "HS256, secret = the JWKS text, kid A": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "signature algorithm not supported"
+    },
+    "HS256, secret = the JWKS text, no kid": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "missing key id"
+    },
+    "expired 5 min ago": {
+      "status": 401,
+      "code": "PGRST303",
+      "ranAs": null,
+      "msg": "JWT token has expired (exp=1796911132)"
+    },
+    "expired 60 s ago": {
+      "status": 401,
+      "code": "PGRST303",
+      "ranAs": null,
+      "msg": "JWT token has expired (exp=1796911372)"
+    },
+    "role that does not exist": {
+      "status": 400,
+      "code": "22023",
+      "ranAs": null,
+      "msg": "role \"postgres_admin_nope\" does not exist"
+    },
+    "role postgres": {
+      "status": 400,
+      "code": "22023",
+      "ranAs": null,
+      "msg": "role \"postgres\" does not exist"
+    },
+    "role neondb_owner": {
+      "status": 403,
+      "code": "42501",
+      "ranAs": null,
+      "msg": "permission denied to set role \"neondb_owner\""
+    },
+    "role authenticator": {
+      "status": 403,
+      "code": "42501",
+      "ranAs": null,
+      "msg": "permission denied for function trial_whoami"
+    }
+  },
+  "edges": {
+    "key B under kid A": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "signature error"
+    },
+    "key B, no kid": {
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "msg": "missing key id"
+    },
+    "key A, unknown kid": {
+      "status": 400,
+      "code": "null",
+      "ranAs": null,
+      "msg": "jwk not found"
+    },
+    "no role claim (spike: runs as anonymous)": {
+      "status": 403,
+      "code": "42501",
+      "ranAs": null,
+      "msg": "permission denied for function trial_whoami"
+    }
+  },
+  "verdict": "yes"
+}

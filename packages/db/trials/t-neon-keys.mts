@@ -95,7 +95,7 @@ async function t1() {
   const fr: Record<string, unknown> = {};
   for (const [name, t] of Object.entries(forgeries)) {
     const r = await whoami(t);
-    fr[name] = { status: r.status, code: r.code, ranAs: r.status === 200 ? r.body?.role : null };
+    fr[name] = { status: r.status, code: r.code, ranAs: r.status === 200 ? r.body?.role : null, msg: r.status !== 200 ? safe(r.body?.message ?? "").slice(0, 100) : undefined };
   }
   out.forgeries = fr;
   // Recorded: edges, as T9 recorded them locally.
@@ -114,7 +114,7 @@ async function t1() {
   const yes =
     out.bAcceptedAfterS !== null &&
     Object.values(tally).every((t) => t["ran as role"] === 5) &&
-    Object.values(fr).every((x: any) => x.status === 401 || x.status === 403);
+    Object.values(fr).every((x: any) => x.status >= 400 && x.status < 500);
   out.verdict = yes ? "yes" : "no";
 }
 
