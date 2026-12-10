@@ -66,6 +66,10 @@ const FORBIDDEN: [RegExp, string][] = [
     /\b(?:TO|FROM|ROLE|OWNER TO|AUTHORIZATION)\s+"?postgres"?\b/i,
     "the postgres role",
   ],
+  // neon-move-plan.md §8a point 7: no body may name platform_server (it is
+  // judged as a member because every role test names service_role only),
+  // and its grants are the Neon-only step's, never the baseline's.
+  [/\bplatform_server\b/i, "platform_server"],
   [/\bcreate\s+extension\s+(?:if\s+not\s+exists\s+)?"?pg_cron/i, "pg_cron"],
 ];
 

@@ -110,19 +110,49 @@ export async function migrateBaselineOnly(url: string): Promise<RunResult> {
   return runOn(url, superseded, join(superseded, "no-neon-only"));
 }
 
+/**
+ * True when MW_STACK_DB_URL is a Neon branch (PR 2f: the baseline and
+ * Neon-only stack tests run there too). Each test then makes its own
+ * database on that branch with the owner role, as locally; the runner treats
+ * it as the `staging` target (the only Neon targets it has), with the
+ * branch's NEON_STAGING_API_KEY, _PROJECT_ID and _BRANCH_ID.
+ */
+export function onNeon(): boolean {
+  return new URL(stackUrl()).hostname.endsWith(".neon.tech");
+}
+
+/** The role the runner connects as: postgres locally, the owner role on Neon. */
+export function runnerRole(): string {
+  return decodeURIComponent(new URL(stackUrl()).username);
+}
+
+/** The target the runner writes into migration_history.target. */
+export function targetName(): "local" | "staging" {
+  return onNeon() ? "staging" : "local";
+}
+
 function runOn(
   url: string,
   migrationsDir: string,
   neonOnlyDir: string,
 ): Promise<RunResult> {
   return run({
-    target: parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: url }),
+    target: onNeon()
+      ? parseTarget("staging", {
+          ...process.env,
+          NEON_STAGING_DATABASE_URL: url,
+        })
+      : parseTarget("local", { MIGRATE_LOCAL_DATABASE_URL: url }),
     migrationsDir,
     neonOnlyDir,
     baselineDir: join(REPO, "supabase/baseline"),
     requireBaseline: true,
     dryRun: false,
     log: () => {},
+    // A test's own database on a Neon branch has no Data API (it is enabled
+    // per database), so there is no cache to refresh; the branch's own
+    // database is loaded by the command line, which refreshes.
+    ...(onNeon() ? { refresh: async () => {} } : {}),
   });
 }
 

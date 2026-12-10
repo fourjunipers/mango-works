@@ -180,6 +180,18 @@ describe("the filter", () => {
       "the baseline would name what it must not:\n- Name: f(); Type: FUNCTION; Schema: platform; Owner: -: names auth.",
     );
   });
+
+  it("finds platform_server, in any case (neon-move-plan.md §8a point 7: never beside service_role; its grants are the Neon-only step's)", () => {
+    for (const named of [
+      "select current_setting('role') = 'platform_server'",
+      "select platform_private.app_role() in ('service_role', 'PLATFORM_SERVER')",
+    ])
+      expect(() =>
+        filterSchemaDump(stripPsql(dump.replace("select 1", named)), ""),
+      ).toThrow(
+        "the baseline would name what it must not:\n- Name: f(); Type: FUNCTION; Schema: platform; Owner: -: names platform_server",
+      );
+  });
 });
 
 describe("topLevelRowWrites", () => {

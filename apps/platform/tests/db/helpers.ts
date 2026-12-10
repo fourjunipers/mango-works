@@ -45,9 +45,9 @@ export const NEW_STACK = onNewStack();
 /**
  * The one grant that differs between the stacks, for every test that pins a
  * function's grants: `authenticated`'s EXECUTE on the 14 price-writing
- * functions, "true" on Supabase and "false" on the new stack. There the test
- * setup (packages/db/testing/test-setup/platform-server-grants.sql, the
- * Neon-only step of PR 2f) revokes it and grants EXECUTE to
+ * functions, "true" on Supabase and "false" on the new stack. There the
+ * Neon-only step (supabase/neon-only/20261220000100_platform_server_grants.sql,
+ * PR 2f, applied by the runner) revokes it and grants EXECUTE to
  * `platform_server` (neon-move-plan.md §8a point 7): a member's own token
  * can't call them, the platform's server calls them for the member
  * (price-writers.test.ts). Every other grant is the same on both stacks.

@@ -27,6 +27,8 @@ import {
   migrateBaselineOnly,
   query,
   REPO,
+  runnerRole,
+  targetName,
   withClient,
 } from "./helpers.mts";
 
@@ -95,7 +97,7 @@ describe("the runner and the baseline", () => {
     ).toEqual([{ checksum: baseline.checksum }]);
     expect(
       await query(db.url, "select name from migration_history.target"),
-    ).toEqual([{ name: "local" }]);
+    ).toEqual([{ name: targetName() }]);
     const again = await migrateBaselineOnly(db.url);
     expect([again.baselineLoaded, again.applied, again.refreshed]).toEqual([
       false,
@@ -272,8 +274,8 @@ describe("no right to any other role (Fable's F1 on PR 166)", () => {
        alter default privileges in schema public grant execute on functions to authenticator;`,
     );
     expect(await otherGrantees(other.url)).toEqual([
-      `authenticator | default privileges ${EVERY_SCHEMA} r | postgres | SELECT`,
-      "authenticator | default privileges public f | postgres | EXECUTE",
+      `authenticator | default privileges ${EVERY_SCHEMA} r | ${runnerRole()} | SELECT`,
+      `authenticator | default privileges public f | ${runnerRole()} | EXECUTE`,
       "authenticator | schema | extensions | USAGE",
     ]);
   });
@@ -327,7 +329,7 @@ describe("default privileges: new objects behave as on Supabase", () => {
       bySet(REPLAY.defaultPrivileges.filter((d) => !leftOut(d)).map(unowned)),
     );
     // And they belong to the role that ran the runner.
-    for (const d of loaded.defaultPrivileges) expect(d.owner).toBe("postgres");
+    for (const d of loaded.defaultPrivileges) expect(d.owner).toBe(runnerRole());
   });
 
   it("a new table, sequence and function, made by the runner's role in public and platform, get what they get on the replay", async () => {

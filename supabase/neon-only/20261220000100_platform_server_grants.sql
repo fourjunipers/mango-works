@@ -1,7 +1,17 @@
--- The new stack's TEST setup (PR 2e), never a migration and never the
--- bootstrap: neon-move-plan.md §8a point 7. Kept in this one file so that
--- PR 2f can turn it, as it stands, into the Neon-only step
--- (supabase/neon-only/), after which the test setup stops running it.
+-- Point 7's Neon-only step (neon-move-plan.md §8a point 7, decided D5,
+-- 7 Dec 2026; PR 2f). The new stack only, local and Neon: the runner applies
+-- it after the baseline and the migrations before it; the Supabase CLI never
+-- reads supabase/neon-only, so Supabase keeps authenticated's EXECUTE on the
+-- 14 until the cutover. Until PR 2f this was the test setup's grants file
+-- (packages/db/testing/test-setup/platform-server-grants.sql), moved here as
+-- it stood; the test setup no longer runs it.
+--
+-- Locks: no table's. GRANT and REVOKE update the catalog rows of schema
+-- platform and of the 14 functions, which a concurrent `create or replace`
+-- of one of them would also update; the 3-second lock timeout below makes
+-- such a wait fail with nothing kept (55P03), and the run can be sent again.
+-- No function is created or replaced, so there is no body to check by md5
+-- and no EXECUTE to revoke from PUBLIC by name.
 --
 -- The 14 price-writing functions are callable by `platform_server` (with the
 -- staff member's id as the token's `sub`) and `service_role`, and no longer
@@ -11,6 +21,8 @@
 -- platform_private as their owner).
 --
 -- It may run again: each grant and revoke is a no-op the second time.
+
+set local lock_timeout = '3s';
 
 grant usage on schema platform to platform_server;
 
@@ -82,6 +94,9 @@ begin
            then has_sequence_privilege('platform_server', c.oid, 'usage, select, update')
            else has_table_privilege('platform_server', c.oid,
                   'select, insert, update, delete, truncate, references, trigger')
+             -- A right on one column is no table right (Fable's L2 on PR 168).
+             or has_any_column_privilege('platform_server', c.oid,
+                  'select, insert, update, references')
          end);
   if v_other is not null then
     raise exception 'platform-server-grants: platform_server holds a right on %', v_other;

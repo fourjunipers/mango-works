@@ -22,12 +22,14 @@
  *     timeout, and never deadlocks.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { PRICE_WRITERS } from "@mango/db/testing";
 import {
   closedGate,
   createTenant,
   deleteTenant,
   GATE_TIMEOUTS,
   holding,
+  NEW_STACK,
   seenWaitingForLock,
   sql,
   sqlBackground,
@@ -408,6 +410,47 @@ describe("the writers of platform.order_charges (static)", () => {
       order by 1;`).out.split("\n");
     expect(timeouts).toHaveLength(13);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
+  });
+
+  // neon-move-plan.md §8a.2 row 2f and §8a point 7 (D5): on the new stack
+  // a signed-in user calls no function that writes charges or a ledger row,
+  // nor any of the 14 that take a price, by their own token. The named
+  // exceptions take no amount from the caller: revert_return and
+  // restore_order (point 7, "take no amount"), and the four payment
+  // functions, whose money staff counted (point 7, "not on the list": they
+  // stay on the user's own token).
+  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the 14, apart from six named", () => {
+    const allowed = [
+      "platform.record_deposit",
+      "platform.record_payment",
+      "platform.record_refund",
+      "platform.restore_order",
+      "platform.revert_return",
+      "platform.write_off_credit",
+    ];
+    const ledger = [
+      "apply_order_credit", "keep_written_off_credit", "record_chargeback",
+      "record_deposit", "record_payment", "record_refund", "record_reversal",
+      "write_off_credit",
+    ];
+    const names = [
+      ...Object.keys(REVIEWED),
+      ...ledger.map((f) => `platform_private.${f}`),
+      ...ledger.map((f) => `platform.${f}`),
+      ...PRICE_WRITERS.map((f) => `platform.${f}`),
+    ];
+    const rows = sql(`
+      select n.nspname || '.' || p.proname || ' ' || has_function_privilege('authenticated', p.oid, 'execute')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname || '.' || p.proname = any (array[${names.map((n) => `'${n}'`).join(", ")}])
+      order by 1;`).out.split("\n");
+    // Every name is there (two ledger names exist only in platform_private).
+    const found = new Set(rows.map((r) => r.split(" ")[0]));
+    expect(names.filter((n) => !found.has(n)).sort()).toEqual([
+      "platform.apply_order_credit",
+      "platform.keep_written_off_credit",
+    ]);
+    expect(rows.filter((r) => r.endsWith(" true")).map((r) => r.split(" ")[0])).toEqual(allowed);
   });
 });
 
