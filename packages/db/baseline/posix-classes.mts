@@ -12,7 +12,11 @@
 //   * no function body or constraint in the database uses one, apart from
 //     the baseline's own uses below, each pinned exactly (an md5 of the
 //     function's body, the constraint's printed text), so a new class inside
-//     an allowed object still fails (posix-classes.stack.test.mts).
+//     an allowed object still fails (neon-only.stack.test.mts).
+//
+// What it does not see yet is listed under open point 18 (begin atomic
+// bodies, index expressions and views, word boundaries, equivalence
+// classes, case-insensitive matching, the comment scanner's limits).
 //
 // Name the characters instead: [0-9] for digits (the only digit form that
 // answers the same on all three), an explicit list for spaces (as

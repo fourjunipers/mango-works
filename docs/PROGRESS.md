@@ -13,6 +13,15 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Neon PR 2f follow-up: point 18 inputs and Fable's lows (branch `platform/neon-2f-followup`, 10 Dec 2026)
+
+Fable's review of PR 169 (merged as `4595530`). Docs and tests only: no migration, nothing in `supabase/` or the baseline changes. Every new test was seen red first.
+
+1. **S2, ICU on Neon against staging:** the same 29 spaces and the same answers for every class and case function; five Unicode 15.1 code points printable on staging only; 44 rare characters sort differently. Neon's ICU is Unicode 15.0, collation version `153.120`; staging's 15.1, `153.121`. Table and versions under open point 18.
+2. **S3:** ICU's standing cost (a collation version mismatch at each ICU change on Neon's image: reindex, then `refresh collation version`; builtin has none), that a provider cannot be changed in place (a new database and another copy), and what rewriting `norm()` would take (a duplicate check, then a reindex of its three unique indexes). The stage 8 note now says what can collide under each provider: under builtin, only `lower('İ')`.
+3. **S1:** before any "publish", one read-only select of live's `pg_database` locale, to confirm live is ICU `en-US` like staging (§7.6 and D1). Not run: Mark runs it.
+4. **Lows fixed:** `neon.proof.test.mts` now checks that `platform_server` gets the function's own refusal (200, `not_allowed`) from each of the 14, and an env file set in part fails instead of skipping (`packages/db/testing/neon-proof-env.mts`). `save_customer()`'s body from `20261220000200` is pinned by md5 in `orders.test.ts` on both stacks. The test's invisible spaces are written as `\u` escapes. The `posix-classes.mts` header names the right test file. `customers.email`'s `citext` and `order_list()`'s `ilike` are listed under point 18, with the class check's remaining gaps.
+
 ## Neon PR 2f: the proof on a Neon branch (branch `platform/neon-2f-neon-proof`, 9 Dec 2026)
 
 `docs/platform/neon-move-plan.md` §8a.2 row 2f, Fable's L1 and L2 from the review of PR 168, and open point 18's three ICU questions. Opus build; awaits Fable's review. Every new test was committed and seen red before its change.
