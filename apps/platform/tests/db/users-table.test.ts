@@ -332,19 +332,14 @@ describe("the two reads of auth.users", () => {
     expect(
       sqlValue(`
         select string_agg(p.oid::regprocedure || ' ' || md5(replace(p.prosrc, 'platform.users', 'auth.users')) || ' ' ||
-          (p.prosrc like '%platform.users%'), ', ' order by p.oid::regprocedure::text)
+          (p.prosrc like '%platform.users%'), ', ' order by p.oid::regprocedure::text collate "C")
         from pg_proc p
         where p.oid in ('platform.tenant_members(uuid)'::regprocedure,
           'platform_private.unit_renewals_set_recorded_by()'::regprocedure);
       `),
     ).toBe(
-      // The same two, joined in the database's text order: on the new stack
-      // libc C.UTF-8 puts "platform." before "platform_private." ("." before
-      // "_"); Supabase's order puts it after (neon-move-plan.md open point 18).
-      (NEW_STACK ? (l: string[]) => [l[1], l[0]] : (l: string[]) => l)([
-        "platform_private.unit_renewals_set_recorded_by() eba78c99dc475388ce1d5a9aa256f294 true",
-        "platform.tenant_members(uuid) 2e0f070372fabc729d67fd6d159c71f0 true",
-      ]).join(", "),
+      // The order is fixed with collate "C", so it never depends on a database's collation.
+      "platform.tenant_members(uuid) 2e0f070372fabc729d67fd6d159c71f0 true, platform_private.unit_renewals_set_recorded_by() eba78c99dc475388ce1d5a9aa256f294 true",
     );
   });
 });
