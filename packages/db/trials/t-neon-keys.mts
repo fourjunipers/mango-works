@@ -166,24 +166,33 @@ async function t2remove() {
 }
 
 async function t2force() {
-  // From {B}: serve {C} (B out, C new), then at once ask for a refresh.
+  // From {B} (A removed an hour ago, still accepted): serve {C}, then try each
+  // lever in turn and see whether A and B are dropped and C taken up.
+  const state = async () => ({ A: (await accepted("A")).ok, B: (await accepted("B")).ok, C: (await accepted("C")).ok });
   const d = await deployAndRead({ kind: "keys", keys: ["C"] });
-  out.straightAfterDeploy = { B: await accepted("B"), C: await accepted("C") };
+  out.straightAfterDeploy = await state();
   out.refresh = await refresh();
-  out.afterRefresh = { B: await accepted("B"), C: await accepted("C") };
-  if (!(out.afterRefresh as any).C.ok) {
-    // Try the other lever: the JWKS entry deleted and added again.
-    const list = await neonApi("GET", "/jwks");
-    const entry = (list.body?.jwks ?? [])[0];
-    const del = await neonApi("DELETE", `/jwks/${entry.id}`);
-    const add = await neonApi("POST", "/jwks", { jwks_url: entry.jwks_url, provider_name: entry.provider_name });
-    await sleep(5000);
-    out.reAdded = { del: del.status, add: add.status, B: await accepted("B"), C: await accepted("C") };
-  }
+  out.afterRefresh = await state();
+  await sleep(30_000);
+  out.afterRefreshPlus30s = await state();
+  // The JWKS entry deleted and added again (same address).
+  const list = await neonApi("GET", "/jwks");
+  const entry = (list.body?.jwks ?? [])[0];
+  const del = await neonApi("DELETE", `/jwks/${entry.id}`);
+  await sleep(5000);
+  out.afterDelete = { del: del.status, ...(await state()) };
+  const add = await neonApi("POST", "/jwks", { jwks_url: entry.jwks_url, provider_name: entry.provider_name });
+  out.add = { status: add.status, ops: (add.body?.operations ?? []).map((o: any) => o.action) };
   const trace: unknown[] = [];
-  out.cAcceptedAfterS = await until(d.at, async () => (await accepted("C")).ok, 3600, 15, trace);
-  out.bRefusedAfterS = await until(d.at, async () => !(await accepted("B")).ok, 3600, 15, trace);
-  out.trace = trace;
+  const t0 = Date.now();
+  out.afterReAddDroppedAAfterS = await until(t0, async () => {
+    const s = await state();
+    trace.push(s);
+    return !s.A && !s.B && s.C;
+  }, 900, 15);
+  out.reAddTrace = trace.slice(-5);
+  out.final = await state();
+  void d;
 }
 
 async function t2down() {
