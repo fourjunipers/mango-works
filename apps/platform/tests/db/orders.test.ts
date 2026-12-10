@@ -578,12 +578,12 @@ describe("save_customer(): owners, managers and staff", () => {
     const spaced = (s: string) => `+66${s}81${s}234${s}5678`;
     const cases: [string, string][] = [
       ["a plain space", spaced(" ")],
-      ["U+00A0 no-break space", spaced(" ")],
-      ["U+2007 figure space", spaced(" ")],
-      ["U+202F narrow no-break space", spaced(" ")],
+      ["U+00A0 no-break space", spaced("\u00a0")],
+      ["U+2007 figure space", spaced("\u2007")],
+      ["U+202F narrow no-break space", spaced("\u202f")],
       ["U+0085 next line", spaced("\u0085")],
       ["U+001C file separator", spaced("\u001c")],
-      ["U+00A0 around a bracketed zero", "+66 (0) 81 234 5678"],
+      ["U+00A0 around a bracketed zero", "+66\u00a0(0)\u00a081\u00a0234\u00a05678"],
     ];
     const STAGING_SPACES = [
       0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0,
@@ -610,7 +610,7 @@ describe("save_customer(): owners, managers and staff", () => {
   it("refuses an email with a space the locale providers disagree on inside it (U+00A0, U+001C) on every database; a plain address is stored", async () => {
     const db = a.members.staff.db;
     for (const [what, email] of [
-      ["U+00A0 no-break space", "anna b@example.test"],
+      ["U+00A0 no-break space", "anna\u00a0b@example.test"],
       ["U+001C file separator", "anna@exam\u001cple.test"],
     ] as const) {
       const refused = await save(db, a, { full_name: "Email", email });
