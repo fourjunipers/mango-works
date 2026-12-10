@@ -13,6 +13,26 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Issue 152: added and late days after a swap (branch `platform/swap-extend-price`, 10 Dec 2026)
+
+Mark's decisions of 8 and 10 Dec 2026 on issue #152 (from Fable's review of PR 150). **App code only, no migration**: the database never checks which product a charge line names. Opus build; awaits an independent Fable review before merge (money code).
+
+1. **Which bike's price.** Extend (`extensionFor()`) and the late charge (`priceLate()`: Return and Edit return time) price the vehicle by `laterProductFor()`, which walks the rental's swaps in order from its reservations (a swap marks the old one `returned` with `swapped_at` and starts the next one there, on the new bike) with each swap charge's option (`snapshot.rental_change.option`, matched by its period line starting at the swap):
+   - **remainder, prorated, manual**: the new bike's price;
+   - **a swap to a bike of the same price** (decision 3: no swap charge written): the new bike's price, told apart by the reservation, never by the audit event;
+   - **no_charge**: the price as it was. Its swap line never gives the ratio carried (its amount is the old bike's unused part, not a discount); the line before it does (`lastPeriodOf()`'s `skip`). Without that, a ฿300 booking swapped free to ฿500 extended at ฿180.
+   - The pure rule is `laterProductOf()` in `lib/order-change-rules.ts`.
+   - **No gap from a swap charge with no "from" credit line** (the plan's worry): the walk reads the reservations, so every swap is seen whatever its charge holds.
+2. **The manual ratio, with a floor** (`laterDayOff()`, Mark 10 Dec 2026): the swap line's ratio carried, never above 100% (a ratio above it takes nothing off), and never below the lower of (a) the no-swap price (the product priced before the swap at the ratio of the line before the swap's) and (b) the new bike's price after seasons. ฿300 → ฿500: ฿0 typed ฿300 a day, +฿100 ฿400, +฿200 ฿500; to ฿200 with −฿250 typed ฿200 (not ฿50), its late day ฿200; a ฿270 (10% off) booking with ฿0 typed ฿270. A staff price change carried on the rental (decision 2) still replaces the ratio, as before, with no floor.
+3. **The swap time at a boundary** (`swapFor()`, answered before anything is priced):
+   - exactly at a billed period's start (a long rental's next month): **`swap_at_period_start`**, new, with words (en and th; the Thai on `thai-review-products.md`, "Issue 152", for Korn);
+   - at or before the pickup (the first period's start, the pickup time): **`before_pickup`**, as `swap_rental_unit()` answers. Both used to throw a RangeError (at the pickup from `continuationPrice()`, not `swapAmounts()`);
+   - at the rental's end: `rental_overdue`, already so, now pinned by a test.
+4. **S1's expectations moved** (`charge-rules-callers.test.ts`): after a remainder swap to ฿500 the added and late day are ฿500 (were ฿300); the long-rental test compares with a twin booking on the ฿500 bike.
+5. **Tests, all seen red first** (commit `719cc76`): 19 unit tests in `lib/order-change-rules-swap.test.ts` (all red: the functions were new); in `tests/db/charge-rules-callers.test.ts` the three S1 tests and 16 of the 17 new ones red (the rental-end one already passed): ฿300 for ฿500 after a charged swap, ฿180 for ฿300 after a no-charge one, ฿162 for ฿270, ฿300 for ฿400 after a same-price swap, manual ฿180/฿240/฿300/฿75/฿75/฿162 for ฿300/฿400/฿500/฿200/฿200/฿270, and the RangeErrors.
+6. **Runs:** `charge-rules-callers` 61/61 and `order-changes` 119/119 on both stacks, again after the merge of `origin/main` (the new stack rebuilt on a fresh volume for the ICU image); platform unit 1,177 (the 19 new among them); typecheck and lint clean. No full database suite run.
+7. **Left as it is:** after a manual swap in a long rental, a later month re-issued for the new bike is the last period, so the floor no longer applies (the re-issued month's ratio is carried, as before). `swapUnitsFor()`'s long address (about 260 units at a place) is still open.
+
 ## Neon move: one key we own, and the stage 4 outline (branch `docs/neon-auth-key-design`, 10 Dec 2026)
 
 Fable design, docs only: no code, no migration, no database, no console, and no vendor page read (it rests on the 7 Dec checks, the spike and PR 2f). **Decided by Mark, 10 Dec 2026: yes to K1 to K15, as recommended** (`docs/platform/neon-move-plan.md` §8b.8). The trials (T1 to T10) are still trials.
