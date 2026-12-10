@@ -1,11 +1,13 @@
 // Regular-expression classes that answer by the database's locale provider
-// (neon-move-plan.md, open point 18). [[:space:]], [[:alpha:]], [[:digit:]],
-// every other POSIX class, and the shorthands \s \S \w \W \d \D match what the
-// provider says they match, and the three we run disagree: libc C.UTF-8 (the
-// local stack, CI), builtin C.UTF-8 (Neon) and ICU en-US (Supabase staging
-// and live). [[:space:]] matches 21, 25 and 29 code points; [[:digit:]] and
-// \d take 360 other-script digits (Thai ๐ to ๙ among them) on ICU only. So,
-// until point 18 chooses Neon's provider and the local image follows it:
+// and its version (neon-move-plan.md, open point 18). [[:space:]],
+// [[:alpha:]], [[:digit:]], every other POSIX class, and the shorthands
+// \s \S \w \W \d \D match what the provider says they match. Every database
+// we run is ICU en-US (Mark, 10 Dec 2026: Neon's app database, the local
+// stack, CI, staging and live; before point 18 was decided, the local stack
+// was libc C.UTF-8 and Neon builtin C.UTF-8, and [[:space:]] matched 21, 25
+// and 29 code points across the three). ICU's version still differs between
+// hosts (Neon and the local stack 153.120, staging and live 153.121), and a
+// new ICU version changes what a class matches, so:
 //
 //   * no migration after the baseline and no Neon-only step uses one
 //     (namedClasses() over the file, comments left out);
@@ -19,7 +21,7 @@
 // classes, case-insensitive matching, the comment scanner's limits).
 //
 // Name the characters instead: [0-9] for digits (the only digit form that
-// answers the same on all three), an explicit list for spaces (as
+// answers the same on every provider), an explicit list for spaces (as
 // save_customer() does from 20261220000200).
 
 /** A POSIX class or a class shorthand, as written in SQL text. */
