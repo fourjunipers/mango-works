@@ -4,8 +4,11 @@
 // provider says they match, and the three we run disagree: libc C.UTF-8 (the
 // local stack, CI), builtin C.UTF-8 (Neon) and ICU en-US (Supabase staging
 // and live). [[:space:]] matches 21, 25 and 29 code points; [[:digit:]] and
-// \d take 360 other-script digits (Thai ๐ to ๙ among them) on ICU only. So,
-// until point 18 chooses Neon's provider and the local image follows it:
+// \d take 360 other-script digits (Thai ๐ to ๙ among them) on ICU only.
+// Point 18 is decided (Mark, 10 Dec 2026): ICU en-US on Neon's app database,
+// the local stack and CI as on staging and live. The rule below stays as it
+// is, because ICU's version still differs between hosts (Neon and local
+// 153.120, staging and live 153.121). So:
 //
 //   * no migration after the baseline and no Neon-only step uses one
 //     (namedClasses() over the file, comments left out);
