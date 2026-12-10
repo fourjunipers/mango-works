@@ -471,7 +471,7 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     expect(r.status).toBe(401);
   });
 
-  it("through the Data API: authenticated is refused each of the 14 (42501); platform_server reaches each (no 401, 403 or 404)", async () => {
+  it("through the Data API: authenticated is refused each of the 14 (42501); platform_server reaches each, and the function itself refuses a shop that does not exist (200, not_allowed)", async () => {
     const args = (fn: string) =>
       Object.fromEntries(
         FOURTEEN[fn].map((a) => [
@@ -486,10 +486,11 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
         fn,
       ).toEqual({ status: 403, code: "42501" });
       // A tenant that does not exist: refused inside the function, nothing written.
+      // The answer is the function's own: it ran, and refused the caller as
+      // a member of no shop, with nothing written.
       const ps = await rpc(fn, { role: "platform_server", sub }, args(fn));
-      expect([401, 403, 404], `${fn}: ${JSON.stringify(ps)}`).not.toContain(
-        ps.status,
-      );
+      expect(ps.status, fn).toBe(200);
+      expect(ps.body, fn).toMatchObject({ ok: false, reason: "not_allowed" });
     }
   }, 120_000);
 });
