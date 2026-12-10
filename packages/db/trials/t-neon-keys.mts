@@ -196,20 +196,28 @@ async function t2force() {
 }
 
 async function t2down() {
-  // From {C}: the address answers 404. Does Neon keep the last good set?
-  const maxS = Number(process.argv[3] ?? 1800);
+  // From {C}: the address answers 404. Keys already held, a key not yet
+  // seen, and a refresh while it is down.
+  const maxS = Number(process.argv[3] ?? 600);
+  const state = async () => ({ A: (await accepted("A")).ok, C: (await accepted("C")).ok, Cstatus: (await accepted("C")).status, Astatus: (await accepted("A")).status });
   const d = await deployAndRead({ kind: "missing" });
+  out.straightAfter404 = await state();
   const trace: unknown[] = [];
-  const firstRefusal = await until(d.at, async () => !(await accepted("C")).ok, maxS, 30, trace);
-  out.cRefusedAfterS = firstRefusal;
-  out.trace = trace;
+  out.cRefusedWithinS = await until(d.at, async () => !(await accepted("C")).ok, maxS, 30, trace);
+  out.afterWait = await state();
   out.refreshWhileDown = await refresh();
-  out.afterRefreshWhileDown = { C: await accepted("C") };
-  // Back up.
+  out.afterRefreshWhileDown = await state();
+  await sleep(30_000);
+  out.afterRefreshWhileDownPlus30s = await state();
+  // Back up with {C}.
   const u = await deployAndRead({ kind: "keys", keys: ["C"] });
+  out.straightAfterBackUp = await state();
   const t2: unknown[] = [];
-  out.cBackAfterS = await until(u.at, async () => (await accepted("C")).ok, 1800, 15, t2);
-  out.traceBack = t2;
+  out.cBackAfterS = await until(u.at, async () => (await accepted("C")).ok, 900, 15, t2);
+  if (out.cBackAfterS === null) {
+    out.refreshAfterBackUp = await refresh();
+    out.afterRefreshBackUp = await state();
+  }
 }
 
 async function t2redirect() {

@@ -1,0 +1,59 @@
+{
+  "phase": "t2-force",
+  "at": "2026-12-10T15:07:47.719Z",
+  "straightAfterDeploy": {
+    "A": false,
+    "B": false,
+    "C": true
+  },
+  "refresh": {
+    "status": 201,
+    "ms": 5130
+  },
+  "afterRefresh": {
+    "A": false,
+    "B": false,
+    "C": true
+  },
+  "afterRefreshPlus30s": {
+    "A": false,
+    "B": false,
+    "C": true
+  },
+  "afterDelete": {
+    "del": 200,
+    "A": false,
+    "B": false,
+    "C": false
+  },
+  "add": {
+    "status": 201,
+    "ops": [
+      "apply_config",
+      "epc_sync"
+    ]
+  },
+  "afterReAddDroppedAAfterS": 33,
+  "reAddTrace": [
+    {
+      "A": false,
+      "B": false,
+      "C": false
+    },
+    {
+      "A": false,
+      "B": false,
+      "C": false
+    },
+    {
+      "A": false,
+      "B": false,
+      "C": true
+    }
+  ],
+  "final": {
+    "A": false,
+    "B": false,
+    "C": true
+  }
+}
