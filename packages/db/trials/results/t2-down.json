@@ -1,0 +1,40 @@
+{
+  "phase": "t2-down",
+  "at": "2026-12-10T15:10:01.438Z",
+  "straightAfter404": {
+    "A": false,
+    "C": true,
+    "Cstatus": 400,
+    "Astatus": 400
+  },
+  "cRefusedWithinS": 8,
+  "afterWait": {
+    "A": false,
+    "C": false,
+    "Cstatus": 400,
+    "Astatus": 400
+  },
+  "refreshWhileDown": {
+    "status": 201,
+    "ms": 4917
+  },
+  "afterRefreshWhileDown": {
+    "A": false,
+    "C": false,
+    "Cstatus": 400,
+    "Astatus": 400
+  },
+  "afterRefreshWhileDownPlus30s": {
+    "A": false,
+    "C": false,
+    "Cstatus": 400,
+    "Astatus": 400
+  },
+  "straightAfterBackUp": {
+    "A": false,
+    "C": true,
+    "Cstatus": 200,
+    "Astatus": 400
+  },
+  "cBackAfterS": 2
+}

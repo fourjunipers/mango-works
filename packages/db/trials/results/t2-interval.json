@@ -1,0 +1,27 @@
+{
+  "phase": "t2-interval",
+  "at": "2026-12-10T15:14:45.991Z",
+  "cycles": [
+    {
+      "cycle": 1,
+      "acceptedAfterUpS": 6,
+      "refusedAfterDownS": null
+    },
+    {
+      "cycle": 2,
+      "acceptedAfterUpS": 0,
+      "refusedAfterDownS": null
+    },
+    {
+      "cycle": 3,
+      "acceptedAfterUpS": 0,
+      "refusedAfterDownS": null
+    },
+    {
+      "cycle": 4,
+      "acceptedAfterUpS": 1,
+      "refusedAfterDownS": null
+    }
+  ],
+  "finalUpAcceptedAfterS": 0
+}

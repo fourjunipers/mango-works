@@ -1,0 +1,11 @@
+{
+  "note": "First run of t2-force (15:05:29Z), copied from its console output; results/t2-force.json is a second run (15:07:47Z) made by mistake, which agrees.",
+  "straightAfterDeploy": { "A": true, "B": true, "C": true },
+  "refresh": { "status": 201, "ms": 4848 },
+  "afterRefresh": { "A": false, "B": false, "C": true },
+  "afterRefreshPlus30s": { "A": false, "B": false, "C": true },
+  "afterDelete": { "del": 200, "A": false, "B": false, "C": false },
+  "add": { "status": 201, "ops": ["apply_config", "epc_sync"] },
+  "afterReAddDroppedAAfterS": 16,
+  "final": { "A": false, "B": false, "C": true }
+}

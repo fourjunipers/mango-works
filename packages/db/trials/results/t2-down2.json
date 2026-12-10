@@ -1,0 +1,39 @@
+{
+  "phase": "t2-down2",
+  "at": "2026-12-10T15:12:35.903Z",
+  "cRefusedWithinS": 36,
+  "cTrace": 2,
+  "oneUnknownKidToken": {
+    "ok": false,
+    "status": 400,
+    "code": "null"
+  },
+  "cAfterUnknownKid": [
+    {
+      "ok": false,
+      "status": 400,
+      "code": "null"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "code": "null"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "code": "null"
+    },
+    {
+      "ok": false,
+      "status": 400,
+      "code": "null"
+    }
+  ],
+  "cAfterBackUp": {
+    "ok": true,
+    "status": 200,
+    "code": null
+  },
+  "cBackAfterS": 2
+}

@@ -220,6 +220,102 @@ async function t2down() {
   }
 }
 
+async function t2down2() {
+  // From {C} up: the address answers 404 and only C tokens (a known kid) are
+  // sent for maxS; then one token with a kid Neon has not seen (key A); then up again.
+  const maxS = Number(process.argv[3] ?? 600);
+  const d = await deployAndRead({ kind: "missing" });
+  const trace: unknown[] = [];
+  out.cRefusedWithinS = await until(d.at, async () => !(await accepted("C")).ok, maxS, 30, trace);
+  out.cTrace = trace.length;
+  const unknown = await accepted("A");
+  out.oneUnknownKidToken = unknown;
+  out.cAfterUnknownKid = [];
+  for (let i = 0; i < 4; i++) {
+    (out.cAfterUnknownKid as unknown[]).push(await accepted("C"));
+    await sleep(3000);
+  }
+  // Up again: is C back by itself (a C token is now an unknown kid)?
+  const u = await deployAndRead({ kind: "keys", keys: ["C"] });
+  out.cAfterBackUp = await accepted("C");
+  out.cBackAfterS = await until(u.at, async () => (await accepted("C")).ok, 600, 10);
+}
+
+async function t2interval() {
+  // How soon after the address goes 404 a held key is refused, polled every
+  // 2 s, several times; and how soon after it is back the key is taken again.
+  const cycles = Number(process.argv[3] ?? 3);
+  const rows = [];
+  for (let i = 0; i < cycles; i++) {
+    const up = await deployAndRead({ kind: "keys", keys: ["C"] });
+    const back = await until(up.at, async () => (await accepted("C")).ok, 600, 2);
+    await sleep(20_000);
+    const down = await deployAndRead({ kind: "missing" });
+    const gone = await until(down.at, async () => !(await accepted("C")).ok, 600, 2);
+    rows.push({ cycle: i + 1, acceptedAfterUpS: back, refusedAfterDownS: gone });
+    console.log(JSON.stringify(rows.at(-1)));
+  }
+  out.cycles = rows;
+  const up = await deployAndRead({ kind: "keys", keys: ["C"] });
+  out.finalUpAcceptedAfterS = await until(up.at, async () => (await accepted("C")).ok, 600, 2);
+}
+
+/** Keeps keys in use (a call every 2 s each) until stopped. */
+function keepAlive(keys: ("A" | "B" | "C")[]) {
+  let on = true;
+  const loop = (async () => {
+    while (on) {
+      for (const k of keys) await accepted(k);
+      await sleep(2000);
+    }
+  })();
+  return async () => {
+    on = false;
+    await loop;
+  };
+}
+
+async function t2idle() {
+  // Outage: C kept in use through the 404 deploy, then left idle N seconds, then one call.
+  const waits = (process.argv[3] ?? "10,20,30,45,60,120").split(",").map(Number);
+  const rows = [];
+  for (const n of waits) {
+    const up = await deployAndRead({ kind: "keys", keys: ["C"] });
+    await until(up.at, async () => (await accepted("C")).ok, 600, 2);
+    const stop = keepAlive(["C"]);
+    await deployAndRead({ kind: "missing" });
+    await stop();
+    const stillAtStop = (await accepted("C")).ok;
+    const t = Date.now();
+    await sleep(n * 1000);
+    const after = await accepted("C");
+    const again = await accepted("C");
+    rows.push({ idleS: n, okWhenIdleBegan: stillAtStop, okAfterIdle: after.ok, status: after.status, secondCall: again.ok, measuredIdleS: Math.round((Date.now() - t) / 1000) });
+    console.log(JSON.stringify(rows.at(-1)));
+  }
+  out.outage = rows;
+  // Removal: B and C in use, the set becomes {C}; C stays in use, B idle N s.
+  const rem = [];
+  for (const n of [20, 45, 90]) {
+    const up = await deployAndRead({ kind: "keys", keys: ["B", "C"] });
+    await until(up.at, async () => (await accepted("B")).ok && (await accepted("C")).ok, 600, 2);
+    const stopB = keepAlive(["B"]);
+    const stopC = keepAlive(["C"]);
+    await deployAndRead({ kind: "keys", keys: ["C"] });
+    await stopB();
+    const bAtStop = (await accepted("B")).ok;
+    await sleep(n * 1000);
+    const b = await accepted("B");
+    await stopC();
+    rem.push({ bIdleS: n, bOkWhenIdleBegan: bAtStop, bOkAfterIdle: b.ok, status: b.status, cOk: (await accepted("C")).ok });
+    console.log(JSON.stringify(rem.at(-1)));
+  }
+  out.removal = rem;
+  const up = await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+  out.restoredAB = await until(up.at, async () => (await accepted("A")).ok && (await accepted("B")).ok, 600, 2);
+  await refresh();
+}
+
 async function t2redirect() {
   const status = Number(process.argv[3] ?? 302) as 301 | 302;
   const maxS = Number(process.argv[4] ?? 1800);
@@ -289,7 +385,7 @@ async function t10() {
 }
 
 const phases: Record<string, () => Promise<void>> = {
-  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-redirect": t2redirect, t10,
+  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-down2": t2down2, "t2-interval": t2interval, "t2-idle": t2idle, "t2-redirect": t2redirect, t10,
 };
 if (!phases[phase]) throw new Error(`phase: ${Object.keys(phases).join(", ")}`);
 try {
