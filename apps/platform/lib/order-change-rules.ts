@@ -258,7 +258,9 @@ export function laterDayOff(
 /**
  * One swap of a rental, in order (reservations.swapped_at): the products
  * from and to, the swap charge's option, or null where the swap wrote no
- * charge (the same price: decision 3), and that charge's id.
+ * charge (the same price for the rest of the rental, decision 3: a swap to
+ * another unit of the same product, or one on the last charged day), and
+ * that charge's id.
  */
 export type SwapStep = {
   from: string;
@@ -269,10 +271,12 @@ export type SwapStep = {
 
 /**
  * The product a rental's added and late days are priced by after its swaps
- * (issue 152, Mark, 8 and 10 Dec 2026), walking them in order from the
- * booked product: a swap that charged the new bike's price (remainder,
- * prorated, manual) or one to a bike of the same price (no charge) moves to
- * the new bike; a no-charge swap keeps the price as it was. Also:
+ * (issue 152, Mark, 8 and 10 Dec 2026, and after Fable's review of PR 173),
+ * walking them in order from the booked product: only a swap that charged
+ * the new bike's price (remainder, prorated, manual) moves to the new bike.
+ * A no-charge swap and a swap that wrote no charge keep the price as it was
+ * (฿300 swapped free to a ฿500 bike, then that bike for another ฿500 unit:
+ * still ฿300). Also:
  *  - `skip`: the no-charge swaps' charges, whose period line never gives the
  *    ratio carried (its amount is the old bike's unused part, not a
  *    discount): the line before it does;
@@ -287,6 +291,8 @@ export function laterProductOf(
   const skip = new Set<string>();
   const manual = new Map<string, string>();
   for (const step of steps) {
+    // No charge written: nothing to say the price changed.
+    if (step.option === null) continue;
     if (step.option === "no_charge") {
       if (step.chargeId !== null) skip.add(step.chargeId);
       continue;

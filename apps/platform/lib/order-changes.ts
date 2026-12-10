@@ -751,9 +751,15 @@ async function lastPeriodOf(
      * after a manual swap, that swap's too.
      */
     skip?: ReadonlySet<string>;
+    /**
+     * Manual swaps' charges (issue 152, after Fable's review of PR 173): a
+     * line of theirs at ฿0 is a 0% ratio, so laterDayOff()'s floor applies;
+     * a ฿0 line anywhere else carries nothing, as before.
+     */
+    zeroRatio?: ReadonlySet<string>;
   } = {},
 ) {
-  const { bookedTo, skip } = options;
+  const { bookedTo, skip, zeroRatio } = options;
   const lines = await rows<{
     amount: number;
     season_total: number | null;
@@ -802,6 +808,8 @@ async function lastPeriodOf(
     last.list_price === null
       ? charged
       : BigInt(last.list_price) + BigInt(last.season_total ?? 0);
+  if (charged === ZERO && before > ZERO && zeroRatio?.has(last.charge_id))
+    return { priceBeforeDiscount: before, charged, chargeId: last.charge_id };
   return charged > ZERO && before >= charged
     ? { priceBeforeDiscount: before, charged, chargeId: last.charge_id }
     : null;
@@ -811,8 +819,8 @@ async function lastPeriodOf(
  * The product a rental's added and late days are priced by, after its swaps
  * (issue 152, laterProductOf()): each swap from the rental's reservations
  * (a swap ends one at `swapped_at` and starts the next there, on the new
- * bike's product), with its swap charge's option; a swap with no charge is
- * one to a bike of the same price (decision 3).
+ * bike's product), with its swap charge's option; a swap with no charge
+ * (the same price for the rest, decision 3) keeps the price.
  */
 async function laterProductFor(ctx: ChangeContext, rental: RentalRow) {
   const reservations = await rows<{ product_id: string; starts_at: string; swapped_at: string | null }>(
@@ -882,12 +890,17 @@ async function laterRatiosFor(
   later: Awaited<ReturnType<typeof laterProductFor>>,
   bookedTo?: string,
 ) {
-  const last = await lastPeriodOf(ctx, rentalId, { bookedTo, skip: later.skip });
+  const last = await lastPeriodOf(ctx, rentalId, {
+    bookedTo,
+    skip: later.skip,
+    zeroRatio: new Set(later.manual.keys()),
+  });
   const before = last ? later.manual.get(last.chargeId) : undefined;
   if (!last || before === undefined) return { last, floor: null };
   const floorLast = await lastPeriodOf(ctx, rentalId, {
     bookedTo,
     skip: new Set([...later.skip, last.chargeId]),
+    zeroRatio: new Set(later.manual.keys()),
   });
   return { last, floor: { productId: before, last: floorLast } };
 }
