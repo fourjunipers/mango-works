@@ -6,7 +6,7 @@ The database stack the platform moves to (`docs/platform/neon-move-plan.md`, PR 
 
 | Part | What |
 | --- | --- |
-| `Dockerfile` | `postgres:17` (pinned by digest) with PostGIS 3.5.2 and pg_cron 1.6 from the Debian packages. Neon has PostGIS 3.5.7; no package of it exists for Postgres 17, so 3.5.2 is the nearest. btree_gist, citext and pgcrypto come with Postgres. The database is made **libc `C.UTF-8`** (`POSTGRES_INITDB_ARGS`), Neon's stated default (https://neon.com/docs/reference/compatibility, "Collation support"); the `postgres` image's own default, `en_US.utf8`, sorts text another way (PR 2e) |
+| `Dockerfile` | `postgres:17-bookworm` (pinned by digest) with PostGIS 3.5.2 (from PGDG's archive for bookworm) and pg_cron 1.6 (PGDG). Neon has PostGIS 3.5.7; no package of it exists for Postgres 17, so 3.5.2 is the nearest. btree_gist, citext and pgcrypto come with Postgres. The database is made **ICU `en-US`**, `lc_collate` and `lc_ctype` `en_US.UTF-8` (`POSTGRES_INITDB_ARGS`), as staging, live and Neon's app database (open point 18, decided by Mark on 10 Dec 2026). **Held on bookworm on purpose**: its ICU (libicu 72, Unicode 15.0, collation version `153.120`) is Neon's. Any change of base image runs point 18's sweep against staging again before merge (`docs/platform/neon-move-plan.md`, "Point 18 decided") |
 | `local-roles.sh` | Local only: makes `authenticator` (the one login role; `statement_timeout = 8s`) and `authenticated`. On Neon those are Neon's roles, never made or altered by us |
 | `bootstrap.sql` | The same file runs locally and on Neon: roles `anon`, `service_role` (`bypassrls`) and `platform_server` (no `bypassrls`), all `nologin`, each granted to `authenticator` `with inherit false, set true` (stated, so nothing depends on whether Neon's `authenticator` inherits); schema `extensions` with PostGIS and pgcrypto. It may run again; it refuses a role that exists with other attributes rather than changing it |
 | `compose.yaml` | The image and PostgREST v16.7 (pinned by digest). Schemas `public` and `platform`. **No anon role:** a request with no token is refused (401, `PGRST302`). Locally there is no `anonymous` role either: Neon's is never used by our grants |
@@ -22,7 +22,7 @@ docker compose down                     # remove the containers, keep the volume
 docker compose down -v                  # and the volume (a fresh database next time)
 ```
 
-**A volume made before PR 2e must be deleted once** (`docker compose down -v`, then load the baseline again): the database's locale is fixed when the volume is first made, and older volumes are `en_US.utf8`. `bootstrap.stack.test.mts` ("the locale") fails on such a volume.
+**A volume made before the ICU image (branch `platform/neon-icu-provider`, 10 Dec 2026) must be deleted once** (`docker compose down -v`, then `docker compose up -d --build --wait` and load the baseline again): the database's locale is fixed when the volume is first made, and older volumes are libc `C.UTF-8` (or, before PR 2e, `en_US.utf8`). `bootstrap.stack.test.mts` ("the locale") fails on such a volume. CI builds the image afresh on every run.
 
 | Variable | Default | What |
 | --- | --- | --- |
