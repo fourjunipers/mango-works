@@ -252,27 +252,28 @@ describe("schema extensions", () => {
   });
 });
 
-// The database's text order (PR 2e). Neon's stated default is C.UTF-8
-// (https://neon.com/docs/reference/compatibility, "Collation support"); the
-// image's own default was en_US.utf8, which sorts text another way. The
-// image's initdb arguments set it (Dockerfile), and every database made
-// later copies it from template1.
+// The database's text order (open point 18, decided by Mark on 10 Dec 2026):
+// ICU en-US, as on staging and live, and as Neon's app database is made
+// (`create database … locale_provider icu icu_locale 'en-US' template
+// template0`). The image's initdb arguments set it (Dockerfile), and every
+// database made later copies it from template1. The ICU version is not
+// checked: it differs between hosts (neon-move-plan.md, point 18).
 describe("the locale", () => {
   const LOCALE = `select datlocprovider::text, datcollate, datctype, datlocale
                     from pg_database where datname = current_database()`;
-  const C_UTF8 = {
-    datlocprovider: "c",
-    datcollate: "C.UTF-8",
-    datctype: "C.UTF-8",
-    datlocale: null,
+  const ICU_EN_US = {
+    datlocprovider: "i",
+    datcollate: "en_US.UTF-8",
+    datctype: "en_US.UTF-8",
+    datlocale: "en-US",
   };
 
-  it("the stack's postgres database is libc C.UTF-8, as Neon's default", async () => {
-    expect(await query(stackUrl(), LOCALE)).toEqual([C_UTF8]);
+  it("the stack's postgres database is ICU en-US, as staging, live and Neon's app database", async () => {
+    expect(await query(stackUrl(), LOCALE)).toEqual([ICU_EN_US]);
   });
 
   it("so is a database made later, bootstrapped as on Neon", async () => {
     const db = await bootstrappedDatabase();
-    expect(await query(db.url, LOCALE)).toEqual([C_UTF8]);
+    expect(await query(db.url, LOCALE)).toEqual([ICU_EN_US]);
   });
 });
