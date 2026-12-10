@@ -78,6 +78,7 @@ export const refusalReasons = [
   "not_early",
   "early_return",
   "rental_overdue",
+  "swap_at_period_start",
   "same_unit",
   "wrong_location",
   "unit_not_found",

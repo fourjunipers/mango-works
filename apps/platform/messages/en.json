@@ -2361,6 +2361,7 @@
       "not_early": "The booked end has passed: return it instead.",
       "early_return": "This was an early return: undo it and return it again to change the time.",
       "rental_overdue": "The rental is overdue: return it first.",
+      "swap_at_period_start": "This time is the start of a new rental period. Set the swap time at least one minute later.",
       "same_unit": "That is the vehicle it already has.",
       "wrong_location": "That vehicle is at another location.",
       "unit_not_found": "That vehicle no longer exists.",

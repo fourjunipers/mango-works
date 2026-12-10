@@ -27,11 +27,11 @@ describe("laterDayOff: no manual swap (as before)", () => {
   });
 
   it("nothing to carry: the day at its price", () => {
-    expect(laterDayOff(day(500), null)).toBe(0n);
+    expect(laterDayOff(day(500), null)).toBe(BigInt(0));
   });
 
   it("a ratio above 100% is capped: never more than the day's price", () => {
-    expect(laterDayOff(day(500), ratio(700, 500))).toBe(0n);
+    expect(laterDayOff(day(500), ratio(700, 500))).toBe(BigInt(0));
     expect(after(day(500), laterDayOff(day(500), ratio(700, 500)))).toBe(thb(500));
   });
 });
