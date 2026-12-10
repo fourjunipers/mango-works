@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { b64, signHs256, unsigned, withPayload } from "./jwt.mts";
 import { aliasBase, appSql, branch, deploySite, kidOf, neonApi, publicKeys, readBack, tok, whoami, type SiteShape } from "./neon.mts";
 import { APP_DB, safe } from "./neon-env.mts";
+void APP_DB;
 
 const phase = process.argv[2];
 const SUB = "11111111-2222-4333-8444-555555555555";
@@ -563,10 +564,38 @@ async function t2drop() {
       const add = await neonApi("POST", "/jwks", { jwks_url: e.url, provider_name: "mango-trials" });
       return { del: del.status, add: add.status };
     },
+    "a new address, the old entry deleted": async () => {
+      // The same {B} at keys.json too; register it; delete every other entry.
+      const base = await aliasBase();
+      deploySite({ kind: "two", keys: ["B"], second: ["B"] });
+      await readBack(base, [kidOf("B")]);
+      const add = await neonApi("POST", "/jwks", { jwks_url: `${base}/keys.json`, provider_name: "mango-trials-new" });
+      const dels = [];
+      for (const e of await jwksEntries()) if (!e.url.endsWith("/keys.json")) dels.push((await neonApi("DELETE", `/jwks/${e.id}`)).status);
+      return { add: add.status, dels, entries: (await jwksEntries()).map((e) => e.path) };
+    },
+    "the Data API switched off and on": async () => {
+      const b = await branch();
+      const entries = await jwksEntries();
+      const url = entries.find((e) => e.path === "/.well-known/jwks.json")?.url ?? entries[0].url;
+      const del = await neonApi("DELETE", `/branches/${b}/data-api/${APP_DB}`);
+      await sleep(5000);
+      const add = await neonApi("POST", `/branches/${b}/data-api/${APP_DB}`, { auth_provider: "external", jwks_url: url, provider_name: "mango-trials", add_default_grants: false });
+      return { del: del.status, add: add.status, addBody: add.status >= 300 ? safe(JSON.stringify(add.body)).slice(0, 200) : undefined, entries: (await jwksEntries()).map((e) => e.path) };
+    },
   };
+  const want = (process.argv[3] ?? "").split(",").filter(Boolean);
+  const plan: [number, string][] = want.length
+    ? want.map((w) => { const [r, ...n] = w.split(":"); return [Number(r), n.join(":")] as [number, string]; })
+    : [1, 2].flatMap((r) => Object.keys(levers).slice(0, 2).map((n) => [r, n] as [number, string]));
   const rows: unknown[] = [];
-  for (let round = 1; round <= 2; round++)
-    for (const [name, pull] of Object.entries(levers)) {
+  for (const [round, name] of plan) {
+    const pull = levers[name];
+    if (!pull) throw new Error(`lever: ${Object.keys(levers).join(" | ")}`);
+    {
+      // A clean start: one entry, jwks.json, serving {A,B}.
+      for (const e of await jwksEntries()) if (e.path !== "/.well-known/jwks.json") await neonApi("DELETE", `/jwks/${e.id}`);
+      if (!(await jwksEntries()).length) await neonApi("POST", "/jwks", { jwks_url: `${await aliasBase()}/.well-known/jwks.json`, provider_name: "mango-trials" });
       await deployAndRead({ kind: "keys", keys: ["A", "B"] });
       await refresh();
       let run = 0;
@@ -589,6 +618,7 @@ async function t2drop() {
       rows.push(row);
       console.log(JSON.stringify(row));
     }
+  }
   out.rows = rows;
   await deployAndRead({ kind: "keys", keys: ["A", "B"] });
   await refresh();
