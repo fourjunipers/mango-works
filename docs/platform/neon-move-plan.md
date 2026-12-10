@@ -51,6 +51,10 @@ Mark's decisions on the Fable design review of §8a (PR 147, at `faa335b`; the r
 | D7 | **Every stage 2 PR is an Opus build plus an independent Fable review, 2b and 2d included** | §7.5 stage 2, §8a.2 |
 | — | **Point 11 (d), converge Supabase first, is decided** | §8a point 11 |
 
+## Decisions made, 10 Dec 2026
+
+Mark's answers to §8b.8: **yes to K1 to K15, as recommended.** One key we own per environment and one signer in `packages/db` (points 5, 10 and 12), the service path (point 7 a and c), where the key lives and how it rotates, `better-auth` as a dependency of `@mango/db`, and stage 4 in eight Opus-built steps with named Fable reviews. The table is in §8b.8.
+
 ## 1. What depends on Supabase today
 
 Counted on `main` by search (migrations: `supabase/migrations`, 66 files; code: `apps/` and `packages/`, tests included).
@@ -342,9 +346,9 @@ Neon's "instant restore" on the Launch plan:
 | 0 | **Inside Phase 3, from its stage 1: our own "who is calling" functions** (decision 10): `platform_private.app_uid()` and `app_role()` (phase-3-plan §3.11). On Neon their bodies read `request.jwt.claims` (`sub`, `role`), because `auth.uid()` returns null there and `auth.role()` does not exist (spike points 1 and 2) | Fable build (it is Phase 3's) | No new code reads `auth.uid()` or `auth.role()` directly | It is ordinary Phase 3 work; revert with its PR |
 | 1 | **Spike** (§7.1). **Done; Go, 23 Nov 2026** | Fable | Mark has a number or a yes or no on every row, and says go or no-go | Delete the throwaway projects and site |
 | 2 | **Baseline, roles and local stack.** One baseline made from the final schema (the applied migrations stay as history, unedited) with **no object in, and no reference to, the `auth` schema**: the 38 `auth.uid()` and 6 `auth.role()` uses left in the final schema point at the two functions, and the 13 `auth.users` references at `platform.users` (§8a.1; both done on Supabase first, PRs 2a and 2b); no pg_cron, no `for role postgres`; the bootstrap of roles; explicit grants; the Compose stack; the harness changes of §4; the migration tool, which ends every run on Neon with a schema-cache refresh; CI on both stacks. Six PRs: §8a.2 (the baseline in PR 2d, with the local stack; the Neon-only step and the comparison in 2f). Detail: below | Opus build + independent Fable review, every PR (D7, 7 Dec 2026) | Every database test file passes on the new stack, the rewritten default-grants test and the gate tests included; the baseline loads on a Neon branch whose Data API was enabled while it was empty; a function added by a migration run answers through the Data API with no step by hand | Revert the PR; delete the Neon branch. The Supabase stack and its tests are untouched |
-| 3 | **Sign-in helper, still on Supabase** (CLAUDE.md rule 3): every sign-in, sign-out, session and "who is this" call goes through one module. **Built, Fable's check done (MERGE, 7 Dec 2026), merged as `11d5d8a`:** `@mango/db/auth/browser`, `/server` and `/proxy`; see `docs/PROGRESS.md` | Opus + Fable check | Playwright sign-in specs pass unchanged; ESLint refuses `.auth.` outside the helper | Revert the PR |
-| 4 | **Better Auth behind the helper**, switch off: email and password with bcrypt checking, email link, Google, LINE, both brands' emails through Resend, tokens that carry `role: authenticated` from a constant. **Email verification must be required here too** (Better Auth's `requireEmailVerification`): Supabase's "Confirm email" is on in live and staging and anonymous sign-ins are off (checked 19 Nov 2026, security audit H1), and the move must not loosen either. Users land in the users table of stage 2. Our own HS256 check of LINE's ID token (spike point 15). Detail: below | Fable build | Playwright sign-in for every method on both apps with the switch on; a token cannot be made to say `service_role` (the spike's three forgeries refused again); LINE's ID token with a wrong signature refused; with the switch off nothing changes | Switch off; revert the PR |
-| 4a | **`.single()` wrapper in `packages/db`, before the move and still on Supabase** (spike point 13; a separate PR, can be done now). One helper in `packages/db` gives "exactly one row" and "zero or one row" with PostgREST's error (`PGRST116`) on any backend; the apps' 35 `.single()` calls (and their `.maybeSingle()` calls) move onto it; ESLint refuses both outside `packages/db` | Opus + Fable check | Unit tests of the wrapper for zero, one and several rows; typecheck, lint, unit, database and Playwright suites unchanged on Supabase | Revert the PR |
+| 3 | **Done (merged as `11d5d8a`, PR 149, 7 Dec 2026).** **Sign-in helper, still on Supabase** (CLAUDE.md rule 3): every sign-in, sign-out, session and "who is this" call goes through one module. **Built, Fable's check done (MERGE, 7 Dec 2026):** `@mango/db/auth/browser`, `/server` and `/proxy`; see `docs/PROGRESS.md` | Opus + Fable check | Playwright sign-in specs pass unchanged; ESLint refuses `.auth.` outside the helper | Revert the PR |
+| 4 | **Better Auth behind the helper**, switch off: email and password with bcrypt checking, email link, Google, LINE, both brands' emails through Resend, tokens that carry `role: authenticated` from a constant. **Email verification must be required here too** (Better Auth's `requireEmailVerification`): Supabase's "Confirm email" is on in live and staging and anonymous sign-ins are off (checked 19 Nov 2026, security audit H1), and the move must not loosen either. Users land in the users table of stage 2. Our own HS256 check of LINE's ID token (spike point 15). Detail: below; **the key design and the build outline in PR-sized steps: §8b (decided by Mark, 10 Dec 2026)** | **Every step an Opus build, with Fable reviews named per step (§8b.9; K14, Mark, 10 Dec 2026).** Was: Fable build | Playwright sign-in for every method on both apps with the switch on; a token cannot be made to say `service_role` (the spike's three forgeries refused again); LINE's ID token with a wrong signature refused; with the switch off nothing changes | Switch off; revert the PR |
+| 4a | **Done (PR 72, merged as `3f12d4b`, 23 Nov 2026): `exactlyOne()` and `atMostOne()` in `@mango/db/rows`, and ESLint's `singleRowRule` (`packages/config/eslint/boundaries.mjs`), which refuses `.single()` and `.maybeSingle()` outside `packages/db`.** As planned: **`.single()` wrapper in `packages/db`, before the move and still on Supabase** (spike point 13; a separate PR). One helper in `packages/db` gives "exactly one row" and "zero or one row" with PostgREST's error (`PGRST116`) on any backend; the apps' 35 `.single()` calls (and their `.maybeSingle()` calls) move onto it; ESLint refuses both outside `packages/db` | Opus + Fable check | Unit tests of the wrapper for zero, one and several rows; typecheck, lint, unit, database and Playwright suites unchanged on Supabase | Revert the PR |
 | 5 | **Data path**, switch off: the five `packages/db` factories gain a Data API side (or the fallback of §7.2); the service path; a signed `role: anon` token for every signed-out call (no token is refused, spike point 5); the wrapper of 4a in use on both sides; the 12 stray `@supabase/*` files brought inside. Detail: below | Fable build for the service path and the factories; Opus + Fable check for the stray files | Typecheck, lint, unit, database and Playwright suites pass on both sides of the switch; the smoke suite passes against a Neon branch | Switch off; revert the PR |
 | 6 | **Public listing images to R2**: rule 2's module; R2 for the three public photo buckets (`shop-photos`, `model-photos`, `catalog-photos`) only, with no private bucket (private files stay in each shop's Google Drive, decision 49; `docs/platform/file-storage-design.md`); the six storage policies become server-side checks that hand out upload addresses; a copy script that can be run again | Opus + Fable check (Fable reads the access checks) | Every photo loads from R2 on a copy of staging's data; an upload by a non-member is refused | Switch off: the module reads Supabase Storage again. Files copied to R2 are left; nothing was deleted |
 | 7 | **Jobs**: the per-environment scheduling script (§7.3), live only: set `cron.database_name` to the app's database (the ICU `en-US` one made in stage 2's order, never Neon's default `neondb`; point 18) through Neon's endpoint settings (`PATCH /projects/{p}/endpoints/{e}`, `pg_settings`; there is no Console setting), restart the compute, then `create extension pg_cron` and schedule the jobs (spike points 8 and 9). Staging runs none. **No job function calls an extension function unqualified** (Fable's L3 on PR 166): a job runs with pg_cron's search path, not the API's, so each call names its schema (`extensions.`…), checked before the jobs are scheduled. Remove the keep-alive function at cutover, not before | Opus + Fable check (the job SQL is unchanged) | On a Launch project each job runs on schedule (the spike's reference: 1,440 runs in 1,440 minutes, none overlapping); run twice, the script writes once; on staging no job and no pg_cron | Unschedule on Neon. Supabase's jobs were never touched |
@@ -353,7 +357,7 @@ Neon's "instant restore" on the Launch plan:
 | 10 | **Clean-up, 30 days later, on Mark's word**: remove the switches and the Supabase side; drop `@supabase/*`; pause, then delete the Supabase projects; update CLAUDE.md, the runbook and the specs | Opus + Fable check | Nothing in the repo names Supabase except history | Before the projects are deleted: restore the switches from git. After: none, which is why it waits 30 days and for Mark's word |
 | 11 | **Go-live preparation: Netlify Pro, functions to Singapore** (§7.8). The last step of the build, just before go-live; not tied to the cutover | Mark makes the change in Netlify; Opus + Fable check for the measurement and the test timeouts | Both sites' functions run in `sin`; the spike's three calls measured again from Singapore; live's first request after a long quiet spell watched (the spike's one long-idle reading was unreliable) | Set the region back and redeploy; the plan can be lowered again |
 
-Stages 3 to 7 can overlap once stage 2 is merged; 4 needs 3. Stage 4a needs nothing and can be done before the move starts; 5 needs 4a. Stage 8 needs all of 2 to 7.
+Stages 3 to 7 can overlap once stage 2 is merged; 4 needs 3. Stage 4a needs nothing and can be done before the move starts; 5 needs 4a. Stage 8 needs all of 2 to 7. **Done so far (10 Dec 2026): stages 0, 1, 3 and 4a, and stage 2's six PRs (2a to 2f).** Stage 4's last step needs stage 5's factories (§8b.9).
 
 #### Stage 2 in detail (what the spike added)
 
@@ -372,7 +376,7 @@ The spike makes stage 2 larger than first planned: before, the `auth` schema cou
 
 #### Stage 4 in detail
 
-- **The token** (row 6): ES256 with a `kid`, `sub` = the user's id, `role: authenticated` from a constant, 900 s, checked by the Data API against our JWKS address. The spike's three forgeries (payload changed; signed by another key under our `kid`; an update-user request carrying a role field) are tests here.
+- **The token** (row 6): ES256 with a `kid`, `sub` = the user's id, `role: authenticated` from a constant, 900 s, checked by the Data API against our JWKS address (**§8b, decided by Mark on 10 Dec 2026: signed by our own signer, 60 s, not 900 s; who holds the key, where the JWKS is served and how it rotates are there**). The spike's three forgeries (payload changed; signed by another key under our `kid`; an update-user request carrying a role field) are tests here.
 - **LINE** (point 15): Better Auth (1.7.27) decodes LINE's ID token without checking its signature in the redirect flow. Keep our own HS256 check with the channel secret. With the `openid profile` scopes LINE's token carries **no email**, so a LINE user may have none.
 - **Netlify** (point 16): a new site in the team starts with team-login protection on every deploy, which stops Neon reading the key file (every call then fails 401) and stops LINE and Google reaching the callbacks. Every site and deploy that Neon or a provider must reach has it off; check this on each environment, previews included, before blaming the token.
 - **Never use GoTrue's soft delete** (`deleteUser(id, true)`): it keeps name, WhatsApp and access. Only the hard delete in `auth.users` runs the delete feeder that wipes and disables (PR 2b); a script that removes users up to the cutover uses the hard delete, and on Neon the disable is ours (L2, L3).
@@ -456,11 +460,11 @@ Decided on 19 Nov 2026: the seventeen rows under the Summary, Mark's answers to 
 | --- | --- | --- | --- |
 | 11 | Two schema histories while both stacks run | **Decided: (d) converge Supabase first**, then write once and compare in CI (§8a point 11). Live brought up to `main` before the cutover (D1) | Stage 2 (PR 2a) |
 | 4 | Our own users table (spike point 3) | **Decided: `platform.users`**, owned by the platform, no API grant (D2); the link in the session-create before-hook (D3); disable, never delete (D4). Built on Supabase first (PR 2b) | Stage 2 |
-| 7 | The service path, and the price-writing functions behind a server-only login (Mark, 1 Dec 2026) | **Decided: the 14 functions (13 when decided, plus CR3b's `change_late_charge`) revoked from `authenticated` on Neon only (D5)**, through `platform_server`, never treated as `service_role`. Proposed, not yet decided: (a) a server-signed `service_role` token for service code, a direct connection for scripts only | Stage 2's bootstrap; callers in stage 5 |
+| 7 | The service path, and the price-writing functions behind a server-only login (Mark, 1 Dec 2026) | **Decided: the 14 functions (13 when decided, plus CR3b's `change_late_charge`) revoked from `authenticated` on Neon only (D5)**, through `platform_server`, never treated as `service_role`. **Decided (Mark, 10 Dec 2026; K10, K11): (a) a server-signed 60-second `service_role` token for service code, a direct connection for scripts only, which never hold a signing key** (§8b.6) | Stage 2's bootstrap; callers in stage 5 |
 | 1 | Migration tool (decision 9) | **Decided: `pg` may be added (D6).** Recommended (b), our own runner with the guarantees in §8a point 1 | Stage 2 (PR 2c) |
 | 9 | The local stack's database image | **Decided: our own image built in CI (D6)** | Stage 2 (PR 2d) |
-| 5 | Where the `role: anon` token is signed and how long it lives (spike point 5) | Open. Recommended: one long-lived anon token, signed by our own key | Stage 5 |
-| 10, 12 | One key for both apps; the session check per request | Open. Recommended: one key we own; Better Auth's cookie cache | Stages 4, 5 |
+| 5 | Where the `role: anon` token is signed and how long it lives (spike point 5) | **Decided (Mark, 10 Dec 2026; K3, K4): signed on the server when needed, 10 minutes, no long-lived token and none in a browser** (§8b.4). This changed the earlier lean | Stage 5 |
+| 10, 12 | One key for both apps; the session check per request | **Decided (Mark, 10 Dec 2026; K1, K2, K5, K6): one key we own per environment, which Better Auth never holds; Better Auth's cookie cache, 5 minutes; tokens of 60 s** (§8b.3, §8b.5, §8b.7) | Stages 4, 5 |
 | 8 | Generated types | Open. Recommended: keep the CLI pinned at 2.x | Stage 2 |
 | 2 | Staging once the move is done | Open. Recommended: (a) Neon Free until it annoys | After stage 8 |
 | 3 | Neon plan for live later | Open. Recommended: (a) Launch until a shop asks for an uptime promise in writing | When a shop asks |
@@ -688,14 +692,14 @@ What this changes: stage 2 rewrites **27 function bodies (24 of them `security d
 | 2 | Staging after the move | (a) Neon Free | High | First month under 100 CU-hours |
 | 3 | Live plan later | (a) Launch | High | None before go-live |
 | 4 | Our own users table | **Decided: `platform.users`, no API grant (D2); link in the session-create before-hook, refusing the session on failure (D3); disable, never delete (D4).** Built on Supabase first (2b) | Medium | Link refused and repaired; placeholder stored as null; delete becomes disable |
-| 5 | The `role: anon` token | (b) One long-lived token, signed with our own key | Medium | One-key JWKS accepted; expired token refused |
+| 5 | The `role: anon` token | **Decided (Mark, 10 Dec 2026): §8b.4, option (d)**, signed on the server when needed, 10 minutes. Was: (b) one long-lived token, signed with our own key | Medium | One-key JWKS accepted; expired token refused |
 | 6 | `shop_numbers_readable()` and the rest of `public` | Done by point 11 (d) | High | None |
-| 7 | Service path, price-writing functions | **Decided: the 14 (13 when decided, plus CR3b's `change_late_charge`) revoked from `authenticated`, Neon-only (D5)**, through `platform_server` (never treated as `service_role`; token 60 s or less, server only). Recommended: `service_role` token for service code; direct connection for scripts | Medium | Each of the 13 refuses a mechanic, another shop's member and a non-member through `platform_server` as through their own token; `authenticated` refused on the new stack |
+| 7 | Service path, price-writing functions | **Decided: the 14 (13 when decided, plus CR3b's `change_late_charge`) revoked from `authenticated`, Neon-only (D5)**, through `platform_server` (never treated as `service_role`; token 60 s or less, server only). **Decided (Mark, 10 Dec 2026): §8b.6**, a `service_role` token for service code; a direct connection for scripts | Medium | Each of the 13 refuses a mechanic, another shop's member and a non-member through `platform_server` as through their own token; `authenticated` refused on the new stack |
 | 8 | Generated types | Keep the CLI, pinned at 2.x now; `--remote=<url>` on v3 | Medium | Gen types against plain Postgres via `--remote` |
 | 9 | Local database image | **Decided: our own image in CI (D6)**; bootstrap with schema `extensions` | Medium | Build time in CI |
-| 10 | One Better Auth for two apps | (b) One user table and one key we own | Medium | Two instances on one set of tables |
+| 10 | One Better Auth for two apps | **Decided (Mark, 10 Dec 2026): §8b.3, option (b2)**, one user table and one key we own, with no JWT plugin | Medium | Two instances on one set of tables |
 | 11 | Two schema histories | **Decided: (d) converge Supabase first**, then (a); live brought up to `main` first (D1) | Medium | Speed benchmark; the comparison job with its allow-list; live diffed against a replay once |
-| 12 | Session check per request | (a) Cookie cache, Data API token signed locally | Medium | Page timings with the switch on |
+| 12 | Session check per request | **Decided (Mark, 10 Dec 2026): §8b.5, option (a)**, cookie cache of 5 minutes, Data API token signed locally for 60 s | Medium | Page timings with the switch on |
 
 ### 1. Migration tool (§8 row 1; decision 9)
 
@@ -1006,7 +1010,7 @@ What this changes: stage 2 rewrites **27 function bodies (24 of them `security d
 
 **The review is done** (7 Dec 2026, at `faa335b`: agree with changes on 11, 7, 4 and 1; agree on 9) and Mark decided D1 to D7 and point 11 (d) the same day. Its findings are applied above: F1 and D1 in point 11 and §7.6; F2, F9 and D5 in point 7; F3, F8 and C2 in point 11; F4 and C1 in §8a.1 and throughout; F5, F6, F7, D2 to D4 in point 4; F10 and D6 in point 1; F11 in point 9 and stage 2's roles.
 
-**Still open** (none blocks stage 2): point 7's service path for service code (a) and scripts (c); points 5, 10 and 12 before stages 4 and 5 (in practice one decision: one key we own); point 8 (types); point 2 after stage 8; point 3 when a shop asks. **For the review of PR 2b:** the delete rules proposed in point 4 (`no action` on the audit and "who" columns).
+**Still open** (none blocks stage 2): point 7's service path for service code (a) and scripts (c); points 5, 10 and 12 before stages 4 and 5 (in practice one decision: one key we own) **(all four decided by Mark on 10 Dec 2026: §8b, K1 to K15; no longer open)**; point 8 (types); point 2 after stage 8; point 3 when a shop asks. **For the review of PR 2b:** the delete rules proposed in point 4 (`no action` on the audit and "who" columns).
 
 **Stage 2 as PRs.** Every one is risky code under Mark's 30 Nov rule: **an Opus build, then an independent Fable review before merge (D7, 7 Dec 2026).**
 
@@ -1020,6 +1024,215 @@ What this changes: stage 2 rewrites **27 function bodies (24 of them `security d
 | 2f | Point 7's Neon-only step (`packages/db/testing/test-setup/platform-server-grants.sql`, as PR 2e runs it locally) and its refusal test (`price-writers.test.ts`); **the grants snapshot and `newObjectProbe` (`baseline.stack.test.mts`) run against the Neon branch**; the branch's `datlocprovider`, `datcollate`, `datctype` and `datlocale` read back and compared with the local stack's (open point 18); **a test on the new stack: no function in `charge-writers.test.ts`'s list is executable by `authenticated`, except a named list (`revert_return` and the payment functions)**; the "nothing names `auth.`" and "nothing names `platform_server`" checks, the comparison job with its allow-list, the `db_schemas` read-back, the load on a Neon branch prepared in order, one migration through the runner answering via the Data API; **the Data API's schema refresh timed on the Neon branch straight after the baseline, with and without an `ANALYZE` first, and what the API answers meanwhile** (PR 2e: locally PostgREST answered 503 `PGRST002` while it was in its reconnect back-off after a first load that failed before the baseline, up to 8 s after the runner's `NOTIFY`; the cache query itself took 0.1 to 0.3 s and `ANALYZE` changed nothing; authenticator keeps its 8 s statement timeout, as on Neon). **Built in PR 2f (9 Dec 2026)**: the step is `supabase/neon-only/20261220000100_platform_server_grants.sql`; the six charge writers `authenticated` may still call are `record_deposit`, `record_payment`, `record_refund`, `write_off_credit`, `revert_return` and `restore_order` (it takes no amount); on Neon the refresh took 4.3 to 4.8 s with or without `ANALYZE` (0.6 s), the API never answered 503, and served the schemas 0.04 to 0.4 s after the refresh was sent (`docs/platform/migration-runner.md` › Proved on a Neon branch); the locale read-back found three providers (open point 18), and `20261220000200` makes `save_customer()` the same on all three | All of 2a to 2e |
 
 Live is brought up to `main`, 2a and 2b included, at least two weeks before the cutover, on Mark's word (D1). **Monthly cost of stage 2: $0** (a Neon Free branch for the proof).
+
+## 8b. Points 5, 10, 12: one key we own
+
+**Status: Decided by Mark, 10 Dec 2026: K1 to K15 yes, as recommended** (§8b.8). Written 10 Dec 2026 from `main` at `9104c62` as a proposal; the words "recommendation" and "proposed" below are kept as written, and each is now decided as recommended. **The trials of §8b.10 are still trials:** a decision does not make one proven. Docs only: no code, no migration, no database, no console. **No vendor page was read for this section.** It rests on the documentation checks of 7 Dec 2026 (§8a points 5, 7, 10 and 12), the spike (`neon-spike.md`) and PR 2f's proof. Whatever those do not settle is a trial in §8b.10, and no trial item is treated as proven. It also covers point 7's open part: the service path for service code (a) and scripts (c).
+
+### 8b.1 The design in short
+
+**Each environment has one ES256 key pair that we make and own. One small server-only module in `packages/db` (the signer) signs every token the Data API ever sees, and nothing else can sign.** Better Auth looks after sign-in and sessions and never holds the key. No token is ever sent to a browser.
+
+| Token | `role` | `sub` | Lives | Signed when |
+| --- | --- | --- | --- | --- |
+| User | `authenticated` (a constant) | the signed-in user's id | 60 s | On each request, from the session the helper has just checked |
+| Signed-out | `anon` | none | 10 min | When needed, kept in memory and signed again before it runs out |
+| Service | `service_role` | none | 60 s | By service code, on each use (`createAdminClient()`, `bookOnline()`) |
+| Staff price-writing call | `platform_server` | the staff member's id | 60 s (D5) | By the platform's server, after it has checked the session and priced the call |
+
+Every token has the header `alg: ES256` and our `kid`, and the claims `role`, `iat`, `exp` and, for the two with a user, `sub`. Nothing else: no email, no name. A token with no `role` is never issued (it would run as Neon's `anonymous`, spike row 8).
+
+**What a signed-in page costs:** the helper checks the session cookie (point 12: no database call while the cookie cache is fresh), the factory asks the signer for a user token (a local signature, well under a millisecond *(inference)*), and the Data API checks it against our public key. One round trip to Singapore for the data, none for sign-in.
+
+### 8b.2 What was checked in the repo (10 Dec 2026)
+
+- **Who uses which client factory** (`grep` over `apps/` and `packages/booking`): `@mango/db/platform-server` 51 files, `/server` 19, `/admin` 13, `/public` 1, and **the browser client (`/client`) 1: `apps/marketplace/components/photo-picker.tsx`, which uses it only for `.storage` uploads.** Stage 6 moves those uploads to R2 behind server-made upload addresses. So after stage 6 no browser code calls the database, and none needs a token.
+- **No library is needed to sign.** `packages/db/stack/neon.proof.test.mts` already signs ES256 tokens with `node:crypto` from a P-256 private JWK (`NEON_PROOF_JWT_PRIVATE_KEY`, `NEON_PROOF_JWT_KID`), and Neon's Data API accepted them (PR 2f).
+- **The local stack checks tokens another way than Neon will.** Its PostgREST takes an HS256 shared secret (`PGRST_JWT_SECRET` in `packages/db/stack/compose.yaml`, with a committed local default), and `packages/db/testing/stack.mts` signs HS256. Live will check ES256 against a public key. Until the local stack does the same, no test in CI runs the algorithm live depends on.
+- **PR 2f's throwaway branch read its public key from a secret GitHub gist** (`NEON_PROOF_JWKS_URL`). That was right for a throwaway and is not a home for live's (§8b.7).
+
+### 8b.3 Point 10: one Better Auth for two apps, or two
+
+| | Option | For | Against |
+| --- | --- | --- | --- |
+| (a) | Two Better Auth instances, each with its own key set (the JWT plugin's keys, kept in a database table) | Nothing of ours to build | Two key sets for the Data API to trust; the private keys sit in the database, inside the restore window and every dump; the `anon`, `service_role` and `platform_server` tokens still need a key of our own, so it would be three |
+| (b1) | One user table; an instance in each app; **both sign through our signer with Better Auth's JWT plugin** (`jwt.sign` and `jwks.remoteUrl`, the lean of 7 Dec) | One key. Better Auth's own token route works | The plugin adds a route that hands a token to the browser, which nothing needs; `definePayload` is one more place where a role could be set wrongly |
+| **(b2)** | **One user table; an instance in each app; no JWT plugin. Our helper reads the checked session and asks the signer for the token** | One key, one place a role is written, no token route, no key or key table in Better Auth. The least code | We write about 60 lines of signing ourselves (already written once, in the proof test) |
+| (c) | One sign-in service on one domain for both brands | One instance | Cross-domain cookies for two brands are not documented (§8a point 10); a shop's staff would sign in on another brand's address |
+
+**Recommendation: (b2).** The reasons:
+
+1. **A role is written in one file.** The signer exports four functions, one per row of the table above, and no function that signs arbitrary claims. `role` is a constant inside each. The spike's third forgery (an update-user request carrying a role field) cannot matter, because nothing reads a role from a user row.
+2. **The user's id cannot be typed in.** The two functions that take a user take the helper's checked session object, not a string, so app code cannot sign for an id it made up *(a build detail for the review of step 4.1)*.
+3. **Better Auth can be upgraded or replaced without touching the access model.** It answers "who is signed in"; what the database trusts is ours.
+4. **One key for both apps is no wider than today.** Each site already holds the Supabase service-role key, which opens everything. Giving each app its own key would not narrow that, because the marketplace needs `service_role` too (online bookings, its admin pages). So: one key per environment, in both sites.
+
+**One user table for both brands** (`platform.users` and Better Auth's tables, §8a point 4): a person is one user whether they book on Moto Mangos or work in a shop. Each app keeps its own cookies, its own emails and its own callback addresses (C4 item 2). **One LINE channel and one Google client per environment, as today** (one Supabase project holds one of each): LINE's user id is given per LINE provider, so two channels under different providers would make two users of one person, and LINE gives no email to match them by.
+
+**Confidence medium.** The riskiest assumption is still the trial of §8a point 10: two instances writing to one set of tables at once.
+
+### 8b.4 Point 5: where the `role: anon` token is signed, and how long it lives
+
+| | Option | For | Against |
+| --- | --- | --- | --- |
+| (a) | Signed on every request, short-lived | Never expires unseen | A signature on every signed-out request (cheap, but needless) |
+| (b) | One long-lived token signed once by a script and kept in each site's environment (the lean of 7 Dec) | Works in a browser, as Supabase's anon key does | It runs out silently unless a calendar says otherwise; every key rotation needs a new token in two sites; the old key must stay trusted for as long as any page holding the old token might be open |
+| (c) | Signed by Better Auth for a pseudo-user | None | A fake user in the users table |
+| **(d)** | **Signed by the signer when needed, 10 minutes, kept in memory and signed again a minute before it runs out** | No stored token, nothing to expire unseen, nothing to do at a rotation. Works at build time too (static pages), since the build has the key | The token cannot be given to a browser: but §8b.2 shows no browser needs one |
+
+**Recommendation: (d). This changes the earlier lean (b).** (b) was chosen when the anon token looked like Supabase's anon key, a value the browser holds. The count in §8b.2 shows that after stage 6 the browser client has no caller, so the reason for a long-lived token is gone, and with it the runbook's calendar line and the expiry check. **It also makes rotation short:** with (b) the old key stays trusted for weeks; with (d) the longest-lived token in existence is 10 minutes old.
+
+**It needs one rule, which is decision K3 below: browser code never calls the Data API and never holds a token.** After stage 6, ESLint refuses an import of `@mango/db/client` in both apps. If a later feature wants to read from the browser (it would also need Realtime-style code, which the "do not start using" list already keeps out), it asks first.
+
+**Confidence medium-high.** What could prove it wrong: the clock-skew trial (a 60-second token refused because Neon's clock and Netlify's differ), which would lengthen lifetimes, not change the design.
+
+### 8b.5 Point 12: the session check on every request
+
+| | Option | Cost | What a revoked session can still do |
+| --- | --- | --- | --- |
+| (a) | **Better Auth's cookie cache**: the session is read from a signed cookie; the database is asked only when the cache has run out | No database call on most requests | Up to the cache's age |
+| (b) | Ask the database on every request | One more round trip to Singapore on every page (about 250 ms from US East today, spike row 1), over Better Auth's own connection | Nothing |
+| (c) | Sessions held only in the cookie, none in the database | None | Everything until the cookie runs out: a session cannot be revoked |
+
+**Recommendation: (a), with a cache age of 5 minutes, and the user token signed by our signer for 60 seconds.** (b) fails Mark's limit ("no other performance loss"); (c) loses "sign this person out now".
+
+- **How long a disabled or signed-out-elsewhere user can go on: about 6 minutes at most** (5 for the cache, 1 for a token already signed). Today on Supabase it is up to an hour (§8a point 4, L2), and the earlier text of this plan said 15 minutes. The other guards do not wait for the cache: disabling removes the memberships, so the RLS helpers find nothing at once, and `refuse_disabled_user()` refuses that user's writes (L2).
+- **Some actions ask the database every time**, whatever the cache says: changing a password or an email, linking a provider, and anything that changes who has access (inviting or removing a team member, changing a role, the platform admin pages). The helper gets one function for this ("a fresh session, or refuse") and those actions call it. *(Better Auth's way of skipping the cache for one call is to be checked against its docs in step 4.3.)*
+- **This replaces the 900 s in "Stage 4 in detail".** That was the life of the token Better Auth's own route gave out in the spike. With the signer, a token is made for the request in hand and has no reason to outlive it.
+
+**Better Auth reaches the database by a direct pooled connection, not through the Data API** (as in the spike: its own schema, under its own login role that can read and write nothing else). That is a second database secret in each site, beside the signing key. It is used at sign-in, at sign-out and when the cookie cache has run out; `pg` is already a dependency (D6).
+
+**Confidence medium.** Trial (step 4.0 and again in 4.7): page timings with the switch on and off from the same region, inside decision 13's line, with the first request after the cache has run out measured separately.
+
+### 8b.6 Point 7's open part: the service path
+
+**(a) Service code uses a `service_role` token from the signer, 60 seconds, through the same Data API client.** `createAdminClient()` keeps its name and its callers (13 files, plus `bookOnline()`); only its inside changes. One data path, so the same error codes, `exactlyOne()`, the 8-second timeout and `try_again` (§8a point 7). 3M's `marketplace_api` uses the same.
+
+**(c) Scripts connect directly and never hold a signing key.** The seed, the copy, the cutover's checks and the migration runner use a database address from an env file that is never committed; a script that must act as the service role does `set local role service_role` inside a transaction (spike row 8: it works, and the role is gone at commit; never a session `set`, which leaks through the pooler). The one exception is a test that must go through the Data API against a throwaway or staging branch (`neon.proof.test.mts`), which uses that environment's own key from an env file, never live's.
+
+**What follows for stage 5** *(a note for its plan, not part of stage 4)*: the smoke checks that must go through live's Data API (no token answers 401; an anon read; `statement_timeout` as each role; one of the 14 refused with a user's own token) run **inside the platform app**, behind a platform-admin page, so live's key is never copied to a laptop to run them. And the data path may send a call again once, with a new token, when the Data API answers 401 for an expired or unknown-key token (`PGRST301`, `PGRST303`: by code, never by message), which is what makes a key rotation invisible.
+
+**Recommendation: (a) and (c) as written. Confidence medium-high**: both halves were run in the spike.
+
+### 8b.7 The key: where it lives, how Neon reads it, how it rotates
+
+**The key.** One P-256 key pair per environment: **local and CI, staging, live. Never the same key in two environments**, so a staging token can never open live. The private half is one line of JSON (a JWK, as PR 2f's is) with a `kid` that names the environment and the month it was made.
+
+**Where the private key lives (never in the repo).**
+
+| Environment | Where | Who makes it |
+| --- | --- | --- |
+| Live | **Three places only:** the production environment of each of the two Netlify sites, and Mark's password manager. Not on a laptop's disk, not in CI, not in a GitHub secret, not in a chat, and no AI session ever sees it | **Mark**, with a small script that prints a new pair to the screen and writes nothing |
+| Staging | The two sites' non-production environment (previews and branch deploys), and the git-ignored env file of whoever runs a proof test against staging | Mark or a build session |
+| Local, CI | Made new each time the stack starts, in a git-ignored file; nothing is committed, the test default included | The stack's start script |
+
+The variable has no `NEXT_PUBLIC_` name, is read in one file (`packages/db`'s signer, `server-only`), and ESLint refuses a read of it anywhere else. **A preview deploy of a PR holds staging's key**, as it holds staging's service-role key today: a PR's code can do anything to staging, which is why staging has no real data.
+
+**The other secrets stage 4 adds to each site** (each per environment, none in the repo): Better Auth's own secret (it signs the session cookies; one per app, so the two brands' cookies are separate); Better Auth's database address (its login role's password); the Google and LINE secrets (moved from the Supabase dashboard); the Resend key.
+
+**How Neon's Data API gets the public key.** Neon is given an address and reads the key set (a JWKS) from it (§8a point 5). **Whoever can change what that address serves can add a key of their own and sign `service_role`: the address must be guarded as closely as the private key.**
+
+| | Where the JWKS is served | For | Against |
+| --- | --- | --- | --- |
+| (a) | A secret GitHub gist (PR 2f) | Free, no deploy | The database's root of trust would be one person's GitHub account; no review, no record of who changed it; the address is not ours |
+| **(b)** | **The platform site, at `/.well-known/jwks.json`, a static file built from an environment variable** | Guarded by the same Netlify access that guards the private key, so no new place to protect; our own address; no function runs to serve it, so no credits; the variable can hold two keys during a rotation | A change needs a redeploy. The route must be public: `proxy.ts`'s `publicPaths` gains it, and Netlify's team-login protection must be off for it (spike point 16) |
+| (c) | A file in an R2 bucket | Does not depend on a deploy | A third account whose write access would equal the database's keys; R2 only arrives in stage 6 |
+| (d) | A file committed to the repo and served by the app (a public key is not a secret) | Every change is a reviewed PR | A rotation would need a PR and a "publish"; too slow when a key has leaked |
+
+**Recommendation: (b).** Staging's Neon project is given the staging site's address, live's the production address. The local stack and CI hand PostgREST the key set as a setting (it needs no address; multi-key sets matched by `kid` are documented for PostgREST, §8a point 5), and step 4.1 moves them from the HS256 secret to it.
+
+- **The route's code is part of the database's trust root** (Mark, 10 Dec 2026). A merged change to it could make it serve an extra key, and whoever holds that key's private half could then sign `service_role`. So: **any change to the JWKS route, or to how it is built, gets a Fable review before merge**, however small, as risky code does under Mark's rule of 30 Nov 2026. Step 4.1 adds a test that **the route serves exactly the keys in its variable and nothing else** (the same number, the same `kid`s, the same key material, and no private part), and **the build is refused if the variable does not parse** as a key set, rather than serving an empty or partial one.
+- **The platform has no domain of its own yet** (its product name is not chosen). Neon is given the address the site answers on directly, with no redirect, and the address is registered again when the domain is chosen: a runbook line.
+- **Not known, and trial T2 settles it:** how long Neon keeps a key set before reading it again, what makes it read again, and what it does when the address cannot be reached. If Neon reads often, each data call would depend on the platform site answering; then the marketplace site serves the same file and both addresses are registered (Neon's API takes several, §8a point 5, *inference*).
+
+**Rotation.**
+
+*When:* once a year; when anyone who could read a site's environment variables leaves; at once on any suspicion.
+
+*The routine way, with an overlap (about an hour, nobody notices):*
+
+1. Mark runs the script: a new pair, a new `kid`. The private half goes into his password manager.
+2. The public half is added to the JWKS variable, which now holds two keys. Deploy the platform site. Read the address back; then check that Neon accepts a token signed by each key (the admin page of §8b.6).
+3. The private-key variable is changed on both sites. Deploy both. From now every new token is signed by the new key.
+4. Fifteen minutes later (longer than any token lives), the old key is taken out of the JWKS variable. Deploy the platform site. Read the address back; check that a token signed by the old key is refused.
+
+*The emergency way (a key may have leaked):* steps 1, 3 and 4 at once, with only the new key in the JWKS, and Neon made to read it again. Requests in flight for a minute or so may be refused; the retry of §8b.6 hides most of it. The old key is worthless the moment Neon has the new set. Then find out what else the leak exposed: the other variables in the same site are rotated too.
+
+*If trial T1 fails* (Neon does not accept two keys in one set): try two addresses registered at once; if that fails too, the routine way becomes the emergency way, done in a quiet hour.
+
+**What happens to sessions.**
+
+| What changes | Sessions | Data API tokens |
+| --- | --- | --- |
+| The signing key, routine | **Untouched. Nobody is signed out.** Sessions are Better Auth's rows and cookies, which the signing key has no part in | New ones come from the new key at once; old ones are accepted until they run out (10 minutes at most) |
+| The signing key, emergency | Untouched | Tokens already signed are refused; a request in flight may fail once and work when sent again |
+| One app's Better Auth secret | **That app's users sign in again** (their cookies no longer check). The other app is untouched. *Needs a trial (T7)* | Untouched |
+| "Sign everyone out now" | Delete Better Auth's session rows through our own function; within the cache's 5 minutes every cookie is refused | Untouched (60 seconds left at most) |
+| The cutover (§7.6 step 8) | Everyone signs in again once: sessions do not move from Supabase. Passwords do | First issued then |
+
+### 8b.8 Decisions (Mark, 10 Dec 2026)
+
+**Decided by Mark, 10 Dec 2026: yes to all fifteen, as recommended.** (As asked: each could be answered yes or no; a "no" to K1, K2 or K3 would have reopened the design.)
+
+| # | Decision | Recommended | Mark, 10 Dec 2026 |
+| --- | --- | --- | --- |
+| K1 | **One ES256 key pair per environment (local, staging, live), the same key in both apps, signing all four kinds of token.** Never the same key in two environments | Yes | **Decided: yes** |
+| K2 | **Better Auth never holds the key: no JWT plugin and no token route.** Our signer in `packages/db` makes the token from the session the helper has checked (point 10, option b2) | Yes | **Decided: yes** |
+| K3 | **No token is ever sent to a browser, and browser code never calls the Data API.** After stage 6 (the photo picker), ESLint refuses the browser client | Yes | **Decided: yes** |
+| K4 | **The `anon` token is signed on the server when needed and lives 10 minutes; there is no long-lived anon token in any environment variable** (point 5, option d; this changes the earlier lean) | Yes | **Decided: yes** |
+| K5 | **User, `service_role` and `platform_server` tokens live 60 seconds**, in place of the 900 s in "Stage 4 in detail" (120 s if the clock trial needs it; `platform_server` stays at 60 or less, D5) | Yes | **Decided: yes** |
+| K6 | **The session check uses Better Auth's cookie cache with an age of 5 minutes** (point 12, option a), and the actions named in §8b.5 always ask the database. A disabled user can go on for about 6 minutes at most | Yes | **Decided: yes** |
+| K7 | **Neon reads the public key from the platform site, at `/.well-known/jwks.json`, built from an environment variable.** Not a gist, not R2, not a committed file | Yes | **Decided: yes** |
+| K8 | **Live's private key exists in three places: the two Netlify sites' production environment and Mark's password manager. Mark makes it himself; no laptop file, CI, GitHub secret or AI session ever holds it** | Yes | **Decided: yes** |
+| K9 | **Rotation: once a year, when anyone with access to a site's variables leaves, and at once on suspicion; the routine way has an overlap and signs nobody out** (§8b.7) | Yes | **Decided: yes** |
+| K10 | **Service code uses a 60-second `service_role` token through the Data API** (point 7 a) | Yes | **Decided: yes** |
+| K11 | **Scripts connect directly and never hold a signing key**; `set local role service_role` inside a transaction where needed (point 7 c). Proof tests against staging or a throwaway branch use that environment's key only | Yes | **Decided: yes** |
+| K12 | **`better-auth` may be added as a dependency of `@mango/db`, and nothing else for this stage**: signing uses `node:crypto` (no `jose`), the connection uses `pg` (D6). Decision 7 chose Better Auth; this is the "ask before adding a dependency" | Yes | **Decided: yes** |
+| K13 | **One LINE channel and one Google client per environment for both apps, as today**; the new callback addresses are added to them (§7.6 "Before the day" step 3) | Yes | **Decided: yes** |
+| K14 | **Stage 4 is built in the eight steps of §8b.9: every step an Opus build, Fable reviews on steps 4.1, 4.2, 4.3 and 4.5, and one Fable check of the whole stage at 4.7.** This replaces "Fable build" in the stage table | Yes | **Decided: yes** |
+| K15 | **Step 4.0's trials may use throwaway things, removed afterwards and listed in the write-up:** a Neon Free branch, a LINE test channel, a Google test client, and draft deploys of a throwaway Netlify site (as the spike did). Never staging's data, never live | Yes | **Decided: yes** |
+
+Not asked here, because it belongs to stage 5's plan: the admin page for live's smoke checks and the retry on 401 (§8b.6).
+
+### 8b.9 Stage 4 build outline
+
+**Every step is an Opus build** (Mark's rule of 30 Nov 2026: sign-in and tokens decide who may see what). **Fable's time goes to four reviews and one closing check**, each of a diff, not a build. Every step merges with the switch off; `main` runs on Supabase throughout. Tests are written and seen red first, as in stage 2.
+
+| Step | PR content | Build | Fable review | After |
+| --- | --- | --- | --- | --- |
+| 4.0 | **Trials** (§8b.10), on throwaway resources (K15). **Mark makes the LINE test channel, the Google test client and the throwaway Netlify site himself and signs in to each; the build chat asks him when it reaches them and never creates accounts.** Output on `main`: a write-up with a yes or no on each, and this section corrected where a trial says otherwise. The code is kept at a tag, not on `main` | Opus | None, unless a trial fails and the design must change: then a short Fable read of the change | Mark's answers to §8b.8 |
+| 4.1 | **The signer and the key's plumbing.** `packages/db`: the signer (`server-only`; four functions, constant roles, the lifetimes of §8b.1, no function that signs arbitrary claims; the user functions take the helper's session object). The JWKS route in the platform app and its `publicPaths` entry, **with a test that the route serves exactly the keys in its variable and nothing else, and a build that is refused if the variable does not parse** (§8b.7; from here on, any change to the route or to how it is built gets a Fable review). The script that prints a new key pair. **The local stack and CI move from the HS256 secret to an ES256 key set made at start**; `testing/stack.mts` signs through the same code. ESLint: the key's variable and `node:crypto`'s signing are read only in the signer. Tests: the spike's forgeries (a changed payload; another key under our `kid`), plus `alg: none`, an HS256 token signed with our public key as its secret, an expired token, a token with no `role`, each refused by the local PostgREST; each role's token runs as that role; `platform_server` and user tokens carry the right `sub` | Opus | **Yes: the whole diff.** It is what the database trusts | 4.0 |
+| 4.2 | **Better Auth's tables, its login role and our functions.** One migration, written once for both stacks: Better Auth's tables from its generated SQL, in a schema of their own (not `auth`, which is Neon's), uuid ids, **no grant to any API role**; `platform_private` functions for the link (D3: upsert our row and the profile, carry an email change, `.invalid` stored as null, refuse a disabled user), for disable (delete that user's sessions, L2) and for wipe (L3). The bootstrap gains Better Auth's login role; its grants are a Neon-only step (as `platform_server`'s are), since the role does not exist on Supabase. `default-grants.test.ts`, the grants snapshot and INTEGRATION.md §1 gain the new tables. No lock-order change: the link and the disable take one `platform.users` row and nothing else (the line 2b added) | Opus | **Yes: the migration, the role's grants and the three functions** | 4.0; K12 |
+| 4.3 | **Better Auth behind the helper, in the platform app, switch off.** The instance's configuration lives in `packages/db` and the app passes in its brand (emails, addresses). Email and password (**passwords copied from Supabase are bcrypt and must still check**; tested with a hash made by Supabase), the email link, `requireEmailVerification`, emails through Resend, the session-create before-hook calling the link and refusing on failure (D3), the cookie cache (K6) and the "fresh session" function, `getSessionUser()` feeding the signer. `proxy.ts` lets Better Auth's route through (C4 item 1). One server-side switch chooses Supabase or Better Auth inside the helper; no caller changes. Tests at the helper's level against the local stack: sign up, verify, sign in, then a PostgREST call as that user in which RLS sees the right user | Opus | **Yes: the instance's configuration, the hook and the switch** | 4.1, 4.2 |
+| 4.4 | **The same in Moto Mangos.** Its own instance, cookies and emails on the same tables (the trial of point 10, now as a test: a sign-up in each app, and the same person in both, makes one user); `syncRoleAfterSignIn()` in the session-create hook beside the link (C4 item 4, L5); `/auth/callback` and `/auth/confirm` kept | Opus | A short read of what differs from 4.3 (the role sync) | 4.3 |
+| 4.5 | **Google and LINE, both apps.** Our own HS256 check of LINE's ID token (spike point 15), tested with a wrong signature; a LINE user with no email gets the placeholder in Better Auth's table and null in ours; **accounts are joined by email only when the provider says the email is verified, never for LINE**; `bot_prompt` on Moto Mangos (C4 item 3, by the way trial T5 found); the callback addresses | Opus | **Yes: the LINE check and the rule for joining accounts** (a wrong join hands one person's account to another) | 4.3, 4.4 |
+| 4.6 | **Scripts and the test harness.** `createUser` on the new stack makes a real Better Auth user in place of the users stand-in (PR 2e); the seed; the user-removal script uses our disable and wipe, never Better Auth's `deleteUser` (D4). Tests: a disabled user's session is refused within the cache's age, and their next sign-in is refused | Opus | Only the disable and wipe tests' results, with 4.7 | 4.3 |
+| 4.7 | **Close the stage.** Playwright sign-in for every method on both apps with both switches on, which **needs stage 5's factories merged** (with only stage 4's switch on, the pages have no data path to the new stack); page timings (point 12's trial); the runbook: making the key, where it lives, registering the JWKS address with Neon, the rotation steps, the Netlify protection check (spike point 16), the secrets each site needs. The write-up for this plan and `docs/PROGRESS.md` | Opus | **Yes: one check of stage 4 as a whole against its "done when"** (§7.5 row 4) | 4.4 to 4.6, and stage 5 |
+
+**Not in stage 4:** the data path's factories and the stray `@supabase/*` files (stage 5); building Better Auth's rows from `auth.users` and `auth.identities` at the cutover (stage 8's copy script, §7.6 step 3; step 4.3's bcrypt test is what proves the copied passwords will check); staff 2FA (decision 15, after the move).
+
+**Order with stage 5.** Steps 4.1 and 4.2 unblock stage 5: its factories need the signer and nothing else from stage 4. So stage 5 can be built beside steps 4.3 to 4.6, and 4.7 closes both.
+
+**Monthly cost of stage 4: $0** (Better Auth runs in the apps; Resend and Neon stay on their free tiers; the trials use free things).
+
+### 8b.10 Trials (step 4.0)
+
+None of these is proven today. Each gets a yes or no in the write-up.
+
+**Who makes the throwaway things (Mark, 10 Dec 2026).** **Mark makes the LINE test channel, the Google test client and the throwaway Netlify site himself, and signs in to each.** The build chat asks him when it reaches the trial that needs one, and waits; **it never creates an account, a channel, a client or a site.** Mark removes them afterwards from the list in the write-up, as with the spike's clean-up list.
+
+| # | Trial | If it fails |
+| --- | --- | --- |
+| T1 | Neon's Data API accepts a JWKS holding two keys, and a token signed by either (§8a point 5's open item) | Two addresses registered at once; failing that, rotation without overlap (§8b.7) |
+| T2 | How long Neon keeps a key set, what makes it read again, what happens while the address cannot be reached or answers with a redirect | Both sites serve the file; the runbook gains the step that forces a read |
+| T3 | A 60-second token, signed on a Netlify function, is accepted every time over a few thousand calls (clock difference), with no `nbf` claim | 120 seconds (K5) |
+| T4 | Two Better Auth instances on one set of tables: a sign-up in each at once; the same Google account in both makes one user (§8a point 10) | Reopen point 10 |
+| T5 | LINE's `bot_prompt` reaches the consent screen as `additionalParams` (C4 item 3) | The Generic OAuth plugin's `line()` helper |
+| T6 | The session-create before-hook can refuse a session, and a refused sign-in leaves no session row (D3) | The link moves to our own wrapper around sign-in |
+| T7 | Changing one app's Better Auth secret signs that app's users out and nothing else | Written into the rotation table as found |
+| T8 | The cookie cache at 5 minutes: a deleted session is refused when the cache has run out, and the "fresh session" call refuses at once | A shorter cache, or option (b) for the named actions only |
+| T9 | The local PostgREST with an ES256 key set of two keys refuses the forgeries of step 4.1 | Stop: the local stack could not stand in for Neon |
+| T10 | Whether Neon can be told to check an audience or issuer claim per project | Nothing: separate keys per environment (K1) already keep staging's tokens out of live |
 
 ## 9. Sources
 
