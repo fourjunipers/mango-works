@@ -1056,27 +1056,28 @@ describe("S1: after a swap to another product, the swap's line is the last perio
       ),
     ) as { amount: number; list: number | null; closed: boolean; start: string }[];
 
-  it("mid-period: an added day carries the swap's line (at list), not the closed booked line's 20%: ฿300", async () => {
+  // Issue 152 (Mark, 8 Dec 2026): a charged swap prices later days by the
+  // new bike, ฿500 (it was ฿300, the booked bike's, before).
+  it("mid-period: an added day carries the swap's line (at list), not the closed booked line's 20%, on the new bike: ฿500", async () => {
     const { o, end } = await swapped();
     const lines = periodLines(o.rentalIds[0]);
     expect(lines.filter((l) => l.closed)).toHaveLength(1);
     const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + DAY));
     if (!built.ok) throw new Error(JSON.stringify(built));
-    expect(built.preview.total).toBe(thb(300));
+    expect(built.preview.total).toBe(thb(500));
   });
 
-  it("mid-period: a late day carries the swap's line too: ฿300", async () => {
+  it("mid-period: a late day carries the swap's line too, on the new bike: ฿500", async () => {
     const { o, end } = await swapped();
     const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + 30 * MIN));
     if (!built.ok) throw new Error(JSON.stringify(built));
-    expect(built.preview.amount).toBe(thb(300));
+    expect(built.preview.amount).toBe(thb(500));
   });
 
-  // A swap exactly at a period's start can't be made: swapAmounts()
-  // (@mango/core) needs it strictly inside the period, so swapFor() throws
-  // there (as at the pickup). The comparator's unit test covers that tie in
-  // both orders; here the swap is one second into a long rental's second
-  // month, the closest the app allows.
+  // A swap exactly at a period's start is refused (swap_at_period_start,
+  // issue 152 below). The comparator's unit test covers that tie in both
+  // orders; here the swap is one second into a long rental's second month,
+  // the closest the app allows.
   it("a swap one second into a long rental's second month: the month line and the swap's line share their end; the swap's wins", async () => {
     await swapSettings(false);
     // Picked up a month before a moment two hours ago (Bangkok: the same
@@ -1089,9 +1090,10 @@ describe("S1: after a swap to another product, the swap's line is the last perio
     const start = new Date(startWall - BANGKOK);
     const monthOn = new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), day, wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds(), wall.getUTCMilliseconds()) - BANGKOK);
     const end = new Date(start.getTime() + 40 * DAY);
-    // The same booking with no discount: what the added day and the late day
-    // come to with nothing carried.
-    const twin = await book([{ product: bike.id, start, end }]);
+    // The same booking on the new bike with no discount: what the added day
+    // and the late day come to on it with nothing carried (issue 152: a
+    // charged swap prices later days by the new bike).
+    const twin = await book([{ product: dearer, start, end }]);
     const listExt = await extensionFor(await ctxOf(twin.orderId), twin.rentalIds[0], new Date(end.getTime() + DAY));
     if (!listExt.ok) throw new Error(JSON.stringify(listExt));
     const listLate = await lateChargeFor(await ctxOf(twin.orderId), twin.rentalIds[0], new Date(end.getTime() + 30 * MIN));
@@ -1127,6 +1129,363 @@ describe("S1: after a swap to another product, the swap's line is the last perio
     const late = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + 30 * MIN));
     if (!late.ok) throw new Error(JSON.stringify(late));
     expect(late.preview.amount).toBe(listLate.preview.amount);
+  });
+});
+
+// Issue 152 (Mark, 8 and 10 Dec 2026): after a swap, what an added day (Extend)
+// and a late day cost. A charged swap (remainder, prorated, manual) and a swap
+// to a bike of the same price use the new bike; a no-charge swap keeps the old
+// bike's price. After a manual swap the swap's line ratio is carried, never
+// below the lower of the no-swap price and the new bike's price. A swap
+// exactly at a period's start is refused.
+describe("issue 152: added and late days after a swap", () => {
+  /** ฿300 a day, ฿500 a day, ฿200 a day: per day, no hourly price. */
+  let old: { id: string; units: string[] };
+  let dear: { id: string; units: string[] };
+  let cheap: { id: string; units: string[] };
+  /** Two days ฿600 as the old bike, a third day ฿400 where the old one's is ฿300. */
+  let samePrice: { id: string; units: string[] };
+
+  async function perDay(baht: number, units: number) {
+    const made = await vehicle(shop, units);
+    const priced = await db("owner").rpc("save_product_pricing", {
+      p_product_id: made.id,
+      p_settings: { pricing_method: "per_period", price_amount: thb(baht), price_period: "day" } as never,
+    });
+    if (priced.error) throw new Error(priced.error.message);
+    return made;
+  }
+
+  beforeAll(async () => {
+    old = await perDay(300, 36);
+    dear = await perDay(500, 30);
+    cheap = await perDay(200, 6);
+    samePrice = await vehicle(shop, 4);
+    const tiered = await db("owner").rpc("save_product_pricing", {
+      p_product_id: samePrice.id,
+      p_settings: {
+        pricing_method: "tiered",
+        own_list: {
+          days: Array.from({ length: 30 }, (_, i) => ({
+            day: i + 1,
+            value: i < 2 ? thb(300) * (i + 1) : thb(600) + thb(400) * (i - 1),
+            source: "manual",
+          })),
+        },
+      } as never,
+    });
+    if (tiered.error) throw new Error(tiered.error.message);
+    const { data, error } = await db("owner").rpc("save_order_settings", {
+      p_tenant_id: shop.id,
+      p_settings: {
+        swap_options: ["remainder", "prorated", "no_charge", "manual"],
+        swap_default: "remainder",
+        swap_keep_discount: false,
+      } as never,
+    });
+    if (error || !(data as { ok?: boolean } | null)?.ok) throw new Error(error?.message ?? JSON.stringify(data));
+  });
+  afterAll(async () => {
+    const { error } = await db("owner").rpc("save_order_settings", {
+      p_tenant_id: shop.id,
+      p_settings: { swap_options: ["remainder"], swap_default: "remainder", swap_keep_discount: true } as never,
+    });
+    if (error) throw new Error(error.message);
+  });
+
+  /** A free unit of `product` from `from` to `to`, read straight (swapUnitsFor()'s long address: a separate finding). */
+  const freeUnit = (product: string, from: Date, to: Date) =>
+    run(
+      `select u.id from platform.units u where u.product_id = '${product}' and u.status = 'active' and not exists (select 1 from platform.unit_blocks b where b.unit_id = u.id and b.period && tstzrange('${from.toISOString()}', '${to.toISOString()}')) order by u.id limit 1;`,
+    );
+
+  /**
+   * The old ฿300 bike for two days (฿600; `discountBp` off), picked up an hour
+   * ago, swapped now to `to`: one day used, ฿300 unused (฿270 at 10% off).
+   */
+  async function swappedTo(
+    to: string,
+    option: "remainder" | "prorated" | "no_charge" | "manual",
+    more: {
+      manualExtra?: number;
+      discountBp?: number;
+      priceChange?: number;
+      /** Days booked (2 by default). */
+      days?: number;
+      /** When it was picked up (an hour ago by default) and when the swap is. */
+      start?: Date;
+      at?: Date;
+    } = {},
+  ) {
+    const start = more.start ?? new Date(Date.now() - HOUR);
+    const end = new Date(start.getTime() + (more.days ?? 2) * DAY);
+    const o = await book([{ product: old.id, start, end }], {
+      discountBp: more.discountBp,
+      priceChange: more.priceChange,
+    });
+    await pickUp(o.orderId);
+    const when = more.at ?? nowSent();
+    const built = await swapFor(await ctxOf(o.orderId, "owner"), o.rentalIds[0], when, {
+      unitId: freeUnit(to, when, end),
+      option,
+      ...(option === "manual" ? { manualExtra: more.manualExtra ?? 0, manualReason: "Agreed" } : {}),
+      leftover: "credit",
+      repair: false,
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call(
+      "swap_rental_unit",
+      { p_order_id: o.orderId, p_rental_id: o.rentalIds[0], p_request: built.request },
+      "owner",
+    );
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    return { o, start, end, preview: built.preview };
+  }
+
+  const swapCharges = (orderId: string) => charges(orderId).filter((c) => c.kind === "swap").length;
+
+  async function addedDay(o: { orderId: string; rentalIds: string[] }, end: Date) {
+    const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + DAY));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    return built.preview.total;
+  }
+
+  async function lateDay(o: { orderId: string; rentalIds: string[] }, end: Date) {
+    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + 30 * MIN));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    return built.preview.amount;
+  }
+
+  describe("which bike's price", () => {
+    it("a charged swap (remainder), ฿300 → ฿500, then a 1-day extend: ฿500", async () => {
+      const { o, end } = await swappedTo(dear.id, "remainder");
+      expect(await addedDay(o, end)).toBe(thb(500));
+    });
+
+    it("a charged swap (remainder), ฿300 → ฿500, then a day late: ฿500", async () => {
+      const { o, end } = await swappedTo(dear.id, "remainder");
+      expect(await lateDay(o, end)).toBe(thb(500));
+    });
+
+    it("a charged swap (prorated), ฿300 → ฿500, then a 1-day extend: ฿500", async () => {
+      const { o, end } = await swappedTo(dear.id, "prorated");
+      expect(await addedDay(o, end)).toBe(thb(500));
+    });
+
+    it("a no-charge swap, ฿300 → ฿500, then a 1-day extend: ฿300 (the old bike, the booked line's ratio)", async () => {
+      const { o, end } = await swappedTo(dear.id, "no_charge");
+      expect(await addedDay(o, end)).toBe(thb(300));
+    });
+
+    it("a no-charge swap, ฿300 → ฿500, then a day late: ฿300", async () => {
+      const { o, end } = await swappedTo(dear.id, "no_charge");
+      expect(await lateDay(o, end)).toBe(thb(300));
+    });
+
+    it("a no-charge swap of a ฿300 booking at 10% off (฿270): the extend keeps ฿270", async () => {
+      const { o, end } = await swappedTo(dear.id, "no_charge", { discountBp: 1000 });
+      expect(await addedDay(o, end)).toBe(thb(270));
+    });
+
+    // Mark, after Fable's review of PR 173: a swap that wrote no charge never
+    // changes the price of later days.
+    it("a swap to a bike of the same price (no charge written), then a 1-day extend: the old bike's ฿300, not the new one's ฿400", async () => {
+      const { o, end, preview } = await swappedTo(samePrice.id, "remainder");
+      expect(preview.samePrice).toBe(true);
+      expect(await addedDay(o, end)).toBe(thb(300));
+    });
+
+    /** A no-charge swap ฿300 → ฿500 ten minutes ago, then the ฿500 bike for another ฿500 unit now (no charge written). */
+    async function likeForLike() {
+      const first = await swappedTo(dear.id, "no_charge", { at: new Date(Date.now() - 10 * MIN) });
+      const when = nowSent();
+      const built = await swapFor(await ctxOf(first.o.orderId, "owner"), first.o.rentalIds[0], when, {
+        unitId: freeUnit(dear.id, when, first.end),
+        option: "remainder",
+        leftover: "credit",
+        repair: false,
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.preview.samePrice).toBe(true);
+      const answer = await call(
+        "swap_rental_unit",
+        { p_order_id: first.o.orderId, p_rental_id: first.o.rentalIds[0], p_request: built.request },
+        "owner",
+      );
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      return first;
+    }
+
+    it("a no-charge swap ฿300 → ฿500, then a like-for-like swap (no charge), then a 1-day extend: ฿300", async () => {
+      const { o, end } = await likeForLike();
+      expect(await addedDay(o, end)).toBe(thb(300));
+    });
+
+    it("a no-charge swap ฿300 → ฿500, then a like-for-like swap (no charge), then a day late: ฿300", async () => {
+      const { o, end } = await likeForLike();
+      expect(await lateDay(o, end)).toBe(thb(300));
+    });
+
+    it("a swap on the last charged day (a 1-day rental, ฿300 → ฿500, nothing left to charge: no charge written), then a day late: ฿300", async () => {
+      const { o, end, preview } = await swappedTo(dear.id, "remainder", { days: 1 });
+      expect(preview.samePrice).toBe(true);
+      expect(await lateDay(o, end)).toBe(thb(300));
+    });
+
+    // Proof the database takes lines naming the new bike (it checks no
+    // line's product): sent through extend_rental() and return_rental().
+    it("proof: after a charged swap to the ฿500 bike, a 1-day extend sent and stored names the ฿500 bike at ฿500", async () => {
+      const { o, end } = await swappedTo(dear.id, "remainder");
+      const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(end.getTime() + DAY));
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const answer = await call("extend_rental", {
+        p_order_id: o.orderId,
+        p_rental_id: o.rentalIds[0],
+        p_request: built.request,
+      });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      const stored = JSON.parse(
+        run(
+          `select json_agg(json_build_object('product', l.product_id, 'amount', l.amount)) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${o.orderId}' and c.kind = 'extension' and l.kind = 'period';`,
+        ),
+      );
+      expect(stored).toEqual([{ product: dear.id, amount: thb(500) }]);
+    });
+
+    it("proof: after a charged swap to the ฿500 bike, a late return sent and stored names the ฿500 bike at ฿500", async () => {
+      // Two days ending 20 seconds from now, swapped a day and 23 hours ago
+      // (in the first day: ฿300 unused, a charge written), returned just
+      // after the end: one late day.
+      const end = new Date(Date.now() + 20_000);
+      const start = new Date(end.getTime() - 2 * DAY);
+      const { o } = await swappedTo(dear.id, "remainder", { start, at: new Date(start.getTime() + HOUR) });
+      expect(swapCharges(o.orderId)).toBe(1);
+      await new Promise((r) => setTimeout(r, Math.max(0, end.getTime() + 2_000 - Date.now())));
+      const { built, answer } = await returnAt(o.orderId, o.rentalIds[0], new Date(Date.now() - 1_000), "owner");
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      const stored = JSON.parse(
+        run(
+          `select json_agg(json_build_object('product', l.product_id, 'amount', l.amount)) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${o.orderId}' and c.kind = 'late_return' and l.kind = 'period';`,
+        ),
+      );
+      expect(stored).toEqual([{ product: dear.id, amount: thb(500) }]);
+    });
+  });
+
+  describe("a manual swap: the swap's ratio, with the floor (Mark, 10 Dec 2026)", () => {
+    it("฿0 typed, ฿300 → ฿500, then a 1-day extend: ฿300", async () => {
+      const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: 0 });
+      expect(await addedDay(o, end)).toBe(thb(300));
+    });
+
+    it("+฿100 typed, ฿300 → ฿500, then a 1-day extend: ฿400", async () => {
+      const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: thb(100) });
+      expect(await addedDay(o, end)).toBe(thb(400));
+    });
+
+    it("+฿200 typed, ฿300 → ฿500, then a 1-day extend: ฿500", async () => {
+      const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: thb(200) });
+      expect(await addedDay(o, end)).toBe(thb(500));
+    });
+
+    it("a downgrade to ฿200 with −฿250 typed, then a 1-day extend: ฿200, not ฿50", async () => {
+      const { o, end } = await swappedTo(cheap.id, "manual", { manualExtra: -thb(250) });
+      expect(await addedDay(o, end)).toBe(thb(200));
+    });
+
+    it("a downgrade to ฿200 with −฿250 typed, then a day late: ฿200", async () => {
+      const { o, end } = await swappedTo(cheap.id, "manual", { manualExtra: -thb(250) });
+      expect(await lateDay(o, end)).toBe(thb(200));
+    });
+
+    it("the swap's line at ฿0 (−฿300 typed, ฿300 → ฿500), then a 1-day extend: the floor, ฿300", async () => {
+      const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: -thb(300) });
+      expect(Number(run(`select amount from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${o.orderId}' and c.kind = 'swap' and l.kind = 'period';`))).toBe(0);
+      expect(await addedDay(o, end)).toBe(thb(300));
+    });
+
+    // The rule followed literally for a free booking: a ฿0 booked line carries
+    // nothing (as today, anywhere but a manual swap's own line), so the
+    // no-swap day is the old bike's full ฿300, and the floor lifts the swap's
+    // 0% ratio to it.
+    it("a free booking (100% staff discount), ฿0 typed to ฿500 (the swap's line ฿0), then a 1-day extend: ฿300", async () => {
+      const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: 0, discountBp: 10_000 });
+      expect(await addedDay(o, end)).toBe(thb(300));
+    });
+
+    // A staff price change on the rental wins over the floor (as decided
+    // before): the free booking's 100% change is carried, ฿0.
+    it("a free booking (a ฿0 price change), ฿0 typed to ฿500, then a 1-day extend: ฿0, the change carried", async () => {
+      const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: 0, priceChange: 0 });
+      expect(await addedDay(o, end)).toBe(0);
+    });
+
+    it("a ฿300 booking at 10% off (฿270), ฿0 typed to ฿500, then a 1-day extend: ฿270", async () => {
+      const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: 0, discountBp: 1000 });
+      expect(await addedDay(o, end)).toBe(thb(270));
+    });
+  });
+
+  describe("the swap time at a boundary: refused, never a RangeError, nothing written", () => {
+    async function swapAt(o: { orderId: string; rentalIds: string[] }, at: Date, end: Date) {
+      return swapFor(await ctxOf(o.orderId, "owner"), o.rentalIds[0], at, {
+        unitId: freeUnit(dear.id, at, end),
+        option: "remainder",
+        leftover: "credit",
+        repair: false,
+      });
+    }
+
+    it("exactly at a long rental's second month: swap_at_period_start", async () => {
+      // A 40-day rental whose second month started two hours ago (Bangkok:
+      // the same wall-clock time a month earlier).
+      const boundary = new Date(Date.now() - 2 * HOUR);
+      const wall = new Date(boundary.getTime() + BANGKOK);
+      const day = Math.min(wall.getUTCDate(), 28);
+      const at = (months: number) =>
+        new Date(
+          Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + months, day, wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds(), wall.getUTCMilliseconds()) - BANGKOK,
+        );
+      const start = at(-1);
+      const monthOn = at(0);
+      const end = new Date(start.getTime() + 40 * DAY);
+      const o = await book([{ product: old.id, start, end }]);
+      await pickUp(o.orderId);
+      // The month's line starts exactly there.
+      expect(
+        Number(run(`select count(*) from platform.order_lines where rental_id = '${o.rentalIds[0]}' and kind = 'period' and period_start = '${monthOn.toISOString()}';`)),
+      ).toBe(1);
+      expect(await swapAt(o, monthOn, end)).toEqual({ ok: false, reason: "swap_at_period_start" });
+      expect(swapCharges(o.orderId)).toBe(0);
+    });
+
+    it("at the pickup time (the first period's start): before_pickup, as the database answers", async () => {
+      const start = new Date(Date.now() - HOUR);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const o = await book([{ product: old.id, start, end }]);
+      await pickUp(o.orderId);
+      expect(await swapAt(o, start, end)).toEqual({ ok: false, reason: "before_pickup" });
+      expect(swapCharges(o.orderId)).toBe(0);
+    });
+
+    it("before the pickup: before_pickup", async () => {
+      const start = new Date(Date.now() - HOUR);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const o = await book([{ product: old.id, start, end }]);
+      await pickUp(o.orderId);
+      expect(await swapAt(o, new Date(start.getTime() - HOUR), end)).toEqual({ ok: false, reason: "before_pickup" });
+      expect(swapCharges(o.orderId)).toBe(0);
+    });
+
+    it("at the rental's end: rental_overdue (already refused before the swap is priced)", async () => {
+      const start = new Date(Date.now() - HOUR);
+      const end = new Date(start.getTime() + 2 * DAY);
+      const o = await book([{ product: old.id, start, end }]);
+      await pickUp(o.orderId);
+      expect(await swapAt(o, end, end)).toEqual({ ok: false, reason: "rental_overdue" });
+      expect(swapCharges(o.orderId)).toBe(0);
+    });
   });
 });
 

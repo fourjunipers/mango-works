@@ -12,7 +12,7 @@ import { vatFor, type DepositSetting } from "@mango/core/quote";
 import type { Json } from "@mango/core/quote-snapshot";
 import type { SentCharge } from "@mango/booking/order-edits";
 import { chargeRulesOf, rentalDays, type ChargeRules } from "@mango/core/rental-days";
-import type { SwapAmounts } from "@mango/core/rental-period";
+import { carryDiscount, type PeriodAmounts, type SwapAmounts } from "@mango/core/rental-period";
 import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
 
 const ZERO = BigInt(0);
@@ -215,6 +215,92 @@ export function swapNewCharged(
  */
 export function discountTo(list: bigint, target: bigint): bigint {
   return target < list ? list - target : ZERO;
+}
+
+/**
+ * A vehicle's added or late day before any discount: quote()'s list price
+ * and its price after seasons (what the line comes to with nothing off).
+ */
+export type LaterDayPrice = { list: bigint; seasonPrice: bigint };
+
+/**
+ * The staff discount on the vehicle's added or late day (Extend, the late
+ * charge), issue 152 (Mark, 10 Dec 2026):
+ *  - `last`, the last billed period's ratio (lastPeriodOf()), carried as
+ *    before (carryDiscount() of the list price), never above 100%: the day
+ *    never costs more than its own price;
+ *  - `floor`, after a manual swap: the day never costs less than the lower
+ *    of (a) what it would have cost with no swap, the product priced before
+ *    the swap at the ratio of the line before the swap's, and (b) the new
+ *    bike's price after seasons. A ฿0 manual upgrade from ฿300 to ฿500 is
+ *    ฿300 a day; a downgrade to ฿200 with −฿250 typed is ฿200, not ฿50.
+ */
+export function laterDayOff(
+  day: LaterDayPrice,
+  last: PeriodAmounts | null,
+  floor: { price: LaterDayPrice; last: PeriodAmounts | null } | null = null,
+): bigint {
+  const off = (price: LaterDayPrice, ratio: PeriodAmounts | null) => {
+    // Above 100% (carryDiscount() refuses it): nothing off, never a surcharge.
+    if (!ratio || ratio.charged >= ratio.priceBeforeDiscount) return ZERO;
+    return discountTo(price.list, carryDiscount(price.list, ratio));
+  };
+  const carriedOff = off(day, last);
+  if (!floor) return carriedOff;
+  const atLeastZero = (n: bigint) => (n < ZERO ? ZERO : n);
+  const carried = atLeastZero(day.seasonPrice - carriedOff);
+  const noSwap = atLeastZero(floor.price.seasonPrice - off(floor.price, floor.last));
+  const lowest = noSwap < day.seasonPrice ? noSwap : day.seasonPrice;
+  const target = carried > lowest ? carried : lowest;
+  return day.seasonPrice - target;
+}
+
+/**
+ * One swap of a rental, in order (reservations.swapped_at): the products
+ * from and to, the swap charge's option, or null where the swap wrote no
+ * charge (the same price for the rest of the rental, decision 3: a swap to
+ * another unit of the same product, or one on the last charged day), and
+ * that charge's id.
+ */
+export type SwapStep = {
+  from: string;
+  to: string;
+  option: SwapOption | null;
+  chargeId: string | null;
+};
+
+/**
+ * The product a rental's added and late days are priced by after its swaps
+ * (issue 152, Mark, 8 and 10 Dec 2026, and after Fable's review of PR 173),
+ * walking them in order from the booked product: only a swap that charged
+ * the new bike's price (remainder, prorated, manual) moves to the new bike.
+ * A no-charge swap and a swap that wrote no charge keep the price as it was
+ * (฿300 swapped free to a ฿500 bike, then that bike for another ฿500 unit:
+ * still ฿300). Also:
+ *  - `skip`: the no-charge swaps' charges, whose period line never gives the
+ *    ratio carried (its amount is the old bike's unused part, not a
+ *    discount): the line before it does;
+ *  - `manual`: each manual swap's charge, with the product later days were
+ *    priced by before it (laterDayOff()'s floor).
+ */
+export function laterProductOf(
+  booked: string,
+  steps: readonly SwapStep[],
+): { productId: string; skip: Set<string>; manual: Map<string, string> } {
+  let productId = booked;
+  const skip = new Set<string>();
+  const manual = new Map<string, string>();
+  for (const step of steps) {
+    // No charge written: nothing to say the price changed.
+    if (step.option === null) continue;
+    if (step.option === "no_charge") {
+      if (step.chargeId !== null) skip.add(step.chargeId);
+      continue;
+    }
+    if (step.option === "manual" && step.chargeId !== null) manual.set(step.chargeId, productId);
+    productId = step.to;
+  }
+  return { productId, skip, manual };
 }
 
 /**

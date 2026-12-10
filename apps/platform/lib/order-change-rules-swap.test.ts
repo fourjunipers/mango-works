@@ -1,0 +1,159 @@
+/**
+ * Issue 152 (Mark, 8 and 10 Dec 2026): what an added or late day costs after
+ * a swap. laterProductOf() walks the rental's swaps for the product later
+ * days are priced by; laterDayOff() is the staff discount on such a day: the
+ * last period's ratio carried, never above 100%, and after a manual swap
+ * never below the lower of the no-swap price and the new bike's price.
+ *
+ * Amounts are THB minor units.
+ */
+import { describe, expect, it } from "vitest";
+import { laterDayOff, laterProductOf, type SwapStep } from "./order-change-rules";
+
+const thb = (baht: number) => BigInt(baht * 100);
+/** A day of a bike with no season: list and season price the same. */
+const day = (baht: number) => ({ list: thb(baht), seasonPrice: thb(baht) });
+/** A period line's ratio: `charged` of `before`. */
+const ratio = (charged: number, before: number) => ({
+  priceBeforeDiscount: thb(before),
+  charged: thb(charged),
+});
+/** What the day comes to with the discount off. */
+const after = (price: { seasonPrice: bigint }, off: bigint) => price.seasonPrice - off;
+
+describe("laterDayOff: no manual swap (as before)", () => {
+  it("carries the last period's ratio: 20% off a ฿300 day is ฿240", () => {
+    expect(after(day(300), laterDayOff(day(300), ratio(480, 600)))).toBe(thb(240));
+  });
+
+  it("nothing to carry: the day at its price", () => {
+    expect(laterDayOff(day(500), null)).toBe(BigInt(0));
+  });
+
+  it("a ratio above 100% is capped: never more than the day's price", () => {
+    expect(laterDayOff(day(500), ratio(700, 500))).toBe(BigInt(0));
+    expect(after(day(500), laterDayOff(day(500), ratio(700, 500)))).toBe(thb(500));
+  });
+});
+
+describe("laterDayOff: after a manual swap, the floor (Mark, 10 Dec 2026)", () => {
+  // Booked ฿300 a day at list (no discount); two days, ฿300 unused at the swap.
+  const booked = { price: day(300), last: ratio(600, 600) };
+
+  it("฿0 typed, ฿300 → ฿500: the swap's line carries 60% (฿300 of ฿500); the floor is ฿300: ฿300 a day", () => {
+    expect(after(day(500), laterDayOff(day(500), ratio(300, 500), booked))).toBe(thb(300));
+  });
+
+  it("+฿100 typed: ฿400 of ฿500 carried, above the floor: ฿400 a day", () => {
+    expect(after(day(500), laterDayOff(day(500), ratio(400, 500), booked))).toBe(thb(400));
+  });
+
+  it("+฿200 typed: the swap's line at list: ฿500 a day", () => {
+    expect(after(day(500), laterDayOff(day(500), ratio(500, 500), booked))).toBe(thb(500));
+  });
+
+  it("a downgrade to ฿200 with −฿250 typed: ฿50 of ฿200 carried, the floor is the lower of ฿300 and ฿200: ฿200 a day", () => {
+    expect(after(day(200), laterDayOff(day(200), ratio(50, 200), booked))).toBe(thb(200));
+  });
+
+  it("a ฿300 booking at 90% (฿270), ฿0 typed to ฿500: ฿270 of ฿500 carried, the floor ฿270: ฿270 a day", () => {
+    const at90 = { price: day(300), last: ratio(540, 600) };
+    expect(after(day(500), laterDayOff(day(500), ratio(270, 500), at90))).toBe(thb(270));
+  });
+
+  it("the floor never takes the day above the new bike's price, whatever the old one cost", () => {
+    const dear = { price: day(900), last: ratio(900, 900) };
+    expect(after(day(500), laterDayOff(day(500), ratio(100, 500), dear))).toBe(thb(500));
+  });
+
+  it("a swap's line at ฿0 (nothing carried): the new bike's price, ฿200", () => {
+    expect(after(day(200), laterDayOff(day(200), null, booked))).toBe(thb(200));
+  });
+
+  it("seasons: the floor's (b) is the new bike's price after seasons", () => {
+    // ฿500 list, +฿100 season: ฿600 a day. Carried 10% of the list: ฿50 off.
+    const season = { list: thb(500), seasonPrice: thb(600) };
+    const dear = { price: day(900), last: ratio(900, 900) };
+    expect(after(season, laterDayOff(season, ratio(50, 500), dear))).toBe(thb(600));
+  });
+});
+
+describe("laterProductOf: the product later days are priced by", () => {
+  const step = (s: Partial<SwapStep>): SwapStep => ({
+    from: "a",
+    to: "b",
+    option: "remainder",
+    chargeId: "c1",
+    ...s,
+  });
+
+  it("no swap: the booked product", () => {
+    expect(laterProductOf("a", [])).toEqual({ productId: "a", skip: new Set(), manual: new Map() });
+  });
+
+  it("remainder and prorated: the new bike's", () => {
+    expect(laterProductOf("a", [step({ option: "remainder" })]).productId).toBe("b");
+    expect(laterProductOf("a", [step({ option: "prorated" })]).productId).toBe("b");
+  });
+
+  it("no charge: the old bike's, and the swap's line gives no ratio", () => {
+    const got = laterProductOf("a", [step({ option: "no_charge" })]);
+    expect(got.productId).toBe("a");
+    expect([...got.skip]).toEqual(["c1"]);
+  });
+
+  it("manual: the new bike's, with the product before it kept for the floor", () => {
+    const got = laterProductOf("a", [step({ option: "manual" })]);
+    expect(got.productId).toBe("b");
+    expect([...got.manual]).toEqual([["c1", "a"]]);
+  });
+
+  // Mark, after Fable's review of PR 173: a swap that wrote no charge never
+  // changes the price of later days.
+  it("a swap that wrote no charge (the same price): the product stays", () => {
+    expect(laterProductOf("a", [step({ option: null, chargeId: null })]).productId).toBe("a");
+  });
+
+  it("in order: a charged swap, then a no-charge one: the first new bike's", () => {
+    const got = laterProductOf("a", [
+      step({ from: "a", to: "b", option: "remainder", chargeId: "c1" }),
+      step({ from: "b", to: "c", option: "no_charge", chargeId: "c2" }),
+    ]);
+    expect(got.productId).toBe("b");
+    expect([...got.skip]).toEqual(["c2"]);
+  });
+
+  it("in order: a no-charge swap, then one that wrote no charge: the booked product still", () => {
+    const got = laterProductOf("a", [
+      step({ from: "a", to: "b", option: "no_charge", chargeId: "c1" }),
+      step({ from: "b", to: "c", option: null, chargeId: null }),
+    ]);
+    expect(got.productId).toBe("a");
+  });
+
+  it("a no-charge swap to b, then b swapped for another b unit (no charge written): a", () => {
+    expect(
+      laterProductOf("a", [
+        { from: "a", to: "b", option: "no_charge", chargeId: "c1" },
+        { from: "b", to: "b", option: null, chargeId: null },
+      ]).productId,
+    ).toBe("a");
+  });
+
+  it("a charged swap, then one that wrote no charge: the charged swap's bike", () => {
+    const got = laterProductOf("a", [
+      step({ from: "a", to: "b", option: "remainder", chargeId: "c1" }),
+      step({ from: "b", to: "c", option: null, chargeId: null }),
+    ]);
+    expect(got.productId).toBe("b");
+  });
+
+  it("in order: a no-charge swap, then a manual one: the floor's product is the one before the manual swap (the booked one)", () => {
+    const got = laterProductOf("a", [
+      step({ from: "a", to: "b", option: "no_charge", chargeId: "c1" }),
+      step({ from: "b", to: "c", option: "manual", chargeId: "c2" }),
+    ]);
+    expect(got.productId).toBe("c");
+    expect([...got.manual]).toEqual([["c2", "a"]]);
+  });
+});

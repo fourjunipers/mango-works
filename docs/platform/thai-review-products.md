@@ -2405,3 +2405,11 @@ The plan's proposed lines above are now in `th.json`, as written there, except t
 | `Emails.overdueStaff.since` (changed: the order's grace, not the shop's) | Late since {overdueAt} (the end plus the order's grace time): {days, plural, one {# day} other {# days}}. | เกินกำหนดตั้งแต่ {overdueAt} (เวลาสิ้นสุดบวกเวลาผ่อนผันของออเดอร์): {days, plural, other {# วัน}} |
 
 **Question for Korn:** the rule line on the order page joins its parts with commas: คิดค่าเช่าตามวันปฏิทิน, ผ่อนผัน 30 นาที, คืนช้าคิดรายชั่วโมง. Does that read naturally, or should the parts be joined with spaces, as Thai usually does?
+
+## Issue 152: a swap exactly at a period's start (10 Dec 2026)
+
+One refusal in `en.json` and `th.json`, for Swap on the order page when the swap time is exactly the start of a billed period (a long rental's next month). Words kept: เปลี่ยนรถ (swap), รอบเช่า (rental period, as in `remainder`: ส่วนที่เหลือของรอบเช่า).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.swap_at_period_start` | This time is the start of a new rental period. Set the swap time at least one minute later. | เวลานี้เป็นเวลาเริ่มรอบเช่าใหม่ กรุณาตั้งเวลาเปลี่ยนรถให้ช้าลงอย่างน้อยหนึ่งนาที |
