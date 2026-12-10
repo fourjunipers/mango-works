@@ -16,9 +16,7 @@ export const NEON_PROOF_KEYS = [
  * empty: throws, naming the first key missing and never a value, because an
  * env file set in part is a mistake that a skip would hide.
  */
-export function neonProofEnv(
-  env: Record<string, string | undefined>,
-): boolean {
+export function neonProofEnv(env: Record<string, string | undefined>): boolean {
   const set = (k: string) => (env[k] ?? "").trim() !== "";
   const some = NEON_PROOF_KEYS.filter(set);
   if (some.length === 0) return false;
