@@ -22,6 +22,7 @@ FROM postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec
 #   PGDG source.
 # - pg_cron 1.6.8 (PGDG) is installed but neither preloaded nor created: the
 #   baseline has no pg_cron (stage 7 schedules the jobs, live only).
+# PGDG's archive source: bookworm's current PGDG repo carries only PostGIS 3.7.0 for Postgres 17, and 3.5.2 keeps the version unchanged and nearest Neon's 3.5.7.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && echo "deb [ signed-by=/usr/local/share/keyrings/postgres.gpg.asc ] http://apt-archive.postgresql.org/pub/repos/apt bookworm-pgdg-archive main" \
