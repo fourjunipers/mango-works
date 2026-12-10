@@ -108,8 +108,10 @@ describe("laterProductOf: the product later days are priced by", () => {
     expect([...got.manual]).toEqual([["c1", "a"]]);
   });
 
-  it("the same price (no swap charge): the new bike's", () => {
-    expect(laterProductOf("a", [step({ option: null, chargeId: null })]).productId).toBe("b");
+  // Mark, after Fable's review of PR 173: a swap that wrote no charge never
+  // changes the price of later days.
+  it("a swap that wrote no charge (the same price): the product stays", () => {
+    expect(laterProductOf("a", [step({ option: null, chargeId: null })]).productId).toBe("a");
   });
 
   it("in order: a charged swap, then a no-charge one: the first new bike's", () => {
@@ -121,12 +123,29 @@ describe("laterProductOf: the product later days are priced by", () => {
     expect([...got.skip]).toEqual(["c2"]);
   });
 
-  it("in order: a no-charge swap, then a same-price one: the bike now out", () => {
+  it("in order: a no-charge swap, then one that wrote no charge: the booked product still", () => {
     const got = laterProductOf("a", [
       step({ from: "a", to: "b", option: "no_charge", chargeId: "c1" }),
       step({ from: "b", to: "c", option: null, chargeId: null }),
     ]);
-    expect(got.productId).toBe("c");
+    expect(got.productId).toBe("a");
+  });
+
+  it("a no-charge swap to b, then b swapped for another b unit (no charge written): a", () => {
+    expect(
+      laterProductOf("a", [
+        { from: "a", to: "b", option: "no_charge", chargeId: "c1" },
+        { from: "b", to: "b", option: null, chargeId: null },
+      ]).productId,
+    ).toBe("a");
+  });
+
+  it("a charged swap, then one that wrote no charge: the charged swap's bike", () => {
+    const got = laterProductOf("a", [
+      step({ from: "a", to: "b", option: "remainder", chargeId: "c1" }),
+      step({ from: "b", to: "c", option: null, chargeId: null }),
+    ]);
+    expect(got.productId).toBe("b");
   });
 
   it("in order: a no-charge swap, then a manual one: the floor's product is the one before the manual swap (the booked one)", () => {
