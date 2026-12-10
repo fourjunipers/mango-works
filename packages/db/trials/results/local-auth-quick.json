@@ -1,0 +1,120 @@
+{
+  "at": "2026-12-10T13:11:31.410Z",
+  "betterAuth": "1.7.28",
+  "T6": {
+    "rows": [
+      {
+        "case": "allowed sign-up",
+        "status": 200,
+        "users": 1,
+        "sessions": 1,
+        "hookSawNewUser": false,
+        "viaHookContext": true
+      },
+      {
+        "case": "allowed sign-in",
+        "status": 200,
+        "sessions": 2,
+        "hookSawNewUser": true
+      },
+      {
+        "case": "sign-in, hook returns false",
+        "status": 401,
+        "code": "FAILED_TO_CREATE_SESSION",
+        "cookiesSet": 0,
+        "sessionAfter": "none",
+        "users": 1,
+        "sessions": 0
+      },
+      {
+        "case": "sign-in, hook throws APIError",
+        "status": 403,
+        "code": "LINK_REFUSED",
+        "cookiesSet": 0,
+        "sessionAfter": "none",
+        "users": 1,
+        "sessions": 0
+      },
+      {
+        "case": "sign-in, hook throws Error",
+        "status": 500,
+        "code": null,
+        "cookiesSet": 0,
+        "sessionAfter": "none",
+        "users": 1,
+        "sessions": 0
+      },
+      {
+        "case": "sign-up, hook returns false",
+        "status": 400,
+        "code": "FAILED_TO_CREATE_SESSION",
+        "cookiesSet": 0,
+        "users": 0,
+        "sessions": 0
+      },
+      {
+        "case": "sign-up, hook throws APIError",
+        "status": 403,
+        "code": "LINK_REFUSED",
+        "cookiesSet": 0,
+        "users": 0,
+        "sessions": 0
+      },
+      {
+        "case": "sign-up, hook throws Error",
+        "status": 500,
+        "code": null,
+        "cookiesSet": 0,
+        "users": 0,
+        "sessions": 0
+      }
+    ],
+    "hookCalls": 11,
+    "newUserVisibleToAnotherConnectionAtSignUp": false,
+    "newUserVisibleThroughHookContextAtSignUp": true
+  },
+  "T7": {
+    "sameUserInBoth": true,
+    "platformOldCookieAfterChange": {
+      "cached": "refused",
+      "fresh": "refused"
+    },
+    "motoAfterPlatformChange": {
+      "cached": "accepted",
+      "fresh": "accepted"
+    },
+    "sessionRowsLeftInDb": 2,
+    "platformSignInAgain": {
+      "status": 200,
+      "sameUser": true
+    },
+    "motoCookieOnPlatform": "refused"
+  },
+  "T4local": {
+    "distinct": {
+      "sent": 100,
+      "ok": 100,
+      "users": 100,
+      "accounts": 100
+    },
+    "sameEmailRaces": {
+      "422/200 FAILED_TO_CREATE_USER/ users=1": 18,
+      "200/422 /FAILED_TO_CREATE_USER users=1": 12
+    },
+    "cross": {
+      "signUpOnPlatform": 200,
+      "signInOnMoto": 200,
+      "sameId": true
+    },
+    "uniqueOnEmail": [
+      "user_email_key",
+      "user_pkey",
+      "user_email_key"
+    ]
+  },
+  "verdict": {
+    "T6": true,
+    "T7": true,
+    "T4local": true
+  }
+}
