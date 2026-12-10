@@ -584,7 +584,7 @@ async function t2drop() {
       return { del: del.status, add: add.status, addBody: add.status >= 300 ? safe(JSON.stringify(add.body)).slice(0, 200) : undefined, entries: (await jwksEntries()).map((e) => e.path) };
     },
   };
-  const want = (process.argv[3] ?? "").split(",").filter(Boolean);
+  const want = (process.argv[3] ?? "").split(";").filter(Boolean);
   const plan: [number, string][] = want.length
     ? want.map((w) => { const [r, ...n] = w.split(":"); return [Number(r), n.join(":")] as [number, string]; })
     : [1, 2].flatMap((r) => Object.keys(levers).slice(0, 2).map((n) => [r, n] as [number, string]));
