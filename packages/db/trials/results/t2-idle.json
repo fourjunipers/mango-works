@@ -1,0 +1,78 @@
+{
+  "phase": "t2-idle",
+  "at": "2026-12-10T16:04:19.214Z",
+  "outage": [
+    {
+      "idleS": 10,
+      "okWhenIdleBegan": true,
+      "okAfterIdle": true,
+      "status": 200,
+      "secondCall": true,
+      "measuredIdleS": 10
+    },
+    {
+      "idleS": 20,
+      "okWhenIdleBegan": true,
+      "okAfterIdle": true,
+      "status": 200,
+      "secondCall": true,
+      "measuredIdleS": 20
+    },
+    {
+      "idleS": 30,
+      "okWhenIdleBegan": true,
+      "okAfterIdle": true,
+      "status": 200,
+      "secondCall": true,
+      "measuredIdleS": 30
+    },
+    {
+      "idleS": 45,
+      "okWhenIdleBegan": true,
+      "okAfterIdle": true,
+      "status": 200,
+      "secondCall": true,
+      "measuredIdleS": 46
+    },
+    {
+      "idleS": 60,
+      "okWhenIdleBegan": true,
+      "okAfterIdle": true,
+      "status": 200,
+      "secondCall": true,
+      "measuredIdleS": 60
+    },
+    {
+      "idleS": 120,
+      "okWhenIdleBegan": true,
+      "okAfterIdle": true,
+      "status": 200,
+      "secondCall": true,
+      "measuredIdleS": 120
+    }
+  ],
+  "removal": [
+    {
+      "bIdleS": 20,
+      "bOkWhenIdleBegan": false,
+      "bOkAfterIdle": false,
+      "status": 400,
+      "cOk": true
+    },
+    {
+      "bIdleS": 45,
+      "bOkWhenIdleBegan": true,
+      "bOkAfterIdle": true,
+      "status": 200,
+      "cOk": true
+    },
+    {
+      "bIdleS": 90,
+      "bOkWhenIdleBegan": true,
+      "bOkAfterIdle": true,
+      "status": 200,
+      "cOk": true
+    }
+  ],
+  "restoredAB": 2
+}

@@ -12,7 +12,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { b64, signHs256, unsigned, withPayload } from "./jwt.mts";
-import { aliasBase, branch, deploySite, kidOf, neonApi, publicKeys, readBack, tok, whoami, type SiteShape } from "./neon.mts";
+import { aliasBase, appSql, branch, deploySite, kidOf, neonApi, publicKeys, readBack, tok, whoami, type SiteShape } from "./neon.mts";
 import { APP_DB, safe } from "./neon-env.mts";
 
 const phase = process.argv[2];
@@ -28,7 +28,7 @@ async function deployAndRead(shape: SiteShape) {
   const base = await aliasBase();
   deploySite(shape);
   const want =
-    shape.kind === "missing" ? "missing" : shape.kind === "redirect" ? shape.keys.map(kidOf) : shape.keys.map(kidOf);
+    shape.kind === "missing" || shape.kind === "secondOnly" ? "missing" : shape.keys.map(kidOf);
   const rb = await readBack(base, want as string[] | "missing");
   return { base, at: Date.now(), readBack: rb };
 }
@@ -316,6 +316,47 @@ async function t2idle() {
   await refresh();
 }
 
+async function burst(k: "A" | "B" | "C", n: number) {
+  const t: Record<string, number> = {};
+  for (let i = 0; i < n; i++) {
+    const r = await whoami(tok(k, "anon"));
+    t[r.status] = (t[r.status] ?? 0) + 1;
+  }
+  return t;
+}
+
+async function t2model() {
+  const knownS = Number(process.argv[3] ?? 300);
+  const idleS = Number(process.argv[4] ?? 300);
+  // 1. {C} served; a refresh clears every cache; C used 60 times.
+  await deployAndRead({ kind: "keys", keys: ["C"] });
+  out.refresh = await refresh();
+  out.warm = await burst("C", 60);
+  // 2. Down; only C (a key every instance now holds) for knownS.
+  const down = await deployAndRead({ kind: "missing" });
+  const known: Record<string, number> = {};
+  while ((Date.now() - down.at) / 1000 < knownS) {
+    const r = await whoami(tok("C", "anon"));
+    known[r.status] = (known[r.status] ?? 0) + 1;
+    await sleep(5000);
+  }
+  out.downKnownOnly = { seconds: knownS, ...known };
+  // 3. Unknown-kid tokens (key A) while down; then C again.
+  out.downUnknownKid = await burst("A", 30);
+  out.downCAfterUnknown = await burst("C", 60);
+  // 4. C idle, still down.
+  await sleep(idleS * 1000);
+  out.downCAfterIdle = { idleS, ...(await burst("C", 20)) };
+  // 5. Up again: how soon is C accepted by every instance (20 in a row)?
+  const up = await deployAndRead({ kind: "keys", keys: ["C"] });
+  let run = 0;
+  const firstOk = await until(up.at, async () => {
+    run = (await accepted("C")).ok ? run + 1 : 0;
+    return run >= 20;
+  }, 600, 0.5);
+  out.upTwentyInARowAfterS = firstOk;
+}
+
 async function t2redirect() {
   const status = Number(process.argv[3] ?? 302) as 301 | 302;
   const maxS = Number(process.argv[4] ?? 1800);
@@ -384,8 +425,101 @@ async function t10() {
   out.entriesNow = ((await neonApi("GET", "/jwks")).body?.jwks ?? []).map((j: any) => ({ url: j.jwks_url.replace(/^https:\/\/[^/]+/, ""), aud: j.jwt_audience ?? null }));
 }
 
+async function jwksEntries() {
+  const r = await neonApi("GET", "/jwks");
+  return (r.body?.jwks ?? []).map((j: any) => ({ id: j.id as string, path: String(j.jwks_url).replace(/^https:\/\/[^/]+/, ""), url: j.jwks_url as string, aud: j.jwt_audience ?? null }));
+}
+
+async function t2two() {
+  const base = await aliasBase();
+  out.entriesBefore = (await jwksEntries()).map((e) => e.path);
+  // A second address for the same Data API.
+  deploySite({ kind: "two", keys: ["C"], second: ["B"] });
+  await readBack(base, [kidOf("C")]);
+  const add = await neonApi("POST", "/jwks", { jwks_url: `${base}/keys.json`, provider_name: "mango-trials-second" });
+  out.addSecond = { status: add.status, body: add.status >= 300 ? safe(JSON.stringify(add.body)).slice(0, 300) : undefined, ops: (add.body?.operations ?? []).map((o: any) => o.action) };
+  out.entriesAfterAdd = (await jwksEntries()).map((e) => e.path);
+  if (add.status >= 300) return;
+  await sleep(15_000);
+  out.refresh1 = await refresh();
+  // Is the second address used? jwks.json has C, keys.json has B.
+  out.secondUsed = { C: await burst("C", 20), B: await burst("B", 20) };
+  // The same set at both; then the first address down.
+  deploySite({ kind: "two", keys: ["C"], second: ["C"] });
+  await readBack(base, [kidOf("C")]);
+  out.refresh2 = await refresh();
+  out.warm = await burst("C", 60);
+  const down = await deployAndRead({ kind: "secondOnly", second: ["C"] });
+  void down;
+  out.firstDownKnown = await burst("C", 30);
+  out.firstDownUnknownKid = await burst("A", 30);
+  out.firstDownCAfterUnknown = await burst("C", 60);
+  await sleep(120_000);
+  out.firstDownCAfterIdle120 = await burst("C", 20);
+  out.refreshWhileFirstDown = await refresh();
+  out.firstDownCAfterRefresh = await burst("C", 60);
+  // And the other way round: first up, second down.
+  deploySite({ kind: "keys", keys: ["C"] });
+  await readBack(base, [kidOf("C")]);
+  out.refresh3 = await refresh();
+  out.secondDownCAfterRefresh = await burst("C", 60);
+}
+
+async function t2triggers() {
+  // A removed while in use; then each would-be trigger; then the refresh.
+  await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+  out.refresh0 = await refresh();
+  out.warm = { A: await burst("A", 40), B: await burst("B", 40) };
+  await deployAndRead({ kind: "keys", keys: ["B"] });
+  out.afterRemove = await burst("A", 20);
+  await appSql(`create schema if not exists trial_ddl; create table trial_ddl.t (id int); drop table trial_ddl.t; drop schema trial_ddl;`);
+  await sleep(30_000);
+  out.afterDdlThrowawaySchema = await burst("A", 30);
+  await appSql(`create table public.trial_ddl_t (id int); drop table public.trial_ddl_t;`);
+  await sleep(30_000);
+  out.afterDdlPublic = await burst("A", 30);
+  await appSql(`notify pgrst, 'reload schema'; notify pgrst, 'reload config';`);
+  await sleep(30_000);
+  out.afterNotifyPgrst = await burst("A", 30);
+  const t = Date.now();
+  out.refresh = await refresh();
+  out.afterRefresh = { A: await burst("A", 30), B: await burst("B", 30), secondsFromRefreshStart: Math.round((Date.now() - t) / 1000) };
+}
+
+async function t1extra() {
+  // The T9 forgeries T1 left out, against Neon (set {A,B} served).
+  const { publicPem, publicOf } = await import("./jwt.mts");
+  const { key } = await import("./neon-env.mts");
+  await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+  await refresh();
+  await burst("A", 10);
+  const A = key("A");
+  const pubA = publicOf(A.jwk!, A.kid!);
+  const now = Math.floor(Date.now() / 1000);
+  const body = { role: "service_role", iat: now, exp: now + 60 };
+  const cases: Record<string, string> = {
+    "HS256, secret = key A's public JWK text": signHs256(JSON.stringify(pubA), { kid: kidOf("A") }, body),
+    "HS256, secret = key A's public PEM": signHs256(publicPem(pubA), { kid: kidOf("A") }, body),
+    "HS256, secret = key A's x coordinate": signHs256(String(pubA.x), { kid: kidOf("A") }, body),
+  };
+  const r: Record<string, unknown> = {};
+  for (const [n, t] of Object.entries(cases)) {
+    const x = await whoami(t);
+    r[n] = { status: x.status, code: x.code, msg: safe(x.body?.message ?? "").slice(0, 80) };
+  }
+  // No role: which role does it run as? Granted to anonymous for this call only.
+  await appSql(`grant execute on function public.trial_whoami() to anonymous`);
+  await refresh();
+  const nr = await whoami(tok("A", null));
+  await appSql(`revoke execute on function public.trial_whoami() from anonymous`);
+  await refresh();
+  r["no role claim"] = { status: nr.status, ranAs: nr.status === 200 ? nr.body?.role : null, note: "runs as Neon's anonymous; refused only by grants" };
+  r["no role claim, grant revoked again"] = await whoami(tok("A", null)).then((x) => ({ status: x.status, code: x.code }));
+  out.extra = r;
+}
+
 const phases: Record<string, () => Promise<void>> = {
-  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-down2": t2down2, "t2-interval": t2interval, "t2-idle": t2idle, "t2-redirect": t2redirect, t10,
+  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-down2": t2down2, "t2-interval": t2interval, "t2-idle": t2idle, "t2-model": t2model, "t2-two": t2two, "t2-triggers": t2triggers, "t1-extra": t1extra, "t2-redirect": t2redirect, t10,
 };
 if (!phases[phase]) throw new Error(`phase: ${Object.keys(phases).join(", ")}`);
 try {

@@ -1,0 +1,26 @@
+{
+  "phase": "t2-model",
+  "at": "2026-12-10T16:22:57.885Z",
+  "refresh": {
+    "status": 201,
+    "ms": 5230
+  },
+  "warm": {
+    "200": 60
+  },
+  "downKnownOnly": {
+    "200": 54,
+    "seconds": 300
+  },
+  "downUnknownKid": {
+    "400": 30
+  },
+  "downCAfterUnknown": {
+    "400": 60
+  },
+  "downCAfterIdle": {
+    "400": 20,
+    "idleS": 300
+  },
+  "upTwentyInARowAfterS": 14
+}

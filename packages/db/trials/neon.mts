@@ -70,7 +70,13 @@ export async function whoami(token: string | null): Promise<CallResult> {
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
   if (token !== null) headers.authorization = `Bearer ${token}`;
   const t = performance.now();
-  const r = await fetch(`${await rest()}/rpc/trial_whoami`, { method: "POST", headers, body: "{}" });
+  let r: Response;
+  try {
+    r = await fetch(`${await rest()}/rpc/trial_whoami`, { method: "POST", headers, body: "{}", signal: AbortSignal.timeout(20_000) });
+  } catch {
+    // A network failure on our side, not an answer from Neon: status 0.
+    return { status: 0, code: "network", body: null, ms: Math.round(performance.now() - t) };
+  }
   const text = await r.text();
   let body: any = text;
   try {
@@ -118,7 +124,8 @@ export type SiteShape =
   | { kind: "keys"; keys: ("A" | "B" | "C")[] }
   | { kind: "missing" } // jwks.json answers 404
   | { kind: "redirect"; keys: ("A" | "B" | "C")[]; status: 301 | 302 } // jwks.json redirects to keys.json
-  | { kind: "two"; keys: ("A" | "B" | "C")[]; second: ("A" | "B" | "C")[] }; // jwks.json and keys.json, each its own set
+  | { kind: "two"; keys: ("A" | "B" | "C")[]; second: ("A" | "B" | "C")[] } // jwks.json and keys.json, each its own set
+  | { kind: "secondOnly"; second: ("A" | "B" | "C")[] }; // jwks.json 404, keys.json up
 
 /** Deploys the site as a draft to the alias; returns the deploy's URL for the alias. */
 export function deploySite(shape: SiteShape): string {
@@ -126,6 +133,8 @@ export function deploySite(shape: SiteShape): string {
   mkdirSync(join(PUBLIC, ".well-known"), { recursive: true });
   writeFileSync(join(PUBLIC, "index.html"), "<!doctype html><title>trials</title>throwaway\n");
   let redirects = "";
+  if (shape.kind === "secondOnly")
+    writeFileSync(join(PUBLIC, "keys.json"), JSON.stringify(publicKeys(...shape.second)));
   if (shape.kind === "two") {
     writeFileSync(join(PUBLIC, ".well-known/jwks.json"), JSON.stringify(publicKeys(...shape.keys)));
     writeFileSync(join(PUBLIC, "keys.json"), JSON.stringify(publicKeys(...shape.second)));
