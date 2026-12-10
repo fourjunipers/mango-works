@@ -18,6 +18,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PRINTED_DIFFERENTLY } from "../baseline/allow-list.mts";
+import { neonProofEnv } from "../testing/neon-proof-env.mts";
 import {
   newObjectProbe,
   otherGrantees,
@@ -39,14 +40,8 @@ const REPLAY: ReplaySnapshot = JSON.parse(
 );
 
 const env = process.env;
-const READY = Boolean(
-  env.NEON_STAGING_DATABASE_URL &&
-  env.NEON_STAGING_API_KEY &&
-  env.NEON_STAGING_PROJECT_ID &&
-  env.NEON_STAGING_BRANCH_ID &&
-  env.NEON_PROOF_JWT_PRIVATE_KEY &&
-  env.NEON_PROOF_JWT_KID,
-);
+// Every key set, or none (a skip); some set fails (neon-proof-env.mts).
+const READY = neonProofEnv(env);
 
 /** The 14 price-writing functions (§8a point 7). */
 const FOURTEEN: Record<string, string[]> = {
