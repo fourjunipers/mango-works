@@ -18,6 +18,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PRINTED_DIFFERENTLY } from "../baseline/allow-list.mts";
+import { neonProofEnv } from "../testing/neon-proof-env.mts";
 import {
   newObjectProbe,
   otherGrantees,
@@ -39,14 +40,8 @@ const REPLAY: ReplaySnapshot = JSON.parse(
 );
 
 const env = process.env;
-const READY = Boolean(
-  env.NEON_STAGING_DATABASE_URL &&
-  env.NEON_STAGING_API_KEY &&
-  env.NEON_STAGING_PROJECT_ID &&
-  env.NEON_STAGING_BRANCH_ID &&
-  env.NEON_PROOF_JWT_PRIVATE_KEY &&
-  env.NEON_PROOF_JWT_KID,
-);
+// Every key set, or none (a skip); some set fails (neon-proof-env.mts).
+const READY = neonProofEnv(env);
 
 /** The 14 price-writing functions (§8a point 7). */
 const FOURTEEN: Record<string, string[]> = {
@@ -181,13 +176,17 @@ async function rpc(
     body: JSON.stringify(args),
   });
   const text = await r.text();
-  let code: string | null = null;
+  let body: unknown = null;
   try {
-    code = JSON.parse(text)?.code ?? null;
+    body = JSON.parse(text);
   } catch {
     /* not JSON */
   }
-  return { status: r.status, code };
+  const code =
+    body && typeof body === "object" && "code" in body
+      ? String((body as { code: unknown }).code)
+      : null;
+  return { status: r.status, code, body };
 }
 
 describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
@@ -458,7 +457,8 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
   });
 
   it("through the Data API: no token and a forged signature are refused", async () => {
-    expect(await rpc("create_order", null, {})).toEqual({
+    const none = await rpc("create_order", null, {});
+    expect({ status: none.status, code: none.code }).toEqual({
       status: 401,
       code: "PGRST302",
     });
@@ -476,7 +476,7 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     expect(r.status).toBe(401);
   });
 
-  it("through the Data API: authenticated is refused each of the 14 (42501); platform_server reaches each (no 401, 403 or 404)", async () => {
+  it("through the Data API: authenticated is refused each of the 14 (42501); platform_server reaches each, and the function itself refuses a shop that does not exist (200, not_allowed)", async () => {
     const args = (fn: string) =>
       Object.fromEntries(
         FOURTEEN[fn].map((a) => [
@@ -486,15 +486,17 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
       );
     const sub = randomUUID();
     for (const fn of Object.keys(FOURTEEN)) {
-      expect(
-        await rpc(fn, { role: "authenticated", sub }, args(fn)),
-        fn,
-      ).toEqual({ status: 403, code: "42501" });
+      const au = await rpc(fn, { role: "authenticated", sub }, args(fn));
+      expect({ status: au.status, code: au.code }, fn).toEqual({
+        status: 403,
+        code: "42501",
+      });
       // A tenant that does not exist: refused inside the function, nothing written.
+      // The answer is the function's own: it ran, and refused the caller as
+      // a member of no shop, with nothing written.
       const ps = await rpc(fn, { role: "platform_server", sub }, args(fn));
-      expect([401, 403, 404], `${fn}: ${JSON.stringify(ps)}`).not.toContain(
-        ps.status,
-      );
+      expect(ps.status, fn).toBe(200);
+      expect(ps.body, fn).toMatchObject({ ok: false, reason: "not_allowed" });
     }
   }, 120_000);
 });
