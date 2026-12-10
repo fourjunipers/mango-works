@@ -176,13 +176,17 @@ async function rpc(
     body: JSON.stringify(args),
   });
   const text = await r.text();
-  let code: string | null = null;
+  let body: unknown = null;
   try {
-    code = JSON.parse(text)?.code ?? null;
+    body = JSON.parse(text);
   } catch {
     /* not JSON */
   }
-  return { status: r.status, code };
+  const code =
+    body && typeof body === "object" && "code" in body
+      ? String((body as { code: unknown }).code)
+      : null;
+  return { status: r.status, code, body };
 }
 
 describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
@@ -453,7 +457,8 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
   });
 
   it("through the Data API: no token and a forged signature are refused", async () => {
-    expect(await rpc("create_order", null, {})).toEqual({
+    const none = await rpc("create_order", null, {});
+    expect({ status: none.status, code: none.code }).toEqual({
       status: 401,
       code: "PGRST302",
     });
@@ -481,10 +486,11 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
       );
     const sub = randomUUID();
     for (const fn of Object.keys(FOURTEEN)) {
-      expect(
-        await rpc(fn, { role: "authenticated", sub }, args(fn)),
-        fn,
-      ).toEqual({ status: 403, code: "42501" });
+      const au = await rpc(fn, { role: "authenticated", sub }, args(fn));
+      expect({ status: au.status, code: au.code }, fn).toEqual({
+        status: 403,
+        code: "42501",
+      });
       // A tenant that does not exist: refused inside the function, nothing written.
       // The answer is the function's own: it ran, and refused the caller as
       // a member of no shop, with nothing written.
