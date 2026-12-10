@@ -324,7 +324,7 @@ describe("default privileges: new objects behave as on Supabase", () => {
         JSON.stringify(x),
       ).toBe(true);
     // Compared as sets: the catalog's `order by` follows the database's
-    // collation (the replay's en_US against the stack's C.UTF-8, PR 2e).
+    // collation, which need not be the replay's (PR 2e; open point 18).
     expect(bySet(loaded.defaultPrivileges.map(unowned))).toEqual(
       bySet(REPLAY.defaultPrivileges.filter((d) => !leftOut(d)).map(unowned)),
     );
