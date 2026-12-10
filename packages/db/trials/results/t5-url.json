@@ -1,0 +1,19 @@
+{
+ "withParam": {
+  "status": 200,
+  "host": "access.line.me",
+  "bot_prompt": "aggressive",
+  "scope": "openid profile email"
+ },
+ "without": {
+  "status": 200,
+  "bot_prompt": null
+ },
+ "reservedParamRefused": {
+  "status": 400,
+  "code": "VALIDATION_ERROR"
+ },
+ "serverSideCall": {
+  "bot_prompt": "normal"
+ }
+}

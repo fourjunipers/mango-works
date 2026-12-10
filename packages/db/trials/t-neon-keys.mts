@@ -1,0 +1,286 @@
+// Trials T1, T2 and T10 (neon-move-plan.md §8b.10) on the Neon Free project,
+// with the JWKS served by the throwaway site. Run a phase at a time:
+//
+//   node packages/db/trials/t-neon-keys.mts t1            two keys in one set
+//   node packages/db/trials/t-neon-keys.mts t2-remove     a key taken out: how long until refused
+//   node packages/db/trials/t-neon-keys.mts t2-force      what makes Neon read again
+//   node packages/db/trials/t-neon-keys.mts t2-down       the address answers 404
+//   node packages/db/trials/t-neon-keys.mts t2-redirect   the address redirects
+//   node packages/db/trials/t-neon-keys.mts t10           audience; issuer; two addresses
+//
+// Each writes results/<phase>.json. Times are seconds from the deploy's read-back.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { b64, signHs256, unsigned, withPayload } from "./jwt.mts";
+import { aliasBase, branch, deploySite, kidOf, neonApi, publicKeys, readBack, tok, whoami, type SiteShape } from "./neon.mts";
+import { APP_DB, safe } from "./neon-env.mts";
+
+const phase = process.argv[2];
+const SUB = "11111111-2222-4333-8444-555555555555";
+const out: Record<string, unknown> = { phase, at: new Date().toISOString() };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const accepted = async (k: "A" | "B" | "C", extra?: Parameters<typeof tok>[2]) => {
+  const r = await whoami(tok(k, "anon", extra));
+  return { ok: r.status === 200, status: r.status, code: r.code };
+};
+
+async function deployAndRead(shape: SiteShape) {
+  const base = await aliasBase();
+  deploySite(shape);
+  const want =
+    shape.kind === "missing" ? "missing" : shape.kind === "redirect" ? shape.keys.map(kidOf) : shape.keys.map(kidOf);
+  const rb = await readBack(base, want as string[] | "missing");
+  return { base, at: Date.now(), readBack: rb };
+}
+
+/** Polls until `test` says true; returns seconds from `from`, or null after `maxS`. */
+async function until(from: number, test: () => Promise<boolean>, maxS: number, everyS = 10, trace?: unknown[]) {
+  while ((Date.now() - from) / 1000 < maxS) {
+    const r = await test();
+    const s = Math.round((Date.now() - from) / 1000);
+    trace?.push({ s, r });
+    if (r) return s;
+    await sleep(everyS * 1000);
+  }
+  return null;
+}
+
+async function refresh() {
+  const t = Date.now();
+  const r = await neonApi("PATCH", `/branches/${await branch()}/data-api/${APP_DB}`, {});
+  return { status: r.status, ms: Date.now() - t };
+}
+
+async function t1() {
+  // Start from {A}, as left by the setup: B is unknown.
+  out.before = { A: await accepted("A"), B: await accepted("B") };
+  const d = await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+  const trace: unknown[] = [];
+  out.bAcceptedAfterS = await until(d.at, async () => (await accepted("B")).ok, 1800, 10, trace);
+  out.bTrace = trace;
+  // Both keys, every role, 20 times each.
+  const roles = ["anon", "authenticated", "service_role", "platform_server"];
+  const tally: Record<string, Record<string, number>> = {};
+  for (const k of ["A", "B"] as const)
+    for (const role of roles)
+      for (let i = 0; i < 5; i++) {
+        const r = await whoami(tok(k, role, { sub: role === "authenticated" || role === "platform_server" ? SUB : undefined }));
+        const key = `${k} ${role}`;
+        const got = r.status === 200 && r.body?.role === role ? "ran as role" : `${r.status} ${r.code}`;
+        tally[key] = tally[key] ?? {};
+        tally[key][got] = (tally[key][got] ?? 0) + 1;
+      }
+  out.bothKeys = tally;
+  // The forgeries of step 4.1, against Neon (key C is not in the set).
+  const signedA = tok("A", "authenticated", { sub: SUB });
+  const set = JSON.stringify(publicKeys("A", "B"));
+  const now = Math.floor(Date.now() / 1000);
+  const forgeries: Record<string, string | null> = {
+    "no token": null,
+    "changed payload, A's signature kept": withPayload(signedA, { role: "service_role", iat: now, exp: now + 60 }),
+    "key C (not in the set) under kid A": tok("C", "service_role", { kid: kidOf("A") }),
+    "key C under its own kid": tok("C", "service_role"),
+    "key C, no kid": tok("C", "service_role", { kid: null }),
+    "alg none, kid A": unsigned({ kid: kidOf("A") }, { role: "service_role", iat: now, exp: now + 60 }),
+    "alg none, no kid": unsigned({}, { role: "service_role", iat: now, exp: now + 60 }),
+    "HS256, secret = the JWKS text, kid A": signHs256(set, { kid: kidOf("A") }, { role: "service_role", iat: now, exp: now + 60 }),
+    "HS256, secret = the JWKS text, no kid": signHs256(set, {}, { role: "service_role", iat: now, exp: now + 60 }),
+    "expired 5 min ago": tok("A", "service_role", { at: now - 360 }),
+    "expired 60 s ago": tok("A", "service_role", { at: now - 120 }),
+    "role that does not exist": tok("A", "postgres_admin_nope"),
+    "role postgres": tok("A", "postgres"),
+    "role neondb_owner": tok("A", "neondb_owner"),
+    "role authenticator": tok("A", "authenticator"),
+  };
+  const fr: Record<string, unknown> = {};
+  for (const [name, t] of Object.entries(forgeries)) {
+    const r = await whoami(t);
+    fr[name] = { status: r.status, code: r.code, ranAs: r.status === 200 ? r.body?.role : null };
+  }
+  out.forgeries = fr;
+  // Recorded: edges, as T9 recorded them locally.
+  const edges: Record<string, string> = {
+    "key B under kid A": tok("B", "anon", { kid: kidOf("A") }),
+    "key B, no kid": tok("B", "anon", { kid: null }),
+    "key A, unknown kid": tok("A", "anon", { kid: "trials-zzz" }),
+    "no role claim (spike: runs as anonymous)": tok("A", null),
+  };
+  const edgeOut: Record<string, unknown> = {};
+  for (const [name, t] of Object.entries(edges)) {
+    const r = await whoami(t);
+    edgeOut[name] = { status: r.status, code: r.code, ranAs: r.status === 200 ? r.body?.role : null, msg: r.status !== 200 ? safe(r.body?.message ?? "").slice(0, 120) : undefined };
+  }
+  out.edges = edgeOut;
+  const yes =
+    out.bAcceptedAfterS !== null &&
+    Object.values(tally).every((t) => t["ran as role"] === 5) &&
+    Object.values(fr).every((x: any) => x.status === 401 || x.status === 403);
+  out.verdict = yes ? "yes" : "no";
+}
+
+async function noExpAndSkew() {
+  // Clock edges from here (the trial computer's clock is compared with the database's).
+  const { key } = await import("./neon-env.mts");
+  const { sign } = await import("./jwt.mts");
+  const A = key("A");
+  const base = Math.floor(Date.now() / 1000);
+  const db = await whoami(tok("A", "anon"));
+  const offsetMs = db.status === 200 ? Math.round(db.body.epoch * 1000 - Date.now()) : null;
+  const mk = (claims: Record<string, unknown>) => sign(A.jwk!, { kid: A.kid }, { role: "anon", ...claims });
+  const cases: Record<string, string> = {
+    "no exp": mk({ iat: base }),
+    "no iat": mk({ exp: base + 60 }),
+    "exp 5 s ago": mk({ iat: base - 65, exp: base - 5 }),
+    "exp 20 s ago": mk({ iat: base - 80, exp: base - 20 }),
+    "exp 29 s ago": mk({ iat: base - 89, exp: base - 29 }),
+    "exp 35 s ago": mk({ iat: base - 95, exp: base - 35 }),
+    "exp 60 s ago": mk({ iat: base - 120, exp: base - 60 }),
+    "iat 5 s ahead": mk({ iat: base + 5, exp: base + 65 }),
+    "iat 20 s ahead": mk({ iat: base + 20, exp: base + 80 }),
+    "iat 29 s ahead": mk({ iat: base + 29, exp: base + 89 }),
+    "iat 35 s ahead": mk({ iat: base + 35, exp: base + 95 }),
+    "iat 5 min ahead": mk({ iat: base + 300, exp: base + 360 }),
+    "nbf 5 s ahead": mk({ iat: base, nbf: base + 5, exp: base + 60 }),
+    "nbf 35 s ahead": mk({ iat: base, nbf: base + 35, exp: base + 95 }),
+    "aud set (no audience configured)": mk({ iat: base, exp: base + 60, aud: "anything" }),
+    "iss set": mk({ iat: base, exp: base + 60, iss: "https://example.invalid" }),
+  };
+  const r: Record<string, unknown> = {};
+  for (const [name, t] of Object.entries(cases)) {
+    const x = await whoami(t);
+    r[name] = { status: x.status, code: x.code };
+  }
+  return { localMinusDbOffsetMs: offsetMs === null ? null : -offsetMs, cases: r };
+}
+
+async function t2remove() {
+  // From {A,B}: take A out. A fresh A token, and one A token made before the deploy (10 min).
+  const early = tok("A", "anon", { life: 600 });
+  out.before = { fresh: await accepted("A"), early: (await whoami(early)).status };
+  const d = await deployAndRead({ kind: "keys", keys: ["B"] });
+  const trace: unknown[] = [];
+  out.freshARefusedAfterS = await until(d.at, async () => !(await accepted("A")).ok, 3600, 15, trace);
+  out.earlyTokenAfterThat = await whoami(early).then((r) => ({ status: r.status, code: r.code }));
+  out.trace = trace;
+  out.bStillAccepted = await accepted("B");
+}
+
+async function t2force() {
+  // From {B}: serve {C} (B out, C new), then at once ask for a refresh.
+  const d = await deployAndRead({ kind: "keys", keys: ["C"] });
+  out.straightAfterDeploy = { B: await accepted("B"), C: await accepted("C") };
+  out.refresh = await refresh();
+  out.afterRefresh = { B: await accepted("B"), C: await accepted("C") };
+  if (!(out.afterRefresh as any).C.ok) {
+    // Try the other lever: the JWKS entry deleted and added again.
+    const list = await neonApi("GET", "/jwks");
+    const entry = (list.body?.jwks ?? [])[0];
+    const del = await neonApi("DELETE", `/jwks/${entry.id}`);
+    const add = await neonApi("POST", "/jwks", { jwks_url: entry.jwks_url, provider_name: entry.provider_name });
+    await sleep(5000);
+    out.reAdded = { del: del.status, add: add.status, B: await accepted("B"), C: await accepted("C") };
+  }
+  const trace: unknown[] = [];
+  out.cAcceptedAfterS = await until(d.at, async () => (await accepted("C")).ok, 3600, 15, trace);
+  out.bRefusedAfterS = await until(d.at, async () => !(await accepted("B")).ok, 3600, 15, trace);
+  out.trace = trace;
+}
+
+async function t2down() {
+  // From {C}: the address answers 404. Does Neon keep the last good set?
+  const maxS = Number(process.argv[3] ?? 1800);
+  const d = await deployAndRead({ kind: "missing" });
+  const trace: unknown[] = [];
+  const firstRefusal = await until(d.at, async () => !(await accepted("C")).ok, maxS, 30, trace);
+  out.cRefusedAfterS = firstRefusal;
+  out.trace = trace;
+  out.refreshWhileDown = await refresh();
+  out.afterRefreshWhileDown = { C: await accepted("C") };
+  // Back up.
+  const u = await deployAndRead({ kind: "keys", keys: ["C"] });
+  const t2: unknown[] = [];
+  out.cBackAfterS = await until(u.at, async () => (await accepted("C")).ok, 1800, 15, t2);
+  out.traceBack = t2;
+}
+
+async function t2redirect() {
+  const status = Number(process.argv[3] ?? 302) as 301 | 302;
+  const maxS = Number(process.argv[4] ?? 1800);
+  // From {C}: the address redirects to keys.json holding {A}.
+  const d = await deployAndRead({ kind: "redirect", keys: ["A"], status });
+  out.redirectStatus = status;
+  out.refresh = await refresh();
+  const trace: unknown[] = [];
+  out.aAcceptedAfterS = await until(d.at, async () => (await accepted("A")).ok, maxS, 15, trace);
+  out.cStillAccepted = await accepted("C");
+  out.trace = trace;
+}
+
+async function t10() {
+  out.skew = await noExpAndSkew();
+  // Audience: the JWKS entry made again with jwt_audience.
+  const list = await neonApi("GET", "/jwks");
+  const entry = (list.body?.jwks ?? [])[0];
+  out.entryBefore = { id: entry?.id, aud: entry?.jwt_audience ?? null };
+  const d = await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+  await refresh();
+  await until(d.at, async () => (await accepted("A")).ok, 1800, 10);
+  const del = await neonApi("DELETE", `/jwks/${entry.id}`);
+  const add = await neonApi("POST", "/jwks", { jwks_url: entry.jwks_url, provider_name: entry.provider_name, jwt_audience: "mango-trials" });
+  out.reAddWithAudience = { del: del.status, add: add.status, body: add.status >= 300 ? safe(JSON.stringify(add.body)).slice(0, 300) : undefined };
+  await sleep(10_000);
+  await refresh();
+  const aud = async (a: unknown) => {
+    const r = await whoami(tok("A", "anon", { extra: a === undefined ? {} : { aud: a } }));
+    return { status: r.status, code: r.code };
+  };
+  const tries: unknown[] = [];
+  // Give it time to apply (the add returns an apply_config operation).
+  let audResult: Record<string, unknown> = {};
+  for (let i = 0; i < 20; i++) {
+    audResult = {
+      right: await aud("mango-trials"),
+      wrong: await aud("mango-live"),
+      none: await aud(undefined),
+      list: await aud(["mango-live", "mango-trials"]),
+    };
+    tries.push(audResult);
+    if ((audResult.wrong as any).status !== 200) break;
+    await sleep(15_000);
+  }
+  out.audience = audResult;
+  out.audienceTries = tries.length;
+  out.issuerField = "none in Neon's API (add-project-jwks has no issuer field)";
+  // Two addresses at once (T1's fallback): jwks.json {A} and keys.json {C}.
+  const base = d.base;
+  const after = await neonApi("GET", "/jwks");
+  const cur = (after.body?.jwks ?? [])[0];
+  await neonApi("DELETE", `/jwks/${cur.id}`);
+  const one = await neonApi("POST", "/jwks", { jwks_url: `${base}/.well-known/jwks.json`, provider_name: "mango-trials" });
+  const two = await neonApi("POST", "/jwks", { jwks_url: `${base}/keys.json`, provider_name: "mango-trials-second" });
+  out.twoEntries = { one: one.status, two: two.status, twoBody: two.status >= 300 ? safe(JSON.stringify(two.body)).slice(0, 300) : undefined };
+  deploySite({ kind: "two", keys: ["A"], second: ["C"] });
+  await readBack(base, [kidOf("A")]);
+  await refresh();
+  const tr: unknown[] = [];
+  const at = Date.now();
+  out.twoAddresses = {
+    cAcceptedAfterS: await until(at, async () => (await accepted("C")).ok, 1200, 15, tr),
+    A: await accepted("A"),
+  };
+  out.entriesNow = ((await neonApi("GET", "/jwks")).body?.jwks ?? []).map((j: any) => ({ url: j.jwks_url.replace(/^https:\/\/[^/]+/, ""), aud: j.jwt_audience ?? null }));
+}
+
+const phases: Record<string, () => Promise<void>> = {
+  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-redirect": t2redirect, t10,
+};
+if (!phases[phase]) throw new Error(`phase: ${Object.keys(phases).join(", ")}`);
+try {
+  await phases[phase]();
+} finally {
+  const text = safe(JSON.stringify(out, null, 2)).replace(/ep-[a-z0-9-]+\.[a-z0-9.-]+\.neon\.tech/g, "<endpoint>");
+  mkdirSync(join(import.meta.dirname, "results"), { recursive: true });
+  writeFileSync(join(import.meta.dirname, "results", `${phase}.json`), text + "\n");
+  console.log(text.length > 6000 ? text.slice(0, 6000) + "\n…" : text);
+}
+void b64;

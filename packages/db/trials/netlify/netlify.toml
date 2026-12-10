@@ -1,0 +1,16 @@
+# Throwaway site for step 4.0's trials (neon-move-plan.md §8b.10). Draft
+# deploys only, alias "trials" (never --prod). Deleted by Mark afterwards.
+[functions]
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/.well-known/jwks.json"
+  [headers.values]
+    Content-Type = "application/json"
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/keys.json"
+  [headers.values]
+    Content-Type = "application/json"
+    Cache-Control = "public, max-age=0, must-revalidate"
