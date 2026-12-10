@@ -568,6 +568,17 @@ describe("save_customer(): owners, managers and staff", () => {
     expect(found.data).toEqual([{ id }]);
   });
 
+  // The body 20261220000200 wrote, pinned on both stacks (it is the same on
+  // Neon: neon.proof.test.mts). A later change to save_customer() updates
+  // this pin on purpose.
+  it("is the body 20261220000200 wrote (md5 of prosrc)", () => {
+    const { out, failed } = sql(
+      "select md5(prosrc) from pg_proc where oid = 'platform.save_customer(uuid,jsonb)'::regprocedure;",
+    );
+    expect(failed).toBe("");
+    expect(out).toBe("f346947de143f7d730c09d91f7e584a4");
+  });
+
   // [[:space:]] matches different characters under each locale provider
   // (neon-move-plan.md, open point 18): staging's ICU took the no-break
   // spaces out of a phone, the local stack's libc did not. From
