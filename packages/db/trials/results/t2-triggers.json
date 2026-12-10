@@ -1,0 +1,43 @@
+{
+  "phase": "t2-triggers",
+  "at": "2026-12-10T16:40:44.983Z",
+  "refresh0": {
+    "status": 201,
+    "ms": 5130
+  },
+  "warm": {
+    "A": {
+      "200": 40
+    },
+    "B": {
+      "200": 40
+    }
+  },
+  "afterRemove": {
+    "200": 20
+  },
+  "afterDdlThrowawaySchema": {
+    "200": 30
+  },
+  "afterDdlPublic": {
+    "200": 15,
+    "400": 15
+  },
+  "afterNotifyPgrst": {
+    "400": 30
+  },
+  "refresh": {
+    "status": 201,
+    "ms": 5528
+  },
+  "afterRefresh": {
+    "A": {
+      "200": 15,
+      "400": 15
+    },
+    "B": {
+      "200": 30
+    },
+    "secondsFromRefreshStart": 9
+  }
+}

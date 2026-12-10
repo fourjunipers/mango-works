@@ -1,0 +1,63 @@
+{
+  "phase": "t2-two",
+  "at": "2026-12-10T16:35:23.312Z",
+  "entriesBefore": [
+    "/.well-known/jwks.json"
+  ],
+  "addSecond": {
+    "status": 201,
+    "ops": [
+      "apply_config",
+      "epc_sync"
+    ]
+  },
+  "entriesAfterAdd": [
+    "/keys.json",
+    "/.well-known/jwks.json"
+  ],
+  "refresh1": {
+    "status": 201,
+    "ms": 5075
+  },
+  "secondUsed": {
+    "C": {
+      "200": 20
+    },
+    "B": {
+      "200": 20
+    }
+  },
+  "refresh2": {
+    "status": 201,
+    "ms": 5594
+  },
+  "warm": {
+    "200": 60
+  },
+  "firstDownKnown": {
+    "200": 30
+  },
+  "firstDownUnknownKid": {
+    "400": 30
+  },
+  "firstDownCAfterUnknown": {
+    "200": 60
+  },
+  "firstDownCAfterIdle120": {
+    "200": 20
+  },
+  "refreshWhileFirstDown": {
+    "status": 201,
+    "ms": 5057
+  },
+  "firstDownCAfterRefresh": {
+    "200": 60
+  },
+  "refresh3": {
+    "status": 201,
+    "ms": 5247
+  },
+  "secondDownCAfterRefresh": {
+    "200": 60
+  }
+}

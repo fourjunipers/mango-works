@@ -518,8 +518,84 @@ async function t1extra() {
   out.extra = r;
 }
 
+async function t2triggers2() {
+  const triggers: Record<string, () => Promise<unknown>> = {
+    "none (control)": async () => null,
+    "DDL in a throwaway schema": () => appSql(`create schema if not exists trial_ddl; create table trial_ddl.t (id int); drop table trial_ddl.t; drop schema trial_ddl;`),
+    "DDL in public": () => appSql(`create table public.trial_ddl_t (id int); drop table public.trial_ddl_t;`),
+    "notify pgrst, 'reload schema'": () => appSql(`notify pgrst, 'reload schema'`),
+    "Data API refresh (PATCH {})": () => refresh(),
+  };
+  const only = process.argv[3];
+  const rows: Record<string, unknown> = {};
+  for (const [name, fire] of Object.entries(triggers)) {
+    if (only && !name.startsWith(only)) continue;
+    // Reset: {A,B}, a refresh, A accepted 30 in a row.
+    await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+    await refresh();
+    let run = 0;
+    await until(Date.now(), async () => ((run = (await accepted("A")).ok ? run + 1 : 0), run >= 30), 300, 0.2);
+    // Remove A; A still in use.
+    await deployAndRead({ kind: "keys", keys: ["B"] });
+    const before = await burst("A", 20);
+    const t0 = Date.now();
+    await fire();
+    const series: string[] = [];
+    while (Date.now() - t0 < 90_000) {
+      const b = await burst("A", 10);
+      series.push(`${Math.round((Date.now() - t0) / 1000)}s:${b["200"] ?? 0}/10`);
+      await sleep(5000);
+    }
+    rows[name] = { beforeTrigger: before, acceptedOf10Over90s: series.join(" ") };
+    console.log(name, JSON.stringify(rows[name]));
+  }
+  out.triggers = rows;
+  await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+  await refresh();
+}
+
+async function t2drop() {
+  const levers: Record<string, () => Promise<unknown>> = {
+    refresh: () => refresh(),
+    "delete and re-add the JWKS entry": async () => {
+      const [e] = await jwksEntries();
+      const del = await neonApi("DELETE", `/jwks/${e.id}`);
+      const add = await neonApi("POST", "/jwks", { jwks_url: e.url, provider_name: "mango-trials" });
+      return { del: del.status, add: add.status };
+    },
+  };
+  const rows: unknown[] = [];
+  for (let round = 1; round <= 2; round++)
+    for (const [name, pull] of Object.entries(levers)) {
+      await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+      await refresh();
+      let run = 0;
+      await until(Date.now(), async () => ((run = (await accepted("A")).ok && (await accepted("B")).ok ? run + 1 : 0), run >= 20), 300, 0.2);
+      await deployAndRead({ kind: "keys", keys: ["B"] });
+      const before = await burst("A", 20);
+      const t0 = Date.now();
+      const res = await pull();
+      // Until A is refused 20 in a row with B accepted, at most 10 min.
+      let r2 = 0;
+      const outage: string[] = [];
+      const done = await until(t0, async () => {
+        const a = (await accepted("A")).ok;
+        const b = (await accepted("B")).ok;
+        if (!b) outage.push(String(Math.round((Date.now() - t0) / 1000)));
+        r2 = !a && b ? r2 + 1 : 0;
+        return r2 >= 20;
+      }, 600, 0.5);
+      const row = { round, lever: name, result: res, aBefore: before, aDroppedForGoodAfterS: done, bRefusedAtS: outage.length ? `${outage[0]}..${outage.at(-1)} (${outage.length} calls)` : "never" };
+      rows.push(row);
+      console.log(JSON.stringify(row));
+    }
+  out.rows = rows;
+  await deployAndRead({ kind: "keys", keys: ["A", "B"] });
+  await refresh();
+}
+
 const phases: Record<string, () => Promise<void>> = {
-  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-down2": t2down2, "t2-interval": t2interval, "t2-idle": t2idle, "t2-model": t2model, "t2-two": t2two, "t2-triggers": t2triggers, "t1-extra": t1extra, "t2-redirect": t2redirect, t10,
+  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-down2": t2down2, "t2-interval": t2interval, "t2-idle": t2idle, "t2-model": t2model, "t2-two": t2two, "t2-triggers": t2triggers, "t2-triggers2": t2triggers2, "t2-drop": t2drop, "t1-extra": t1extra, "t2-redirect": t2redirect, t10,
 };
 if (!phases[phase]) throw new Error(`phase: ${Object.keys(phases).join(", ")}`);
 try {
