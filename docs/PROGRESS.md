@@ -13,6 +13,24 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Neon move: one key we own, and the stage 4 outline (branch `docs/neon-auth-key-design`, 10 Dec 2026)
+
+Fable design, docs only: no code, no migration, no database, no console, and no vendor page read (it rests on the 7 Dec checks, the spike and PR 2f). **A proposal: nothing is decided until Mark answers K1 to K15** (`docs/platform/neon-move-plan.md` §8b.8).
+
+1. **New §8b in the plan, "Points 5, 10, 12: one key we own"**, with point 7's open part (the service path for service code and scripts).
+   - **One ES256 key pair per environment, the same in both apps, and one signer in `packages/db` that signs all four kinds of token** (user, `anon`, `service_role`, `platform_server`). Better Auth never holds the key: no JWT plugin, no token route.
+   - **Point 5 changes its lean:** the `anon` token is signed on the server when needed (10 minutes), not kept long-lived in an environment variable. Reason, counted in the repo: the browser client has one caller left (`apps/marketplace/components/photo-picker.tsx`, storage only), which stage 6 moves, so no browser needs a token.
+   - **Point 12:** Better Auth's cookie cache at 5 minutes; user tokens 60 s (not 900 s); a disabled user can go on for about 6 minutes at most.
+   - **Point 7:** service code uses a 60-second `service_role` token through the Data API; scripts connect directly and never hold a signing key.
+   - **The key:** live's private key in three places only (the two Netlify sites' production environment, Mark's password manager), made by Mark. Neon reads the public key from the platform site at `/.well-known/jwks.json` (not the secret gist PR 2f's throwaway used). Rotation with an overlap of about an hour signs nobody out.
+2. **Fifteen yes-or-no decisions for Mark (K1 to K15)**, each with a recommendation. K12 asks for `better-auth` as a dependency of `@mango/db`.
+3. **Stage 4 in eight PR-sized steps (4.0 to 4.7)**: every step an Opus build; Fable reviews 4.1 (the signer), 4.2 (the tables, role and functions), 4.3 (the instance, hook and switch) and 4.5 (LINE's check, joining accounts), and checks the whole stage at 4.7. Steps 4.1 and 4.2 unblock stage 5; 4.7 needs stage 5's factories.
+4. **Ten trials (T1 to T10) come first** (step 4.0): none is proven today. The ones the design leans on: two keys in one JWKS on Neon (T1), how Neon caches the key set (T2), a 60-second token against clock difference (T3), two Better Auth instances on one set of tables (T4).
+5. **Stage table:** stage 3 marked done (`11d5d8a`, PR 149) and stage 4a done (PR 72, `3f12d4b`: `exactlyOne()`/`atMostOne()` in `@mango/db/rows`, ESLint's `singleRowRule`).
+6. **Found on the way, for step 4.1:** the local stack's PostgREST checks tokens with an HS256 secret while Neon checks ES256 against a key set, so no CI test runs the algorithm live will use until the stack is moved over.
+
+**Next:** Mark answers K1 to K15; then step 4.0 (the trials), an Opus build.
+
 ## Neon PR 2f follow-up: point 18 inputs and Fable's lows (branch `platform/neon-2f-followup`, 10 Dec 2026)
 
 Fable's review of PR 169 (merged as `4595530`). Docs and tests only: no migration, nothing in `supabase/` or the baseline changes. Every new test was seen red first.
