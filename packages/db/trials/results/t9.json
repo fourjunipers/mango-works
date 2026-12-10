@@ -1,0 +1,288 @@
+{
+  "trial": "T9",
+  "at": "2026-12-10T12:56:07.158Z",
+  "postgrest": "postgrest/16.7",
+  "keys": "two ES256 keys (trial-a, trial-b) in one JWKS, made fresh for the run",
+  "failed": 0,
+  "results": [
+    {
+      "case": "key A, anon, 10 min",
+      "expect": "accept",
+      "status": 200,
+      "code": null,
+      "ranAs": "anon",
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "key A, authenticated + sub, 60 s",
+      "expect": "accept",
+      "status": 200,
+      "code": null,
+      "ranAs": "authenticated",
+      "sub": "11111111-2222-4333-8444-555555555555",
+      "pass": true
+    },
+    {
+      "case": "key A, service_role, 60 s",
+      "expect": "accept",
+      "status": 200,
+      "code": null,
+      "ranAs": "service_role",
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "key A, platform_server + sub, 60 s",
+      "expect": "accept",
+      "status": 200,
+      "code": null,
+      "ranAs": "platform_server",
+      "sub": "11111111-2222-4333-8444-555555555555",
+      "pass": true
+    },
+    {
+      "case": "key B, anon",
+      "expect": "accept",
+      "status": 200,
+      "code": null,
+      "ranAs": "anon",
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "key B, authenticated + sub",
+      "expect": "accept",
+      "status": 200,
+      "code": null,
+      "ranAs": "authenticated",
+      "sub": "11111111-2222-4333-8444-555555555555",
+      "pass": true
+    },
+    {
+      "case": "key B, service_role",
+      "expect": "accept",
+      "status": 200,
+      "code": null,
+      "ranAs": "service_role",
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "no token",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST302",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "changed payload (authenticated -> service_role), A's signature kept",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "a stranger's key under kid A",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "a stranger's key under its own kid",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "a stranger's key, no kid",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "alg none, kid A",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "alg none, no kid",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "HS256, secret = the JWKS text",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "HS256, secret = key A's public JWK text",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "HS256, secret = key A's public PEM",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "HS256, secret = key A's x coordinate",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "HS256, no kid, secret = the JWKS text",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "expired 5 min ago",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST303",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "expired 60 s ago",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST303",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "no role claim",
+      "expect": "refuse",
+      "status": 401,
+      "code": "PGRST302",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "role that does not exist",
+      "expect": "refuse",
+      "status": 401,
+      "code": "22023",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "role postgres (superuser)",
+      "expect": "refuse",
+      "status": 403,
+      "code": "42501",
+      "ranAs": null,
+      "sub": null,
+      "pass": true
+    },
+    {
+      "case": "key B under kid A (trusted key, wrong kid)",
+      "expect": "record",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": null
+    },
+    {
+      "case": "key B, no kid",
+      "expect": "record",
+      "status": 200,
+      "code": null,
+      "ranAs": "anon",
+      "sub": null,
+      "pass": null
+    },
+    {
+      "case": "key A, unknown kid",
+      "expect": "record",
+      "status": 401,
+      "code": "PGRST301",
+      "ranAs": null,
+      "sub": null,
+      "pass": null
+    },
+    {
+      "case": "expired 10 s ago (skew allowance?)",
+      "expect": "record",
+      "status": 200,
+      "code": null,
+      "ranAs": "anon",
+      "sub": null,
+      "pass": null
+    },
+    {
+      "case": "no exp claim",
+      "expect": "record",
+      "status": 200,
+      "code": null,
+      "ranAs": "anon",
+      "sub": null,
+      "pass": null
+    },
+    {
+      "case": "nbf 5 min ahead",
+      "expect": "record",
+      "status": 401,
+      "code": "PGRST303",
+      "ranAs": null,
+      "sub": null,
+      "pass": null
+    },
+    {
+      "case": "iat 5 min ahead",
+      "expect": "record",
+      "status": 401,
+      "code": "PGRST303",
+      "ranAs": null,
+      "sub": null,
+      "pass": null
+    }
+  ]
+}
