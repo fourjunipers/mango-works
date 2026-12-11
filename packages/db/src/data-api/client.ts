@@ -5,6 +5,14 @@
  * (./fetch.ts) refuses every address outside MW_DATA_API_URL, so `.auth`,
  * `.storage` and `.functions` send nothing.
  *
+ * **supabase-js's own retry is off** (`db: { retry: false }`, Fable's
+ * design read F1): @supabase/postgrest-js 2.118.0 sends GET, HEAD and
+ * OPTIONS again by itself, up to 3 times, on a 503, a 520 or a rejected
+ * fetch, by method alone (an RPC sent by GET, and this fetch's own "no
+ * token" throw, included). The data path's fetch is the only place a call
+ * is sent twice, by its own rule. client.test.ts counts what reaches the
+ * fetch, so a later version that retries by another road fails it.
+ *
  * supabase-js wants a key; it gets a placeholder, which it puts in
  * `apikey` and `Authorization`, and the fetch overwrites both with the
  * signer's token on every call.
@@ -42,7 +50,11 @@ function settings(tokens: TokenSource, { url = dataApiUrl(), fetch }: Options) {
 /** A Neon-side client on the `public` schema. */
 export function dataApiClient(tokens: TokenSource, options: Options = {}) {
   const { base, auth, global } = settings(tokens, options);
-  return createClient<Database>(base, NO_KEY, { auth, global });
+  return createClient<Database>(base, NO_KEY, {
+    db: { retry: false },
+    auth,
+    global,
+  });
 }
 
 /** A Neon-side client on the `platform` schema. */
@@ -52,7 +64,7 @@ export function dataApiPlatformClient(
 ) {
   const { base, auth, global } = settings(tokens, options);
   return createClient<Database, "platform">(base, NO_KEY, {
-    db: { schema: "platform" },
+    db: { schema: "platform", retry: false },
     auth,
     global,
   });
