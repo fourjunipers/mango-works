@@ -6,7 +6,11 @@
 // The check reads `current_user` and the request's `sub` inside the
 // database, through a function made for this file only and dropped at its
 // end (no migration: it exists only while this file runs; the stack's files
-// run one at a time, so no other file sees it).
+// run one at a time, so no other file sees it). Each role reaches a copy it
+// may reach without any new schema grant: anon, authenticated and
+// service_role the one in `public`; platform_server the one in `platform`,
+// because it has no USAGE on `public` (Mark's option A, step 4.2's Neon-only
+// step `20261221000200`). Each copy is granted only to the roles that call it.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkedSession } from "../src/auth/checked.ts";
 import { createSigner } from "../src/signer/core.ts";
@@ -49,24 +53,36 @@ beforeAll(async () => {
       $$;
       revoke all on function public.${FN}() from public;
       grant execute on function public.${FN}()
-        to anon, authenticated, service_role, platform_server;`),
+        to anon, authenticated, service_role;
+      create or replace function platform.${FN}() returns jsonb
+      language sql stable as $$
+        select jsonb_build_object(
+          'role', current_user,
+          'sub', current_setting('request.jwt.claims', true)::jsonb ->> 'sub')
+      $$;
+      revoke all on function platform.${FN}() from public;
+      grant execute on function platform.${FN}() to platform_server;`),
   );
   await reloaded();
 }, 120_000);
 
 afterAll(async () => {
   await withClient(stackUrl(), (c) =>
-    c.query(`drop function if exists public.${FN}()`),
+    c.query(`
+      drop function if exists public.${FN}();
+      drop function if exists platform.${FN}();`),
   );
   await reloaded();
 }, 120_000);
 
-async function whoami(token: string) {
+async function whoami(token: string, schema: "public" | "platform" = "public") {
   const r = await fetch(`${restUrl()}/rpc/${FN}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${token}`,
+      "content-profile": schema,
+      "accept-profile": schema,
     },
     body: "{}",
   });
@@ -77,6 +93,20 @@ async function whoami(token: string) {
 }
 
 const session = () => checkedSession({ id: USER, email: null });
+
+it("platform_server may use schema platform and not schema public (option A)", async () => {
+  const rows = await withClient(
+    stackUrl(),
+    async (c) =>
+      (
+        await c.query<{ platform: boolean; public: boolean }>(`
+        select
+          has_schema_privilege('platform_server', 'platform', 'USAGE') as platform,
+          has_schema_privilege('platform_server', 'public', 'USAGE') as public`)
+      ).rows,
+  );
+  expect(rows).toEqual([{ platform: true, public: false }]);
+});
 
 describe.each([
   ["key A (the one the harness signs with)", keys.signing],
@@ -92,7 +122,9 @@ describe.each([
   });
 
   it("a platform_server token runs as platform_server, with the staff member's sub", async () => {
-    expect(await whoami(signer.platformServerToken(session()))).toEqual({
+    expect(
+      await whoami(signer.platformServerToken(session()), "platform"),
+    ).toEqual({
       status: 200,
       body: { role: "platform_server", sub: USER },
     });
