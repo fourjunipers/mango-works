@@ -243,7 +243,9 @@ describe("live is refused unless the checkout is on main, at origin/main", () =>
     return { dir, git, bare };
   }
 
-  it("on main at origin/main: allowed", () => {
+  // 30 s: the first git test of a full package run on Windows took over the
+  // default 5 s (two repositories, a push and a fetch, started cold).
+  it("on main at origin/main: allowed", { timeout: 30_000 }, () => {
     expect(() => assertLiveOnMain("live", repo("main").dir)).not.toThrow();
   });
 
