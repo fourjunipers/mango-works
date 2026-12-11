@@ -13,6 +13,55 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Neon step 5.1: the data path's core and the four server factories, switch off (branch `platform/neon-5-1-data-path`, 12 Dec 2026)
+
+Row 5.1 of `docs/platform/neon-move-plan.md` ("Stage 5 build outline"), with Fable's design read (12 Dec 2026) and Mark's decision F2 (a). Opus build from `main` at `17b94cc` (PR 180); **an independent Fable review comes before merge**. Local only (new stack `mw-neon-5-1`, ports 56332 to 56335): nothing on staging or live. **The switch stays off everywhere**: no site sets `NEXT_PUBLIC_MW_SIGN_IN=better-auth` or `MW_DATA_API_URL`.
+
+1. **The data path** (`packages/db/src/data-api/`). `fetch.ts` is the one fetch every Neon-side client uses. It asks for a token on every call and throws, sending nothing, without one. It overwrites `Authorization` and `apikey` on every call (supabase-js has set its own first; never "set if absent"). It refuses any address outside `MW_DATA_API_URL`, before a token is asked for, so `.auth`, `.storage` and `.functions` send nothing. It applies the retry table by status and code, never by message (an RPC is any `/rpc/` path):
+   - **401 `PGRST301` or `PGRST303`:** sent once more with a new token, any method.
+   - **400 with no code:** sent once more for `GET` and `HEAD`; never for a write or an RPC.
+   - **Anything else** (500, 503, 520, a rejected fetch): never sent again.
+   - **A `HEAD` 401** is retried only when its code can be read from a header: locally, PostgREST 16.7 sends `Proxy-Status: PostgREST; error=PGRST301`, which a `HEAD` answer carries too.
+   - **A body that cannot be sent twice** (a stream) is never sent again.
+   
+   `client.ts` is supabase-js's `createClient` with **`db: { retry: false }`** (Fable F1) and a placeholder key. `tokens.ts` has the token sources: anon (a retry calls `freshAnonToken()`), user, service_role. Each loads `@mango/db/signer` only when a call is made. `session.ts` serves server and platform-server: `getSessionUser()`'s checked session, or anon with none.
+2. **The factories.** `server.ts`, `platform-server.ts`, `public.ts` and `admin.ts` read `signInProvider()` on every call. Off (unset, empty or `supabase`) each is today's code, unchanged. On, each is the Neon side: the user token per call, or anon with no session, for the two signed-in ones (they set no cookies); anon for public; service_role per call for admin, whose callers and `bookOnline()` do not change. Any other value throws. `client.ts` gets no Neon side (K3).
+3. **The signer: `freshAnonToken()`**, which takes no argument: role and life stay `core.ts`'s constants. It signs a new 10-minute anon token and keeps it in place of the old one.
+4. **`MW_DATA_API_URL`** is read only in `src/env.ts` (`dataApiUrl()`, which refuses an address not ending in `/rest/v1`). ESLint's new `mango/data-api-url-only` (in `@mango/config`'s signer plugin) refuses the name anywhere else. It is turned off for that file and for `packages/db`'s tests and harness.
+5. **`@mango/db/storage`** (row 5.1's storage line). `createStorageClient()` (the user's session) and `createAdminStorageClient()` (service role) are always Supabase Storage, whatever the switch. The marketplace's three server files that remove or list photos (`app/admin/actions.ts`, `app/vendor/actions/fleet.ts`, `app/vendor/actions/shop.ts`) take `.storage` from it; their database calls are unchanged. The browser's uploads (`components/photo-picker.tsx`) stay on `@mango/db/client`.
+6. **Migration `20261223000100_platform_request_settings.sql`** (both stacks; Fable F2, **Mark's decision (a), 12 Dec 2026**). It adds `public.request_settings()`: `security definer`, `stable`, search path `''`, returning `role` and `sub` (from `platform_private.app_role()` and `app_uid()`), `statement_timeout` and `role_setting` (`current_setting('role')`).
+   - **`current_setting('role')` survives definer:** it reports the caller's role, not the owner's. This was seen red first, through the Data API and in SQL, so the field is kept.
+   - **Grants:** EXECUTE is revoked from PUBLIC, anon, authenticated and service_role by name, then granted by name to the three. `platform_server` and `better_auth_login` hold no USAGE on `public` and are refused.
+   - **What else changed with it:** `database.types.ts` gains it (equal to `supabase gen types` against the stack, apart from `graphql_public`). `neon.proof.test.mts`'s grants snapshot allows its three EXECUTE lines (15 → 18) and lists it among the functions made after the replay.
+7. **The harness.** `dataPathEnv()` is in `packages/db/testing/data-path-env.mts`, exported through `@mango/db/testing`. It returns the switch on, `MW_DATA_API_URL` pointing at the proxy, and the stack's key A as `MW_JWT_PRIVATE_KEY`. That file alone of the harness may name the key variable (an ESLint exception, pinned by a test). `testing/stack.mts` stays refused, as the signer's ESLint test pins. `packages/booking`'s tsconfig allows `.ts` import names, as `packages/db` and both apps do: `bookOnline()` now reaches the signer's core through the admin factory.
+8. **Plan edits** (`neon-move-plan.md`):
+   - **Row 5.0:** item (1) adds what a `HEAD` 401 carries; item (2) adds `db: { retry: false }`; item (4) adds `pg_backend_pid()` and the `request.jwt.claims` check.
+   - **Row 5.1:** items 2 to 6 of the brief.
+   - **Row 5.3:** POST `/rpc/<one of the 14>` only; no fallback to `anonToken()`.
+   - **Row 5.4** (F4): the constant claims in the entry; the local tests prove the entry's code only; "a session set is refused" means through the entry's own API.
+   - **Row 5.6** (F3): `cancel_rental` with nil uuids, 42501 only; a wrongly granted role answers `not_allowed` and writes nothing.
+   - **Row 4.7:** "the switch on", "needs 5.1 and 5.2 merged", and no order screens until 5.7.
+   - **Two paragraphs after the questions table:** Fable's read with Mark's F2 (a), and 5.1 as built.
+9. **Tests.** Each was committed and seen red before its change. Where a test was written after its code, it was shown red by putting main's files back for one run, and its commit says so.
+   - `src/signer/signer.test.ts` and `index.test.ts`: `freshAnonToken()`. Red: 5 and 2 failed.
+   - `src/data-api/fetch.test.ts`, 57 tests: the retry table, tokens, headers and addresses. Red against a pass-through: 32 failed.
+   - `src/data-api/client.test.ts`, 28 tests: a 503, a 520 and a rejected fetch on a GET, a HEAD and an RPC by GET each reach the fetch once; "no token" reaches it zero times and is asked for once. Red with supabase-js's retry on: 20 failed, each 503, 520 or rejected fetch sent 4 times and the token asked for 4 times. Also: headers overwritten, the token per call, `.auth`/`.storage`/`.functions` send nothing.
+   - `src/factories/off.test.ts` and `on.test.ts`, 26 tests: the switch as each factory reads it. Off loads neither the signer nor `data-api/session` and never reads `dataApiUrl()`. Written after the factories; red against main's factories: 11 failed.
+   - `src/factories/storage.test.ts`, 4 tests. Red: module missing.
+   - `src/data-api/eslint.test.ts`, 15 tests. Red without the rule: 9 failed.
+   - `packages/db/stack/data-path.stack.test.mts`, 13 tests: each factory's Neon side against the local stack, its role, `sub`, `statement_timeout` 8s and `role_setting`, and `exactlyOne()`/`atMostOne()` on 0, 1 and several rows. Red against main's factories: 13 failed.
+   - `apps/platform/tests/db/request-settings.test.ts`, 8 tests, and `default-grants.test.ts`'s new section. Red: 9 failed.
+   - `booking-rules.test.ts`: `bookOnline()` through the real admin factory runs as service_role and answers `try_again` for 55P03, with nothing written; on the new stack with the switch on and today's variables unset. Red against main's `admin.ts`: "Missing environment variable SUPABASE_SERVICE_ROLE_KEY".
+10. **Runs (12 Dec 2026)**, file by file, no full database suite:
+    - **New stack:** `request-settings` 8/8, `default-grants` 50/50, `booking-rules` 46/46; `npm run test:stack -w @mango/db` 11 files, 133/133 (`data-path` 13/13, `types` 1/1).
+    - **Root:** typecheck, lint, and `npm test` pass (5 workspaces: 33, 83, 5, 28 and 31 files).
+    - **Not run locally:** the Supabase side of the three platform database files (no local Supabase stack running; CI's Supabase job runs them). `neon.proof.test.mts`, which runs only against a Neon branch.
+    - **A flake:** `packages/db`'s `migrate/cli.test.mts` "on main behind origin/main (fetched first, so a stale checkout is seen): refused" failed once in a full unit run (5916 ms), then passed in the next full run and three runs alone. Its full message was not kept.
+11. **Open:**
+    - 5.0 records what Neon's `HEAD` 401 carries, and whether a stray `apikey` matters on Neon (our fetch sends the token in both headers); the fetch is fixed after 5.0 if either differs.
+    - On Supabase, `request_settings()`'s `statement_timeout` is pinned as anon `3s`, authenticated and service_role `8s`. That is read from Supabase's role settings, not run locally; CI's Supabase job checks it.
+    - Steps 5.2 to 5.7 remain.
+
 ## Neon 5.0: stage 5 split into steps (branch `platform/neon-5-0-stage-5-plan`, 12 Dec 2026)
 
 Docs only, from `main` at `a95956d`: no code, migration, database or test run. The full outline is in `docs/platform/neon-move-plan.md` §7.5, "Stage 5 build outline".
