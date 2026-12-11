@@ -3,7 +3,8 @@
 # How-to: docs/platform/new-stack.md. Every port is on loopback only.
 #
 # The defaults are for a throwaway local stack (like the Supabase CLI's own
-# postgres/postgres): never a password or key of staging or live.
+# postgres/postgres): never a password or key of staging or live. The key set
+# has no default: make-keys.mts makes it new at each start.
 name: ${MW_STACK_PROJECT:-mw-stack}
 
 services:
@@ -37,8 +38,13 @@ services:
       PGRST_DB_SCHEMAS: public,platform
       PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
       PGRST_DB_MAX_ROWS: "1000"
-      # HS256 locally; Neon checks our JWKS instead (stage 4).
-      PGRST_JWT_SECRET: ${MW_STACK_JWT_SECRET:-local-new-stack-jwt-secret-not-for-any-real-use}
+      # An ES256 key set of two keys, as Neon checks ours (neon-move-plan.md
+      # §8b.7): made new at each start by make-keys.mts into stack/.env
+      # (git-ignored), which Compose reads, being this folder's .env. No
+      # default: the stack does not start without it (npm run stack:up -w
+      # @mango/db makes it, then starts). PostgREST reads a JSON value here
+      # as a key set and matches a token's kid.
+      PGRST_JWT_SECRET: ${MW_STACK_JWKS:?no key set; start with npm run stack:up -w @mango/db, or run node packages/db/stack/make-keys.mts first}
       # No PGRST_DB_ANON_ROLE: a request with no token is refused (401), as on
       # Neon. The signed-out path sends a token whose role is anon.
       PGRST_DB_CHANNEL_ENABLED: "true"

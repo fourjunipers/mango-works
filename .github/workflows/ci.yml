@@ -61,10 +61,10 @@ jobs:
       contents: read
     env:
       MW_STACK_PROJECT: mw-stack-ci
-      # Throwaway passwords and secret for this run's containers.
+      # Throwaway passwords for this run's containers. The key set is made in
+      # the run (stack/make-keys.mts): no key is committed or kept as a secret.
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
       MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
-      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MIGRATE_TEST_ADMIN_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
@@ -76,6 +76,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
       - name: Build the image and start the new stack
         working-directory: packages/db/stack
         run: docker compose up -d --build --wait
@@ -105,7 +107,6 @@ jobs:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
       MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
-      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
       MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
@@ -117,6 +118,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
       - name: Build the image and start the new stack
         working-directory: packages/db/stack
         run: docker compose up -d --build --wait
@@ -139,7 +142,6 @@ jobs:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
       MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
-      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
       MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
@@ -151,6 +153,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
       - name: Build the image and start the new stack
         working-directory: packages/db/stack
         run: docker compose up -d --build --wait

@@ -1,7 +1,7 @@
 // Helpers for the new stack's tests (stack/*.stack.test.mts): the stack's
 // addresses, a fresh database with the bootstrap run in it, loading the
 // baseline through the runner, and tokens for PostgREST.
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -9,6 +9,11 @@ import pg from "pg";
 import { readBaseline, readFolder } from "../migrate/files.mts";
 import { run, type RunResult } from "../migrate/runner.mts";
 import { parseTarget } from "../migrate/targets.mts";
+import {
+  memberToken,
+  platformServerToken,
+  stackSigner,
+} from "../testing/stack.mts";
 
 export const REPO = join(import.meta.dirname, "../../..");
 export const BOOTSTRAP = join(import.meta.dirname, "bootstrap.sql");
@@ -30,14 +35,6 @@ export function restUrl(): string {
 /** PostgREST's admin server (/ready, /schema_cache): compose.yaml's port. */
 export function restAdminUrl(): string {
   return process.env.MW_STACK_REST_ADMIN_URL ?? "http://127.0.0.1:55535";
-}
-
-/** The stack's PostgREST secret: compose.yaml's default unless set. */
-export function jwtSecret(): string {
-  return (
-    process.env.MW_STACK_JWT_SECRET ??
-    "local-new-stack-jwt-secret-not-for-any-real-use"
-  );
 }
 
 export function urlFor(database: string): string {
@@ -156,18 +153,19 @@ function runOn(
   });
 }
 
-const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
-
-/** An HS256 token for the local PostgREST: { role, sub?, exp }. */
+/**
+ * A token for the local PostgREST, made by the signer around the stack's
+ * key A (testing/stack.mts): the signer's four kinds only, its lifetimes.
+ */
 export function token(claims: { role: string; sub?: string }): string {
-  const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const body = b64url(
-    JSON.stringify({ ...claims, exp: Math.floor(Date.now() / 1000) + 600 }),
+  const { role, sub } = claims;
+  if (role === "authenticated" && sub) return memberToken(sub);
+  if (role === "platform_server") return platformServerToken(sub);
+  if (role === "service_role" && !sub) return stackSigner().serviceRoleToken();
+  if (role === "anon" && !sub) return stackSigner().anonToken();
+  throw new Error(
+    `no signer function makes a ${role} token${sub ? " with a sub" : ""}`,
   );
-  const sig = createHmac("sha256", jwtSecret())
-    .update(`${header}.${body}`)
-    .digest("base64url");
-  return `${header}.${body}.${sig}`;
 }
 
 export async function rest(
