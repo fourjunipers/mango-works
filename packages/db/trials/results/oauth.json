@@ -178,5 +178,94 @@
     "prompt": "consent",
     "bot_prompt": null,
     "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:07:09.001Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": "aggressive",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:07:55.393Z",
+    "app": "motomangos",
+    "event": "callback",
+    "provider": "line",
+    "status": 302,
+    "error": null,
+    "friendship_status_changed": "false"
+  },
+  {
+    "at": "2026-12-11T09:07:55.643Z",
+    "app": "motomangos",
+    "event": "session",
+    "signedIn": true,
+    "userId": "57f015af-1e7f-4ae9-a0c5-97143f6ff939",
+    "emailPresent": true,
+    "emailPlaceholder": true,
+    "emailVerified": false,
+    "accounts": [
+      "line"
+    ],
+    "usersWithThisEmail": 1,
+    "usersTotal": 2,
+    "accountsTotal": 2
+  },
+  {
+    "at": "2026-12-11T09:08:10.870Z",
+    "app": "platform",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": "normal",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:08:33.914Z",
+    "app": "platform",
+    "event": "callback",
+    "provider": "line",
+    "status": 302,
+    "error": null,
+    "friendship_status_changed": "false"
+  },
+  {
+    "at": "2026-12-11T09:08:34.148Z",
+    "app": "platform",
+    "event": "session",
+    "signedIn": true,
+    "userId": "57f015af-1e7f-4ae9-a0c5-97143f6ff939",
+    "emailPresent": true,
+    "emailPlaceholder": true,
+    "emailVerified": false,
+    "accounts": [
+      "line"
+    ],
+    "usersWithThisEmail": 1,
+    "usersTotal": 2,
+    "accountsTotal": 2
+  },
+  {
+    "at": "2026-12-11T09:08:52.724Z",
+    "app": "platform",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": null,
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:09:15.629Z",
+    "app": "platform",
+    "event": "callback",
+    "provider": "line",
+    "status": 302,
+    "error": null,
+    "friendship_status_changed": null
   }
 ]
