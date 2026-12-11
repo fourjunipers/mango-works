@@ -239,6 +239,26 @@ export function platformServerToken(
 }
 
 /**
+ * A token for the local PostgREST by role, made by the signer around the
+ * stack's key A: the signer's four kinds only, with its lifetimes (the stack
+ * tests' `token()`).
+ */
+export function roleToken(
+  claims: { role: string; sub?: string },
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const { role, sub } = claims;
+  if (role === "authenticated" && sub) return memberToken(sub, env);
+  if (role === "platform_server") return platformServerToken(sub, env);
+  if (role === "service_role" && !sub)
+    return stackSigner(env).serviceRoleToken();
+  if (role === "anon" && !sub) return stackSigner(env).anonToken();
+  throw new Error(
+    `no signer function makes a ${role} token${sub ? " with a sub" : ""}`,
+  );
+}
+
+/**
  * The proxy's re-sign: a token the stack's key set verifies, of one of the
  * signer's four kinds, is signed afresh with the same role and sub, so a
  * client made at the start of a long file never sends a token that has run

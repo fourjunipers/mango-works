@@ -1,6 +1,7 @@
 // Helpers for the new stack's tests (stack/*.stack.test.mts): the stack's
 // addresses, a fresh database with the bootstrap run in it, loading the
-// baseline through the runner, and tokens for PostgREST.
+// baseline through the runner, and calls to PostgREST (tokens: roleToken()
+// in testing/stack.mts, the signer's).
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,11 +10,6 @@ import pg from "pg";
 import { readBaseline, readFolder } from "../migrate/files.mts";
 import { run, type RunResult } from "../migrate/runner.mts";
 import { parseTarget } from "../migrate/targets.mts";
-import {
-  memberToken,
-  platformServerToken,
-  stackSigner,
-} from "../testing/stack.mts";
 
 export const REPO = join(import.meta.dirname, "../../..");
 export const BOOTSTRAP = join(import.meta.dirname, "bootstrap.sql");
@@ -151,21 +147,6 @@ function runOn(
     // database is loaded by the command line, which refreshes.
     ...(onNeon() ? { refresh: async () => {} } : {}),
   });
-}
-
-/**
- * A token for the local PostgREST, made by the signer around the stack's
- * key A (testing/stack.mts): the signer's four kinds only, its lifetimes.
- */
-export function token(claims: { role: string; sub?: string }): string {
-  const { role, sub } = claims;
-  if (role === "authenticated" && sub) return memberToken(sub);
-  if (role === "platform_server") return platformServerToken(sub);
-  if (role === "service_role" && !sub) return stackSigner().serviceRoleToken();
-  if (role === "anon" && !sub) return stackSigner().anonToken();
-  throw new Error(
-    `no signer function makes a ${role} token${sub ? " with a sub" : ""}`,
-  );
 }
 
 export async function rest(

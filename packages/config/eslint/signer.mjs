@@ -32,6 +32,7 @@ const SIGNING = new Set([
 ]);
 const CRYPTO = new Set(["crypto", "node:crypto"]);
 const FORGE = /(^|\/)testing\/forge(\.m?[jt]s)?$/;
+const FORGE_PACKAGE = /^@mango\/db\/testing\/forge/;
 
 const messages = {
   keyVariable:
@@ -82,7 +83,7 @@ const signerOnly = {
       if (
         forge &&
         typeof source === "string" &&
-        (FORGE.test(source) || source.startsWith("@mango/db/testing/forge"))
+        (FORGE.test(source) || FORGE_PACKAGE.test(source))
       )
         report(node, "forge", source);
     };
