@@ -6,7 +6,6 @@
  */
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkedSession } from "../auth/checked";
 
 vi.mock("server-only", () => ({}));
 
@@ -46,6 +45,9 @@ describe("@mango/db/signer", () => {
       Buffer.from(entry.serviceRoleToken().split(".")[0], "base64url").toString(),
     );
     expect(header.kid).toBe("local-2026-12-entry");
+    // After resetModules the entry has its own copy of src/auth/checked: a
+    // session marked by another copy is (rightly) not checked for it.
+    const { checkedSession } = await import("../auth/checked");
     const user = entry.userToken(
       checkedSession({ id: "7579f090-d377-45d0-9ccf-a5a30d15980b", email: null }),
     );

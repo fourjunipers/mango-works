@@ -1,7 +1,8 @@
 import "server-only";
 import type { EmailOtpType, User } from "@supabase/supabase-js";
 import { createClient } from "../server";
-import type { SessionUser, SignInOutcome, SignedInUser } from "./types";
+import { checkedSession, type CheckedSession } from "./checked";
+import type { SignInOutcome, SignedInUser } from "./types";
 
 /**
  * Sign-in on the server (Server Components, Server Functions and Route
@@ -10,6 +11,7 @@ import type { SessionUser, SignInOutcome, SignedInUser } from "./types";
  */
 
 export type { SessionUser, SignInOutcome, SignedInUser } from "./types";
+export type { CheckedSession } from "./checked";
 
 /**
  * The signed-in user, from the session's access token, or null. getClaims()
@@ -17,16 +19,19 @@ export type { SessionUser, SignInOutcome, SignedInUser } from "./types";
  * (cached), so with asymmetric keys (staging and live) this needs no call to
  * Supabase Auth. With a shared-secret key (some local set-ups) it falls back
  * to asking Auth. RLS checks the same token on every query either way.
+ *
+ * The user comes back as a checked session (frozen, marked by this package):
+ * the one thing the signer's user functions accept (@mango/db/signer).
  */
-export async function getSessionUser(): Promise<SessionUser | null> {
+export async function getSessionUser(): Promise<CheckedSession | null> {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (!claims?.sub) return null;
-  return {
+  return checkedSession({
     id: claims.sub,
     email: typeof claims.email === "string" ? claims.email : null,
-  };
+  });
 }
 
 /** Google, LINE and Apple come back to /auth/callback with a PKCE `code`. */
