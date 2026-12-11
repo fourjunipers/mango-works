@@ -19,7 +19,8 @@ import {
   it,
   vi,
 } from "vitest";
-import { migrate, restUrl, stackUrl, withClient } from "./helpers.mts";
+import { SCHEMA_FINGERPRINT_SQL, waitForRestReady } from "../testing/stack.mts";
+import { migrate, restAdminUrl, restUrl, stackUrl, withClient } from "./helpers.mts";
 
 // ---------------------------------------------------------------- the jar
 
@@ -116,6 +117,16 @@ const PASSWORD = "correct horse battery staple";
 
 beforeAll(async () => {
   await migrate(stackUrl());
+  // PostgREST must have this schema cache before the Data API is called. When
+  // this file is the first to migrate a fresh database (as in CI), PostgREST
+  // is still in its reconnect back-off from finding no schema `platform`, and
+  // answers 503 PGRST002 for a few seconds after the reload message. Wait as
+  // roles.stack's reloaded() does: until its cache matches the database.
+  const expected = await withClient(stackUrl(), async (c) => {
+    await c.query("notify pgrst, 'reload schema'");
+    return (await c.query<{ x: string }>(SCHEMA_FINGERPRINT_SQL)).rows.map((r) => r.x);
+  });
+  await waitForRestReady({ adminUrl: restAdminUrl(), expected });
   vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth");
   vi.stubEnv("MW_SIGN_IN_EMAIL", "capture");
   vi.stubEnv("MW_JWT_PRIVATE_KEY", stackPrivateKey());
@@ -243,8 +254,13 @@ async function myProfiles() {
   const response = await realFetch(`${restUrl()}/profiles?select=id,email`, {
     headers: { Authorization: `Bearer ${signer.userToken(session)}` },
   });
-  expect(response.status).toBe(200);
-  return (await response.json()) as { id: string; email: string | null }[];
+  const body = await response.text();
+  // PostgREST's code and message in the failure output, not just the status.
+  expect({ status: response.status, body: response.status === 200 ? "" : body }).toEqual({
+    status: 200,
+    body: "",
+  });
+  return JSON.parse(body) as { id: string; email: string | null }[];
 }
 
 // ---------------------------------------------------------------- tests
