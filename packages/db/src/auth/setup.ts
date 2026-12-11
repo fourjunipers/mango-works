@@ -7,6 +7,6 @@ import "server-only";
  * proxy and Better Auth route all import. Nothing is built, and no variable
  * is read, until the switch is on and the helper is first used.
  */
-export { configureSignIn } from "./better-auth/registry";
+export { configureSignIn } from "./better-auth/brand-registry";
 export type { SignInBrand } from "./better-auth/brand";
 export type { SignInMail } from "./better-auth/mail";

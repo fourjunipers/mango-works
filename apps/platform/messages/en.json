@@ -2803,5 +2803,19 @@
         "lost": "That vehicle is marked lost."
       }
     }
+  },
+  "SignInEmail": {
+    "verifyAddress": {
+      "subject": "Confirm your email address",
+      "intro": "Follow this link to confirm your email address for Mango Works:",
+      "button": "Confirm my address",
+      "ignore": "If you did not ask for this, you can ignore this email."
+    },
+    "signInLink": {
+      "subject": "Your Mango Works sign-in link",
+      "intro": "Follow this link to sign in to Mango Works. It works once, for a few minutes:",
+      "button": "Sign in",
+      "ignore": "If you did not ask for this, you can ignore this email."
+    }
   }
 }

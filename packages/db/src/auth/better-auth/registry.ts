@@ -1,9 +1,9 @@
 /**
  * Each app registers its brand once (configureSignIn, from @mango/db/auth/
- * setup); the helper builds the app's instance from it on first use, only
- * when the switch is on. Kept on globalThis, because Next.js bundles the
- * proxy, the route handlers and the pages separately, and each bundle has
- * its own copy of this module.
+ * setup, kept in brand-registry.ts); the helper builds the app's instance
+ * from it on first use, only when the switch is on. Kept on globalThis,
+ * because Next.js bundles the proxy, the route handlers and the pages
+ * separately, and each bundle has its own copy of this module.
  *
  * The server's variables (none has a NEXT_PUBLIC_ name; each site has its
  * own values):
@@ -15,14 +15,11 @@
  *   MW_SIGN_IN_EMAIL, RESEND_API_KEY   mail.ts
  */
 import { Pool } from "pg";
-import { checkBrand, type SignInBrand } from "./brand";
+import { resetBrandForTests, takeBrand } from "./brand-registry";
 import { createInstance, type BetterAuthInstance } from "./instance";
 import { chooseTransport } from "./mail";
 
-type Registry = {
-  brand?: SignInBrand;
-  instance?: BetterAuthInstance;
-};
+type Registry = { instance?: BetterAuthInstance };
 
 const global = globalThis as typeof globalThis & {
   __mwSignIn?: Registry;
@@ -30,21 +27,14 @@ const global = globalThis as typeof globalThis & {
 
 const registry = (): Registry => (global.__mwSignIn ??= {});
 
-export function configureSignIn(brand: SignInBrand): void {
-  const r = registry();
-  if (r.brand === brand) return;
-  if (r.instance)
-    throw new Error("configureSignIn: the instance is built already");
-  r.brand = checkBrand(brand);
-}
-
 /** The app's instance, built on first use. */
 export function betterAuthInstance(
   env: NodeJS.ProcessEnv = process.env,
 ): BetterAuthInstance {
   const r = registry();
   if (r.instance) return r.instance;
-  if (!r.brand)
+  const brand = takeBrand();
+  if (!brand)
     throw new Error(
       "Sign-in is set to Better Auth but this app has not called configureSignIn (@mango/db/auth/setup)",
     );
@@ -53,7 +43,7 @@ export function betterAuthInstance(
     throw new Error("MW_BETTER_AUTH_SECRET is missing or shorter than 32 characters");
   const url = env.MW_BETTER_AUTH_DATABASE_URL;
   if (!url) throw new Error("MW_BETTER_AUTH_DATABASE_URL is missing");
-  r.instance = createInstance(r.brand, {
+  r.instance = createInstance(brand, {
     pool: new Pool({ connectionString: url, max: 5 }),
     checkPool: new Pool({ connectionString: url, max: 2 }),
     secret,
@@ -70,4 +60,5 @@ export function useInstanceForTests(instance: BetterAuthInstance): void {
 /** Tests only: forget the brand and the instance. */
 export function resetSignInForTests(): void {
   global.__mwSignIn = {};
+  resetBrandForTests();
 }

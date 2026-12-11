@@ -5,6 +5,8 @@ import * as Sentry from "@sentry/nextjs";
  * NEXT_PUBLIC_SENTRY_DSN is unset, e.g. locally and in CI.
  */
 export async function register() {
+  // The sign-in brand (lib/auth/sign-in.ts): registered before any request.
+  if (process.env.NEXT_RUNTIME === "nodejs") await import("./lib/auth/sign-in");
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
   if (!dsn) return;
   Sentry.init({

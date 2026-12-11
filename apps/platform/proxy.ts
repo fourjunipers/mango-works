@@ -1,8 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { refreshSession } from "@mango/db/auth/proxy";
+// The sign-in brand, for Better Auth's check when the switch is on: the
+// proxy is bundled apart from the pages, so it registers it too.
+import "./lib/auth/sign-in";
 
 /**
  * Pages anyone can open. Everything else needs a signed-in user.
+ * /auth covers Better Auth's own route too (/auth/api, its basePath; step
+ * 4.3, C4 item 1), so a signed-out visitor's sign-in request is let through.
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
  * own shared secret, and does nothing while sending is off.
  * /.well-known/jwks is the public key set (below).
