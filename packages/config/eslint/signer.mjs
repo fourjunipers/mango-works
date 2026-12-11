@@ -288,13 +288,54 @@ const signerOnly = {
   },
 };
 
-export const signerPlugin = {
-  meta: { name: "mango" },
-  rules: { "signer-only": signerOnly },
+/**
+ * `mango/data-api-url-only` (neon-move-plan.md, stage 5 build outline, row
+ * 5.1): the Neon Data API's address, MW_DATA_API_URL, is server-only and is
+ * read in one file, packages/db/src/env.ts (dataApiUrl()). Any identifier,
+ * property, destructured name or string with the name is refused
+ * elsewhere, however it is read. packages/db's config turns it off for
+ * src/env.ts and for its own tests and test harness.
+ */
+const DATA_API_URL = "MW_DATA_API_URL";
+
+const dataApiUrlOnly = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Read MW_DATA_API_URL only in packages/db/src/env.ts",
+    },
+    messages: {
+      dataApiUrl:
+        "MW_DATA_API_URL is read only in packages/db/src/env.ts (dataApiUrl()): the Data API's address is server-only and read in one place (neon-move-plan.md, row 5.1).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (node, name) => {
+      if (name === DATA_API_URL)
+        context.report({ node, messageId: "dataApiUrl" });
+    };
+    return {
+      Identifier: (node) => check(node, node.name),
+      Literal: (node) => check(node, stringOf(node)),
+      TemplateLiteral: (node) => check(node, stringOf(node)),
+    };
+  },
 };
 
-/** The flat-config block every workspace gets: the rule on, all three parts. */
+export const signerPlugin = {
+  meta: { name: "mango" },
+  rules: { "signer-only": signerOnly, "data-api-url-only": dataApiUrlOnly },
+};
+
+/**
+ * The flat-config block every workspace gets: `mango/signer-only` on, all
+ * its parts, and `mango/data-api-url-only` on.
+ */
 export const signerRuleBlock = {
   plugins: { mango: signerPlugin },
-  rules: { "mango/signer-only": "error" },
+  rules: {
+    "mango/signer-only": "error",
+    "mango/data-api-url-only": "error",
+  },
 };

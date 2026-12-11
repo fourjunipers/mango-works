@@ -57,12 +57,16 @@ const json = (status: number, body: unknown, headers: HeadersInit = {}) =>
     status,
     headers: { "content-type": "application/json", ...headers },
   });
-const err = (status: number, code: string | null, message = "x") => () =>
-  json(status, { code, details: null, hint: null, message });
+const err =
+  (status: number, code: string | null, message = "x") =>
+  () =>
+    json(status, { code, details: null, hint: null, message });
 const ok = () => json(200, [{ id: 1 }]);
 /** A HEAD answer: headers, no body. */
-const head = (status: number, headers: HeadersInit = {}) => () =>
-  new Response(null, { status, headers });
+const head =
+  (status: number, headers: HeadersInit = {}) =>
+  () =>
+    new Response(null, { status, headers });
 
 function setUp(...answers: (() => Response)[]) {
   const api = fakeApi(...answers);
@@ -78,7 +82,10 @@ describe("a token on every call, and supabase-js's own headers never kept", () =
   it("sends the token as Authorization and apikey, overwriting whatever was set before", async () => {
     const { f, api } = setUp(ok);
     await f(TABLE, {
-      headers: { Authorization: "Bearer supabase-js-key", apikey: "supabase-js-key" },
+      headers: {
+        Authorization: "Bearer supabase-js-key",
+        apikey: "supabase-js-key",
+      },
     });
     expect(api.sent).toHaveLength(1);
     expect(api.sent[0].headers.get("authorization")).toBe("Bearer first-1");
@@ -158,14 +165,35 @@ describe("a token on every call, and supabase-js's own headers never kept", () =
 
 describe("only the Data API's address", () => {
   it.each([
-    ["Supabase Auth's path on the same host", "https://ep-test.apirest.example.test/app/auth/v1/user"],
-    ["Storage's", "https://ep-test.apirest.example.test/app/storage/v1/object/list/b"],
-    ["Edge Functions'", "https://ep-test.apirest.example.test/app/functions/v1/x"],
+    [
+      "Supabase Auth's path on the same host",
+      "https://ep-test.apirest.example.test/app/auth/v1/user",
+    ],
+    [
+      "Storage's",
+      "https://ep-test.apirest.example.test/app/storage/v1/object/list/b",
+    ],
+    [
+      "Edge Functions'",
+      "https://ep-test.apirest.example.test/app/functions/v1/x",
+    ],
     ["another host", "https://evil.example.test/app/rest/v1/vehicle_types"],
-    ["http in place of https", "http://ep-test.apirest.example.test/app/rest/v1/vehicle_types"],
-    ["another port", "https://ep-test.apirest.example.test:8443/app/rest/v1/vehicle_types"],
-    ["a path that only starts with the base", "https://ep-test.apirest.example.test/app/rest/v1evil/x"],
-    ["a path that climbs out of it", "https://ep-test.apirest.example.test/app/rest/v1/../../auth/v1/user"],
+    [
+      "http in place of https",
+      "http://ep-test.apirest.example.test/app/rest/v1/vehicle_types",
+    ],
+    [
+      "another port",
+      "https://ep-test.apirest.example.test:8443/app/rest/v1/vehicle_types",
+    ],
+    [
+      "a path that only starts with the base",
+      "https://ep-test.apirest.example.test/app/rest/v1evil/x",
+    ],
+    [
+      "a path that climbs out of it",
+      "https://ep-test.apirest.example.test/app/rest/v1/../../auth/v1/user",
+    ],
     ["not an address", "rest/v1/vehicle_types"],
   ])("refuses %s, sending nothing and asking for no token", async (_, url) => {
     const { f, api, t } = setUp(ok);
@@ -256,7 +284,10 @@ describe("the retry table: 401", () => {
   });
 
   it("HEAD 401: retried only when the answer carries its code (Proxy-Status); with none, never", async () => {
-    const carried = setUp(head(401, { "proxy-status": "PostgREST; error=PGRST303" }), ok);
+    const carried = setUp(
+      head(401, { "proxy-status": "PostgREST; error=PGRST303" }),
+      ok,
+    );
     await carried.f(TABLE, { method: "HEAD" });
     expect(carried.api.sent).toHaveLength(2);
 
@@ -265,7 +296,10 @@ describe("the retry table: 401", () => {
     expect(res.status).toBe(401);
     expect(bare.api.sent).toHaveLength(1);
 
-    const other = setUp(head(401, { "proxy-status": "PostgREST; error=PGRST302" }), ok);
+    const other = setUp(
+      head(401, { "proxy-status": "PostgREST; error=PGRST302" }),
+      ok,
+    );
     await other.f(TABLE, { method: "HEAD" });
     expect(other.api.sent).toHaveLength(1);
   });
@@ -278,7 +312,11 @@ describe("the retry table: 401", () => {
         c.close();
       },
     });
-    const res = await f(RPC, { method: "POST", body, duplex: "half" } as RequestInit);
+    const res = await f(RPC, {
+      method: "POST",
+      body,
+      duplex: "half",
+    } as RequestInit);
     expect(res.status).toBe(401);
     expect(api.sent).toHaveLength(1);
   });
@@ -302,7 +340,10 @@ describe("the retry table: 400", () => {
   );
 
   it("400 with no code and no JSON body on GET: sent once more", async () => {
-    const { f, api } = setUp(() => new Response("jwk not found", { status: 400 }), ok);
+    const { f, api } = setUp(
+      () => new Response("jwk not found", { status: 400 }),
+      ok,
+    );
     await f(TABLE);
     expect(api.sent).toHaveLength(2);
   });
@@ -324,7 +365,10 @@ describe("the retry table: 400", () => {
         method === "HEAD" ? head(400) : err(400, null, "jwk not found"),
         ok,
       );
-      await f(`${RPC}?a=1`, { method, body: method === "POST" ? "{}" : undefined });
+      await f(`${RPC}?a=1`, {
+        method,
+        body: method === "POST" ? "{}" : undefined,
+      });
       expect(api.sent).toHaveLength(1);
     },
   );
@@ -345,7 +389,10 @@ describe("the retry table: 400", () => {
   });
 
   it("HEAD 400 whose code the answer carries: never sent again", async () => {
-    const { f, api } = setUp(head(400, { "proxy-status": "PostgREST; error=PGRST100" }), ok);
+    const { f, api } = setUp(
+      head(400, { "proxy-status": "PostgREST; error=PGRST100" }),
+      ok,
+    );
     await f(TABLE, { method: "HEAD" });
     expect(api.sent).toHaveLength(1);
   });
@@ -367,7 +414,10 @@ describe("the retry table: everything else is never sent again", () => {
     [404, "GET"],
   ])("%i on %s", async (status, method) => {
     const { f, api } = setUp(err(status, null, "JWT expired"), ok);
-    const res = await f(TABLE, { method, body: method === "POST" ? "{}" : undefined });
+    const res = await f(TABLE, {
+      method,
+      body: method === "POST" ? "{}" : undefined,
+    });
     expect(res.status).toBe(status);
     expect(api.sent).toHaveLength(1);
   });
@@ -389,6 +439,9 @@ describe("the retry table: everything else is never sent again", () => {
   it("an answer that is not retried is handed back with its body still readable", async () => {
     const { f } = setUp(err(400, "PGRST100", "bad"));
     const res = await f(TABLE);
-    expect(await res.json()).toMatchObject({ code: "PGRST100", message: "bad" });
+    expect(await res.json()).toMatchObject({
+      code: "PGRST100",
+      message: "bad",
+    });
   });
 });

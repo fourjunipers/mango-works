@@ -8,12 +8,15 @@ export type Sent = { url: string; headers: Headers };
 
 export function recordFetch(): Sent[] {
   const sent: Sent[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    sent.push({ url: String(input), headers: new Headers(init?.headers) });
-    return new Response("[]", {
-      headers: { "content-type": "application/json" },
-    });
-  });
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: String(input), headers: new Headers(init?.headers) });
+      return new Response("[]", {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  );
   return sent;
 }
 
@@ -24,5 +27,7 @@ export const DATA_API = "https://ep-test.apirest.example.test/app/rest/v1";
 
 export function claimsOf(header: string | null): Record<string, unknown> {
   const token = (header ?? "").replace(/^Bearer /, "");
-  return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
+  return JSON.parse(
+    Buffer.from(token.split(".")[1] ?? "", "base64url").toString(),
+  );
 }

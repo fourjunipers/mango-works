@@ -36,24 +36,26 @@ type Options = {
 function settings(tokens: TokenSource, { url = dataApiUrl(), fetch }: Options) {
   if (!url.endsWith(REST))
     throw new Error("data path: the Data API's address must end in /rest/v1");
-  return {
-    base: url.slice(0, -REST.length),
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
+  const base = url.slice(0, -REST.length);
+  return [
+    base,
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: { fetch: dataApiFetch({ baseUrl: url, tokens, fetch }) },
     },
-    global: { fetch: dataApiFetch({ baseUrl: url, tokens, fetch }) },
-  };
+  ] as const;
 }
 
 /** A Neon-side client on the `public` schema. */
 export function dataApiClient(tokens: TokenSource, options: Options = {}) {
-  const { base, auth, global } = settings(tokens, options);
+  const [base, rest] = settings(tokens, options);
   return createClient<Database>(base, NO_KEY, {
+    ...rest,
     db: { retry: false },
-    auth,
-    global,
   });
 }
 
@@ -62,10 +64,9 @@ export function dataApiPlatformClient(
   tokens: TokenSource,
   options: Options = {},
 ) {
-  const { base, auth, global } = settings(tokens, options);
+  const [base, rest] = settings(tokens, options);
   return createClient<Database, "platform">(base, NO_KEY, {
+    ...rest,
     db: { schema: "platform", retry: false },
-    auth,
-    global,
   });
 }

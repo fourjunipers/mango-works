@@ -95,9 +95,7 @@ function within(input: unknown, base: Base): URL {
   return url;
 }
 
-async function tokenFrom(
-  get: () => string | Promise<string>,
-): Promise<string> {
+async function tokenFrom(get: () => string | Promise<string>): Promise<string> {
   const token = await get();
   if (typeof token !== "string" || token === "")
     throw new Error("data path: no token, so nothing is sent");
@@ -112,9 +110,7 @@ const resendable = (body: unknown) =>
 function proxyStatusCode(res: Response): string | null {
   const value = res.headers.get("proxy-status");
   if (!value) return null;
-  const m = /(?:^|;)[ \t]*error=("?)([A-Za-z0-9]+)\1[ \t]*(?:;|$)/.exec(
-    value,
-  );
+  const m = /(?:^|;)[ \t]*error=("?)([A-Za-z0-9]+)\1[ \t]*(?:;|$)/.exec(value);
   return m ? m[2] : null;
 }
 

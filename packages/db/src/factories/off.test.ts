@@ -49,7 +49,10 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON_KEY);
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY);
   // Set, so that a read of it would succeed and be counted.
-  vi.stubEnv("MW_DATA_API_URL", "https://ep-test.apirest.example.test/app/rest/v1");
+  vi.stubEnv(
+    "MW_DATA_API_URL",
+    "https://ep-test.apirest.example.test/app/rest/v1",
+  );
   sent = recordFetch();
 });
 afterEach(() => {
@@ -64,8 +67,16 @@ const FACTORIES = [
     async () => (await import("../platform-server")).createClient(),
     ANON_KEY,
   ],
-  ["public", async () => (await import("../public")).createPublicClient(), ANON_KEY],
-  ["admin", async () => (await import("../admin")).createAdminClient(), SERVICE_KEY],
+  [
+    "public",
+    async () => (await import("../public")).createPublicClient(),
+    ANON_KEY,
+  ],
+  [
+    "admin",
+    async () => (await import("../admin")).createAdminClient(),
+    SERVICE_KEY,
+  ],
 ] as const;
 
 describe.each([

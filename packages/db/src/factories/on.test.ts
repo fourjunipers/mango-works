@@ -58,8 +58,14 @@ type Queryable = {
 };
 
 const read = async (client: unknown) => {
-  await (client as Queryable).schema("public").from("vehicle_types").select("id");
-  await (client as Queryable).schema("public").from("vehicle_types").select("id");
+  await (client as Queryable)
+    .schema("public")
+    .from("vehicle_types")
+    .select("id");
+  await (client as Queryable)
+    .schema("public")
+    .from("vehicle_types")
+    .select("id");
 };
 
 describe("the Neon side, each factory", () => {
@@ -159,20 +165,25 @@ describe("the Neon side, each factory", () => {
   });
 });
 
-describe.each(["Better-Auth", "neon", "on"])("the switch set to %s", (value) => {
-  it("every factory refuses it, sending nothing", async () => {
-    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", value);
-    const refused = /NEXT_PUBLIC_MW_SIGN_IN must be/;
-    await expect(import("../server").then((m) => m.createClient())).rejects.toThrow(refused);
-    await expect(
-      import("../platform-server").then((m) => m.createClient()),
-    ).rejects.toThrow(refused);
-    await expect(
-      import("../public").then((m) => m.createPublicClient()),
-    ).rejects.toThrow(refused);
-    await expect(
-      import("../admin").then((m) => m.createAdminClient()),
-    ).rejects.toThrow(refused);
-    expect(sent).toHaveLength(0);
-  });
-});
+describe.each(["Better-Auth", "neon", "on"])(
+  "the switch set to %s",
+  (value) => {
+    it("every factory refuses it, sending nothing", async () => {
+      vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", value);
+      const refused = /NEXT_PUBLIC_MW_SIGN_IN must be/;
+      await expect(
+        import("../server").then((m) => m.createClient()),
+      ).rejects.toThrow(refused);
+      await expect(
+        import("../platform-server").then((m) => m.createClient()),
+      ).rejects.toThrow(refused);
+      await expect(
+        import("../public").then((m) => m.createPublicClient()),
+      ).rejects.toThrow(refused);
+      await expect(
+        import("../admin").then((m) => m.createAdminClient()),
+      ).rejects.toThrow(refused);
+      expect(sent).toHaveLength(0);
+    });
+  },
+);

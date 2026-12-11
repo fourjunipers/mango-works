@@ -327,7 +327,9 @@ describe("freshAnonToken(): the data path's retry drops the kept anon token (5.1
   it("whatever it is given at run time (typing is erased), it is still anon for 600 s", () => {
     const s = createSigner(key, { now: fixed() });
     const call = s.freshAnonToken as unknown as (...a: unknown[]) => string;
-    const { claims } = decode(call({ role: "service_role", sub: USER_ID }, 99_999));
+    const { claims } = decode(
+      call({ role: "service_role", sub: USER_ID }, 99_999),
+    );
     expect(claims.role).toBe("anon");
     expect(claims.sub).toBeUndefined();
     expect((claims.exp as number) - (claims.iat as number)).toBe(600);

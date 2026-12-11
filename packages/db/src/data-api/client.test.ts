@@ -74,32 +74,32 @@ const READS = [
   ],
 ] as const;
 
-describe.each(CLIENTS)("the %s client: supabase-js never sends again", (_, make) => {
-  describe.each(READS)("%s", (_, read) => {
-    it.each([
-      ["a 503", status(503)],
-      ["a 520", status(520)],
-      ["a rejected fetch", rejected],
-    ])(
-      "%s reaches the fetch exactly once",
-      async (_, answer) => {
-        const f = fake(answer);
-        const client = make(tokens(), {
-          url: URL_,
-          fetch: f.fetch,
-        }) as unknown as ReturnType<typeof dataApiClient>;
-        const res = await read(client);
-        expect(f.sent).toHaveLength(1);
-        expect(res.error).not.toBeNull();
-        expect(f.sent[0].headers.get("x-retry-count")).toBeNull();
-      },
-      20_000,
-    );
-  });
+describe.each(CLIENTS)(
+  "the %s client: supabase-js never sends again",
+  (_, make) => {
+    describe.each(READS)("%s", (_, read) => {
+      it.each([
+        ["a 503", status(503)],
+        ["a 520", status(520)],
+        ["a rejected fetch", rejected],
+      ])(
+        "%s reaches the fetch exactly once",
+        async (_, answer) => {
+          const f = fake(answer);
+          const client = make(tokens(), {
+            url: URL_,
+            fetch: f.fetch,
+          }) as unknown as ReturnType<typeof dataApiClient>;
+          const res = await read(client);
+          expect(f.sent).toHaveLength(1);
+          expect(res.error).not.toBeNull();
+          expect(f.sent[0].headers.get("x-retry-count")).toBeNull();
+        },
+        20_000,
+      );
+    });
 
-  it(
-    "the fetch's own \"no token\" throw reaches the fetch zero times and is not asked again",
-    async () => {
+    it('the fetch\'s own "no token" throw reaches the fetch zero times and is not asked again', async () => {
       const f = fake(rows);
       let asked = 0;
       const client = make(
@@ -112,14 +112,16 @@ describe.each(CLIENTS)("the %s client: supabase-js never sends again", (_, make)
         },
         { url: URL_, fetch: f.fetch },
       ) as unknown as ReturnType<typeof dataApiClient>;
-      const res = await client.schema("public").from("vehicle_types").select("id");
+      const res = await client
+        .schema("public")
+        .from("vehicle_types")
+        .select("id");
       expect(f.sent).toHaveLength(0);
       expect(asked).toBe(1);
       expect(res.error?.message).toMatch(/MW_JWT_PRIVATE_KEY is not set/);
-    },
-    20_000,
-  );
-});
+    }, 20_000);
+  },
+);
 
 describe.each(CLIENTS)("the %s client: headers and addresses", (_, make) => {
   it("Authorization and apikey are the signer's token, whatever supabase-js or the caller set", async () => {
@@ -149,9 +151,10 @@ describe.each(CLIENTS)("the %s client: headers and addresses", (_, make) => {
   it("the token is asked for on every call", async () => {
     const f = fake(rows);
     const t = tokens();
-    const client = make(t, { url: URL_, fetch: f.fetch }) as unknown as ReturnType<
-      typeof dataApiClient
-    >;
+    const client = make(t, {
+      url: URL_,
+      fetch: f.fetch,
+    }) as unknown as ReturnType<typeof dataApiClient>;
     for (let i = 0; i < 3; i++)
       await client.schema("public").from("vehicle_types").select("id");
     expect(t.asked).toBe(3);
@@ -160,11 +163,14 @@ describe.each(CLIENTS)("the %s client: headers and addresses", (_, make) => {
   it(".auth, .storage and .functions send nothing through it", async () => {
     const f = fake(rows);
     const t = tokens();
-    const client = make(t, { url: URL_, fetch: f.fetch }) as unknown as ReturnType<
-      typeof dataApiClient
-    >;
+    const client = make(t, {
+      url: URL_,
+      fetch: f.fetch,
+    }) as unknown as ReturnType<typeof dataApiClient>;
     // eslint-disable-next-line no-restricted-properties -- the test of the refusal itself
-    const user = await client.auth.getUser("a.b.c").catch((e: unknown) => ({ error: e }));
+    const user = await client.auth
+      .getUser("a.b.c")
+      .catch((e: unknown) => ({ error: e }));
     expect(user.error).toBeTruthy();
     const listed = await client.storage.from("photos").list("x");
     expect(listed.error).toBeTruthy();
