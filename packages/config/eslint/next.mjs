@@ -8,6 +8,7 @@ import {
   singleRowRule,
   supabasePatterns,
 } from "./boundaries.mjs";
+import { signerRuleBlock } from "./signer.mjs";
 
 /**
  * ESLint for a Next.js app in apps/<app>. Spread it into the app's
@@ -35,6 +36,9 @@ export function nextApp(app, { supabaseAllowed = [], authAllowed = [] } = {}) {
         "no-restricted-properties": restrictedPropertiesRule,
       },
     },
+    // The signing key and signing stay in packages/db's signer (signer.mjs),
+    // with no per-app exception.
+    signerRuleBlock,
     ...(authAllowed.length
       ? [
           {

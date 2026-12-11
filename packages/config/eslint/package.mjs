@@ -5,6 +5,7 @@ import {
   pureCorePatterns,
   restrictedPropertiesRule,
 } from "./boundaries.mjs";
+import { signerRuleBlock } from "./signer.mjs";
 
 /**
  * ESLint for a shared package in packages/<name>. TypeScript rules only, no
@@ -12,6 +13,8 @@ import {
  * imports (packages/core). `.single()` and `.maybeSingle()` are refused
  * (`singleRowRule`), and so is any `.auth` (`authProperty`: sign-in goes
  * through @mango/db/auth); packages/db narrows both (its eslint.config.mjs).
+ * `mango/signer-only` keeps the signing key and signing in the signer
+ * (signer.mjs); packages/db turns its parts off where they belong.
  */
 export function sharedPackage({ pure = false } = {}) {
   return [
@@ -31,5 +34,6 @@ export function sharedPackage({ pure = false } = {}) {
         "no-restricted-properties": restrictedPropertiesRule,
       },
     },
+    signerRuleBlock,
   ];
 }

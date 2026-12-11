@@ -31,11 +31,15 @@ function allowed(address: string): URL {
   }
   if (url.protocol === "https:") return url;
   if (url.protocol === "http:" && LOOPBACK.test(url.hostname)) return url;
-  throw new Error(`${url.origin} is not https: Neon reads the key set over https`);
+  throw new Error(
+    `${url.origin} is not https: Neon reads the key set over https`,
+  );
 }
 
 const printable = (kid: unknown) =>
-  typeof kid === "string" && KID_PATTERN.test(kid) ? kid : "(a kid that is not printable)";
+  typeof kid === "string" && KID_PATTERN.test(kid)
+    ? kid
+    : "(a kid that is not printable)";
 
 async function checkOne(url: URL, fetchFn: typeof fetch): Promise<Checked> {
   const at = url.href;
@@ -48,11 +52,16 @@ async function checkOne(url: URL, fetchFn: typeof fetch): Promise<Checked> {
     });
   } catch (error) {
     const e = error as { cause?: { code?: string }; name?: string };
-    return { ok: false, keys: null, line: `${at}: no answer (${e.cause?.code ?? e.name ?? "error"})` };
+    return {
+      ok: false,
+      keys: null,
+      line: `${at}: no answer (${e.cause?.code ?? e.name ?? "error"})`,
+    };
   }
   const redirect = (res.status >= 300 && res.status < 400) || res.redirected;
   const head = `${at}: status ${res.status}, redirect: ${redirect ? "yes" : "no"}`;
-  if (redirect || res.status !== 200) return { ok: false, keys: null, line: head };
+  if (redirect || res.status !== 200)
+    return { ok: false, keys: null, line: head };
 
   let body: unknown;
   try {
@@ -63,7 +72,9 @@ async function checkOne(url: URL, fetchFn: typeof fetch): Promise<Checked> {
   const list = (body as { keys?: unknown })?.keys;
   if (!Array.isArray(list) || list.length === 0)
     return { ok: false, keys: null, line: `${head}, not a key set (no keys)` };
-  const privatePart = list.some((k) => typeof k === "object" && k !== null && "d" in k);
+  const privatePart = list.some(
+    (k) => typeof k === "object" && k !== null && "d" in k,
+  );
   const keys: Key[] = list.map((k) => ({
     kid: String((k as Key)?.kid),
     x: String((k as Key)?.x),
@@ -91,7 +102,9 @@ export async function checkAddresses(
   fetchFn: typeof fetch = fetch,
 ): Promise<{ ok: boolean; lines: string[] }> {
   if (addresses.length !== 2)
-    throw new Error("give the two addresses registered with Neon (platform, Moto Mangos)");
+    throw new Error(
+      "give the two addresses registered with Neon (platform, Moto Mangos)",
+    );
   const urls = addresses.map(allowed);
   const results = await Promise.all(urls.map((u) => checkOne(u, fetchFn)));
   const lines = results.map((r) => r.line);
@@ -110,7 +123,9 @@ if (import.meta.main) {
     console.log(ok ? "result: ok" : "result: NOT ok");
     process.exitCode = ok ? 0 : 1;
   } catch (error) {
-    console.error(`usage: node packages/db/jwks/check-addresses.mts <address> <address> (${(error as Error).message})`);
+    console.error(
+      `usage: node packages/db/jwks/check-addresses.mts <address> <address> (${(error as Error).message})`,
+    );
     process.exitCode = 2;
   }
 }

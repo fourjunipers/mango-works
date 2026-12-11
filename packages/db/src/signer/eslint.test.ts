@@ -34,56 +34,106 @@ async function hits(eslint: ESLint, code: string, filePath: string) {
 const READS = {
   member: "export const k = process.env.MW_JWT_PRIVATE_KEY;\n",
   computed: 'export const k = process.env["MW_JWT_PRIVATE_KEY"];\n',
-  destructured: "const { MW_JWT_PRIVATE_KEY } = process.env;\nexport const k = MW_JWT_PRIVATE_KEY;\n",
+  destructured:
+    "const { MW_JWT_PRIVATE_KEY } = process.env;\nexport const k = MW_JWT_PRIVATE_KEY;\n",
   jwks: "export const k = process.env.MW_JWKS;\n",
-  jwksComputed: "const name = 'MW_JWKS';\nexport const k = process.env[name];\n",
+  jwksComputed:
+    "const name = 'MW_JWKS';\nexport const k = process.env[name];\n",
 };
 
 const SIGNING = {
-  createSign: 'import { createSign } from "node:crypto";\nexport const s = createSign;\n',
+  createSign:
+    'import { createSign } from "node:crypto";\nexport const s = createSign;\n',
   sign: 'import { sign } from "crypto";\nexport const s = sign;\n',
-  createPrivateKey: 'import { createPrivateKey } from "node:crypto";\nexport const s = createPrivateKey;\n',
-  generateKeyPairSync: 'import { generateKeyPairSync } from "node:crypto";\nexport const s = generateKeyPairSync;\n',
-  namespace: 'import * as c from "node:crypto";\nexport const s = c.createSign;\n',
+  createPrivateKey:
+    'import { createPrivateKey } from "node:crypto";\nexport const s = createPrivateKey;\n',
+  generateKeyPairSync:
+    'import { generateKeyPairSync } from "node:crypto";\nexport const s = generateKeyPairSync;\n',
+  namespace:
+    'import * as c from "node:crypto";\nexport const s = c.createSign;\n',
   defaultImport: 'import c from "node:crypto";\nexport const s = c.sign;\n',
-  require: 'const c = require("node:crypto");\nexport const s = c.createSign;\n',
+  require:
+    'const c = require("node:crypto");\nexport const s = c.createSign;\n',
   subtle: "export const s = crypto.subtle;\n",
-  webcrypto: 'import { webcrypto } from "node:crypto";\nexport const s = webcrypto;\n',
+  webcrypto:
+    'import { webcrypto } from "node:crypto";\nexport const s = webcrypto;\n',
 };
 
 describe("the key's variables are read only in the signer", () => {
-  it.each(Object.entries(READS))("%s: allowed in packages/db/src/signer", async (_, code) => {
-    expect(await hits(db, code, "src/signer/index.ts")).toEqual([]);
-    expect(await hits(db, code, "src/signer/keys.ts")).toEqual([]);
-  }, 60_000);
+  it.each(Object.entries(READS))(
+    "%s: allowed in packages/db/src/signer",
+    async (_, code) => {
+      expect(await hits(db, code, "src/signer/index.ts")).toEqual([]);
+      expect(await hits(db, code, "src/signer/keys.ts")).toEqual([]);
+    },
+    60_000,
+  );
 
-  it.each(Object.entries(READS))("%s: refused everywhere else", async (_, code) => {
-    expect((await hits(db, code, "src/admin.ts")).length).toBeGreaterThan(0);
-    expect((await hits(db, code, "src/auth/server.ts")).length).toBeGreaterThan(0);
-    expect((await hits(db, code, "testing/stack.mts")).length).toBeGreaterThan(0);
-    expect((await hits(db, code, "testing/forge.mts")).length).toBeGreaterThan(0);
-    expect((await hits(db, code, "jwks/write.mts")).length).toBeGreaterThan(0);
-    expect((await hits(booking, code, "src/probe.ts")).length).toBeGreaterThan(0);
-    expect((await hits(platform, code, "lib/probe.ts")).length).toBeGreaterThan(0);
-    expect((await hits(platform, code, "scripts/seed.mts")).length).toBeGreaterThan(0);
-    expect((await hits(marketplace, code, "lib/probe.ts")).length).toBeGreaterThan(0);
-  }, 120_000);
+  it.each(Object.entries(READS))(
+    "%s: refused everywhere else",
+    async (_, code) => {
+      expect((await hits(db, code, "src/admin.ts")).length).toBeGreaterThan(0);
+      expect(
+        (await hits(db, code, "src/auth/server.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(db, code, "testing/stack.mts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(db, code, "testing/forge.mts")).length,
+      ).toBeGreaterThan(0);
+      expect((await hits(db, code, "jwks/write.mts")).length).toBeGreaterThan(
+        0,
+      );
+      expect(
+        (await hits(booking, code, "src/probe.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(platform, code, "lib/probe.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(platform, code, "scripts/seed.mts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(marketplace, code, "lib/probe.ts")).length,
+      ).toBeGreaterThan(0);
+    },
+    120_000,
+  );
 });
 
 describe("node:crypto's signing is used only in the signer and the test helper", () => {
-  it.each(Object.entries(SIGNING))("%s: allowed in the signer and testing/forge.mts", async (_, code) => {
-    expect(await hits(db, code, "src/signer/core.ts")).toEqual([]);
-    expect(await hits(db, code, "testing/forge.mts")).toEqual([]);
-  }, 60_000);
+  it.each(Object.entries(SIGNING))(
+    "%s: allowed in the signer and testing/forge.mts",
+    async (_, code) => {
+      expect(await hits(db, code, "src/signer/core.ts")).toEqual([]);
+      expect(await hits(db, code, "testing/forge.mts")).toEqual([]);
+    },
+    60_000,
+  );
 
-  it.each(Object.entries(SIGNING))("%s: refused everywhere else", async (_, code) => {
-    expect((await hits(db, code, "src/admin.ts")).length).toBeGreaterThan(0);
-    expect((await hits(db, code, "testing/stack.mts")).length).toBeGreaterThan(0);
-    expect((await hits(db, code, "jwks/write.mts")).length).toBeGreaterThan(0);
-    expect((await hits(booking, code, "src/probe.ts")).length).toBeGreaterThan(0);
-    expect((await hits(platform, code, "lib/probe.ts")).length).toBeGreaterThan(0);
-    expect((await hits(marketplace, code, "app/api/probe/route.ts")).length).toBeGreaterThan(0);
-  }, 120_000);
+  it.each(Object.entries(SIGNING))(
+    "%s: refused everywhere else",
+    async (_, code) => {
+      expect((await hits(db, code, "src/admin.ts")).length).toBeGreaterThan(0);
+      expect(
+        (await hits(db, code, "testing/stack.mts")).length,
+      ).toBeGreaterThan(0);
+      expect((await hits(db, code, "jwks/write.mts")).length).toBeGreaterThan(
+        0,
+      );
+      expect(
+        (await hits(booking, code, "src/probe.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(platform, code, "lib/probe.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(marketplace, code, "app/api/probe/route.ts")).length,
+      ).toBeGreaterThan(0);
+    },
+    120_000,
+  );
 
   it("leaves the rest of node:crypto alone (randomUUID, createHash, timingSafeEqual)", async () => {
     const code =
@@ -100,21 +150,37 @@ describe("no app or other package can import the any-claims helper", () => {
     'export const f = import("@mango/db/testing/forge.mts");\n',
   ];
 
-  it.each(imports)("refused in the apps and in booking: %s", async (code) => {
-    expect((await hits(platform, code, "tests/probe.test.ts")).length).toBeGreaterThan(0);
-    expect((await hits(platform, code, "lib/probe.ts")).length).toBeGreaterThan(0);
-    expect((await hits(marketplace, code, "tests/probe.test.ts")).length).toBeGreaterThan(0);
-    expect((await hits(booking, code, "src/probe.ts")).length).toBeGreaterThan(0);
-  }, 120_000);
+  it.each(imports)(
+    "refused in the apps and in booking: %s",
+    async (code) => {
+      expect(
+        (await hits(platform, code, "tests/probe.test.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(platform, code, "lib/probe.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(marketplace, code, "tests/probe.test.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(booking, code, "src/probe.ts")).length,
+      ).toBeGreaterThan(0);
+    },
+    120_000,
+  );
 
   it("refused in packages/db outside its tests and testing/ (the signer, the factories)", async () => {
-    const code = 'import { forgeToken } from "../../testing/forge.mts";\nexport const f = forgeToken;\n';
-    expect((await hits(db, code, "src/signer/index.ts")).length).toBeGreaterThan(0);
+    const code =
+      'import { forgeToken } from "../../testing/forge.mts";\nexport const f = forgeToken;\n';
+    expect(
+      (await hits(db, code, "src/signer/index.ts")).length,
+    ).toBeGreaterThan(0);
     expect((await hits(db, code, "src/admin.ts")).length).toBeGreaterThan(0);
   }, 60_000);
 
   it("allowed for packages/db's own stack tests", async () => {
-    const code = 'import { forgeToken } from "../testing/forge.mts";\nexport const f = forgeToken;\n';
+    const code =
+      'import { forgeToken } from "../testing/forge.mts";\nexport const f = forgeToken;\n';
     expect(await hits(db, code, "stack/forgeries.stack.test.mts")).toEqual([]);
   }, 60_000);
 });

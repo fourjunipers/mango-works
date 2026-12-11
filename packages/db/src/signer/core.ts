@@ -68,11 +68,15 @@ export function createSigner(
   const header = b64url({ alg: "ES256", kid });
   const seconds = () => Math.floor(now() / 1000);
 
-  function sign(role: Role, sub: string | undefined): { token: string; exp: number } {
+  function sign(
+    role: Role,
+    sub: string | undefined,
+  ): { token: string; exp: number } {
     const life = LIFETIME[role];
     const iat = seconds();
     const exp = iat + life;
-    const claims = sub === undefined ? { role, iat, exp } : { role, sub, iat, exp };
+    const claims =
+      sub === undefined ? { role, iat, exp } : { role, sub, iat, exp };
     const body = b64url(claims);
     const signature = createSign("SHA256")
       .update(`${header}.${body}`)
@@ -81,13 +85,17 @@ export function createSigner(
     // The last check before anything leaves: exp is never further ahead
     // than the token's life, by the clock as it reads now.
     if (exp - seconds() > life)
-      throw new Error(`signer: the ${role} token's exp is further ahead than its lifetime`);
+      throw new Error(
+        `signer: the ${role} token's exp is further ahead than its lifetime`,
+      );
     return { token: `${header}.${body}.${signature}`, exp };
   }
 
   function userId(session: CheckedSession): string {
     if (!isCheckedSession(session))
-      throw new Error("signer: a user token needs the sign-in helper's checked session");
+      throw new Error(
+        "signer: a user token needs the sign-in helper's checked session",
+      );
     if (!UUID.test(session.id))
       throw new Error("signer: the checked session's user id is not a uuid");
     return session.id;

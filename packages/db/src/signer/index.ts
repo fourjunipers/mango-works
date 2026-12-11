@@ -20,7 +20,8 @@ let signer: Signer | null = null;
 function site(): Signer {
   if (signer) return signer;
   const key = readSigningKey();
-  if (key.state === "absent") throw new Error("signer: MW_JWT_PRIVATE_KEY is not set");
+  if (key.state === "absent")
+    throw new Error("signer: MW_JWT_PRIVATE_KEY is not set");
   if (key.state === "invalid")
     throw new Error(
       "signer: MW_JWT_PRIVATE_KEY is not a valid P-256 private JWK with a kid",

@@ -47,7 +47,8 @@ function ignore(env: Record<string, string>) {
   const r = spawnSync("bash", [SCRIPT], {
     cwd: repo,
     encoding: "utf8",
-    env: { PATH: process.env.PATH, ...env },
+    // Only PATH and the variables under test (Next types NODE_ENV as required).
+    env: { PATH: process.env.PATH ?? "", ...env } as unknown as NodeJS.ProcessEnv,
   });
   return r.status;
 }

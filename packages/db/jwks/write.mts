@@ -34,7 +34,8 @@ import {
 
 export const JWKS_FOLDER = [".well-known", "jwks"] as const;
 
-export type WriteResult = { ok: true; files: string[] } | { ok: false; reason: string };
+export type WriteResult =
+  { ok: true; files: string[] } | { ok: false; reason: string };
 
 export function writeJwks({
   env,
@@ -53,7 +54,11 @@ export function writeJwks({
   const key = readSigningKey(env);
 
   if (key.state === "invalid")
-    return { ok: false, reason: "MW_JWT_PRIVATE_KEY is set but is not a valid P-256 private JWK with a kid" };
+    return {
+      ok: false,
+      reason:
+        "MW_JWT_PRIVATE_KEY is set but is not a valid P-256 private JWK with a kid",
+    };
 
   if (set.state === "absent") {
     if (key.state === "ok")
@@ -61,16 +66,24 @@ export function writeJwks({
         ok: false,
         reason: `MW_JWT_PRIVATE_KEY is set (kid ${key.key.kid}) but MW_JWKS is not, so its public half is in no served file`,
       };
-    log("jwks: warning: MW_JWKS is not set, so no public key file is written (allowed only while the Neon switch is off)");
+    log(
+      "jwks: warning: MW_JWKS is not set, so no public key file is written (allowed only while the Neon switch is off)",
+    );
     return { ok: true, files: [] };
   }
 
-  if (set.state === "invalid") return { ok: false, reason: `${set.reason}: the build is refused` };
+  if (set.state === "invalid")
+    return { ok: false, reason: `${set.reason}: the build is refused` };
 
-  const sets: KeySet[] = [set.value, ...(set.value.previous ? [set.value.previous] : [])];
+  const sets: KeySet[] = [
+    set.value,
+    ...(set.value.previous ? [set.value.previous] : []),
+  ];
 
   if (key.state === "ok") {
-    const served = sets.some((s) => s.keys.some((k) => sameKey(k, key.key.publicJwk)));
+    const served = sets.some((s) =>
+      s.keys.some((k) => sameKey(k, key.key.publicJwk)),
+    );
     if (!served)
       return {
         ok: false,
@@ -85,7 +98,10 @@ export function writeJwks({
     writeFileSync(join(folder, name), jwksFileText(s));
     files.push(name);
   }
-  const signing = key.state === "ok" ? `; this build signs with ${key.key.kid}` : "; no private key in this build";
+  const signing =
+    key.state === "ok"
+      ? `; this build signs with ${key.key.kid}`
+      : "; no private key in this build";
   log(
     `jwks: wrote ${sets.map((s) => `/.well-known/jwks/${s.version}.json (${s.keys.length} key${s.keys.length === 1 ? "" : "s"}: ${s.keys.map((k) => k.kid).join(", ")})`).join(" and ")}${signing}`,
   );

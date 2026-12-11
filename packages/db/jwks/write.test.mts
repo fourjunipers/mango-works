@@ -154,7 +154,10 @@ describe("each file serves exactly the keys in its variable", () => {
       MW_JWKS: JSON.stringify({ version: "v1", keys: [bare] }),
     });
     expect(result.ok).toBe(true);
-    expect(served(pub, "v1").keys[0]).toMatchObject({ alg: "ES256", use: "sig" });
+    expect(served(pub, "v1").keys[0]).toMatchObject({
+      alg: "ES256",
+      use: "sig",
+    });
   });
 });
 
@@ -201,7 +204,10 @@ describe("the build is refused if the variable does not parse", () => {
     ["a version with a capital or dot", variable(set("V1.x", A))],
     ["no keys member", JSON.stringify({ version: "v1" })],
     ["an empty set", JSON.stringify({ version: "v1", keys: [] })],
-    ["an unknown top-level member", JSON.stringify({ ...set("v1", A), extra: 1 })],
+    [
+      "an unknown top-level member",
+      JSON.stringify({ ...set("v1", A), extra: 1 }),
+    ],
     [
       "a key with a private part",
       JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, d: A.d }] }),
@@ -227,25 +233,72 @@ describe("the build is refused if the variable does not parse", () => {
         keys: [A.publicJwk, { ...B.publicJwk, kid: A.kid }],
       }),
     ],
-    ["an RSA key", JSON.stringify({ version: "v1", keys: [{ kty: "RSA", kid: "r", n: "x", e: "AQAB" }] })],
-    ["another curve", JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, crv: "P-384" }] })],
-    ["another alg", JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, alg: "HS256" }] })],
-    ["use enc", JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, use: "enc" }] })],
-    ["a point not on the curve", JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, y: A.publicJwk.x }] })],
-    ["an unknown key member", JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, x5u: "https://x" }] })],
-    ["a previous set with no version", JSON.stringify({ ...set("v2", B), previous: { keys: [A.publicJwk] } })],
-    ["an unknown member in previous", JSON.stringify({ ...set("v2", B), previous: { ...set("v1", A), more: [] } })],
+    [
+      "an RSA key",
+      JSON.stringify({
+        version: "v1",
+        keys: [{ kty: "RSA", kid: "r", n: "x", e: "AQAB" }],
+      }),
+    ],
+    [
+      "another curve",
+      JSON.stringify({
+        version: "v1",
+        keys: [{ ...A.publicJwk, crv: "P-384" }],
+      }),
+    ],
+    [
+      "another alg",
+      JSON.stringify({
+        version: "v1",
+        keys: [{ ...A.publicJwk, alg: "HS256" }],
+      }),
+    ],
+    [
+      "use enc",
+      JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, use: "enc" }] }),
+    ],
+    [
+      "a point not on the curve",
+      JSON.stringify({
+        version: "v1",
+        keys: [{ ...A.publicJwk, y: A.publicJwk.x }],
+      }),
+    ],
+    [
+      "an unknown key member",
+      JSON.stringify({
+        version: "v1",
+        keys: [{ ...A.publicJwk, x5u: "https://x" }],
+      }),
+    ],
+    [
+      "a previous set with no version",
+      JSON.stringify({ ...set("v2", B), previous: { keys: [A.publicJwk] } }),
+    ],
+    [
+      "an unknown member in previous",
+      JSON.stringify({
+        ...set("v2", B),
+        previous: { ...set("v1", A), more: [] },
+      }),
+    ],
   ];
 
   it.each(bad)("%s: refused, no key file written", (_, value) => {
     const { pub, result, text } = run({ MW_JWKS: value });
     expect(result.ok).toBe(false);
-    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual([]);
+    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual(
+      [],
+    );
     if (!result.ok) expectNoSecret(result.reason + text, A, B);
   });
 
   it("the reason never repeats the variable's text", () => {
-    const value = JSON.stringify({ version: "v1", keys: [{ ...A.publicJwk, d: A.d }] });
+    const value = JSON.stringify({
+      version: "v1",
+      keys: [{ ...A.publicJwk, d: A.d }],
+    });
     const { result, text } = run({ MW_JWKS: value });
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -279,12 +332,17 @@ describe("the private key's public half must be in a file this build serves", ()
       MW_JWT_PRIVATE_KEY: C.privateText,
     });
     expect(result.ok).toBe(false);
-    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual([]);
+    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual(
+      [],
+    );
     if (!result.ok) expectNoSecret(result.reason + text, A, B, C);
   });
 
   it("its kid served but with other key material: refused", () => {
-    const relabelled = JSON.stringify({ ...JSON.parse(C.privateText), kid: A.kid });
+    const relabelled = JSON.stringify({
+      ...JSON.parse(C.privateText),
+      kid: A.kid,
+    });
     const { result, text } = run({
       MW_JWKS: variable(set("v1", A)),
       MW_JWT_PRIVATE_KEY: relabelled,
@@ -294,7 +352,10 @@ describe("the private key's public half must be in a file this build serves", ()
   });
 
   it("its key material served but under another kid: refused", () => {
-    const relabelled = JSON.stringify({ ...JSON.parse(A.privateText), kid: "local-2026-12-z" });
+    const relabelled = JSON.stringify({
+      ...JSON.parse(A.privateText),
+      kid: "local-2026-12-z",
+    });
     const { result } = run({
       MW_JWKS: variable(set("v1", A)),
       MW_JWT_PRIVATE_KEY: relabelled,
@@ -304,19 +365,25 @@ describe("the private key's public half must be in a file this build serves", ()
 
   it.each([
     ["not JSON", "SECRET{"],
-    ["no kid", JSON.stringify({ ...JSON.parse(A.privateText), kid: undefined })],
+    [
+      "no kid",
+      JSON.stringify({ ...JSON.parse(A.privateText), kid: undefined }),
+    ],
     ["no private part", JSON.stringify(A.publicJwk)],
-  ])("a private key that does not parse (%s): refused, never repeated", (_, value) => {
-    const { result, text } = run({
-      MW_JWKS: variable(set("v1", A)),
-      MW_JWT_PRIVATE_KEY: value,
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect((result.reason + text).includes(value)).toBe(false);
-      expectNoSecret(result.reason + text, A);
-    }
-  });
+  ])(
+    "a private key that does not parse (%s): refused, never repeated",
+    (_, value) => {
+      const { result, text } = run({
+        MW_JWKS: variable(set("v1", A)),
+        MW_JWT_PRIVATE_KEY: value,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect((result.reason + text).includes(value)).toBe(false);
+        expectNoSecret(result.reason + text, A);
+      }
+    },
+  );
 
   it("no private key at all with a set served: built (a rotation's first deploy)", () => {
     const { result } = run({ MW_JWKS: variable(set("v1", A, B)) });
@@ -328,7 +395,9 @@ describe("MW_JWKS absent entirely (Mark, 11 Dec 2026, Neon switch off)", () => {
   it("the build passes, writes no key file and logs one warning line", () => {
     const { pub, result, lines } = run({});
     expect(result.ok).toBe(true);
-    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual([]);
+    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual(
+      [],
+    );
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/warning/i);
     expect(lines[0]).toMatch(/MW_JWKS/);
@@ -340,7 +409,9 @@ describe("MW_JWKS absent entirely (Mark, 11 Dec 2026, Neon switch off)", () => {
     writeFileSync(join(jwksDir(pub), "v0.json"), '{"keys":[]}');
     const result = writeJwks({ env: {}, publicDir: pub, log: () => {} });
     expect(result.ok).toBe(true);
-    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual([]);
+    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual(
+      [],
+    );
   });
 
   it("but with a private key present: refused (its public half is in no served file)", () => {

@@ -42,14 +42,20 @@ describe("@mango/db/signer", () => {
     const entry = await freshEntry();
     expect(entry.signingKid()).toBe("local-2026-12-entry");
     const header = JSON.parse(
-      Buffer.from(entry.serviceRoleToken().split(".")[0], "base64url").toString(),
+      Buffer.from(
+        entry.serviceRoleToken().split(".")[0],
+        "base64url",
+      ).toString(),
     );
     expect(header.kid).toBe("local-2026-12-entry");
     // After resetModules the entry has its own copy of src/auth/checked: a
     // session marked by another copy is (rightly) not checked for it.
     const { checkedSession } = await import("../auth/checked");
     const user = entry.userToken(
-      checkedSession({ id: "7579f090-d377-45d0-9ccf-a5a30d15980b", email: null }),
+      checkedSession({
+        id: "7579f090-d377-45d0-9ccf-a5a30d15980b",
+        email: null,
+      }),
     );
     expect(user.split(".")).toHaveLength(3);
   });
@@ -57,7 +63,9 @@ describe("@mango/db/signer", () => {
   it("refuses when the variable is not set", async () => {
     vi.stubEnv("MW_JWT_PRIVATE_KEY", undefined);
     const entry = await freshEntry();
-    expect(() => entry.serviceRoleToken()).toThrow(/MW_JWT_PRIVATE_KEY is not set/);
+    expect(() => entry.serviceRoleToken()).toThrow(
+      /MW_JWT_PRIVATE_KEY is not set/,
+    );
   });
 
   it.each([
@@ -71,17 +79,20 @@ describe("@mango/db/signer", () => {
         return JSON.stringify({ ...t, x: t.x, note: "SECRET-MARKER" });
       })(),
     ],
-  ])("refuses a value that does not parse (%s), never repeating it", async (_, value) => {
-    vi.stubEnv("MW_JWT_PRIVATE_KEY", value);
-    const entry = await freshEntry();
-    let message = "";
-    try {
-      entry.anonToken();
-    } catch (error) {
-      message = String((error as Error).message);
-    }
-    expect(message).toMatch(/MW_JWT_PRIVATE_KEY is not a valid/);
-    expect(message.includes("SECRET-MARKER")).toBe(false);
-    expect(message.includes(value)).toBe(false);
-  });
+  ])(
+    "refuses a value that does not parse (%s), never repeating it",
+    async (_, value) => {
+      vi.stubEnv("MW_JWT_PRIVATE_KEY", value);
+      const entry = await freshEntry();
+      let message = "";
+      try {
+        entry.anonToken();
+      } catch (error) {
+        message = String((error as Error).message);
+      }
+      expect(message).toMatch(/MW_JWT_PRIVATE_KEY is not a valid/);
+      expect(message.includes("SECRET-MARKER")).toBe(false);
+      expect(message.includes(value)).toBe(false);
+    },
+  );
 });

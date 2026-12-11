@@ -35,12 +35,25 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function runScript(script: string, args: string[], env: NodeJS.ProcessEnv = {}, cwd = tempDir()) {
-  const r = spawnSync(process.execPath, [...NODE_FLAGS, join(HERE, script), ...args], {
-    cwd,
-    encoding: "utf8",
-    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env },
-  });
+function runScript(
+  script: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = {},
+  cwd = tempDir(),
+) {
+  const r = spawnSync(
+    process.execPath,
+    [...NODE_FLAGS, join(HERE, script), ...args],
+    {
+      cwd,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        ...env,
+      },
+    },
+  );
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, cwd };
 }
 
@@ -52,10 +65,14 @@ const jsonLines = (text: string) =>
 
 describe("new-key-pair.mts", () => {
   it("prints a private JWK with its kid and the matching public JWK", () => {
-    const { status, stdout } = runScript("new-key-pair.mts", ["staging-2026-12"]);
+    const { status, stdout } = runScript("new-key-pair.mts", [
+      "staging-2026-12",
+    ]);
     expect(status).toBe(0);
     const [priv, pub] = jsonLines(stdout);
-    expect(typeof priv.d === "string" && (priv.d as string).length > 0).toBe(true);
+    expect(typeof priv.d === "string" && (priv.d as string).length > 0).toBe(
+      true,
+    );
     expect(priv.kid).toBe("staging-2026-12");
     expect(priv.kty).toBe("EC");
     expect(priv.crv).toBe("P-256");
@@ -94,7 +111,15 @@ describe("write-cli.mts, the apps' prebuild", () => {
   const key = () => {
     const { publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const p = publicKey.export({ format: "jwk" });
-    return { kty: p.kty, crv: p.crv, x: p.x, y: p.y, kid: "local-k", alg: "ES256", use: "sig" };
+    return {
+      kty: p.kty,
+      crv: p.crv,
+      x: p.x,
+      y: p.y,
+      kid: "local-k",
+      alg: "ES256",
+      use: "sig",
+    };
   };
 
   it("writes the files and exits 0", () => {
@@ -130,12 +155,24 @@ describe("write-cli.mts, the apps' prebuild", () => {
 });
 
 describe("check-addresses.mts", () => {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const { publicKey, privateKey } = generateKeyPairSync("ec", {
+    namedCurve: "P-256",
+  });
   const pub = publicKey.export({ format: "jwk" });
   const priv = privateKey.export({ format: "jwk" });
-  const A = { kty: "EC", crv: "P-256", x: pub.x, y: pub.y, kid: "local-a", alg: "ES256", use: "sig" };
+  const A = {
+    kty: "EC",
+    crv: "P-256",
+    x: pub.x,
+    y: pub.y,
+    kid: "local-a",
+    alg: "ES256",
+    use: "sig",
+  };
   const other = (() => {
-    const p = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({ format: "jwk" });
+    const p = generateKeyPairSync("ec", {
+      namedCurve: "P-256",
+    }).publicKey.export({ format: "jwk" });
     return { ...A, x: p.x, y: p.y };
   })();
 
@@ -147,9 +184,11 @@ describe("check-addresses.mts", () => {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(body));
       };
-      if (req.url === "/a.json" || req.url === "/a2.json") return json({ keys: [A] });
+      if (req.url === "/a.json" || req.url === "/a2.json")
+        return json({ keys: [A] });
       if (req.url === "/other.json") return json({ keys: [other] });
-      if (req.url === "/private.json") return json({ keys: [{ ...A, d: priv.d }] });
+      if (req.url === "/private.json")
+        return json({ keys: [{ ...A, d: priv.d }] });
       if (req.url === "/html") {
         res.writeHead(200, { "content-type": "text/html" });
         return res.end("<html>sign in</html>");
@@ -171,7 +210,8 @@ describe("check-addresses.mts", () => {
   afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
   const noMaterial = (text: string) => {
-    for (const v of [pub.x, pub.y, priv.d, other.x, other.y]) expect(text.includes(v!)).toBe(false);
+    for (const v of [pub.x, pub.y, priv.d, other.x, other.y])
+      expect(text.includes(v!)).toBe(false);
   };
 
   it("two addresses answering 200, no redirect, the same keys: ok", async () => {
@@ -207,12 +247,17 @@ describe("check-addresses.mts", () => {
   });
 
   it("an address that does not answer: not ok", async () => {
-    const r = await checkAddresses([`http://127.0.0.1:1/x.json`, `${base}/a.json`]);
+    const r = await checkAddresses([
+      `http://127.0.0.1:1/x.json`,
+      `${base}/a.json`,
+    ]);
     expect(r.ok).toBe(false);
   });
 
   it("refuses anything but exactly two https or loopback addresses", async () => {
-    await expect(checkAddresses([`${base}/a.json`])).rejects.toThrow(/two addresses/);
+    await expect(checkAddresses([`${base}/a.json`])).rejects.toThrow(
+      /two addresses/,
+    );
     await expect(
       checkAddresses(["http://example.com/a.json", `${base}/a.json`]),
     ).rejects.toThrow(/https/);

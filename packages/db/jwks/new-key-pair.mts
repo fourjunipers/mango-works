@@ -15,12 +15,16 @@ import { KID_PATTERN, newKeyPair } from "../src/signer/keys.ts";
 
 const args = process.argv.slice(2);
 if (args.length !== 1 || !KID_PATTERN.test(args[0])) {
-  console.error(`usage: node packages/db/jwks/new-key-pair.mts <kid>   (the kid matches ${KID_PATTERN})`);
+  console.error(
+    `usage: node packages/db/jwks/new-key-pair.mts <kid>   (the kid matches ${KID_PATTERN})`,
+  );
   process.exit(2);
 }
 
 const { privateText, publicJwk } = newKeyPair(args[0]);
-console.log("Private key, for MW_JWT_PRIVATE_KEY (never in a file, a chat or the repo):");
+console.log(
+  "Private key, for MW_JWT_PRIVATE_KEY (never in a file, a chat or the repo):",
+);
 console.log(privateText);
 console.log("Public key, to add to MW_JWKS's keys:");
 console.log(JSON.stringify(publicJwk));

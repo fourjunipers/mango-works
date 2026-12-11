@@ -31,7 +31,10 @@ function testKey(kid = KID): { kid: string; privateKey: KeyObject } {
 
 /** A clock fixed half a second past a whole second (so flooring shows). */
 const T0 = 1_765_400_000_500;
-const fixed = (ms = T0) => () => ms;
+const fixed =
+  (ms = T0) =>
+  () =>
+    ms;
 
 type Decoded = {
   header: Record<string, unknown>;
@@ -154,10 +157,13 @@ describe.each(KINDS)("$name", (kind) => {
     expect(token().claims.role).toBe(kind.role);
   });
 
-  it(kind.sub ? "sub is the checked session's user id" : "carries no sub", () => {
-    if (kind.sub) expect(token().claims.sub).toBe(USER_ID);
-    else expect(token().claims).not.toHaveProperty("sub");
-  });
+  it(
+    kind.sub ? "sub is the checked session's user id" : "carries no sub",
+    () => {
+      if (kind.sub) expect(token().claims.sub).toBe(USER_ID);
+      else expect(token().claims).not.toHaveProperty("sub");
+    },
+  );
 
   it("claims: role, iat, exp (and sub with a user), nothing else", () => {
     const expected = kind.sub
@@ -207,8 +213,9 @@ describe("the user functions take the helper's checked session, never an id", ()
   it.each(["userToken", "platformServerToken"] as const)(
     "%s refuses a copy of a checked session",
     (fn) => {
+      // A spread keeps the type's brand, so only the runtime mark (a
+      // WeakSet of the helper's own objects) can refuse it, and does.
       const copy = { ...session() };
-      // @ts-expect-error: a copy loses the check.
       expect(() => signer()[fn](copy)).toThrow(/checked session/);
     },
   );

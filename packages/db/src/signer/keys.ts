@@ -42,7 +42,11 @@ export type PublicJwk = {
   use: "sig";
 };
 
-export type SigningKey = { kid: string; privateKey: KeyObject; publicJwk: PublicJwk };
+export type SigningKey = {
+  kid: string;
+  privateKey: KeyObject;
+  publicJwk: PublicJwk;
+};
 
 export type KeySet = { version: string; keys: PublicJwk[] };
 export type KeySetVariable = KeySet & { previous?: KeySet };
@@ -61,7 +65,15 @@ function isCoordinate(v: unknown): v is string {
 function publicOf(key: KeyObject, kid: string): PublicJwk {
   const pub = key.type === "public" ? key : createPublicKey(key);
   const p = pub.export({ format: "jwk" });
-  return { kty: "EC", crv: "P-256", x: p.x!, y: p.y!, kid, alg: "ES256", use: "sig" };
+  return {
+    kty: "EC",
+    crv: "P-256",
+    x: p.x!,
+    y: p.y!,
+    kid,
+    alg: "ES256",
+    use: "sig",
+  };
 }
 
 /** Same kid and the same key material. */
@@ -77,7 +89,11 @@ export function parsePrivateKey(text: string): SigningKey | null {
     const jwk: unknown = JSON.parse(text);
     if (!isObject(jwk)) return null;
     if (jwk.kty !== "EC" || jwk.crv !== "P-256") return null;
-    if (typeof jwk.d !== "string" || !isCoordinate(jwk.x) || !isCoordinate(jwk.y))
+    if (
+      typeof jwk.d !== "string" ||
+      !isCoordinate(jwk.x) ||
+      !isCoordinate(jwk.y)
+    )
       return null;
     if (typeof jwk.kid !== "string" || !KID_PATTERN.test(jwk.kid)) return null;
     const privateKey = createPrivateKey({
@@ -94,9 +110,7 @@ export function parsePrivateKey(text: string): SigningKey | null {
 }
 
 export type PrivateKeyState =
-  | { state: "absent" }
-  | { state: "invalid" }
-  | { state: "ok"; key: SigningKey };
+  { state: "absent" } | { state: "invalid" } | { state: "ok"; key: SigningKey };
 
 /** MW_JWT_PRIVATE_KEY: absent (not set), invalid (set, does not parse) or the key. */
 export function readSigningKey(env: Env = process.env): PrivateKeyState {
@@ -115,11 +129,14 @@ function parsePublicJwk(v: unknown, at: string): PublicJwk | string {
   if (!isObject(v)) return `${at} is not an object`;
   if ("d" in v) return `${at} has a private part (d)`;
   for (const m of Object.keys(v))
-    if (!KEY_MEMBERS.has(m)) return `${at} has a member a served key may not have`;
+    if (!KEY_MEMBERS.has(m))
+      return `${at} has a member a served key may not have`;
   if (v.kty !== "EC") return `${at} is not an EC key`;
   if (v.crv !== "P-256") return `${at} is not on P-256`;
-  if (v.alg !== undefined && v.alg !== "ES256") return `${at} has an alg other than ES256`;
-  if (v.use !== undefined && v.use !== "sig") return `${at} has a use other than sig`;
+  if (v.alg !== undefined && v.alg !== "ES256")
+    return `${at} has an alg other than ES256`;
+  if (v.use !== undefined && v.use !== "sig")
+    return `${at} has a use other than sig`;
   if (typeof v.kid !== "string" || !KID_PATTERN.test(v.kid))
     return `${at} has no kid, or a kid that is not ${KID_PATTERN}`;
   if (!isCoordinate(v.x) || !isCoordinate(v.y))
@@ -130,7 +147,8 @@ function parsePublicJwk(v: unknown, at: string): PublicJwk | string {
       format: "jwk",
     });
     const back = publicOf(key, v.kid);
-    if (back.x !== v.x || back.y !== v.y) return `${at} is not a point on P-256`;
+    if (back.x !== v.x || back.y !== v.y)
+      return `${at} is not a point on P-256`;
     return back;
   } catch {
     return `${at} is not a point on P-256`;
@@ -141,7 +159,8 @@ function parseSet(v: unknown, at: string, extra: string[]): KeySet | string {
   if (!isObject(v)) return `${at} is not an object`;
   const allowed = new Set(["version", "keys", ...extra]);
   for (const m of Object.keys(v))
-    if (!allowed.has(m)) return `${at} has a member other than ${[...allowed].join(", ")}`;
+    if (!allowed.has(m))
+      return `${at} has a member other than ${[...allowed].join(", ")}`;
   if (typeof v.version !== "string" || !VERSION_PATTERN.test(v.version))
     return `${at}.version is missing or not ${VERSION_PATTERN}`;
   if (!Array.isArray(v.keys)) return `${at}.keys is missing or not a list`;
@@ -150,15 +169,15 @@ function parseSet(v: unknown, at: string, extra: string[]): KeySet | string {
   for (const [i, raw] of v.keys.entries()) {
     const key = parsePublicJwk(raw, `${at}.keys[${i}]`);
     if (typeof key === "string") return key;
-    if (keys.some((k) => k.kid === key.kid)) return `${at}.keys[${i}] repeats a kid`;
+    if (keys.some((k) => k.kid === key.kid))
+      return `${at}.keys[${i}] repeats a kid`;
     keys.push(key);
   }
   return { version: v.version, keys };
 }
 
 export type KeySetResult =
-  | { ok: true; value: KeySetVariable }
-  | { ok: false; reason: string };
+  { ok: true; value: KeySetVariable } | { ok: false; reason: string };
 
 /** MW_JWKS's text as a key set, strictly, or the reason it is refused. */
 export function parseKeySet(text: string): KeySetResult {
@@ -175,11 +194,18 @@ export function parseKeySet(text: string): KeySetResult {
   const previous = parseSet(raw, "MW_JWKS.previous", []);
   if (typeof previous === "string") return { ok: false, reason: previous };
   if (previous.version === current.version)
-    return { ok: false, reason: "MW_JWKS.previous has the current version's name" };
+    return {
+      ok: false,
+      reason: "MW_JWKS.previous has the current version's name",
+    };
   for (const p of previous.keys) {
     const c = current.keys.find((k) => k.kid === p.kid);
     if (c && !sameKey(c, p))
-      return { ok: false, reason: "MW_JWKS and MW_JWKS.previous hold one kid with two different keys" };
+      return {
+        ok: false,
+        reason:
+          "MW_JWKS and MW_JWKS.previous hold one kid with two different keys",
+      };
   }
   return { ok: true, value: { ...current, previous } };
 }
@@ -194,7 +220,9 @@ export function readKeySet(env: Env = process.env): KeySetState {
   const text = env.MW_JWKS;
   if (text === undefined) return { state: "absent" };
   const r = parseKeySet(text);
-  return r.ok ? { state: "ok", value: r.value } : { state: "invalid", reason: r.reason };
+  return r.ok
+    ? { state: "ok", value: r.value }
+    : { state: "invalid", reason: r.reason };
 }
 
 /** A served file's text: {"keys":[…]} with exactly the set's keys. */
@@ -209,12 +237,23 @@ export function jwksFileText(set: KeySet): string {
  * MW_JWT_PRIVATE_KEY) and the public JWK (for MW_JWKS). For
  * jwks/new-key-pair.mts, which prints them and writes nothing.
  */
-export function newKeyPair(kid: string): { privateText: string; publicJwk: PublicJwk } {
-  if (!KID_PATTERN.test(kid)) throw new Error(`the kid must match ${KID_PATTERN}`);
+export function newKeyPair(kid: string): {
+  privateText: string;
+  publicJwk: PublicJwk;
+} {
+  if (!KID_PATTERN.test(kid))
+    throw new Error(`the kid must match ${KID_PATTERN}`);
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = privateKey.export({ format: "jwk" });
   return {
-    privateText: JSON.stringify({ kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y, d: jwk.d, kid }),
+    privateText: JSON.stringify({
+      kty: "EC",
+      crv: "P-256",
+      x: jwk.x,
+      y: jwk.y,
+      d: jwk.d,
+      kid,
+    }),
     publicJwk: publicOf(privateKey, kid),
   };
 }
