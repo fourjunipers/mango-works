@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ../../packages/db/jwks/write-cli.mts public",
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",

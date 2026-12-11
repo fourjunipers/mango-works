@@ -1,0 +1,47 @@
+import "server-only";
+import type { CheckedSession } from "../auth/checked";
+import { createSigner, type Signer } from "./core";
+import { readSigningKey } from "./keys";
+
+/**
+ * `@mango/db/signer`: the site's signer (neon-move-plan.md §8b.1). Signs with
+ * the key in MW_JWT_PRIVATE_KEY, read once, on first use. Four functions and
+ * the kid; nothing that signs arbitrary claims.
+ *
+ * Nothing calls these yet: stage 5's factories will (the user token on each
+ * request from getSessionUser(), service_role in createAdminClient() and
+ * bookOnline(), platform_server for the 14 price-writing calls, anon for
+ * signed-out reads). A missing or broken key throws at first use, with a
+ * message that never repeats the variable's value.
+ */
+
+let signer: Signer | null = null;
+
+function site(): Signer {
+  if (signer) return signer;
+  const key = readSigningKey();
+  if (key.state === "absent")
+    throw new Error("signer: MW_JWT_PRIVATE_KEY is not set");
+  if (key.state === "invalid")
+    throw new Error(
+      "signer: MW_JWT_PRIVATE_KEY is not a valid P-256 private JWK with a kid",
+    );
+  signer = createSigner(key.key);
+  return signer;
+}
+
+/** A signed-in user's token: role authenticated, sub the user's id, 60 s. */
+export const userToken = (session: CheckedSession) => site().userToken(session);
+
+/** A staff price-writing call's token: role platform_server, sub the staff member's id, 60 s. */
+export const platformServerToken = (session: CheckedSession) =>
+  site().platformServerToken(session);
+
+/** Service code's token: role service_role, 60 s. */
+export const serviceRoleToken = () => site().serviceRoleToken();
+
+/** The signed-out token: role anon, 10 minutes, kept and signed again a minute early. */
+export const anonToken = () => site().anonToken();
+
+/** The kid this site signs with (public; a rotation reads it, §8b.6). */
+export const signingKid = () => site().kid;

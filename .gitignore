@@ -46,3 +46,6 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# the public key set, written by each app's prebuild from MW_JWKS (packages/db/jwks)
+apps/*/public/.well-known/jwks/

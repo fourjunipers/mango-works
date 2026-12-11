@@ -61,10 +61,10 @@ jobs:
       contents: read
     env:
       MW_STACK_PROJECT: mw-stack-ci
-      # Throwaway passwords and secret for this run's containers.
+      # Throwaway passwords for this run's containers. The key set is made in
+      # the run (stack/make-keys.mts): no key is committed or kept as a secret.
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
       MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
-      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MIGRATE_TEST_ADMIN_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
@@ -76,6 +76,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
       - name: Build the image and start the new stack
         working-directory: packages/db/stack
         run: docker compose up -d --build --wait
@@ -87,6 +89,27 @@ jobs:
         if: failure()
         working-directory: packages/db/stack
         run: docker compose logs --no-color
+
+  # The public key set Neon reads, as each app serves it once built (Neon
+  # move step 4.1, docs/platform/neon-move-plan.md §8b.7): both apps built
+  # with a key set made in the test (public keys only), served with next
+  # start, and each key file read without following redirects: 200, no
+  # redirect, exactly its set. Both routes are part of the database's trust
+  # root. No database and no secret.
+  jwks-served:
+    name: "@mango/db: both apps serve the key set"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build both apps, serve them, read the key files
+        run: npm run test:jwks-served -w @mango/db
 
   # The apps' database tests on the new stack (Neon move, PR 2e): the same
   # test files as the Supabase jobs below, with MW_DB_STACK=new, against the
@@ -105,7 +128,6 @@ jobs:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
       MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
-      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
       MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
@@ -117,6 +139,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
       - name: Build the image and start the new stack
         working-directory: packages/db/stack
         run: docker compose up -d --build --wait
@@ -139,7 +163,6 @@ jobs:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
       MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
-      MW_STACK_JWT_SECRET: jwt-ci-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
       MW_STACK_REST_URL: http://127.0.0.1:55533
       MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
@@ -151,6 +174,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
       - name: Build the image and start the new stack
         working-directory: packages/db/stack
         run: docker compose up -d --build --wait

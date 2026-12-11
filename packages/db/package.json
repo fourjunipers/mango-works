@@ -16,6 +16,7 @@
     "./public": "./src/public.ts",
     "./rows": "./src/rows.ts",
     "./server": "./src/server.ts",
+    "./signer": "./src/signer/index.ts",
     "./testing": "./testing/stack.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts"
   },
@@ -25,7 +26,9 @@
     "test": "vitest run",
     "db:types": "supabase gen types typescript --local --schema public,graphql_public,platform --workdir ../.. > src/database.types.ts",
     "test:migrate": "vitest run --config migrate/vitest.db.config.mts",
+    "stack:up": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON stack/make-keys.mts && docker compose -f stack/compose.yaml up -d --build --wait",
     "test:stack": "vitest run --config stack/vitest.stack.config.mts",
+    "test:jwks-served": "vitest run --config jwks/vitest.build.config.mts",
     "test:neon": "vitest run --config stack/vitest.neon.config.mts",
     "baseline:make": "node baseline/make.mts"
   },
