@@ -49,7 +49,6 @@ describe("the route with the switch off", () => {
 describe("the platform's brand", () => {
   it("its own cookie prefix, an origin, a sender, and both emails in English and Thai", async () => {
     expect(platformSignIn.cookiePrefix).toBe("mw-platform");
-    expect(new URL(platformSignIn.baseURL).origin).toBe(platformSignIn.baseURL);
     const url = "https://site.test/auth/confirm?token=t";
     const en = platformSignIn.emails.signInLink({ url, request: new Request(url, { headers: { "accept-language": "en" } }) });
     const th = platformSignIn.emails.signInLink({ url, request: new Request(url, { headers: { cookie: "mw_locale=th" } }) });
@@ -60,5 +59,21 @@ describe("the platform's brand", () => {
       expect(mail.html).toContain('href="https://site.test/auth/confirm?token=t"');
     }
     expect(platformSignIn.emails.verifyAddress({ url }).subject).toBe("Confirm your email address");
+  });
+});
+
+describe("the address (step 4.4, carried fix c)", () => {
+  it("is not the brand's: the instance reads MW_SITE_URL when it is built (switch on), so a bad value breaks nothing with the switch off", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "");
+    vi.stubEnv("MW_SITE_URL", "::not an address::");
+    vi.stubEnv("CONTEXT", "");
+    vi.stubEnv("DEPLOY_PRIME_URL", "");
+    const fresh = await import("../lib/auth/sign-in");
+    expect("baseURL" in fresh.platformSignIn).toBe(false);
+  });
+
+  it("no admin role sync on the platform's instance (Moto Mangos only)", () => {
+    expect("adminRoleSync" in platformSignIn).toBe(false);
   });
 });

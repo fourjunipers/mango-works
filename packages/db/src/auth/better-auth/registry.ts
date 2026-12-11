@@ -12,14 +12,40 @@
  *                                separate); at least 32 characters
  *   MW_BETTER_AUTH_DATABASE_URL  Better Auth's database address, as
  *                                better_auth_login (Neon: the pooled one)
+ *   MW_SITE_URL                  the app's own address, an http or https
+ *                                origin (brand.ts, siteAddress): links in
+ *                                emails and the one trusted origin. Read only
+ *                                here, so only with the switch on (step 4.4,
+ *                                carried fix c)
  *   MW_SIGN_IN_EMAIL, RESEND_API_KEY   mail.ts
+ *
+ * Both pools carry an "error" listener (step 4.4, carried fix a): a pool
+ * emits "error" when an idle connection is dropped by the server (Neon ends
+ * idle connections), and with no listener Node ends the process. The pool
+ * itself drops that client; the next query gets a new one.
  */
 import { Pool } from "pg";
+import { siteAddress } from "./brand";
 import { resetBrandForTests, takeBrand } from "./brand-registry";
 import { createInstance, type BetterAuthInstance } from "./instance";
 import { chooseTransport } from "./mail";
 
-type Registry = { instance?: BetterAuthInstance };
+type Pools = { pool: Pool; checkPool: Pool };
+type Registry = { instance?: BetterAuthInstance; pools?: Pools };
+
+const codeOf = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : "unknown";
+};
+
+/** A pool whose idle-connection errors are logged (code only), never thrown. */
+function signInPool(connectionString: string, max: number, name: string): Pool {
+  const pool = new Pool({ connectionString, max });
+  pool.on("error", (error) =>
+    console.error(`sign-in: ${name} pool lost an idle connection (${codeOf(error)})`),
+  );
+  return pool;
+}
 
 const global = globalThis as typeof globalThis & {
   __mwSignIn?: Registry;
@@ -43,22 +69,43 @@ export function betterAuthInstance(
     throw new Error("MW_BETTER_AUTH_SECRET is missing or shorter than 32 characters");
   const url = env.MW_BETTER_AUTH_DATABASE_URL;
   if (!url) throw new Error("MW_BETTER_AUTH_DATABASE_URL is missing");
-  r.instance = createInstance(brand, {
-    pool: new Pool({ connectionString: url, max: 5 }),
-    checkPool: new Pool({ connectionString: url, max: 2 }),
-    secret,
-    mail: chooseTransport(env).transport,
-  });
+  const baseURL = siteAddress(env);
+  const pools = {
+    pool: signInPool(url, 5, "Better Auth"),
+    checkPool: signInPool(url, 2, "check"),
+  };
+  r.instance = createInstance(
+    { ...brand, baseURL },
+    { ...pools, secret, mail: chooseTransport(env).transport },
+  );
+  r.pools = pools;
   return r.instance;
 }
 
-/** Tests only: use an instance built by the test (createInstance). */
-export function useInstanceForTests(instance: BetterAuthInstance): void {
+/**
+ * The instance's pools (better_auth_login), or null before it is built: the
+ * small check pool serves the helper's own calls (syncAdminRole).
+ */
+export function signInPools(): Pools | null {
+  return registry().pools ?? null;
+}
+
+/** Tests only: use an instance built by the test (createInstance), and its pools. */
+export function useInstanceForTests(instance: BetterAuthInstance, pools?: Pools): void {
   registry().instance = instance;
+  registry().pools = pools;
 }
 
 /** Tests only: forget the brand and the instance. */
 export function resetSignInForTests(): void {
   global.__mwSignIn = {};
   resetBrandForTests();
+}
+
+/** Tests only: close the pools of an instance this registry built. */
+export async function endSignInPoolsForTests(): Promise<void> {
+  const pools = registry().pools;
+  registry().pools = undefined;
+  await pools?.pool.end();
+  await pools?.checkPool.end();
 }

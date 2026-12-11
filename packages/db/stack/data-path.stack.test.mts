@@ -4,7 +4,7 @@
 // MW_JWT_PRIVATE_KEY) and the real fetch, with the switch on:
 //
 // - each runs as its role, with the right `sub`, read through
-//   public.request_settings() (20261223000100): server and platform-server
+//   public.request_settings() (20261224000100): server and platform-server
 //   as the checked session's user, or anon with no session; public as anon;
 //   admin as service_role;
 // - exactlyOne() and atMostOne() through each, on 0, 1 and several rows.
@@ -51,7 +51,7 @@ let proxy: Server;
 
 beforeAll(async () => {
   readStackKeys();
-  // Every migration, 20261223000100's request_settings() included, and
+  // Every migration, 20261224000100's request_settings() included, and
   // PostgREST's schema cache holding it (as roles.stack.test.mts waits).
   await migrate(stackUrl());
   const expected = await withClient(stackUrl(), async (c) => {

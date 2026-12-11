@@ -6,9 +6,9 @@
  * proxy, the route handlers and the pages separately, and each bundle has
  * its own copy of this module.
  */
-import { checkBrand, type SignInBrand } from "./brand";
+import { checkAppBrand, type AppSignInBrand } from "./brand";
 
-type Registry = { brand?: SignInBrand; built?: boolean };
+type Registry = { brand?: AppSignInBrand; built?: boolean };
 
 const global = globalThis as typeof globalThis & {
   __mwSignInBrand?: Registry;
@@ -16,16 +16,16 @@ const global = globalThis as typeof globalThis & {
 
 const registry = (): Registry => (global.__mwSignInBrand ??= {});
 
-export function configureSignIn(brand: SignInBrand): void {
+export function configureSignIn(brand: AppSignInBrand): void {
   const r = registry();
   if (r.brand === brand) return;
   if (r.built)
     throw new Error("configureSignIn: the instance is built already");
-  r.brand = checkBrand(brand);
+  r.brand = checkAppBrand(brand);
 }
 
 /** The registered brand; marks it as used (it may no longer change). */
-export function takeBrand(): SignInBrand | undefined {
+export function takeBrand(): AppSignInBrand | undefined {
   const r = registry();
   if (r.brand) r.built = true;
   return r.brand;

@@ -155,3 +155,17 @@ function signedInUser(user: Partial<User>): SignedInUser {
     emailVerified: !!user.email_confirmed_at,
   };
 }
+
+/**
+ * Moto Mangos' admin role for one user, with Better Auth (step 4.4): `listed`
+ * is the app's ADMIN_EMAILS decision; platform_private.sync_admin_role()
+ * grants admin only when it is true and Better Auth's user row is verified,
+ * and otherwise takes admin away. requireAdmin() calls it to remove the role
+ * from a delisted admin. With the switch off it is refused: Supabase keeps
+ * the service client's path (apps/marketplace/lib/auth/sync-role.ts).
+ */
+export async function syncAdminRole(userId: string, listed: boolean): Promise<void> {
+  if (!onBetterAuth())
+    throw new Error("syncAdminRole is for Better Auth only (the sign-in switch is off)");
+  return (await betterAuth()).syncAdminRole(userId, listed);
+}

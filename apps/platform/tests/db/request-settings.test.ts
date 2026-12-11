@@ -1,5 +1,5 @@
 /**
- * public.request_settings() (Neon step 5.1, 20261223000100): which role and
+ * public.request_settings() (Neon step 5.1, 20261224000100): which role and
  * which `sub` a call through the Data API ran as, and its statement_timeout.
  * The factories' tests (packages/db/stack/data-path.stack.test.mts) and
  * 5.6's smoke checks read it.
