@@ -1,0 +1,120 @@
+{
+  "phase": "t10",
+  "at": "2026-12-11T00:48:17.423Z",
+  "skew": {
+    "localMinusDbOffsetMs": 1025,
+    "cases": {
+      "no exp": {
+        "status": 200,
+        "code": null
+      },
+      "no iat": {
+        "status": 200,
+        "code": null
+      },
+      "exp 5 s ago": {
+        "status": 200,
+        "code": null
+      },
+      "exp 20 s ago": {
+        "status": 200,
+        "code": null
+      },
+      "exp 29 s ago": {
+        "status": 401,
+        "code": "PGRST303"
+      },
+      "exp 35 s ago": {
+        "status": 401,
+        "code": "PGRST303"
+      },
+      "exp 60 s ago": {
+        "status": 401,
+        "code": "PGRST303"
+      },
+      "iat 5 s ahead": {
+        "status": 200,
+        "code": null
+      },
+      "iat 20 s ahead": {
+        "status": 200,
+        "code": null
+      },
+      "iat 29 s ahead": {
+        "status": 200,
+        "code": null
+      },
+      "iat 35 s ahead": {
+        "status": 200,
+        "code": null
+      },
+      "iat 5 min ahead": {
+        "status": 200,
+        "code": null
+      },
+      "nbf 5 s ahead": {
+        "status": 200,
+        "code": null
+      },
+      "nbf 35 s ahead": {
+        "status": 200,
+        "code": null
+      },
+      "aud set (no audience configured)": {
+        "status": 200,
+        "code": null
+      },
+      "iss set": {
+        "status": 200,
+        "code": null
+      }
+    }
+  },
+  "entryBefore": {
+    "id": "aa6c9dcd-2a47-4241-b517-906469abe57b",
+    "aud": null
+  },
+  "reAddWithAudience": {
+    "del": 200,
+    "add": 201
+  },
+  "audience": {
+    "right": {
+      "status": 200,
+      "code": null
+    },
+    "wrong": {
+      "status": 200,
+      "code": null
+    },
+    "none": {
+      "status": 200,
+      "code": null
+    },
+    "list": {
+      "status": 200,
+      "code": null
+    }
+  },
+  "audienceTries": 20,
+  "issuerField": "none in Neon's API (add-project-jwks has no issuer field)",
+  "twoEntries": {
+    "one": 201,
+    "two": 400,
+    "twoBody": "{\"request_id\":\"33450003-65d7-47a4-930e-ebeba348ff96\",\"code\":\"\",\"message\":\"invalid JWKS\"}"
+  },
+  "twoAddresses": {
+    "cAcceptedAfterS": null,
+    "A": {
+      "ok": true,
+      "status": 200,
+      "code": null
+    }
+  },
+  "entriesNow": [
+    {
+      "url": "/.well-known/jwks.json",
+      "aud": null
+    }
+  ]
+}

@@ -633,8 +633,35 @@ async function t2drop() {
   await refresh();
 }
 
+async function t10aud() {
+  // jwt_audience on a fresh address (Neon caches by address), old entry deleted.
+  const base = await aliasBase();
+  deploySite({ kind: "two", keys: ["A", "B"], second: ["A", "B"] });
+  await readBack(base, [kidOf("A"), kidOf("B")]);
+  const add = await neonApi("POST", "/jwks", { jwks_url: `${base}/keys.json`, provider_name: "mango-trials-aud", jwt_audience: "mango-trials" });
+  out.add = { status: add.status, aud: add.body?.jwks?.jwt_audience ?? null };
+  for (const e of await jwksEntries()) if (!e.url.endsWith("/keys.json")) await neonApi("DELETE", `/jwks/${e.id}`);
+  out.entries = await jwksEntries();
+  const aud = async (a: unknown) => (await whoami(tok("A", "anon", { extra: a === undefined ? {} : { aud: a } }))).status;
+  const t0 = Date.now();
+  const series: unknown[] = [];
+  let last: Record<string, number> = {};
+  while ((Date.now() - t0) / 1000 < 300) {
+    last = { right: await aud("mango-trials"), wrong: await aud("mango-live"), none: await aud(undefined), list: await aud(["mango-live", "mango-trials"]), wrongList: await aud(["mango-live"]) };
+    series.push({ s: Math.round((Date.now() - t0) / 1000), ...last });
+    if (last.wrong !== 200 && last.right === 200) break;
+    await sleep(15_000);
+  }
+  out.series = series;
+  out.final = last;
+  // Back to one entry, jwks.json, no audience.
+  await neonApi("POST", "/jwks", { jwks_url: `${base}/.well-known/jwks.json`, provider_name: "mango-trials" });
+  for (const e of await jwksEntries()) if (e.url.endsWith("/keys.json")) await neonApi("DELETE", `/jwks/${e.id}`);
+  out.entriesAfter = (await jwksEntries()).map((e) => e.path);
+}
+
 const phases: Record<string, () => Promise<void>> = {
-  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-down2": t2down2, "t2-interval": t2interval, "t2-idle": t2idle, "t2-model": t2model, "t2-two": t2two, "t2-triggers": t2triggers, "t2-triggers2": t2triggers2, "t2-drop": t2drop, "t1-extra": t1extra, "t2-redirect": t2redirect, t10,
+  t1, "t2-remove": t2remove, "t2-force": t2force, "t2-down": t2down, "t2-down2": t2down2, "t2-interval": t2interval, "t2-idle": t2idle, "t2-model": t2model, "t2-two": t2two, "t2-triggers": t2triggers, "t2-triggers2": t2triggers2, "t2-drop": t2drop, "t1-extra": t1extra, "t10-aud": t10aud, "t2-redirect": t2redirect, t10,
 };
 if (!phases[phase]) throw new Error(`phase: ${Object.keys(phases).join(", ")}`);
 try {

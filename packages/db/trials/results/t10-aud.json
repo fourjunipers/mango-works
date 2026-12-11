@@ -1,0 +1,188 @@
+{
+  "phase": "t10-aud",
+  "at": "2026-12-11T01:15:27.765Z",
+  "add": {
+    "status": 201,
+    "aud": "mango-trials"
+  },
+  "entries": [
+    {
+      "id": "9c07973f-f11d-47d1-aa10-ed93b96b4701",
+      "path": "/keys.json",
+      "url": "https://trials--mango-neon-trials.netlify.app/keys.json",
+      "aud": "mango-trials"
+    }
+  ],
+  "series": [
+    {
+      "s": 5,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 21,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 36,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 52,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 68,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 83,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 99,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 115,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 130,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 145,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 161,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 176,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 192,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 208,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 223,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 238,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 254,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 269,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 285,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    },
+    {
+      "s": 300,
+      "right": 200,
+      "wrong": 200,
+      "none": 200,
+      "list": 200,
+      "wrongList": 200
+    }
+  ],
+  "final": {
+    "right": 200,
+    "wrong": 200,
+    "none": 200,
+    "list": 200,
+    "wrongList": 200
+  },
+  "entriesAfter": [
+    "/.well-known/jwks.json"
+  ]
+}

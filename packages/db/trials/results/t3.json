@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-11T00:48:08.246Z",
+  "calls": 4000,
+  "byStatus": {
+    "200": 4000
+  },
+  "invocations": 40,
+  "regions": [
+    "us-east-2"
+  ],
+  "dbMinusNetlifyClockMs": {
+    "min": -7,
+    "p50": 2,
+    "max": 500
+  },
+  "roundTripMs": {
+    "p50": 205,
+    "p95": 208,
+    "max": 1215
+  },
+  "first": "2026-12-11T00:34:13.090Z",
+  "last": "2026-12-11T00:48:07.195Z",
+  "failures": []
+}
