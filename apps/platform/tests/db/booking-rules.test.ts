@@ -46,8 +46,11 @@ import {
   until,
   watch,
   holdJobsOffForFile,
+  NEW_STACK,
 } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
+import { createAdminClient } from "@mango/db/admin";
+import { dataPathEnv } from "@mango/db/testing";
 
 // Whole-shop "wrote nothing" snapshots below: pg_cron's hold sweep and the
 // order jobs are held off for this file, so none lands between a snapshot
@@ -2276,6 +2279,61 @@ describe("bookOnline(): the one server entry point, against the database", () =>
     expect((await holder).failed).toBe("");
     // Sent again once the lock is free, it goes through.
     expect((await bookOnline(ask(lines), { db: server, now })).ok).toBe(true);
+  }, 60_000);
+
+  it("through the real admin factory (no client handed in): it runs as service_role and answers try_again for 55P03, with nothing written; on the new stack with the switch on, the factory's Neon side (Neon step 5.1)", async () => {
+    // On the new stack the switch is on for this test: the real
+    // createAdminClient() signs a service_role token per call through the
+    // site's signer (the stack's key A) and the data path's fetch. On
+    // Supabase the switch stays off: today's service-role client.
+    // Today's variables are unset meanwhile, so only the Neon side can answer.
+    if (NEW_STACK) {
+      for (const [name, value] of Object.entries(dataPathEnv()))
+        vi.stubEnv(name, value);
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    }
+    try {
+      const factory = createAdminClient();
+      const { data: settings, error } = await factory
+        .schema("public")
+        .rpc("request_settings");
+      expect(error).toBeNull();
+      expect(settings).toMatchObject({ role: "service_role", sub: null });
+
+      const single = await vehicle(1, { tenant });
+      await priceByDay(single.id, 10_000, tenant);
+      const marker = `lock-timeout-factory-${tag}`;
+      const gate = await closedGate();
+      const holder = sqlBackground(`
+        begin;
+        select platform_private.lock_products_stock(
+          array['${single.id}']::uuid[], array['${tenant.locationId}']::uuid[]);
+        ${gate.wait(marker)}
+        commit;
+      `);
+      await holding(marker);
+      const before = written(tenant);
+      const lines = [
+        {
+          productId: single.id,
+          start: pickup(86),
+          end: pickup(88),
+          quantity: 1,
+        },
+      ];
+      // No `db`: bookOnline() makes its own client with createAdminClient().
+      const answer = await bookOnline(ask(lines), { now });
+      await gate.open();
+      expect(answer).toEqual({ ok: false, reason: "try_again", line: null });
+      expect(written(tenant)).toBe(before);
+      expect((await holder).failed).toBe("");
+      // Sent again once the lock is free, it goes through, through the same factory.
+      expect((await bookOnline(ask(lines), { now })).ok).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 60_000);
 
   it("Ride today through the entry point: Moto Mangos only, and only for a pickup that is now; create_order() itself refuses the mode on any other channel", async () => {
