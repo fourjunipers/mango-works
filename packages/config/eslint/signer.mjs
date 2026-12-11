@@ -28,6 +28,10 @@
 //   Web Crypto by any spelling (`globalThis["crypto"].subtle`,
 //   `const { subtle } = crypto`).
 //
+// Lint catches the ordinary spellings and mistakes; it cannot stop deliberate
+// evasion (a path built at run time, an alias, a query suffix), which review
+// must.
+//
 // A custom rule, not a no-restricted-imports or no-restricted-syntax entry,
 // so it can't be switched off by an app's own block for those rules (flat
 // config replaces a rule's options per block; it doesn't merge them).
@@ -93,12 +97,17 @@ const messages = {
     "{{name}} reaches packages/db's internals (the signer's core, the key parser, the checked-session mark, or an @mango/db/src/ path): use the package's exports (@mango/db/signer, @mango/db/auth/server) (neon-move-plan.md §8b.9 row 4.1).",
 };
 
-const nameOf = (node) =>
-  node?.type === "Identifier"
-    ? node.name
-    : node?.type === "Literal" && typeof node.value === "string"
-      ? node.value
+/** The text of a string: a quoted literal, or a template literal with no ${}. */
+const stringOf = (node) =>
+  node?.type === "Literal" && typeof node.value === "string"
+    ? node.value
+    : node?.type === "TemplateLiteral" && node.expressions.length === 0
+      ? node.quasis[0].value.cooked
       : null;
+
+/** An identifier's name, or a string's text (quoted or in backticks). */
+const nameOf = (node) =>
+  node?.type === "Identifier" ? node.name : stringOf(node);
 
 const signerOnly = {
   meta: {
@@ -126,9 +135,8 @@ const signerOnly = {
       internals: internalsOption = true,
     } = context.options[0] ?? {};
     const filename = context.filename ?? context.getFilename();
-    const internals =
-      internalsOption &&
-      !(isAbsolute(filename) && normal(filename).startsWith(DB_ROOT));
+    const inDb = isAbsolute(filename) && normal(filename).startsWith(DB_ROOT);
+    const internals = internalsOption && !inDb;
     /** Local names bound to the whole crypto module (default, namespace, require). */
     const modules = new Set();
 
@@ -143,6 +151,45 @@ const signerOnly = {
       if (internals && reachesInternals(source, filename))
         report(node, "internals", source);
     };
+
+    /** A string that is a module source: checked there, by checkSource. */
+    const isSource = (node) => {
+      const parent = node.parent;
+      if (!parent) return false;
+      if (
+        (parent.type === "ImportDeclaration" ||
+          parent.type === "ExportNamedDeclaration" ||
+          parent.type === "ExportAllDeclaration" ||
+          parent.type === "ImportExpression") &&
+        parent.source === node
+      )
+        return true;
+      return (
+        parent.type === "CallExpression" &&
+        parent.callee.type === "Identifier" &&
+        parent.callee.name === "require" &&
+        parent.arguments[0] === node
+      );
+    };
+
+    /**
+     * Every string in the file: the key's names, and (outside packages/db) a
+     * path that reaches the internals or the forge helper, wherever it is
+     * written (a variable later handed to import() or require()).
+     */
+    function checkString(node) {
+      const text = stringOf(node);
+      if (text === null) return;
+      if (keyVariables && KEY_NAMES.has(text))
+        report(node, "keyVariable", text);
+      if (isSource(node)) return;
+      const t = normal(text);
+      // packages/db names its own files freely (its ESLint config does).
+      if (forge && !inDb && (FORGE.test(t) || FORGE_PACKAGE.test(t)))
+        report(node, "forge", text);
+      if (internals && reachesInternals(text, filename))
+        report(node, "internals", text);
+    }
 
     const isCryptoImport = (node) =>
       node?.type === "ImportExpression" && CRYPTO.has(nameOf(node.source));
@@ -182,22 +229,8 @@ const signerOnly = {
         if (keyVariables && KEY_NAMES.has(node.name))
           report(node, "keyVariable", node.name);
       },
-      Literal(node) {
-        if (
-          keyVariables &&
-          typeof node.value === "string" &&
-          KEY_NAMES.has(node.value)
-        )
-          report(node, "keyVariable", node.value);
-      },
-      TemplateLiteral(node) {
-        if (
-          keyVariables &&
-          node.expressions.length === 0 &&
-          KEY_NAMES.has(node.quasis[0].value.cooked)
-        )
-          report(node, "keyVariable", node.quasis[0].value.cooked);
-      },
+      Literal: checkString,
+      TemplateLiteral: checkString,
       ImportDeclaration(node) {
         const source = node.source.value;
         checkSource(node, source);
