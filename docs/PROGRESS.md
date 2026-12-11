@@ -58,7 +58,7 @@ Step 4.0 of `neon-move-plan.md` §8b.9: trials T1 to T10 of §8b.10, each to a y
 6. **Throwaway things made (Mark deletes them; the build chat never does):**
    - **Neon:** the project `mango-neon-4-0-trials` (Free organisation, Singapore, Postgres 17), with its database `mango_trials`, its Data API and its JWKS entry; and the project-scoped API key made for it.
    - **Netlify:** the site `mango-neon-trials`, its draft deploys under the alias `trials`, and its environment variables `TRIALS_FN_KEY_B64`, `TRIALS_FN_KID`, `TRIALS_REST_URL` and `TRIALS_FN_SECRET`.
-   - **Google and LINE (still to be made, for T4 and T5):** the Google test client and the LINE test channel.
+   - **Google and LINE (still to be made, for T4 and T5):** the Google test client, the LINE test channel (LINE Login), and the throwaway LINE Official Account linked to that channel (for the add-friend option on the consent screen).
    - **On this machine (the build chat removes them after merge):** the files `.env.neon-trials.local` and `.env.neon-trials.keys.local` at the trials worktree's root (they hold the trial keys' private halves and the Neon key); the compose project `mw-neon-trials` and its database volume (with the `better_auth` schema and the `ba_login` role); the worktrees `mango-works-neon-trials` and `mango-works-neon-results` and their local branches. The tag stays.
 
 ## Neon move: one key we own, and the stage 4 outline (branch `docs/neon-auth-key-design`, 10 Dec 2026)
