@@ -27,7 +27,7 @@
  * key. Not in package.json's exports.
  */
 import { createSign, type KeyObject } from "node:crypto";
-import { isCheckedSession, type CheckedSession } from "../auth/checked";
+import { isCheckedSession, type CheckedSession } from "../auth/checked.ts";
 
 /** Each role's life in seconds (§8b.1, K4, K5). */
 export const LIFETIME = Object.freeze({
