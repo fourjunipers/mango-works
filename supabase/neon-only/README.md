@@ -18,3 +18,9 @@ Better Auth's login role (`better_auth_login`, made by the bootstrap) gets its s
 its four tables and the three `platform_private` functions, nothing else; and PUBLIC
 loses USAGE on schema `public` (Mark, 11 Dec 2026), with every role that loses it
 listed in the file's header. Its end check refuses any other right of the login role.
+
+Third file: step 4.3's Neon-only step, `20261222000200_platform_better_auth_user_disabled.sql`:
+`better_auth_login` gets EXECUTE on `platform_private.user_disabled(uuid)` (the session-create
+hook's read-only check), so its reach is four functions. Its end check restates the role's whole
+reach and also refuses USAGE on schema `public` held by `platform_server` or Neon's `anonymous`,
+by name or through a membership (Fable's N1 on PR 178).

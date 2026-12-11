@@ -31,7 +31,11 @@
  *     session insert.
  *   - No password reset and no deleteUser: neither is offered (disable and
  *     wipe are ours, platform_private.disable_user and wipe_user).
- *   - The session-create before-hook (guard.ts).
+ *   - The link to our users row and the profile (D3) runs in the session
+ *     insert's own transaction: the before-insert trigger on
+ *     better_auth.session (migration 20261222000100), not here. The
+ *     session-create before-hook (guard.ts) is a read-only check that
+ *     gives a disabled user a clean 403; the trigger is the guard.
  *   - The cookie cache, 5 minutes (K6). The helper's fresh-session
  *     functions skip it for one call (query.disableCookieCache, the way
  *     Better Auth's own sensitive routes do).
@@ -53,7 +57,7 @@ export const COOKIE_CACHE_SECONDS = 300;
 export type InstanceDeps = {
   /** Better Auth's own pool (better_auth_login). */
   pool: Pool;
-  /** A second small pool for the hook's own query, so a call never waits on Better Auth's. */
+  /** A second small pool (also better_auth_login) for the hook's read-only check. */
   checkPool: Pool;
   /** Signs the session cookies: one per app. */
   secret: string;

@@ -717,7 +717,7 @@ describe("the link at session insert (step 4.3, 20261222000100): the trigger lin
       sqlValue(`
         select coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
           from pg_proc p where p.oid = 'platform_private.link_session()'::regprocedure;`),
-    ).toBe("false");
+    ).toBe("f");
   });
 
   it.runIf(NEW_STACK)("fires for better_auth_login's insert, which holds no EXECUTE on it", () => {

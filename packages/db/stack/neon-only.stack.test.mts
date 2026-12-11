@@ -304,12 +304,15 @@ describe("step 4.3's Neon-only end check (Fable's N1)", () => {
     );
   });
 
-  it("refuses platform_server holding it through a membership", async () => {
+  // platform_server is NOINHERIT: a membership passes it rights only when
+  // granted WITH INHERIT TRUE (a SET-only one passes none until a SET ROLE,
+  // which then acts as the other role, not as platform_server).
+  it("refuses platform_server holding it through a membership that passes rights", async () => {
     expect(
       await runAfter(`
         create role zz_public_user nologin;
         grant usage on schema public to zz_public_user;
-        grant zz_public_user to platform_server;`),
+        grant zz_public_user to platform_server with inherit true;`),
     ).toMatch(/platform_server may use schema public/);
   });
 
