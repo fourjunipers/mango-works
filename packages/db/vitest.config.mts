@@ -9,6 +9,8 @@ export default defineConfig({
       "migrate/**/*.test.mts",
       "baseline/**/*.test.mts",
       "testing/**/*.test.mts",
+      // The public key set's build step and the key scripts (§8b.9 row 4.1).
+      "jwks/**/*.test.mts",
     ],
     exclude: ["migrate/**/*.db.test.mts"],
     environment: "node",
