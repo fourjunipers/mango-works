@@ -1,11 +1,26 @@
 import { createClient } from "../client";
+import { onBetterAuth, SIGN_IN_BASE_PATH } from "./switch";
 import type { OAuthProvider, SignInResult } from "./types";
 
 /**
  * Sign-in from the browser (Client Components): the login forms. The only
  * browser code that touches the sign-in provider; no server code or secret
  * is reachable from here (it uses the public address and anon key only).
+ *
+ * With the switch on (./switch.ts), each function posts to the app's own
+ * Better Auth route (/auth/api, same origin, so the browser sends its Origin
+ * and Better Auth checks it); no token is ever handed to the browser (K3).
+ * Off, each is today's Supabase call, unchanged.
  */
+
+async function postToBetterAuth(path: string, body: unknown) {
+  return fetch(`${SIGN_IN_BASE_PATH}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+  });
+}
 
 export type { OAuthProvider, SignInResult } from "./types";
 
@@ -21,6 +36,13 @@ export async function signInWithPassword(input: {
   email: string;
   password: string;
 }): Promise<SignInResult> {
+  if (onBetterAuth()) {
+    const response = await postToBetterAuth("/sign-in/email", {
+      email: input.email,
+      password: input.password,
+    });
+    return { ok: response.ok };
+  }
   const { error } = await createClient().auth.signInWithPassword({
     email: input.email,
     password: input.password,
@@ -36,6 +58,13 @@ export async function sendSignInLink(input: {
   email: string;
   redirectTo: string;
 }): Promise<SignInResult> {
+  if (onBetterAuth()) {
+    const response = await postToBetterAuth("/sign-in/magic-link", {
+      email: input.email,
+      callbackURL: input.redirectTo,
+    });
+    return { ok: response.ok };
+  }
   const { error } = await createClient().auth.signInWithOtp({
     email: input.email,
     options: { emailRedirectTo: input.redirectTo },
@@ -51,6 +80,21 @@ export async function signInWithProvider(
   provider: OAuthProvider,
   options: { redirectTo: string; queryParams?: Record<string, string> },
 ): Promise<void> {
+  if (onBetterAuth()) {
+    // Providers are configured in step 4.5; Better Auth answers with the
+    // provider's address, and the browser goes there.
+    const response = await postToBetterAuth("/sign-in/social", {
+      provider,
+      callbackURL: options.redirectTo,
+      disableRedirect: true,
+      ...(options.queryParams && { additionalParams: options.queryParams }),
+    });
+    const body = (await response.json().catch(() => null)) as {
+      url?: string;
+    } | null;
+    if (response.ok && body?.url) window.location.assign(body.url);
+    return;
+  }
   await createClient().auth.signInWithOAuth({
     provider: supabaseProvider[provider],
     options: {
