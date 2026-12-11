@@ -179,6 +179,10 @@ const REVIEWED: Record<string, string> = {
   // ---- Neon step 4.3 (20261222000100), reviewed with that PR.
   "platform_private.link_session":
     "Neon step 4.3, the link at session insert (root CLAUDE.md, lock order: the `platform.users` line): a before-insert trigger on better_auth.session, in the insert's own transaction. Reads the Better Auth user with no lock, then link_user (the user's row `for no key update`, then the profile's), then the Better Auth user's row `for key share` (what the insert's foreign key takes next anyway): the platform.users row first, as disable_user and wipe_user take it. No advisory lock, no unit, product, listing, coupon or order row.",
+
+  // ---- Neon step 4.4 (20261223000100), reviewed with that PR.
+  "platform_private.sync_admin_role":
+    "Neon step 4.4, Moto Mangos' admin role at sign-in (the session-create after-hook, after the session's commit): reads our users row, Better Auth's user and shop_members with no lock; takes one row, the profile's, `for no key update`, and updates it only when the role changes (refuse_disabled_user() runs on that update and takes no lock). One row only, so no order to keep with link_user, disable_user or wipe_user, which take the users row and then this profile's. No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's (better-auth-role-sync.test.ts checks the rows it leaves free).",
 };
 
 const LOCKS =

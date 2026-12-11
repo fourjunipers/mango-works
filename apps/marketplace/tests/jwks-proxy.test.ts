@@ -16,6 +16,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const refresh = vi.hoisted(() => ({ calls: 0 }));
 
+// The proxy registers the sign-in brand (lib/auth/sign-in.ts, Neon step 4.4),
+// whose setup module is marked server-only.
+vi.mock("server-only", () => ({}));
+
 vi.mock("@mango/db/auth/proxy", async () => {
   const { NextResponse } = await import("next/server");
   return {

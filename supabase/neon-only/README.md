@@ -24,3 +24,10 @@ Third file: step 4.3's Neon-only step, `20261222000200_platform_better_auth_user
 hook's read-only check), so its reach is four functions. Its end check restates the role's whole
 reach and also refuses USAGE on schema `public` held by `platform_server` or Neon's `anonymous`,
 by name or through a membership (Fable's N1 on PR 178).
+
+Fourth file: step 4.4's Neon-only step, `20261223000200_platform_better_auth_role_sync_grant.sql`:
+`better_auth_login` gets EXECUTE on `platform_private.sync_admin_role(uuid, boolean)` (Moto Mangos'
+admin role at sign-in), so its reach is five functions. Its end check restates the role's whole reach
+and closes three gaps of the earlier checks (carried fix 3e): Neon's `anonymous` and PUBLIC are checked
+against all five functions; CREATE on a database counts as reach; and every grantee of the five must be
+the owner or `better_auth_login`, and every grantee of `link_session()` the owner, whatever the role.

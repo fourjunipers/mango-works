@@ -3,6 +3,7 @@ import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getSessionUser } from "@mango/db/auth/server";
+import { onBetterAuth } from "@mango/db/auth/switch";
 import { createClient } from "@mango/db/server";
 import { isAdminEmail, parseAdminEmails } from "./admin-emails";
 import { removeAdminRole } from "./sync-role";
@@ -52,13 +53,30 @@ export const getMyProfile = cache(async () => {
  * it would keep someone an admin for as long as their session lasts. Every
  * call here therefore reads ADMIN_EMAILS again: an admin whose email is no
  * longer listed gets the 404 and loses the role on the spot.
+ *
+ * With Better Auth (the switch on, Neon step 4.4) the role is set by the
+ * session hook, which never fails a sign-in, so a removal there may not have
+ * happened: the 404 here does not depend on the removal. A removal that
+ * fails is logged with its code and the answer is still the 404. With the
+ * switch off, exactly as before.
  */
 export async function requireAdmin() {
   const user = await requireUser("/admin");
   const profile = await getMyProfile();
   if (profile?.role !== "admin") notFound();
   if (!isAdminEmail(user.email, parseAdminEmails(process.env.ADMIN_EMAILS))) {
-    await removeAdminRole(user.id);
+    if (onBetterAuth()) {
+      try {
+        await removeAdminRole(user.id);
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        console.error(
+          `requireAdmin: admin role removal failed (${typeof code === "string" && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : "unknown"})`,
+        );
+      }
+    } else {
+      await removeAdminRole(user.id);
+    }
     notFound();
   }
   return profile;

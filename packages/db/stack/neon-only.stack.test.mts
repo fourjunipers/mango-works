@@ -176,7 +176,7 @@ describe("no function body or constraint uses a POSIX class or a class shorthand
 // Better Auth's login role gets its schema, its four tables and the three
 // functions, nothing else; and PUBLIC loses USAGE on schema public.
 describe("Better Auth's login role on a fresh database (step 4.2)", () => {
-  it("holds exactly: USAGE on better_auth and platform_private, the four tables' rows, EXECUTE on the four (step 4.3 adds user_disabled)", async () => {
+  it("holds exactly: USAGE on better_auth and platform_private, the four tables' rows, EXECUTE on five functions (step 4.3 adds user_disabled, step 4.4 sync_admin_role)", async () => {
     const rows = await query<{ line: string }>(
       db.url,
       `with g as (
@@ -215,6 +215,7 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
       [
         "function platform_private.disable_user(uuid)",
         "function platform_private.link_user(uuid,text,text)",
+        "function platform_private.sync_admin_role(uuid,boolean)",
         "function platform_private.user_disabled(uuid)",
         "function platform_private.wipe_user(uuid)",
         "schema better_auth USAGE",
@@ -279,11 +280,19 @@ describe("step 4.3's Neon-only end check (Fable's N1)", () => {
       "utf8",
     );
 
-  /** The step run after `before`, rolled back: "" or the error's message. */
+  /**
+   * The step run after `before`, rolled back: "" or the error's message.
+   * Step 4.4 (20261223000200) gave better_auth_login a fifth function, which
+   * this merged step's end check (written for four) refuses: each case takes
+   * that grant back first, so the step is checked as it stood.
+   */
   const runAfter = (before: string) =>
     withClient(db.url, async (c) => {
       await c.query("begin");
       try {
+        await c.query(
+          "revoke execute on function platform_private.sync_admin_role(uuid, boolean) from better_auth_login",
+        );
         await c.query(before);
         await c.query(step());
         return "";
@@ -329,6 +338,120 @@ describe("step 4.3's Neon-only end check (Fable's N1)", () => {
       await runAfter(`
         create function platform_private.zz_fifth() returns int language sql as 'select 1';
         grant execute on function platform_private.zz_fifth() to better_auth_login;`),
+    ).toMatch(/better_auth_login may execute/);
+  });
+});
+
+// Step 4.4's Neon-only step (20261223000200): better_auth_login gets
+// sync_admin_role(), and the end check closes three gaps of the earlier
+// steps (carried fix 3e from step 4.3): Neon's anonymous and PUBLIC are
+// checked against all five functions, not only link_session(); CREATE on a
+// database counts as reach; and every grantee of the five and of
+// link_session() is the owner (or, for the five, better_auth_login), in
+// place of a list of named roles. Each case runs the step again inside a
+// transaction that is rolled back.
+describe("step 4.4's Neon-only step (sync_admin_role, fix 3e)", () => {
+  const step = () =>
+    readFileSync(
+      join(REPO, "supabase/neon-only/20261223000200_platform_better_auth_role_sync_grant.sql"),
+      "utf8",
+    );
+
+  const runAfter = (before: string) =>
+    withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(before);
+        await c.query(step());
+        return "";
+      } catch (e) {
+        return (e as Error).message;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+
+  it("passes as the stack stands (and may run again)", async () => {
+    expect(await runAfter("select 1")).toBe("");
+  });
+
+  it("grants better_auth_login EXECUTE on sync_admin_role(), from a stack without it", async () => {
+    const seen = await withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(
+          "revoke execute on function platform_private.sync_admin_role(uuid, boolean) from better_auth_login",
+        );
+        await c.query(step());
+        const { rows } = await c.query<{ ok: boolean }>(
+          "select has_function_privilege('better_auth_login', 'platform_private.sync_admin_role(uuid, boolean)', 'execute') as ok",
+        );
+        return rows[0].ok;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+    expect(seen).toBe(true);
+  });
+
+  it("refuses better_auth_login holding CREATE on the database", async () => {
+    expect(
+      await runAfter(`
+        do $$ begin
+          execute format('grant create on database %I to better_auth_login', current_database());
+        end $$;`),
+    ).toMatch(/better_auth_login may create in database/);
+  });
+
+  for (const fn of [
+    "link_user(uuid, text, text)",
+    "disable_user(uuid)",
+    "wipe_user(uuid)",
+    "user_disabled(uuid)",
+    "sync_admin_role(uuid, boolean)",
+  ]) {
+    it(`refuses Neon's anonymous executing ${fn}, where the role exists`, async () => {
+      expect(
+        await runAfter(`
+          create role anonymous nologin;
+          grant execute on function platform_private.${fn} to anonymous;`),
+      ).toMatch(/wrong EXECUTE|other than its owner/);
+    });
+
+    it(`refuses PUBLIC executing ${fn}`, async () => {
+      expect(
+        await runAfter(`grant execute on function platform_private.${fn} to public;`),
+      ).toMatch(/other than its owner/);
+    });
+  }
+
+  it("refuses any grantee of link_session() but its owner, whatever the role (better_auth_login included)", async () => {
+    expect(
+      await runAfter(`
+        create role zz_any nologin;
+        grant execute on function platform_private.link_session() to zz_any;`),
+    ).toMatch(/link_session\(\) granted to someone other than its owner/);
+    expect(
+      await runAfter(
+        "grant execute on function platform_private.link_session() to better_auth_login;",
+      ),
+      // Refused by the reach check first (a sixth function it may execute).
+    ).toMatch(/better_auth_login may execute platform_private\.link_session\(\)|link_session\(\) granted to someone other than its owner/);
+  });
+
+  it("refuses a grantee of the five other than the owner and better_auth_login (a role no list names)", async () => {
+    expect(
+      await runAfter(`
+        create role zz_any nologin;
+        grant execute on function platform_private.user_disabled(uuid) to zz_any;`),
+    ).toMatch(/other than its owner and better_auth_login/);
+  });
+
+  it("refuses better_auth_login reaching a sixth function", async () => {
+    expect(
+      await runAfter(`
+        create function platform_private.zz_sixth() returns int language sql as 'select 1';
+        grant execute on function platform_private.zz_sixth() to better_auth_login;`),
     ).toMatch(/better_auth_login may execute/);
   });
 });

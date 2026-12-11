@@ -3,8 +3,8 @@
  * 4.3). One function builds an instance from an app's brand (brand.ts) and
  * the server's dependencies; every app's instance has the same rules, and
  * differs only in its brand (C4 item 2: its own cookies, emails and
- * addresses). Moto Mangos gets its own instance from the same function in
- * step 4.4.
+ * addresses). Moto Mangos has its own instance from the same function (step
+ * 4.4), with one addition, the admin role sync (role-sync.ts).
  *
  * What it decides, and why:
  *   - Better Auth's tables, as the migration made them: schemaOptions()
@@ -36,6 +36,10 @@
  *     better_auth.session (migration 20261222000100), not here. The
  *     session-create before-hook (guard.ts) is a read-only check that
  *     gives a disabled user a clean 403; the trigger is the guard.
+ *   - Moto Mangos only (the brand's adminRoleSync, step 4.4): the
+ *     session-create after-hook sets the admin role through
+ *     platform_private.sync_admin_role() once the session has committed, and
+ *     never fails the sign-in (role-sync.ts).
  *   - The cookie cache, 5 minutes (K6). The helper's fresh-session
  *     functions skip it for one call (query.disableCookieCache, the way
  *     Better Auth's own sensitive routes do).
@@ -50,6 +54,7 @@ import { checkBrand, type SignInBrand } from "./brand";
 import { sessionGuard } from "./guard";
 import type { MailTransport, SignInMail } from "./mail";
 import { passwordOptions } from "./password";
+import { adminRoleSyncHook } from "./role-sync";
 
 /** The cookie cache's age, in seconds (K6). */
 export const COOKIE_CACHE_SECONDS = 300;
@@ -114,6 +119,11 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
           before: sessionGuard(deps.checkPool, {
             afterCheck: deps.afterSessionCheck,
           }),
+          // Moto Mangos only (the brand's adminRoleSync): the admin role,
+          // once the session and its link have committed (role-sync.ts).
+          ...(brand.adminRoleSync && {
+            after: adminRoleSyncHook(deps.checkPool, brand.adminRoleSync.isListed),
+          }),
         },
       },
       user: {
@@ -153,17 +163,28 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
 
 export type BetterAuthInstance = ReturnType<typeof createInstance>;
 
+/** Where an email sign-in link lands: the app's own route, which the helper finishes. */
+export const EMAIL_LINK_PATH = "/auth/confirm";
+
 /**
  * The address an email sign-in link carries: the sign-in call's callbackURL
- * (the app's /auth/confirm, which Better Auth has already checked against
- * the trusted origin) with the token added, so the helper finishes the
- * sign-in there (completeEmailLink). Refused if it is not on the app.
+ * (Better Auth has already checked it against the trusted origin) with the
+ * token added, so the helper finishes the sign-in there (completeEmailLink).
+ * It must be the app's /auth/confirm exactly, with any query (step 4.4,
+ * carried fix b: before, any path on the app could receive the token).
+ * Refused otherwise, and when there is no callbackURL.
  */
 export function emailLinkAddress(baseURL: string, verifyUrl: string): string {
   const verify = new URL(verifyUrl);
   const token = verify.searchParams.get("token");
-  const callback = new URL(verify.searchParams.get("callbackURL") ?? "/", baseURL);
-  if (!token || callback.origin !== new URL(baseURL).origin)
+  const given = verify.searchParams.get("callbackURL");
+  const callback = given ? new URL(given, baseURL) : null;
+  if (
+    !token ||
+    !callback ||
+    callback.origin !== new URL(baseURL).origin ||
+    callback.pathname !== EMAIL_LINK_PATH
+  )
     throw new APIError("BAD_REQUEST", { code: "bad_callback" });
   callback.searchParams.set("token", token);
   return callback.toString();
