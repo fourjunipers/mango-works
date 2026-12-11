@@ -57,6 +57,21 @@ const SIGNING = {
   subtle: "export const s = crypto.subtle;\n",
   webcrypto:
     'import { webcrypto } from "node:crypto";\nexport const s = webcrypto;\n',
+  // Fable's review of 1fd73b1, point 2: three shapes the rule missed.
+  defaultDestructured:
+    'import c from "node:crypto";\nconst { createSign } = c;\nexport const s = createSign;\n',
+  namespaceDestructured:
+    'import * as c from "node:crypto";\nconst { sign } = c;\nexport const s = sign;\n',
+  dynamicImportDestructured:
+    'const { createSign } = await import("node:crypto");\nexport const s = createSign;\n',
+  dynamicImportBound:
+    'const c = await import("node:crypto");\nexport const s = c.createPrivateKey;\n',
+  dynamicImportMember:
+    'export const s = (await import("node:crypto")).generateKeyPairSync;\n',
+  globalComputed: 'export const s = globalThis["crypto"].subtle;\n',
+  subtleDestructured: "const { subtle } = crypto;\nexport const s = subtle;\n",
+  globalSubtleDestructured:
+    "const { subtle } = globalThis.crypto;\nexport const s = subtle;\n",
 };
 
 describe("the key's variables are read only in the signer", () => {
@@ -141,6 +156,17 @@ describe("node:crypto's signing is used only in the signer and the test helper",
     expect(await hits(platform, code, "lib/probe.ts")).toEqual([]);
     expect(await hits(db, code, "src/admin.ts")).toEqual([]);
   }, 60_000);
+
+  it("leaves the same members alone when destructured or reached another way", async () => {
+    for (const code of [
+      'import c from "node:crypto";\nconst { randomUUID, createHash } = c;\nexport const a = [randomUUID, createHash];\n',
+      'const { randomUUID } = await import("node:crypto");\nexport const a = randomUUID;\n',
+      "const { randomUUID, getRandomValues } = crypto;\nexport const a = [randomUUID, getRandomValues];\n",
+      'export const a = globalThis["crypto"].randomUUID;\n',
+    ]) {
+      expect(await hits(platform, code, "lib/probe.ts")).toEqual([]);
+    }
+  }, 60_000);
 });
 
 describe("no app or other package can import the any-claims helper", () => {
@@ -182,5 +208,103 @@ describe("no app or other package can import the any-claims helper", () => {
     const code =
       'import { forgeToken } from "../testing/forge.mts";\nexport const f = forgeToken;\n';
     expect(await hits(db, code, "stack/forgeries.stack.test.mts")).toEqual([]);
+  }, 60_000);
+});
+
+// Fable's review of 1fd73b1, point 1: the signer's core, the key parser and
+// the checked-session mark are packages/db's own. Outside packages/db no
+// import reaches them, however the path is spelled; nor any @mango/db/src/
+// deep path (the package's exports are the only way in).
+describe("no app or other package imports the signer's internals", () => {
+  const FABLE = {
+    core: 'import { createSigner } from "../../../packages/db/src/signer/core";\nexport const f = createSigner;\n',
+    checked:
+      'import { checkedSession } from "../../../packages/db/src/auth/checked";\nexport const f = checkedSession;\n',
+    keys: 'import { parsePrivateKey } from "../../../packages/db/src/signer/keys";\nexport const f = parsePrivateKey;\n',
+  };
+
+  it.each(Object.entries(FABLE))(
+    "Fable's case, %s: refused in apps/platform/lib/x.ts",
+    async (_, code) => {
+      expect((await hits(platform, code, "lib/x.ts")).length).toBeGreaterThan(
+        0,
+      );
+    },
+    60_000,
+  );
+
+  const SPELLINGS: [string, string, string][] = [
+    // [linter, file, source]
+    ["platform", "lib/x.ts", "../../../packages/db/src/signer/core.ts"],
+    ["platform", "lib/x.ts", "../../../packages/db/src/auth/checked.js"],
+    ["platform", "lib/deep/x.ts", "../../../../packages/db/src/signer/keys"],
+    ["platform", "lib/x.ts", "../../../packages/db/src/signer/../signer/core"],
+    ["platform", "lib/x.ts", "../../../packages\\db\\src\\signer\\core"],
+    ["platform", "lib/x.ts", "../../../node_modules/@mango/db/src/signer/core"],
+    ["platform", "tests/x.test.ts", "../../../packages/db/src/auth/checked"],
+    ["marketplace", "lib/x.ts", "../../../packages/db/src/signer/keys.ts"],
+    ["booking", "src/x.ts", "../../db/src/signer/core"],
+    ["booking", "src/x.ts", "../../db/src/auth/checked.ts"],
+    ["platform", "lib/x.ts", "@mango/db/src/signer/core"],
+    ["platform", "lib/x.ts", "@mango/db/src/auth/server"],
+    ["marketplace", "lib/x.ts", "@mango/db/src/rows"],
+  ];
+  const LINTERS: Record<string, ESLint> = { platform, marketplace, booking };
+  const forms = (source: string) => [
+    `import { x } from ${JSON.stringify(source)};\nexport const f = x;\n`,
+    `export { x } from ${JSON.stringify(source)};\n`,
+    `export * from ${JSON.stringify(source)};\n`,
+    `export const f = import(${JSON.stringify(source)});\n`,
+    `export const f = require(${JSON.stringify(source)});\n`,
+  ];
+
+  it.each(SPELLINGS)(
+    "%s %s: %s refused as import, export-from, dynamic import and require",
+    async (which, file, source) => {
+      for (const code of forms(source))
+        expect(
+          (await hits(LINTERS[which], code, file)).length,
+          code,
+        ).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
+  it("leaves the package's exports and other packages alone", async () => {
+    for (const code of [
+      'import { getSessionUser } from "@mango/db/auth/server";\nexport const f = getSessionUser;\n',
+      'import { userToken } from "@mango/db/signer";\nexport const f = userToken;\n',
+      'import { exactlyOne } from "@mango/db/rows";\nexport const f = exactlyOne;\n',
+      'import { x } from "../../../packages/core/src/money";\nexport const f = x;\n',
+      'import { x } from "./signer/core";\nexport const f = x;\n',
+    ])
+      expect(await hits(platform, code, "lib/x.ts")).toEqual([]);
+  }, 60_000);
+
+  it("allowed inside packages/db (the signer, the sign-in helper, testing/, the tests)", async () => {
+    const cases: [string, string][] = [
+      [
+        "src/signer/index.ts",
+        'import { createSigner } from "./core";\nexport const f = createSigner;\n',
+      ],
+      [
+        "src/auth/server.ts",
+        'import { checkedSession } from "./checked";\nexport const f = checkedSession;\n',
+      ],
+      [
+        "testing/stack.mts",
+        'import { createSigner } from "../src/signer/core.ts";\nexport const f = createSigner;\n',
+      ],
+      [
+        "jwks/write.mts",
+        'import { readKeySet } from "../src/signer/keys.ts";\nexport const f = readKeySet;\n',
+      ],
+      [
+        "src/signer/signer.test.ts",
+        'import { checkedSession } from "../auth/checked";\nexport const f = checkedSession;\n',
+      ],
+    ];
+    for (const [file, code] of cases)
+      expect(await hits(db, code, file)).toEqual([]);
   }, 60_000);
 });
