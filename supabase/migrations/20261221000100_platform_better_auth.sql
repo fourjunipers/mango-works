@@ -315,17 +315,22 @@ begin
   set email = null, disabled_at = coalesce(v_disabled, now())
   where id = p_user_id;
 
+  -- The casts sit inside a case: Postgres does not promise the order in
+  -- which a WHERE's checks run, so a cast beside pg_input_is_valid() could
+  -- meet a value that is not JSON first.
   delete from better_auth."verification" v
   where v."value" = p_user_id::text
-    or (
-      pg_catalog.pg_input_is_valid(v."value", 'jsonb')
-      and jsonb_typeof(v."value"::jsonb) = 'object'
-      and (
-        lower(v."value"::jsonb ->> 'email') = any (v_emails)
-        or lower(v."value"::jsonb -> 'link' ->> 'email') = any (v_emails)
-        or v."value"::jsonb -> 'link' ->> 'userId' = p_user_id::text
+    or case
+      when pg_catalog.pg_input_is_valid(v."value", 'jsonb') then (
+        jsonb_typeof(v."value"::jsonb) = 'object'
+        and (
+          lower(v."value"::jsonb ->> 'email') = any (v_emails)
+          or lower(v."value"::jsonb -> 'link' ->> 'email') = any (v_emails)
+          or v."value"::jsonb -> 'link' ->> 'userId' = p_user_id::text
+        )
       )
-    );
+      else false
+    end;
 
   delete from better_auth."user" where id = p_user_id;
 end;
