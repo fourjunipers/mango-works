@@ -51,3 +51,5 @@ ENV POSTGRES_INITDB_ARGS="--locale-provider=icu --icu-locale=en-US --locale=en_U
 # Neon's Data API brings (local only), then the bootstrap Neon runs too.
 COPY local-roles.sh /docker-entrypoint-initdb.d/10-local-roles.sh
 COPY bootstrap.sql /docker-entrypoint-initdb.d/20-bootstrap.sql
+# Better Auth's login role's password, from the environment (local only).
+COPY better-auth-login.sh /docker-entrypoint-initdb.d/30-better-auth-login.sh

@@ -14,6 +14,8 @@ services:
     environment:
       POSTGRES_PASSWORD: ${MW_STACK_DB_PASSWORD:-postgres}
       AUTHENTICATOR_PASSWORD: ${MW_STACK_AUTHENTICATOR_PASSWORD:-authenticator}
+      # Better Auth's login role (bootstrap.sql, better-auth-login.sh).
+      BETTER_AUTH_LOGIN_PASSWORD: ${MW_STACK_BETTER_AUTH_PASSWORD:-better-auth-local}
     ports:
       - "127.0.0.1:${MW_STACK_DB_PORT:-55532}:5432"
     volumes:

@@ -1364,3 +1364,56 @@ describe("stage 12: customer_completed_rentals()", () => {
     ]);
   });
 });
+
+describe("Neon step 4.2: Better Auth's tables and the three user functions (20261221000100)", () => {
+  it("Better Auth's four tables, in schema better_auth: no right for a signed-in person, a signed-out visitor, the service role or PUBLIC, on the schema or a table", () => {
+    const rows = lines(`
+      select c.relname || ' '
+        || has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger') || ' '
+        || has_table_privilege('authenticated', c.oid, 'select, insert, update, delete, truncate, references, trigger') || ' '
+        || has_table_privilege('service_role', c.oid, 'select, insert, update, delete, truncate, references, trigger') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+      from pg_class c
+      where c.relnamespace = 'better_auth'::regnamespace and c.relkind = 'r'
+      order by c.relname collate "C";
+    `);
+    expect(rows).toEqual([
+      // table, anon, authenticated, service_role, PUBLIC
+      "account false false false false",
+      "session false false false false",
+      "user false false false false",
+      "verification false false false false",
+    ]);
+    expect(
+      lines(`
+        select r || ' ' || has_schema_privilege(r, 'better_auth', 'usage') || ' ' || has_schema_privilege(r, 'better_auth', 'create')
+        from unnest(array['anon', 'authenticated', 'service_role']) r order by r;
+      `),
+    ).toEqual([
+      "anon false false",
+      "authenticated false false",
+      "service_role false false",
+    ]);
+  });
+
+  it("link_user(), disable_user() and wipe_user() are granted to nobody here (Better Auth's login role gets them in the Neon-only step), run as their owner with the search path pinned and the 6-second lock timeout", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'platform_private'
+        and p.proname in ('link_user', 'disable_user', 'wipe_user')
+      order by p.proname collate "C";
+    `);
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, config
+      'platform_private.disable_user false false false false | true search_path="",lock_timeout=6s',
+      'platform_private.link_user false false false false | true search_path="",lock_timeout=6s',
+      'platform_private.wipe_user false false false false | true search_path="",lock_timeout=6s',
+    ]);
+  });
+});

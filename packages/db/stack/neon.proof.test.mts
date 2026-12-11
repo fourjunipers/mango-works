@@ -65,13 +65,36 @@ const FOURTEEN: Record<string, string[]> = {
  * What may differ from the Supabase replay on the branch's database, each
  * with its reason. Everything else must be equal.
  */
+const PUBLIC_ON_PUBLIC = "PUBLIC's USAGE on schema public";
+
+/**
+ * Step 4.2's three functions (20261221000100), made after the replay: on the
+ * branch only. Executable by better_auth_login alone (the Neon-only step
+ * 20261221000200), which otherGrantees() reports as a role outside the five.
+ */
+const STEP_4_2_FUNCTIONS = [
+  "platform_private.disable_user(p_user_id uuid)",
+  "platform_private.link_user(p_user_id uuid, p_email text, p_name text)",
+  "platform_private.wipe_user(p_user_id uuid)",
+];
+const BETTER_AUTH_LOGIN_GRANTS = [
+  "better_auth_login | function | platform_private.disable_user(p_user_id uuid) | EXECUTE",
+  "better_auth_login | function | platform_private.link_user(p_user_id uuid, p_email text, p_name text) | EXECUTE",
+  "better_auth_login | function | platform_private.wipe_user(p_user_id uuid) | EXECUTE",
+  "better_auth_login | schema | platform_private | USAGE",
+];
+
 const ALLOWED = {
   // Point 7's Neon-only step (20261220000100): the 14 leave authenticated
   // and go to platform_server, which gets USAGE on platform for them.
+  // Step 4.2's Neon-only step (20261221000200): PUBLIC loses USAGE on
+  // schema public (the three API roles keep theirs, as on the replay).
   grantsOnlyOnReplay: (g: string) =>
-    /^authenticated \| function \| platform\.([a-z_]+)\(.*\) \| EXECUTE$/.exec(
-      g,
-    )?.[1] ?? "",
+    g === "PUBLIC | schema | public | USAGE"
+      ? PUBLIC_ON_PUBLIC
+      : (/^authenticated \| function \| platform\.([a-z_]+)\(.*\) \| EXECUTE$/.exec(
+          g,
+        )?.[1] ?? ""),
   grantsOnlyOnNeon: (g: string) =>
     g === "platform_server | schema | platform | USAGE" ||
     (/^platform_server \| function \| platform\.([a-z_]+)\(.*\) \| EXECUTE$/.exec(
@@ -230,10 +253,14 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     );
   });
 
-  it("every function equals the replay's, byte for byte, apart from save_customer(), which 20261220000200 re-creates", () => {
-    expect(Object.keys(loaded.functions).sort()).toEqual(
-      Object.keys(REPLAY.functions).sort(),
-    );
+  it("every function equals the replay's, byte for byte, apart from save_customer(), which 20261220000200 re-creates, and step 4.2's three new ones", () => {
+    expect(
+      Object.keys(loaded.functions)
+        .filter((k) => !STEP_4_2_FUNCTIONS.includes(k))
+        .sort(),
+    ).toEqual(Object.keys(REPLAY.functions).sort());
+    for (const f of STEP_4_2_FUNCTIONS)
+      expect(loaded.functions[f], f).toBeDefined();
     const SAVE_CUSTOMER =
       "platform.save_customer(p_tenant_id uuid, p_customer jsonb)";
     for (const [k, v] of Object.entries(REPLAY.functions))
@@ -289,14 +316,23 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     const onlyReplay = REPLAY.grants.filter((g) => !loaded.grants.includes(g));
     const onlyNeon = loaded.grants.filter((g) => !REPLAY.grants.includes(g));
     expect(onlyReplay.map(ALLOWED.grantsOnlyOnReplay).sort()).toEqual(
-      Object.keys(FOURTEEN).sort(),
+      [...Object.keys(FOURTEEN), PUBLIC_ON_PUBLIC].sort(),
     );
     expect(onlyNeon.filter((g) => !ALLOWED.grantsOnlyOnNeon(g))).toEqual([]);
     expect(onlyNeon).toHaveLength(15);
   });
 
   it("no grant and no default privilege gives a right to a role outside the five, the owner and neon_superuser (F1)", async () => {
-    expect(await otherGrantees(env.NEON_STAGING_DATABASE_URL!)).toEqual([]);
+    // Apart from Better Auth's login role (step 4.2): the three functions
+    // and USAGE on platform_private; its own schema is outside the four
+    // schemas read here (neon-only.stack.test.mts pins all of it).
+    const others = await otherGrantees(env.NEON_STAGING_DATABASE_URL!);
+    expect(others.filter((l) => !l.startsWith("better_auth_login | "))).toEqual(
+      [],
+    );
+    expect(
+      others.filter((l) => l.startsWith("better_auth_login | ")).sort(),
+    ).toEqual(BETTER_AUTH_LOGIN_GRANTS);
   });
 
   it("default privileges: the owner role's three in platform (as the replay's), and Neon's own two in public", () => {

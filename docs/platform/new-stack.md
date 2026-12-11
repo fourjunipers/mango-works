@@ -8,7 +8,8 @@ The database stack the platform moves to (`docs/platform/neon-move-plan.md`, PR 
 | --- | --- |
 | `Dockerfile` | `postgres:17-bookworm` (pinned by digest) with PostGIS 3.5.2 (from PGDG's archive for bookworm) and pg_cron 1.6 (PGDG). Neon has PostGIS 3.5.7; no package of it exists for Postgres 17, so 3.5.2 is the nearest. btree_gist, citext and pgcrypto come with Postgres. The database is made **ICU `en-US`**, `lc_collate` and `lc_ctype` `en_US.UTF-8` (`POSTGRES_INITDB_ARGS`), as staging, live and Neon's app database (open point 18, decided by Mark on 10 Dec 2026). **Held on bookworm on purpose**: its ICU (libicu 72, Unicode 15.0, collation version `153.120`) is Neon's. Any change of base image runs point 18's sweep against staging again before merge (`docs/platform/neon-move-plan.md`, "Point 18 decided") |
 | `local-roles.sh` | Local only: makes `authenticator` (the one login role; `statement_timeout = 8s`) and `authenticated`. On Neon those are Neon's roles, never made or altered by us |
-| `bootstrap.sql` | The same file runs locally and on Neon: roles `anon`, `service_role` (`bypassrls`) and `platform_server` (no `bypassrls`), all `nologin`, each granted to `authenticator` `with inherit false, set true` (stated, so nothing depends on whether Neon's `authenticator` inherits); schema `extensions` with PostGIS and pgcrypto. It may run again; it refuses a role that exists with other attributes rather than changing it |
+| `bootstrap.sql` | The same file runs locally and on Neon: roles `anon`, `service_role` (`bypassrls`) and `platform_server` (no `bypassrls`), all `nologin`, each granted to `authenticator` `with inherit false, set true` (stated, so nothing depends on whether Neon's `authenticator` inherits); **Better Auth's login role `better_auth_login`** (step 4.2: `login`, nothing else, granted to nobody, `search_path = better_auth`, no password in the file); schema `extensions` with PostGIS and pgcrypto. It may run again; it refuses a role that exists with other attributes rather than changing it |
+| `better-auth-login.sh` | Local only, after the bootstrap: sets `better_auth_login`'s password from `BETTER_AUTH_LOGIN_PASSWORD` (compose: `MW_STACK_BETTER_AUTH_PASSWORD`), read by psql's `\getenv`, so it is in no file and on no command line |
 | `compose.yaml` | The image and PostgREST v16.7 (pinned by digest). Schemas `public` and `platform`. **No anon role:** a request with no token is refused (401, `PGRST302`). Locally there is no `anonymous` role either: Neon's is never used by our grants. **PostgREST checks ES256 tokens against a key set of two keys** (`PGRST_JWT_SECRET` from `MW_STACK_JWKS`, no default), as Neon checks ours (Neon move step 4.1) |
 | `make-keys.mts` | Makes the stack's key set new at each start (two P-256 pairs, A and B) into `stack/.env`, git-ignored, which Compose reads as its project `.env`. Prints the kids only. The tests sign with key A through the signer (`testing/stack.mts`); key B is the set's second key. Never staging's or live's key, and nothing is committed, not even a test default |
 
@@ -34,6 +35,7 @@ docker compose down -v                  # and the volume (a fresh database next 
 | `MW_STACK_DB_PASSWORD` | `postgres` | The superuser's password |
 | `MW_STACK_AUTHENTICATOR_PASSWORD` | `authenticator` | `authenticator`'s password |
 | `MW_STACK_JWKS` | none: `stack/.env`, made by `make-keys.mts` | PostgREST's key set (ES256, two keys); the tests read the private halves from the same file (`MW_STACK_KEYS_FILE` to point them at another) |
+| `MW_STACK_BETTER_AUTH_PASSWORD` | `better-auth-local` | `better_auth_login`'s password, set at the image's first start (a volume made before step 4.2 has no such role: `docker compose down -v` once) |
 
 On Windows pick ports outside the reserved ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`). Every value here is for a throwaway local database; none is used anywhere else.
 
@@ -44,6 +46,20 @@ MIGRATE_LOCAL_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55532/postgr
 ```
 
 The first run loads the baseline, records the 91 migrations it supersedes and the target `local`, then applies anything newer.
+
+### Better Auth's login role on Neon (step 4.2)
+
+The bootstrap makes `better_auth_login` with no password. On a Neon database the owner role sets it once, from an env file that is never committed, with psql reading it from the environment (Mark runs this; the build chats never make or change a role on a hosted project):
+
+```bash
+# BETTER_AUTH_LOGIN_PASSWORD and the owner's address in the environment, never on the command line
+psql "$NEON_OWNER_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+\getenv pw BETTER_AUTH_LOGIN_PASSWORD
+alter role better_auth_login password :'pw';
+SQL
+```
+
+The bootstrap must have run on the database's branch before the runner reaches `20261221000200` (it refuses otherwise, naming the bootstrap). Its rights come from that Neon-only step: USAGE on `better_auth` and `platform_private`, select, insert, update and delete on the four tables, EXECUTE on the three functions; the step's end check refuses anything more.
 
 ## The tests
 
