@@ -788,5 +788,19 @@
     "google": "Maps, address search and Google reviews come from Google, which may receive your location and device information when you use them.",
     "choicesTitle": "Your choices",
     "choices": "You can see and change your details on your account page. To get a copy of your data or have it deleted, contact us; bookings already shared with a shop are also kept by that shop under its own records."
+  },
+  "SignInEmail": {
+    "verifyAddress": {
+      "subject": "Confirm your email address",
+      "intro": "Follow this link to confirm your email address for Moto Mangos:",
+      "button": "Confirm my address",
+      "ignore": "If you did not ask for this, you can ignore this email."
+    },
+    "signInLink": {
+      "subject": "Your Moto Mangos sign-in link",
+      "intro": "Follow this link to sign in to Moto Mangos. It works once, for a few minutes:",
+      "button": "Sign in",
+      "ignore": "If you did not ask for this, you can ignore this email."
+    }
   }
 }

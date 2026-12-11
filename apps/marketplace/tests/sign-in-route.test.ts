@@ -9,15 +9,12 @@ import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@mango/db/auth/proxy", async () => {
-  const { NextResponse } = await import("next/server");
-  return {
-    refreshSession: async (_: unknown, respond: () => unknown) => ({
-      response: respond(),
-      signedIn: false,
-    }),
-  };
-});
+vi.mock("@mango/db/auth/proxy", () => ({
+  refreshSession: async (_: unknown, respond: () => unknown) => ({
+    response: respond(),
+    signedIn: false,
+  }),
+}));
 
 const { proxy } = await import("../proxy");
 const route = await import("../app/auth/api/[...all]/route");
