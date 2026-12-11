@@ -435,7 +435,8 @@ describe("step 4.4's Neon-only step (sync_admin_role, fix 3e)", () => {
       await runAfter(
         "grant execute on function platform_private.link_session() to better_auth_login;",
       ),
-    ).toMatch(/link_session\(\) granted to someone other than its owner/);
+      // Refused by the reach check first (a sixth function it may execute).
+    ).toMatch(/better_auth_login may execute platform_private\.link_session\(\)|link_session\(\) granted to someone other than its owner/);
   });
 
   it("refuses a grantee of the five other than the owner and better_auth_login (a role no list names)", async () => {

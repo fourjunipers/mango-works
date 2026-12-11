@@ -209,6 +209,7 @@ describe("who may call the three functions", () => {
       [
         "disable_user:true:false:search_path=\"\";lock_timeout=6s",
         "link_user:true:false:search_path=\"\";lock_timeout=6s",
+        "sync_admin_role:true:false:search_path=\"\";lock_timeout=6s",
         "user_disabled:true:false:search_path=\"\"",
         "wipe_user:true:false:search_path=\"\";lock_timeout=6s",
       ].join(","),
