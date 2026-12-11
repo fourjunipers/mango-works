@@ -1,0 +1,68 @@
+{
+  "phase": "t2-drop",
+  "at": "2026-12-10T23:55:46.388Z",
+  "rows": [
+    {
+      "round": 1,
+      "lever": "a new address, the old entry deleted",
+      "result": {
+        "add": 201,
+        "dels": [
+          200
+        ],
+        "entries": [
+          "/keys.json"
+        ]
+      },
+      "aBefore": {
+        "200": 10,
+        "400": 10
+      },
+      "aDroppedForGoodAfterS": 34,
+      "bRefusedAtS": "never"
+    },
+    {
+      "round": 1,
+      "lever": "the Data API switched off and on",
+      "result": {
+        "del": 200,
+        "add": 201,
+        "entries": [
+          "/.well-known/jwks.json"
+        ]
+      },
+      "aBefore": {
+        "200": 20
+      },
+      "aDroppedForGoodAfterS": 37,
+      "bRefusedAtS": "never"
+    },
+    {
+      "round": 2,
+      "lever": "refresh",
+      "result": {
+        "status": 201,
+        "ms": 4854
+      },
+      "aBefore": {
+        "200": 10,
+        "400": 10
+      },
+      "aDroppedForGoodAfterS": null,
+      "bRefusedAtS": "never"
+    },
+    {
+      "round": 2,
+      "lever": "delete and re-add the JWKS entry",
+      "result": {
+        "del": 200,
+        "add": 201
+      },
+      "aBefore": {
+        "200": 20
+      },
+      "aDroppedForGoodAfterS": null,
+      "bRefusedAtS": "never"
+    }
+  ]
+}

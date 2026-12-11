@@ -1,0 +1,30 @@
+{
+  "phase": "t1-extra",
+  "at": "2026-12-11T00:23:27.560Z",
+  "extra": {
+    "HS256, secret = key A's public JWK text": {
+      "status": 401,
+      "code": "PGRST301",
+      "msg": "signature algorithm not supported"
+    },
+    "HS256, secret = key A's public PEM": {
+      "status": 401,
+      "code": "PGRST301",
+      "msg": "signature algorithm not supported"
+    },
+    "HS256, secret = key A's x coordinate": {
+      "status": 401,
+      "code": "PGRST301",
+      "msg": "signature algorithm not supported"
+    },
+    "no role claim": {
+      "status": 200,
+      "ranAs": "anonymous",
+      "note": "runs as Neon's anonymous; refused only by grants"
+    },
+    "no role claim, grant revoked again": {
+      "status": 403,
+      "code": "42501"
+    }
+  }
+}

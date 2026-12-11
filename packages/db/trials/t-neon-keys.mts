@@ -359,16 +359,25 @@ async function t2model() {
 }
 
 async function t2redirect() {
-  const status = Number(process.argv[3] ?? 302) as 301 | 302;
-  const maxS = Number(process.argv[4] ?? 1800);
-  // From {C}: the address redirects to keys.json holding {A}.
-  const d = await deployAndRead({ kind: "redirect", keys: ["A"], status });
-  out.redirectStatus = status;
-  out.refresh = await refresh();
-  const trace: unknown[] = [];
-  out.aAcceptedAfterS = await until(d.at, async () => (await accepted("A")).ok, maxS, 15, trace);
-  out.cStillAccepted = await accepted("C");
-  out.trace = trace;
+  // The registered address redirects (301 or 302) to keys.json holding {A,B,C};
+  // C is a key Neon has not seen, so a C token makes it read the address.
+  const rows = [];
+  for (const status of [302, 301] as const) {
+    const base = await aliasBase();
+    deploySite({ kind: "keys", keys: ["A", "B"] });
+    await readBack(base, [kidOf("A"), kidOf("B")]);
+    await refresh();
+    const cBefore = await burst("C", 10);
+    deploySite({ kind: "redirect", keys: ["A", "B", "C"], status });
+    const hop = await fetch(`${base}/.well-known/jwks.json`, { redirect: "manual" });
+    const t0 = Date.now();
+    const accepted = await until(t0, async () => (await whoami(tok("C", "anon"))).status === 200, 180, 3);
+    const later = await burst("C", 20);
+    rows.push({ status, servedHop: `${hop.status} -> ${hop.headers.get("location")}`, cBefore, cAcceptedAfterS: accepted, cLater: later, aStill: await burst("A", 10) });
+    console.log(JSON.stringify(rows.at(-1)));
+  }
+  out.rows = rows;
+  deploySite({ kind: "keys", keys: ["A", "B"] });
 }
 
 async function t10() {
