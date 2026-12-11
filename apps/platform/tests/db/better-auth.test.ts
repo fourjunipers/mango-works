@@ -33,6 +33,7 @@ const LOGIN = "better_auth_login";
 const FUNCTIONS = [
   "platform_private.disable_user(uuid)",
   "platform_private.link_user(uuid, text, text)",
+  "platform_private.user_disabled(uuid)",
   "platform_private.wipe_user(uuid)",
 ];
 /** Every API role a token may name, those that exist on this stack. */
@@ -207,6 +208,7 @@ describe("who may call the three functions", () => {
       [
         "disable_user:true:false:search_path=\"\";lock_timeout=6s",
         "link_user:true:false:search_path=\"\";lock_timeout=6s",
+        "user_disabled:true:false:search_path=\"\"",
         "wipe_user:true:false:search_path=\"\";lock_timeout=6s",
       ].join(","),
     );
@@ -616,7 +618,7 @@ describe.runIf(NEW_STACK)("Better Auth's login role does its job and nothing els
     );
   });
 
-  it("may execute no function in public, platform or platform_private but the three", () => {
+  it("may execute no function in public, platform or platform_private but the four", () => {
     expect(
       sqlValue(`
         select coalesce(string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text collate "C"), 'none')
@@ -676,5 +678,130 @@ describe.runIf(NEW_STACK)("schema public is no longer open to every role (new st
         select coalesce(bool_or(a.grantee = 0), false) from pg_namespace n,
           aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a where n.nspname = 'public';`),
     ).toBe("f");
+  });
+});
+
+// ------------------------------------------- step 4.3: the link at session insert
+
+describe("the link at session insert (step 4.3, 20261222000100): the trigger link_session()", () => {
+  /** Inserts Better Auth's user, then a session, in one transaction (as a sign-up does). */
+  const userThenSession = (id: string, email: string, end = "commit") =>
+    sql(`
+      begin;
+      insert into better_auth."user" (id, name, email, "emailVerified")
+        values ('${uuid(id)}', 'Trigger ${tag}', ${quote(email)}, true);
+      insert into better_auth.session ("expiresAt", token, "updatedAt", "userId")
+        values (now() + interval '7 days', 'trg-${randomUUID()}', now(), '${id}');
+      ${end};`).failed;
+
+  it("is a before insert trigger on better_auth.session, for each row, running link_session()", () => {
+    expect(
+      sqlValue(`
+        select string_agg(t.tgname || ' ' || t.tgfoid::regproc || ' ' ||
+            ((t.tgtype & 2) <> 0) || ' ' || ((t.tgtype & 1) <> 0) || ' ' || ((t.tgtype & 4) <> 0), ',')
+          from pg_trigger t
+         where t.tgrelid = 'better_auth.session'::regclass and not t.tgisinternal;`),
+    ).toBe("session_link platform_private.link_session true true true");
+  });
+
+  it("nobody may execute link_session() (no grant is needed: a trigger fires without EXECUTE)", () => {
+    expect(
+      sqlValue(`
+        select coalesce(string_agg(r.rolname, ',' order by r.rolname), 'none')
+          from pg_roles r
+         where has_function_privilege(r.oid, 'platform_private.link_session()'::regprocedure, 'execute')
+           and not r.rolsuper
+           and not pg_has_role(r.oid, (select proowner from pg_proc where oid = 'platform_private.link_session()'::regprocedure), 'usage');`),
+    ).toBe("none");
+    expect(
+      sqlValue(`
+        select coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          from pg_proc p where p.oid = 'platform_private.link_session()'::regprocedure;`),
+    ).toBe("false");
+  });
+
+  it.runIf(NEW_STACK)("fires for better_auth_login's insert, which holds no EXECUTE on it", () => {
+    const id = newId();
+    const email = `trg-login-${tag}@platform-test.test`;
+    expect(
+      sql(`
+        insert into better_auth."user" (id, name, email, "emailVerified")
+          values ('${uuid(id)}', 'Login ${tag}', ${quote(email)}, true);
+        begin;
+        set local role ${LOGIN};
+        insert into better_auth.session ("expiresAt", token, "updatedAt", "userId")
+          values (now() + interval '7 days', 'trg-${randomUUID()}', now(), '${id}');
+        commit;`).failed,
+    ).toBe("");
+    expect(ourRow(id)).toBe(`${email}|false`);
+    expect(profileOf(id)).toBe(`Login ${tag}|${email}|<null>|<null>|customer`);
+  });
+
+  it("a sign-up links in its own transaction: our row and the profile exist after it", () => {
+    const id = newId();
+    const email = `trg-signup-${tag}@platform-test.test`;
+    expect(userThenSession(id, email)).toBe("");
+    expect(ourRow(id)).toBe(`${email}|false`);
+    expect(profileOf(id)).toBe(`Trigger ${tag}|${email}|<null>|<null>|customer`);
+  });
+
+  it("none of it if the sign-up's transaction rolls back", () => {
+    const id = newId();
+    expect(userThenSession(id, `trg-rollback-${tag}@platform-test.test`, "rollback")).toBe("");
+    expect(ourRow(id)).toBe("");
+    expect(profileOf(id)).toBe("");
+  });
+
+  it("a disabled user's session insert is refused (42501 user_disabled) and leaves no row", () => {
+    const id = newId();
+    const email = `trg-disabled-${tag}@platform-test.test`;
+    expect(link(id, email, null)).toBe("");
+    expect(sql(`select platform_private.disable_user('${id}');`).failed).toBe("");
+    sqlValue(`
+      insert into better_auth."user" (id, name, email, "emailVerified")
+        values ('${uuid(id)}', 'Disabled ${tag}', ${quote(email)}, true);`);
+    const failed = sql(`
+      \\set VERBOSITY verbose
+      insert into better_auth.session ("expiresAt", token, "updatedAt", "userId")
+        values (now() + interval '7 days', 'trg-${randomUUID()}', now(), '${id}');`).failed;
+    expect(failed).toMatch(/42501/);
+    expect(failed).toMatch(/user_disabled/);
+    expect(sqlValue(`select count(*) from better_auth.session where "userId" = '${id}';`)).toBe("0");
+  });
+
+  it("carries Better Auth's current email to our row and the profile", () => {
+    const id = newId();
+    const before = `trg-before-${tag}@platform-test.test`;
+    const after = `trg-after-${tag}@platform-test.test`;
+    expect(userThenSession(id, before)).toBe("");
+    sqlValue(`update better_auth."user" set email = ${quote(after)} where id = '${id}';`);
+    expect(ourRow(id)).toBe(`${before}|false`);
+    sqlValue(`
+      insert into better_auth.session ("expiresAt", token, "updatedAt", "userId")
+        values (now() + interval '7 days', 'trg-${randomUUID()}', now(), '${id}');`);
+    expect(ourRow(id)).toBe(`${after}|false`);
+    expect(profileOf(id)).toMatch(new RegExp(`\\|${after.replace(/\./g, "\\.")}\\|`));
+  });
+});
+
+describe("platform_private.user_disabled(id) (step 4.3): the hook's read-only check", () => {
+  it("true for a disabled user, false for one who is not", () => {
+    const on = newId();
+    const off = newId();
+    expect(link(on, `ud-on-${tag}@platform-test.test`, null)).toBe("");
+    expect(link(off, `ud-off-${tag}@platform-test.test`, null)).toBe("");
+    expect(sql(`select platform_private.disable_user('${on}');`).failed).toBe("");
+    expect(sqlValue(`select platform_private.user_disabled('${on}');`)).toBe("t");
+    expect(sqlValue(`select platform_private.user_disabled('${off}');`)).toBe("f");
+  });
+
+  it("false for an id with no row of ours: a brand-new sign-up, whose row the trigger's link makes", () => {
+    expect(sqlValue(`select platform_private.user_disabled('${randomUUID()}');`)).toBe("f");
+  });
+
+  it("stable, and it writes nothing", () => {
+    expect(
+      sqlValue(`select provolatile from pg_proc where oid = 'platform_private.user_disabled(uuid)'::regprocedure;`),
+    ).toBe("s");
   });
 });

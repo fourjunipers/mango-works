@@ -68,18 +68,24 @@ const FOURTEEN: Record<string, string[]> = {
 const PUBLIC_ON_PUBLIC = "PUBLIC's USAGE on schema public";
 
 /**
- * Step 4.2's three functions (20261221000100), made after the replay: on the
- * branch only. Executable by better_auth_login alone (the Neon-only step
- * 20261221000200), which otherGrantees() reports as a role outside the five.
+ * Step 4.2's three functions (20261221000100) and step 4.3's two
+ * (20261222000100: the trigger function link_session() and user_disabled()),
+ * made after the replay: on the branch only. The four callable ones are
+ * executable by better_auth_login alone (the Neon-only steps 20261221000200
+ * and 20261222000200), which otherGrantees() reports as a role outside the
+ * five; the trigger function by nobody.
  */
 const STEP_4_2_FUNCTIONS = [
   "platform_private.disable_user(p_user_id uuid)",
+  "platform_private.link_session()",
   "platform_private.link_user(p_user_id uuid, p_email text, p_name text)",
+  "platform_private.user_disabled(p_user_id uuid)",
   "platform_private.wipe_user(p_user_id uuid)",
 ];
 const BETTER_AUTH_LOGIN_GRANTS = [
   "better_auth_login | function | platform_private.disable_user(p_user_id uuid) | EXECUTE",
   "better_auth_login | function | platform_private.link_user(p_user_id uuid, p_email text, p_name text) | EXECUTE",
+  "better_auth_login | function | platform_private.user_disabled(p_user_id uuid) | EXECUTE",
   "better_auth_login | function | platform_private.wipe_user(p_user_id uuid) | EXECUTE",
   "better_auth_login | schema | platform_private | USAGE",
 ];
@@ -253,7 +259,7 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     );
   });
 
-  it("every function equals the replay's, byte for byte, apart from save_customer(), which 20261220000200 re-creates, and step 4.2's three new ones", () => {
+  it("every function equals the replay's, byte for byte, apart from save_customer(), which 20261220000200 re-creates, and steps 4.2 and 4.3's five new ones", () => {
     expect(
       Object.keys(loaded.functions)
         .filter((k) => !STEP_4_2_FUNCTIONS.includes(k))
