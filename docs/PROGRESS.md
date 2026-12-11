@@ -29,13 +29,14 @@ Docs only, from `main` at `a95956d`: no code, migration, database or test run. T
 2. **Two Fable reviews:** one of 5.1, and one of 5.3 and 5.4 together. Row 5's "Fable build" note is replaced to match.
 3. **Changed:** 4.7 needs only 5.1 and 5.2, so stage 4 can close first, and stage 5 closes at 5.7. Before, "4.7 closes both".
 4. **Recounted:** 9 stray `@supabase/*` files are left on `main` (stage 3 took out the proxies, the confirm routes and `sync-role.ts`). 7 places branch on an error's message.
-5. **Open for Mark (Q1 to Q6 in the outline):**
-   - Q1: the data switch's own variable, or following `NEXT_PUBLIC_MW_SIGN_IN` (recommended: follow it).
-   - Q2: the Neon-side client (recommended: supabase-js with our fetch).
-   - Q3: `platform_server` and the timeout read (recommended: no grant).
-   - Q4: our own raised reasons as message text (recommended: allowed after the code).
-   - Q5: where Moto Mangos shows its `kid` (recommended: its `/admin` page).
-   - Q6: a closing Fable check for stage 5 (recommended: no).
+5. **Decided by Mark, 12 Dec 2026: (a) for each of Q1 to Q6, as recommended** (the outline's table keeps the options as history):
+   - Q1: the data path follows `NEXT_PUBLIC_MW_SIGN_IN`; there is no second switch.
+   - Q2: supabase-js's `createClient` with our fetch, subject to 5.0 item (2); stage 10 asks again about `@supabase/postgrest-js`.
+   - Q3: `platform_server` gets no grant on the settings function; 5.6 reads `statement_timeout` as `anon`, `authenticated` and `service_role`.
+   - Q4: our own raised reasons and constraint names may be read after the error's code is checked, once 5.0 item (5) shows Neon passes them unchanged; text written by PostgREST, Neon or Storage is never read.
+   - Q5: Moto Mangos shows its `kid` on its existing `/admin` page.
+   - Q6: no closing Fable check; the coordinator checks row 5's "done when" at 5.7.
+6. **The coordinator's fixes before merge:** the seven error-text places moved from 5.1 to 5.5, each given a code check where it lacks one; 5.1's settings function is `security invoker`, `stable`, in schema `platform`, with a test that it reports the caller and not its owner; 5.6's live check of one of the 14 uses nil-uuid arguments and passes only on `42501`, with a test that a granted role's same call writes nothing; 5.0's key set is served from a throwaway Netlify site that Mark deploys and registers himself, as in 4.0; row 5 now says 9 stray files are left.
 
 ## Neon step 4.2: Better Auth's tables, its login role and our functions (branch `platform/neon-4-2-better-auth-tables`, 11 Dec 2026)
 
