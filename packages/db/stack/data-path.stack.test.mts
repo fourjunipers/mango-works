@@ -19,8 +19,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   dataPathEnv,
   readStackKeys,
+  SCHEMA_FINGERPRINT_SQL,
   startRestProxy,
+  waitForRestReady,
 } from "../testing/stack.mts";
+import { migrate, restAdminUrl, stackUrl, withClient } from "./helpers.mts";
 import { checkedSession } from "../src/auth/checked.ts";
 
 const state = vi.hoisted(() => ({ session: null as unknown }));
@@ -48,6 +51,16 @@ let proxy: Server;
 
 beforeAll(async () => {
   readStackKeys();
+  // Every migration, 20261223000100's request_settings() included, and
+  // PostgREST's schema cache holding it (as roles.stack.test.mts waits).
+  await migrate(stackUrl());
+  const expected = await withClient(stackUrl(), async (c) => {
+    await c.query("notify pgrst, 'reload schema'");
+    return (await c.query<{ x: string }>(SCHEMA_FINGERPRINT_SQL)).rows.map(
+      (r) => r.x,
+    );
+  });
+  await waitForRestReady({ adminUrl: restAdminUrl(), expected });
   for (const [name, value] of Object.entries(dataPathEnv()))
     vi.stubEnv(name, value);
   // Nothing of today's Supabase side is needed.
@@ -55,7 +68,7 @@ beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
   proxy = await startRestProxy();
-});
+}, 120_000);
 
 afterAll(async () => {
   vi.unstubAllEnvs();
