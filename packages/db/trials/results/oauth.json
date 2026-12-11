@@ -1,0 +1,182 @@
+[
+  {
+    "at": "2026-12-11T08:28:55.545Z",
+    "app": "platform",
+    "event": "authorize",
+    "provider": "google",
+    "host": "accounts.google.com",
+    "bot_prompt": null,
+    "scope": "email profile openid"
+  },
+  {
+    "at": "2026-12-11T08:28:55.697Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "bot_prompt": "aggressive",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T08:53:40.229Z",
+    "app": "platform",
+    "event": "authorize",
+    "provider": "google",
+    "host": "accounts.google.com",
+    "bot_prompt": null,
+    "scope": "email profile openid"
+  },
+  {
+    "at": "2026-12-11T08:54:06.274Z",
+    "app": "platform",
+    "event": "callback",
+    "provider": "google",
+    "status": 302,
+    "error": null,
+    "friendship_status_changed": null
+  },
+  {
+    "at": "2026-12-11T08:54:06.534Z",
+    "app": "platform",
+    "event": "session",
+    "signedIn": true,
+    "userId": "7579f090-d377-45d0-9ccf-a5a30d15980b",
+    "emailPresent": true,
+    "emailVerified": true,
+    "accounts": [
+      "google"
+    ],
+    "usersWithThisEmail": 1,
+    "usersTotal": 1,
+    "accountsTotal": 1
+  },
+  {
+    "at": "2026-12-11T08:54:20.461Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "google",
+    "host": "accounts.google.com",
+    "bot_prompt": null,
+    "scope": "email profile openid"
+  },
+  {
+    "at": "2026-12-11T08:54:43.234Z",
+    "app": "motomangos",
+    "event": "callback",
+    "provider": "google",
+    "status": 302,
+    "error": null,
+    "friendship_status_changed": null
+  },
+  {
+    "at": "2026-12-11T08:54:43.475Z",
+    "app": "motomangos",
+    "event": "session",
+    "signedIn": true,
+    "userId": "7579f090-d377-45d0-9ccf-a5a30d15980b",
+    "emailPresent": true,
+    "emailVerified": true,
+    "accounts": [
+      "google"
+    ],
+    "usersWithThisEmail": 1,
+    "usersTotal": 1,
+    "accountsTotal": 1
+  },
+  {
+    "at": "2026-12-11T08:55:02.986Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "bot_prompt": "aggressive",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T08:55:42.352Z",
+    "app": "motomangos",
+    "event": "callback",
+    "provider": "line",
+    "status": 302,
+    "error": null,
+    "friendship_status_changed": null
+  },
+  {
+    "at": "2026-12-11T09:03:03.645Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "bot_prompt": "aggressive",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:03:17.210Z",
+    "app": "motomangos",
+    "event": "callback",
+    "provider": "line",
+    "status": 302,
+    "error": null,
+    "friendship_status_changed": null
+  },
+  {
+    "at": "2026-12-11T09:05:39.698Z",
+    "app": "platform",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": "aggressive",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:05:40.313Z",
+    "app": "platform",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": "normal",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:05:41.028Z",
+    "app": "platform",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": null,
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:05:41.598Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": "aggressive",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:05:42.086Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": "normal",
+    "scope": "openid profile email"
+  },
+  {
+    "at": "2026-12-11T09:05:42.724Z",
+    "app": "motomangos",
+    "event": "authorize",
+    "provider": "line",
+    "host": "access.line.me",
+    "prompt": "consent",
+    "bot_prompt": null,
+    "scope": "openid profile email"
+  }
+]
