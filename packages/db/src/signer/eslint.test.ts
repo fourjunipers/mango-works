@@ -308,3 +308,108 @@ describe("no app or other package imports the signer's internals", () => {
       expect(await hits(db, code, file)).toEqual([]);
   }, 60_000);
 });
+
+// Fable's re-check of b7009d0: a backtick specifier with no ${} is a string
+// like any other, and a path string that reaches the internals or the forge
+// helper is refused wherever it appears outside packages/db, as the key's
+// names are.
+describe("backtick specifiers, and path strings anywhere in the file", () => {
+  const BACKTICKS: [string, string][] = [
+    [
+      "internals: dynamic import of core",
+      "export const f = await import(`../../../packages/db/src/signer/core`);\n",
+    ],
+    [
+      "internals: require of core",
+      "export const f = require(`../../../packages/db/src/signer/core`);\n",
+    ],
+    [
+      "internals: require of checked",
+      "export const f = require(`../../../packages/db/src/auth/checked`);\n",
+    ],
+    [
+      "internals: dynamic import of checked",
+      "export const f = await import(`../../../packages/db/src/auth/checked`);\n",
+    ],
+    [
+      "signing: await import of node:crypto",
+      "const { createSign } = await import(`node:crypto`);\nexport const f = createSign;\n",
+    ],
+    [
+      "signing: require of node:crypto",
+      "const { createSign } = require(`node:crypto`);\nexport const f = createSign;\n",
+    ],
+    [
+      "forge: dynamic import",
+      "export const f = import(`../../packages/db/testing/forge.mts`);\n",
+    ],
+    [
+      "forge: require",
+      "export const f = require(`../../packages/db/testing/forge.mts`);\n",
+    ],
+  ];
+
+  it.each(BACKTICKS)(
+    "%s with backticks: refused in apps/platform/lib/x.ts",
+    async (_, code) => {
+      expect((await hits(platform, code, "lib/x.ts")).length).toBeGreaterThan(
+        0,
+      );
+    },
+    60_000,
+  );
+
+  const STRINGS: [string, string][] = [
+    [
+      "core, quoted",
+      'const p = "../../../packages/db/src/signer/core";\nexport const f = await import(p);\n',
+    ],
+    [
+      "core, backticks",
+      "const p = `../../../packages/db/src/signer/core`;\nexport const f = await import(p);\n",
+    ],
+    [
+      "checked, quoted, passed to require",
+      'const p = "../../../packages/db/src/auth/checked.ts";\nexport const f = require(p);\n',
+    ],
+    [
+      "keys, by an @mango/db/src deep path",
+      'const p = "@mango/db/src/signer/keys";\nexport const f = await import(p);\n',
+    ],
+    [
+      "the forge helper",
+      'const p = "../../packages/db/testing/forge.mts";\nexport const f = await import(p);\n',
+    ],
+  ];
+
+  it.each(STRINGS)(
+    "a path string to %s, held in a variable: refused",
+    async (_, code) => {
+      expect((await hits(platform, code, "lib/x.ts")).length).toBeGreaterThan(
+        0,
+      );
+      expect(
+        (await hits(marketplace, code, "lib/x.ts")).length,
+      ).toBeGreaterThan(0);
+    },
+    60_000,
+  );
+
+  it("an ordinary string mentioning signer or core is left alone", async () => {
+    for (const code of [
+      'export const a = "signer";\n',
+      'export const a = "core";\n',
+      "export const a = `the signer's core keeps the key`;\n",
+      'export const a = "src/signer/core is packages/db\'s own";\n',
+      'export const a = "../core/money";\n',
+      'export const a = "@mango/db/signer";\n',
+    ])
+      expect(await hits(platform, code, "lib/x.ts")).toEqual([]);
+  }, 60_000);
+
+  it("path strings are allowed inside packages/db", async () => {
+    const code =
+      'const p = "../src/signer/core.ts";\nexport const f = await import(p);\n';
+    expect(await hits(db, code, "testing/stack.mts")).toEqual([]);
+  }, 60_000);
+});
