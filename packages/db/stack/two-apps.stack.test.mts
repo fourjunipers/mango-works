@@ -40,7 +40,7 @@ type App = {
   name: string;
   base: string;
   prefix: string;
-  auth: import("../src/auth/better-auth/instance.ts").BetterAuthInstance;
+  instance: import("../src/auth/better-auth/instance.ts").BetterAuthInstance;
   pools: pg.Pool[];
 };
 
@@ -75,7 +75,7 @@ beforeAll(async () => {
   ): App => {
     const pool = new pg.Pool({ connectionString: login, max: 5 });
     const checkPool = new pg.Pool({ connectionString: login, max: 2 });
-    const auth = createInstance(
+    const instance = createInstance(
       {
         appName: name,
         baseURL: base,
@@ -86,7 +86,7 @@ beforeAll(async () => {
       },
       { pool, checkPool, secret: randomBytes(32).toString("hex"), mail: transport },
     );
-    return { name, base, prefix, auth, pools: [pool, checkPool] };
+    return { name, base, prefix, instance, pools: [pool, checkPool] };
   };
   platform = build("Mango Works", "http://platform.test", "mw-platform");
   moto = build("Moto Mangos", "http://moto.test", "moto-mangos", {
@@ -120,7 +120,7 @@ const owner = async <T extends pg.QueryResultRow>(text: string, values: unknown[
 
 /** A request to an app's instance, as a browser on that app's origin sends it. */
 async function call(app: App, path: string, body?: unknown) {
-  const response = await app.auth.handler(
+  const response = await app.instance.handler(
     new Request(app.base + "/auth/api" + path, {
       method: body === undefined ? "GET" : "POST",
       headers: { origin: app.base, "content-type": "application/json" },
@@ -146,7 +146,7 @@ async function verify(app: App, email: string) {
   const sent = mail.capturedMail().filter((m) => m.to === email).at(-1);
   if (!sent) throw new Error(`no mail to ${email}`);
   expect(new URL(sent.url).origin).toBe(app.base);
-  const response = await app.auth.handler(new Request(sent.url, { headers: { origin: app.base } }));
+  const response = await app.instance.handler(new Request(sent.url, { headers: { origin: app.base } }));
   expect(response.status).toBeLessThan(400);
 }
 
