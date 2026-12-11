@@ -101,11 +101,12 @@ describe("the lifetimes of §8b.1", () => {
 });
 
 describe("what a signer offers", () => {
-  it("the four functions and its kid, nothing that takes claims", () => {
+  it("the four functions, the fresh anon token and its kid, nothing that takes claims", () => {
     const signer = createSigner(testKey(), { now: fixed() });
     expect(Object.keys(signer).sort()).toEqual(
       [
         "anonToken",
+        "freshAnonToken",
         "kid",
         "platformServerToken",
         "serviceRoleToken",
@@ -293,5 +294,53 @@ describe("the kept anon token", () => {
     const b = createSigner(testKey("other-kid"), { now: fixed() });
     expect(decode(a.anonToken()).header.kid).toBe(KID);
     expect(decode(b.anonToken()).header.kid).toBe("other-kid");
+  });
+});
+
+describe("freshAnonToken(): the data path's retry drops the kept anon token (5.1)", () => {
+  const key = testKey();
+
+  it("takes no argument: role and life stay the signer's constants", () => {
+    const s = createSigner(key, { now: fixed() });
+    expect(s.freshAnonToken.length).toBe(0);
+    // @ts-expect-error: it takes nothing, so no role, life or claims can be given.
+    s.freshAnonToken({ role: "service_role" });
+    // @ts-expect-error: not a life either.
+    s.freshAnonToken(3600);
+  });
+
+  it("makes a new anon token with a 10-minute life, even before the kept one's re-sign time", () => {
+    let now = T0;
+    const s = createSigner(key, { now: () => now });
+    const kept = s.anonToken();
+    now = T0 + 1_000;
+    const fresh = s.freshAnonToken();
+    expect(fresh).not.toBe(kept);
+    const { header, claims } = decode(fresh);
+    expect(header).toEqual({ alg: "ES256", kid: KID });
+    expect(Object.keys(claims).sort()).toEqual(["exp", "iat", "role"]);
+    expect(claims.role).toBe("anon");
+    expect((claims.exp as number) - (claims.iat as number)).toBe(600);
+    expect(claims.iat).toBe(Math.floor((T0 + 1_000) / 1000));
+  });
+
+  it("whatever it is given at run time (typing is erased), it is still anon for 600 s", () => {
+    const s = createSigner(key, { now: fixed() });
+    const call = s.freshAnonToken as unknown as (...a: unknown[]) => string;
+    const { claims } = decode(call({ role: "service_role", sub: USER_ID }, 99_999));
+    expect(claims.role).toBe("anon");
+    expect(claims.sub).toBeUndefined();
+    expect((claims.exp as number) - (claims.iat as number)).toBe(600);
+  });
+
+  it("the old kept token is dropped: anonToken() hands out the fresh one from then on", () => {
+    let now = T0;
+    const s = createSigner(key, { now: () => now });
+    const kept = s.anonToken();
+    now = T0 + 2_000;
+    const fresh = s.freshAnonToken();
+    now = T0 + 3_000;
+    expect(s.anonToken()).toBe(fresh);
+    expect(s.anonToken()).not.toBe(kept);
   });
 });
