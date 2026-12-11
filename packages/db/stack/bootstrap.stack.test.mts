@@ -27,6 +27,7 @@ const ROLES = [
   "anon",
   "authenticated",
   "authenticator",
+  "better_auth_login",
   "platform_server",
   "service_role",
 ];
@@ -55,9 +56,17 @@ describe("the roles", () => {
         rolcanlogin: false,
         rolbypassrls: false,
       },
-      // The login role: the only one a connection names.
+      // The Data API's login role.
       {
         rolname: "authenticator",
+        ...none,
+        rolcanlogin: true,
+        rolbypassrls: false,
+      },
+      // Better Auth's login role (neon-move-plan.md §8b.5, step 4.2): its
+      // own connection, no token ever names it.
+      {
+        rolname: "better_auth_login",
         ...none,
         rolcanlogin: true,
         rolbypassrls: false,
@@ -124,7 +133,7 @@ describe("the roles", () => {
     expect(rows).toEqual([]);
   });
 
-  it("statement_timeout = 8s on authenticator only; no role a token can name carries a setting", async () => {
+  it("statement_timeout = 8s on authenticator only, search_path on Better Auth's login role only; no role a token can name carries a setting", async () => {
     const rows = await query<{ role: string; setconfig: string[] }>(
       stackUrl(),
       `select r.rolname as role, s.setconfig
@@ -134,7 +143,50 @@ describe("the roles", () => {
     );
     expect(rows).toEqual([
       { role: "authenticator", setconfig: ["statement_timeout=8s"] },
+      // Its own schema only, so Better Auth never relies on public (which
+      // the Neon-only step 20261221000200 closes to PUBLIC).
+      { role: "better_auth_login", setconfig: ["search_path=better_auth"] },
     ]);
+  });
+
+  it("Better Auth's login role logs in with its own password (the image sets it from the env) and lands in its own schema", async () => {
+    const u = new URL(stackUrl());
+    u.username = "better_auth_login";
+    u.password =
+      process.env.MW_STACK_BETTER_AUTH_PASSWORD ?? "better-auth-local";
+    const [row] = await query<{ who: string; path: string }>(
+      u.toString(),
+      "select current_user as who, current_setting('search_path') as path",
+    );
+    expect(row).toEqual({ who: "better_auth_login", path: "better_auth" });
+  });
+
+  it("Better Auth's login role is no member of any role and is granted to nobody (authenticator can't take it)", async () => {
+    const rows = await query(
+      stackUrl(),
+      `select r.rolname as role, u.rolname as member
+         from pg_auth_members m
+         join pg_roles r on r.oid = m.roleid
+         join pg_roles u on u.oid = m.member
+        where (r.rolname = 'better_auth_login' or u.rolname = 'better_auth_login')
+          and not u.rolsuper`,
+    );
+    expect(rows).toEqual([]);
+    expect(
+      await query(
+        stackUrl(),
+        "select rolname from pg_roles where rolname = 'better_auth_login'",
+      ),
+    ).toEqual([{ rolname: "better_auth_login" }]);
+  });
+
+  it("the image's password step names no password in its file", () => {
+    const script = readFileSync(
+      join(import.meta.dirname, "better-auth-login.sh"),
+      "utf8",
+    );
+    expect(script).toMatch(/BETTER_AUTH_LOGIN_PASSWORD/);
+    expect(script).toMatch(/^alter role better_auth_login password :'pw';$/m);
   });
 
   it("the bootstrap grants with inherit false and set true even to an authenticator that inherits", async () => {
@@ -187,6 +239,17 @@ describe("the roles", () => {
         await c.query("alter role platform_server bypassrls");
         await expect(c.query(sql)).rejects.toThrow(
           /role platform_server exists with other attributes/,
+        );
+      } finally {
+        await c.query("rollback");
+      }
+    });
+    await withClient(stackUrl(), async (c) => {
+      await c.query("begin");
+      try {
+        await c.query("alter role better_auth_login nologin");
+        await expect(c.query(sql)).rejects.toThrow(
+          /role better_auth_login exists with other attributes/,
         );
       } finally {
         await c.query("rollback");

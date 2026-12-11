@@ -32,6 +32,7 @@
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
+    "better-auth": "1.7.28",
     "pg": "^8.23.1",
     "server-only": "^0.0.1"
   },

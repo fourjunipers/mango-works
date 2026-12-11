@@ -168,3 +168,97 @@ describe("no function body or constraint uses a POSIX class or a class shorthand
     ]);
   });
 });
+
+// Step 4.2's Neon-only step (20261221000200_platform_better_auth_grants):
+// Better Auth's login role gets its schema, its four tables and the three
+// functions, nothing else; and PUBLIC loses USAGE on schema public.
+describe("Better Auth's login role on a fresh database (step 4.2)", () => {
+  it("holds exactly: USAGE on better_auth and platform_private, the four tables' rows, EXECUTE on the three", async () => {
+    const rows = await query<{ line: string }>(
+      db.url,
+      `with g as (
+         select 'schema ' || n.nspname || ' ' || a.privilege_type as line
+           from pg_namespace n, aclexplode(n.nspacl) a
+          where a.grantee = 'better_auth_login'::regrole
+         union all
+         select 'table ' || n.nspname || '.' || c.relname || ' ' || a.privilege_type
+           from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a
+          where a.grantee = 'better_auth_login'::regrole
+         union all
+         select 'column ' || c.relname || '.' || at.attname
+           from pg_attribute at join pg_class c on c.oid = at.attrelid, aclexplode(at.attacl) a
+          where a.grantee = 'better_auth_login'::regrole
+         union all
+         select 'function ' || p.oid::regprocedure::text
+           from pg_proc p, aclexplode(p.proacl) a
+          where a.grantee = 'better_auth_login'::regrole
+         union all
+         select 'database ' || a.privilege_type
+           from pg_database d, aclexplode(d.datacl) a
+          where a.grantee = 'better_auth_login'::regrole
+         union all
+         select 'default privileges'
+           from pg_default_acl d, aclexplode(d.defaclacl) a
+          where a.grantee = 'better_auth_login'::regrole
+       )
+       select line from g order by line collate "C"`,
+    );
+    const tables = ["account", "session", "user", "verification"].flatMap((t) =>
+      ["DELETE", "INSERT", "SELECT", "UPDATE"].map(
+        (p) => `table better_auth.${t} ${p}`,
+      ),
+    );
+    expect(rows.map((r) => r.line)).toEqual(
+      [
+        "function platform_private.disable_user(uuid)",
+        "function platform_private.link_user(uuid,text,text)",
+        "function platform_private.wipe_user(uuid)",
+        "schema better_auth USAGE",
+        "schema platform_private USAGE",
+        ...tables,
+      ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+  });
+
+  it("PUBLIC no longer holds USAGE on schema public; anon, authenticated and service_role keep theirs by name", async () => {
+    expect(
+      await query(
+        db.url,
+        `select coalesce(r.rolname, 'PUBLIC') as who, a.privilege_type as right
+           from pg_namespace n, aclexplode(n.nspacl) a
+           left join pg_roles r on r.oid = a.grantee
+          where n.nspname = 'public' and a.grantee <> n.nspowner
+          order by 1 collate "C", 2 collate "C"`,
+      ),
+    ).toEqual([
+      { who: "anon", right: "USAGE" },
+      { who: "authenticated", right: "USAGE" },
+      { who: "service_role", right: "USAGE" },
+    ]);
+  });
+
+  // Every role on the stack that may use schema public, and why. A role
+  // that lost PUBLIC's USAGE and is not here: authenticator (the Data API's
+  // login role; PostgREST reads its schema cache from the catalog and runs
+  // every request as the token's role: postgrest.stack.test.mts),
+  // platform_server (its 14 functions are in platform and run as their
+  // owner with an empty search path), better_auth_login (its own schema
+  // only) and, on Neon, Neon's `anonymous` (a token with no role).
+  it("the roles that may use public: anon, authenticated and service_role, apart from superusers, the owner and the roles that read or write everything", async () => {
+    const rows = await query<{ rolname: string }>(
+      db.url,
+      `select rolname from pg_roles
+        where has_schema_privilege(oid, 'public', 'usage')
+          and not rolsuper
+          and not pg_has_role(oid, 'pg_database_owner', 'usage')
+          and not pg_has_role(oid, 'pg_read_all_data', 'usage')
+          and not pg_has_role(oid, 'pg_write_all_data', 'usage')
+        order by rolname collate "C"`,
+    );
+    expect(rows.map((r) => r.rolname)).toEqual([
+      "anon",
+      "authenticated",
+      "service_role",
+    ]);
+  });
+});

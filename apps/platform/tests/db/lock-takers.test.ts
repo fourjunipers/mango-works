@@ -167,6 +167,14 @@ const REVIEWED: Record<string, string> = {
     "Neon PR 2b, the delete feeder (root CLAUDE.md, lock order: the `platform.users` line): the user's row (`for no key update` on the wipe path), then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then their Moto Mangos bookings. No advisory lock, no unit, product, listing, coupon or order row.",
   "platform_private.refuse_disabled_user":
     "Neon PR 2b's follow-up (20261218000100), the guard (root CLAUDE.md, lock order: the `platform.users` line): before an insert into shop_members, bookings, memberships or reviews (a review's user is its booking's customer, read with no lock), the user's row `for key share`, then the profile's row `for key share` (the delete feeder's order), then a read of disabled_at; before a profile update, no lock. No advisory lock, no unit, product, listing, coupon or order row.",
+
+  // ---- Neon step 4.2 (20261221000100), reviewed with that PR.
+  "platform_private.link_user":
+    "Neon step 4.2, the link (root CLAUDE.md, lock order: the `platform.users` line): the user's row (inserted, or `for no key update`), then the profile's row (the upsert). No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's.",
+  "platform_private.disable_user":
+    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row.",
+  "platform_private.wipe_user":
+    "Neon step 4.2, the wipe (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path): the user's row `for no key update`, then the profile's row `for update`, then memberships, platform_admins and shop_members rows, then their finished Moto Mangos bookings, then the user's own Better Auth rows (verification, then user, whose delete takes its account and session rows by cascade). No advisory lock, no unit, product, listing, coupon or order row.",
 };
 
 const LOCKS =
