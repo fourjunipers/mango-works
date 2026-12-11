@@ -43,11 +43,11 @@ export default defineConfig([
       ],
     },
   },
-  // testing/stack.mts's dataPathEnv() hands the real factories' Neon side
-  // the stack's own key A under the site's variable name (test code only;
-  // never a site's key), so it may name it.
+  // testing/data-path-env.mts (dataPathEnv()) hands the real factories'
+  // Neon side the stack's own key A under the site's variable name (test
+  // code only; never a site's key), so it alone of the harness may name it.
   {
-    files: ["testing/stack.mts"],
+    files: ["testing/data-path-env.mts"],
     rules: {
       "mango/signer-only": ["error", { keyVariables: false, forge: false }],
     },

@@ -8,11 +8,13 @@ import { readSigningKey } from "./keys";
  * the key in MW_JWT_PRIVATE_KEY, read once, on first use. Four functions, the
  * fresh anon token and the kid; nothing that signs arbitrary claims.
  *
- * Nothing calls these yet: stage 5's factories will (the user token on each
- * request from getSessionUser(), service_role in createAdminClient() and
- * bookOnline(), platform_server for the 14 price-writing calls, anon for
- * signed-out reads). A missing or broken key throws at first use, with a
- * message that never repeats the variable's value.
+ * Called by the data path's token sources (../data-api/tokens.ts, step 5.1),
+ * with the switch on: the user token on each call from getSessionUser()'s
+ * checked session (server.ts, platform-server.ts), service_role in
+ * createAdminClient() (and so bookOnline()), anon for signed-out reads, and
+ * freshAnonToken() for a retry. platform_server for the 14 price-writing
+ * calls comes with step 5.3. A missing or broken key throws at first use,
+ * with a message that never repeats the variable's value.
  */
 
 let signer: Signer | null = null;

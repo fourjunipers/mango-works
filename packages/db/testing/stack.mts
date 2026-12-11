@@ -212,21 +212,10 @@ export function newStackEnv(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
-/**
- * What a test puts in the environment to run the real factories' Neon side
- * against the new stack (neon-move-plan.md, stage 5 build outline, row 5.1):
- * the switch on, the Data API's address (the proxy's /rest/v1, which the
- * suites' global setup starts) and the site's signing key as the stack's
- * key A, so `@mango/db/signer` signs tokens the stack trusts. Test code only;
- * never a site's key.
- */
-export function dataPathEnv(env: NodeJS.ProcessEnv = process.env) {
-  return {
-    NEXT_PUBLIC_MW_SIGN_IN: "better-auth",
-    MW_DATA_API_URL: `${newStack(env).apiUrl}/rest/v1`,
-    MW_JWT_PRIVATE_KEY: readStackKeys(env).signingText,
-  };
-}
+// dataPathEnv() (the switch on, for the real factories' Neon side) is in
+// ./data-path-env.mts, the one file of the harness that may name the
+// site's key variable; it is exported from here.
+export { dataPathEnv } from "./data-path-env.mts";
 
 /** A signed-in user's token on the new stack: the signer's user token. */
 export function memberToken(

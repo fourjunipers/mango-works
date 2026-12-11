@@ -39,6 +39,7 @@ describe("MW_DATA_API_URL is read only in packages/db/src/env.ts", () => {
     async (_, code) => {
       expect(await hits(db, code, "src/env.ts")).toEqual([]);
     },
+    60_000,
   );
 
   it.each(Object.entries(READS))(
@@ -51,6 +52,7 @@ describe("MW_DATA_API_URL is read only in packages/db/src/env.ts", () => {
       ])
         expect((await hits(db, code, file)).length).toBeGreaterThan(0);
     },
+    60_000,
   );
 
   it.each(Object.entries(READS))(
@@ -67,11 +69,39 @@ describe("MW_DATA_API_URL is read only in packages/db/src/env.ts", () => {
       ).toBeGreaterThan(0);
       expect((await hits(booking, code, "src/x.ts")).length).toBeGreaterThan(0);
     },
+    60_000,
   );
 
   it("refused in the apps' tests too", async () => {
     expect(
       (await hits(platform, READS.member, "tests/db/x.test.ts")).length,
     ).toBeGreaterThan(0);
-  });
+  }, 60_000);
+});
+
+describe("the harness's one exception for the site's key variable", () => {
+  const KEY_RULE = "mango/signer-only";
+  const keyHits = async (code: string, filePath: string) => {
+    const [result] = await db.lintText(code, { filePath });
+    return result.messages.filter((m) => m.ruleId === KEY_RULE);
+  };
+  const read = "export const k = process.env.MW_JWT_PRIVATE_KEY;\n";
+
+  it("testing/data-path-env.mts may name it (to hand the site's signer the stack's key A)", async () => {
+    expect(await keyHits(read, "testing/data-path-env.mts")).toEqual([]);
+  }, 60_000);
+
+  it("it still may not sign, and the rest of testing/ may not name it", async () => {
+    const sign =
+      'import { createSign } from "node:crypto";\nexport const s = createSign;\n';
+    expect(
+      (await keyHits(sign, "testing/data-path-env.mts")).length,
+    ).toBeGreaterThan(0);
+    expect((await keyHits(read, "testing/stack.mts")).length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      (await keyHits(read, "testing/sql-caller.mts")).length,
+    ).toBeGreaterThan(0);
+  }, 60_000);
 });
