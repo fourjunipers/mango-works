@@ -33,6 +33,7 @@ const LOGIN = "better_auth_login";
 const FUNCTIONS = [
   "platform_private.disable_user(uuid)",
   "platform_private.link_user(uuid, text, text)",
+  "platform_private.sync_admin_role(uuid, boolean)",
   "platform_private.user_disabled(uuid)",
   "platform_private.wipe_user(uuid)",
 ];
@@ -618,7 +619,7 @@ describe.runIf(NEW_STACK)("Better Auth's login role does its job and nothing els
     );
   });
 
-  it("may execute no function in public, platform or platform_private but the four", () => {
+  it("may execute no function in public, platform or platform_private but the five (step 4.4 adds sync_admin_role)", () => {
     expect(
       sqlValue(`
         select coalesce(string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text collate "C"), 'none')
