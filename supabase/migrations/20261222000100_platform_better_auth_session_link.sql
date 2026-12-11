@@ -8,7 +8,8 @@
 --   1. platform_private.link_session(): a trigger function. For the session
 --      being inserted it reads the user's email and name from
 --      better_auth."user" (refused if there is none) and calls
---      platform_private.link_user(user, email, name), the link of step 4.2:
+--      platform_private.link_user(user, email, name) (a name that is empty
+--      or only spaces passed as null: an email-link sign-up's is ''), the link of step 4.2:
 --      our users row and the profile, the email carried, a disabled user
 --      refused (42501 user_disabled). Any error propagates, so the insert
 --      fails and no session row is left.
@@ -103,7 +104,9 @@ begin
       detail = 'A Better Auth session names no Better Auth user.';
   end if;
 
-  perform platform_private.link_user(new."userId", v_email, v_name);
+  -- An email-link sign-up makes a Better Auth user named '' (its name is
+  -- required); the profile gets no name, as Supabase leaves it.
+  perform platform_private.link_user(new."userId", v_email, nullif(pg_catalog.btrim(v_name), ''));
 
   -- The key share the insert's foreign key takes next anyway, taken here
   -- after the platform.users row, so the order is written down (and a user
