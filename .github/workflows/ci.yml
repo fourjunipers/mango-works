@@ -90,6 +90,27 @@ jobs:
         working-directory: packages/db/stack
         run: docker compose logs --no-color
 
+  # The public key set Neon reads, as each app serves it once built (Neon
+  # move step 4.1, docs/platform/neon-move-plan.md §8b.7): both apps built
+  # with a key set made in the test (public keys only), served with next
+  # start, and each key file read without following redirects: 200, no
+  # redirect, exactly its set. Both routes are part of the database's trust
+  # root. No database and no secret.
+  jwks-served:
+    name: "@mango/db: both apps serve the key set"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build both apps, serve them, read the key files
+        run: npm run test:jwks-served -w @mango/db
+
   # The apps' database tests on the new stack (Neon move, PR 2e): the same
   # test files as the Supabase jobs below, with MW_DB_STACK=new, against the
   # image of packages/db/stack and PostgREST, the baseline and every newer
