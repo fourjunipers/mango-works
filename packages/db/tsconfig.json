@@ -6,5 +6,12 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["src/**/*.ts", "migrate/**/*.mts", "baseline/**/*.mts", "stack/**/*.mts", "testing/**/*.mts", "jwks/**/*.mts"]
+  "include": [
+    "src/**/*.ts",
+    "migrate/**/*.mts",
+    "baseline/**/*.mts",
+    "stack/**/*.mts",
+    "testing/**/*.mts",
+    "jwks/**/*.mts"
+  ]
 }
