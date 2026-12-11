@@ -14,7 +14,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PRICE_WRITER_MEMBER as priceWriterMember, sql } from "./helpers";
+import {
+  NEW_STACK,
+  PRICE_WRITER_MEMBER as priceWriterMember,
+  sql,
+} from "./helpers";
 
 const migrationsDir = fileURLToPath(
   new URL("../../../../supabase/migrations", import.meta.url),
@@ -1417,5 +1421,36 @@ describe("Neon step 4.2: Better Auth's tables and the three user functions (2026
       'platform_private.user_disabled false false false false | true search_path=""',
       'platform_private.wipe_user false false false false | true search_path="",lock_timeout=6s',
     ]);
+  });
+});
+
+describe("Neon step 5.1: public.request_settings() (20261223000100)", () => {
+  it("anon, authenticated and service_role may execute it, by name; PUBLIC may not; it runs as its owner with the search path pinned, and is stable", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'request_settings'
+      order by 1;
+    `);
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'public.request_settings true true true false | true s search_path=""',
+    ]);
+  });
+
+  it.runIf(NEW_STACK)("platform_server and better_auth_login may not: neither holds USAGE on public (new stack)", () => {
+    expect(
+      lines(`
+        select r || ' ' || has_schema_privilege(r, 'public', 'usage') || ' '
+          || has_function_privilege(r, 'public.request_settings()', 'execute')
+        from unnest(array['better_auth_login', 'platform_server']) r order by r;
+      `),
+    ).toEqual(["better_auth_login false false", "platform_server false false"]);
   });
 });
