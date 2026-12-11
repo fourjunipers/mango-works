@@ -3,6 +3,16 @@ import { refreshSession } from "@mango/db/auth/proxy";
 import { defaultLocale, localePath, splitLocalePath } from "@/i18n/config";
 import { hiddenRedirect } from "@/lib/hidden-areas";
 
+/**
+ * Paths that pass straight through, before anything else: no hidden-screen
+ * redirect, no language rewrite, no session. The public key set Neon reads
+ * (/.well-known/jwks/<version>.json, a static file the build writes;
+ * neon-move-plan.md §8b.7). The matcher below already leaves it out (it has
+ * an extension); this keeps it safe should the matcher ever change, since
+ * Neon counts a redirect as a failed read and then refuses every key (T2).
+ */
+const publicPaths = /^\/\.well-known\/jwks(\/|$)/;
+
 /** Areas outside the customer site: no language prefix. */
 const nonCustomer = /^\/(vendor|admin|auth|api)(\/|$)/;
 const dashboards = /^\/(vendor|admin)(\/|$)/;
@@ -23,6 +33,8 @@ const signedInOnly = /^\/account(\/|$)/;
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  if (publicPaths.test(pathname)) return NextResponse.next();
 
   const hidden = hiddenRedirect(pathname);
   if (hidden) return redirectTo(request, hidden);

@@ -5,8 +5,19 @@ import { refreshSession } from "@mango/db/auth/proxy";
  * Pages anyone can open. Everything else needs a signed-in user.
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
  * own shared secret, and does nothing while sending is off.
+ * /.well-known/jwks is the public key set (below).
  */
-const publicPaths = /^\/(login|auth|offline|api\/outbox\/send)(\/|$)/;
+const publicPaths =
+  /^\/(login|auth|offline|api\/outbox\/send|\.well-known\/jwks)(\/|$)/;
+
+/**
+ * The public key set Neon reads (/.well-known/jwks/<version>.json, a static
+ * file the build writes; neon-move-plan.md §8b.7). The matcher below already
+ * leaves it out (it has an extension); this passes it straight through, with
+ * no session read and never a redirect, should the matcher ever change. Neon
+ * counts a redirect as a failed read and then refuses every key (T2).
+ */
+const keySetPath = /^\/\.well-known\/jwks(\/|$)/;
 
 /**
  * Refreshes the session cookie before pages render, and sends signed-out
@@ -14,6 +25,8 @@ const publicPaths = /^\/(login|auth|offline|api\/outbox\/send)(\/|$)/;
  * again (lib/session.ts), and RLS guards the data.
  */
 export async function proxy(request: NextRequest) {
+  if (keySetPath.test(request.nextUrl.pathname)) return NextResponse.next();
+
   const { response, signedIn } = await refreshSession(request, () =>
     NextResponse.next({ request }),
   );
