@@ -1,0 +1,64 @@
+/**
+ * Better Auth's route (step 4.3; C4 item 1): mounted at /auth/api (its
+ * basePath), under the proxy's `auth` public path, so a signed-out
+ * visitor's sign-in request reaches it rather than being sent to /login.
+ * With the switch off it answers 404. The platform's brand is registered
+ * by the modules that need it (instrumentation, proxy, the route).
+ */
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@mango/db/auth/proxy", async () => {
+  const { NextResponse } = await import("next/server");
+  return {
+    refreshSession: async () => ({ response: NextResponse.next(), signedIn: false }),
+  };
+});
+vi.mock("server-only", () => ({}));
+
+const { proxy } = await import("../proxy");
+const route = await import("../app/auth/api/[...all]/route");
+const { platformSignIn } = await import("../lib/auth/sign-in");
+
+const at = (path: string, method = "GET") =>
+  new NextRequest(new URL(path, "https://site.test"), { method });
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("Better Auth's route in the proxy", () => {
+  it.each([
+    ["/auth/api/sign-in/email", "POST"],
+    ["/auth/api/sign-in/magic-link", "POST"],
+    ["/auth/api/verify-email", "GET"],
+    ["/auth/api/callback/google", "GET"],
+  ])("%s (%s) is let through signed out: no redirect to /login", async (path, method) => {
+    const res = await proxy(at(path, method));
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.status).toBeLessThan(300);
+  });
+});
+
+describe("the route with the switch off", () => {
+  it("answers 404 to GET and POST", async () => {
+    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "");
+    expect((await route.GET(at("/auth/api/get-session"))).status).toBe(404);
+    expect((await route.POST(at("/auth/api/sign-in/email", "POST"))).status).toBe(404);
+  });
+});
+
+describe("the platform's brand", () => {
+  it("its own cookie prefix, an origin, a sender, and both emails in English and Thai", async () => {
+    expect(platformSignIn.cookiePrefix).toBe("mw-platform");
+    expect(new URL(platformSignIn.baseURL).origin).toBe(platformSignIn.baseURL);
+    const url = "https://site.test/auth/confirm?token=t";
+    const en = platformSignIn.emails.signInLink({ url, request: new Request(url, { headers: { "accept-language": "en" } }) });
+    const th = platformSignIn.emails.signInLink({ url, request: new Request(url, { headers: { cookie: "mw_locale=th" } }) });
+    expect(en.subject).toBe("Your Mango Works sign-in link");
+    expect(th.subject).toBe("ลิงก์เข้าสู่ระบบ Mango Works ของคุณ");
+    for (const mail of [en, th]) {
+      expect(mail.text).toContain(url);
+      expect(mail.html).toContain('href="https://site.test/auth/confirm?token=t"');
+    }
+    expect(platformSignIn.emails.verifyAddress({ url }).subject).toBe("Confirm your email address");
+  });
+});

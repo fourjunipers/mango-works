@@ -1396,7 +1396,7 @@ describe("Neon step 4.2: Better Auth's tables and the three user functions (2026
     ]);
   });
 
-  it("link_user(), disable_user() and wipe_user() are granted to nobody here (Better Auth's login role gets them in the Neon-only step), run as their owner with the search path pinned and the 6-second lock timeout", () => {
+  it("link_user(), disable_user(), wipe_user() and user_disabled() are granted to nobody here (Better Auth's login role gets them in the Neon-only steps), and the trigger function link_session() to nobody at all; each runs as its owner with the search path pinned (the writers with the 6-second lock timeout)", () => {
     const rows = lines(`
       select n.nspname || '.' || p.proname || ' '
         || has_function_privilege('anon', p.oid, 'execute') || ' '
@@ -1406,13 +1406,15 @@ describe("Neon step 4.2: Better Auth's tables and the three user functions (2026
         || ' | ' || p.prosecdef || ' ' || coalesce(array_to_string(p.proconfig, ','), 'none')
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'platform_private'
-        and p.proname in ('link_user', 'disable_user', 'wipe_user')
+        and p.proname in ('link_user', 'disable_user', 'wipe_user', 'user_disabled', 'link_session')
       order by p.proname collate "C";
     `);
     expect(rows).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, config
       'platform_private.disable_user false false false false | true search_path="",lock_timeout=6s',
+      'platform_private.link_session false false false false | true search_path="",lock_timeout=6s',
       'platform_private.link_user false false false false | true search_path="",lock_timeout=6s',
+      'platform_private.user_disabled false false false false | true search_path=""',
       'platform_private.wipe_user false false false false | true search_path="",lock_timeout=6s',
     ]);
   });

@@ -5,6 +5,8 @@
 // price-writing functions callable by platform_server (and by service_role
 // where it could before) and not by authenticated. The test setup no longer
 // runs it.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   ALLOWED_CLASS_USES,
@@ -14,6 +16,7 @@ import {
   bootstrappedDatabase,
   migrate,
   query,
+  REPO,
   withClient,
 } from "./helpers.mts";
 
@@ -173,7 +176,7 @@ describe("no function body or constraint uses a POSIX class or a class shorthand
 // Better Auth's login role gets its schema, its four tables and the three
 // functions, nothing else; and PUBLIC loses USAGE on schema public.
 describe("Better Auth's login role on a fresh database (step 4.2)", () => {
-  it("holds exactly: USAGE on better_auth and platform_private, the four tables' rows, EXECUTE on the three", async () => {
+  it("holds exactly: USAGE on better_auth and platform_private, the four tables' rows, EXECUTE on the four (step 4.3 adds user_disabled)", async () => {
     const rows = await query<{ line: string }>(
       db.url,
       `with g as (
@@ -212,6 +215,7 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
       [
         "function platform_private.disable_user(uuid)",
         "function platform_private.link_user(uuid,text,text)",
+        "function platform_private.user_disabled(uuid)",
         "function platform_private.wipe_user(uuid)",
         "schema better_auth USAGE",
         "schema platform_private USAGE",
@@ -260,5 +264,71 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
       "authenticated",
       "service_role",
     ]);
+  });
+});
+
+// Step 4.3's Neon-only step (20261222000200): better_auth_login gets
+// user_disabled(), and its end check also refuses USAGE on schema public held
+// by Neon's anonymous (where it exists) or platform_server, by name or by
+// membership (Fable's N1 on PR 178). Each case runs the step again inside a
+// transaction that is rolled back.
+describe("step 4.3's Neon-only end check (Fable's N1)", () => {
+  const step = () =>
+    readFileSync(
+      join(REPO, "supabase/neon-only/20261222000200_platform_better_auth_user_disabled.sql"),
+      "utf8",
+    );
+
+  /** The step run after `before`, rolled back: "" or the error's message. */
+  const runAfter = (before: string) =>
+    withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(before);
+        await c.query(step());
+        return "";
+      } catch (e) {
+        return (e as Error).message;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+
+  it("passes as the stack stands (and may run again)", async () => {
+    expect(await runAfter("select 1")).toBe("");
+  });
+
+  it("refuses platform_server holding USAGE on public by name", async () => {
+    expect(await runAfter("grant usage on schema public to platform_server")).toMatch(
+      /platform_server may use schema public/,
+    );
+  });
+
+  // platform_server is NOINHERIT: a membership passes it rights only when
+  // granted WITH INHERIT TRUE (a SET-only one passes none until a SET ROLE,
+  // which then acts as the other role, not as platform_server).
+  it("refuses platform_server holding it through a membership that passes rights", async () => {
+    expect(
+      await runAfter(`
+        create role zz_public_user nologin;
+        grant usage on schema public to zz_public_user;
+        grant zz_public_user to platform_server with inherit true;`),
+    ).toMatch(/platform_server may use schema public/);
+  });
+
+  it("refuses Neon's anonymous holding it, where the role exists", async () => {
+    expect(
+      await runAfter(`
+        create role anonymous nologin;
+        grant usage on schema public to anonymous;`),
+    ).toMatch(/anonymous may use schema public/);
+  });
+
+  it("refuses better_auth_login reaching a fifth function", async () => {
+    expect(
+      await runAfter(`
+        create function platform_private.zz_fifth() returns int language sql as 'select 1';
+        grant execute on function platform_private.zz_fifth() to better_auth_login;`),
+    ).toMatch(/better_auth_login may execute/);
   });
 });
