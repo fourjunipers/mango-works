@@ -58,11 +58,12 @@
 --     platform.users row or a better_auth row.
 --
 -- Locks: no existing table is altered or written. CREATE TRIGGER takes a
--- SHARE ROW EXCLUSIVE lock on better_auth."session", taken first, up front,
--- under the 3-second transaction-local lock_timeout set before anything
--- else, so a wait fails with nothing kept (55P03) and the push can be sent
--- again. The function bodies name platform.users, public.profiles and
--- better_auth."user"; CREATE FUNCTION takes no lock on them.
+-- SHARE ROW EXCLUSIVE lock on better_auth."session", taken first, up front
+-- (in a do block, the house pattern), under the 3-second transaction-local
+-- lock_timeout set before anything else, so a wait fails with nothing
+-- kept (55P03) and the push can be sent again. The function bodies name
+-- platform.users, public.profiles and better_auth."user"; CREATE FUNCTION
+-- takes no lock on them.
 --
 -- Lock order (root CLAUDE.md, the `platform.users` line): a session insert
 -- takes the user's platform.users row `for no key update`, then the
@@ -78,9 +79,15 @@
 -- user_disabled() is granted to better_auth_login in the Neon-only step
 -- 20261222000200 (the role does not exist on Supabase).
 
-set local lock_timeout = '3s';
-
-lock table better_auth."session" in share row exclusive mode;
+-- The lock, before anything else, in a do block: the Supabase CLI does not
+-- run a migration file as one transaction, so a top-level LOCK TABLE is
+-- refused there (25P01) and a top-level SET LOCAL does nothing.
+do $$
+begin
+  perform set_config('lock_timeout', '3s', true);
+  lock table better_auth."session" in share row exclusive mode;
+end
+$$;
 
 -- 1. The trigger function ---------------------------------------------------------------------------
 

@@ -25,7 +25,11 @@
 -- the run can be sent again. It may run again: the grant is a no-op the
 -- second time.
 
-set local lock_timeout = '3s';
+do $$
+begin
+  perform set_config('lock_timeout', '3s', true);
+end
+$$;
 
 do $$
 begin
