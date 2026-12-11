@@ -57,6 +57,21 @@
 --   * with an order function or anything else: none of them takes a
 --     platform.users row or a better_auth row.
 --
+-- One known crossing: a change of password with revokeOtherSessions: true.
+-- Better Auth 1.7.28 runs it in one transaction (api/routes/update-user.mjs,
+-- runWithTransaction at line 173): it deletes the user's sessions, updates
+-- the account, then inserts a new session, whose trigger takes the user's
+-- platform.users row in link_user. So it takes Better Auth's rows first and
+-- platform.users second, the reverse of disable_user() and wipe_user(),
+-- which take platform.users first and then delete the user's sessions (and
+-- for the wipe, the Better Auth user, whose delete cascades to its account
+-- and sessions). A disable or wipe that lands between the password change's
+-- delete and its insert deadlocks with it, and Postgres ends that with 40P01
+-- on one side. Either way no session is left for a disabled or wiped user:
+-- if the password change loses, it rolls back and the disable or wipe
+-- removes every session; if the disable or wipe loses, nothing of it is
+-- kept and it can be sent again (its callers answer "try again" for 40P01).
+--
 -- Locks: no existing table is altered or written. CREATE TRIGGER takes a
 -- SHARE ROW EXCLUSIVE lock on better_auth."session", taken first, up front
 -- (in a do block, the house pattern), under the 3-second transaction-local
