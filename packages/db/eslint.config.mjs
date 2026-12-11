@@ -43,6 +43,15 @@ export default defineConfig([
       ],
     },
   },
+  // testing/stack.mts's dataPathEnv() hands the real factories' Neon side
+  // the stack's own key A under the site's variable name (test code only;
+  // never a site's key), so it may name it.
+  {
+    files: ["testing/stack.mts"],
+    rules: {
+      "mango/signer-only": ["error", { keyVariables: false, forge: false }],
+    },
+  },
   // `mango/data-api-url-only`: MW_DATA_API_URL is read in src/env.ts alone;
   // this package's tests and its test harness (testing/) set it for the
   // Neon side's tests.
