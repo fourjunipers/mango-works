@@ -94,6 +94,14 @@ describe("getSessionUser", () => {
     await expect(getSessionUser()).resolves.toEqual({ id: "u2", email: null });
   });
 
+  it("hands out a checked session the signer accepts, frozen (§8b.3 point 2)", async () => {
+    const { isCheckedSession } = await import("./checked");
+    const user = await getSessionUser();
+    expect(isCheckedSession(user)).toBe(true);
+    expect(Object.isFrozen(user)).toBe(true);
+    expect(isCheckedSession({ ...user })).toBe(false);
+  });
+
   it("uses the server client with the request's cookies", async () => {
     await getSessionUser();
     const [[url, key, options]] = created.args;

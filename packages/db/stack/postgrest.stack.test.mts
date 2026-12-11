@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   cacheFingerprint,
+  roleToken as token,
   SCHEMA_FINGERPRINT_SQL,
   waitForRestReady,
 } from "../testing/stack.mts";
@@ -19,7 +20,6 @@ import {
   rest,
   restAdminUrl,
   stackUrl,
-  token,
   uuid,
   withClient,
 } from "./helpers.mts";
@@ -65,7 +65,10 @@ beforeAll(async () => {
   // PostgREST reloads its schema cache asynchronously after the NOTIFY (and
   // on a fresh volume only when its reconnect back-off ends): wait until it
   // holds the schema as it is, as the apps' test setup does.
-  await waitForRestReady({ adminUrl: restAdminUrl(), expected: await fingerprint() });
+  await waitForRestReady({
+    adminUrl: restAdminUrl(),
+    expected: await fingerprint(),
+  });
 }, 120_000);
 
 /** SCHEMA_FINGERPRINT_SQL's rows on the stack's database. */
@@ -94,8 +97,13 @@ describe("the test setup's readiness signal (PR 2e)", () => {
   });
 
   it("PostgREST's admin server, like every port of the stack, is published on loopback only", () => {
-    const compose = readFileSync(join(import.meta.dirname, "compose.yaml"), "utf8");
-    const ports = [...compose.matchAll(/^\s*-\s*"([^"]*:\d+)"\s*$/gm)].map((m) => m[1]);
+    const compose = readFileSync(
+      join(import.meta.dirname, "compose.yaml"),
+      "utf8",
+    );
+    const ports = [...compose.matchAll(/^\s*-\s*"([^"]*:\d+)"\s*$/gm)].map(
+      (m) => m[1],
+    );
     expect(ports.some((p) => p.endsWith(":3001"))).toBe(true);
     for (const p of ports) expect(p, p).toMatch(/^127\.0\.0\.1:/);
   });

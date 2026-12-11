@@ -10,14 +10,15 @@ The database stack the platform moves to (`docs/platform/neon-move-plan.md`, PR 
 | `local-roles.sh` | Local only: makes `authenticator` (the one login role; `statement_timeout = 8s`) and `authenticated`. On Neon those are Neon's roles, never made or altered by us |
 | `bootstrap.sql` | The same file runs locally and on Neon: roles `anon`, `service_role` (`bypassrls`) and `platform_server` (no `bypassrls`), all `nologin`, each granted to `authenticator` `with inherit false, set true` (stated, so nothing depends on whether Neon's `authenticator` inherits); **Better Auth's login role `better_auth_login`** (step 4.2: `login`, nothing else, granted to nobody, `search_path = better_auth`, no password in the file); schema `extensions` with PostGIS and pgcrypto. It may run again; it refuses a role that exists with other attributes rather than changing it |
 | `better-auth-login.sh` | Local only, after the bootstrap: sets `better_auth_login`'s password from `BETTER_AUTH_LOGIN_PASSWORD` (compose: `MW_STACK_BETTER_AUTH_PASSWORD`), read by psql's `\getenv`, so it is in no file and on no command line |
-| `compose.yaml` | The image and PostgREST v16.7 (pinned by digest). Schemas `public` and `platform`. **No anon role:** a request with no token is refused (401, `PGRST302`). Locally there is no `anonymous` role either: Neon's is never used by our grants |
+| `compose.yaml` | The image and PostgREST v16.7 (pinned by digest). Schemas `public` and `platform`. **No anon role:** a request with no token is refused (401, `PGRST302`). Locally there is no `anonymous` role either: Neon's is never used by our grants. **PostgREST checks ES256 tokens against a key set of two keys** (`PGRST_JWT_SECRET` from `MW_STACK_JWKS`, no default), as Neon checks ours (Neon move step 4.1) |
+| `make-keys.mts` | Makes the stack's key set new at each start (two P-256 pairs, A and B) into `stack/.env`, git-ignored, which Compose reads as its project `.env`. Prints the kids only. The tests sign with key A through the signer (`testing/stack.mts`); key B is the set's second key. Never staging's or live's key, and nothing is committed, not even a test default |
 
 ## Running it
 
-From `packages/db/stack`, with Docker running. On a 16 GB machine run one stack at a time: stop the Supabase stack first.
+From `packages/db/stack` (`stack:up` from anywhere), with Docker running. `stack:up` runs `node stack/make-keys.mts` and then `docker compose up -d --build --wait`; a plain `docker compose up` refuses to start until the key file exists. On a 16 GB machine run one stack at a time: stop the Supabase stack first.
 
 ```bash
-docker compose up -d --build --wait     # build the image and start
+npm run stack:up -w @mango/db           # make a new key set, build the image and start
 docker compose stop                     # stop, keep the data
 docker compose down                     # remove the containers, keep the volume
 docker compose down -v                  # and the volume (a fresh database next time)
@@ -33,7 +34,7 @@ docker compose down -v                  # and the volume (a fresh database next 
 | `MW_STACK_REST_ADMIN_PORT` | `55535` | PostgREST's admin server (`/ready`, `/schema_cache`) on `127.0.0.1`; the test setup waits on it (`MW_STACK_REST_ADMIN_URL`) |
 | `MW_STACK_DB_PASSWORD` | `postgres` | The superuser's password |
 | `MW_STACK_AUTHENTICATOR_PASSWORD` | `authenticator` | `authenticator`'s password |
-| `MW_STACK_JWT_SECRET` | a local test value | PostgREST's HS256 secret; the tests sign their tokens with it |
+| `MW_STACK_JWKS` | none: `stack/.env`, made by `make-keys.mts` | PostgREST's key set (ES256, two keys); the tests read the private halves from the same file (`MW_STACK_KEYS_FILE` to point them at another) |
 | `MW_STACK_BETTER_AUTH_PASSWORD` | `better-auth-local` | `better_auth_login`'s password, set at the image's first start (a volume made before step 4.2 has no such role: `docker compose down -v` once) |
 
 On Windows pick ports outside the reserved ranges (`netsh interface ipv4 show excludedportrange protocol=tcp`). Every value here is for a throwaway local database; none is used anywhere else.
@@ -69,11 +70,13 @@ npm run test:migrate -w @mango/db    # the runner's database tests
 npm run test:stack -w @mango/db      # the stack's own tests
 ```
 
-`MW_STACK_REST_URL` (default `http://127.0.0.1:55533`) and `MW_STACK_JWT_SECRET` must match the stack. The stack tests:
+`MW_STACK_REST_URL` (default `http://127.0.0.1:55533`) must match the stack, and the key file (`stack/.env`, or `MW_STACK_KEYS_FILE`) must be the one the stack started with. The stack tests:
 
 - `bootstrap.stack.test.mts`: every role's attributes, `authenticator`'s four memberships and nothing else, the timeout on `authenticator` only, the bootstrap refusing a changed role, the extensions and their versions.
 - `baseline.stack.test.mts`: the runner loads the baseline, with only the migrations it supersedes, into a fresh database (91 recorded, a second run applies nothing), so a migration added later never turns it red; every function's `md5(prosrc)` and definition, the tables' columns, constraints, indexes, policies, triggers and RLS flags, the types, the reference rows, the grants (`anon`, `authenticated`, `service_role`, `platform_server`, `PUBLIC`), the default privileges and what a new table, sequence and function get equal the Supabase replay's snapshot (`packages/db/baseline/replay-snapshot.json`), apart from the allow-list.
 - `postgrest.stack.test.mts`: through PostgREST, no token is refused; `anon`, a member, another shop's member, a user with no membership and `service_role` each read what they should.
+- `forgeries.stack.test.mts`: the 17 forgeries of trial T9 (neon-move-plan.md §8b.10), each refused by the local PostgREST, and the local stack's own edges pinned and named (a token with no `kid` accepted locally, refused on Neon; a future `iat` or `nbf` refused locally, accepted on Neon; no `exp` accepted on both).
+- `roles.stack.test.mts`: each of the signer's four tokens runs as its role, the two with a user carry its `sub`, from either key of the set (through a function made for that file and dropped at its end).
 - `types.stack.test.mts`: `supabase gen types` against the stack equals `packages/db/src/database.types.ts`, apart from the `graphql_public` schema (Supabase's GraphQL API, which the new stack does not have).
 
 In CI all of this runs in the job "@mango/db: migration runner".
@@ -94,7 +97,7 @@ What changes on the new stack, all in test code (`packages/db/testing/`, exporte
   - `test-setup/users-stand-in.sql` adds schema `test_auth` with `users` and `identities` and the four feeder triggers on them, calling the same functions as on Supabase (`handle_new_user()`, `handle_user_email_change()`, `platform_private.handle_auth_user_deleted()`, `handle_line_identity()`). So a user made, renamed or deleted in a test runs the same database rules as on Supabase.
   - Point 7's grants are no longer a test-setup file: since PR 2f they are the Neon-only step `supabase/neon-only/20261220000100_platform_server_grants.sql`, which the runner applies on the local new stack and on Neon (never on Supabase). It grants `platform_server` USAGE on `platform` and EXECUTE on the 14 price-writing functions, revokes EXECUTE on them from `authenticated`, and ends with a check that refuses any other right, a column right included.
 - **A small proxy** (`127.0.0.1:55534`, `MW_STACK_PROXY_PORT`) passes `/rest/v1/*` to PostgREST, so supabase-js works unchanged. Anything else (GoTrue, Storage) answers 404 with code `MW_NEW_STACK`.
-- **Tokens are signed locally** with the stack's secret: the anon and service keys, and each member's token. `createUser()` inserts into `test_auth.users`, and `deleteUser()`, `deleteAccount()` and `changeAccountEmail()` work on the same rows. Only loopback addresses are accepted, on both stacks.
+- **Tokens are made by the signer** (`packages/db/src/signer`) around the stack's key A: the anon and service tokens, each member's token and the `platform_server` token, with the signer's lifetimes (60 s; anon 10 minutes). **The proxy signs each request's token afresh** with the same role and `sub` when the stack's key set verifies it, as stage 5's factories will sign per request, so a client made at the start of a long file never sends a token that has run out; a token it cannot verify (a forgery) goes up unchanged. `createUser()` inserts into `test_auth.users`, and `deleteUser()`, `deleteAccount()` and `changeAccountEmail()` work on the same rows. Only loopback addresses are accepted, on both stacks.
 - **The 14 price-writing functions.** A call to one of them through the API is sent with a `platform_server` token carrying the member's `sub` (`priceWriterFetch()`). SQL a test writes by hand goes through `asStackCaller()` (`testing/sql-caller.mts`). On the new stack it runs only the statement that calls one of the 14 as a member as `platform_server`, with the member's claims; the role and claims go back straight after it. A member's call outside a transaction, with the claims set for the session (`set_config(..., false)`, as the race files do), runs in a transaction of its own with the role and claims set local to it. It refuses a script it can't read with certainty. On Supabase both send everything as written.
 - **Only test code imports `@mango/db/testing`.** The booking boundary test (`packages/booking/src/book-online.test.ts`) skips the folder in its walk for paths round `bookOnline()` (the harness names `create_order` among the 14 and signs the tests' `service_role` token), and fails if anything but test code imports it.
 - **Grant pins:** `PRICE_WRITER_MEMBER` in the platform's `tests/db/helpers.ts` is `authenticated`'s EXECUTE on the 14: "true" on Supabase, "false" on the new stack. It is the one grant that differs.

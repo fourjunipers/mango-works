@@ -1,0 +1,114 @@
+// Each kind of token the signer makes runs as its role through the local
+// PostgREST, and the two with a user carry that user's `sub`
+// (neon-move-plan.md §8b.9 row 4.1). Both keys of the stack's set are
+// accepted (the rotation's overlap, T1 and T9).
+//
+// The check reads `current_user` and the request's `sub` inside the
+// database, through a function made for this file only and dropped at its
+// end (no migration: it exists only while this file runs; the stack's files
+// run one at a time, so no other file sees it).
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { checkedSession } from "../src/auth/checked.ts";
+import { createSigner } from "../src/signer/core.ts";
+import {
+  readStackKeys,
+  SCHEMA_FINGERPRINT_SQL,
+  waitForRestReady,
+} from "../testing/stack.mts";
+import {
+  migrate,
+  restAdminUrl,
+  restUrl,
+  stackUrl,
+  withClient,
+} from "./helpers.mts";
+
+const keys = readStackKeys();
+const USER = "11111111-2222-4333-8444-555555555555";
+const FN = "mw_test_whoami";
+
+async function reloaded() {
+  const expected = await withClient(stackUrl(), async (c) => {
+    await c.query("notify pgrst, 'reload schema'");
+    return (await c.query<{ x: string }>(SCHEMA_FINGERPRINT_SQL)).rows.map(
+      (r) => r.x,
+    );
+  });
+  await waitForRestReady({ adminUrl: restAdminUrl(), expected });
+}
+
+beforeAll(async () => {
+  await migrate(stackUrl());
+  await withClient(stackUrl(), (c) =>
+    c.query(`
+      create or replace function public.${FN}() returns jsonb
+      language sql stable as $$
+        select jsonb_build_object(
+          'role', current_user,
+          'sub', current_setting('request.jwt.claims', true)::jsonb ->> 'sub')
+      $$;
+      revoke all on function public.${FN}() from public;
+      grant execute on function public.${FN}()
+        to anon, authenticated, service_role, platform_server;`),
+  );
+  await reloaded();
+}, 120_000);
+
+afterAll(async () => {
+  await withClient(stackUrl(), (c) =>
+    c.query(`drop function if exists public.${FN}()`),
+  );
+  await reloaded();
+}, 120_000);
+
+async function whoami(token: string) {
+  const r = await fetch(`${restUrl()}/rpc/${FN}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+    },
+    body: "{}",
+  });
+  return {
+    status: r.status,
+    body: (await r.json()) as { role?: string; sub?: string | null },
+  };
+}
+
+const session = () => checkedSession({ id: USER, email: null });
+
+describe.each([
+  ["key A (the one the harness signs with)", keys.signing],
+  ["key B (the set's second key)", keys.second],
+])("%s", (_, key) => {
+  const signer = createSigner(key);
+
+  it("a user token runs as authenticated, with the user's sub", async () => {
+    expect(await whoami(signer.userToken(session()))).toEqual({
+      status: 200,
+      body: { role: "authenticated", sub: USER },
+    });
+  });
+
+  it("a platform_server token runs as platform_server, with the staff member's sub", async () => {
+    expect(await whoami(signer.platformServerToken(session()))).toEqual({
+      status: 200,
+      body: { role: "platform_server", sub: USER },
+    });
+  });
+
+  it("a service_role token runs as service_role, with no sub", async () => {
+    expect(await whoami(signer.serviceRoleToken())).toEqual({
+      status: 200,
+      body: { role: "service_role", sub: null },
+    });
+  });
+
+  it("an anon token runs as anon, with no sub", async () => {
+    expect(await whoami(signer.anonToken())).toEqual({
+      status: 200,
+      body: { role: "anon", sub: null },
+    });
+  });
+});
