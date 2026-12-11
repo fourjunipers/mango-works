@@ -175,6 +175,10 @@ const REVIEWED: Record<string, string> = {
     "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row.",
   "platform_private.wipe_user":
     "Neon step 4.2, the wipe (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path): the user's row `for no key update`, then the profile's row `for update`, then memberships, platform_admins and shop_members rows, then their finished Moto Mangos bookings, then the user's own Better Auth rows (verification, then user, whose delete takes its account and session rows by cascade). No advisory lock, no unit, product, listing, coupon or order row.",
+
+  // ---- Neon step 4.3 (20261222000100), reviewed with that PR.
+  "platform_private.link_session":
+    "Neon step 4.3, the link at session insert (root CLAUDE.md, lock order: the `platform.users` line): a before-insert trigger on better_auth.session, in the insert's own transaction. Reads the Better Auth user with no lock, then link_user (the user's row `for no key update`, then the profile's), then the Better Auth user's row `for key share` (what the insert's foreign key takes next anyway): the platform.users row first, as disable_user and wipe_user take it. No advisory lock, no unit, product, listing, coupon or order row.",
 };
 
 const LOCKS =

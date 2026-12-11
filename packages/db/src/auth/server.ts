@@ -2,13 +2,19 @@ import "server-only";
 import type { EmailOtpType, User } from "@supabase/supabase-js";
 import { createClient } from "../server";
 import { checkedSession, type CheckedSession } from "./checked";
+import { onBetterAuth } from "./switch";
 import type { SignInOutcome, SignedInUser } from "./types";
 
 /**
  * Sign-in on the server (Server Components, Server Functions and Route
  * Handlers): who is signed in, finishing a provider or email-link sign-in,
  * and signing out. Uses the request's cookies; never the service role.
+ *
+ * The switch (./switch.ts) chooses the provider. Off (the default), every
+ * function below is today's Supabase call, unchanged. On, each hands over
+ * to ./better-auth/server-paths.ts, loaded only then.
  */
+const betterAuth = () => import("./better-auth/server-paths");
 
 export type { SessionUser, SignInOutcome, SignedInUser } from "./types";
 export type { CheckedSession } from "./checked";
@@ -24,6 +30,7 @@ export type { CheckedSession } from "./checked";
  * the one thing the signer's user functions accept (@mango/db/signer).
  */
 export async function getSessionUser(): Promise<CheckedSession | null> {
+  if (onBetterAuth()) return (await betterAuth()).getSessionUser();
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
@@ -34,10 +41,46 @@ export async function getSessionUser(): Promise<CheckedSession | null> {
   });
 }
 
+/**
+ * The signed-in user, asked of the sign-in provider itself, never a cached
+ * or self-checked copy: for sensitive actions (a password or email change,
+ * linking a provider, anything that changes who has access;
+ * neon-move-plan.md §8b.5). Better Auth: the session read from the database,
+ * skipping the cookie cache for this one call (getSession with
+ * query.disableCookieCache, the way its own sensitive routes do). Supabase:
+ * getUser(), which asks Supabase Auth.
+ */
+export async function getFreshSessionUser(): Promise<CheckedSession | null> {
+  if (onBetterAuth()) return (await betterAuth()).getFreshSessionUser();
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data?.user?.id) return null;
+  return checkedSession({
+    id: data.user.id,
+    email: typeof data.user.email === "string" ? data.user.email : null,
+  });
+}
+
+/** Thrown by requireFreshSession() when there is no fresh session. */
+export class FreshSessionRequired extends Error {
+  constructor() {
+    super("A fresh session is required");
+    this.name = "FreshSessionRequired";
+  }
+}
+
+/** A fresh session, or refuse (throws FreshSessionRequired). */
+export async function requireFreshSession(): Promise<CheckedSession> {
+  const user = await getFreshSessionUser();
+  if (!user) throw new FreshSessionRequired();
+  return user;
+}
+
 /** Google, LINE and Apple come back to /auth/callback with a PKCE `code`. */
 export async function completeProviderSignIn(
   params: URLSearchParams,
 ): Promise<SignInOutcome> {
+  if (onBetterAuth()) return (await betterAuth()).completeProviderSignIn(params);
   const code = params.get("code");
   if (!code) return failed;
   const supabase = await createClient();
@@ -67,6 +110,7 @@ function emailLinkType(value: string | null) {
 export async function completeEmailLink(
   params: URLSearchParams,
 ): Promise<SignInOutcome> {
+  if (onBetterAuth()) return (await betterAuth()).completeEmailLink(params);
   const tokenHash = params.get("token_hash");
   const type = emailLinkType(params.get("type"));
   const code = params.get("code");
@@ -89,6 +133,7 @@ export async function completeEmailLink(
 
 /** Ends the session and clears its cookies. */
 export async function signOut(): Promise<void> {
+  if (onBetterAuth()) return (await betterAuth()).signOut();
   const supabase = await createClient();
   await supabase.auth.signOut();
 }

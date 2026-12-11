@@ -4,11 +4,12 @@
 // nothing of the first shop.
 //
 // The two shops are made here as the database's owner with fresh ids, so the
-// test can run again on the same stack; they are left behind (a local stack
-// is throwaway; CI's starts empty).
+// test can run again on the same stack, and removed at the end with their
+// users: a user left in the stack's main database has no Better Auth user
+// beside it, which the apps' users-table test then reports.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cacheFingerprint,
   roleToken as token,
@@ -70,6 +71,37 @@ beforeAll(async () => {
     expected: await fingerprint(),
   });
 }, 120_000);
+
+afterAll(async () => {
+  const tenants = [A.tenant, B.tenant];
+  const users = [A.user, B.user];
+  await withClient(stackUrl(), async (c) => {
+    await c.query("begin");
+    await c.query("set local lock_timeout = '5s'");
+    // Audit rows refuse a delete (append-only); a test's own shop may go.
+    await c.query("set local session_replication_role = replica");
+    await c.query(
+      "delete from platform.audit_events where tenant_id = any($1::uuid[])",
+      [tenants],
+    );
+    await c.query("set local session_replication_role = origin");
+    await c.query("delete from platform.tenants where id = any($1::uuid[])", [
+      tenants,
+    ]);
+    await c.query("delete from public.profiles where id = any($1::uuid[])", [
+      users,
+    ]);
+    await c.query("delete from platform.users where id = any($1::uuid[])", [
+      users,
+    ]);
+    await c.query("commit");
+    const left = await c.query<{ n: number }>(
+      "select count(*)::int as n from platform.users where id = any($1::uuid[])",
+      [users],
+    );
+    expect(left.rows[0].n).toBe(0);
+  });
+}, 60_000);
 
 /** SCHEMA_FINGERPRINT_SQL's rows on the stack's database. */
 const fingerprint = () =>

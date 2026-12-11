@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import type { NextRequest, NextResponse } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "../env";
+import { onBetterAuth } from "./switch";
 
 /**
  * Sign-in in the apps' proxy.ts: refreshes the session cookie before a page
@@ -18,6 +19,12 @@ export async function refreshSession(
   request: NextRequest,
   respond: () => NextResponse,
 ): Promise<{ response: NextResponse; signedIn: boolean }> {
+  // The switch on: Better Auth's check (loaded only then). Off: unchanged.
+  if (onBetterAuth())
+    return (await import("./better-auth/proxy-path")).refreshSession(
+      request,
+      respond,
+    );
   let response = respond();
 
   const supabase = createServerClient(supabaseUrl(), supabaseAnonKey(), {
