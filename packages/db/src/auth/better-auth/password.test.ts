@@ -6,7 +6,20 @@
  */
 import { hashPassword } from "better-auth/crypto";
 import { describe, expect, it, vi } from "vitest";
+import { GOTRUE_HASH, GOTRUE_PASSWORD } from "./gotrue-hash.fixture";
 import { BCRYPT_HASH, passwordOptions, verifyStoredPassword } from "./password";
+
+describe("a bcrypt hash made by Supabase's GoTrue (a password copied from Supabase)", () => {
+  it("has bcrypt's shape", () => {
+    expect(GOTRUE_HASH).toMatch(BCRYPT_HASH);
+  });
+
+  it("checks with the right password, and not with a wrong one", async () => {
+    expect(await verifyStoredPassword({ hash: GOTRUE_HASH, password: GOTRUE_PASSWORD })).toBe(true);
+    expect(await verifyStoredPassword({ hash: GOTRUE_HASH, password: `${GOTRUE_PASSWORD}!` })).toBe(false);
+    expect(await verifyStoredPassword({ hash: GOTRUE_HASH, password: "" })).toBe(false);
+  });
+});
 
 describe("Better Auth's own scrypt", () => {
   it("a hash Better Auth made still checks, and a wrong password does not", async () => {

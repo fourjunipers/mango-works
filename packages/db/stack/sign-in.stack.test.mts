@@ -316,6 +316,20 @@ describe("sign up, verify, sign in, then the Data API as that user", () => {
   });
 });
 
+describe("a password copied from Supabase", () => {
+  it("a user whose stored hash is GoTrue's bcrypt signs in with that password, and not with another", async () => {
+    const { GOTRUE_HASH, GOTRUE_PASSWORD } = await import("../src/auth/better-auth/gotrue-hash.fixture.ts");
+    const a = await signedUpAndVerified("gotrue");
+    await owner(
+      `update better_auth.account set password = $2 where "userId" = $1 and "providerId" = 'credential'`,
+      [a.id, GOTRUE_HASH],
+    );
+    expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: false });
+    expect(await browser.signInWithPassword({ email: a.email, password: GOTRUE_PASSWORD })).toEqual({ ok: true });
+    expect(await helper.getSessionUser()).toEqual({ id: a.id, email: a.email });
+  });
+});
+
 describe("the email link", () => {
   it("is mailed to the app's /auth/confirm with a token, and finishes there through the helper", async () => {
     const a = await signedUpAndVerified("link");
