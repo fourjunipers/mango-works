@@ -56,6 +56,43 @@ grant anon to authenticator with inherit false, set true;
 grant service_role to authenticator with inherit false, set true;
 grant platform_server to authenticator with inherit false, set true;
 
+-- Better Auth's login role (neon-move-plan.md §8b.5 and §8b.9 step 4.2):
+-- Better Auth reaches the database by a direct pooled connection under a
+-- role of its own, never through the Data API, so no token names it and
+-- authenticator is not granted it. Login, nothing else: no inherit, no
+-- createdb or createrole, no bypassrls. Its rights (schema better_auth, its
+-- four tables, the three platform_private functions) come with step 4.2's
+-- Neon-only step (supabase/neon-only/20261221000200), after the migration
+-- that makes them; here it has none.
+--
+-- No password here: this file is plain SQL and names no secret. It is set
+-- from the environment by whoever runs the bootstrap: locally the image's
+-- better-auth-login.sh (BETTER_AUTH_LOGIN_PASSWORD), on Neon the owner role
+-- with psql reading it from the environment (docs/platform/new-stack.md).
+-- Until then the role cannot sign in.
+--
+-- Its search path is its own schema (Mark, 11 Dec 2026), so Better Auth
+-- never relies on public, which the same Neon-only step closes to PUBLIC.
+-- A role-level setting, which root CLAUDE.md keeps off Neon's Data API roles
+-- (Neon ignores them there and we may not alter its roles): this role is our
+-- own and connects directly, where Postgres applies it at sign-in.
+do $$
+begin
+  if not exists (select from pg_catalog.pg_roles where rolname = 'better_auth_login') then
+    create role better_auth_login login noinherit nocreatedb nocreaterole nobypassrls;
+  end if;
+  if exists (
+    select from pg_catalog.pg_roles
+    where rolname = 'better_auth_login'
+      and (not rolcanlogin or rolinherit or rolsuper or rolcreatedb
+           or rolcreaterole or rolreplication or rolbypassrls)
+  ) then
+    raise exception 'bootstrap: role better_auth_login exists with other attributes';
+  end if;
+end
+$$;
+alter role better_auth_login set search_path = better_auth;
+
 -- Schema `extensions`, as on Supabase (the review's F11), with PostGIS and
 -- pgcrypto in it. btree_gist and citext, which migrations created, come with
 -- the baseline (schema.sql's first lines).

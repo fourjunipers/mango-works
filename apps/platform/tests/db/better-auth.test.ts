@@ -43,6 +43,8 @@ const tag = randomUUID().slice(0, 8);
 let shop: TestTenant;
 /** Ids made by the link (no sign-in server row): removed afterwards. */
 const linked: string[] = [];
+/** Better Auth verification rows made here, by their token: removed afterwards. */
+const tokens: string[] = [];
 
 beforeAll(async () => {
   shop = await createTenant("ba42");
@@ -53,6 +55,8 @@ afterAll(async () => {
   const left = ids
     ? sql(`
         begin;
+        delete from better_auth.verification
+          where identifier like any (array[${tokens.map((t) => quote(`%${t}`)).join(", ") || "null"}]::text[]);
         delete from better_auth."user" where id in (${ids});
         delete from platform.users where id in (${ids});
         commit;`)
@@ -98,8 +102,9 @@ const profileOf = (id: string) =>
   );
 
 /** Better Auth's rows for a user (as Better Auth writes them), with a session, an account and verifications. */
-function betterAuthRows(id: string, email: string) {
+function betterAuthRows(id: string, email: string): string {
   const token = randomUUID();
+  tokens.push(token);
   sqlValue(`
     insert into better_auth."user" (id, name, email, "emailVerified")
       values ('${uuid(id)}', 'BA ${tag}', ${quote(email)}, true);
@@ -112,8 +117,9 @@ function betterAuthRows(id: string, email: string) {
       ('reset-password:${token}', '${id}', now() + interval '1 hour'),
       ('magic-link-${token}', ${quote(JSON.stringify({ type: "magic-link", email }))}, now() + interval '5 minutes'),
       ('state-${token}', ${quote(JSON.stringify({ link: { email, userId: id } }))}, now() + interval '10 minutes'),
-      ('not-json-${token}', 'plain ${tag}', now() + interval '10 minutes');
+      ('not-json-${token}', 'plain ${token}', now() + interval '10 minutes');
   `);
+  return token;
 }
 
 /** `users|sessions|accounts|verifications` Better Auth holds for a user (verifications naming its id or email). */
@@ -393,13 +399,22 @@ describe("the disable (L2): platform_private.disable_user(id)", () => {
 const SHOP = "b0000000-0000-4000-8000-000000000001";
 const MODEL = "c0000000-0000-4000-8000-000000000002";
 
+/** A booking code as bookings_code_check wants it (users-table.test.ts's). */
+function code(): string {
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 6; i++)
+    out += letters[Math.floor(Math.random() * letters.length)];
+  return out;
+}
+
 function booking(customer: string, status: string): string {
   return uuid(
     sqlValue(`
       insert into public.bookings (code, customer_id, shop_id, bike_model_id, start_at, end_at, mode,
         delivery_address, delivery_location, delivery_fee, rental_total, rental_after_promo, fee, due_at_shop,
         status, stripe_customer_id, stripe_payment_method_id)
-      values ('W${tag.slice(0, 4).toUpperCase()}${Math.floor(Math.random() * 10)}', '${customer}', '${SHOP}', '${MODEL}',
+      values ('${code()}', '${customer}', '${SHOP}', '${MODEL}',
         now() - interval '3 days', now() - interval '1 day',
         'request', '12 Test Road', extensions.st_geogfromtext('POINT(100.5 13.7)'), 100, 3000, 3000, 300, 2700,
         '${status}', 'cus_${tag}', 'pm_${tag}')
@@ -419,8 +434,9 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
   it("personal details gone, our row kept and disabled, access gone, Better Auth's user, account, sessions and verifications gone; another user's untouched", async () => {
     const user = await createUser("ba42-wipe");
     const other = await createUser("ba42-wipe-other");
-    const done = booking(user.id, "returned");
+    let done: string | undefined;
     try {
+      done = booking(user.id, "returned");
       expect(
         sql(
           `update public.profiles set whatsapp = '+66800000000', line_user_id = 'U-${tag}', role = 'admin' where id = '${user.id}';`,
@@ -430,8 +446,8 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
         .from("memberships")
         .insert({ tenant_id: shop.id, user_id: user.id, role: "manager" });
       expect(added.error).toBeNull();
-      betterAuthRows(user.id, user.email);
-      betterAuthRows(other.id, other.email);
+      const mine = betterAuthRows(user.id, user.email);
+      const theirs = betterAuthRows(other.id, other.email);
 
       expect(sql(`select platform_private.wipe_user('${user.id}');`).failed).toBe(
         "",
@@ -448,7 +464,7 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
       // The verification row that names nobody stays, and so does the other user's.
       expect(
         sqlValue(
-          `select count(*) from better_auth.verification where value = 'plain ${tag}';`,
+          `select count(*) from better_auth.verification where value in ('plain ${mine}', 'plain ${theirs}');`,
         ),
       ).toBe("2");
       expect(betterAuthCount(other.id, other.email)).toBe("1|2|1|3");
@@ -462,7 +478,7 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
       // The link refuses them; they may sign up again as a new user.
       expect(link(user.id, user.email, null)).toMatch(/user_disabled/);
     } finally {
-      removeBooking(done);
+      if (done) removeBooking(done);
       sql(`delete from better_auth."user" where id = '${other.id}';`);
       await deleteAccount(user.id);
       await deleteAccount(other.id);
@@ -495,8 +511,9 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
 
   it("a customer with a Moto Mangos booking still open is refused, and nothing changes", async () => {
     const user = await createUser("ba42-wipe-open");
-    const open = booking(user.id, "paid");
+    let open: string | undefined;
     try {
+      open = booking(user.id, "paid");
       betterAuthRows(user.id, user.email);
       expect(
         sql(`select platform_private.wipe_user('${user.id}');`).failed,
@@ -505,7 +522,7 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
       expect(profileOf(user.id).split("|")[1]).toBe(user.email);
       expect(betterAuthCount(user.id, user.email)).toBe("1|2|1|3");
     } finally {
-      removeBooking(open);
+      if (open) removeBooking(open);
       sql(`delete from better_auth."user" where id = '${user.id}';`);
       await deleteAccount(user.id);
     }
@@ -557,18 +574,26 @@ describe.runIf(NEW_STACK)("Better Auth's login role does its job and nothing els
     ).toBe("search_path=better_auth");
   });
 
-  it("holds no right on any table, view or sequence of public, platform or platform_private", () => {
+  it("holds no right on any table, view or sequence it can reach (public, platform, platform_private, extensions), nor any by name", () => {
     expect(
       sqlValue(`
-        select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by 1), 'none')
+        select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by n.nspname || '.' || c.relname collate "C"), 'none')
           from pg_class c join pg_namespace n on n.oid = c.relnamespace
          where n.nspname in ('public', 'platform', 'platform_private', 'extensions')
+           and has_schema_privilege('${LOGIN}', n.oid, 'usage')
            and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
            and (case when c.relkind = 'S'
                   then has_sequence_privilege('${LOGIN}', c.oid, 'usage, select, update')
                   else has_table_privilege('${LOGIN}', c.oid, 'select, insert, update, delete, truncate, references, trigger')
                     or has_any_column_privilege('${LOGIN}', c.oid, 'select, insert, update, references')
                 end);`),
+    ).toBe("none");
+    // By name, anywhere: only its four tables (neon-only.stack.test.mts pins them).
+    expect(
+      sqlValue(`
+        select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by n.nspname || '.' || c.relname collate "C"), 'none')
+          from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a
+         where a.grantee = '${LOGIN}'::regrole and n.nspname <> 'better_auth';`),
     ).toBe("none");
     for (const statement of [
       "select count(*) from platform.users;",
@@ -594,7 +619,7 @@ describe.runIf(NEW_STACK)("Better Auth's login role does its job and nothing els
   it("may execute no function in public, platform or platform_private but the three", () => {
     expect(
       sqlValue(`
-        select coalesce(string_agg(p.oid::regprocedure::text, ', ' order by 1), 'none')
+        select coalesce(string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text collate "C"), 'none')
           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
          where n.nspname in ('public', 'platform', 'platform_private')
            and has_function_privilege('${LOGIN}', p.oid, 'execute')
@@ -617,7 +642,8 @@ describe.runIf(NEW_STACK)("Better Auth's login role does its job and nothing els
     expect(
       sqlValue(`
         select count(*) from pg_auth_members m join pg_roles a on a.oid = m.roleid join pg_roles b on b.oid = m.member
-         where (a.rolname = '${LOGIN}' or b.rolname = '${LOGIN}') and not b.rolsuper;`),
+         where (a.rolname = '${LOGIN}' or b.rolname = '${LOGIN}') and not b.rolsuper
+           and (m.inherit_option or m.set_option);`),
     ).toBe("0");
   });
 });

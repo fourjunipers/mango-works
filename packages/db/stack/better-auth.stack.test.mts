@@ -60,7 +60,7 @@ describe("Better Auth's tables (better-auth 1.7.28)", () => {
       `select c.relname || ' ' || pg_get_indexdef(i.indexrelid) as line
          from pg_index i join pg_class c on c.oid = i.indrelid
         where c.relnamespace = 'better_auth'::regnamespace
-        order by 1 collate "C"`,
+        order by c.relname || ' ' || pg_get_indexdef(i.indexrelid) collate "C"`,
     );
     expect(rows.map((r) => r.line)).toEqual([
       'account CREATE INDEX "account_userId_idx" ON better_auth.account USING btree ("userId")',
@@ -78,7 +78,7 @@ describe("Better Auth's tables (better-auth 1.7.28)", () => {
       `select conrelid::regclass || ' ' || pg_get_constraintdef(oid) as line
          from pg_constraint
         where contype = 'f' and connamespace = 'better_auth'::regnamespace
-        order by 1 collate "C"`,
+        order by conrelid::regclass::text || ' ' || pg_get_constraintdef(oid) collate "C"`,
     );
     expect(keys.map((r) => r.line)).toEqual([
       'better_auth.account FOREIGN KEY ("userId") REFERENCES better_auth."user"(id) ON DELETE CASCADE',

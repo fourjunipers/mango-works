@@ -169,7 +169,10 @@ describe("the roles", () => {
          join pg_roles r on r.oid = m.roleid
          join pg_roles u on u.oid = m.member
         where (r.rolname = 'better_auth_login' or u.rolname = 'better_auth_login')
-          and not u.rolsuper`,
+          and not u.rolsuper
+          -- A role's maker gets an ADMIN-only membership (Postgres 16+, on
+          -- Neon the owner role): it passes no right.
+          and (m.inherit_option or m.set_option)`,
     );
     expect(rows).toEqual([]);
     expect(
@@ -185,7 +188,8 @@ describe("the roles", () => {
       join(import.meta.dirname, "better-auth-login.sh"),
       "utf8",
     );
-    expect(script).toMatch(/BETTER_AUTH_LOGIN_PASSWORD/);
+    expect(script).toMatch(/^\\getenv pw BETTER_AUTH_LOGIN_PASSWORD$/m);
+    expect(script).not.toMatch(/-v pw=/);
     expect(script).toMatch(/^alter role better_auth_login password :'pw';$/m);
   });
 

@@ -228,7 +228,7 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
            from pg_namespace n, aclexplode(n.nspacl) a
            left join pg_roles r on r.oid = a.grantee
           where n.nspname = 'public' and a.grantee <> n.nspowner
-          order by 1 collate "C", 2 collate "C"`,
+          order by coalesce(r.rolname, 'PUBLIC') collate "C", a.privilege_type collate "C"`,
       ),
     ).toEqual([
       { who: "anon", right: "USAGE" },
