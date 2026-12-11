@@ -14,11 +14,27 @@
 // - forge: the any-claims test helper (packages/db/testing/forge.mts) is
 //   imported by packages/db's own tests and testing/ only, never by an app,
 //   another package or the signer.
+// - internals: outside packages/db, no import, export-from, dynamic import
+//   or require reaches the signer's core (src/signer/core), the key parser
+//   (src/signer/keys) or the checked-session mark (src/auth/checked), and no
+//   source names an @mango/db/src/ deep path. A relative source is resolved
+//   against the file and compared as a path; every source is also matched
+//   as text (any ../, with or without an extension, backslashes), so a
+//   detour or a node_modules spelling is caught too. The package's exports
+//   (@mango/db/signer, @mango/db/auth/server) are the only way in. Files in
+//   packages/db are left alone by the rule itself, not by a config block.
+// - signing also covers a destructure of the module (`const { createSign }
+//   = c`, `= await import("node:crypto")`), a dynamic import's member, and
+//   Web Crypto by any spelling (`globalThis["crypto"].subtle`,
+//   `const { subtle } = crypto`).
 //
 // A custom rule, not a no-restricted-imports or no-restricted-syntax entry,
 // so it can't be switched off by an app's own block for those rules (flat
 // config replaces a rule's options per block; it doesn't merge them).
 // packages/db/eslint.config.mjs turns each part off where it belongs.
+
+import { dirname, isAbsolute, posix, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const KEY_NAMES = new Set(["MW_JWT_PRIVATE_KEY", "MW_JWKS"]);
 const SIGNING = new Set([
@@ -31,8 +47,40 @@ const SIGNING = new Set([
   "subtle",
 ]);
 const CRYPTO = new Set(["crypto", "node:crypto"]);
+/** Web Crypto's members that sign; reached from the global `crypto`. */
+const WEB_SIGNING = new Set(["subtle", "webcrypto"]);
 const FORGE = /(^|\/)testing\/forge(\.m?[jt]s)?$/;
 const FORGE_PACKAGE = /^@mango\/db\/testing\/forge/;
+
+// packages/db, found from this file (packages/config/eslint/signer.mjs).
+const DB_ROOT = normal(fileURLToPath(new URL("../../db/", import.meta.url)));
+const INTERNAL_FILES = [
+  "src/signer/core",
+  "src/signer/keys",
+  "src/auth/checked",
+];
+const INTERNAL_TEXT =
+  /(^|\/)db\/src\/(signer\/(core|keys)|auth\/checked)(\.(m|c)?[jt]sx?)?\/?$/;
+const DEEP_SRC = /(^|\/)@mango\/db\/src(\/|$)/;
+const EXTENSION = /\.(m|c)?[jt]sx?$/;
+
+/** A path with forward slashes, lower case on Windows (its paths ignore case). */
+function normal(path) {
+  const p = path.replace(/\\/g, "/");
+  return process.platform === "win32" ? p.toLowerCase() : p;
+}
+
+/** Whether a module source reaches one of the signer's internals. */
+function reachesInternals(source, filename) {
+  const text = normal(source);
+  if (DEEP_SRC.test(text) || INTERNAL_TEXT.test(posix.normalize(text)))
+    return true;
+  if (!text.startsWith(".") || !isAbsolute(filename)) return false;
+  const target = normal(resolve(dirname(filename), source.replace(/\\/g, "/")))
+    .replace(/\/$/, "")
+    .replace(EXTENSION, "");
+  return INTERNAL_FILES.some((f) => target === DB_ROOT + f);
+}
 
 const messages = {
   keyVariable:
@@ -41,6 +89,8 @@ const messages = {
     "node:crypto's {{name}} is used only in the signer (packages/db/src/signer) and packages/db/testing/forge.mts: nothing else signs (neon-move-plan.md §8b.9 row 4.1).",
   forge:
     "packages/db/testing/forge.mts signs any claims: only packages/db's own tests may import it (neon-move-plan.md §8b.9 row 4.1).",
+  internals:
+    "{{name}} reaches packages/db's internals (the signer's core, the key parser, the checked-session mark, or an @mango/db/src/ path): use the package's exports (@mango/db/signer, @mango/db/auth/server) (neon-move-plan.md §8b.9 row 4.1).",
 };
 
 const nameOf = (node) =>
@@ -62,6 +112,7 @@ const signerOnly = {
           keyVariables: { type: "boolean" },
           signing: { type: "boolean" },
           forge: { type: "boolean" },
+          internals: { type: "boolean" },
         },
         additionalProperties: false,
       },
@@ -72,7 +123,12 @@ const signerOnly = {
       keyVariables = true,
       signing = true,
       forge = true,
+      internals: internalsOption = true,
     } = context.options[0] ?? {};
+    const filename = context.filename ?? context.getFilename();
+    const internals =
+      internalsOption &&
+      !(isAbsolute(filename) && normal(filename).startsWith(DB_ROOT));
     /** Local names bound to the whole crypto module (default, namespace, require). */
     const modules = new Set();
 
@@ -80,12 +136,39 @@ const signerOnly = {
       context.report({ node, messageId, data: { name } });
 
     const checkSource = (node, source) => {
-      if (
-        forge &&
-        typeof source === "string" &&
-        (FORGE.test(source) || FORGE_PACKAGE.test(source))
-      )
+      if (typeof source !== "string") return;
+      const text = normal(source);
+      if (forge && (FORGE.test(text) || FORGE_PACKAGE.test(text)))
         report(node, "forge", source);
+      if (internals && reachesInternals(source, filename))
+        report(node, "internals", source);
+    };
+
+    const isCryptoImport = (node) =>
+      node?.type === "ImportExpression" && CRYPTO.has(nameOf(node.source));
+    /** require("crypto"), import("crypto"), await import("crypto"). */
+    const isCryptoModule = (node) =>
+      isCryptoRequire(node) ||
+      isCryptoImport(node) ||
+      (node?.type === "AwaitExpression" && isCryptoImport(node.argument));
+    /** The global Web Crypto object: crypto, globalThis.crypto, globalThis["crypto"]. */
+    const isCryptoGlobal = (node) =>
+      (node?.type === "Identifier" &&
+        node.name === "crypto" &&
+        !modules.has("crypto")) ||
+      (node?.type === "MemberExpression" &&
+        (node.computed
+          ? node.property.type === "Literal" && node.property.value === "crypto"
+          : node.property.name === "crypto"));
+    const reportPattern = (pattern, names) => {
+      for (const p of pattern.properties) {
+        // { createSign }, { createSign: s }, { ["createSign"]: s }.
+        const name =
+          p.type === "Property" && (!p.computed || p.key.type === "Literal")
+            ? nameOf(p.key)
+            : null;
+        if (names.has(name)) report(p, "signing", name);
+      }
     };
 
     const isCryptoRequire = (node) =>
@@ -140,13 +223,20 @@ const signerOnly = {
           checkSource(node, nameOf(node.arguments[0]));
       },
       VariableDeclarator(node) {
-        if (!signing || !isCryptoRequire(node.init)) return;
-        if (node.id.type === "Identifier") modules.add(node.id.name);
-        else if (node.id.type === "ObjectPattern")
-          for (const p of node.id.properties) {
-            const name = p.type === "Property" ? nameOf(p.key) : null;
-            if (SIGNING.has(name)) report(p, "signing", name);
-          }
+        if (!signing || !node.init) return;
+        const init = node.init;
+        if (isCryptoModule(init)) {
+          if (node.id.type === "Identifier") modules.add(node.id.name);
+          else if (node.id.type === "ObjectPattern")
+            reportPattern(node.id, SIGNING);
+          return;
+        }
+        if (node.id.type !== "ObjectPattern") return;
+        // const { createSign } = c, where c is the module.
+        if (init.type === "Identifier" && modules.has(init.name))
+          return reportPattern(node.id, SIGNING);
+        // const { subtle } = crypto / globalThis.crypto.
+        if (isCryptoGlobal(init)) reportPattern(node.id, WEB_SIGNING);
       },
       MemberExpression(node) {
         if (!signing) return;
@@ -155,14 +245,10 @@ const signerOnly = {
         const obj = node.object;
         if (obj.type === "Identifier" && modules.has(obj.name))
           return report(node, "signing", name);
-        if (isCryptoRequire(obj)) return report(node, "signing", name);
-        // Web Crypto: crypto.subtle, globalThis.crypto.subtle, window.crypto.subtle.
-        const isCryptoGlobal =
-          (obj.type === "Identifier" && obj.name === "crypto") ||
-          (obj.type === "MemberExpression" &&
-            !obj.computed &&
-            obj.property.name === "crypto");
-        if (isCryptoGlobal && (name === "subtle" || name === "webcrypto"))
+        if (isCryptoModule(obj)) return report(node, "signing", name);
+        // Web Crypto: crypto.subtle, globalThis.crypto.subtle,
+        // globalThis["crypto"].subtle, window.crypto.subtle.
+        if (isCryptoGlobal(obj) && WEB_SIGNING.has(name))
           report(node, "signing", name);
       },
     };

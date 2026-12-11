@@ -6,7 +6,12 @@
  * Only this package marks a session as checked. The mark is held in a
  * WeakSet, so a copy, a JSON round trip or an object with the same fields is
  * not checked; the object is frozen, so its id cannot be changed after the
- * check. Not in package.json's exports: no app can import `checkedSession`.
+ * check. What stops an app from calling `checkedSession` itself: it is not in
+ * package.json's exports, so `@mango/db/...` cannot name this file, and
+ * ESLint's `mango/signer-only` (its internals part) refuses any other path
+ * to it from outside packages/db (a relative path, a node_modules path, an
+ * `@mango/db/src/` deep path). The exports alone would not: a relative
+ * import bypasses them. Inside packages/db, only the sign-in helper calls it.
  */
 import type { SessionUser } from "./types";
 
