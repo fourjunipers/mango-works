@@ -62,6 +62,8 @@ export async function sendSignInLink(input: {
     const response = await postToBetterAuth("/sign-in/magic-link", {
       email: input.email,
       callbackURL: input.redirectTo,
+      // A new address lands on the same route (C4 item 4).
+      newUserCallbackURL: input.redirectTo,
     });
     return { ok: response.ok };
   }
@@ -86,6 +88,8 @@ export async function signInWithProvider(
     const response = await postToBetterAuth("/sign-in/social", {
       provider,
       callbackURL: options.redirectTo,
+      // A new user lands on the same route (C4 item 4).
+      newUserCallbackURL: options.redirectTo,
       disableRedirect: true,
       ...(options.queryParams && { additionalParams: options.queryParams }),
     });

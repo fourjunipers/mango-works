@@ -11,6 +11,7 @@
     "./auth/route": "./src/auth/route.ts",
     "./auth/server": "./src/auth/server.ts",
     "./auth/setup": "./src/auth/setup.ts",
+    "./auth/switch": "./src/auth/switch.ts",
     "./client": "./src/client.ts",
     "./database.types": "./src/database.types.ts",
     "./env": "./src/env.ts",
