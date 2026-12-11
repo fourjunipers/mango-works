@@ -13,21 +13,14 @@ import th from "@/messages/th.json";
  * Nothing is built or sent while the switch (NEXT_PUBLIC_MW_SIGN_IN) is off.
  * It holds no secret (the proxy imports it too).
  *
- * The address: MW_SITE_URL if set; else, on Netlify, the site's main address
- * in production (URL) and the deploy's own elsewhere (DEPLOY_PRIME_URL);
- * else the local dev server. The sender: EMAIL_FROM (the outbox's neutral
- * Mango Works address, decision 16).
+ * The address is not here: the instance reads MW_SITE_URL (required, an
+ * http or https origin) when it is built, with the switch on, so a bad value
+ * can't break a page while the switch is off (step 4.4, carried fix c;
+ * @mango/db brand.ts). The sender: EMAIL_FROM (the outbox's neutral Mango
+ * Works address, decision 16).
  */
 
 const messages = { en, th } as const;
-
-function siteAddress(env: NodeJS.ProcessEnv = process.env): string {
-  const address =
-    env.MW_SITE_URL ||
-    (env.CONTEXT === "production" ? env.URL : env.DEPLOY_PRIME_URL) ||
-    "http://localhost:3200";
-  return new URL(address).origin;
-}
 
 function localeOf(request: Request | undefined): Locale {
   const cookie = request?.headers
@@ -72,7 +65,6 @@ function email(
 
 export const platformSignIn = {
   appName: "Mango Works",
-  baseURL: siteAddress(),
   cookiePrefix: "mw-platform",
   from: process.env.EMAIL_FROM?.trim() || "Mango Works <sign-in@example.invalid>",
   emails: {
