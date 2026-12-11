@@ -327,6 +327,70 @@ describe("the email link", () => {
   });
 });
 
+describe("an email-link sign-up", () => {
+  it("makes a Better Auth user named \"\", whose profile name is null (as Supabase leaves it)", async () => {
+    const email = emailFor("link-new");
+    expect(
+      await browser.sendSignInLink({ email, redirectTo: `${BASE}/auth/confirm` }),
+    ).toEqual({ ok: true });
+    const sent = mail.capturedMail().filter((m) => m.to === email).at(-1)!;
+    const outcome = await helper.completeEmailLink(new URL(sent.url).searchParams);
+    expect(outcome.ok).toBe(true);
+    const [user] = await owner<{ id: string; name: string }>(
+      `select id, name from better_auth."user" where email = $1`,
+      [email],
+    );
+    made.push(user.id);
+    expect(user.name).toBe("");
+    const [profile] = await owner<{ name: string | null; email: string | null }>(
+      "select name, email from public.profiles where id = $1",
+      [user.id],
+    );
+    expect(profile).toEqual({ name: null, email });
+  });
+});
+
+// Better Auth 1.7.28: an email-link proof on a user whose address is not
+// verified runs revokeUnprovenAccountAccess (plugins/magic-link/index.mjs,
+// db/revoke-unproven-account-access.mjs): every account and session of the
+// unproven user is deleted, then the address is marked verified.
+describe("the unverified-account takeover is closed", () => {
+  it("someone signs up for e and never verifies; e's owner signs in by email link; the first password no longer works", async () => {
+    const email = emailFor("takeover");
+    const squatter = "squatter's own password";
+    const { id } = await signUp(email, squatter);
+    expect(await browser.signInWithPassword({ email, password: squatter })).toEqual({ ok: false });
+
+    // The owner of e asks for a link and follows it.
+    jar.clear();
+    expect(
+      await browser.sendSignInLink({ email, redirectTo: `${BASE}/auth/confirm` }),
+    ).toEqual({ ok: true });
+    const sent = mail.capturedMail().filter((m) => m.to === email).at(-1)!;
+    const outcome = await helper.completeEmailLink(new URL(sent.url).searchParams);
+    expect(outcome).toEqual({ ok: true, user: { id, email, emailVerified: true } });
+    expect(await helper.getSessionUser()).toEqual({ id, email });
+
+    // The squatter's password account is gone: it no longer signs in, now
+    // that the address is verified.
+    expect(
+      await owner(`select 1 from better_auth.account where "userId" = $1 and "providerId" = 'credential'`, [id]),
+    ).toEqual([]);
+    const ownerCookies = new Map(jar);
+    jar.clear();
+    expect(await browser.signInWithPassword({ email, password: squatter })).toEqual({ ok: false });
+    expect(await sessionRows(id!)).toBe(1);
+
+    // The owner's session still works, and our row and the profile carry e.
+    jar.clear();
+    for (const [k, v] of ownerCookies) jar.set(k, v);
+    expect(await helper.getSessionUser()).toEqual({ id, email });
+    expect(await ourRow(id!)).toEqual({ email, disabled: false });
+    expect(await profileEmail(id!)).toBe(email);
+    expect(await myProfiles()).toEqual([{ id, email }]);
+  });
+});
+
 describe("a disabled user gets no session (D3, L2)", () => {
   it("is refused at session create with 403 user_disabled, and no session row is left", async () => {
     const a = await signedUpAndVerified("disabled");
