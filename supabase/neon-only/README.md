@@ -12,3 +12,9 @@ the 14 price-writing functions leave `authenticated` and go to `platform_server`
 It was the test setup's `platform-server-grants.sql` in PR 2e, moved here unchanged
 apart from its header, the 3-second lock timeout and the column check in its end check. How-to:
 [`docs/platform/migration-runner.md`](../../docs/platform/migration-runner.md).
+
+Second file: step 4.2's Neon-only step, `20261221000200_platform_better_auth_grants.sql`:
+Better Auth's login role (`better_auth_login`, made by the bootstrap) gets its schema,
+its four tables and the three `platform_private` functions, nothing else; and PUBLIC
+loses USAGE on schema `public` (Mark, 11 Dec 2026), with every role that loses it
+listed in the file's header. Its end check refuses any other right of the login role.
