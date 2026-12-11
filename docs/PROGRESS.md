@@ -13,6 +13,30 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Neon 5.0: stage 5 split into steps (branch `platform/neon-5-0-stage-5-plan`, 12 Dec 2026)
+
+Docs only, from `main` at `a95956d`: no code, migration, database or test run. The full outline is in `docs/platform/neon-move-plan.md` §7.5, "Stage 5 build outline".
+
+1. **Stage 5 is split into eight steps.** Every step is an Opus build.
+   - 5.0: trials on a throwaway Neon project that Mark makes, covering every 400 with no code, supabase-js against Neon, `statement_timeout` as each role, the direct connection, and error text.
+   - 5.1: the data path's core and the four server factories (**this step unblocks 4.7**).
+   - 5.2: both apps built against the new stack, with a test that a session from `getSessionUser()` is accepted by `userToken()`.
+   - 5.3: the 14 price-writing functions through `platform_server`.
+   - 5.4: the scripts' direct connection.
+   - 5.5: the other stray `@supabase/*` files, and the rule closed.
+   - 5.6: the smoke checks and the admin pages.
+   - 5.7: closing the stage.
+2. **Two Fable reviews:** one of 5.1, and one of 5.3 and 5.4 together. Row 5's "Fable build" note is replaced to match.
+3. **Changed:** 4.7 needs only 5.1 and 5.2, so stage 4 can close first, and stage 5 closes at 5.7. Before, "4.7 closes both".
+4. **Recounted:** 9 stray `@supabase/*` files are left on `main` (stage 3 took out the proxies, the confirm routes and `sync-role.ts`). 7 places branch on an error's message.
+5. **Open for Mark (Q1 to Q6 in the outline):**
+   - Q1: the data switch's own variable, or following `NEXT_PUBLIC_MW_SIGN_IN` (recommended: follow it).
+   - Q2: the Neon-side client (recommended: supabase-js with our fetch).
+   - Q3: `platform_server` and the timeout read (recommended: no grant).
+   - Q4: our own raised reasons as message text (recommended: allowed after the code).
+   - Q5: where Moto Mangos shows its `kid` (recommended: its `/admin` page).
+   - Q6: a closing Fable check for stage 5 (recommended: no).
+
 ## Neon step 4.2: Better Auth's tables, its login role and our functions (branch `platform/neon-4-2-better-auth-tables`, 11 Dec 2026)
 
 Row 4.2 of `docs/platform/neon-move-plan.md` §8b.9. Opus build; **a Fable review of the migration, the role's grants and the three functions comes before merge**. Local only: no staging push (waits for Mark's "push to staging").
