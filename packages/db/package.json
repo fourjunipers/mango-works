@@ -21,6 +21,7 @@
     "./server": "./src/server.ts",
     "./signer": "./src/signer/index.ts",
     "./testing": "./testing/stack.mts",
+    "./testing/sign-in-users": "./testing/sign-in-users.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts"
   },
   "scripts": {
