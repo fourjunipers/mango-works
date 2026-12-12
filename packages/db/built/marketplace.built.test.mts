@@ -269,7 +269,7 @@ describe("4.7: Moto Mangos, built with the switch on: signed in, and stage 4's d
     expect(out.location).toBe(`${app.origin}/login?error=email-change`);
     expect(out.setCookies).toEqual([]);
     expect(await verified()).toEqual(before);
-    expect((await get(out.location!)).html).toContain("Open it there, or ask for the change again.");
+    expect((await get(out.location!)).html).toContain("Open it there, or ask for a new link.");
 
     // Signed in as someone else: refused too.
     const other = new Jar();

@@ -2416,9 +2416,9 @@ One refusal in `en.json` and `th.json`, for Swap on the order page when the swap
 
 ## Neon step 4.7: email-change and verification links (12 Dec 2026)
 
-One message on the sign-in page of both apps, shown when an email-change link (rule 1) or a LINE or Google user's verification link (rule 2) is opened anywhere but on the device signed in to that account. It is in `apps/platform/messages/th.json` and `apps/marketplace/messages/th.json`, under the same key. Claude's translation: for Korn's check. Doesn't block merge.
+One message on the sign-in page of both apps, shown when an email-change link (rule 1) or a LINE or Google user's verification link (rule 2) is opened anywhere but on the device signed in to that account, and (since Fable's review of 93aeb59) when any email link's token has run out, been altered or is missing. Reworded then, in en and th; the other eight Moto Mangos languages still carry the first wording (rule 1 only). It is in `apps/platform/messages/th.json` and `apps/marketplace/messages/th.json`, under the same key. Claude's translation: for Korn's check. Doesn't block merge.
 
 | Key | English | Thai |
 | --- | --- | --- |
-| `Login.errorEmailChange` (platform) | That email-change link works only on the device signed in to the account that asked for the change. Open it there, or ask for the change again. | ลิงก์เปลี่ยนอีเมลนี้ใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีที่ขอเปลี่ยนไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอเปลี่ยนอีเมลอีกครั้ง |
-| `Login.errorEmailChange` (Moto Mangos) | That email-change link works only on the device signed in to the account that asked for the change. Open it there, or ask for the change again. | ลิงก์เปลี่ยนอีเมลนี้ใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีที่ขอเปลี่ยนไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอเปลี่ยนอีเมลอีกครั้ง |
+| `Login.errorEmailChange` (platform) | That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link. | ใช้ลิงก์อีเมลนี้ไม่ได้ ลิงก์อาจหมดอายุหรือถูกแก้ไข หรือใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีของลิงก์นั้นไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอลิงก์ใหม่ |
+| `Login.errorEmailChange` (Moto Mangos) | That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link. | ใช้ลิงก์อีเมลนี้ไม่ได้ ลิงก์อาจหมดอายุหรือถูกแก้ไข หรือใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีของลิงก์นั้นไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอลิงก์ใหม่ |

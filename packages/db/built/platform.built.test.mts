@@ -346,7 +346,7 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
     expect(out.location).toBe(`${app.origin}/login?error=email-change`);
     const login = await get(out.location!);
     expect(login.status).toBe(200);
-    expect(login.html).toContain("Open it there, or ask for the change again.");
+    expect(login.html).toContain("Open it there, or ask for a new link.");
     expect(await userIdOf(address)).toBe(id);
     expect(await userIdOf(target)).toBeUndefined();
 
@@ -393,7 +393,7 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
     expect(out.location).toBe(`${app.origin}/login?error=email-change`);
     expect(out.setCookies).toEqual([]);
     expect(await verified()).toEqual(before);
-    expect((await get(out.location!)).html).toContain("Open it there, or ask for the change again.");
+    expect((await get(out.location!)).html).toContain("Open it there, or ask for a new link.");
 
     // Signed in as someone else: refused too.
     const other = new Jar();
