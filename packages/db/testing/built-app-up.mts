@@ -15,6 +15,7 @@
 // relayed to MW_BUILT_APP_MAIL_DIR/<app>.jsonl when that is set (otherwise a
 // temporary file). Prints the origins, and each server's own output to
 // stderr.
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   bringUpApp,
@@ -60,6 +61,8 @@ process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
 const mailDir = process.env.MW_BUILT_APP_MAIL_DIR;
+// The relay appends to <dir>/<app>.jsonl and makes no folder.
+if (mailDir) mkdirSync(mailDir, { recursive: true });
 try {
   // One build at a time.
   for (const { name, port } of apps) {

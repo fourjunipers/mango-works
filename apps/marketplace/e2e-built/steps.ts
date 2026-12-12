@@ -7,7 +7,7 @@
 // or LINE.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 type Mail = { to: string; subject: string; url: string };
 
@@ -74,3 +74,14 @@ export const address = (what: string) =>
 /** A LINE user id for this run (U + letters and digits, as LINE's are). */
 export const lineSub = (what: string) =>
   `U${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}${what}`;
+
+/**
+ * Gives the browser its own client address for one test. Better Auth's
+ * rate limit (3 sign-ins per path in 10 s per client, in a production
+ * build) counts by x-forwarded-for; these tests sign in faster than that
+ * from one machine.
+ */
+export async function ownClientAddress(context: BrowserContext) {
+  const n = () => 1 + Math.floor(Math.random() * 250);
+  await context.setExtraHTTPHeaders({ "x-forwarded-for": `10.${n()}.${n()}.${n()}` });
+}

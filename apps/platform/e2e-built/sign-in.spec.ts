@@ -4,7 +4,9 @@
 // shop, so signed in means the "You're not in a shop yet" screen, which
 // names the user's email.
 import { expect, test } from "@playwright/test";
-import { address, lastMail, lineSub, playProvider } from "./steps";
+import { address, lastMail, lineSub, ownClientAddress, playProvider } from "./steps";
+
+test.beforeEach(async ({ context }) => ownClientAddress(context));
 
 const PASSWORD = "correct horse battery staple 4.7";
 async function expectSignedIn(page: import("@playwright/test").Page, email?: string) {

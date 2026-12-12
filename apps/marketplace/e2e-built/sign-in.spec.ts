@@ -8,13 +8,15 @@
 // loopback port, so an image there fails to load. These tests check no
 // image, and a failed image request fails nothing.
 import { expect, test, type Page } from "@playwright/test";
-import { address, lastMail, lineSub, playProvider } from "./steps";
+import { address, lastMail, lineSub, ownClientAddress, playProvider } from "./steps";
+
+test.beforeEach(async ({ context }) => ownClientAddress(context));
 
 async function expectAccount(page: Page, email?: string) {
   await page.goto("/account");
   await expect(page).toHaveURL(/\/account$/);
   await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
-  if (email) await expect(page.getByLabel("Email")).toHaveValue(email);
+  if (email) await expect(page.getByLabel("Email", { exact: true })).toHaveValue(email);
 }
 
 test("signed out, the account page sends the visitor to sign in", async ({ page }) => {
