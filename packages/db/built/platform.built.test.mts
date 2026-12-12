@@ -29,6 +29,7 @@ import {
   type RunningApp,
 } from "../testing/built-app.mts";
 import { withStackDb } from "../testing/stack.mts";
+import { Jar, fakeProvidersInBuild, steps } from "../testing/built-sign-in-steps.mts";
 
 const run = randomUUID().slice(0, 8);
 const shop = (k: string) => ({
@@ -80,6 +81,8 @@ beforeAll(async () => {
   const port = Number(process.env.MW_BUILT_PLATFORM_PORT ?? (await freePort()));
   app = await bringUpApp("platform", port, {
     build: process.env.MW_BUILT_SKIP_BUILD !== "1",
+    // Google and LINE offered and faked inside next start (step 4.7).
+    fakeProviders: true,
   });
 
   // Three shops, made as the database's owner. B has a member of its own,
@@ -123,7 +126,13 @@ afterAll(async () => {
     ]);
     await c.query("set local session_replication_role = origin");
     await c.query("delete from platform.tenants where id = any($1::uuid[])", [[A1.id, A2.id, B.id]]);
-    const users = [OTHER_USER, ...(userId ? [userId] : [])];
+    const made = await c.query<{ id: string }>(
+      `select id from better_auth."user" where email like '%' || $1 || '%'
+       union select "userId" from better_auth.account where "accountId" like '%' || $1 || '%'`,
+      [run],
+    );
+    const users = [OTHER_USER, ...(userId ? [userId] : []), ...made.rows.map((r) => r.id)];
+    await c.query(`delete from better_auth.verification where value like '%' || $1 || '%' or identifier like '%' || $1 || '%'`, [run]);
     await c.query(`delete from better_auth.session where "userId" = any($1::uuid[])`, [users]);
     await c.query(`delete from better_auth.account where "userId" = any($1::uuid[])`, [users]);
     await c.query(`delete from better_auth."user" where id = any($1::uuid[])`, [users]);
@@ -215,5 +224,188 @@ describe("the platform app, built with the switch on, against the new stack", ()
     }
     const login = await page("/login");
     expect(login.status).toBe(200);
+  });
+});
+
+// Neon step 4.7: stage 4's "done when" proved again with the switch on, in
+// the built app (neon-move-plan.md §7.5 row 4; §8b.9 row 4.7).
+describe("4.7: the platform, built with the switch on: stage 4's done-when", () => {
+  const { post, get, lastMail, providerSignIn } = steps(() => app);
+  const email = (what: string) => `built-p47-${what}-${run}@example.test`;
+  const sub = (what: string) => `U${run.replaceAll("-", "")}${what}`;
+
+  const signedUpAndVerified = async (what: string, jar: Jar) => {
+    const address = email(what);
+    expect((await post("/auth/api/sign-up/email", { email: address, password: PASSWORD, name: "P47" })).status).toBe(200);
+    await get(lastMail(address).url);
+    expect((await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar)).status).toBe(200);
+    return address;
+  };
+
+  const userIdOf = async (address: string) =>
+    (await withStackDb((c) =>
+      c.query<{ id: string }>(`select id from better_auth."user" where email = $1`, [address]),
+    )).rows[0]?.id;
+
+  it("the fake providers are in no file of the build's output", () => {
+    if (process.env.MW_BUILT_SKIP_BUILD === "1") return;
+    expect(fakeProvidersInBuild("platform")).toEqual([]);
+  });
+
+  it("email verification is required: an email-and-password sign-up can't sign in, or reach a signed-in page, before the link is followed", async () => {
+    const jar = new Jar();
+    const address = email("unverified");
+    const up = await post("/auth/api/sign-up/email", { email: address, password: PASSWORD, name: "P47" }, jar);
+    expect(up.status).toBe(200);
+    expect(jar.names().filter((n) => n.endsWith("session_token"))).toEqual([]);
+    const signIn = await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar);
+    expect(signIn.status).toBe(403);
+    expect(jar.names().filter((n) => n.endsWith("session_token"))).toEqual([]);
+    const start = await get("/", jar);
+    expect(start.status).toBe(307);
+    expect(new URL(start.location!, app.origin).pathname).toBe("/login");
+    // Once the mailed link is followed, the same password signs in.
+    await get(lastMail(address).url);
+    expect((await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar)).status).toBe(200);
+  });
+
+  it("Google: a new user signs in through the app's callback (the provider faked)", async () => {
+    const jar = new Jar();
+    const r = await providerSignIn("google", { sub: sub("g"), email: email("google"), email_verified: true }, jar);
+    expect(r.to.pathname).toBe("/auth/callback");
+    expect(r.to.searchParams.get("error")).toBeNull();
+    expect(jar.names()).toContain("mw-platform.session_token");
+    const back = await get(r.to.toString(), jar);
+    expect(back.status).toBe(307);
+    expect(new URL(back.location!, app.origin).pathname).toBe("/");
+  });
+
+  it("LINE: a new user with no email signs in through the app's callback", async () => {
+    const jar = new Jar();
+    const r = await providerSignIn("line", { sub: sub("l") }, jar);
+    expect(r.to.searchParams.get("error")).toBeNull();
+    expect(jar.names()).toContain("mw-platform.session_token");
+  });
+
+  it("LINE: an ID token with a wrong signature signs nobody in", async () => {
+    const jar = new Jar();
+    const wrong = sub("bad");
+    const r = await providerSignIn("line", { sub: wrong, wrongSignature: true }, jar);
+    expect(r.to.searchParams.get("error")).not.toBeNull();
+    expect(jar.names().filter((n) => n.endsWith("session_token"))).toEqual([]);
+    const { rows } = await withStackDb((c) =>
+      c.query(`select 1 from better_auth.account where "providerId" = 'line' and "accountId" = $1`, [wrong]),
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("the spike's third forgery: an update-user request carrying a role changes no role, and the next page still runs as the user", async () => {
+    const jar = new Jar();
+    const address = await signedUpAndVerified("forgery", jar);
+    const id = (await userIdOf(address))!;
+    await withStackDb((c) =>
+      c.query("insert into platform.memberships (tenant_id, user_id, role) values ($1, $2, 'owner')", [A1.id, id]),
+    );
+    const before = await withStackDb((c) =>
+      c.query<{ role: string }>("select role from public.profiles where id = $1", [id]),
+    );
+    const forged = await post("/auth/api/update-user", { role: "service_role", name: "Forged" }, jar);
+    expect(forged.status, await forged.clone().text()).toBeGreaterThanOrEqual(200);
+    const { rows: columns } = await withStackDb((c) =>
+      c.query(
+        `select column_name from information_schema.columns
+         where table_schema = 'better_auth' and table_name = 'user' and column_name = 'role'`,
+      ),
+    );
+    expect(columns).toEqual([]);
+    const after = await withStackDb((c) =>
+      c.query<{ role: string }>("select role from public.profiles where id = $1", [id]),
+    );
+    expect(after.rows).toEqual(before.rows);
+    // The pages read through platform-server with a token the signer makes:
+    // still as this user, so their own shop's page is served and another
+    // shop's is not found (as service_role, RLS would let B's through).
+    const own = await get(`/${A1.slug}/team`, jar);
+    expect(own.status, own.location ?? "").toBe(200);
+    expect(own.html.includes(A1.name), "the page names " + A1.name).toBe(true);
+    const other = await get(`/${B.slug}/team`, jar);
+    expect(other.status).toBe(404);
+    expect(other.html.includes(B.name), "the page names " + B.name).toBe(false);
+  });
+
+  it("rule 1: a change-of-email link followed signed out is refused, and the user's address is unchanged", async () => {
+    const jar = new Jar();
+    const address = await signedUpAndVerified("change", jar);
+    const id = (await userIdOf(address))!;
+    const target = email("change-target");
+    expect((await post("/auth/api/change-email", { newEmail: target, callbackURL: "/" }, jar)).status).toBe(200);
+    const link = lastMail(target).url;
+
+    const out = await get(link);
+    expect(out.status).toBe(302);
+    expect(out.location).toBe(`${app.origin}/login?error=email-change`);
+    const login = await get(out.location!);
+    expect(login.status).toBe(200);
+    expect(login.html).toContain("Open it there, or ask for a new link.");
+    expect(await userIdOf(address)).toBe(id);
+    expect(await userIdOf(target)).toBeUndefined();
+
+    // Signed in as someone else: refused too; the page says so to them.
+    const other = new Jar();
+    await signedUpAndVerified("change-other", other);
+    const asOther = await get(link, other);
+    expect(asOther.location).toBe(`${app.origin}/login?error=email-change`);
+    const shown = await get(asOther.location!, other);
+    expect(shown.status).toBe(200);
+    expect(await userIdOf(address)).toBe(id);
+
+    // In the requester's own session: changed, verified.
+    const own = await get(link, jar);
+    expect(own.status).toBe(302);
+    expect(await userIdOf(target)).toBe(id);
+  });
+
+  it("rule 2: a LINE-only user's verification link works only in that user's own session", async () => {
+    const jar = new Jar();
+    const address = email("r2");
+    const r = await providerSignIn("line", { sub: sub("r2"), email: address }, jar);
+    expect(r.location ?? "").not.toContain("error=");
+    const verified = async () =>
+      (
+        await withStackDb((c) =>
+          c.query<{ id: string; verified: boolean }>(
+            `select id, "emailVerified" as verified from better_auth."user" where email = $1`,
+            [address],
+          ),
+        )
+      ).rows[0];
+    const before = await verified();
+    expect(before.verified).toBe(false);
+    expect(
+      (await post("/auth/api/send-verification-email", { email: address, callbackURL: "/" }, jar)).status,
+    ).toBe(200);
+    const link = lastMail(address).url;
+
+    // Signed out (the owner of the address, on another device): refused
+    // before the route, no cookie, still unverified; the page says why.
+    const out = await get(link);
+    expect(out.status).toBe(302);
+    expect(out.location).toBe(`${app.origin}/login?error=email-change`);
+    expect(out.setCookies).toEqual([]);
+    expect(await verified()).toEqual(before);
+    expect((await get(out.location!)).html).toContain("Open it there, or ask for a new link.");
+
+    // Signed in as someone else: refused too.
+    const other = new Jar();
+    await providerSignIn("line", { sub: sub("r2other") }, other);
+    const asOther = await get(link, other);
+    expect(asOther.location).toBe(`${app.origin}/login?error=email-change`);
+    expect(await verified()).toEqual(before);
+
+    // In that user's own session: verified.
+    const own = await get(link, jar);
+    expect(own.status).toBe(302);
+    expect(own.location ?? "").not.toContain("error=");
+    expect(await verified()).toEqual({ id: before.id, verified: true });
   });
 });

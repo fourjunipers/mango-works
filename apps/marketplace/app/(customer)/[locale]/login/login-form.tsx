@@ -18,9 +18,14 @@ const providerLabels = {
   apple: "apple",
 } as const satisfies Record<OAuthProvider, string>;
 
-const errorMessages: Record<string, "errorSignin" | "errorLink"> = {
+const errorMessages: Record<
+  string,
+  "errorSignin" | "errorLink" | "errorEmailChange"
+> = {
   signin: "errorSignin",
   link: "errorLink",
+  // A refused email-change link (Neon step 4.7, rule 1).
+  "email-change": "errorEmailChange",
 };
 
 export function LoginForm({ providers }: { providers: OAuthProvider[] }) {

@@ -6,8 +6,6 @@ import type { Database } from "@mango/db/database.types";
 import {
   assertLocal,
   composeDbContainer,
-  createStackUser,
-  deleteStackUser,
   memberToken,
   onNewStack,
   withStackDb,
@@ -87,12 +85,18 @@ export async function signedInClient(email: string): Promise<Db> {
   return client;
 }
 
+const signInUsersModule = () => import("@mango/db/testing/sign-in-users");
+
 /** Creates a confirmed user for one test file; delete it with deleteUser. */
 export async function createUser(prefix: string) {
   const email = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@bike-booking.test`;
-  // New stack: a row in the stand-in users table, whose trigger runs
-  // handle_new_user() as a sign-up does.
-  if (NEW_STACK) return { id: await createStackUser(email), email };
+  // New stack: made through our Better Auth instance (an email-link sign-up,
+  // followed), so the session's trigger links the user to platform.users
+  // and the profile, as in production (as the platform's tests, step 4.6).
+  if (NEW_STACK) {
+    const { createSignInUser } = await signInUsersModule();
+    return { id: await createSignInUser({ email, name: `Test ${prefix}` }), email };
+  }
   const { data, error } = await serviceClient().auth.admin.createUser({
     email,
     email_confirm: true,
@@ -102,10 +106,12 @@ export async function createUser(prefix: string) {
 }
 
 export async function deleteUser(id: string) {
-  // New stack: the stand-in's delete runs handle_auth_user_deleted(), as
-  // GoTrue's does on Supabase. Its answer is not checked, as on Supabase.
+  // New stack: our wipe and then our row (removeSignInUser(); a user with
+  // history keeps the wiped, disabled row). Its answer is not checked, as
+  // on Supabase.
   if (NEW_STACK) {
-    await deleteStackUser(id);
+    const { removeSignInUser } = await signInUsersModule();
+    await removeSignInUser(id);
     return;
   }
   await serviceClient().auth.admin.deleteUser(id);
