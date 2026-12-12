@@ -269,7 +269,7 @@ function verifiedLinkClaims(token: unknown, secret: string): LinkClaims | null {
   }
 }
 
-/** Where a refused change-of-email link sends the browser (rule 1). */
+/** Where a refused /verify-email link sends the browser (rules 1 and 2, and a token that does not check). */
 export const EMAIL_CHANGE_REFUSED_PATH = "/login?error=email-change";
 
 type HookCtx = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
@@ -311,16 +311,25 @@ async function sessionUserId(ctx: HookCtx): Promise<string | null> {
  *   the address at sign-up the usual way: unchanged.
  *
  * Refused means before Better Auth's route runs: nothing changes, no cookie
- * is set, and the browser goes to the app's login page, which says to open
- * the link on the device signed in to that account or to ask again. A token
- * that does not check, or names no user, is left to Better Auth, which
- * refuses it.
+ * is set, and the browser goes to the app's login page, which says the link
+ * may have run out or been changed, or works only on the device signed in
+ * to that account, and to ask for a new one.
+ *
+ * A token this check can't verify is refused the same way, never handed on
+ * (Fable's review of 93aeb59, Mark's fix, 12 Dec 2026): missing, not one
+ * string (token=a&token=b gives a list), not three strict base64url parts,
+ * not HS256, a bad signature, expired, or claims that don't parse. Better
+ * Auth verifies with jose, which decodes through atob and so accepts a "="
+ * after the signature or whitespace inside it: a link altered that way
+ * failed this check and was handed on, and Better Auth accepted it, so
+ * rules 1 and 2 could be stepped round. A token that checks but names no
+ * user (or no email) is still left to Better Auth, which refuses it.
  */
 function verifyLinkNeedsOwnSession(baseURL: string, secret: string) {
   return async (ctx: HookCtx) => {
     if (ctx.path !== "/verify-email") return;
     const claims = verifiedLinkClaims((ctx.query as { token?: unknown } | undefined)?.token, secret);
-    if (!claims) return;
+    if (!claims) return refuse(ctx, baseURL);
     let needed: string;
     if (claims.updateTo !== undefined) {
       if (typeof claims.userId !== "string") return refuse(ctx, baseURL);
