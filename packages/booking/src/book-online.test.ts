@@ -158,7 +158,10 @@ function spy(
       const row =
         table === "pricing_settings"
           ? scene.rules
-            ? { day_counting: scene.rules.day_counting, late_hourly: scene.rules.late_hourly }
+            ? {
+                day_counting: scene.rules.day_counting,
+                late_hourly: scene.rules.late_hourly,
+              }
             : null
           : { late_return_grace_minutes: scene.rules?.grace ?? 0 };
       return {
@@ -469,10 +472,13 @@ describe("bookOnline(): offer() first, reserve() only when it passes", () => {
   });
 
   it("the shop's charge rules (CR3): Mon 10:00 → Wed 10:00 on calendar days is 3 days, and the charge carries the rules", async () => {
-    const s = spy({ rules: { day_counting: "calendar_days", late_hourly: true, grace: 30 } });
+    const s = spy({
+      rules: { day_counting: "calendar_days", late_hourly: true, grace: 30 },
+    });
     const answer = await bookOnline(asked(), { db: s.db, now: () => now });
     expect(answer.ok && answer.quote.totals.total).toBe(BigInt(13500));
-    const order = s.calls.find((c) => c.fn === "create_order")!.args.p_order as {
+    const order = s.calls.find((c) => c.fn === "create_order")!.args
+      .p_order as {
       charges: { total: string; snapshot: { charge_rules: unknown } }[];
     };
     expect(order.charges[0].total).toBe("13500");
@@ -1216,7 +1222,9 @@ describe("bookOnline(): the coupon goes through decideDiscounts(), quote() and r
     });
     if (!answer.ok) throw new Error(answer.reason);
     expect(answer.quote.totals.total).toBe(BigInt(7200));
-    expect(s.calls.find((c) => c.fn === "customer_completed_rentals")?.args).toEqual({
+    expect(
+      s.calls.find((c) => c.fn === "customer_completed_rentals")?.args,
+    ).toEqual({
       p_tenant_id: TENANT,
       p_customer_id: CUSTOMER,
     });
@@ -1224,7 +1232,10 @@ describe("bookOnline(): the coupon goes through decideDiscounts(), quote() and r
     // A count sent by the caller is not read: the database said 0.
     const told = spy({ pricing, completed: 0 });
     const ignored = await bookOnline(
-      { ...asked({ customerId: CUSTOMER }), completedRentals: 5 } as OnlineBookingRequest,
+      {
+        ...asked({ customerId: CUSTOMER }),
+        completedRentals: 5,
+      } as OnlineBookingRequest,
       { db: told.db, now: () => now },
     );
     if (!ignored.ok) throw new Error(ignored.reason);
@@ -1300,6 +1311,19 @@ const CALLS_RESERVE = {
  * types only (`supabase gen types`), so that one file is not a caller.
  */
 const GENERATED_TYPES = "packages/db/src/database.types.ts";
+/**
+ * The one list of the 14 price-writing functions (Neon step 5.3,
+ * @mango/db/price-writers): a frozen list of names, create_order among them,
+ * and a lookup. It calls nothing, so it is not a caller, on one condition
+ * that keeps the exception to data: the file has no ".rpc(", no "import" and
+ * no "require(" (isDataOnly(), pinned below). A call or an import there makes
+ * it a caller like any other.
+ */
+const PRICE_WRITER_LIST = "packages/db/src/price-writers.ts";
+const isDataOnly = (source: string) =>
+  !source.includes(".rpc(") &&
+  !source.includes("import") &&
+  !source.includes("require(");
 /** Anything that makes or names a client with the service role. */
 const SERVICE_ROLE =
   /@mango\/db\/admin|createAdminClient|SUPABASE_SERVICE_ROLE_KEY|service_role/;
@@ -1564,6 +1588,44 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     ).toEqual([]);
   });
 
+  it("the list of the 14 (packages/db/src/price-writers.ts) is data: no .rpc(, no import, no require(, so it is no caller", () => {
+    const source = readFileSync(join(root, PRICE_WRITER_LIST), "utf8");
+    expect(source).toMatch(/["']create_order["']/);
+    expect(isDataOnly(source)).toBe(true);
+    expect(
+      pathsRoundBookOnline(new Map([[PRICE_WRITER_LIST, source]])),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      "an .rpc( call",
+      `export const PRICE_WRITERS = ["create_order"];\nexport const go = (db) => db.rpc("create_order", {});`,
+    ],
+    [
+      "an import",
+      `import { createAdminClient } from "./admin";\nexport const PRICE_WRITERS = ["create_order"];`,
+    ],
+    [
+      "a dynamic import",
+      `export const PRICE_WRITERS = ["create_order"];\nexport const go = () => import("./admin");`,
+    ],
+    [
+      "a require(",
+      `const admin = require("./admin");\nexport const PRICE_WRITERS = ["create_order"];`,
+    ],
+  ])(
+    "the exception covers data only: that path with %s is a caller again",
+    (_why, text) => {
+      expect(isDataOnly(text)).toBe(false);
+      expect(
+        pathsRoundBookOnline(new Map([[PRICE_WRITER_LIST, text]])),
+      ).toContain(
+        `${PRICE_WRITER_LIST}: a shared package calls create_order()`,
+      );
+    },
+  );
+
   it(
     "in both apps today: nothing but lib/book-online.ts",
     { timeout: 30_000 },
@@ -1612,15 +1674,28 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
   it("the database tests' helpers (packages/db/testing), which the walk skips, are imported by test code only (an app's e2e/ included)", () => {
     const listed = execFileSync(
       "git",
-      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps", "packages"],
+      [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "apps",
+        "packages",
+      ],
       { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     )
       .split("\0")
       .filter(Boolean);
     // The one folder named "testing" is the helpers' own.
-    expect(
-      [...new Set(listed.filter((p) => p.split("/").includes("testing")).map((p) => p.slice(0, p.indexOf("/testing/") + 8)))],
-    ).toEqual(["packages/db/testing"]);
+    expect([
+      ...new Set(
+        listed
+          .filter((p) => p.split("/").includes("testing"))
+          .map((p) => p.slice(0, p.indexOf("/testing/") + 8)),
+      ),
+    ]).toEqual(["packages/db/testing"]);
     const IMPORTS_TESTING =
       /["'`]@mango\/db\/testing(?:\/[^"'`]*)?["'`]|["'`](?:\.\.?\/)+(?:[^"'`]*\/)?testing\/[^"'`]*["'`]/;
     const isTestCode = (path: string) => {
@@ -1639,7 +1714,8 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     const outside: string[] = [];
     for (const path of new Set(listed)) {
       if (path.split("/").includes("node_modules")) continue;
-      if (!/\.(ts|tsx|mts|mjs|js|jsx)$/.test(path) || isTestCode(path)) continue;
+      if (!/\.(ts|tsx|mts|mjs|js|jsx)$/.test(path) || isTestCode(path))
+        continue;
       let source: string;
       try {
         source = readFileSync(join(root, path), "utf8");
@@ -1651,9 +1727,19 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     }
     expect(outside).toEqual([]);
     // The check itself catches an import, both ways it can be written.
-    expect(IMPORTS_TESTING.test(`import { sql } from "@mango/db/testing";`)).toBe(true);
-    expect(IMPORTS_TESTING.test(`import { x } from "@mango/db/testing/sql-caller";`)).toBe(true);
-    expect(IMPORTS_TESTING.test(`import { x } from "../../packages/db/testing/stack.mts";`)).toBe(true);
-    expect(IMPORTS_TESTING.test(`import { x } from "@mango/db/admin";`)).toBe(false);
+    expect(
+      IMPORTS_TESTING.test(`import { sql } from "@mango/db/testing";`),
+    ).toBe(true);
+    expect(
+      IMPORTS_TESTING.test(`import { x } from "@mango/db/testing/sql-caller";`),
+    ).toBe(true);
+    expect(
+      IMPORTS_TESTING.test(
+        `import { x } from "../../packages/db/testing/stack.mts";`,
+      ),
+    ).toBe(true);
+    expect(IMPORTS_TESTING.test(`import { x } from "@mango/db/admin";`)).toBe(
+      false,
+    );
   });
 });
