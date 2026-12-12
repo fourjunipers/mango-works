@@ -10,6 +10,13 @@
  *   anonToken()                   anon             no sub            600 s, kept
  *                                                  and signed again 60 s before
  *                                                  it runs out
+ *   freshAnonToken()              anon             no sub            600 s, a new
+ *                                                  one, kept in place of the old
+ *
+ * freshAnonToken() is the data path's retry (neon-move-plan.md, stage 5
+ * build outline, row 5.1): a call the Data API refused for its token is sent
+ * again with a new token, never the kept one. It takes no argument, so it
+ * can only make another anon token with anon's life.
  *
  * Header: `alg: ES256` and our `kid`, nothing else. Claims: `role`, `iat`,
  * `exp`, and `sub` for the two with a user; never `nbf`; nothing else. No
@@ -54,6 +61,8 @@ export type Signer = {
   platformServerToken(session: CheckedSession): string;
   serviceRoleToken(): string;
   anonToken(): string;
+  /** A new anon token (600 s), which replaces the kept one. No argument. */
+  freshAnonToken(): string;
 };
 
 /**
@@ -118,6 +127,10 @@ export function createSigner(
         if (at < kept.exp - RESIGN_BEFORE && kept.exp - at <= LIFETIME.anon)
           return kept.token;
       }
+      kept = sign("anon", undefined);
+      return kept.token;
+    },
+    freshAnonToken: () => {
       kept = sign("anon", undefined);
       return kept.token;
     },

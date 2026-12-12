@@ -1,4 +1,10 @@
 {
   "extends": "@mango/config/tsconfig.package.json",
+  "compilerOptions": {
+    // bookOnline() reaches @mango/db/admin, whose Neon side (step 5.1) loads
+    // the signer, whose core imports its sibling by its .ts name (it also
+    // runs in plain Node). As packages/db and both apps allow.
+    "allowImportingTsExtensions": true
+  },
   "include": ["src/**/*.ts", "vitest.config.mts"]
 }

@@ -19,6 +19,7 @@ import {
 import { isOwnPhotoPath, PHOTO_BUCKETS } from "@/lib/photos";
 import { bikeAnchorErrors, fillDays } from "@mango/core/pricing";
 import { createClient } from "@mango/db/server";
+import { createStorageClient } from "@mango/db/storage";
 import { bangkokDateString, now } from "@mango/core/time";
 import {
   catalogRequestSchema,
@@ -221,7 +222,11 @@ export async function saveModel(
     (p) => !v.photos.includes(p) && !p.startsWith("/"),
   );
   if (removed.length > 0)
-    await supabase.storage.from(PHOTO_BUCKETS.model).remove(removed);
+    await (
+      await createStorageClient()
+    )
+      .from(PHOTO_BUCKETS.model)
+      .remove(removed);
   refresh();
   return savedState;
 }
@@ -296,7 +301,11 @@ export async function deleteModel(modelId: string): Promise<ActionState> {
   if (error) return { status: "error", notice: "hasBookings" };
   const photos = own.model.photos.filter((p) => !p.startsWith("/"));
   if (photos.length > 0)
-    await own.supabase.storage.from(PHOTO_BUCKETS.model).remove(photos);
+    await (
+      await createStorageClient()
+    )
+      .from(PHOTO_BUCKETS.model)
+      .remove(photos);
   redirect("/vendor/fleet");
 }
 

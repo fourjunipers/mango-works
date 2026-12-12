@@ -84,6 +84,15 @@ const STEP_4_2_FUNCTIONS = [
   "platform_private.user_disabled(p_user_id uuid)",
   "platform_private.wipe_user(p_user_id uuid)",
 ];
+/**
+ * Step 5.1's function (20261224000100), made after the replay: executable by
+ * anon, authenticated and service_role, by name (on Neon as on the local
+ * stack; never by PUBLIC, platform_server or better_auth_login).
+ */
+const STEP_5_1_FUNCTION = "public.request_settings()";
+const STEP_5_1_GRANTS = ["anon", "authenticated", "service_role"].map(
+  (role) => `${role} | function | ${STEP_5_1_FUNCTION} | EXECUTE`,
+);
 const BETTER_AUTH_LOGIN_GRANTS = [
   "better_auth_login | function | platform_private.disable_user(p_user_id uuid) | EXECUTE",
   "better_auth_login | function | platform_private.link_user(p_user_id uuid, p_email text, p_name text) | EXECUTE",
@@ -106,6 +115,7 @@ const ALLOWED = {
         )?.[1] ?? ""),
   grantsOnlyOnNeon: (g: string) =>
     g === "platform_server | schema | platform | USAGE" ||
+    STEP_5_1_GRANTS.includes(g) ||
     (/^platform_server \| function \| platform\.([a-z_]+)\(.*\) \| EXECUTE$/.exec(
       g,
     )?.[1] ?? "") in FOURTEEN,
@@ -262,14 +272,14 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     );
   });
 
-  it("every function equals the replay's, byte for byte, apart from save_customer(), which 20261220000200 re-creates, and steps 4.2 and 4.3's five new ones", () => {
+  it("every function equals the replay's, byte for byte, apart from save_customer(), which 20261220000200 re-creates, steps 4.2 to 4.4's six new ones and step 5.1's one", () => {
+    const after = [...STEP_4_2_FUNCTIONS, STEP_5_1_FUNCTION];
     expect(
       Object.keys(loaded.functions)
-        .filter((k) => !STEP_4_2_FUNCTIONS.includes(k))
+        .filter((k) => !after.includes(k))
         .sort(),
     ).toEqual(Object.keys(REPLAY.functions).sort());
-    for (const f of STEP_4_2_FUNCTIONS)
-      expect(loaded.functions[f], f).toBeDefined();
+    for (const f of after) expect(loaded.functions[f], f).toBeDefined();
     const SAVE_CUSTOMER =
       "platform.save_customer(p_tenant_id uuid, p_customer jsonb)";
     for (const [k, v] of Object.entries(REPLAY.functions))
@@ -321,14 +331,16 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     expect(loaded.rows).toEqual(REPLAY.rows);
   });
 
-  it("the grants snapshot equals the replay's apart from the Neon-only step's 14 (and platform_server's USAGE on platform)", () => {
+  it("the grants snapshot equals the replay's apart from the Neon-only step's 14 (and platform_server's USAGE on platform) and step 5.1's three", () => {
     const onlyReplay = REPLAY.grants.filter((g) => !loaded.grants.includes(g));
     const onlyNeon = loaded.grants.filter((g) => !REPLAY.grants.includes(g));
     expect(onlyReplay.map(ALLOWED.grantsOnlyOnReplay).sort()).toEqual(
       [...Object.keys(FOURTEEN), PUBLIC_ON_PUBLIC].sort(),
     );
     expect(onlyNeon.filter((g) => !ALLOWED.grantsOnlyOnNeon(g))).toEqual([]);
-    expect(onlyNeon).toHaveLength(15);
+    // 15: the 14 and the USAGE; 3: step 5.1's function.
+    expect(onlyNeon).toHaveLength(18);
+    for (const g of STEP_5_1_GRANTS) expect(onlyNeon).toContain(g);
   });
 
   it("no grant and no default privilege gives a right to a role outside the five, the owner and neon_superuser (F1)", async () => {

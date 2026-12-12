@@ -127,6 +127,8 @@ export const DEFAULT_KEYS_FILE = join(import.meta.dirname, "../stack/.env");
 export type StackKeys = {
   /** Key A: the harness signs every token with it. */
   signing: SigningKey;
+  /** Key A's private JWK as text: a site's signer reads it (dataPathEnv()). */
+  signingText: string;
   /** Key B: the set's second key (the tests that both are accepted). */
   second: SigningKey;
   /** The public set PostgREST was given, and its exact text. */
@@ -167,6 +169,7 @@ export function readStackKeys(env: NodeJS.ProcessEnv = process.env): StackKeys {
     throw fail("does not parse");
   const keys: StackKeys = {
     signing,
+    signingText: values.MW_STACK_JWT_PRIVATE_KEY,
     second,
     jwks,
     jwksText: values.MW_STACK_JWKS,
@@ -208,6 +211,11 @@ export function newStackEnv(env: NodeJS.ProcessEnv = process.env) {
     SUPABASE_SERVICE_ROLE_KEY: signer.serviceRoleToken(),
   };
 }
+
+// dataPathEnv() (the switch on, for the real factories' Neon side) is in
+// ./data-path-env.mts, the one file of the harness that may name the
+// site's key variable; it is exported from here.
+export { dataPathEnv } from "./data-path-env.mts";
 
 /** A signed-in user's token on the new stack: the signer's user token. */
 export function memberToken(
