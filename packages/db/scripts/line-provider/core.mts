@@ -245,31 +245,54 @@ export async function run(deps: RunDeps): Promise<number> {
     }
   } else key = where.key;
 
-  const providers = deps.providers(where.url, key);
-  const existing = await providers.getProvider(IDENTIFIER);
+  // A call that throws (a network error, say) rather than answering an
+  // error gets a fixed message: what it carries is never printed.
+  const threw = (step: string) =>
+    fail(deps, `Couldn't ${step} (the error is not printed: it could hold what was sent). Nothing more was done.`);
+
+  let providers: CustomProviders;
+  let existing: Awaited<ReturnType<CustomProviders["getProvider"]>>;
+  try {
+    providers = deps.providers(where.url, key);
+    existing = await providers.getProvider(IDENTIFIER);
+  } catch {
+    return threw("read the existing provider");
+  }
   if (existing.data) {
-    const { error } = await providers.deleteProvider(IDENTIFIER);
-    if (error) return fail(deps, hide(`Couldn't remove the existing provider: ${error.message ?? ""}`));
+    let removed: Awaited<ReturnType<CustomProviders["deleteProvider"]>>;
+    try {
+      removed = await providers.deleteProvider(IDENTIFIER);
+    } catch {
+      return threw("remove the existing provider");
+    }
+    if (removed.error)
+      return fail(deps, hide(`Couldn't remove the existing provider: ${removed.error.message ?? ""}`));
     deps.print(`Removed the existing ${IDENTIFIER} (${existing.data.provider_type}).`);
   }
 
-  const { data, error } = await providers.createProvider({
-    provider_type: "oauth2",
-    identifier: IDENTIFIER,
-    name: "LINE",
-    client_id: channelId,
-    client_secret: secret,
-    authorization_url: "https://access.line.me/oauth2/v2.1/authorize",
-    token_url: "https://api.line.me/oauth2/v2.1/token",
-    userinfo_url: "https://api.line.me/oauth2/v2.1/userinfo",
-    // `openid` is needed for userinfo, which returns sub (the LINE user
-    // ID), name and picture. Add `email` once LINE approves the email
-    // permission for the channel.
-    scopes: ["openid", "profile"],
-    pkce_enabled: true,
-    email_optional: true,
-    enabled: true,
-  });
+  let created: Awaited<ReturnType<CustomProviders["createProvider"]>>;
+  try {
+    created = await providers.createProvider({
+      provider_type: "oauth2",
+      identifier: IDENTIFIER,
+      name: "LINE",
+      client_id: channelId,
+      client_secret: secret,
+      authorization_url: "https://access.line.me/oauth2/v2.1/authorize",
+      token_url: "https://api.line.me/oauth2/v2.1/token",
+      userinfo_url: "https://api.line.me/oauth2/v2.1/userinfo",
+      // `openid` is needed for userinfo, which returns sub (the LINE user
+      // ID), name and picture. Add `email` once LINE approves the email
+      // permission for the channel.
+      scopes: ["openid", "profile"],
+      pkce_enabled: true,
+      email_optional: true,
+      enabled: true,
+    });
+  } catch {
+    return threw("create the provider");
+  }
+  const { data, error } = created;
   if (error || !data)
     return fail(deps, hide(`Couldn't create the provider: ${error?.message ?? "no answer"}`));
   deps.print(

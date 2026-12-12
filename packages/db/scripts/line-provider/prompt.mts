@@ -3,7 +3,7 @@
  * fake streams.
  */
 import readline from "node:readline";
-import type { Readable, Writable } from "node:stream";
+import { Writable, type Readable } from "node:stream";
 
 export type PromptStreams = { input: Readable; output: Writable };
 
@@ -16,18 +16,29 @@ export function ask(
   { input, output }: PromptStreams = STDIO,
 ): Promise<string> {
   return new Promise((resolve) => {
-    const rl = readline.createInterface({ input, output, terminal: true });
-    if (hidden) {
-      // Echo the question, never what is typed.
-      (rl as unknown as { _writeToOutput: (text: string) => void })._writeToOutput = (
-        text,
-      ) => {
-        if (text.includes(question)) output.write(text);
-      };
+    if (!hidden) {
+      const rl = readline.createInterface({ input, output, terminal: true });
+      rl.question(question, (answer) => {
+        rl.close();
+        resolve(answer.trim());
+      });
+      return;
     }
-    rl.question(question, (answer) => {
+    // Hidden: the question is written here, once, and readline gets an
+    // output that goes nowhere, so nothing it draws (what is typed, or the
+    // whole line redrawn on Backspace or a wrap) reaches the screen. It is
+    // still a terminal interface, so a real terminal is put in raw mode and
+    // does not echo the keys itself.
+    output.write(question);
+    const nowhere = new Writable({
+      write(_chunk, _encoding, done) {
+        done();
+      },
+    });
+    const rl = readline.createInterface({ input, output: nowhere, terminal: true });
+    rl.question("", (answer) => {
       rl.close();
-      if (hidden) output.write("\n");
+      output.write("\n");
       resolve(answer.trim());
     });
   });
