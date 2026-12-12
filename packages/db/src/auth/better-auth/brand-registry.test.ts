@@ -99,9 +99,8 @@ describe("the same brand from another bundle", () => {
 });
 
 describe("a different brand, once the instance is built: refused as before", () => {
-  const refusedAfterBuild = (other: unknown) => {
-    const first = firstCopy();
-    configureSignIn(first);
+  const refusedAfterBuild = (other: unknown, first: unknown = firstCopy()) => {
+    configureSignIn(first as AppSignInBrand);
     takeBrand();
     expect(() => configureSignIn(other as AppSignInBrand)).toThrow(BUILT);
     expect(takeBrand()).toBe(first);
@@ -167,5 +166,142 @@ describe("before the instance is built, a different brand replaces the first, as
     const later = { ...bundleCopy(), appName: "Later" };
     configureSignIn(later);
     expect(takeBrand()).toBe(later);
+  });
+});
+
+/**
+ * Neon step 4.7, Fable 5.2 faults A and B: refusals not pinned before, each
+ * with the first brand chosen by the test (refusedAfterBuild's second
+ * argument), so either side may hold the odd value.
+ */
+describe("4.7: arrays, symbols, undefined and other objects, once built", () => {
+  const refusedAfterBuild = (first: unknown, other: unknown) => {
+    configureSignIn(first as AppSignInBrand);
+    takeBrand();
+    expect(() => configureSignIn(other as AppSignInBrand)).toThrow(BUILT);
+    expect(takeBrand()).toBe(first);
+  };
+  const acceptedAfterBuild = (first: unknown, other: unknown) => {
+    configureSignIn(first as AppSignInBrand);
+    takeBrand();
+    expect(() => configureSignIn(other as AppSignInBrand)).not.toThrow();
+    expect(takeBrand()).toBe(first);
+  };
+  const withExtra = <T extends object>(o: T, key: PropertyKey, value: unknown): T =>
+    Object.assign(o, { [key]: value });
+
+  // Fault A: Array.prototype.every skips holes.
+  it("an array hole in the first, a value in the other", () => {
+    // eslint-disable-next-line no-sparse-arrays
+    refusedAfterBuild({ ...bundleCopy(), list: [1, , 3] }, { ...bundleCopy(), list: [1, "x", 3] });
+  });
+
+  it("a value in the first, an array hole in the other", () => {
+    // eslint-disable-next-line no-sparse-arrays
+    refusedAfterBuild({ ...bundleCopy(), list: [1, "x", 3] }, { ...bundleCopy(), list: [1, , 3] });
+  });
+
+  it("an array hole against undefined at the same index", () => {
+    // eslint-disable-next-line no-sparse-arrays
+    refusedAfterBuild({ ...bundleCopy(), list: [1, , 3] }, { ...bundleCopy(), list: [1, undefined, 3] });
+  });
+
+  // Fault A: every() ignores an array's own keys beyond its indexes.
+  it("an array with an extra own key, in the other", () => {
+    refusedAfterBuild(
+      { ...bundleCopy(), list: [1, 2] },
+      { ...bundleCopy(), list: withExtra([1, 2], "extra", "x") },
+    );
+  });
+
+  it("an array with an extra own key, in the first", () => {
+    refusedAfterBuild(
+      { ...bundleCopy(), list: withExtra([1, 2], "extra", "x") },
+      { ...bundleCopy(), list: [1, 2] },
+    );
+  });
+
+  it("arrays whose extra own keys differ in value", () => {
+    refusedAfterBuild(
+      { ...bundleCopy(), list: withExtra([1, 2], "extra", "x") },
+      { ...bundleCopy(), list: withExtra([1, 2], "extra", "y") },
+    );
+  });
+
+  it("an array with an extra symbol key", () => {
+    refusedAfterBuild(
+      { ...bundleCopy(), list: [1, 2] },
+      { ...bundleCopy(), list: withExtra([1, 2], Symbol.for("mw-extra"), 1) },
+    );
+  });
+
+  // Fault B: the refusals not yet pinned.
+  it("a nested plain value that differs", () => {
+    refusedAfterBuild(
+      { ...bundleCopy(), nested: { deep: { value: 1, list: ["a"] } } },
+      { ...bundleCopy(), nested: { deep: { value: 1, list: ["b"] } } },
+    );
+  });
+
+  it("a symbol key whose value differs", () => {
+    const k = Symbol.for("mw-brand-key");
+    refusedAfterBuild({ ...bundleCopy(), [k]: 1 }, { ...bundleCopy(), [k]: 2 });
+  });
+
+  it("a symbol key in place of a string key (equal key counts)", () => {
+    refusedAfterBuild({ ...bundleCopy(), extra: 1 }, { ...bundleCopy(), [Symbol.for("extra")]: 1 });
+  });
+
+  it("undefined at one key against a missing key, with equal key counts", () => {
+    refusedAfterBuild(
+      { ...bundleCopy(), x: undefined },
+      { ...bundleCopy(), y: undefined },
+    );
+  });
+
+  it("a Date against an equal Date (only the same object is equal)", () => {
+    refusedAfterBuild({ ...bundleCopy(), when: new Date(0) }, { ...bundleCopy(), when: new Date(0) });
+  });
+
+  it("a Map against an equal Map", () => {
+    refusedAfterBuild(
+      { ...bundleCopy(), map: new Map([["a", 1]]) },
+      { ...bundleCopy(), map: new Map([["a", 1]]) },
+    );
+  });
+
+  it("a class instance against an equal one", () => {
+    class Box {
+      constructor(readonly v: number) {}
+    }
+    refusedAfterBuild({ ...bundleCopy(), box: new Box(1) }, { ...bundleCopy(), box: new Box(1) });
+  });
+
+  it("a class instance against a plain object with the same fields", () => {
+    class Box {
+      constructor(readonly v: number) {}
+    }
+    refusedAfterBuild({ ...bundleCopy(), box: new Box(1) }, { ...bundleCopy(), box: { v: 1 } });
+  });
+
+  it("an array against a plain object with the same keys", () => {
+    refusedAfterBuild({ ...bundleCopy(), list: ["a"] }, { ...bundleCopy(), list: { 0: "a", length: 1 } });
+  });
+
+  it("arrays of different lengths", () => {
+    refusedAfterBuild({ ...bundleCopy(), list: [1] }, { ...bundleCopy(), list: [1, 2] });
+  });
+
+  // What stays accepted.
+  it("equal arrays and nested plain values from another bundle: accepted", () => {
+    acceptedAfterBuild(
+      { ...firstCopy(), list: [1, { a: [2] }], nested: { deep: { value: 1 } } },
+      { ...bundleCopy(), list: [1, { a: [2] }], nested: { deep: { value: 1 } } },
+    );
+  });
+
+  it("the same Date object on both sides: accepted", () => {
+    const when = new Date(0);
+    acceptedAfterBuild({ ...firstCopy(), when }, { ...bundleCopy(), when });
   });
 });
