@@ -10,6 +10,7 @@
  * development only, prints the link it carries to the server's console so a
  * developer can follow it. It never calls anyone.
  */
+import { isPlaceholderEmail } from "./placeholder";
 
 /** One email, as the app's brand writes it. */
 export type SignInMail = {
@@ -24,6 +25,22 @@ export type OutgoingMail = SignInMail & { from: string; to: string };
 export type MailTransport = {
   send(mail: OutgoingMail, url: string): Promise<void>;
 };
+
+/**
+ * A transport that refuses (throws) any mail to a placeholder address, one
+ * under the reserved .invalid domain (placeholder.ts; step 4.5, Fable's note
+ * B): the instance sends every sign-in mail through it, so none is ever sent
+ * to one, whatever route asked.
+ */
+export function refusePlaceholderRecipients(transport: MailTransport): MailTransport {
+  return {
+    async send(mail, url) {
+      if (isPlaceholderEmail(mail.to))
+        throw new Error("Sign-in mail refused: the recipient is a placeholder address");
+      await transport.send(mail, url);
+    },
+  };
+}
 
 type Captured = OutgoingMail & { url: string };
 

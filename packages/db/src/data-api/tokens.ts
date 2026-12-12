@@ -1,0 +1,32 @@
+/**
+ * The data path's token sources (neon-move-plan.md, stage 5 build outline,
+ * row 5.1): what each factory's fetch asks for on every call. Each loads the
+ * signer (`../signer`, server-only, which reads the site's key) only when a
+ * call is made, so a client made with the switch off, or never used, loads
+ * none of it.
+ *
+ *   anonTokens()           the kept anon token; a retry drops it and signs
+ *                          a new one (freshAnonToken())
+ *   userTokens(session)    a new user token (authenticated, sub = the
+ *                          checked session's id) on every call and retry
+ *   serviceTokens()        a new service_role token on every call and retry
+ */
+import type { CheckedSession } from "../auth/checked";
+import type { TokenSource } from "./fetch";
+
+const signer = () => import("../signer");
+
+export const anonTokens = (): TokenSource => ({
+  token: async () => (await signer()).anonToken(),
+  retryToken: async () => (await signer()).freshAnonToken(),
+});
+
+export const userTokens = (session: CheckedSession): TokenSource => ({
+  token: async () => (await signer()).userToken(session),
+  retryToken: async () => (await signer()).userToken(session),
+});
+
+export const serviceTokens = (): TokenSource => ({
+  token: async () => (await signer()).serviceRoleToken(),
+  retryToken: async () => (await signer()).serviceRoleToken(),
+});

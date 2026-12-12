@@ -15,6 +15,7 @@ import {
 } from "@/lib/forms";
 import { isOwnPhotoPath, PHOTO_BUCKETS } from "@/lib/photos";
 import { createClient } from "@mango/db/server";
+import { createStorageClient } from "@mango/db/storage";
 import {
   bookingSettingsSchema,
   closureSchema,
@@ -75,8 +76,8 @@ async function deleteRemovedPhotos(
     (p) => !after.includes(p) && !p.startsWith("/"),
   );
   if (removed.length === 0) return;
-  const supabase = await createClient();
-  await supabase.storage.from(bucket).remove(removed);
+  // Storage is Supabase's whatever the switch says (@mango/db/storage).
+  await (await createStorageClient()).from(bucket).remove(removed);
 }
 
 export async function saveProfile(

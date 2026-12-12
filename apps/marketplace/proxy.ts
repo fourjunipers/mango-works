@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { refreshSession } from "@mango/db/auth/proxy";
 import { defaultLocale, localePath, splitLocalePath } from "@/i18n/config";
 import { hiddenRedirect } from "@/lib/hidden-areas";
+// The sign-in brand, for the session check with the switch on (Neon step 4.4).
+import "./lib/auth/sign-in";
 
 /**
  * Paths that pass straight through, before anything else: no hidden-screen

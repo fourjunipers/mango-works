@@ -5,14 +5,16 @@ import { readSigningKey } from "./keys";
 
 /**
  * `@mango/db/signer`: the site's signer (neon-move-plan.md §8b.1). Signs with
- * the key in MW_JWT_PRIVATE_KEY, read once, on first use. Four functions and
- * the kid; nothing that signs arbitrary claims.
+ * the key in MW_JWT_PRIVATE_KEY, read once, on first use. Four functions, the
+ * fresh anon token and the kid; nothing that signs arbitrary claims.
  *
- * Nothing calls these yet: stage 5's factories will (the user token on each
- * request from getSessionUser(), service_role in createAdminClient() and
- * bookOnline(), platform_server for the 14 price-writing calls, anon for
- * signed-out reads). A missing or broken key throws at first use, with a
- * message that never repeats the variable's value.
+ * Called by the data path's token sources (../data-api/tokens.ts, step 5.1),
+ * with the switch on: the user token on each call from getSessionUser()'s
+ * checked session (server.ts, platform-server.ts), service_role in
+ * createAdminClient() (and so bookOnline()), anon for signed-out reads, and
+ * freshAnonToken() for a retry. platform_server for the 14 price-writing
+ * calls comes with step 5.3. A missing or broken key throws at first use,
+ * with a message that never repeats the variable's value.
  */
 
 let signer: Signer | null = null;
@@ -42,6 +44,13 @@ export const serviceRoleToken = () => site().serviceRoleToken();
 
 /** The signed-out token: role anon, 10 minutes, kept and signed again a minute early. */
 export const anonToken = () => site().anonToken();
+
+/**
+ * A new signed-out token (anon, 10 minutes), kept in place of the old one:
+ * for the data path's retry, which never sends the kept token again. Takes
+ * no argument: role and life are the signer's constants.
+ */
+export const freshAnonToken = (): string => site().freshAnonToken();
 
 /** The kid this site signs with (public; a rotation reads it, §8b.6). */
 export const signingKid = () => site().kid;

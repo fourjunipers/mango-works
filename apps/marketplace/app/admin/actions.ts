@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth/session";
 import { failed, invalid, savedState, type ActionState } from "@/lib/forms";
 import { PHOTO_BUCKETS } from "@/lib/photos";
 import { createAdminClient } from "@mango/db/admin";
+import { createAdminStorageClient } from "@mango/db/storage";
 import { now } from "@mango/core/time";
 import {
   catalogEntrySchema,
@@ -164,7 +165,9 @@ export async function saveCatalogEntry(
         .update({ stock_photo: next })
         .eq("id", entryId);
       if (old?.stock_photo)
-        await db.storage.from(PHOTO_BUCKETS.catalog).remove([old.stock_photo]);
+        await createAdminStorageClient()
+          .from(PHOTO_BUCKETS.catalog)
+          .remove([old.stock_photo]);
     }
   }
   if (!entryId) redirect(`/admin/catalog/${data.id}`);
@@ -208,13 +211,13 @@ export async function deleteShop(formData: FormData) {
   if (!shop || shop.status === "live") return;
 
   // Photos live in folders named after the shop (and its models).
-  await removeFolder(db, PHOTO_BUCKETS.shop, shopId);
+  await removeFolder(PHOTO_BUCKETS.shop, shopId);
   const { data: models } = await db
     .from("bike_models")
     .select("id")
     .eq("shop_id", shopId);
   for (const m of models ?? [])
-    await removeFolder(db, PHOTO_BUCKETS.model, `${shopId}/${m.id}`);
+    await removeFolder(PHOTO_BUCKETS.model, `${shopId}/${m.id}`);
 
   const { error } = await db.from("shops").delete().eq("id", shopId);
   if (error) throw new Error(`Couldn't delete shop: ${error.message}`);
@@ -222,18 +225,16 @@ export async function deleteShop(formData: FormData) {
   redirect("/admin/shops");
 }
 
-async function removeFolder(
-  db: ReturnType<typeof createAdminClient>,
-  bucket: string,
-  folder: string,
-) {
-  const { data: files } = await db.storage
+/** Storage is Supabase's whatever the switch says (@mango/db/storage). */
+async function removeFolder(bucket: string, folder: string) {
+  const storage = createAdminStorageClient();
+  const { data: files } = await storage
     .from(bucket)
     .list(folder, { limit: 1000 });
   const paths = (files ?? [])
     .filter((f) => f.id !== null)
     .map((f) => `${folder}/${f.name}`);
-  if (paths.length > 0) await db.storage.from(bucket).remove(paths);
+  if (paths.length > 0) await storage.from(bucket).remove(paths);
 }
 
 const weight = (formData: FormData, key: string) => {

@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const loaded = vi.hoisted(() => ({ server: 0, proxy: 0 }));
+const synced = vi.hoisted(() => [] as [string, boolean][]);
 const supabase = vi.hoisted(() => ({
   getClaims: vi.fn(),
   getUser: vi.fn(),
@@ -34,6 +35,9 @@ vi.mock("./better-auth/server-paths", () => {
     completeProviderSignIn: async () => ({ ok: true, user: null }),
     completeEmailLink: async () => ({ ok: true, user: null }),
     signOut: async () => {},
+    syncAdminRole: async (id: string, listed: boolean) => {
+      synced.push([id, listed]);
+    },
   };
 });
 vi.mock("./better-auth/proxy-path", () => {
@@ -122,6 +126,11 @@ describe("the switch off (unset)", () => {
     expect(loaded.proxy).toBe(0);
   });
 
+  it("syncAdminRole is refused (Supabase keeps the service client's path) and loads nothing of Better Auth", async () => {
+    await expect(server.syncAdminRole("u-1", false)).rejects.toThrow(/switch/);
+    expect(loaded.server).toBe(0);
+  });
+
   it("a fresh session is refused when Supabase Auth has none", async () => {
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "");
     supabase.getUser.mockResolvedValue({ data: { user: null }, error: { status: 401 } });
@@ -147,10 +156,39 @@ describe("the switch on (better-auth)", () => {
     expect(await browser.sendSignInLink({ email: "a@b.test", redirectTo: "http://x.test/auth/confirm?next=%2F" })).toEqual({ ok: true });
     expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(init.body)])).toEqual([
       ["/auth/api/sign-in/email", "POST", { email: "a@b.test", password: "p" }],
-      ["/auth/api/sign-in/magic-link", "POST", { email: "a@b.test", callbackURL: "http://x.test/auth/confirm?next=%2F" }],
+      [
+        "/auth/api/sign-in/magic-link",
+        "POST",
+        {
+          email: "a@b.test",
+          callbackURL: "http://x.test/auth/confirm?next=%2F",
+          newUserCallbackURL: "http://x.test/auth/confirm?next=%2F",
+        },
+      ],
     ]);
     expect(supabase.signInWithPassword).not.toHaveBeenCalled();
     expect(supabase.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("a provider sign-in comes back to the app's /auth/callback, a new user too (C4 item 4)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth");
+    vi.stubGlobal("window", { location: { assign: vi.fn() } });
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ url: "https://idp.test/x" }), { status: 200 }));
+    await browser.signInWithProvider("google", { redirectTo: "http://x.test/auth/callback?next=%2Fa" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      provider: "google",
+      callbackURL: "http://x.test/auth/callback?next=%2Fa",
+      newUserCallbackURL: "http://x.test/auth/callback?next=%2Fa",
+      errorCallbackURL: "http://x.test/auth/callback?next=%2Fa",
+      disableRedirect: true,
+    });
+  });
+
+  it("syncAdminRole hands over to Better Auth (requireAdmin's removal, step 4.4)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth");
+    synced.length = 0;
+    await server.syncAdminRole("u-1", false);
+    expect(synced).toEqual([["u-1", false]]);
   });
 
   it("the proxy hands over to Better Auth's check", async () => {

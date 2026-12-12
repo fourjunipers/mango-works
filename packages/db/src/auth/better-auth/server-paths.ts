@@ -7,7 +7,9 @@ import { cookies, headers } from "next/headers";
 import { checkedSession, type CheckedSession } from "../checked";
 import type { SignInOutcome, SignedInUser } from "../types";
 import { applySetCookies } from "./cookies";
-import { betterAuthInstance } from "./registry";
+import { isPlaceholderEmail } from "./placeholder";
+import { betterAuthInstance, signInPools } from "./registry";
+import { syncAdminRoleNow } from "./role-sync";
 
 type BaUser = { id: string; email: string; emailVerified: boolean };
 
@@ -16,7 +18,7 @@ type BaUser = { id: string; email: string; emailVerified: boolean };
  * `.invalid`: the helper's user has none, as link_user stores null.
  */
 const emailOf = (email: string | null | undefined) =>
-  !email || /(\.|@)invalid$/i.test(email) ? null : email;
+  !email || isPlaceholderEmail(email) ? null : email;
 
 async function setCookies(response: Headers | null | undefined) {
   const jar = await cookies();
@@ -107,4 +109,17 @@ export async function signOut(): Promise<void> {
   } catch {
     // No session to end.
   }
+}
+
+/**
+ * Moto Mangos' admin role for one user (step 4.4): requireAdmin()'s removal
+ * of a delisted admin, through platform_private.sync_admin_role() as
+ * better_auth_login (the service client has no Neon side until stage 5).
+ * Throws what the database throws; the caller decides.
+ */
+export async function syncAdminRole(userId: string, listed: boolean): Promise<void> {
+  betterAuthInstance();
+  const pools = signInPools();
+  if (!pools) throw new Error("Better Auth's pools are not open");
+  await syncAdminRoleNow(pools.checkPool, userId, listed);
 }

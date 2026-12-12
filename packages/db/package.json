@@ -11,6 +11,7 @@
     "./auth/route": "./src/auth/route.ts",
     "./auth/server": "./src/auth/server.ts",
     "./auth/setup": "./src/auth/setup.ts",
+    "./auth/switch": "./src/auth/switch.ts",
     "./client": "./src/client.ts",
     "./database.types": "./src/database.types.ts",
     "./env": "./src/env.ts",
@@ -18,6 +19,7 @@
     "./public": "./src/public.ts",
     "./rows": "./src/rows.ts",
     "./server": "./src/server.ts",
+    "./storage": "./src/storage.ts",
     "./signer": "./src/signer/index.ts",
     "./testing": "./testing/stack.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts"
