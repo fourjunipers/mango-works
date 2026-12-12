@@ -16,8 +16,9 @@
 //   Fable's note on PR 187.)
 // - `mango-entries/testing-only`: `@mango/db/testing` and every subpath of
 //   it (the database tests' harness, the test clients, the sign-in users,
-//   the built apps) are refused everywhere but tests, e2e helpers and test
-//   configs (TEST_FILES): never in runtime code, nor in a script.
+//   the built apps) are refused everywhere but tests, e2e helpers and the
+//   test runners' configs (TEST_FILES): never in runtime code, a build
+//   config such as next.config.ts, or a script.
 // - `mango-entries/supabase-only-in-db`: `@supabase/*` is refused in every
 //   file of every app and package; packages/db, which owns the clients,
 //   turns it off (root CLAUDE.md, the Neon rules; step 5.5).
@@ -41,14 +42,23 @@ const TESTING_ENTRIES = /^@mango\/db\/testing(\/.*)?$/;
 const TESTING_PATHS = /^\.{1,2}\/(.*\/)?db\/testing(\/|$)/;
 const SUPABASE = /^@supabase\//;
 
-/** Tests, e2e helpers and test configs, from a workspace's folder. */
+/**
+ * Tests, e2e helpers and the test runners' configs, from a workspace's
+ * folder. The repo's test runners are Vitest and Playwright, so their
+ * configs are the only configs here (vitest.config.mts, vitest.db.config.mts,
+ * playwright.config.ts, playwright.built.config.ts, and packages/db's
+ * vitest.*.config.mts, where the rules are off anyway). A build config
+ * (next.config.ts, eslint.config.mjs, postcss, tailwind) is runtime code to
+ * these rules (coordinator's read of PR 190).
+ */
 export const TEST_FILES = [
   "tests/**",
   "e2e/**",
   "e2e-built/**",
   "**/*.test.*",
   "**/*.spec.*",
-  "*.config.*",
+  "**/vitest*.config.*",
+  "**/playwright*.config.*",
 ];
 
 /** TEST_FILES and scripts: where the scripts' entries may be imported. */
