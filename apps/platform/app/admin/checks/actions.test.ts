@@ -48,18 +48,18 @@ beforeEach(() => {
 describe("runChecksAction()", () => {
   it("signed out: refused, nothing run", async () => {
     state.user = null;
-    await expect(runChecksAction(null)).rejects.toThrow(/^REDIRECT \/login/);
+    await expect(runChecksAction()).rejects.toThrow(/^REDIRECT \/login/);
     expect(state.checksRun).toBe(0);
   });
 
   it("not a platform admin (a shop's staff, a Moto Mangos admin): not found, nothing run", async () => {
     state.adminRows = [];
-    await expect(runChecksAction(null)).rejects.toThrow("NOT_FOUND");
+    await expect(runChecksAction()).rejects.toThrow("NOT_FOUND");
     expect(state.checksRun).toBe(0);
   });
 
   it("a platform admin: runs the live-safe checks and answers their results", async () => {
-    expect(await runChecksAction(null)).toEqual({
+    expect(await runChecksAction()).toEqual({
       ran: true,
       results: [{ id: "no_token", pass: true, detail: "HTTP 401" }],
     });
