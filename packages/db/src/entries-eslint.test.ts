@@ -45,6 +45,10 @@ const spellings = (entry: string) => ({
   exportAll: `export * from "${entry}";\n`,
   dynamic: `export const y = () => import("${entry}");\n`,
   require: `// eslint-disable-next-line @typescript-eslint/no-require-imports\nexport const y = require("${entry}");\n`,
+  // TypeScript's own two (the Opus review of 755e395): a type through
+  // import(), and import = require().
+  importType: `export type C = import("${entry}").X;\n`,
+  importEquals: `// eslint-disable-next-line @typescript-eslint/no-require-imports\nimport sb = require("${entry}");\nexport const y = sb;\n`,
 });
 
 describe("mango-entries/price-writer-only", () => {
