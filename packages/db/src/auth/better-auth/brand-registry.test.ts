@@ -36,7 +36,7 @@ const makeBrand = () => ({
     }),
   },
   adminRoleSync: {
-    isListed: (email: string) => email.endsWith("@admins.example.test"),
+    isListed: (email: string | null) => !!email?.endsWith("@admins.example.test"),
   },
 });
 
@@ -119,7 +119,7 @@ describe("a brand that differs, once the instance is built: refused as before", 
   it("a nested function differs (the admin list rule)", () => {
     refusedAfterBuild({
       ...makeBrand(),
-      adminRoleSync: { isListed: (email: string) => email.length > 0 },
+      adminRoleSync: { isListed: (email: string | null) => !!email },
     });
   });
 
@@ -137,7 +137,8 @@ describe("a brand that differs, once the instance is built: refused as before", 
   });
 
   it("a field missing", () => {
-    const { adminRoleSync: _, ...rest } = makeBrand();
+    const rest: Partial<ReturnType<typeof makeBrand>> = makeBrand();
+    delete rest.adminRoleSync;
     refusedAfterBuild(rest);
   });
 
