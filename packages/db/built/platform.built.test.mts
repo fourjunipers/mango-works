@@ -364,4 +364,48 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
     expect(own.status).toBe(302);
     expect(await userIdOf(target)).toBe(id);
   });
+
+  it("rule 2: a LINE-only user's verification link works only in that user's own session", async () => {
+    const jar = new Jar();
+    const address = email("r2");
+    const r = await providerSignIn("line", { sub: sub("r2"), email: address }, jar);
+    expect(r.location ?? "").not.toContain("error=");
+    const verified = async () =>
+      (
+        await withStackDb((c) =>
+          c.query<{ id: string; verified: boolean }>(
+            `select id, "emailVerified" as verified from better_auth."user" where email = $1`,
+            [address],
+          ),
+        )
+      ).rows[0];
+    const before = await verified();
+    expect(before.verified).toBe(false);
+    expect(
+      (await post("/auth/api/send-verification-email", { email: address, callbackURL: "/" }, jar)).status,
+    ).toBe(200);
+    const link = lastMail(address).url;
+
+    // Signed out (the owner of the address, on another device): refused
+    // before the route, no cookie, still unverified; the page says why.
+    const out = await get(link);
+    expect(out.status).toBe(302);
+    expect(out.location).toBe(`${app.origin}/login?error=email-change`);
+    expect(out.setCookies).toEqual([]);
+    expect(await verified()).toEqual(before);
+    expect((await get(out.location!)).html).toContain("Open it there, or ask for the change again.");
+
+    // Signed in as someone else: refused too.
+    const other = new Jar();
+    await providerSignIn("line", { sub: sub("r2other") }, other);
+    const asOther = await get(link, other);
+    expect(asOther.location).toBe(`${app.origin}/login?error=email-change`);
+    expect(await verified()).toEqual(before);
+
+    // In that user's own session: verified.
+    const own = await get(link, jar);
+    expect(own.status).toBe(302);
+    expect(own.location ?? "").not.toContain("error=");
+    expect(await verified()).toEqual({ id: before.id, verified: true });
+  });
 });

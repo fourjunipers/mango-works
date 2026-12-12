@@ -15,6 +15,12 @@ import { buildOutputNaming } from "./fake-providers-names.mts";
 /** A browser's cookies for one app: set-cookie applied in order. */
 export class Jar {
   private cookies = new Map<string, string>();
+  /**
+   * This browser's client address (x-forwarded-for): Better Auth's rate
+   * limit (3 sign-ins per path in 10 s per client, in a production build)
+   * counts by it, and these tests sign in faster than that from one machine.
+   */
+  readonly address = clientAddress();
   take(answer: Response): Response {
     for (const line of answer.headers.getSetCookie()) {
       const [pair, ...attrs] = line.split(";");
@@ -37,6 +43,11 @@ export class Jar {
   }
 }
 
+function clientAddress() {
+  const n = () => 1 + Math.floor(Math.random() * 250);
+  return `10.${n()}.${n()}.${n()}`;
+}
+
 export function steps(app: () => RunningApp) {
   const origin = () => app().origin;
 
@@ -47,6 +58,7 @@ export function steps(app: () => RunningApp) {
       headers: {
         "content-type": "application/json",
         origin: origin(),
+        "x-forwarded-for": jar ? jar.address : clientAddress(),
         ...(jar ? { cookie: jar.header() } : {}),
       },
       body: JSON.stringify(body),
@@ -58,7 +70,10 @@ export function steps(app: () => RunningApp) {
     const url = pathOrUrl.startsWith("http") ? pathOrUrl : `${origin()}${pathOrUrl}`;
     const answer = await fetch(url, {
       redirect: "manual",
-      headers: jar ? { cookie: jar.header() } : {},
+      headers: {
+        "x-forwarded-for": jar ? jar.address : clientAddress(),
+        ...(jar ? { cookie: jar.header() } : {}),
+      },
     });
     if (jar) jar.take(answer);
     return {
