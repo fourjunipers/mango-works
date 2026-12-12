@@ -1,0 +1,219 @@
+/**
+ * The platform app, built and served against the local new stack with the
+ * switch on (Neon move step 5.2; neon-move-plan.md §7.5, "Stage 5 build
+ * outline", row 5.2): its real `npm run build` and `next start`, sign-in
+ * through Better Auth's tables, data through PostgREST
+ * (testing/built-app.mts).
+ *
+ * A session from getSessionUser() in the built app is accepted by
+ * userToken(): a user signs up through the app, verifies through the mail
+ * the app's capturing transport kept, signs in through the app, and loads
+ * the start page, which reads through platform-server. The page shows the
+ * shops of that user's memberships, which RLS lets through only with the
+ * user's own token, and nothing of another shop.
+ *
+ * A signed-out request reads nothing: every platform page that reads data
+ * is behind sign-in (proxy.ts sends a signed-out visitor to /login).
+ *
+ * Heavy (a production build): not in the unit run. npm run
+ * test:built-apps -w @mango/db, with the stack up and every migration
+ * loaded; CI runs it in its own job.
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import type http from "node:http";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  bringUpApp,
+  freePort,
+  startPassThroughProxy,
+  type RunningApp,
+} from "../testing/built-app.mts";
+import { withStackDb } from "../testing/stack.mts";
+
+const run = randomUUID().slice(0, 8);
+const shop = (k: string) => ({
+  id: randomUUID(),
+  name: `Built ${k} ${run}`,
+  slug: `built-${k}-${run}`,
+});
+const A1 = shop("a1");
+const A2 = shop("a2");
+const B = shop("b");
+const OTHER_USER = randomUUID();
+const EMAIL = `built-platform-${run}@example.test`;
+const PASSWORD = randomBytes(18).toString("base64url");
+
+let proxy: http.Server;
+let app: RunningApp;
+let userId = "";
+
+/** The app's own sign-in cookies from an answer, as one Cookie header. */
+const cookiesOf = (answer: Response) =>
+  answer.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+
+async function post(path: string, body: unknown, cookie = "") {
+  return fetch(`${app.origin}${path}`, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "content-type": "application/json",
+      origin: app.origin,
+      ...(cookie ? { cookie } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function page(path: string, cookie = "") {
+  const answer = await fetch(`${app.origin}${path}`, {
+    redirect: "manual",
+    headers: cookie ? { cookie } : {},
+  });
+  return { status: answer.status, location: answer.headers.get("location"), html: await answer.text() };
+}
+
+beforeAll(async () => {
+  proxy = await startPassThroughProxy();
+  const port = Number(process.env.MW_BUILT_PLATFORM_PORT ?? (await freePort()));
+  app = await bringUpApp("platform", port, {
+    build: process.env.MW_BUILT_SKIP_BUILD !== "1",
+  });
+
+  // Three shops, made as the database's owner. B has a member of its own,
+  // so there are other rows for RLS to keep out.
+  await withStackDb(async (c) => {
+    await c.query("begin");
+    for (const s of [A1, A2, B]) {
+      await c.query(
+        `insert into platform.tenants (id, name, slug, country, currency, locale)
+         values ($1, $2, $3, 'PT', 'EUR', 'pt-PT')`,
+        [s.id, s.name, s.slug],
+      );
+      await c.query(
+        `insert into platform.locations (tenant_id, name, is_default, timezone)
+         values ($1, 'Main', true, 'Europe/Lisbon')`,
+        [s.id],
+      );
+    }
+    await c.query("insert into platform.users (id, email) values ($1, $2)", [
+      OTHER_USER,
+      `built-platform-other-${run}@example.test`,
+    ]);
+    await c.query(
+      "insert into platform.memberships (tenant_id, user_id, role) values ($1, $2, 'owner')",
+      [B.id, OTHER_USER],
+    );
+    await c.query("commit");
+  });
+}, 900_000);
+
+afterAll(async () => {
+  await app?.stop();
+  proxy?.close();
+  await withStackDb(async (c) => {
+    await c.query("begin");
+    await c.query("set local lock_timeout = '5s'");
+    // Audit rows refuse a delete (append-only); a test's own shop may go.
+    await c.query("set local session_replication_role = replica");
+    await c.query("delete from platform.audit_events where tenant_id = any($1::uuid[])", [
+      [A1.id, A2.id, B.id],
+    ]);
+    await c.query("set local session_replication_role = origin");
+    await c.query("delete from platform.tenants where id = any($1::uuid[])", [[A1.id, A2.id, B.id]]);
+    const users = [OTHER_USER, ...(userId ? [userId] : [])];
+    await c.query(`delete from better_auth.session where "userId" = any($1::uuid[])`, [users]);
+    await c.query(`delete from better_auth.account where "userId" = any($1::uuid[])`, [users]);
+    await c.query(`delete from better_auth."user" where id = any($1::uuid[])`, [users]);
+    await c.query("delete from public.profiles where id = any($1::uuid[])", [users]);
+    await c.query("delete from platform.users where id = any($1::uuid[])", [users]);
+    await c.query("commit");
+  });
+});
+
+describe("the platform app, built with the switch on, against the new stack", () => {
+  let session = "";
+
+  it("signs a user up through the app: no session before the address is verified", async () => {
+    const answer = await post("/auth/api/sign-up/email", {
+      email: EMAIL,
+      password: PASSWORD,
+      name: "Built Platform",
+    });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    expect(cookiesOf(answer)).not.toMatch(/session_token=/);
+    const { rows } = await withStackDb((c) =>
+      c.query<{ id: string; verified: boolean }>(
+        `select id, "emailVerified" as verified from better_auth."user" where email = $1`,
+        [EMAIL],
+      ),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].verified).toBe(false);
+    userId = rows[0].id;
+  });
+
+  it("verifies the address through the mail the built app kept", async () => {
+    const mail = app.readMail().filter((m) => m.to === EMAIL);
+    expect(mail).toHaveLength(1);
+    const link = new URL(mail[0].url);
+    expect(link.origin).toBe(app.origin);
+    const answer = await fetch(link, { redirect: "manual" });
+    expect([200, 302, 303, 307]).toContain(answer.status);
+    const { rows } = await withStackDb((c) =>
+      c.query<{ verified: boolean }>(
+        `select "emailVerified" as verified from better_auth."user" where id = $1`,
+        [userId],
+      ),
+    );
+    expect(rows[0].verified).toBe(true);
+  });
+
+  it("signs in through the app with the password: a session cookie", async () => {
+    const answer = await post("/auth/api/sign-in/email", { email: EMAIL, password: PASSWORD });
+    expect(answer.status, await answer.clone().text()).toBe(200);
+    session = cookiesOf(answer);
+    expect(session).toMatch(/mw-platform\.session_token=/);
+  });
+
+  it("the start page, read through platform-server with the user's own token, shows the user's shops and no other", async () => {
+    // Memberships in A1 and A2, given after the sign-in: the page reads them
+    // on this request, through RLS, as the session's user.
+    await withStackDb((c) =>
+      c.query(
+        `insert into platform.memberships (tenant_id, user_id, role)
+         values ($1, $3, 'owner'), ($2, $3, 'staff')`,
+        [A1.id, A2.id, userId],
+      ),
+    );
+    const start = await page("/", session);
+    expect(start.status, start.location ?? "").toBe(200);
+    expect(start.html).toContain(A1.name);
+    expect(start.html).toContain(A2.name);
+    expect(start.html).toContain(`/${A1.slug}/`);
+    expect(start.html).not.toContain(B.name);
+    expect(start.html).not.toContain(B.slug);
+  });
+
+  it("another shop's pages are not found for the user; their own shop's are served", async () => {
+    const own = await page(`/${A1.slug}/team`, session);
+    expect(own.status, own.location ?? "").toBe(200);
+    expect(own.html).toContain(A1.name);
+    const other = await page(`/${B.slug}/team`, session);
+    expect(other.status).toBe(404);
+    expect(other.html).not.toContain(B.name);
+  });
+
+  it("signed out, the same pages read nothing: the start page and a shop's page send the visitor to sign in", async () => {
+    for (const path of ["/", `/${A1.slug}/team`]) {
+      const answer = await page(path);
+      expect(answer.status).toBe(307);
+      expect(new URL(answer.location!, app.origin).pathname).toBe("/login");
+      expect(answer.html).not.toContain(A1.name);
+    }
+    const login = await page("/login");
+    expect(login.status).toBe(200);
+  });
+});
