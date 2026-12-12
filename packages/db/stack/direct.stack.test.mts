@@ -87,6 +87,12 @@ beforeAll(async () => {
     stackUrl(),
     `grant service_role to ${OWNER} with admin true, inherit false, set false`,
   );
+  // Neon's owner may also take authenticated (step 5.0 D2): what lets a
+  // callback's DO block leave a session-level role behind (below).
+  await query(
+    stackUrl(),
+    `grant authenticated to ${OWNER} with inherit false, set true`,
+  );
   await query(
     db.url,
     `grant connect, create on database ${db.name} to ${OWNER}`,
@@ -260,5 +266,64 @@ describe("runAs(): after the callback the pooled connection is the owner's again
     expect(one.who).toBe("service_role");
     expect(second).toMatchObject({ who: OWNER, claims: "" });
     expect(second.pid).not.toBe(one.pid);
+  });
+});
+
+// The statement filter is a guard, not a boundary: a DO block's own text is
+// dollar-quoted, so what it executes is never read. A session-level role or
+// claims set inside one outlives the commit, while the check before the
+// commit still passes (a `set local` put back on top). The entry reads the
+// connection again after the commit and after a rollback, and destroys one
+// that is not its login role with no claims.
+describe("runAs(): a callback that leaves something for the session", () => {
+  async function leaves(statement: string) {
+    const pool = ownerPool(1);
+    const before = await probe(pool);
+    await expect(
+      runAs(pool, "service_role", async (c) => {
+        await c.query(statement);
+        return who(c);
+      }),
+    ).rejects.toMatchObject({
+      code: "connection_not_clean",
+      message: "direct: connection_not_clean",
+    });
+    // The next transaction on the same pool: a new connection, the owner's,
+    // no claims.
+    const after = await probe(pool);
+    expect(after).toMatchObject({ who: OWNER, claims: "" });
+    expect(after.pid).not.toBe(before.pid);
+    const next = await runAs(pool, "service_role", (c) => who(c));
+    expect(next).toMatchObject({
+      who: "service_role",
+      login: OWNER,
+      claims: '{"role":"service_role"}',
+    });
+  }
+
+  it("a session-level role set inside a DO block, a local service_role on top: connection_not_clean, the connection destroyed", async () => {
+    await leaves(
+      "do $$ begin execute 'set session role authenticated'; execute 'set local role service_role'; end $$",
+    );
+  });
+
+  it("session-level claims set inside a DO block, the constant put back locally: connection_not_clean, the connection destroyed", async () => {
+    await leaves(
+      `do $$ begin execute 'set session request.jwt.claims = ''{"role":"anon"}'''; execute 'set local request.jwt.claims = ''{"role":"service_role"}'''; end $$`,
+    );
+  });
+
+  it("after a rollback the session set is undone with it: the error's own code, the connection kept clean", async () => {
+    const pool = ownerPool(1);
+    const before = await probe(pool);
+    await expect(
+      runAs(pool, "service_role", (c) =>
+        c.query(
+          "do $$ begin execute 'set session role authenticated'; execute 'set local role service_role'; perform 1/0; end $$",
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "22012" });
+    const after = await probe(pool);
+    expect(after).toEqual({ who: OWNER, claims: "", pid: before.pid });
   });
 });
