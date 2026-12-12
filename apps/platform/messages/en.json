@@ -21,7 +21,8 @@
     "sent": "Check your email for a sign-in link. It works for one hour.",
     "sendFailed": "We couldn't send the link. Try again in a minute.",
     "errorSignin": "Sign-in didn't finish. Please try again.",
-    "errorLink": "That link has expired or was already used. Ask for a new one."
+    "errorLink": "That link has expired or was already used. Ask for a new one.",
+    "errorEmailChange": "That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link."
   },
   "Picker": {
     "title": "Choose a shop",

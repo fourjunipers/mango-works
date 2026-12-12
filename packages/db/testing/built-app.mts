@@ -13,7 +13,10 @@
  * MW_BETTER_AUTH_SECRET per bring-up, MW_SITE_URL the origin the app is
  * served on, and sign-in mail captured (MW_SIGN_IN_EMAIL=capture). No hosted
  * service, no real secret, no Google or LINE pair (both providers absent,
- * so the instance offers email only).
+ * so the instance offers email only), unless the caller asks for fake
+ * providers (step 4.7): made-up pairs, and Google's and LINE's token
+ * endpoints answered by built-app-providers.mjs, loaded into `next start`
+ * only.
  *
  * The data path reaches PostgREST through startPassThroughProxy(): /rest/v1
  * on the stack's proxy port, every request sent on as the app made it (its
@@ -43,6 +46,21 @@ export type BuiltAppName = "platform" | "marketplace";
 export const REPO = join(import.meta.dirname, "../../..");
 const NEXT = join(REPO, "node_modules", "next", "dist", "bin", "next");
 const MAIL_PRELOAD = join(import.meta.dirname, "built-app-mail.mjs");
+/** Fake Google and LINE token endpoints, loaded into `next start` only (step 4.7). */
+export const PROVIDERS_PRELOAD = join(import.meta.dirname, "built-app-providers.mjs");
+
+/**
+ * Made-up Google and LINE pairs for a built app whose providers are faked
+ * (built-app-providers.mjs): no real client or channel, and the made-up LINE
+ * channel secret is what the fake signs LINE's ID token with. Not secrets.
+ */
+export const FAKE_PROVIDER_ENV = {
+  MW_GOOGLE_CLIENT_ID: "fake-google-client.apps.example.test",
+  MW_GOOGLE_CLIENT_SECRET: "fake-google-secret-for-built-apps",
+  MW_LINE_CHANNEL_ID: "2000000047",
+  MW_LINE_CHANNEL_SECRET: "fake-line-channel-secret-for-built-apps",
+  NEXT_PUBLIC_AUTH_PROVIDERS: "line,google",
+} as const;
 
 /**
  * Variables a developer's own env file (apps/<app>/.env.local) could hold:
@@ -100,6 +118,7 @@ function betterAuthAddress(env: NodeJS.ProcessEnv): string {
 export function builtAppEnv(
   origin: string,
   env: NodeJS.ProcessEnv = process.env,
+  { fakeProviders = false }: { fakeProviders?: boolean } = {},
 ): NodeJS.ProcessEnv {
   const blanked = Object.fromEntries(BLANKED.map((name) => [name, ""]));
   return {
@@ -121,6 +140,9 @@ export function builtAppEnv(
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:9",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "placeholder-not-a-key",
     NEXT_TELEMETRY_DISABLED: "1",
+    // Google and LINE offered, with made-up pairs, when the test fakes them
+    // (step 4.7). The fake itself is switched on only at `next start`.
+    ...(fakeProviders ? FAKE_PROVIDER_ENV : {}),
   };
 }
 
@@ -250,13 +272,16 @@ export async function startBuiltApp(
   env: NodeJS.ProcessEnv,
   mailFile?: string,
   echo?: (chunk: string) => void,
+  { fakeProviders = false }: { fakeProviders?: boolean } = {},
 ): Promise<RunningApp> {
   const origin = servedOrigin(port);
   if (env.MW_SITE_URL !== origin)
     throw new Error(`${app}: built for ${env.MW_SITE_URL}, served on ${origin}`);
   const dir = mailFile ? null : mkdtempSync(join(tmpdir(), `mw-built-${app}-`));
   const file = mailFile ?? join(dir!, "mail.jsonl");
-  const preload = `--import=${pathToFileURL(MAIL_PRELOAD).href}`;
+  const preloads = [MAIL_PRELOAD, ...(fakeProviders ? [PROVIDERS_PRELOAD] : [])].map(
+    (file) => `--import=${pathToFileURL(file).href}`,
+  );
   let log = "";
   const child = spawn(
     process.execPath,
@@ -266,7 +291,8 @@ export async function startBuiltApp(
       env: {
         ...env,
         MW_BUILT_APP_MAIL_FILE: file,
-        NODE_OPTIONS: [env.NODE_OPTIONS, preload].filter(Boolean).join(" "),
+        ...(fakeProviders && { MW_BUILT_APP_FAKE_PROVIDERS: "1" }),
+        NODE_OPTIONS: [env.NODE_OPTIONS, ...preloads].filter(Boolean).join(" "),
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -326,15 +352,18 @@ export async function bringUpApp(
     env = process.env,
     mailFile,
     echo,
+    fakeProviders = false,
   }: {
     build?: boolean;
+    /** Google and LINE offered and faked (built-app-providers.mjs; step 4.7). */
+    fakeProviders?: boolean;
     env?: NodeJS.ProcessEnv;
     mailFile?: string;
     /** Each piece of the server's output, as it comes (the CLI prints it). */
     echo?: (chunk: string) => void;
   } = {},
 ): Promise<RunningApp> {
-  const appEnv = builtAppEnv(servedOrigin(port), env);
+  const appEnv = builtAppEnv(servedOrigin(port), env, { fakeProviders });
   if (build) await buildApp(app, appEnv);
-  return startBuiltApp(app, port, appEnv, mailFile, echo);
+  return startBuiltApp(app, port, appEnv, mailFile, echo, { fakeProviders });
 }

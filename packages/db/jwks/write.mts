@@ -13,10 +13,13 @@
 // - MW_JWKS set but not a key set (any reason in src/signer/keys.ts);
 // - MW_JWT_PRIVATE_KEY set but not a valid key, or its public half not in a
 //   file this build serves under the same kid (current or previous).
-// MW_JWKS absent entirely, with no private key: the build passes, writes no
-// key file and logs one warning line (Mark, 11 Dec 2026, while the Neon
-// switch is off; once it is on for a site, an absent variable refuses that
-// site's build too: §8b.9 row 4.7).
+// - MW_JWKS absent with the Neon switch on (NEXT_PUBLIC_MW_SIGN_IN
+//   better-auth, read through src/auth/switch.ts), or the switch holding
+//   any other value but the off ones (§8b.9 row 4.7).
+// MW_JWKS absent entirely, with no private key and the switch off (unset,
+// empty or "supabase"): the build passes, writes no key file and logs one
+// warning line (Mark, 11 Dec 2026). The switch is read from the build's own
+// environment (Netlify's variables), not from an app's .env files.
 //
 // The variables are read through the signer's keys module, the one place
 // allowed to read them (ESLint `mango/signer-only`). Nothing logged or given
@@ -31,6 +34,7 @@ import {
   sameKey,
   type KeySet,
 } from "../src/signer/keys.ts";
+import { signInProvider } from "../src/auth/switch.ts";
 
 export const JWKS_FOLDER = [".well-known", "jwks"] as const;
 
@@ -50,6 +54,17 @@ export function writeJwks({
   // Only this build's files are ever served: nothing a former build left.
   rmSync(folder, { recursive: true, force: true });
 
+  let switchOn: boolean;
+  try {
+    switchOn = signInProvider(env.NEXT_PUBLIC_MW_SIGN_IN) === "better-auth";
+  } catch {
+    return {
+      ok: false,
+      reason:
+        'NEXT_PUBLIC_MW_SIGN_IN must be unset, "supabase" or "better-auth": the build is refused',
+    };
+  }
+
   const set = readKeySet(env);
   const key = readSigningKey(env);
 
@@ -65,6 +80,12 @@ export function writeJwks({
       return {
         ok: false,
         reason: `MW_JWT_PRIVATE_KEY is set (kid ${key.key.kid}) but MW_JWKS is not, so its public half is in no served file`,
+      };
+    if (switchOn)
+      return {
+        ok: false,
+        reason:
+          "MW_JWKS is not set while NEXT_PUBLIC_MW_SIGN_IN is better-auth (the Neon switch is on), so the Data API would have no key file to read: the build is refused",
       };
     log(
       "jwks: warning: MW_JWKS is not set, so no public key file is written (allowed only while the Neon switch is off)",

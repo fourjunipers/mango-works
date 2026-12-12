@@ -421,6 +421,60 @@ describe("MW_JWKS absent entirely (Mark, 11 Dec 2026, Neon switch off)", () => {
   });
 });
 
+describe("MW_JWKS absent with the Neon switch on (row 4.7): the build is refused", () => {
+  it("switch on (better-auth), no MW_JWKS and no private key: refused, no key file, the reason names both", () => {
+    const { pub, result } = run({ NEXT_PUBLIC_MW_SIGN_IN: "better-auth" });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toMatch(/MW_JWKS/);
+      expect(result.reason).toMatch(/NEXT_PUBLIC_MW_SIGN_IN/);
+    }
+    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual([]);
+  });
+
+  it("switch on, a key file a former build left: refused and the file removed", () => {
+    const pub = publicDir();
+    mkdirSync(jwksDir(pub), { recursive: true });
+    writeFileSync(join(jwksDir(pub), "v0.json"), '{"keys":[]}');
+    const result = writeJwks({
+      env: { NEXT_PUBLIC_MW_SIGN_IN: "better-auth" },
+      publicDir: pub,
+      log: () => {},
+    });
+    expect(result.ok).toBe(false);
+    expect(existsSync(jwksDir(pub)) ? readdirSync(jwksDir(pub)) : []).toEqual([]);
+  });
+
+  it.each([
+    ["unset", {}],
+    ["empty", { NEXT_PUBLIC_MW_SIGN_IN: "" }],
+    ["supabase", { NEXT_PUBLIC_MW_SIGN_IN: "supabase" }],
+  ])("switch off (%s): still only the warning", (_, env) => {
+    const { result, lines } = run(env);
+    expect(result.ok).toBe(true);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/warning/i);
+  });
+
+  it("a switch value that is neither: refused, the value never repeated", () => {
+    const { result, text } = run({ NEXT_PUBLIC_MW_SIGN_IN: "better-auth-typo-zq" });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toMatch(/NEXT_PUBLIC_MW_SIGN_IN/);
+      expect((result.reason + text).includes("typo-zq")).toBe(false);
+    }
+  });
+
+  it("switch on with a set served: built as before", () => {
+    const { result } = run({
+      NEXT_PUBLIC_MW_SIGN_IN: "better-auth",
+      MW_JWKS: JSON.stringify({ version: "v1", keys: [A.publicJwk] }),
+      MW_JWT_PRIVATE_KEY: A.privateText,
+    });
+    expect(result.ok).toBe(true);
+  });
+});
+
 describe("the log line of a build that wrote files", () => {
   it("names each file and its kids, and no key material", () => {
     const { result, text } = run({

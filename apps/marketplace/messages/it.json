@@ -16,6 +16,7 @@
     "apple": "Continua con Apple",
     "errorSignin": "Accesso non completato. Riprova.",
     "errorLink": "Questo link di accesso non è valido o è scaduto. Richiedine uno nuovo qui sotto.",
+    "errorEmailChange": "Questo link per cambiare l'email funziona solo sul dispositivo in cui hai effettuato l'accesso all'account che ha chiesto la modifica. Aprilo lì o richiedi di nuovo la modifica.",
     "sent": "Controlla la tua email: ti abbiamo inviato un link di accesso. Funziona una sola volta e scade dopo 1 ora.",
     "email": "Email",
     "send": "Inviami un link di accesso",

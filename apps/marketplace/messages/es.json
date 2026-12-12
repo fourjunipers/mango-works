@@ -16,6 +16,7 @@
     "apple": "Continuar con Apple",
     "errorSignin": "No se completó el inicio de sesión. Inténtalo de nuevo.",
     "errorLink": "Este enlace de acceso no es válido o ha caducado. Solicita uno nuevo abajo.",
+    "errorEmailChange": "Este enlace para cambiar el correo solo funciona en el dispositivo donde has iniciado sesión con la cuenta que pidió el cambio. Ábrelo allí o vuelve a pedir el cambio.",
     "sent": "Revisa tu correo: te enviamos un enlace de acceso. Solo funciona una vez y caduca en 1 hora.",
     "email": "Correo electrónico",
     "send": "Enviarme un enlace de acceso",

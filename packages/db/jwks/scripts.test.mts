@@ -148,6 +148,13 @@ describe("write-cli.mts, the apps' prebuild", () => {
     expect(lines[0]).toMatch(/warning/i);
   });
 
+  it("with the variable absent and the Neon switch on: refuses the build (exit 1)", () => {
+    const pub = tempDir();
+    const r = runScript("write-cli.mts", [pub], { NEXT_PUBLIC_MW_SIGN_IN: "better-auth" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/MW_JWKS/);
+  });
+
   it("refuses to run without a public folder", () => {
     const r = runScript("write-cli.mts", [], {});
     expect(r.status).not.toBe(0);

@@ -302,12 +302,18 @@ async function signUp(email: string) {
   return { response, id: row?.id };
 }
 
-async function followMail(to: string) {
+/**
+ * Follows the last mail to `to`: signed out by default (a fresh browser), or
+ * with the jar's cookies (`inSession`: the device that is signed in).
+ */
+async function followMail(to: string, { inSession = false } = {}) {
   const sent = mail.capturedMail().filter((m) => m.to === to).at(-1);
   if (!sent) throw new Error(`no mail to ${to}`);
   const saved = new Map(jar);
-  jar.clear();
-  const response = await auth.handler(new Request(sent.url, { headers: { origin: BASE } }));
+  if (!inSession) jar.clear();
+  const response = await auth.handler(
+    new Request(sent.url, { headers: { origin: BASE, cookie: cookieHeader() } }),
+  );
   jar.clear();
   for (const [k, v] of saved) jar.set(k, v);
   return response;
@@ -619,7 +625,7 @@ describe("a LINE user who has set a real email keeps it", () => {
     const asked = await post("/change-email", { newEmail: real, callbackURL: "/" });
     expect(asked.status).toBe(200);
     expect(mailTo()).toEqual([real]);
-    expect((await followMail(real)).status).toBeLessThan(400);
+    expect((await followMail(real, { inSession: true })).status).toBeLessThan(400);
     expect(await baUser(id)).toEqual({ email: real, emailVerified: true });
 
     // The next LINE sign-in, still with no email: the same user, the real
@@ -662,8 +668,14 @@ describe("only a real change-of-email link changes a LINE user's placeholder", (
     return { id, placeholder: `${sub.toLowerCase()}@line.invalid` };
   }
 
+  // Followed in the LINE user's own session (rule 1 refuses any other first,
+  // so these reach the user-update hook they test).
   const follow = (token: string) =>
-    auth.handler(new Request(`${BASE}/auth/api/verify-email?token=${token}`, { headers: { origin: BASE } }));
+    auth.handler(
+      new Request(`${BASE}/auth/api/verify-email?token=${token}`, {
+        headers: { origin: BASE, cookie: cookieHeader() },
+      }),
+    );
 
   it("a legacy link (no requestType), signed with the instance's secret: refused, the placeholder kept", async () => {
     const u = await lineUser("legacy");
@@ -672,7 +684,7 @@ describe("only a real change-of-email link changes a LINE user's placeholder", (
     expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
   });
 
-  it("a change link signed with another secret: refused, the placeholder kept", async () => {
+  it("a change link signed with another secret: refused before the route (to the login page), the placeholder kept", async () => {
     const u = await lineUser("forged");
     const res = await follow(
       signed(
@@ -680,7 +692,10 @@ describe("only a real change-of-email link changes a LINE user's placeholder", (
         "not-the-instance-secret",
       ),
     );
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    // Fable's review of 93aeb59: a token our own check can't verify is
+    // refused by the hook, never handed to Better Auth.
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location") ?? "", BASE).searchParams.get("error")).toBe("email-change");
     expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
   });
 
@@ -700,5 +715,319 @@ describe("only a real change-of-email link changes a LINE user's placeholder", (
       ctx.internalAdapter.updateUser(u.id, { email: emailFor("direct"), emailVerified: false }),
     ).rejects.toMatchObject({ body: { code: "email_not_verified" } });
     expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
+  });
+});
+
+// Neon step 4.7, Mark's rule 1 (12 Dec 2026; Fable's 4.5 note B): a
+// change-of-email link is accepted only in a signed-in session of the user
+// who asked for the change (the token's userId). Followed signed out, or in
+// another user's session, it is refused: nothing changes, and the browser is
+// sent to the app's /login?error=email-change, which says to open the link on
+// the device signed in to that account, or to ask again. Before, Better Auth
+// 1.7.28 refused another user's session but accepted none: the owner of the
+// new address, following the mail signed out, made the requester's account
+// that verified address (an admin, on Moto Mangos, if it is listed).
+describe("a change-of-email link works only in the requester's own session (rule 1)", () => {
+  async function lineUserAsking(what: string) {
+    const sub = subFor(what);
+    await providerSignIn("line", lineIdToken({ sub }));
+    const id = (await userOfAccount("line", sub))!;
+    const target = emailFor(`${what}-target`);
+    const asked = await post("/change-email", { newEmail: target, callbackURL: "/" });
+    expect(asked.status).toBe(200);
+    expect(mailTo()).toEqual([target]);
+    return { id, target, placeholder: `${sub.toLowerCase()}@line.invalid` };
+  }
+
+  const refusedToLogin = (res: Response) => {
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("location") ?? "", BASE);
+    expect(to.origin + to.pathname).toBe(`${BASE}/login`);
+    expect(to.searchParams.get("error")).toBe("email-change");
+    // Refused before Better Auth's route runs: no cookie at all, not even
+    // the signed-in user's own cache refreshed.
+    expect(res.headers.getSetCookie()).toEqual([]);
+  };
+
+  it("followed signed out (the owner of the new address on another device): refused, the requester unchanged", async () => {
+    const a = await lineUserAsking("r1out");
+    const res = await followMail(a.target);
+    refusedToLogin(res);
+    expect(await baUser(a.id)).toEqual({ email: a.placeholder, emailVerified: false });
+    expect(await owner(`select 1 from better_auth."user" where email = $1`, [a.target])).toEqual([]);
+  });
+
+  it("followed in another user's session: refused, both unchanged", async () => {
+    const a = await lineUserAsking("r1other");
+    jar.clear();
+    const b = await verifiedUser("r1other-b");
+    const signedInB = await post("/sign-in/email", { email: b.email, password: PASSWORD });
+    expect(signedInB.status).toBe(200);
+    const res = await followMail(a.target, { inSession: true });
+    refusedToLogin(res);
+    expect(await baUser(a.id)).toEqual({ email: a.placeholder, emailVerified: false });
+    expect(await baUser(b.id)).toEqual({ email: b.email, emailVerified: true });
+  });
+
+  it("followed in the requester's own session: the address changes, verified", async () => {
+    const a = await lineUserAsking("r1own");
+    const res = await followMail(a.target, { inSession: true });
+    expect(res.status).toBeLessThan(400);
+    expect(await baUser(a.id)).toEqual({ email: a.target, emailVerified: true });
+  });
+
+  it("an email-and-password user (verified) asking: signed out refused, own session accepted", async () => {
+    const u = await verifiedUser("r1pw");
+    expect((await post("/sign-in/email", { email: u.email, password: PASSWORD })).status).toBe(200);
+    const target = emailFor("r1pw-target");
+    expect((await post("/change-email", { newEmail: target, callbackURL: "/" })).status).toBe(200);
+    refusedToLogin(await followMail(target));
+    expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: true });
+    expect((await followMail(target, { inSession: true })).status).toBeLessThan(400);
+    expect(await baUser(u.id)).toEqual({ email: target, emailVerified: true });
+  });
+
+  it("a sign-up's own verification link (no change of email) still works signed out", async () => {
+    const email = emailFor("r1signup");
+    const { id } = await signUp(email);
+    expect((await followMail(email)).status).toBeLessThan(400);
+    expect(await baUser(id!)).toEqual({ email, emailVerified: true });
+  });
+});
+
+describe("a verification link of a user with no password works only in that user's own session (rule 2)", () => {
+  // Rule 2 (Mark, 12 Dec 2026): a LINE or Google account that claims an
+  // address gets it verified only by its own holder. The owner of that
+  // address, following the mail signed out or signed in as someone else,
+  // must not verify it for that account (a later verified Google sign-in
+  // with the address would then join it).
+  const refused = (res: Response) => {
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("location") ?? "", BASE);
+    expect(to.origin + to.pathname).toBe(`${BASE}/login`);
+    expect(to.searchParams.get("error")).toBe("email-change");
+    expect(res.headers.getSetCookie()).toEqual([]);
+  };
+
+  async function providerUserWithMail(provider: "line" | "google", what: string) {
+    jar.clear();
+    const email = emailFor(what);
+    const sub = provider === "line" ? subFor(what) : `g-${tag}-${what}`;
+    const idToken =
+      provider === "line"
+        ? lineIdToken({ sub, email, email_verified: true })
+        : googleIdToken({ sub, email, email_verified: false });
+    const { location } = await providerSignIn(provider, idToken);
+    expect(location.searchParams.get("error")).toBeNull();
+    const id = (await userOfAccount(provider, sub))!;
+    expect(await baUser(id)).toEqual({ email, emailVerified: false });
+    expect(await accountsOf(id)).toEqual([provider]);
+    const asked = await post("/send-verification-email", { email, callbackURL: "/" });
+    expect(asked.status).toBe(200);
+    expect(mailTo().filter((t) => t === email).length).toBeGreaterThan(0);
+    return { id, email };
+  }
+
+  for (const provider of ["line", "google"] as const) {
+    it(`a ${provider}-only user's link, opened signed out: refused, the address still unverified`, async () => {
+      const u = await providerUserWithMail(provider, `r2${provider}out`);
+      refused(await followMail(u.email));
+      expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: false });
+    });
+
+    it(`a ${provider}-only user's link, opened in another user's session: refused, both unchanged`, async () => {
+      const u = await providerUserWithMail(provider, `r2${provider}other`);
+      jar.clear();
+      const b = await verifiedUser(`r2${provider}other-b`);
+      expect((await post("/sign-in/email", { email: b.email, password: PASSWORD })).status).toBe(200);
+      refused(await followMail(u.email, { inSession: true }));
+      expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: false });
+      expect(await baUser(b.id)).toEqual({ email: b.email, emailVerified: true });
+    });
+
+    it(`a ${provider}-only user's link, opened in that user's own session: accepted, the address verified`, async () => {
+      const u = await providerUserWithMail(provider, `r2${provider}own`);
+      const res = await followMail(u.email, { inSession: true });
+      expect(res.status).toBeLessThan(400);
+      expect(res.headers.get("location") ?? "").not.toContain("error=");
+      expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: true });
+    });
+  }
+
+  it("an email-and-password user's sign-up link works as today, signed out", async () => {
+    jar.clear();
+    const email = emailFor("r2signup");
+    const { id } = await signUp(email);
+    expect(await accountsOf(id!)).toEqual(["credential"]);
+    const res = await followMail(email);
+    expect(res.status).toBeLessThan(400);
+    expect(res.headers.get("location") ?? "").not.toContain("error=");
+    expect(await baUser(id!)).toEqual({ email, emailVerified: true });
+  });
+
+  it("an unverified email-and-password user still can't sign in", async () => {
+    jar.clear();
+    const email = emailFor("r2unverified");
+    await signUp(email);
+    const res = await post("/sign-in/email", { email, password: PASSWORD });
+    expect(res.status).toBe(403);
+    expect(res.headers.getSetCookie().filter((c) => !/max-age=0/i.test(c))).toEqual([]);
+  });
+});
+
+// Fable's review of 93aeb59 (Mark's fix, 12 Dec 2026): our check read the
+// token as strict base64url, but Better Auth verifies it with jose, which on
+// Node decodes through atob: a "=" after the signature, or whitespace inside
+// it, still verifies there. Our check returned null, the hook handed the
+// link on, and Better Auth accepted it, so rules 1 and 2 could be stepped
+// round by altering the link. Now a /verify-email token our own check can't
+// verify (missing, not one string, not three strict base64url parts, not
+// HS256, a bad signature, expired, claims that don't parse) is refused by
+// the hook, as rule 1 refuses: before the route runs, nothing changes, no
+// cookie is set, and the browser goes to /login?error=email-change.
+describe("a /verify-email token our own check can't verify is refused before Better Auth sees it", () => {
+  const refused = (res: Response) => {
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("location") ?? "", BASE);
+    expect(to.origin + to.pathname).toBe(`${BASE}/login`);
+    expect(to.searchParams.get("error")).toBe("email-change");
+    expect(res.headers.getSetCookie()).toEqual([]);
+  };
+
+  function signed(claims: Record<string, unknown>, secret = SECRET) {
+    const header = b64url(JSON.stringify({ alg: "HS256" }));
+    const payload = b64url(JSON.stringify({ iat: now(), ...claims }));
+    const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+    return `${header}.${payload}.${sig}`;
+  }
+
+  const lastLink = (to: string) => {
+    const sent = mail.capturedMail().filter((m) => m.to === to).at(-1);
+    if (!sent) throw new Error(`no mail to ${to}`);
+    return sent.url;
+  };
+
+  /** The mailed link with its token replaced by `alter(token)` (already URL-encoded). */
+  const altered = (url: string, alter: (token: string) => string) => {
+    const token = new URL(url).searchParams.get("token")!;
+    expect(url).toContain(`token=${token}`);
+    return url.replace(`token=${token}`, `token=${alter(token)}`);
+  };
+
+  const withEquals = (token: string) => `${token}%3D`;
+  const withSpaceInSignature = (token: string) => {
+    const [h, p, sig] = token.split(".");
+    const half = Math.floor(sig.length / 2);
+    return `${h}.${p}.${sig.slice(0, half)}%20${sig.slice(half)}`;
+  };
+
+  /** Opens `url` signed out, or with the jar's cookies (`inSession`). */
+  async function open(url: string, { inSession = false } = {}) {
+    const saved = new Map(jar);
+    if (!inSession) jar.clear();
+    const response = await auth.handler(
+      new Request(url, { headers: { origin: BASE, cookie: cookieHeader() } }),
+    );
+    jar.clear();
+    for (const [k, v] of saved) jar.set(k, v);
+    return response;
+  }
+
+  /** A verified email-and-password user, signed in, who asked to change to a new address. */
+  async function passwordUserAsking(what: string) {
+    jar.clear();
+    const u = await verifiedUser(what);
+    expect((await post("/sign-in/email", { email: u.email, password: PASSWORD })).status).toBe(200);
+    const target = emailFor(`${what}-target`);
+    expect((await post("/change-email", { newEmail: target, callbackURL: "/" })).status).toBe(200);
+    return { ...u, target };
+  }
+
+  async function unchanged(u: { id: string; email: string; target: string }) {
+    expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: true });
+    expect(await owner(`select 1 from better_auth."user" where email = $1`, [u.target])).toEqual([]);
+  }
+
+  it("rule 1: a real change link with \"=\" added to the token, opened signed out: refused, the address unchanged", async () => {
+    const u = await passwordUserAsking("alteq");
+    const res = await open(altered(lastLink(u.target), withEquals));
+    await unchanged(u);
+    refused(res);
+  });
+
+  it("rule 1: a real change link with a space inside the signature, opened signed out: refused, the address unchanged", async () => {
+    const u = await passwordUserAsking("altsp");
+    const res = await open(altered(lastLink(u.target), withSpaceInSignature));
+    await unchanged(u);
+    refused(res);
+  });
+
+  it("rule 1: a real change link with \"=\" added, opened in another user's session: refused, both unchanged", async () => {
+    const u = await passwordUserAsking("altother");
+    jar.clear();
+    const b = await verifiedUser("altother-b");
+    expect((await post("/sign-in/email", { email: b.email, password: PASSWORD })).status).toBe(200);
+    const res = await open(altered(lastLink(u.target), withEquals), { inSession: true });
+    await unchanged(u);
+    expect(await baUser(b.id)).toEqual({ email: b.email, emailVerified: true });
+    refused(res);
+  });
+
+  it("rule 2: a LINE-only user's verification link with \"=\" added, opened signed out: refused, still unverified", async () => {
+    jar.clear();
+    const email = emailFor("altline");
+    const sub = subFor("altline");
+    const { location } = await providerSignIn("line", lineIdToken({ sub, email, email_verified: true }));
+    expect(location.searchParams.get("error")).toBeNull();
+    const id = (await userOfAccount("line", sub))!;
+    expect(await accountsOf(id)).toEqual(["line"]);
+    expect((await post("/send-verification-email", { email, callbackURL: "/" })).status).toBe(200);
+    const res = await open(altered(lastLink(email), withEquals));
+    expect(await baUser(id)).toEqual({ email, emailVerified: false });
+    refused(res);
+  });
+
+  it("an expired change link, opened in the requester's own session: refused, nothing changed", async () => {
+    const u = await passwordUserAsking("expired");
+    const token = signed({
+      email: u.email,
+      updateTo: u.target,
+      userId: u.id,
+      requestType: "change-email-verification",
+      exp: now() - 60,
+    });
+    refused(await open(`${BASE}/auth/api/verify-email?token=${token}&callbackURL=%2F`, { inSession: true }));
+    await unchanged(u);
+  });
+
+  it("a change link with a bad signature, opened in the requester's own session: refused, nothing changed", async () => {
+    const u = await passwordUserAsking("badsig");
+    const token = signed(
+      { email: u.email, updateTo: u.target, userId: u.id, requestType: "change-email-verification", exp: now() + 3600 },
+      "not-the-instance-secret",
+    );
+    refused(await open(`${BASE}/auth/api/verify-email?token=${token}&callbackURL=%2F`, { inSession: true }));
+    await unchanged(u);
+  });
+
+  it("token=a&token=b (the real token twice), opened in the requester's own session: refused, nothing changed", async () => {
+    const u = await passwordUserAsking("twice");
+    const link = lastLink(u.target);
+    const token = new URL(link).searchParams.get("token")!;
+    refused(await open(link.replace(`token=${token}`, `token=${token}&token=${token}`), { inSession: true }));
+    await unchanged(u);
+  });
+
+  it("no token at all, signed out: refused", async () => {
+    jar.clear();
+    refused(await open(`${BASE}/auth/api/verify-email?callbackURL=%2F`));
+  });
+
+  it("the requester's own session with the link unaltered still changes the address (the accepted case)", async () => {
+    const u = await passwordUserAsking("altown");
+    const res = await open(lastLink(u.target), { inSession: true });
+    expect(res.status).toBeLessThan(400);
+    expect(res.headers.get("location") ?? "").not.toContain("error=");
+    expect(await baUser(u.id)).toEqual({ email: u.target, emailVerified: true });
   });
 });

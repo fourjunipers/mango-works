@@ -159,6 +159,60 @@ jobs:
         working-directory: packages/db/stack
         run: docker compose logs --no-color
 
+  # Neon step 4.7: sign-in in a browser (Playwright) against both apps built
+  # with the switch on, against the new stack, as the job above builds them
+  # (packages/db/testing/built-app-up.mts --fake-providers as each config's
+  # web server): every method on both apps, Google and LINE faked inside
+  # next start (their token endpoints; the browser's trip is answered by
+  # Playwright). No hosted service, no secret. Not a required check yet.
+  built-apps-e2e:
+    name: "Playwright: sign-in on both built apps (new stack)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      MW_STACK_PROJECT: mw-stack-ci
+      MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
+      MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
+      MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+      MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
+      MW_STACK_PROXY_PORT: "3300"
+      MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
+      - name: Build the image and start the new stack
+        working-directory: packages/db/stack
+        run: docker compose up -d --build --wait
+      - name: Load the baseline and every newer migration
+        run: npm run migrate -- --target local
+      - name: Install Playwright's Chromium
+        # As the platform's Supabase job does: carry on without --with-deps
+        # when Ubuntu's servers can't be reached.
+        run: npx playwright install --with-deps chromium || npx playwright install chromium
+        working-directory: apps/platform
+      - name: Platform, built with the switch on, in a browser
+        run: npm run test:e2e:built -w @mango/platform
+      - name: Moto Mangos, built with the switch on, in a browser
+        run: npm run test:e2e:built -w @mango/marketplace
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: built-apps-e2e-traces
+          path: apps/*/test-results/
+          retention-days: 7
+      - name: The stack's logs
+        if: failure()
+        working-directory: packages/db/stack
+        run: docker compose logs --no-color
+
   # The apps' database tests on the new stack (Neon move, PR 2e): the same
   # test files as the Supabase jobs below, with MW_DB_STACK=new, against the
   # image of packages/db/stack and PostgREST, the baseline and every newer
