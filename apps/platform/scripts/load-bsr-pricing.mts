@@ -4,6 +4,9 @@
  *
  *   npm run load:bsr-pricing -w @mango/platform              what would match, then the checks (reads only)
  *   npm run load:bsr-pricing -w @mango/platform -- --load    loads, then the checks
+ *   npm run load:bsr-pricing -w @mango/platform -- --dry-run the checks of the target
+ *     and keys, the client made, the lists planned; nothing sent (the target
+ *     is staging alone, which no test reaches)
  *
  * Everything is written through the platform's own functions, signed in as
  * BSR's demo owner: save_price_template, save_product_pricing and
@@ -22,7 +25,7 @@
  * them, turned into minor units digit by digit (lib/money.ts), and priced by
  * quote() in @mango/core.
  */
-import { createClient } from "@supabase/supabase-js";
+import { scriptPlatformClient } from "@mango/db/script";
 import { quote } from "@mango/core/quote";
 import { minorDecimal, parseMinorUnits } from "../lib/money.ts";
 import { quoteInputFor, type PricingInputs } from "../lib/pricing-inputs.ts";
@@ -31,6 +34,7 @@ import { exactlyOne } from "@mango/db/rows";
 import { checkSeedTarget } from "../lib/seed-target.ts";
 
 const load = process.argv.includes("--load");
+const dryRun = process.argv.includes("--dry-run");
 
 const SHOP = "bsr";
 const OWNER = "owner@bsr.demo.test";
@@ -48,6 +52,7 @@ if (!url || !anonKey)
     "set STAGING_SUPABASE_URL and STAGING_ANON_KEY in apps/platform/.env.local",
   );
 if (!password) fail("set DEMO_PASSWORD in apps/platform/.env.local");
+if (load && dryRun) fail("--load and --dry-run together: choose one");
 const target = checkSeedTarget(url, true);
 if (!target.ok) fail(target.message);
 
@@ -184,10 +189,7 @@ const deposit = minor(DEPOSIT);
 
 // -------------------------------------------------------------- the database
 
-const db = createClient(url, anonKey, {
-  db: { schema: "platform" },
-  auth: { persistSession: false, autoRefreshToken: false },
-});
+const db = scriptPlatformClient(url, anonKey);
 
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -223,8 +225,14 @@ function listNamed(rows: ListRow[], name: string): ListRow | undefined {
 
 async function main() {
   console.log(
-    `BSR test prices on STAGING: ${url}${load ? "" : " (reads only)"}`,
+    `BSR test prices on STAGING: ${url}${load ? "" : dryRun ? " (dry run: nothing sent)" : " (reads only)"}`,
   );
+  if (dryRun) {
+    console.log(
+      `  ${plan.length} lists planned, ${scooters.length} scooters; client ready. Dry run done: nothing sent.`,
+    );
+    return;
+  }
 
   const { error: signInError } = await db.auth.signInWithPassword({
     email: OWNER,

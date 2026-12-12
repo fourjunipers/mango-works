@@ -1,5 +1,7 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
+import { createPriceWriter, type PriceWriterDb } from "@mango/db/price-writer";
+import { isPriceWriter, type PriceWriter } from "@mango/db/price-writers";
 import {
   isKnownRefusal,
   type Overlap,
@@ -15,6 +17,15 @@ import { isOrderTryAgain } from "./try-again";
  * 57014, 40P01) is answered `try_again` with nothing written, as
  * lib/staff-booking.ts does; any other error is answered as a refusal too
  * (refusalOfError), never thrown.
+ *
+ * **The 14 price-writing functions** (@mango/db/price-writers; neon-move-plan.md
+ * row 5.3, §8a point 7) are sent through @mango/db/price-writer instead of
+ * `db`: with the switch on, as `platform_server` with the staff member's id
+ * (the database still judges them as that member); with it off, through the
+ * user's own client, as before. The writer is asked for only here, when the
+ * call is made: after the action's session check and its pricing. Every
+ * other function (the ledger, save_customer, the status functions) stays on
+ * `db`, the user's own client.
  */
 
 // create_order() is reached only through lib/staff-booking.ts (bookAsStaff).
@@ -57,7 +68,31 @@ export async function orderCall(
   fn: OrderFunction,
   args: Record<string, unknown>,
 ): Promise<Answer> {
+  if (isPriceWriter(fn)) return priceWriterCall(fn, args);
   const { data, error } = await db.rpc(fn as never, args as never);
+  if (error) return refusalOfError(error);
+  return data as unknown as Answer;
+}
+
+/**
+ * One of the 14 through @mango/db/price-writer, made now. No session: it
+ * signed and sent nothing, answered not_allowed. Anything else it throws (a
+ * missing setting) is logged by its code and answered server_error.
+ */
+async function priceWriterCall(
+  fn: OrderFunction & PriceWriter,
+  args: Record<string, unknown>,
+): Promise<Answer> {
+  let writer: PriceWriterDb;
+  try {
+    writer = await createPriceWriter();
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === "no_session") return { ok: false, reason: "not_allowed" };
+    console.error("price writer not made", typeof code === "string" ? code : "");
+    return { ok: false, reason: "server_error" };
+  }
+  const { data, error } = await writer.rpc(fn, args);
   if (error) return refusalOfError(error);
   return data as unknown as Answer;
 }

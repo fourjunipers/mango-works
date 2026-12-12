@@ -38,6 +38,7 @@ import {
 } from "./pricing-inputs";
 import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
 import { readShopChargeRules, type RulesDb } from "@mango/booking/charge-rules";
+import { isPriceWriter, type PriceWriter } from "@mango/db/price-writers";
 
 /**
  * The staff paths to the order functions (docs/phase-3-plan.md §3.3, §4;
@@ -89,6 +90,37 @@ export type StaffDb = {
     error: { code?: string; message: string } | null;
   }>;
 } & RulesDb;
+
+/**
+ * The app's StaffDb (neon-move-plan.md row 5.3, §8a point 7): `db` for
+ * every read and every other order function, and the three price-writing
+ * functions this file calls (create_order, hold_order, reserve_order)
+ * through @mango/db/price-writer. With the switch on that is
+ * `platform_server` with the staff member's id; off, the user's own
+ * client, as before. The writer is made only when one of the three is
+ * called, so after the session check and the pricing; with no session it
+ * throws and nothing is sent. Loaded then too, so a script that imports
+ * this file (the seed) never loads the server-only factory.
+ *
+ * New order's actions pass `staffCaller(db)`. The database tests and the
+ * seed pass a member's client as it is: theirs already send the 14 as
+ * `platform_server` on the new stack (@mango/db/testing's priceWriterFetch).
+ */
+export function staffCaller(db: StaffDb): StaffDb {
+  return {
+    rpc: (fn, args) =>
+      isPriceWriter(fn) ? writeAsServer(fn, args) : db.rpc(fn, args),
+    from: (table) => db.from(table),
+  };
+}
+
+async function writeAsServer(
+  fn: Parameters<StaffDb["rpc"]>[0] & PriceWriter,
+  args: Record<string, unknown>,
+) {
+  const { createPriceWriter } = await import("@mango/db/price-writer");
+  return (await createPriceWriter()).rpc(fn, args);
+}
 
 export type Refused = {
   ok: false;

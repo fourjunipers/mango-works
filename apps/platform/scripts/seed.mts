@@ -24,7 +24,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createClient } from "@supabase/supabase-js";
+import { scriptClient, scriptPlatformClient } from "@mango/db/script";
 import { parseCsv } from "../lib/csv.ts";
 import { planImport } from "../lib/fleet-import.ts";
 import {
@@ -39,6 +39,11 @@ import { changeContext, repriceBooking } from "../lib/order-changes.ts";
 import type { Db as OrderDb } from "../lib/order-calls.ts";
 
 const staging = process.argv.includes("--staging");
+/**
+ * `--dry-run`: the checks, the clients and the first reads (the shops and the
+ * demo users there are), then nothing written and no one signed in.
+ */
+const dryRun = process.argv.includes("--dry-run");
 
 const url = staging
   ? process.env.STAGING_SUPABASE_URL
@@ -79,11 +84,10 @@ if (!password || password.length < 8)
 const target = checkSeedTarget(url, staging);
 if (!target.ok) fail(target.message);
 
-const auth = { persistSession: false, autoRefreshToken: false };
 /** Platform tables. */
-const db = createClient(url, key, { auth, db: { schema: "platform" } });
+const db = scriptPlatformClient(url, key);
 /** The shared catalog and marketplace profiles. */
-const pub = createClient(url, key, { auth });
+const pub = scriptClient(url, key);
 
 type Role = "owner" | "manager" | "staff" | "mechanic" | "driver";
 
@@ -674,10 +678,7 @@ async function seedBsrRenewals(tenantId: string) {
  */
 /** A demo member signed in through the publishable key, on the platform schema. */
 async function supabaseSignedInAs(email: string) {
-  const client = createClient(url!, publishableKey!, {
-    auth,
-    db: { schema: "platform" },
-  });
+  const client = scriptPlatformClient(url!, publishableKey!);
   const { error } = await client.auth.signInWithPassword({
     email,
     password: password!,
@@ -1123,7 +1124,10 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
     if (answer.error) fail(`${what}: ${answer.error.message}`);
     return answer.data;
   };
-  const ok = <T extends Record<string, unknown>>(data: unknown, what: string): T => {
+  const ok = <T extends Record<string, unknown>>(
+    data: unknown,
+    what: string,
+  ): T => {
     const answer = data as { ok?: boolean; reason?: string } | null;
     if (!answer?.ok) fail(`${what}: ${JSON.stringify(answer)}`);
     return answer as T;
@@ -1134,7 +1138,13 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
     args: Record<string, unknown>,
   ): Promise<T> =>
     ok<T>(
-      must(await client.rpc(fn as never, { p_tenant_id: tenantId, ...args } as never), fn),
+      must(
+        await client.rpc(
+          fn as never,
+          { p_tenant_id: tenantId, ...args } as never,
+        ),
+        fn,
+      ),
       fn,
     );
 
@@ -1166,7 +1176,11 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
     must(
       await owner.rpc("save_product_pricing", {
         p_product_id: productId,
-        p_settings: { pricing_method: "per_period", price_amount: "20000", price_period: "day" },
+        p_settings: {
+          pricing_method: "per_period",
+          price_amount: "20000",
+          price_period: "day",
+        },
       }),
       "save_product_pricing",
     );
@@ -1184,7 +1198,9 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
 
   // Times on the location's clock: days at 10:00, and "now" to the minute.
   const where = must(
-    await exactlyOne(owner.from("locations").select("timezone").eq("id", locationId)),
+    await exactlyOne(
+      owner.from("locations").select("timezone").eq("id", locationId),
+    ),
     "location",
   )!;
   const zone = where.timezone as string;
@@ -1192,7 +1208,10 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
   const day = (n: number) => {
     const d = addCalendarDays(today, n);
     const pad = (v: number) => String(v).padStart(2, "0");
-    const at = fromLocalInput(`${d.year}-${pad(d.month)}-${pad(d.day)}T10:00`, zone);
+    const at = fromLocalInput(
+      `${d.year}-${pad(d.month)}-${pad(d.day)}T10:00`,
+      zone,
+    );
     if (!at) fail(`no 10:00 on day ${n} in ${zone}`);
     return at;
   };
@@ -1252,12 +1271,19 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
       p_request: rentalIds ? { rental_ids: rentalIds } : null,
     });
   const giveBack = (orderId: string, rentalId: string) =>
-    call(staff, "return_rental", { p_order_id: orderId, p_rental_id: rentalId, p_request: {} });
+    call(staff, "return_rental", {
+      p_order_id: orderId,
+      p_rental_id: rentalId,
+      p_request: {},
+    });
 
   const holdLive = async (orderId: string) => {
     const order = must(
       await exactlyOne(
-        owner.from("orders").select("status, hold_expires_at").eq("id", orderId),
+        owner
+          .from("orders")
+          .select("status, hold_expires_at")
+          .eq("id", orderId),
       ),
       "held order",
     )!;
@@ -1279,7 +1305,12 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
     "demo orders",
   )!;
   const anyWave = must(
-    await owner.from("rentals").select("id").eq("tenant_id", tenantId).eq("product_id", productId).limit(1),
+    await owner
+      .from("rentals")
+      .select("id")
+      .eq("tenant_id", tenantId)
+      .eq("product_id", productId)
+      .limit(1),
     "Wave rentals",
   )!;
   if (anyWave.length > 0) {
@@ -1288,10 +1319,15 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
     let note = "already there";
     if (heldOrder && !(await holdLive(heldOrder))) {
       const answer = must(
-        await staff.rpc("hold_order", { p_tenant_id: tenantId, p_order_id: heldOrder }),
+        await staff.rpc("hold_order", {
+          p_tenant_id: tenantId,
+          p_order_id: heldOrder,
+        }),
         "hold_order",
       ) as { ok: boolean; reason?: string };
-      note = answer.ok ? "already there, Chai's hold made again" : `already there (hold again: ${answer.reason})`;
+      note = answer.ok
+        ? "already there, Chai's hold made again"
+        : `already there (hold again: ${answer.reason})`;
     }
     await owner.auth.signOut();
     await staff.auth.signOut();
@@ -1310,15 +1346,21 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
   await book(chai, [{ start: day(20), end: day(22) }], { hold: true });
   // booked · picked up: out now, back in two days.
   const dao = await customer("Dao Demo", "+66 81 000 0004");
-  const out = await book(dao, [{ start: fromNow(-60), end: fromNow(2 * 24 * 60), plate: "DEMO-021" }]);
+  const out = await book(dao, [
+    { start: fromNow(-60), end: fromNow(2 * 24 * 60), plate: "DEMO-021" },
+  ]);
   await pickUp(out.booking_id);
   // booked · picked up and overdue: due back yesterday, still out.
   const eve = await customer("Eve Demo", "+66 81 000 0005");
-  const late = await book(eve, [{ start: day(-3), end: day(-1), plate: "DEMO-022" }]);
+  const late = await book(eve, [
+    { start: day(-3), end: day(-1), plate: "DEMO-022" },
+  ]);
   await pickUp(late.booking_id);
   // booked · returned: brought back early today.
   const fern = await customer("Fern Demo", "+66 81 000 0006");
-  const back = await book(fern, [{ start: fromNow(-180), end: fromNow(180), plate: "DEMO-023" }]);
+  const back = await book(fern, [
+    { start: fromNow(-180), end: fromNow(180), plate: "DEMO-023" },
+  ]);
   await pickUp(back.booking_id);
   await giveBack(back.booking_id, back.lines[0].rental_ids[0]);
   // Fern again: one completed rental, so 10% off as a returning customer.
@@ -1328,7 +1370,9 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
     fail("Fern's second order took no returning-customer discount");
   // archived: returned, paid, archived.
   const gus = await customer("Gus Demo", "+66 81 000 0007");
-  const done = await book(gus, [{ start: fromNow(-150), end: fromNow(150), plate: "DEMO-024" }]);
+  const done = await book(gus, [
+    { start: fromNow(-150), end: fromNow(150), plate: "DEMO-024" },
+  ]);
   await pickUp(done.booking_id);
   await giveBack(done.booking_id, done.lines[0].rental_ids[0]);
   const view = await call<{ money: { balance: number } }>(staff, "order_view", {
@@ -1367,7 +1411,11 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
     { start: day(30), end: day(32) },
   ]);
   // As the order page's Cancel does: the booking re-priced on what is left.
-  const ctx = await changeContext(staff as unknown as OrderDb, tenantId, two.booking_id);
+  const ctx = await changeContext(
+    staff as unknown as OrderDb,
+    tenantId,
+    two.booking_id,
+  );
   if (!("rentals" in ctx)) fail(`Jon's order: ${JSON.stringify(ctx)}`);
   const cancelled = two.lines[1].rental_ids[0];
   const built = await repriceBooking(ctx, { cancel: [cancelled] });
@@ -1393,8 +1441,9 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
 export async function main(using: SeedSignIn = supabaseSignIn) {
   signIn = using;
   console.log(
-    `Seeding ${staging ? "STAGING" : using === supabaseSignIn ? "local" : "the local new stack"}: ${url}`,
+    `${dryRun ? "Dry run, nothing written" : "Seeding"} ${staging ? "STAGING" : using === supabaseSignIn ? "local" : "the local new stack"}: ${url}`,
   );
+  if (dryRun) return dryRunReads();
 
   const tenantIds = new Map<string, string>();
   for (const tenant of tenants) {
@@ -1443,6 +1492,24 @@ export async function main(using: SeedSignIn = supabaseSignIn) {
   await seedBigFleet(tenantIds.get("big-fleet")!, approved);
 
   console.log("Done. Every demo user's password is DEMO_PASSWORD.");
+}
+
+/** The dry run's reads: the demo shops and users already there. Writes nothing. */
+async function dryRunReads() {
+  const { data, error } = await db
+    .from("tenants")
+    .select("slug")
+    .in(
+      "slug",
+      tenants.map((t) => t.slug),
+    );
+  if (error) throw error;
+  const known = await signIn.existingUsers();
+  const demo = users.filter((u) => known.has(u.email)).length;
+  console.log(
+    `  shops there  ${data.length} of ${tenants.length}; demo users there  ${demo} of ${users.length}`,
+  );
+  console.log("Dry run done: nothing written.");
 }
 
 // Run as a script (npm run seed); the new stack's driver imports it and calls main().

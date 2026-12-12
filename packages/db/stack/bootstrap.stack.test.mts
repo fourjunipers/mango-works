@@ -225,6 +225,39 @@ describe("the roles", () => {
     });
   });
 
+  // Step 5.0 D1 (decided by Mark): on Postgres 16+ the role that makes
+  // service_role (Neon's owner) gets an ADMIN-only membership and may not
+  // `set role` to it; the scripts' direct entry needs it to. The bootstrap
+  // gives it to whoever runs it, never inherited. stack/direct.stack.test.mts
+  // runs it as an owner made as Neon makes one.
+  it("gives its runner service_role with inherit false and set true, and runs again harmlessly (D1)", async () => {
+    const sql = readFileSync(BOOTSTRAP, "utf8");
+    expect(sql).toMatch(
+      /^grant service_role to current_user with inherit false, set true;$/m,
+    );
+    await withClient(stackUrl(), async (c) => {
+      await c.query("begin");
+      try {
+        await c.query("revoke service_role from current_user");
+        await c.query(sql);
+        await c.query(sql);
+        const { rows } = await c.query<{
+          admin: boolean;
+          inherit: boolean;
+          set: boolean;
+        }>(
+          `select m.admin_option as admin, m.inherit_option as inherit, m.set_option as set
+             from pg_auth_members m
+             join pg_roles r on r.oid = m.roleid
+            where r.rolname = 'service_role' and m.member = (select oid from pg_roles where rolname = current_user)`,
+        );
+        expect(rows).toEqual([{ admin: false, inherit: false, set: true }]);
+      } finally {
+        await c.query("rollback");
+      }
+    });
+  });
+
   it("the local roles script grants authenticated the same way", () => {
     const script = readFileSync(
       join(import.meta.dirname, "local-roles.sh"),

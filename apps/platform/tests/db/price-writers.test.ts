@@ -14,9 +14,15 @@
  * and nothing is written. On the new stack their own token is refused
  * (42501) on all 14, and `platform_server` can read or write no table and
  * call nothing in platform_private.
+ *
+ * Row 5.3 adds §8a point 7's cases this file lacked: an owner and a manager
+ * are accepted on each of the 14 (through `platform_server` on the new
+ * stack, through their own token on Supabase, where `authenticated` is
+ * still accepted), and the price-change, waive and edit-time permissions
+ * refuse through `platform_server` exactly as through `authenticated`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PRICE_WRITERS, type PriceWriter } from "@mango/db/testing";
+import { PRICE_WRITERS, type PriceWriter } from "@mango/db/price-writers";
 import {
   createTenant,
   createUser,
@@ -94,8 +100,12 @@ function callSql(fn: PriceWriter): string {
 /** An answer, as one comparable word: `refused:<reason>` or `error:<code>`. */
 type Answer = string;
 
-async function viaApi(client: Db, fn: PriceWriter): Promise<Answer> {
-  const { data, error } = await client.rpc(fn as never, args(fn) as never);
+async function viaApi(
+  client: Db,
+  fn: PriceWriter,
+  a: Record<string, unknown> = args(fn),
+): Promise<Answer> {
+  const { data, error } = await client.rpc(fn as never, a as never);
   if (error) return `error:${error.code}`;
   const d = data as { ok?: boolean; reason?: string } | null;
   return d?.ok === false ? `refused:${d.reason}` : `answered:${JSON.stringify(d)}`;
@@ -306,5 +316,99 @@ describe.runIf(NEW_STACK)("platform_server can do nothing else", () => {
         rollback;`);
       expect(failed, call).toMatch(/ERROR:\s+42501:/);
     }
+  });
+});
+
+/** A staff call as the platform's server makes it on each stack. */
+const asServer = (user: TestUser) =>
+  NEW_STACK ? platformServerClient(user.id) : ownTokenClient(user);
+
+describe("the staff permissions refuse through platform_server as through authenticated (row 5.3)", () => {
+  const permissions = (p: { changePrice: boolean; waive: boolean; editTime: boolean }) =>
+    sql(`update platform.tenants
+         set staff_can_change_price = ${p.changePrice},
+             staff_can_waive_late_charge = ${p.waive},
+             staff_can_edit_return_time = ${p.editTime}
+         where id = '${shop.id}';`);
+  const call = (role: "staff" | "owner" | "manager", fn: PriceWriter, request: object) =>
+    viaApi(asServer(shop.members[role]), fn, {
+      p_tenant_id: shop.id,
+      p_order_id: orderId,
+      p_rental_id: rentalId,
+      p_request: request,
+    });
+  const NOT_ALLOWED = "refused:not_allowed";
+  const off = { changePrice: false, waive: false, editTime: false };
+
+  afterAll(() => permissions({ changePrice: true, waive: true, editTime: true }));
+
+  it("staff with all three off: the time (edit_return_time), the charge (change_late_charge) and a waiver are refused not_allowed, nothing written", async () => {
+    permissions(off);
+    const before = written();
+    expect(await call("staff", "edit_return_time", {})).toBe(NOT_ALLOWED);
+    expect(await call("staff", "change_late_charge", {})).toBe(NOT_ALLOWED);
+    expect(await call("staff", "change_late_charge", { waive_reason: "Regular" })).toBe(NOT_ALLOWED);
+    expect(written()).toBe(before);
+  });
+
+  it("each permission lets staff past its own check only", async () => {
+    permissions({ ...off, editTime: true });
+    expect(await call("staff", "edit_return_time", {})).not.toBe(NOT_ALLOWED);
+    expect(await call("staff", "change_late_charge", {})).toBe(NOT_ALLOWED);
+
+    permissions({ ...off, waive: true });
+    expect(await call("staff", "edit_return_time", {})).toBe(NOT_ALLOWED);
+    // A waiver, with its reason: the waive permission is enough.
+    expect(await call("staff", "change_late_charge", { waive_reason: "Regular" })).not.toBe(NOT_ALLOWED);
+    // A price of its own: it is not.
+    expect(await call("staff", "change_late_charge", {})).toBe(NOT_ALLOWED);
+
+    permissions({ ...off, changePrice: true });
+    expect(await call("staff", "change_late_charge", {})).not.toBe(NOT_ALLOWED);
+    expect(await call("staff", "edit_return_time", {})).toBe(NOT_ALLOWED);
+  });
+
+  it("owners and managers need none of them", async () => {
+    permissions(off);
+    for (const role of ["owner", "manager"] as const) {
+      expect(await call(role, "edit_return_time", {}), role).not.toBe(NOT_ALLOWED);
+      expect(await call(role, "change_late_charge", {}), role).not.toBe(NOT_ALLOWED);
+    }
+  });
+});
+
+describe("an owner and a manager are accepted on each of the 14 (row 5.3)", () => {
+  it(`through ${NEW_STACK ? "platform_server" : "their own token (authenticated is still accepted on Supabase)"}: past the caller check, never not_allowed or 42501`, async () => {
+    for (const fn of PRICE_WRITERS)
+      for (const role of ["owner", "manager"] as const) {
+        const answer = await viaApi(asServer(shop.members[role]), fn);
+        expect(answer, `${fn} as ${role}`).not.toBe("refused:not_allowed");
+        expect(answer, `${fn} as ${role}`).not.toBe("error:42501");
+      }
+  });
+
+  it("create_order books for the owner: the order is the shop's, made by them", async () => {
+    const answer = await viaApi(asServer(shop.members.owner), "create_order", {
+      p_tenant_id: shop.id,
+      p_order: {
+        channel: "walk_in",
+        mode: "staff",
+        action: "reserve",
+        lines: [
+          {
+            product_id: productId,
+            location_id: shop.locationId,
+            quantity: 1,
+            starts_at: "2036-05-01T03:00:00Z",
+            ends_at: "2036-05-02T03:00:00Z",
+          },
+        ],
+      },
+    });
+    expect(answer).toMatch(/^answered:\{"ok":true/);
+    const id = (JSON.parse(answer.slice("answered:".length)) as { order_id: string }).order_id;
+    expect(
+      sqlValue(`select actor from platform.audit_events where entity_id = '${id}' order by id limit 1;`),
+    ).toBe(shop.members.owner.id);
   });
 });

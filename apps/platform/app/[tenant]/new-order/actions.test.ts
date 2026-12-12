@@ -65,6 +65,8 @@ vi.mock("@mango/db/platform-server", () => ({
 vi.mock("@/lib/staff-booking", () => ({
   bookAsStaff: state.booked,
   planStaffBooking: state.planned,
+  // Marks the client it wraps: create_order goes through the price writer.
+  staffCaller: (db: object) => ({ staffCallerOf: db }),
 }));
 
 const { placeOrder, priceDraft } = await import("./actions");
@@ -109,6 +111,14 @@ describe("placeOrder()", () => {
         number: 7,
       });
     }
+  });
+
+  it("books through staffCaller(): create_order by the price writer (neon-move-plan.md row 5.3)", async () => {
+    await placeOrder("bsr", draft(), "reserve", KEY);
+    expect(state.booked).toHaveBeenCalledTimes(1);
+    expect(state.booked.mock.calls[0][0]).toEqual({
+      staffCallerOf: expect.objectContaining({ from: expect.any(Function) }),
+    });
   });
 
   it("refuses a mechanic or a driver before anything is read or booked", async () => {

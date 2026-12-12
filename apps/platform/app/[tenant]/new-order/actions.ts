@@ -22,6 +22,7 @@ import { canBooking } from "@/lib/booking-permissions";
 import {
   bookAsStaff,
   planStaffBooking,
+  staffCaller,
   type StaffBooking,
   type StaffDb,
 } from "@/lib/staff-booking";
@@ -231,7 +232,9 @@ export async function placeOrder(
   try {
     const problem = await serverProblem(m, draft);
     if (problem) return refused({ ok: false, reason: problem });
-    answer = await bookAsStaff(m.db as unknown as StaffDb, tenantId, {
+    // The pricing reads on the member's own client; create_order through
+    // the price writer (staffCaller(), neon-move-plan.md row 5.3).
+    answer = await bookAsStaff(staffCaller(m.db as unknown as StaffDb), tenantId, {
       ...bookingOf(draft),
       hold: how === "hold",
       draft: how === "draft",

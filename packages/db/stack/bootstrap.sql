@@ -56,6 +56,16 @@ grant anon to authenticator with inherit false, set true;
 grant service_role to authenticator with inherit false, set true;
 grant platform_server to authenticator with inherit false, set true;
 
+-- Whoever runs the bootstrap may take service_role (step 5.0 D1, decided by
+-- Mark): the scripts' direct entry (@mango/db/direct) runs as the owner and
+-- switches with `set local role service_role` inside one transaction. On
+-- Postgres 16+ the role that made service_role (Neon's owner) holds it with
+-- ADMIN only, which allows no `set role`: without this line the switch is
+-- refused with 42501. Never inherited, so the owner gets nothing outside that
+-- switch. Locally the runner is the superuser, which needs none; the grant
+-- does no harm there. Run again, it sets the same options.
+grant service_role to current_user with inherit false, set true;
+
 -- Better Auth's login role (neon-move-plan.md §8b.5 and §8b.9 step 4.2):
 -- Better Auth reaches the database by a direct pooled connection under a
 -- role of its own, never through the Data API, so no token names it and

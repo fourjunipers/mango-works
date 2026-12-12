@@ -22,7 +22,7 @@
  *     timeout, and never deadlocks.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PRICE_WRITERS } from "@mango/db/testing";
+import { PRICE_WRITERS } from "@mango/db/price-writers";
 import {
   closedGate,
   createTenant,

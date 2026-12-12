@@ -10,6 +10,10 @@
  *   userTokens(session)    a new user token (authenticated, sub = the
  *                          checked session's id) on every call and retry
  *   serviceTokens()        a new service_role token on every call and retry
+ *   platformServerTokens(session)
+ *                          a new platform_server token (sub = the checked
+ *                          session's id) on every call and retry: the 14
+ *                          price-writing functions only (row 5.3)
  */
 import type { CheckedSession } from "../auth/checked";
 import type { TokenSource } from "./fetch";
@@ -24,6 +28,16 @@ export const anonTokens = (): TokenSource => ({
 export const userTokens = (session: CheckedSession): TokenSource => ({
   token: async () => (await signer()).userToken(session),
   retryToken: async () => (await signer()).userToken(session),
+});
+
+/**
+ * A staff price-writing call (row 5.3, §8a point 7): a new platform_server
+ * token (sub = the checked session's id, 60 s) on every call and retry.
+ * Only the price writer (./price-writer.ts) uses it.
+ */
+export const platformServerTokens = (session: CheckedSession): TokenSource => ({
+  token: async () => (await signer()).platformServerToken(session),
+  retryToken: async () => (await signer()).platformServerToken(session),
 });
 
 export const serviceTokens = (): TokenSource => ({
