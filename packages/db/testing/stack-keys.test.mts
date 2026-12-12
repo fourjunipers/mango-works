@@ -161,7 +161,7 @@ describe("CI", () => {
 
   it("every job that starts the stack makes its key set first, in the run", () => {
     const starting = jobs.filter((j) => j.includes("docker compose up"));
-    expect(starting.length).toBe(3);
+    expect(starting.length).toBe(4); // migration runner, both apps' suites, built apps (5.2)
     for (const job of starting) {
       const make = job.indexOf("stack/make-keys.mts");
       expect(make, job.split("\n")[0]).toBeGreaterThan(-1);

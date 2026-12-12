@@ -16,9 +16,52 @@ const global = globalThis as typeof globalThis & {
 
 const registry = (): Registry => (global.__mwSignInBrand ??= {});
 
+/**
+ * Whether two brands are the same brand by value (Neon step 5.2): a
+ * production build gives the proxy, instrumentation and each route handler
+ * its own copy of the app's sign-in module, so each registers a fresh object.
+ * The whole object is compared, so a field added later is covered: the same
+ * own keys at every level, plain values deeply equal (Object.is at the
+ * leaves; arrays and plain objects walked), and at a function key a function
+ * on both sides. Every copy in one build comes from the same source, so a
+ * different brand always shows in its plain fields; function source can't be
+ * compared across separately minified bundles. Any other kind of object is
+ * equal only to itself.
+ */
+function sameByValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a === "function" || typeof b === "function")
+    return typeof a === "function" && typeof b === "function";
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null)
+    return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => sameByValue(v, b[i]));
+  }
+  const plain = (o: object) => {
+    const proto = Object.getPrototypeOf(o);
+    return proto === Object.prototype || proto === null;
+  };
+  if (!plain(a) || !plain(b)) return false;
+  const keysA = Reflect.ownKeys(a);
+  const keysB = Reflect.ownKeys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every(
+    (k) =>
+      Object.prototype.hasOwnProperty.call(b, k) &&
+      sameByValue((a as Record<PropertyKey, unknown>)[k], (b as Record<PropertyKey, unknown>)[k]),
+  );
+}
+
+/**
+ * Registers the app's brand. The same brand again, by value (sameByValue),
+ * keeps the first object. Any other brand replaces it until the instance is
+ * built, and is refused after.
+ */
 export function configureSignIn(brand: AppSignInBrand): void {
   const r = registry();
   if (r.brand === brand) return;
+  if (r.brand && sameByValue(r.brand, brand)) return;
   if (r.built)
     throw new Error("configureSignIn: the instance is built already");
   r.brand = checkAppBrand(brand);
