@@ -19,21 +19,19 @@ const registry = (): Registry => (global.__mwSignInBrand ??= {});
 /**
  * Whether two brands are the same brand by value (Neon step 5.2): a
  * production build gives the proxy, instrumentation and each route handler
- * its own copy of the app's sign-in module, so each registers a fresh object,
- * with fresh functions, built by the same code. The whole object is compared,
- * so a field added later is covered: the same own keys at every level, plain
- * values equal (Object.is), arrays and plain objects compared deeply, and a
- * function equal only to a function with identical source text. Anything
- * else (another kind of object) only to itself.
+ * its own copy of the app's sign-in module, so each registers a fresh object.
+ * The whole object is compared, so a field added later is covered: the same
+ * own keys at every level, plain values deeply equal (Object.is at the
+ * leaves; arrays and plain objects walked), and at a function key a function
+ * on both sides. Every copy in one build comes from the same source, so a
+ * different brand always shows in its plain fields; function source can't be
+ * compared across separately minified bundles. Any other kind of object is
+ * equal only to itself.
  */
 function sameByValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a === "function" || typeof b === "function")
-    return (
-      typeof a === "function" &&
-      typeof b === "function" &&
-      Function.prototype.toString.call(a) === Function.prototype.toString.call(b)
-    );
+    return typeof a === "function" && typeof b === "function";
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null)
     return false;
   if (Array.isArray(a) || Array.isArray(b)) {
