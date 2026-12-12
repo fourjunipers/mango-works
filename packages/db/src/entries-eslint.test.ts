@@ -23,6 +23,7 @@ function linter(dir: string) {
 
 const db = linter("../");
 const booking = linter("../../booking");
+const core = linter("../../core");
 const platform = linter("../../../apps/platform");
 const marketplace = linter("../../../apps/marketplace");
 
@@ -131,10 +132,171 @@ describe("mango-entries/scripts-only", () => {
       60_000,
     );
 
+  // Fable's note on PR 187 (entries.mjs:128): the rule covered app/, lib/
+  // and components/ only. It now covers every file that is not a script,
+  // a test, an e2e helper or a config file, in the apps and the packages.
+  it.each(Object.entries(spellings("@mango/db/direct")))(
+    "%s: refused in the rest of the apps' runtime code and in packages/booking and packages/core",
+    async (_, text) => {
+      for (const [eslint, file] of [
+        [platform, "proxy.ts"],
+        [platform, "instrumentation.ts"],
+        [platform, "i18n/request.ts"],
+        [platform, "netlify/functions/x.mts"],
+        [marketplace, "proxy.ts"],
+        [marketplace, "instrumentation.ts"],
+        [marketplace, "netlify/functions/x.mts"],
+        [booking, "src/x.ts"],
+        [core, "src/x.ts"],
+      ] as const)
+        expect(
+          (await hits(eslint, RULE, text, file)).length,
+          file,
+        ).toBeGreaterThan(0);
+    },
+    60_000,
+  );
+
+  it("a relative path into packages/db/src/direct or src/script is refused too", async () => {
+    for (const source of [
+      "../../packages/db/src/direct/index.ts",
+      "../../../packages/db/src/script.ts",
+      "../../db/src/direct",
+    ]) {
+      const text = `import { x } from "${source}";\nexport const y = x;\n`;
+      expect((await hits(platform, RULE, text, "lib/x.ts")).length, source).toBeGreaterThan(0);
+      expect((await hits(booking, RULE, text, "src/x.ts")).length, source).toBeGreaterThan(0);
+    }
+  }, 60_000);
+
   it("allowed in the apps' scripts and tests, and in packages/db", async () => {
     const text = spellings("@mango/db/direct").import;
     expect(await hits(platform, RULE, text, "scripts/x.mts")).toEqual([]);
     expect(await hits(platform, RULE, text, "tests/db/x.test.ts")).toEqual([]);
+    expect(await hits(platform, RULE, text, "tests/new-stack/seed.mts")).toEqual([]);
+    expect(await hits(booking, RULE, text, "src/x.test.ts")).toEqual([]);
     expect(await hits(db, RULE, text, "users/x.mts")).toEqual([]);
+  }, 60_000);
+});
+
+/**
+ * `mango-entries/testing-only`: packages/db's test harness
+ * (`@mango/db/testing` and every subpath: clients, sql-caller,
+ * sign-in-users, built-app) is for tests, e2e helpers and test configs
+ * only, never an app's or a package's runtime code (step 5.5).
+ */
+describe("mango-entries/testing-only", () => {
+  const RULE = "mango-entries/testing-only";
+  const entries = [
+    "@mango/db/testing",
+    "@mango/db/testing/clients",
+    "@mango/db/testing/sql-caller",
+    "@mango/db/testing/sign-in-users",
+    "@mango/db/testing/built-app",
+  ];
+
+  for (const entry of entries)
+    it.each(Object.entries(spellings(entry)))(
+      `${entry}, %s: refused in runtime code`,
+      async (_, text) => {
+        for (const [eslint, file] of [
+          [platform, "app/x/page.tsx"],
+          [platform, "lib/x.ts"],
+          [platform, "components/x.tsx"],
+          [platform, "proxy.ts"],
+          [platform, "instrumentation.ts"],
+          [platform, "i18n/request.ts"],
+          [platform, "netlify/functions/x.mts"],
+          [platform, "scripts/x.mts"],
+          [marketplace, "app/x/route.ts"],
+          [marketplace, "lib/x.ts"],
+          [marketplace, "proxy.ts"],
+          [booking, "src/x.ts"],
+          [core, "src/x.ts"],
+        ] as const)
+          expect(
+            (await hits(eslint, RULE, text, file)).length,
+            `${entry} in ${file}`,
+          ).toBeGreaterThan(0);
+      },
+      60_000,
+    );
+
+  it("a relative path into packages/db/testing is refused too", async () => {
+    for (const source of [
+      "../../packages/db/testing/stack.mts",
+      "../../../packages/db/testing/clients.mts",
+      "../../db/testing/sql-caller.mts",
+    ]) {
+      const text = `import { x } from "${source}";\nexport const y = x;\n`;
+      expect((await hits(platform, RULE, text, "lib/x.ts")).length, source).toBeGreaterThan(0);
+      expect((await hits(booking, RULE, text, "src/x.ts")).length, source).toBeGreaterThan(0);
+    }
+  }, 60_000);
+
+  it("allowed in tests, e2e helpers, test configs, and in packages/db", async () => {
+    const text = spellings("@mango/db/testing/clients").import;
+    for (const [eslint, file] of [
+      [platform, "tests/db/helpers.ts"],
+      [platform, "tests/new-stack/seed.mts"],
+      [platform, "e2e/shop-settings.ts"],
+      [platform, "e2e-built/steps.ts"],
+      [platform, "vitest.db.config.mts"],
+      [platform, "playwright.config.ts"],
+      [platform, "lib/x.test.ts"],
+      [marketplace, "tests/db/helpers.ts"],
+      [booking, "src/x.test.ts"],
+      [db, "src/x.test.ts"],
+      [db, "testing/x.mts"],
+    ] as const)
+      expect(await hits(eslint, RULE, text, file), file).toEqual([]);
+  }, 60_000);
+});
+
+/**
+ * `mango-entries/supabase-only-in-db`: no file outside packages/db imports
+ * @supabase/* (root CLAUDE.md, the Neon rules; neon-move-plan.md row 5.5).
+ * Tests, scripts and e2e helpers too: they make their clients through
+ * @mango/db (testing/clients, script). Every spelling counts.
+ */
+describe("mango-entries/supabase-only-in-db", () => {
+  const RULE = "mango-entries/supabase-only-in-db";
+
+  for (const entry of ["@supabase/supabase-js", "@supabase/ssr", "@supabase/postgrest-js"])
+    it.each(Object.entries(spellings(entry)))(
+      `${entry}, %s: refused in both apps, packages/booking and packages/core`,
+      async (_, text) => {
+        for (const [eslint, file] of [
+          [platform, "lib/x.ts"],
+          [platform, "app/x/page.tsx"],
+          [platform, "tests/db/helpers.ts"],
+          [platform, "e2e/shop-settings.ts"],
+          [platform, "scripts/create-line-provider.mjs"],
+          [platform, "scripts/x.mts"],
+          [marketplace, "lib/admin-queue.ts"],
+          [marketplace, "lib/stations/merge.ts"],
+          [marketplace, "tests/db/helpers.ts"],
+          [marketplace, "scripts/create-line-provider.mjs"],
+          [booking, "src/x.ts"],
+          [booking, "src/x.test.ts"],
+          [core, "src/x.ts"],
+        ] as const)
+          expect(
+            (await hits(eslint, RULE, text, file)).length,
+            `${entry} in ${file}`,
+          ).toBeGreaterThan(0);
+      },
+      60_000,
+    );
+
+  it("allowed in packages/db", async () => {
+    const text = spellings("@supabase/supabase-js").type;
+    for (const file of ["src/x.ts", "testing/clients.mts", "scripts/line-provider/run.mts"])
+      expect(await hits(db, RULE, text, file), file).toEqual([]);
+  }, 60_000);
+
+  it("@mango/db's own entries are not caught by it", async () => {
+    const text = `import type { Db } from "@mango/db/types";\nexport type Y = Db;\n`;
+    expect(await hits(platform, RULE, text, "lib/x.ts")).toEqual([]);
   }, 60_000);
 });
