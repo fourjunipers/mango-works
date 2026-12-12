@@ -21,7 +21,8 @@
  *     | Answer                   | Method                    | Sent again      |
  *     | ------------------------ | ------------------------- | --------------- |
  *     | 401 PGRST301 / PGRST303  | any (an RPC too)          | once, new token |
- *     | 401, its code unreadable | HEAD with no Proxy-Status | never           |
+ *     | 401, any code or none    | HEAD                      | once, new token |
+ *     | 401, any other code      | GET, a write, an RPC      | never           |
  *     | 400 with no code         | GET, HEAD (not an RPC)    | once, new token |
  *     | 400 with no code         | a write, or any RPC       | never           |
  *     | 400 with a code          | any                       | never           |
@@ -31,9 +32,12 @@
  *   An RPC is any path under `/rpc/`, whatever its method. The code is read
  *   from the JSON body's `code`; a HEAD answer has no body, so its code is
  *   read from what it carries: PostgREST's `Proxy-Status: PostgREST;
- *   error=<code>` header. A HEAD 401 without it is not retried (5.0 records
- *   what Neon's HEAD 401 carries). A HEAD 400 without it reads as having no
- *   code, which the 400 row allows for a read. A body that cannot be sent
+ *   error=<code>` header. **A HEAD 401 is sent once more whatever its code
+ *   or headers** (Mark's decision D3, 12 Dec 2026, from the 5.0 trials: on
+ *   Neon's Data API a HEAD error carries no readable code, no body and no
+ *   Proxy-Status to rely on, so under the old rule every count with a
+ *   refused token failed outright). A HEAD 400 without the header reads as
+ *   having no code, which the 400 row allows for a read. A body that cannot be sent
  *   twice (a stream) is never sent again. A retry asks the source's
  *   `retryToken()`, which is never the kept anon token (the signer's
  *   freshAnonToken()).
@@ -116,36 +120,27 @@ function proxyStatusCode(res: Response): string | null {
 
 /**
  * The answer's error code: the JSON body's `code` (read from a clone, so the
- * caller still gets the body), or, for HEAD, the Proxy-Status header.
- * `readable` is false when there is no way to tell (HEAD without it).
+ * caller still gets the body), or, for HEAD, the Proxy-Status header; null
+ * when it carries none.
  */
-async function codeOf(
-  res: Response,
-  method: string,
-): Promise<{ code: string | null; readable: boolean }> {
-  if (method === "HEAD") {
-    const code = proxyStatusCode(res);
-    return { code, readable: code !== null };
-  }
+async function codeOf(res: Response, method: string): Promise<string | null> {
+  if (method === "HEAD") return proxyStatusCode(res);
   let text: string;
   try {
     text = await res.clone().text();
   } catch {
-    return { code: null, readable: true };
+    return null;
   }
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body === "object" && body !== null && "code" in body) {
       const code = (body as { code: unknown }).code;
-      return {
-        code: typeof code === "string" && code !== "" ? code : null,
-        readable: true,
-      };
+      return typeof code === "string" && code !== "" ? code : null;
     }
   } catch {
     // Not JSON: no code in the body.
   }
-  return { code: null, readable: true };
+  return null;
 }
 
 async function shouldRetry(
@@ -154,12 +149,14 @@ async function shouldRetry(
   rpc: boolean,
 ): Promise<boolean> {
   if (res.status === 401) {
-    const { code, readable } = await codeOf(res, method);
-    return readable && code !== null && RETRY_401.has(code);
+    // D3: a HEAD 401 carries no code we can rely on: once more, always.
+    if (method === "HEAD") return true;
+    const code = await codeOf(res, method);
+    return code !== null && RETRY_401.has(code);
   }
   if (res.status === 400) {
     if (!READS.has(method) || rpc) return false;
-    return (await codeOf(res, method)).code === null;
+    return (await codeOf(res, method)) === null;
   }
   return false;
 }
