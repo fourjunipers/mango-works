@@ -16,17 +16,18 @@
  * and better_auth_login's local password. Mail is kept here and never sent.
  */
 import { randomBytes } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { createInstance, type BetterAuthInstance } from "../src/auth/better-auth/instance.ts";
 import type { MailTransport } from "../src/auth/better-auth/mail.ts";
-import { newStack, withStackDb } from "./stack.mts";
+import { memberToken, newStack, priceWriterFetch, withStackDb } from "./stack.mts";
 
 /** The test instance's own origin: links in its (kept) mail point here. */
 const BASE = "http://test-users.localhost";
 const headers = () => new Headers({ origin: BASE });
 
 type Made = {
-  auth: BetterAuthInstance;
+  instance: BetterAuthInstance;
   pools: pg.Pool[];
   /** The last link mailed to each address. */
   links: Map<string, string>;
@@ -62,7 +63,7 @@ function instanceFor(env: NodeJS.ProcessEnv): Made {
     });
   const pools = [pool(), pool()];
   for (const p of pools) p.on("error", () => undefined);
-  const auth = createInstance(
+  const instance = createInstance(
     {
       appName: "Test users",
       baseURL: BASE,
@@ -75,7 +76,7 @@ function instanceFor(env: NodeJS.ProcessEnv): Made {
     },
     { pool: pools[0], checkPool: pools[1], secret: randomBytes(32).toString("hex"), mail },
   );
-  const entry = { auth, pools, links };
+  const entry = { instance, pools, links };
   made.set(key, entry);
   return entry;
 }
@@ -120,7 +121,7 @@ export async function signInWithPassword(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const m = instanceFor(env);
-  const answer = await m.auth.api.signInEmail({
+  const answer = await m.instance.api.signInEmail({
     body: { email: email.toLowerCase(), password },
     headers: headers(),
   });
@@ -140,24 +141,24 @@ export async function createSignInUser(
   const email = input.email.toLowerCase();
   let id: string | undefined;
   if (input.password === undefined) {
-    await m.auth.api.signInMagicLink({
+    await m.instance.api.signInMagicLink({
       body: { email, name: input.name, callbackURL: `${BASE}/auth/confirm` },
       headers: headers(),
     });
     const token = linkTo(m, email).searchParams.get("token");
     if (!token) throw new Error(`The sign-in link for ${email} has no token`);
-    const answer = (await m.auth.api.magicLinkVerify({ query: { token }, headers: headers() })) as {
+    const answer = (await m.instance.api.magicLinkVerify({ query: { token }, headers: headers() })) as {
       user?: { id: string };
     };
     id = answer.user?.id;
   } else {
-    await m.auth.api.signUpEmail({
+    await m.instance.api.signUpEmail({
       body: { email, password: input.password, name: input.name },
       headers: headers(),
     });
-    const verified = await m.auth.handler(new Request(linkTo(m, email), { headers: headers() }));
+    const verified = await m.instance.handler(new Request(linkTo(m, email), { headers: headers() }));
     if (verified.status >= 400) throw new Error(`Verifying ${email} failed (${verified.status})`);
-    const answer = await m.auth.api.signInEmail({
+    const answer = await m.instance.api.signInEmail({
       body: { email, password: input.password },
       headers: headers(),
     });
@@ -183,7 +184,7 @@ export async function resetSignInUser(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const m = instanceFor(env);
-  const ctx = await m.auth.$context;
+  const ctx = await m.instance.$context;
   await ctx.internalAdapter.updateUser(id, { name: input.name });
   const hash = await ctx.password.hash(input.password);
   const accounts = await ctx.internalAdapter.findAccounts(id);
@@ -196,7 +197,7 @@ export async function resetSignInUser(
       accountId: id,
       password: hash,
     });
-  await m.auth.api.signInEmail({
+  await m.instance.api.signInEmail({
     body: { email: input.email.toLowerCase(), password: input.password },
     headers: headers(),
   });
@@ -245,4 +246,21 @@ export async function endSignInUsers(): Promise<void> {
   const all = [...made.values()];
   made.clear();
   for (const m of all) for (const p of m.pools) await p.end().catch(() => undefined);
+}
+
+/**
+ * A client acting as a signed-in member on the platform schema, through the
+ * stack's API (the proxy, NEXT_PUBLIC_SUPABASE_URL as newStackEnv() sets
+ * it): the signer's token for the user, and a platform_server token for the
+ * 14 price-writing functions (priceWriterFetch), as the platform's server
+ * signs them. For the seed's driver; the database tests have their own.
+ */
+export function memberClient(userId: string, env: NodeJS.ProcessEnv = process.env) {
+  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) throw new Error("NEXT_PUBLIC_SUPABASE_URL is not set (newStackEnv())");
+  return createClient(url, memberToken(userId, env), {
+    auth: { persistSession: false, autoRefreshToken: false },
+    db: { schema: "platform" },
+    global: { fetch: priceWriterFetch(userId, env) },
+  });
 }

@@ -24,16 +24,11 @@
  * against the local stack only: newStack() refuses any other address, and
  * the seed's own check refuses anything but a local API address.
  */
-import { createClient } from "@supabase/supabase-js";
-import {
-  memberToken,
-  newStackEnv,
-  priceWriterFetch,
-  startRestProxy,
-} from "@mango/db/testing";
+import { newStackEnv, startRestProxy } from "@mango/db/testing";
 import {
   createSignInUser,
   endSignInUsers,
+  memberClient,
   resetSignInUser,
   signInUsersByEmail,
   signInWithPassword,
@@ -47,7 +42,6 @@ const password = process.env.DEMO_PASSWORD;
 const proxy = await startRestProxy();
 try {
   const seed = await import("../../scripts/seed.mts");
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   await seed.main({
     existingUsers: () => signInUsersByEmail(),
     async putUser(user, existingId) {
@@ -58,12 +52,7 @@ try {
       return createSignInUser(user);
     },
     async signedInAs(email) {
-      const id = await signInWithPassword(email, password!);
-      return createClient(url, memberToken(id), {
-        auth: { persistSession: false, autoRefreshToken: false },
-        db: { schema: "platform" },
-        global: { fetch: priceWriterFetch(id) },
-      });
+      return memberClient(await signInWithPassword(email, password!));
     },
   });
 } catch (error) {
