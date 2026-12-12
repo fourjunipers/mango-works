@@ -1,6 +1,6 @@
 /**
  * Sign-in steps against a built app (Neon step 4.7), shared by
- * platform.built.test.mts and marketplace.built.test.mts: a cookie jar, the
+ * packages/db/built/platform.built.test.mts and marketplace.built.test.mts: a cookie jar, the
  * app's own Better Auth routes over HTTP, its kept mail, and a Google or LINE
  * sign-in whose provider is faked inside `next start`
  * (testing/built-app-providers.mjs): the test plays the provider's part in
@@ -8,9 +8,9 @@
  * carries the ID token's claims. Test code only.
  */
 import { join } from "node:path";
-import type { RunningApp } from "../testing/built-app.mts";
-import { REPO } from "../testing/built-app.mts";
-import { buildOutputNaming } from "../testing/fake-providers-names.mts";
+import type { RunningApp } from "./built-app.mts";
+import { REPO } from "./built-app.mts";
+import { buildOutputNaming } from "./fake-providers-names.mts";
 
 /** A browser's cookies for one app: set-cookie applied in order. */
 export class Jar {

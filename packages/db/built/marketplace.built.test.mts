@@ -29,7 +29,7 @@ import {
   type RunningApp,
 } from "../testing/built-app.mts";
 import { withStackDb } from "../testing/stack.mts";
-import { Jar, fakeProvidersInBuild, steps } from "./sign-in-steps.mts";
+import { Jar, fakeProvidersInBuild, steps } from "../testing/built-sign-in-steps.mts";
 
 const run = randomUUID().slice(0, 8);
 const LIVE = { id: randomUUID(), name: `Built live shop ${run}`, slug: `built-live-${run}` };

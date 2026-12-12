@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.mts",
     "test:e2e": "playwright test",
+    "test:e2e:built": "playwright test --config playwright.built.config.ts",
     "seed": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/seed.mts",
     "seed:staging": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/seed.mts --staging",
     "seed:new-stack": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local --env-file-if-exists=../../.env.local tests/new-stack/seed.mts",

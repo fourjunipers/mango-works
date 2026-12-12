@@ -26,6 +26,7 @@ const ALLOWED = new Set([
   "packages/db/testing/built-app.mts",
   "packages/db/testing/built-app-up.mts",
   "packages/db/testing/fake-providers-names.mts",
+  "packages/db/testing/built-sign-in-steps.mts",
   "packages/db/testing/fake-providers-guard.test.mts",
   "packages/db/built/platform.built.test.mts",
   "packages/db/built/marketplace.built.test.mts",
