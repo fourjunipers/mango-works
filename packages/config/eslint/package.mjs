@@ -10,14 +10,16 @@ import { signerRuleBlock } from "./signer.mjs";
 
 /**
  * ESLint for a shared package in packages/<name>. TypeScript rules only, no
- * React or Next.js rules. `pure: true` also bans React, Next.js and Supabase
- * imports (packages/core). `.single()` and `.maybeSingle()` are refused
+ * React or Next.js rules. `pure: true` also bans React, Next.js and database
+ * imports (packages/core). @supabase/* is refused in every package but
+ * packages/db (entries.mjs, `supabase-only-in-db`). `.single()` and `.maybeSingle()` are refused
  * (`singleRowRule`), and so is any `.auth` (`authProperty`: sign-in goes
  * through @mango/db/auth); packages/db narrows both (its eslint.config.mjs).
  * `mango/signer-only` keeps the signing key and signing in the signer
  * (signer.mjs); packages/db turns its parts off where they belong. No
  * package imports @mango/db/price-writer (entries.mjs): only the
- * platform's two callers do.
+ * platform's two callers do. @mango/db/direct, /script and /testing* stay
+ * out of a package's runtime code (entries.mjs).
  */
 export function sharedPackage({ pure = false } = {}) {
   return [

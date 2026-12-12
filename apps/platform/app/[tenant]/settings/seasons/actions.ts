@@ -7,7 +7,7 @@ import { canPricing } from "@/lib/pricing-permissions";
 import { seasonPayload, type Direction } from "@/lib/seasons";
 import { requireMembership } from "@/lib/session";
 import { createClient } from "@mango/db/platform-server";
-import { pricingErrorKey } from "../../products/pricing-actions";
+import { pricingErrorKey } from "@/lib/pricing-errors";
 
 /**
  * Settings › Seasons (docs/products-redesign.md §9.5, stage D6). Adds,
@@ -66,7 +66,7 @@ export async function saveSeason(
     p_tenant_id: tenant.id,
     p_rule: result.payload as never,
   });
-  if (error) return { errors: { form: await pricingErrorKey(error) } };
+  if (error) return { errors: { form: pricingErrorKey(error) } };
   refresh(slug);
   if (!id) redirect(`/${slug}/settings/seasons/${data}?added=1`);
   return { ok: true };
@@ -83,7 +83,7 @@ export async function deleteSeason(
     p_tenant_id: tenant.id,
     p_rule: { id: field(formData, "id"), delete: true } as never,
   });
-  if (error) return { errors: { form: await pricingErrorKey(error) } };
+  if (error) return { errors: { form: pricingErrorKey(error) } };
   refresh(slug);
   redirect(`/${slug}/settings/seasons?deleted=1`);
 }

@@ -1,29 +1,19 @@
 import { defineConfig } from "eslint/config";
 import { nextApp } from "@mango/config/eslint/next";
-import {
-  appImportPatterns,
-  supabasePatterns,
-} from "@mango/config/eslint/boundaries";
-
-/** Files that still import @supabase/* themselves (docs/PROGRESS.md). */
-const supabaseAllowed = [
-  "scripts/create-line-provider.mjs",
-  "tests/db/helpers.ts",
-  "lib/admin-queue.ts",
-  "lib/stations/merge.ts",
-];
+import { appImportPatterns } from "@mango/config/eslint/boundaries";
 
 /**
  * Files that may reach a client's `.auth` (Auth admin calls, signing in a
  * test user). Everything else signs in through @mango/db/auth (root
  * CLAUDE.md, the Neon rules). Test helpers and scripts only.
  */
-const authAllowed = ["tests/db/helpers.ts", "scripts/create-line-provider.mjs"];
+const authAllowed = ["tests/db/helpers.ts"];
 
 const eslintConfig = defineConfig([
-  // Next.js rules, Prettier, "never import from another app" or @supabase/*,
-  // and sign-in only through @mango/db/auth.
-  ...nextApp("marketplace", { supabaseAllowed, authAllowed }),
+  // Next.js rules, Prettier, "never import from another app", no
+  // @supabase/* anywhere (entries.mjs), and sign-in only through
+  // @mango/db/auth.
+  ...nextApp("marketplace", { authAllowed }),
   // Marketplace rule (docs/INTEGRATION.md): customer pages, components and
   // API routes reach shop data only through "@/lib/data", never a database
   // client, so the Mango Works API can replace it without UI changes.
@@ -44,7 +34,6 @@ const eslintConfig = defineConfig([
           patterns: [
             // Repeated here because this block replaces the app-wide option.
             ...appImportPatterns("marketplace"),
-            ...supabasePatterns,
             {
               group: ["@mango/db", "@mango/db/*", "@/lib/data/current-db"],
               message:

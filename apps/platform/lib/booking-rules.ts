@@ -1,5 +1,6 @@
 import { hoursToMinutes, minutesToHours } from "./fleet";
 import { parseWholeInRange } from "./number-input";
+import { raisedReason } from "./db-errors";
 import { isTryAgain } from "./try-again";
 
 /**
@@ -175,6 +176,18 @@ export function readBookingRulesForm(
 }
 
 /**
+ * save_booking_rules()' raised reasons, each under its code (read only
+ * after the code: lib/db-errors.ts).
+ */
+export const BOOKING_RULES_REASONS = {
+  only_owner_or_manager: ["42501"],
+  invalid_rules: ["22023"],
+  location_not_found: ["P0001"],
+  product_not_found: ["P0001"],
+  not_a_vehicle: ["P0001", "22023"],
+} as const;
+
+/**
  * save_booking_rules()' refusals, as "FormErrors" keys for the whole form.
  * It raises only_owner_or_manager, invalid_rules, location_not_found,
  * product_not_found and not_a_vehicle. It takes rows only, with no lock
@@ -187,7 +200,7 @@ export function bookingRulesErrorKey(error: {
   message?: string;
 }): string {
   if (isTryAgain(error)) return "bookingRulesTryAgain";
-  switch (error.message) {
+  switch (raisedReason(error, BOOKING_RULES_REASONS)) {
     case "only_owner_or_manager":
       return "bookingRulesOwnerOrManager";
     case "invalid_rules":

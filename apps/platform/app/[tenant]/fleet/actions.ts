@@ -10,6 +10,7 @@ import {
   bikeTypes,
   catalogSubmitSchema,
   dbErrorKey,
+  isProductHasStock,
   fieldErrors,
   hoursToMinutes,
   isIsoDate,
@@ -227,7 +228,7 @@ export async function deleteModel(
     });
     if (refused) return refused;
   }
-  if (error?.message?.includes("product_has_stock"))
+  if (isProductHasStock(error))
     return { errors: { form: "productHasStock" } };
   if (error || data.length !== 1)
     return { errors: { form: dbErrorKey(error) } };

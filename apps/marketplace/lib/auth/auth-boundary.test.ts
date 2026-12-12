@@ -50,12 +50,15 @@ describe("sign-in only through @mango/db/auth", () => {
     }
   }, 60_000);
 
-  it("lets through the named test helper and script", async () => {
-    for (const filePath of [
-      "tests/db/helpers.ts",
-      "scripts/create-line-provider.mjs",
-    ]) {
-      expect(await refused(stray, filePath), filePath).toEqual([]);
+  it("lets through the named test helper", async () => {
+    expect(await refused(stray, "tests/db/helpers.ts")).toEqual([]);
+  }, 60_000);
+
+  // The LINE provider script moved into packages/db (Neon step 5.5): a
+  // script of that name here is refused like any other file.
+  it("does not let through scripts, the old LINE script's path included", async () => {
+    for (const filePath of ["scripts/create-line-provider.mjs", "scripts/probe.mts"]) {
+      expect((await refused(stray, filePath)).length, filePath).toBeGreaterThan(0);
     }
   }, 60_000);
 });

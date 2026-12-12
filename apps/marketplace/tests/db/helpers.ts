@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@mango/db/database.types";
+import { testClient, type TestDb } from "@mango/db/testing/clients";
 import {
   assertLocal,
   composeDbContainer,
@@ -11,7 +10,7 @@ import {
   withStackDb,
 } from "@mango/db/testing";
 
-export type Db = SupabaseClient<Database>;
+export type Db = TestDb;
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -28,8 +27,6 @@ export const NEW_STACK = onNewStack();
 
 // Never run these against a hosted project: they create and delete users.
 assertLocal(url, "NEXT_PUBLIC_SUPABASE_URL");
-
-const options = { auth: { persistSession: false, autoRefreshToken: false } };
 
 /** Seeded IDs (supabase/seed.sql). */
 export const seed = {
@@ -49,11 +46,11 @@ export const seed = {
 } as const;
 
 export function serviceClient(): Db {
-  return createClient<Database>(url, serviceKey, options);
+  return testClient(url, serviceKey);
 }
 
 export function anonClient(): Db {
-  return createClient<Database>(url, anonKey, options);
+  return testClient(url, anonKey);
 }
 
 /**
@@ -68,7 +65,7 @@ export async function signedInClient(email: string): Promise<Db> {
       ]),
     );
     if (rows.rows.length !== 1) throw new Error(`No one user with email ${email}`);
-    return createClient<Database>(url, memberToken(rows.rows[0].id), options);
+    return testClient(url, memberToken(rows.rows[0].id));
   }
   const { data, error } = await serviceClient().auth.admin.generateLink({
     type: "magiclink",

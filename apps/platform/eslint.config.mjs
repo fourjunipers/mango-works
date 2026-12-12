@@ -36,13 +36,6 @@ const onePricer = {
   },
 };
 
-/** Files that still import @supabase/* themselves (docs/PROGRESS.md). */
-const supabaseAllowed = [
-  "scripts/create-line-provider.mjs",
-  "tests/db/helpers.ts",
-  "e2e/shop-settings.ts",
-];
-
 /**
  * Files that may reach a client's `.auth` (Auth admin calls, signing in a
  * test user). Everything else signs in through @mango/db/auth (root
@@ -54,7 +47,6 @@ const authAllowed = [
   "e2e/shop-settings.ts",
   "scripts/seed.mts",
   "scripts/load-bsr-pricing.mts",
-  "scripts/create-line-provider.mjs",
 ];
 
 /**
@@ -63,10 +55,10 @@ const authAllowed = [
  */
 const priceWriterAllowed = ["lib/staff-booking.ts", "lib/order-calls.ts"];
 
-// Next.js rules, Prettier, "never import from another app" or @supabase/*,
-// sign-in only through @mango/db/auth, the price writer's two callers, and
+// Next.js rules, Prettier, "never import from another app", no @supabase/*
+// anywhere (entries.mjs), sign-in only through @mango/db/auth, the price writer's two callers, and
 // one pricer.
 export default defineConfig([
-  ...nextApp("platform", { supabaseAllowed, authAllowed, priceWriterAllowed }),
+  ...nextApp("platform", { authAllowed, priceWriterAllowed }),
   onePricer,
 ]);

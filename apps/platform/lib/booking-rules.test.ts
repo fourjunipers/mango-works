@@ -169,22 +169,22 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
   });
 
   it("answers every refusal of save_booking_rules() in words", () => {
-    expect(bookingRulesErrorKey({ message: "only_owner_or_manager" })).toBe(
+    expect(bookingRulesErrorKey({ code: "42501", message: "only_owner_or_manager" })).toBe(
       "bookingRulesOwnerOrManager",
     );
-    expect(bookingRulesErrorKey({ message: "invalid_rules" })).toBe(
+    expect(bookingRulesErrorKey({ code: "22023", message: "invalid_rules" })).toBe(
       "bookingRulesInvalid",
     );
-    expect(bookingRulesErrorKey({ message: "location_not_found" })).toBe(
+    expect(bookingRulesErrorKey({ code: "P0001", message: "location_not_found" })).toBe(
       "location_not_found",
     );
-    expect(bookingRulesErrorKey({ message: "product_not_found" })).toBe(
+    expect(bookingRulesErrorKey({ code: "P0001", message: "product_not_found" })).toBe(
       "bookingRulesVehicleGone",
     );
-    expect(bookingRulesErrorKey({ message: "not_a_vehicle" })).toBe(
+    expect(bookingRulesErrorKey({ code: "P0001", message: "not_a_vehicle" })).toBe(
       "bookingRulesVehicleGone",
     );
-    expect(bookingRulesErrorKey({ message: "anything else" })).toBe(
+    expect(bookingRulesErrorKey({ code: "P0001", message: "anything else" })).toBe(
       "saveFailed",
     );
     for (const code of ["57014", "55P03"])

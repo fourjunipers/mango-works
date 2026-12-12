@@ -1,14 +1,13 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Dialog, type Page } from "@playwright/test";
-import { createClient } from "@supabase/supabase-js";
+import { untypedPlatformClient } from "@mango/db/testing/clients";
 
 type Db = ReturnType<typeof platformClient>;
 const platformClient = () =>
-  createClient(
+  untypedPlatformClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { db: { schema: "platform" }, auth: { persistSession: false } },
   );
 import { acquireFileLock } from "./file-lock";
 import { demoPassword } from "./helpers";
@@ -199,8 +198,5 @@ export async function chooseDeposit(
 export function serviceDb() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key || process.env.PLAYWRIGHT_BASE_URL) return null;
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
-    db: { schema: "platform" },
-    auth: { persistSession: false },
-  });
+  return untypedPlatformClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key);
 }

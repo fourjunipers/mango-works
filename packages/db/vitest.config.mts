@@ -13,6 +13,8 @@ export default defineConfig({
       "users/**/*.test.mts",
       // The public key set's build step and the key scripts (§8b.9 row 4.1).
       "jwks/**/*.test.mts",
+      // The LINE provider script (step 5.5): its targets and arguments.
+      "scripts/**/*.test.mts",
     ],
     // The served key set needs two app builds: npm run test:jwks-served.
     exclude: ["migrate/**/*.db.test.mts", "jwks/**/*.build.test.mts"],

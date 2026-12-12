@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@mango/db/database.types";
+import type { Db } from "@mango/db/types";
 
 /**
  * Catalog requests waiting for the marketplace admin, oldest first: the ones
@@ -8,7 +7,7 @@ import type { Database } from "@mango/db/database.types";
  * platform's own admin, which also unlinks or relinks that shop's models;
  * deciding it here would skip that.
  */
-export function catalogRequestQueue(db: SupabaseClient<Database>) {
+export function catalogRequestQueue(db: Db) {
   return db
     .from("bike_catalog")
     .select(

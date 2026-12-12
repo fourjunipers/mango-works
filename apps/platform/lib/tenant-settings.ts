@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { constraintNamed, raisedReason } from "./db-errors";
 
 /**
  * Shop settings an owner or manager can edit (SPEC › Built for any country).
@@ -123,19 +124,24 @@ export const CURRENCY_KEYS: readonly string[] = [
   "unit_renewal_costs_tenant_id_currency_fkey",
 ];
 
+/** The shop's own trigger: `raise exception 'currency_locked'` (P0001). */
+export const CURRENCY_LOCKED_REASONS = { currency_locked: ["P0001"] } as const;
+
+const CURRENCY_KEY_CODES = Object.fromEntries(
+  CURRENCY_KEYS.map((key) => [key, "23503"]),
+);
+
 /**
  * Whether saving the shop's settings was refused because its currency is
- * fixed: the shop's own trigger said so, or one of the currency keys did
- * (23503, which names the key).
+ * fixed: the shop's own trigger said so (currency_locked, P0001), or one of
+ * the currency keys did (23503, the key's name in quotes). Read only after
+ * the code (lib/db-errors.ts); the words around the key's name are not read.
  */
 export function isCurrencyLocked(
   error: { code?: string; message?: string } | null | undefined,
 ): boolean {
-  if (!error) return false;
-  if (error.message === "currency_locked") return true;
-  if (error.code !== "23503") return false;
-  const key = /violates foreign key constraint "([^"]+)"/.exec(
-    error.message ?? "",
-  )?.[1];
-  return key !== undefined && CURRENCY_KEYS.includes(key);
+  return (
+    raisedReason(error, CURRENCY_LOCKED_REASONS) !== null ||
+    constraintNamed(error, CURRENCY_KEY_CODES) !== null
+  );
 }
