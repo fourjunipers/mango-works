@@ -684,7 +684,7 @@ describe("only a real change-of-email link changes a LINE user's placeholder", (
     expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
   });
 
-  it("a change link signed with another secret: refused, the placeholder kept", async () => {
+  it("a change link signed with another secret: refused before the route (to the login page), the placeholder kept", async () => {
     const u = await lineUser("forged");
     const res = await follow(
       signed(
@@ -692,7 +692,10 @@ describe("only a real change-of-email link changes a LINE user's placeholder", (
         "not-the-instance-secret",
       ),
     );
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    // Fable's review of 93aeb59: a token our own check can't verify is
+    // refused by the hook, never handed to Better Auth.
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("location") ?? "", BASE).searchParams.get("error")).toBe("email-change");
     expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
   });
 
@@ -869,5 +872,162 @@ describe("a verification link of a user with no password works only in that user
     const res = await post("/sign-in/email", { email, password: PASSWORD });
     expect(res.status).toBe(403);
     expect(res.headers.getSetCookie().filter((c) => !/max-age=0/i.test(c))).toEqual([]);
+  });
+});
+
+// Fable's review of 93aeb59 (Mark's fix, 12 Dec 2026): our check read the
+// token as strict base64url, but Better Auth verifies it with jose, which on
+// Node decodes through atob: a "=" after the signature, or whitespace inside
+// it, still verifies there. Our check returned null, the hook handed the
+// link on, and Better Auth accepted it, so rules 1 and 2 could be stepped
+// round by altering the link. Now a /verify-email token our own check can't
+// verify (missing, not one string, not three strict base64url parts, not
+// HS256, a bad signature, expired, claims that don't parse) is refused by
+// the hook, as rule 1 refuses: before the route runs, nothing changes, no
+// cookie is set, and the browser goes to /login?error=email-change.
+describe("a /verify-email token our own check can't verify is refused before Better Auth sees it", () => {
+  const refused = (res: Response) => {
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("location") ?? "", BASE);
+    expect(to.origin + to.pathname).toBe(`${BASE}/login`);
+    expect(to.searchParams.get("error")).toBe("email-change");
+    expect(res.headers.getSetCookie()).toEqual([]);
+  };
+
+  function signed(claims: Record<string, unknown>, secret = SECRET) {
+    const header = b64url(JSON.stringify({ alg: "HS256" }));
+    const payload = b64url(JSON.stringify({ iat: now(), ...claims }));
+    const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+    return `${header}.${payload}.${sig}`;
+  }
+
+  const lastLink = (to: string) => {
+    const sent = mail.capturedMail().filter((m) => m.to === to).at(-1);
+    if (!sent) throw new Error(`no mail to ${to}`);
+    return sent.url;
+  };
+
+  /** The mailed link with its token replaced by `alter(token)` (already URL-encoded). */
+  const altered = (url: string, alter: (token: string) => string) => {
+    const token = new URL(url).searchParams.get("token")!;
+    expect(url).toContain(`token=${token}`);
+    return url.replace(`token=${token}`, `token=${alter(token)}`);
+  };
+
+  const withEquals = (token: string) => `${token}%3D`;
+  const withSpaceInSignature = (token: string) => {
+    const [h, p, sig] = token.split(".");
+    const half = Math.floor(sig.length / 2);
+    return `${h}.${p}.${sig.slice(0, half)}%20${sig.slice(half)}`;
+  };
+
+  /** Opens `url` signed out, or with the jar's cookies (`inSession`). */
+  async function open(url: string, { inSession = false } = {}) {
+    const saved = new Map(jar);
+    if (!inSession) jar.clear();
+    const response = await auth.handler(
+      new Request(url, { headers: { origin: BASE, cookie: cookieHeader() } }),
+    );
+    jar.clear();
+    for (const [k, v] of saved) jar.set(k, v);
+    return response;
+  }
+
+  /** A verified email-and-password user, signed in, who asked to change to a new address. */
+  async function passwordUserAsking(what: string) {
+    jar.clear();
+    const u = await verifiedUser(what);
+    expect((await post("/sign-in/email", { email: u.email, password: PASSWORD })).status).toBe(200);
+    const target = emailFor(`${what}-target`);
+    expect((await post("/change-email", { newEmail: target, callbackURL: "/" })).status).toBe(200);
+    return { ...u, target };
+  }
+
+  async function unchanged(u: { id: string; email: string; target: string }) {
+    expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: true });
+    expect(await owner(`select 1 from better_auth."user" where email = $1`, [u.target])).toEqual([]);
+  }
+
+  it("rule 1: a real change link with \"=\" added to the token, opened signed out: refused, the address unchanged", async () => {
+    const u = await passwordUserAsking("alteq");
+    const res = await open(altered(lastLink(u.target), withEquals));
+    await unchanged(u);
+    refused(res);
+  });
+
+  it("rule 1: a real change link with a space inside the signature, opened signed out: refused, the address unchanged", async () => {
+    const u = await passwordUserAsking("altsp");
+    const res = await open(altered(lastLink(u.target), withSpaceInSignature));
+    await unchanged(u);
+    refused(res);
+  });
+
+  it("rule 1: a real change link with \"=\" added, opened in another user's session: refused, both unchanged", async () => {
+    const u = await passwordUserAsking("altother");
+    jar.clear();
+    const b = await verifiedUser("altother-b");
+    expect((await post("/sign-in/email", { email: b.email, password: PASSWORD })).status).toBe(200);
+    const res = await open(altered(lastLink(u.target), withEquals), { inSession: true });
+    await unchanged(u);
+    expect(await baUser(b.id)).toEqual({ email: b.email, emailVerified: true });
+    refused(res);
+  });
+
+  it("rule 2: a LINE-only user's verification link with \"=\" added, opened signed out: refused, still unverified", async () => {
+    jar.clear();
+    const email = emailFor("altline");
+    const sub = subFor("altline");
+    const { location } = await providerSignIn("line", lineIdToken({ sub, email, email_verified: true }));
+    expect(location.searchParams.get("error")).toBeNull();
+    const id = (await userOfAccount("line", sub))!;
+    expect(await accountsOf(id)).toEqual(["line"]);
+    expect((await post("/send-verification-email", { email, callbackURL: "/" })).status).toBe(200);
+    const res = await open(altered(lastLink(email), withEquals));
+    expect(await baUser(id)).toEqual({ email, emailVerified: false });
+    refused(res);
+  });
+
+  it("an expired change link, opened in the requester's own session: refused, nothing changed", async () => {
+    const u = await passwordUserAsking("expired");
+    const token = signed({
+      email: u.email,
+      updateTo: u.target,
+      userId: u.id,
+      requestType: "change-email-verification",
+      exp: now() - 60,
+    });
+    refused(await open(`${BASE}/auth/api/verify-email?token=${token}&callbackURL=%2F`, { inSession: true }));
+    await unchanged(u);
+  });
+
+  it("a change link with a bad signature, opened in the requester's own session: refused, nothing changed", async () => {
+    const u = await passwordUserAsking("badsig");
+    const token = signed(
+      { email: u.email, updateTo: u.target, userId: u.id, requestType: "change-email-verification", exp: now() + 3600 },
+      "not-the-instance-secret",
+    );
+    refused(await open(`${BASE}/auth/api/verify-email?token=${token}&callbackURL=%2F`, { inSession: true }));
+    await unchanged(u);
+  });
+
+  it("token=a&token=b (the real token twice), opened in the requester's own session: refused, nothing changed", async () => {
+    const u = await passwordUserAsking("twice");
+    const link = lastLink(u.target);
+    const token = new URL(link).searchParams.get("token")!;
+    refused(await open(link.replace(`token=${token}`, `token=${token}&token=${token}`), { inSession: true }));
+    await unchanged(u);
+  });
+
+  it("no token at all, signed out: refused", async () => {
+    jar.clear();
+    refused(await open(`${BASE}/auth/api/verify-email?callbackURL=%2F`));
+  });
+
+  it("the requester's own session with the link unaltered still changes the address (the accepted case)", async () => {
+    const u = await passwordUserAsking("altown");
+    const res = await open(lastLink(u.target), { inSession: true });
+    expect(res.status).toBeLessThan(400);
+    expect(res.headers.get("location") ?? "").not.toContain("error=");
+    expect(await baUser(u.id)).toEqual({ email: u.target, emailVerified: true });
   });
 });
