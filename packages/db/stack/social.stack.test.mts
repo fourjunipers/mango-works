@@ -182,6 +182,8 @@ const emailFor = (what: string) => `s45-${what}-${tag}@example.test`;
 const subFor = (what: string) => `U${tag}${what.replaceAll(/[^a-z0-9]/gi, "")}`;
 const PASSWORD = "correct horse battery staple";
 const assigned: string[] = [];
+/** The instance's secret: the tests below sign change-of-email links with it. */
+const SECRET = randomBytes(32).toString("hex");
 
 beforeAll(async () => {
   await migrate(stackUrl());
@@ -198,7 +200,7 @@ beforeAll(async () => {
   auth = createInstance(brand, {
     pool,
     checkPool,
-    secret: randomBytes(32).toString("hex"),
+    secret: SECRET,
     mail: mail.captureTransport(),
     providers: { google: GOOGLE, line: LINE },
   });
@@ -636,5 +638,67 @@ describe("a LINE user who has set a real email keeps it", () => {
     await providerSignIn("line", lineIdToken({ sub, email: emailFor("keeps-other") }));
     expect(await baUser(id)).toEqual({ email: real, emailVerified: true });
     expect(await ours(id)).toEqual({ email: real });
+  });
+});
+
+// Better Auth 1.7.28 writes a change of email with the user's OLD
+// emailVerified, so for a user whose address was never verified (a LINE
+// user's placeholder) the instance's user-update hook marks the new address
+// verified, but only for /verify-email with a change-email-verification
+// token it checks again itself (instance.ts, provenByChangeLink). Any other
+// link that would change the address unverified is still refused.
+describe("only a real change-of-email link changes a LINE user's placeholder", () => {
+  function signed(claims: Record<string, unknown>, secret = SECRET) {
+    const header = b64url(JSON.stringify({ alg: "HS256" }));
+    const payload = b64url(JSON.stringify({ iat: now(), exp: now() + 3600, ...claims }));
+    const sig = createHmac("sha256", secret).update(`${header}.${payload}`).digest("base64url");
+    return `${header}.${payload}.${sig}`;
+  }
+
+  async function lineUser(what: string) {
+    const sub = subFor(what);
+    await providerSignIn("line", lineIdToken({ sub }));
+    const id = (await userOfAccount("line", sub))!;
+    return { id, placeholder: `${sub.toLowerCase()}@line.invalid` };
+  }
+
+  const follow = (token: string) =>
+    auth.handler(new Request(`${BASE}/auth/api/verify-email?token=${token}`, { headers: { origin: BASE } }));
+
+  it("a legacy link (no requestType), signed with the instance's secret: refused, the placeholder kept", async () => {
+    const u = await lineUser("legacy");
+    const res = await follow(signed({ email: u.placeholder, updateTo: emailFor("legacy"), userId: u.id }));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
+  });
+
+  it("a change link signed with another secret: refused, the placeholder kept", async () => {
+    const u = await lineUser("forged");
+    const res = await follow(
+      signed(
+        { email: u.placeholder, updateTo: emailFor("forged"), userId: u.id, requestType: "change-email-verification" },
+        "not-the-instance-secret",
+      ),
+    );
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
+  });
+
+  it("a real change link, changed to a placeholder target: refused", async () => {
+    const u = await lineUser("toplaceholder");
+    const res = await follow(
+      signed({ email: u.placeholder, updateTo: "other@line.invalid", userId: u.id, requestType: "change-email-verification" }),
+    );
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
+  });
+
+  it("an update outside /verify-email that leaves the new address unverified: still refused", async () => {
+    const u = await lineUser("direct");
+    const ctx = await auth.$context;
+    await expect(
+      ctx.internalAdapter.updateUser(u.id, { email: emailFor("direct"), emailVerified: false }),
+    ).rejects.toMatchObject({ body: { code: "email_not_verified" } });
+    expect(await baUser(u.id)).toEqual({ email: u.placeholder, emailVerified: false });
   });
 });

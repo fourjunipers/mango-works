@@ -7,6 +7,7 @@ import { cookies, headers } from "next/headers";
 import { checkedSession, type CheckedSession } from "../checked";
 import type { SignInOutcome, SignedInUser } from "../types";
 import { applySetCookies } from "./cookies";
+import { isPlaceholderEmail } from "./placeholder";
 import { betterAuthInstance, signInPools } from "./registry";
 import { syncAdminRoleNow } from "./role-sync";
 
@@ -17,7 +18,7 @@ type BaUser = { id: string; email: string; emailVerified: boolean };
  * `.invalid`: the helper's user has none, as link_user stores null.
  */
 const emailOf = (email: string | null | undefined) =>
-  !email || /(\.|@)invalid$/i.test(email) ? null : email;
+  !email || isPlaceholderEmail(email) ? null : email;
 
 async function setCookies(response: Headers | null | undefined) {
   const jar = await cookies();
