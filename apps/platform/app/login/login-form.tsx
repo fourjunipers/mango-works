@@ -27,7 +27,7 @@ export function LoginForm({
 }: {
   providers: OAuthProvider[];
   next: string;
-  error: "signin" | "link" | null;
+  error: "signin" | "link" | "email-change" | null;
 }) {
   const t = useTranslations("Login");
   const router = useRouter();
@@ -83,7 +83,13 @@ export function LoginForm({
           role="alert"
           className="rounded-md border border-destructive/40 p-3 text-sm"
         >
-          {t(error === "signin" ? "errorSignin" : "errorLink")}
+          {t(
+            error === "signin"
+              ? "errorSignin"
+              : error === "email-change"
+                ? "errorEmailChange"
+                : "errorLink",
+          )}
         </p>
       )}
 

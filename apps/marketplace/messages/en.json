@@ -16,6 +16,7 @@
     "apple": "Continue with Apple",
     "errorSignin": "Sign-in didn't complete. Please try again.",
     "errorLink": "That sign-in link is invalid or has expired. Request a new one below.",
+    "errorEmailChange": "That email-change link works only on the device signed in to the account that asked for the change. Open it there, or ask for the change again.",
     "sent": "Check your email for a sign-in link. It works once and expires in 1 hour.",
     "email": "Email",
     "send": "Email me a sign-in link",

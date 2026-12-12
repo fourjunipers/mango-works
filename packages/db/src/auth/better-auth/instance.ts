@@ -65,7 +65,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { magicLink } from "better-auth/plugins/magic-link";
 import type { Pool } from "pg";
 import { schemaOptions } from "../../../better-auth/schema-options.mts";
@@ -145,7 +145,7 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
       },
     },
     hooks: {
-      before: refusePlaceholderAddresses,
+      before: beforeRoutes(brand.baseURL, deps.secret),
     },
     session: {
       cookieCache: { enabled: true, maxAge: COOKIE_CACHE_SECONDS },
@@ -232,33 +232,70 @@ function provenByChangeLink(
   email: string,
 ): boolean {
   if (ctx?.path !== "/verify-email") return false;
-  const token = (ctx.query as { token?: unknown } | undefined)?.token;
-  if (typeof token !== "string") return false;
+  const claims = verifiedLinkClaims((ctx.query as { token?: unknown } | undefined)?.token, secret);
+  return (
+    claims !== null &&
+    claims.requestType === "change-email-verification" &&
+    typeof claims.updateTo === "string" &&
+    claims.updateTo.toLowerCase() === email.toLowerCase()
+  );
+}
+
+type LinkClaims = { requestType?: unknown; updateTo?: unknown; userId?: unknown };
+
+/**
+ * A /verify-email token's claims, once checked as Better Auth signs it
+ * (HS256 with the instance's secret) and not expired; null otherwise.
+ */
+function verifiedLinkClaims(token: unknown, secret: string): LinkClaims | null {
+  if (typeof token !== "string") return null;
   const parts = token.split(".");
-  if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return false;
+  if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return null;
   try {
     const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as {
       alg?: unknown;
     };
-    if (header.alg !== "HS256") return false;
+    if (header.alg !== "HS256") return null;
     const expected = createHmac("sha256", secret).update(`${parts[0]}.${parts[1]}`).digest();
     const given = Buffer.from(parts[2], "base64url");
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return false;
-    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as LinkClaims & {
       exp?: unknown;
-      requestType?: unknown;
-      updateTo?: unknown;
     };
-    return (
-      typeof claims.exp === "number" &&
-      claims.exp > Date.now() / 1000 &&
-      claims.requestType === "change-email-verification" &&
-      typeof claims.updateTo === "string" &&
-      claims.updateTo.toLowerCase() === email.toLowerCase()
-    );
+    if (typeof claims.exp !== "number" || claims.exp <= Date.now() / 1000) return null;
+    return claims;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Where a refused change-of-email link sends the browser (rule 1). */
+export const EMAIL_CHANGE_REFUSED_PATH = "/login?error=email-change";
+
+/**
+ * Rule 1 (Mark, 12 Dec 2026; Fable's 4.5 note B): a /verify-email link that
+ * changes an address (its token names updateTo, whatever its requestType) is
+ * accepted only in a signed-in session of the user who asked for the change
+ * (the token's userId). Signed out, or signed in as anyone else, it is
+ * refused before Better Auth's route runs: nothing changes, no cookie is
+ * set, and the browser goes to the app's login page, which says to open the
+ * link on the device signed in to that account or to ask again. Better Auth
+ * 1.7.28 itself refused only another user's session, and accepted none: the
+ * owner of the new address, following the mail signed out, would have made
+ * the requester's account that verified address. A token that does not
+ * check is left to Better Auth, which refuses it.
+ */
+function changeLinkNeedsRequester(baseURL: string, secret: string) {
+  return async (ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0]) => {
+    if (ctx.path !== "/verify-email") return;
+    const claims = verifiedLinkClaims((ctx.query as { token?: unknown } | undefined)?.token, secret);
+    if (!claims || claims.updateTo === undefined) return;
+    // A change of email is one of the actions that always asks the database
+    // (§8b.5): the cookie cache is skipped.
+    const session = await getSessionFromCtx(ctx, { disableCookieCache: true }).catch(() => null);
+    if (session && typeof claims.userId === "string" && session.user.id === claims.userId) return;
+    throw ctx.redirect(new URL(EMAIL_CHANGE_REFUSED_PATH, baseURL).toString());
+  };
 }
 
 /**
@@ -274,7 +311,7 @@ const ADDRESS_FIELD: Record<string, "email" | "newEmail"> = {
   "/change-email": "newEmail",
 };
 
-const refusePlaceholderAddresses = createAuthMiddleware(async (ctx) => {
+function refusePlaceholderAddresses(ctx: { path: string; body?: unknown }) {
   const field = ADDRESS_FIELD[ctx.path];
   if (!field) return;
   const value = (ctx.body as Record<string, unknown> | undefined)?.[field];
@@ -283,7 +320,16 @@ const refusePlaceholderAddresses = createAuthMiddleware(async (ctx) => {
       code: "placeholder_email",
       message: "This address cannot be used.",
     });
-});
+}
+
+/** The instance's one before-hook: both checks, in this order. */
+function beforeRoutes(baseURL: string, secret: string) {
+  const changeLink = changeLinkNeedsRequester(baseURL, secret);
+  return createAuthMiddleware(async (ctx) => {
+    refusePlaceholderAddresses(ctx);
+    await changeLink(ctx);
+  });
+}
 
 /** Where an email sign-in link lands: the app's own route, which the helper finishes. */
 export const EMAIL_LINK_PATH = "/auth/confirm";

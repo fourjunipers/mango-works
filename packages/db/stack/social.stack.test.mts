@@ -668,8 +668,14 @@ describe("only a real change-of-email link changes a LINE user's placeholder", (
     return { id, placeholder: `${sub.toLowerCase()}@line.invalid` };
   }
 
+  // Followed in the LINE user's own session (rule 1 refuses any other first,
+  // so these reach the user-update hook they test).
   const follow = (token: string) =>
-    auth.handler(new Request(`${BASE}/auth/api/verify-email?token=${token}`, { headers: { origin: BASE } }));
+    auth.handler(
+      new Request(`${BASE}/auth/api/verify-email?token=${token}`, {
+        headers: { origin: BASE, cookie: cookieHeader() },
+      }),
+    );
 
   it("a legacy link (no requestType), signed with the instance's secret: refused, the placeholder kept", async () => {
     const u = await lineUser("legacy");
@@ -735,7 +741,10 @@ describe("a change-of-email link works only in the requester's own session (rule
     const to = new URL(res.headers.get("location") ?? "", BASE);
     expect(to.origin + to.pathname).toBe(`${BASE}/login`);
     expect(to.searchParams.get("error")).toBe("email-change");
-    expect(res.headers.getSetCookie().filter((c) => !/max-age=0/i.test(c))).toEqual([]);
+    // No session is made or changed: at most the signed-in user's own
+    // cookie cache is refreshed (the hook reads that session fresh).
+    const set = res.headers.getSetCookie().filter((c) => !/max-age=0/i.test(c));
+    expect(set.map((c) => c.split("=")[0]).filter((n) => !n.endsWith(".session_data"))).toEqual([]);
   };
 
   it("followed signed out (the owner of the new address on another device): refused, the requester unchanged", async () => {

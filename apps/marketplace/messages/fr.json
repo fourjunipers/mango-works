@@ -16,6 +16,7 @@
     "apple": "Continuer avec Apple",
     "errorSignin": "La connexion n'a pas abouti. Veuillez réessayer.",
     "errorLink": "Ce lien de connexion est invalide ou a expiré. Demandez-en un nouveau ci-dessous.",
+    "errorEmailChange": "Ce lien de changement d'adresse e-mail ne fonctionne que sur l'appareil connecté au compte qui a demandé le changement. Ouvrez-le sur cet appareil ou redemandez le changement.",
     "sent": "Consultez vos e-mails : nous vous avons envoyé un lien de connexion. Il ne fonctionne qu'une fois et expire au bout d'une heure.",
     "email": "E-mail",
     "send": "Recevoir un lien de connexion par e-mail",

@@ -16,10 +16,13 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const next = safeNextPath(
     typeof params.next === "string" ? params.next : null,
   );
-  if (await getUser()) redirect(next);
+  const error = typeof params.error === "string" ? params.error : null;
+  // A refused email-change link (Neon step 4.7, rule 1) lands here from any
+  // browser, signed in to another account too, so the message is shown
+  // whoever is signed in.
+  if (error !== "email-change" && (await getUser())) redirect(next);
 
   const t = await getTranslations("Login");
-  const error = typeof params.error === "string" ? params.error : null;
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-sm flex-col justify-center gap-6 px-4 py-10">
@@ -32,7 +35,11 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       <LoginForm
         providers={enabledProviders()}
         next={next}
-        error={error === "signin" || error === "link" ? error : null}
+        error={
+          error === "signin" || error === "link" || error === "email-change"
+            ? error
+            : null
+        }
       />
     </main>
   );
