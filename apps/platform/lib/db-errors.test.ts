@@ -66,7 +66,14 @@ const migrations = (): SqlText[] =>
     .sort()
     .map((f) => ({ file: f, sql: readFileSync(join(MIGRATIONS, f), "utf8").replace(/--[^\n]*/g, "") }));
 
-/** Every `raise exception` in the migrations, with the message's reasons resolved. */
+/**
+ * Every raise at the exception level in the migrations (`raise exception`,
+ * and a plain `raise`, whose default level is exception), with the
+ * message's reasons resolved. A bare `raise;` re-raises the error its
+ * handler caught and adds no message of its own. Any other spelling
+ * (`raise using message =`, `raise sqlstate`, a condition name) fails the
+ * count, so the scan is taught it before it can pass.
+ */
 function scanRaises(texts: SqlText[] = migrations()) {
   const whole = new Map<string, Set<string>>(); // message → codes
   const others: Raise[] = []; // templates and literals, as written
@@ -76,9 +83,9 @@ function scanRaises(texts: SqlText[] = migrations()) {
     whole.set(message, (whole.get(message) ?? new Set()).add(code));
 
   for (const { file, sql } of texts) {
-    const total = (sql.match(/raise\s+exception\b/gi) ?? []).length;
-    let seen = 0;
-    for (const m of sql.matchAll(/raise\s+exception\s+'((?:[^']|'')*)'([^;]*);/gi)) {
+    const total = (sql.match(/\braise\b(?!\s+(?:notice|warning|info|log|debug)\b)/gi) ?? []).length;
+    let seen = (sql.match(/\braise\s*;/gi) ?? []).length;
+    for (const m of sql.matchAll(/\braise\s+(?:exception\s+)?'((?:[^']|'')*)'([^;]*);/gi)) {
       seen++;
       const literal = m[1].replace(/''/g, "'");
       const code = /errcode\s*=\s*'(\w+)'/i.exec(m[2])?.[1] ?? "P0001";
