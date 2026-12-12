@@ -84,6 +84,17 @@ function sources(check) {
       node.callee.type === "Identifier" &&
       node.callee.name === "require" &&
       check(node, sourceText(node.arguments[0])),
+    // TypeScript's own: a type through import("…") (its string is
+    // `source` in newer typescript-eslint, a TSLiteralType `argument` in
+    // older), and `import x = require("…")`.
+    TSImportType: (node) =>
+      check(
+        node,
+        sourceText(node.source ?? node.argument?.literal ?? node.argument),
+      ),
+    TSImportEqualsDeclaration: (node) =>
+      node.moduleReference.type === "TSExternalModuleReference" &&
+      check(node, sourceText(node.moduleReference.expression)),
   };
 }
 
