@@ -7,7 +7,8 @@
  *
  * Every value comes from the stack itself: the switch, MW_DATA_API_URL and
  * the signing key from dataPathEnv() (the stack's throwaway key A, which its
- * PostgREST trusts), Better Auth's
+ * PostgREST trusts), MW_JWKS the stack's public set (servedKeySetEnv(),
+ * which the prebuild requires beside the key), Better Auth's
  * database address as better_auth_login on the stack, a new random
  * MW_BETTER_AUTH_SECRET per bring-up, MW_SITE_URL the origin the app is
  * served on, and sign-in mail captured (MW_SIGN_IN_EMAIL=capture). No hosted
@@ -34,7 +35,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { dataPathEnv } from "./data-path-env.mts";
+import { dataPathEnv, servedKeySetEnv } from "./data-path-env.mts";
 import { newStack } from "./stack.mts";
 
 export type BuiltAppName = "platform" | "marketplace";
@@ -107,6 +108,9 @@ export function builtAppEnv(
     // The switch on, the Data API's address (the pass-through proxy under
     // /rest/v1) and the stack's key A as the site's signing key.
     ...dataPathEnv(env),
+    // The stack's public set, which the prebuild writes and the app serves
+    // (it refuses a signing key without it).
+    ...servedKeySetEnv(env),
     MW_BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     MW_BETTER_AUTH_DATABASE_URL: betterAuthAddress(env),
     MW_SIGN_IN_EMAIL: "capture",
