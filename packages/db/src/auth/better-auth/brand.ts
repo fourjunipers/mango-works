@@ -84,17 +84,24 @@ export function siteAddress(env: NodeJS.ProcessEnv = process.env): string {
   return url.origin;
 }
 
-/** Checks what an app registers: the cookie prefix and the sender. */
+/**
+ * Checks what an app registers: the cookie prefix, a constant in the app's
+ * code. Not the sender: an app reads it from EMAIL_FROM when its brand
+ * module loads, which its proxy and instrumentation do with the switch off,
+ * so it is checked only when the instance is built (checkBrand; step 4.5,
+ * carried from Fable's review of 4.4).
+ */
 export function checkAppBrand<T extends AppSignInBrand>(brand: T): T {
   if (!/^[a-z0-9-]{1,40}$/.test(brand.cookiePrefix))
     throw new Error("SignInBrand.cookiePrefix must match [a-z0-9-]{1,40}");
-  if (!brand.from.includes("@"))
-    throw new Error("SignInBrand.from must hold an address");
   return brand;
 }
 
+/** Checks the whole brand when the instance is built (the switch on). */
 export function checkBrand(brand: SignInBrand): SignInBrand {
   checkAppBrand(brand);
+  if (typeof brand.from !== "string" || !brand.from.includes("@"))
+    throw new Error("SignInBrand.from must hold an address");
   let origin: string;
   try {
     origin = new URL(brand.baseURL).origin;

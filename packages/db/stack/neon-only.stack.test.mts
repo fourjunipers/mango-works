@@ -455,3 +455,120 @@ describe("step 4.4's Neon-only step (sync_admin_role, fix 3e)", () => {
     ).toMatch(/better_auth_login may execute/);
   });
 });
+
+// Step 4.5's Neon-only step (20261225000200), carried from Fable's review of
+// step 4.4: a tighter end check of better_auth_login, and nothing granted.
+//   - Each of select, insert, update and delete is checked separately on
+//     each of Better Auth's tables: the earlier checks asked
+//     has_table_privilege(..., 'select, insert, update, delete'), which is
+//     true when ANY one is held, so a table with SELECT only passed.
+//   - Better Auth's tables are exactly account, session, user and
+//     verification: a fifth relation in schema better_auth fails, and so
+//     does one of the four missing.
+//   - No pg_default_acl entry made by better_auth_login (FOR ROLE) or naming
+//     it as a grantee.
+//   - The role's attributes as bootstrap.sql sets them: login, noinherit, and
+//     no superuser, createrole, createdb, replication or bypassrls.
+describe("step 4.5's Neon-only end check (Fable's review of 4.4)", () => {
+  const STEP = "supabase/neon-only/20261225000200_platform_better_auth_login_end_check.sql";
+  const step = () => readFileSync(join(REPO, STEP), "utf8");
+  const step44 = () =>
+    readFileSync(
+      join(REPO, "supabase/neon-only/20261223000200_platform_better_auth_role_sync_grant.sql"),
+      "utf8",
+    );
+
+  const runAfter = (before: string, sql = step) =>
+    withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(before);
+        await c.query(sql());
+        return "";
+      } catch (e) {
+        return (e as Error).message;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+
+  it("is recorded as applied from supabase/neon-only", async () => {
+    expect(
+      await query(
+        db.url,
+        "select folder from migration_history.applied where version = '20261225000200'",
+      ),
+    ).toEqual([{ folder: "neon-only" }]);
+  });
+
+  it("passes as the stack stands (and may run again)", async () => {
+    expect(await runAfter("select 1")).toBe("");
+  });
+
+  it("refuses a table with SELECT only, which step 4.4's check let through", async () => {
+    const selectOnly =
+      "revoke insert, update, delete on better_auth.verification from better_auth_login";
+    expect(await runAfter(selectOnly, step44)).toBe("");
+    expect(await runAfter(selectOnly)).toMatch(
+      /better_auth_login lacks delete on better_auth\.verification, insert on better_auth\.verification, update on better_auth\.verification/,
+    );
+  });
+
+  for (const table of ["account", "session", "user", "verification"])
+    for (const right of ["select", "insert", "update", "delete"])
+      it(`refuses better_auth_login without ${right} on ${table}`, async () => {
+        expect(
+          await runAfter(`revoke ${right} on better_auth."${table}" from better_auth_login`),
+        ).toMatch(new RegExp(`lacks ${right} on better_auth\\.${table}`));
+      });
+
+  for (const right of ["truncate", "references", "trigger", "maintain"])
+    it(`refuses better_auth_login holding ${right} on a Better Auth table`, async () => {
+      expect(
+        await runAfter(`grant ${right} on better_auth.session to better_auth_login`),
+      ).toMatch(/better_auth_login holds (truncate|references|trigger|maintain) on better_auth\.session/);
+    });
+
+  it("refuses a fifth table in better_auth, even with exactly the four rights", async () => {
+    expect(
+      await runAfter(`
+        create table better_auth.zz_fifth (id uuid primary key);
+        grant select, insert, update, delete on better_auth.zz_fifth to better_auth_login;`),
+    ).toMatch(/Better Auth's tables are not exactly account, session, user, verification/);
+  });
+
+  it("refuses a view in better_auth too", async () => {
+    expect(
+      await runAfter("create view better_auth.zz_view as select 1 as one"),
+    ).toMatch(/Better Auth's tables are not exactly/);
+  });
+
+  it("refuses one of the four missing (renamed)", async () => {
+    expect(
+      await runAfter("alter table better_auth.verification rename to zz_verification"),
+    ).toMatch(/Better Auth's tables are not exactly/);
+  });
+
+  it("refuses a default-privileges entry made by better_auth_login (FOR ROLE)", async () => {
+    expect(
+      await runAfter(
+        "alter default privileges for role better_auth_login in schema better_auth grant select on tables to anon",
+      ),
+    ).toMatch(/default privileges made by or naming better_auth_login/);
+  });
+
+  it("refuses a default-privileges entry naming better_auth_login as a grantee", async () => {
+    expect(
+      await runAfter(
+        "alter default privileges in schema platform grant select on tables to better_auth_login",
+      ),
+    ).toMatch(/default privileges made by or naming better_auth_login/);
+  });
+
+  for (const attribute of ["superuser", "createrole", "createdb", "replication", "bypassrls", "inherit", "nologin"])
+    it(`refuses better_auth_login with ${attribute}`, async () => {
+      expect(await runAfter(`alter role better_auth_login ${attribute}`)).toMatch(
+        /better_auth_login's attributes are not bootstrap\.sql's/,
+      );
+    });
+});

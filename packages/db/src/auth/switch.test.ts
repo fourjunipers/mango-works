@@ -179,6 +179,7 @@ describe("the switch on (better-auth)", () => {
       provider: "google",
       callbackURL: "http://x.test/auth/callback?next=%2Fa",
       newUserCallbackURL: "http://x.test/auth/callback?next=%2Fa",
+      errorCallbackURL: "http://x.test/auth/callback?next=%2Fa",
       disableRedirect: true,
     });
   });

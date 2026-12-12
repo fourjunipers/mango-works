@@ -83,13 +83,17 @@ export async function signInWithProvider(
   options: { redirectTo: string; queryParams?: Record<string, string> },
 ): Promise<void> {
   if (onBetterAuth()) {
-    // Providers are configured in step 4.5; Better Auth answers with the
-    // provider's address, and the browser goes there.
+    // Better Auth answers with the provider's address, and the browser goes
+    // there; the provider comes back to Better Auth's callback
+    // (/auth/api/callback/<provider>), which sends the browser on.
     const response = await postToBetterAuth("/sign-in/social", {
       provider,
       callbackURL: options.redirectTo,
       // A new user lands on the same route (C4 item 4).
       newUserCallbackURL: options.redirectTo,
+      // So does a refusal, with ?error= (step 4.5): completeProviderSignIn
+      // reads it as a failed sign-in.
+      errorCallbackURL: options.redirectTo,
       disableRedirect: true,
       ...(options.queryParams && { additionalParams: options.queryParams }),
     });
