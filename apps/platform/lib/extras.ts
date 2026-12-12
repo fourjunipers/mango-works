@@ -1,4 +1,5 @@
 import { parseWholeInRange } from "./number-input";
+import { raisedReason } from "./db-errors";
 import { isTryAgain } from "./try-again";
 
 /**
@@ -195,6 +196,28 @@ export function shopWideState(
 }
 
 /**
+ * save_product_extras()'s raised reasons, each under its code (read only
+ * after the code: lib/db-errors.ts).
+ */
+export const EXTRAS_REASONS = {
+  only_owner_or_manager: ["42501"],
+  invalid_extras: ["22023"],
+  product_not_found: ["P0001"],
+  extra_not_found: ["P0001"],
+  not_a_vehicle: ["P0001", "22023"],
+  not_an_extra: ["22023"],
+} as const;
+
+const EXTRAS_KEYS: Record<keyof typeof EXTRAS_REASONS, string> = {
+  only_owner_or_manager: "extrasOnlyOwnerOrManager",
+  invalid_extras: "extrasInvalid",
+  product_not_found: "extrasProductNotFound",
+  extra_not_found: "extrasExtraNotFound",
+  not_a_vehicle: "extrasProductNotFound",
+  not_an_extra: "extrasExtraNotFound",
+};
+
+/**
  * save_product_extras()'s refusal as a FormErrors key. A lock that could
  * not be had in time (55P03, or the API's 57014) is "try again": nothing
  * was written (lib/try-again.ts).
@@ -203,17 +226,8 @@ export function extrasErrorKey(
   error: { code?: string; message?: string } | null | undefined,
 ): string {
   if (isTryAgain(error)) return "extrasTryAgain";
-  const message = error?.message ?? "";
-  const known: Record<string, string> = {
-    only_owner_or_manager: "extrasOnlyOwnerOrManager",
-    invalid_extras: "extrasInvalid",
-    product_not_found: "extrasProductNotFound",
-    extra_not_found: "extrasExtraNotFound",
-    not_a_vehicle: "extrasProductNotFound",
-    not_an_extra: "extrasExtraNotFound",
-  };
-  for (const [code, key] of Object.entries(known))
-    if (message.includes(code)) return key;
+  const reason = raisedReason(error, EXTRAS_REASONS);
+  if (reason) return EXTRAS_KEYS[reason];
   if (error?.code === "42501") return "extrasOnlyOwnerOrManager";
   return "saveFailed";
 }

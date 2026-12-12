@@ -460,7 +460,12 @@ describe("refusals and wording", () => {
       expect(en.FormErrors[key as "units_blocked"], raised).toBeTruthy();
       expect(th.FormErrors[key as "units_blocked"], raised).toBeTruthy();
     }
-    expect(dbErrorKey({ code: "23505", message: "units_label_idx" })).toBe(
+    expect(
+      dbErrorKey({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "units_label_idx"',
+      }),
+    ).toBe(
       "labelExists",
     );
     // A role the database turns away reads as "You can't make that change."

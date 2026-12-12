@@ -18,6 +18,7 @@ import {
   type CouponInputs,
 } from "./coupons";
 import {
+  COUPON_SAVE_REASON_CODES,
   COUPON_SAVE_REASONS,
   saveCoupon,
   type CouponSaveDb,
@@ -811,10 +812,12 @@ describe("saveCoupon(): the answers of platform.save_coupon()", () => {
       "coupon_not_found",
       "product_not_found",
     ]);
+    // Each under the code save_coupon() raises it with (Neon step 5.5).
     for (const reason of COUPON_SAVE_REASONS) {
+      const code = COUPON_SAVE_REASON_CODES[reason][0];
       expect(
         await saveCoupon(
-          db({ data: null, error: { code: "P0001", message: reason } }).client,
+          db({ data: null, error: { code, message: reason } }).client,
           TENANT,
           {},
         ),
