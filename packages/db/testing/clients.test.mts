@@ -6,7 +6,11 @@
  * caller's own fetch when one is given.
  */
 import { describe, expect, it } from "vitest";
-import { testClient, testPlatformClient } from "./clients.mts";
+import {
+  testClient,
+  testPlatformClient,
+  untypedPlatformClient,
+} from "./clients.mts";
 
 function recorder() {
   const calls: { url: string; headers: Headers }[] = [];
@@ -30,7 +34,7 @@ describe("testing clients", () => {
     expect(calls[0].url).toBe("http://127.0.0.1:54321/rest/v1/profiles?select=id");
     expect(calls[0].headers.get("apikey")).toBe("key-one");
     expect(calls[0].headers.get("authorization")).toBe("Bearer key-one");
-    expect(calls[0].headers.get("accept-profile")).toBeNull();
+    expect(calls[0].headers.get("accept-profile")).toBe("public");
   });
 
   it("testPlatformClient: the platform schema", async () => {
@@ -40,6 +44,16 @@ describe("testing clients", () => {
     expect(calls[0].url).toBe("http://127.0.0.1:54321/rest/v1/tenants?select=id");
     expect(calls[0].headers.get("accept-profile")).toBe("platform");
     expect(calls[0].headers.get("authorization")).toBe("Bearer key-two");
+  });
+
+  it("untypedPlatformClient: the platform schema, the key as bearer", async () => {
+    const { calls, fetch } = recorder();
+    await untypedPlatformClient("http://127.0.0.1:54321", "key-three", { fetch })
+      .from("any_table")
+      .select("id");
+    expect(calls[0].url).toBe("http://127.0.0.1:54321/rest/v1/any_table?select=id");
+    expect(calls[0].headers.get("accept-profile")).toBe("platform");
+    expect(calls[0].headers.get("authorization")).toBe("Bearer key-three");
   });
 
   it("an RPC goes through the caller's fetch too", async () => {
@@ -65,7 +79,7 @@ describe("testing clients", () => {
     try {
       const { fetch } = recorder();
       await testClient("http://127.0.0.1:54321", "k", { fetch })
-        .from("x")
+        .from("profiles")
         .select();
       expect(stored).toEqual([]);
     } finally {

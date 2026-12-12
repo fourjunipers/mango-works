@@ -24,8 +24,10 @@
     "./script": "./src/script.ts",
     "./server": "./src/server.ts",
     "./storage": "./src/storage.ts",
+    "./types": "./src/types.ts",
     "./signer": "./src/signer/index.ts",
     "./testing": "./testing/stack.mts",
+    "./testing/clients": "./testing/clients.mts",
     "./testing/sign-in-users": "./testing/sign-in-users.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts",
     "./testing/built-app": "./testing/built-app.mts"
