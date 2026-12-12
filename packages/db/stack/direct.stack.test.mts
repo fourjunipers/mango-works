@@ -271,44 +271,53 @@ describe("runAs(): after the callback the pooled connection is the owner's again
 
 // The statement filter is a guard, not a boundary: a DO block's own text is
 // dollar-quoted, so what it executes is never read. A session-level role or
-// claims set inside one outlives the commit, while the check before the
-// commit still passes (a `set local` put back on top). The entry reads the
-// connection again after the commit and after a rollback, and destroys one
-// that is not its login role with no claims.
-describe("runAs(): a callback that leaves something for the session", () => {
-  async function leaves(statement: string) {
+// claims set inside one would outlive the commit while the check before it
+// passes (a `set local` put back on top). On Neon the address is pooled
+// (PgBouncer, transaction mode): a read after the commit may run on another
+// server backend, so the entry sets the session's role and claims back
+// inside the transaction, on the backend that ran it, and reads them there
+// before the commit. The local stack has no pooler: the same backend
+// (pg_backend_pid) is read after.
+describe("runAs(): a callback that sets something for the session", () => {
+  async function putBack(statement: string) {
     const pool = ownerPool(1);
     const before = await probe(pool);
-    await expect(
-      runAs(pool, "service_role", async (c) => {
-        await c.query(statement);
-        return who(c);
-      }),
-    ).rejects.toMatchObject({
-      code: "connection_not_clean",
-      message: "direct: connection_not_clean",
+    const inside = await runAs(pool, "service_role", async (c) => {
+      await c.query(statement);
+      return who(c);
     });
-    // The next transaction on the same pool: a new connection, the owner's,
+    // The check before the commit passed: the local role is service_role.
+    expect(inside).toMatchObject({ who: "service_role", pid: before.pid });
+    // Committed, and the backend that ran it is the login role again, with
     // no claims.
-    const after = await probe(pool);
-    expect(after).toMatchObject({ who: OWNER, claims: "" });
-    expect(after.pid).not.toBe(before.pid);
+    expect(await probe(pool)).toEqual({
+      who: OWNER,
+      claims: "",
+      pid: before.pid,
+    });
     const next = await runAs(pool, "service_role", (c) => who(c));
     expect(next).toMatchObject({
       who: "service_role",
       login: OWNER,
       claims: '{"role":"service_role"}',
+      pid: before.pid,
     });
   }
 
-  it("a session-level role set inside a DO block, a local service_role on top: connection_not_clean, the connection destroyed", async () => {
-    await leaves(
+  it("set_config('role', 'authenticated', false) inside a DO block, service_role put back locally: committed, the backend the owner's again", async () => {
+    await putBack(
+      "do $$ begin perform set_config('role', 'authenticated', false); perform set_config('role', 'service_role', true); end $$",
+    );
+  });
+
+  it("a session-level role set inside a DO block, a local service_role on top: committed, the backend the owner's again", async () => {
+    await putBack(
       "do $$ begin execute 'set session role authenticated'; execute 'set local role service_role'; end $$",
     );
   });
 
-  it("session-level claims set inside a DO block, the constant put back locally: connection_not_clean, the connection destroyed", async () => {
-    await leaves(
+  it("session-level claims set inside a DO block, the constant put back locally: committed, no claims left", async () => {
+    await putBack(
       `do $$ begin execute 'set session request.jwt.claims = ''{"role":"anon"}'''; execute 'set local request.jwt.claims = ''{"role":"service_role"}'''; end $$`,
     );
   });
