@@ -125,7 +125,17 @@ describe("its definition and grants", () => {
       where p.oid = 'public.request_settings()'::regprocedure;
     `);
     expect(failed).toBe("");
-    expect(out).toBe('true s search_path="" jsonb []');
+    expect(out).toBe('true s search_path="",lock_timeout=6s jsonb []');
+  });
+
+  it("sets lock_timeout=6s, as every function does, even one that locks nothing", () => {
+    const { out, failed } = sql(`
+      select 'lock_timeout=6s' = any (coalesce(p.proconfig, '{}'))
+      from pg_proc p
+      where p.oid = 'public.request_settings()'::regprocedure;
+    `);
+    expect(failed).toBe("");
+    expect(out).toBe("t");
   });
 
   it("anon, authenticated and service_role may execute it; PUBLIC may not", () => {
