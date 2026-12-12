@@ -1426,7 +1426,7 @@ describe("Neon step 4.2: Better Auth's tables and the three user functions (2026
 });
 
 describe("Neon step 5.1: public.request_settings() (20261224000100)", () => {
-  it("anon, authenticated and service_role may execute it, by name; PUBLIC may not; it runs as its owner with the search path pinned, and is stable", () => {
+  it("anon, authenticated and service_role may execute it, by name; PUBLIC may not; it runs as its owner with the search path and lock timeout pinned, and is stable", () => {
     const rows = lines(`
       select n.nspname || '.' || p.proname || ' '
         || has_function_privilege('anon', p.oid, 'execute') || ' '
@@ -1441,7 +1441,7 @@ describe("Neon step 5.1: public.request_settings() (20261224000100)", () => {
     `);
     expect(rows).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
-      'public.request_settings true true true false | true s search_path=""',
+      'public.request_settings true true true false | true s search_path="",lock_timeout=6s',
     ]);
   });
 
