@@ -184,6 +184,7 @@ export async function runCli(
         out.error(`remove-user: refused (${result.code}); nothing was changed`);
         return 1;
     }
+    return 1;
   } finally {
     await client.end?.().catch(() => undefined);
   }
