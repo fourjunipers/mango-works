@@ -26,7 +26,7 @@
  * would the real one.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { checkedTestSession, dataPathEnv } from "@mango/db/testing";
+import { dataPathEnv } from "@mango/db/testing";
 import {
   planStaffBooking,
   bookAsStaff,
@@ -83,7 +83,9 @@ let week = 0;
 const booking = (code: string | null, from: number): StaffBooking => ({
   channel: "walk_in",
   locationId: shop.locationId,
-  lines: [{ productId: bike.id, start: at(from), end: at(from + 2), quantity: 1 }],
+  lines: [
+    { productId: bike.id, start: at(from), end: at(from + 2), quantity: 1 },
+  ],
   couponCode: code,
   customerId,
 });
@@ -105,13 +107,19 @@ async function draftWithCoupon() {
   const from = 7 * ++week;
   const plan = await planStaffBooking(db, shop.id, booking(code, from));
   if (!plan.ok || !plan.couponUse) throw new Error(JSON.stringify(plan));
-  const draft = await bookAsStaff(db, shop.id, { ...booking(null, from), draft: true });
+  const draft = await bookAsStaff(db, shop.id, {
+    ...booking(null, from),
+    draft: true,
+  });
   if (!draft.ok) throw new Error(JSON.stringify(draft));
   return { orderId: draft.booking_id, coupon: plan.couponUse };
 }
 
 /** reserve_order() as New order's path makes it: staffCaller() with the real writer. */
-const reserveNow = (orderId: string, coupon: { couponId: string; amount: bigint }) =>
+const reserveNow = (
+  orderId: string,
+  coupon: { couponId: string; amount: bigint },
+) =>
   reserveDraft(
     staffCaller(shop.members.staff.db as unknown as StaffDb),
     shop.id,
@@ -119,20 +127,32 @@ const reserveNow = (orderId: string, coupon: { couponId: string; amount: bigint 
     { coupon },
   );
 
-/** What the real writer itself hands back for the same call (the database's own answer). */
-async function rawReserve(orderId: string, coupon: { couponId: string; amount: bigint }) {
-  const { createPriceWriter } = await import("@mango/db/price-writer");
-  return (await createPriceWriter()).rpc("reserve_order", {
-    p_tenant_id: shop.id,
-    p_order_id: orderId,
-    p_request: { coupon: { coupon_id: coupon.couponId, amount: String(coupon.amount) } },
-  });
+/**
+ * What the real writer itself hands back for the same call (the database's
+ * own answer), through staffCaller(): only the two library files may import
+ * the factory (mango-entries/price-writer-only).
+ */
+async function rawReserve(
+  orderId: string,
+  coupon: { couponId: string; amount: bigint },
+) {
+  return staffCaller(shop.members.staff.db as unknown as StaffDb).rpc(
+    "reserve_order",
+    {
+      p_tenant_id: shop.id,
+      p_order_id: orderId,
+      p_request: {
+        coupon: { coupon_id: coupon.couponId, amount: String(coupon.amount) },
+      },
+    },
+  );
 }
 
 let code: string;
 
 beforeAll(async () => {
-  if (NEW_STACK) for (const [k, v] of Object.entries(dataPathEnv())) vi.stubEnv(k, v);
+  if (NEW_STACK)
+    for (const [k, v] of Object.entries(dataPathEnv())) vi.stubEnv(k, v);
   shop = await createTenant("price-writer-factory");
   state.userId = shop.members.staff.id;
   state.ownClient = shop.members.staff.db;
@@ -140,22 +160,32 @@ beforeAll(async () => {
   const service = serviceClient();
   const { data: product } = await service
     .from("products")
-    .insert({ tenant_id: shop.id, name: `PW ${tag}`, vehicle_type: "motorbike" })
+    .insert({
+      tenant_id: shop.id,
+      name: `PW ${tag}`,
+      vehicle_type: "motorbike",
+    })
     .select("id")
     .throwOnError();
   bike = { id: product![0].id };
   await service
     .from("units")
-    .insert([1, 2].map((n) => ({
-      tenant_id: shop.id,
-      product_id: bike.id,
-      location_id: shop.locationId,
-      plate: `PW-${tag}-${n}`,
-    })))
+    .insert(
+      [1, 2].map((n) => ({
+        tenant_id: shop.id,
+        product_id: bike.id,
+        location_id: shop.locationId,
+        plate: `PW-${tag}-${n}`,
+      })),
+    )
     .throwOnError();
   const priced = await owner.rpc("save_product_pricing", {
     p_product_id: bike.id,
-    p_settings: { pricing_method: "per_period", price_amount: 30_000, price_period: "day" } as never,
+    p_settings: {
+      pricing_method: "per_period",
+      price_amount: 30_000,
+      price_period: "day",
+    } as never,
   });
   if (priced.error) throw priced.error;
   const enabled = await owner.rpc("save_pricing_settings", {
@@ -186,11 +216,6 @@ afterAll(async () => {
 
 describe("reserve_order() with a coupon through the real price writer", () => {
   it("runs as the staff member: platform_server on the new stack, their own token on Supabase", async () => {
-    const { createPriceWriter } = await import("@mango/db/price-writer");
-    // request_settings() is not one of the 14: the writer refuses it, sending nothing.
-    await expect(
-      (await createPriceWriter()).rpc("request_settings" as never, {}),
-    ).rejects.toThrow(/not one of the 14/);
     // What the database saw, from the audit of a real reserve: the order's
     // events name the staff member as the actor.
     const d = await draftWithCoupon();
@@ -264,7 +289,8 @@ describe("reserve_order() with a coupon through the real price writer", () => {
         // function catches is its own answer, passed on as it is.
         const answer = await reserveNow(d.orderId, d.coupon);
         expect(answer).toMatchObject({ ok: false, reason: "try_again" });
-        if (errcode === "57014") expect(answer).toEqual({ ok: false, reason: "try_again" });
+        if (errcode === "57014")
+          expect(answer).toEqual({ ok: false, reason: "try_again" });
         expect(written()).toBe(before);
       } finally {
         sql(`drop trigger if exists test_price_writer_raise on platform.coupon_redemptions;
