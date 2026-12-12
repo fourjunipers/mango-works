@@ -70,17 +70,17 @@ describe("Moto Mangos, built with the switch on, against the new stack, signed o
   it("a shop page reads the live shop with the anon token, on the request", async () => {
     const shop = await page(`/shops/${LIVE.slug}`);
     expect(shop.status).toBe(200);
-    expect(shop.html).toContain(LIVE.name);
+    expect(shop.html.includes(LIVE.name), "the page names " + LIVE.name).toBe(true);
   });
 
   it("a draft shop, which RLS keeps from anon, is not shown", async () => {
     const shop = await page(`/shops/${DRAFT.slug}`);
-    expect(shop.html).not.toContain(DRAFT.name);
+    expect(shop.html.includes(DRAFT.name), "the page names " + DRAFT.name).toBe(false);
   });
 
   it("the home page shows the stations, read with the anon token", async () => {
     const home = await page("/");
     expect(home.status).toBe(200);
-    expect(home.html).toContain(station);
+    expect(home.html.includes(station), "the page names " + station).toBe(true);
   });
 });

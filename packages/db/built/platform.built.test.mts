@@ -190,20 +190,20 @@ describe("the platform app, built with the switch on, against the new stack", ()
     );
     const start = await page("/", session);
     expect(start.status, start.location ?? "").toBe(200);
-    expect(start.html).toContain(A1.name);
-    expect(start.html).toContain(A2.name);
-    expect(start.html).toContain(`/${A1.slug}/`);
-    expect(start.html).not.toContain(B.name);
-    expect(start.html).not.toContain(B.slug);
+    expect(start.html.includes(A1.name), "the page names " + A1.name).toBe(true);
+    expect(start.html.includes(A2.name), "the page names " + A2.name).toBe(true);
+    expect(start.html.includes(`/${A1.slug}/`), "the page names " + `/${A1.slug}/`).toBe(true);
+    expect(start.html.includes(B.name), "the page names " + B.name).toBe(false);
+    expect(start.html.includes(B.slug), "the page names " + B.slug).toBe(false);
   });
 
   it("another shop's pages are not found for the user; their own shop's are served", async () => {
     const own = await page(`/${A1.slug}/team`, session);
     expect(own.status, own.location ?? "").toBe(200);
-    expect(own.html).toContain(A1.name);
+    expect(own.html.includes(A1.name), "the page names " + A1.name).toBe(true);
     const other = await page(`/${B.slug}/team`, session);
     expect(other.status).toBe(404);
-    expect(other.html).not.toContain(B.name);
+    expect(other.html.includes(B.name), "the page names " + B.name).toBe(false);
   });
 
   it("signed out, the same pages read nothing: the start page and a shop's page send the visitor to sign in", async () => {
@@ -211,7 +211,7 @@ describe("the platform app, built with the switch on, against the new stack", ()
       const answer = await page(path);
       expect(answer.status).toBe(307);
       expect(new URL(answer.location!, app.origin).pathname).toBe("/login");
-      expect(answer.html).not.toContain(A1.name);
+      expect(answer.html.includes(A1.name), "the page names " + A1.name).toBe(false);
     }
     const login = await page("/login");
     expect(login.status).toBe(200);
