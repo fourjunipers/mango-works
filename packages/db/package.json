@@ -27,7 +27,8 @@
     "./signer": "./src/signer/index.ts",
     "./testing": "./testing/stack.mts",
     "./testing/sign-in-users": "./testing/sign-in-users.mts",
-    "./testing/sql-caller": "./testing/sql-caller.mts"
+    "./testing/sql-caller": "./testing/sql-caller.mts",
+    "./testing/built-app": "./testing/built-app.mts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -38,6 +39,7 @@
     "stack:up": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON stack/make-keys.mts && docker compose -f stack/compose.yaml up -d --build --wait",
     "test:stack": "vitest run --config stack/vitest.stack.config.mts",
     "test:jwks-served": "vitest run --config jwks/vitest.build.config.mts",
+    "test:built-apps": "vitest run --config built/vitest.built.config.mts",
     "test:neon": "vitest run --config stack/vitest.neon.config.mts neon.proof.test.mts",
     "test:neon:direct": "vitest run --config stack/vitest.neon.config.mts direct.neon.test.mts",
     "baseline:make": "node baseline/make.mts",

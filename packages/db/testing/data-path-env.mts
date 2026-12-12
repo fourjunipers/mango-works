@@ -22,3 +22,15 @@ export function dataPathEnv(env: NodeJS.ProcessEnv = process.env) {
     MW_JWT_PRIVATE_KEY: readStackKeys(env).signingText,
   };
 }
+
+/**
+ * The public key set a built app's prebuild writes and serves (neon-move-plan.md
+ * §8b.9 row 4.1), as MW_JWKS: the stack's own public set (keys A and B), so a
+ * built app under test (testing/built-app.mts, step 5.2) serves the set its
+ * tokens are checked by. The prebuild refuses MW_JWT_PRIVATE_KEY without it.
+ */
+export function servedKeySetEnv(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    MW_JWKS: JSON.stringify({ version: "v1", keys: readStackKeys(env).jwks.keys }),
+  };
+}

@@ -111,6 +111,54 @@ jobs:
       - name: Build both apps, serve them, read the key files
         run: npm run test:jwks-served -w @mango/db
 
+  # Both apps built against the new stack (Neon move step 5.2,
+  # docs/platform/neon-move-plan.md §7.5 row 5.2): each app's real build and
+  # next start with the switch on (NEXT_PUBLIC_MW_SIGN_IN=better-auth: sign-in
+  # through Better Auth's tables, data through PostgREST under /rest/v1).
+  # Every variable comes from the stack in this run (the key set make-keys.mts
+  # makes, better_auth_login on the stack, captured mail): no hosted service,
+  # no secret, no Google or LINE. A platform user signs up, verifies, signs in
+  # and sees their own shops and no other; a signed-out Moto Mangos page reads
+  # with the anon token. The set-up is packages/db/testing/built-app.mts
+  # (docs/platform/new-stack.md).
+  built-apps:
+    name: "@mango/db: both apps built against the new stack"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      MW_STACK_PROJECT: mw-stack-ci
+      MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
+      MW_STACK_AUTHENTICATOR_PASSWORD: auth-ci-${{ github.run_id }}
+      MW_STACK_DB_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+      MW_STACK_REST_URL: http://127.0.0.1:55533
+      MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
+      # The Data API's address the apps are built with (/rest/v1 on this
+      # port): below Linux's range for outgoing connections, so nothing else
+      # can hold it.
+      MW_STACK_PROXY_PORT: "3300"
+      MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Make the stack's key set (new in this run, git-ignored, never printed)
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/stack/make-keys.mts
+      - name: Build the image and start the new stack
+        working-directory: packages/db/stack
+        run: docker compose up -d --build --wait
+      - name: Load the baseline and every newer migration
+        run: npm run migrate -- --target local
+      - name: Build both apps with the switch on, serve them, test them
+        run: npm run test:built-apps -w @mango/db
+      - name: The stack's logs
+        if: failure()
+        working-directory: packages/db/stack
+        run: docker compose logs --no-color
+
   # The apps' database tests on the new stack (Neon move, PR 2e): the same
   # test files as the Supabase jobs below, with MW_DB_STACK=new, against the
   # image of packages/db/stack and PostgREST, the baseline and every newer

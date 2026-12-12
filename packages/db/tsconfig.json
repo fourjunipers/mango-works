@@ -13,6 +13,7 @@
     "stack/**/*.mts",
     "testing/**/*.mts",
     "jwks/**/*.mts",
+    "built/**/*.mts",
     "users/**/*.mts"
   ]
 }
