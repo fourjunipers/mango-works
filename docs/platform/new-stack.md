@@ -65,6 +65,8 @@ The bootstrap must have run on the database's branch before the runner reaches `
 
 `@mango/db/direct` runs a script's statements as `service_role` inside one transaction, connected as the database's owner: `runAs(pool, "service_role", callback)` (`packages/db/src/direct/`). The address is `MW_DIRECT_DATABASE_URL`, in an env file that is never committed, read in `src/direct/address.ts` alone. On Neon the owner made `service_role` and so holds it with ADMIN only, which allows no `set role`: the bootstrap's line `grant service_role to current_user with inherit false, set true;` (step 5.0 D1) gives it the switch, never inherited. Without it the entry is refused with `42501`. Locally the runner is the superuser and needs none.
 
+The entry also sets the session's role and claims back inside the transaction, before the commit (`set_config('role', 'none', false)`, `set_config('request.jwt.claims', '', false)`), and reads them there: on Neon the address is pooled (PgBouncer, transaction mode), so a read after the commit may run on another server backend, and a session set left by a callback (a DO block) would reach the owner role's next clients (step 5.0 (4)). The read after the commit stays as a second check only. **The Neon check must also run one DO-block callback through the pooled address and check the next transactions' `current_user`** (`direct.neon.test.mts`, its third case: 20 pooled connections at once, none left as `authenticated` or with claims).
+
 The check on Neon is by hand, on a throwaway project Mark makes (never staging or live, never in CI): `MW_DIRECT_DATABASE_URL` (the owner's pooled address of the app database, not `neondb`) and `MW_DIRECT_NEON_THROWAWAY=yes` in that file, then
 
 ```bash

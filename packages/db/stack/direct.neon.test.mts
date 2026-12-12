@@ -14,7 +14,13 @@
 //   2. the bootstrap's D1 line, run twice (harmless), then: the callback runs
 //      as service_role with the constant claims, and the next transaction on
 //      the pool is the owner's again with no claims, after a commit and after
-//      a rollback.
+//      a rollback;
+//   3. a callback whose DO block sets the role for the session
+//      (`set_config('role', 'authenticated', false)`, service_role put back
+//      locally) commits, and no transaction after it, on 20 pooled
+//      connections at once, finds a backend left as authenticated or with
+//      claims (step 5.0 (4): a session set reached 20 of 20 other pooled
+//      clients; the entry sets the session back before the commit).
 // It leaves the roles and the grant in place: the project is thrown away.
 // Nothing it prints names the address or an error's text.
 import { readFileSync } from "node:fs";
@@ -136,6 +142,22 @@ describe("on Neon, as the owner, through the pooled address", () => {
       }),
     ).rejects.toMatchObject({ code: "22012" });
     expect(await probe(p)).toMatchObject({ who: owner, claims: "" });
+  });
+
+  it("a DO block's session-level role is set back before the commit: no pooled backend after it is left dirty", async () => {
+    const p = pool();
+    await runAs(p, "service_role", (db) =>
+      db.query(
+        "do $$ begin perform set_config('role', 'authenticated', false); perform set_config('role', 'service_role', true); end $$",
+      ),
+    );
+    // The next transactions of the owner role, on 20 pooled connections at
+    // once, so the pooler hands out the backend that ran it among others.
+    const wide = pool(20);
+    const seen = await Promise.all(
+      Array.from({ length: 20 }, () => probe(wide)),
+    );
+    for (const s of seen) expect(s).toMatchObject({ who: owner, claims: "" });
   });
 
   it("a session set and any other role are refused through the entry", async () => {
