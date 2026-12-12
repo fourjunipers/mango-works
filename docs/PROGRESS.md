@@ -20,13 +20,10 @@ Step 5.0 of `neon-move-plan.md` §7.5 ("Stage 5 build outline"): items (1) to (5
 1. **Answers:** (1) yes, except `HEAD`: "jwk not found" is the only 400 with no code on every other method, and nothing ran before it; a `HEAD` error has no body, so no code. (2) yes: supabase-js 2.118.0 with `db: { retry: false }` sends each call once, and `exactlyOne()`/`atMostOne()` behave as on Supabase. (3) yes: 8 s as every role, and `57014` comes as HTTP 500. (4) yes only after D1, tried in the trial database. (5) yes: codes, our reasons, hints and constraint names arrive unchanged.
 2. **Decided by Mark, 12 Dec 2026:**
    - **D2:** "never as `authenticated`" is our rule, kept by 5.4's script entry, not a refusal by Neon. Neon grants the owner role `authenticated` and `anonymous` with SET. §8b.6 (c), "Stage 5 in detail" and the stage's rules are corrected.
-   - **D3:** for `HEAD`, a 401 or a 400 is retried once. Corrected in §8b.6 and in the stage's retry rule.
+   - **D3:** for `HEAD`, a 401 is sent once more always (whatever its code or headers), and a 400 once more only when it carries no code. Corrected in §8b.6 and in the stage's retry rule.
 3. **D1, decided by Mark, 12 Dec 2026:** the owner cannot `set local role service_role` on Neon as the bootstrap leaves it: Postgres 17 gives a role's maker ADMIN without SET, and the local stack's superuser hides this. The bootstrap gains `grant service_role to current_user with inherit false, set true`, and step 5.4 gains a check on a Neon branch (written into row 5.4). Tried in the trial database only, where it worked.
 4. **Recorded:** the runner-address check's one "no" was `USE_STAGING_OAUTH`, the host app's own variable, which the runner's environment never received. Switching the Data API on made Neon's own `auth` schema (`pg_session_jwt` 0.5.0) and a 3 s role setting on `anonymous`. Neither clashed with the bootstrap or the baseline.
-5. **Throwaway things made (Mark deletes them; the build chat never does):**
-   - **Neon:** the project `mango-neon-5-0-trials` (Free, Singapore, Postgres 17), with its database `mango_trials` (Data API, JWKS entry, the trial tables and functions, and D1's grant); **revoke** the project-scoped API key made for it.
-   - **Netlify:** the site `mango-neon-5-0-trials` (made for these trials), with its draft deploy under the alias `trials5`.
-   - **On this machine (the build chat removes them after merge, on Mark's word):** `.env.neon-5-0-trials.local` and `.env.neon-5-0-trials.keys.local` at the worktree's root (the Neon API key, the owner address and the trial key's private half), the worktree and its local branch.
+5. **Throwaway things: gone.** Mark revoked the project-scoped API key `mango-5-0-trials` and deleted the Neon project `mango-neon-5-0-trials` and the Netlify site `mango-neon-5-0-trials` on 12 Dec 2026 (10:35). The two env files (`.env.neon-5-0-trials.local`, `.env.neon-5-0-trials.keys.local`) are deleted. Only the worktree and its local branch remain, removed after merge on Mark's word.
 
 ## Neon step 4.6: scripts and the test harness on Better Auth, switch off (branch `platform/neon-4-6-scripts-harness`, 12 Dec 2026)
 
