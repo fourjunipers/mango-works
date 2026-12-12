@@ -15,8 +15,11 @@ import {
   type RunDeps,
 } from "./core.mts";
 
-const STAGING = "https://stagingref00000000.supabase.co";
-const LIVE_REF = "liveref000000000000a";
+// The two hosted projects (as apps/platform/lib/seed-target.test.ts).
+const STAGING_REF = "qafhmdxsodeqkeznafaq";
+const STAGING = `https://${STAGING_REF}.supabase.co`;
+const LIVE_REF = "mfaqydyoweerlqsgwnay";
+const LIVE = `https://${LIVE_REF}.supabase.co`;
 const SECRET = "0123456789abcdef0123456789abcdef";
 
 describe("parseArgs: one explicit target, never a default", () => {
@@ -95,13 +98,43 @@ describe("resolveTarget", () => {
     for (const url of [
       "http://127.0.0.1:54321",
       "http://localhost:54321",
-      "http://stagingref00000000.supabase.co",
+      `http://${STAGING_REF}.supabase.co`,
       `https://${LIVE_REF}.supabase.co`,
       `https://${LIVE_REF}.supabase.co/`,
     ]) {
       const r = resolveTarget("platform-staging", { ...env, STAGING_SUPABASE_URL: url }, LIVE_REF);
       expect(r.ok, url).toBe(false);
     }
+  });
+
+  // Coordinator's read of PR 190, fault 1: each hosted target accepts its
+  // own project only, whatever is linked (or not) on this machine.
+  it("platform-staging: live's address is refused with nothing linked, and with staging linked", () => {
+    for (const linked of [null, STAGING_REF])
+      for (const url of [LIVE, `${LIVE}/`]) {
+        const r = resolveTarget("platform-staging", { ...env, STAGING_SUPABASE_URL: url }, linked);
+        expect(r.ok, `${url}, linked ${linked}`).toBe(false);
+      }
+  });
+
+  it("platform-staging: only staging's own address; any other supabase.co host is refused", () => {
+    for (const url of [
+      "https://abcdefghijklmnopqrst.supabase.co",
+      `https://x.${STAGING_REF}.supabase.co`,
+      `https://${STAGING_REF}.supabase.co.example.com`,
+      `https://example.com/${STAGING_REF}.supabase.co`,
+      `https://${STAGING_REF}.supabase.com`,
+    ]) {
+      const r = resolveTarget("platform-staging", { ...env, STAGING_SUPABASE_URL: url }, null);
+      expect(r.ok, url).toBe(false);
+    }
+    expect(resolveTarget("platform-staging", env, null).ok).toBe(true);
+    expect(resolveTarget("platform-staging", { ...env, STAGING_SUPABASE_URL: `${STAGING}/` }, null).ok).toBe(true);
+  });
+
+  it("marketplace-live: refused unless the linked project is live's own", () => {
+    for (const linked of [STAGING_REF, "abcdefghijklmnopqrst"])
+      expect(resolveTarget("marketplace-live", env, linked).ok, linked).toBe(false);
   });
 
   it("marketplace-live: the linked project, its key from the CLI; none linked is refused", () => {
