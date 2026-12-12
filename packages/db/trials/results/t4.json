@@ -1,11 +1,45 @@
 {
-  "at": "2026-12-12T02:34:22.548Z",
+  "at": "2026-12-12T02:53:33.946Z",
   "pooler mode check": {
     "v": "17.12 (8929cf4)",
     "port": 5432
   },
-  "commit: set local role service_role refused": "25 of 25 (42501 permission denied to set role \"service_role\")",
-  "rollback: set local role service_role refused": "25 of 25 (42501 permission denied to set role \"service_role\")",
+  "commit: set local role service_role refused": "0 of 25",
+  "commit: runs": 25,
+  "commit: inside the transaction, role": [
+    "service_role"
+  ],
+  "commit: inside, app_role() before set_config": [
+    "(null)"
+  ],
+  "commit: inside, app_role() after set_config(..., true)": [
+    "service_role"
+  ],
+  "commit: after, on the same backend (pid equal)": "25 of 25",
+  "commit: after, same backend: role / claims / app_role": [
+    "neondb_owner / (empty) / (null)"
+  ],
+  "commit: after, any backend: role / claims / app_role": [
+    "neondb_owner / (empty) / (null)"
+  ],
+  "rollback: set local role service_role refused": "0 of 25",
+  "rollback: runs": 25,
+  "rollback: inside the transaction, role": [
+    "service_role"
+  ],
+  "rollback: inside, app_role() before set_config": [
+    "(null)"
+  ],
+  "rollback: inside, app_role() after set_config(..., true)": [
+    "service_role"
+  ],
+  "rollback: after, on the same backend (pid equal)": "25 of 25",
+  "rollback: after, same backend: role / claims / app_role": [
+    "neondb_owner / (empty) / (null)"
+  ],
+  "rollback: after, any backend: role / claims / app_role": [
+    "neondb_owner / (empty) / (null)"
+  ],
   "set local role authenticated refused": "no: it ran as authenticated; after commit neondb_owner on the same backend",
   "set local role anonymous refused (Neon's)": "no: it ran as anonymous",
   "session set: client A's backend": {
