@@ -15,6 +15,7 @@
     "jwks/**/*.mts",
     "built/**/*.mts",
     "users/**/*.mts",
-    "scripts/**/*.mts"
+    "scripts/**/*.mts",
+    "smoke/**/*.mts"
   ]
 }

@@ -496,6 +496,17 @@ Run by the build chat "MW Neon 5.0 Trials" on the branch `platform/neon-5-0-tria
 
 **The throwaway things made for step 5.0** (Mark deletes them; the build chat never does) are listed in `docs/PROGRESS.md`, "Neon step 5.0: trials".
 
+#### Step 5.6 as built (12 Dec 2026)
+
+Branch `platform/neon-5-6-smoke-checks`, from `main` at `eca13c4`. No migration, no grant, no new signer caller (the token functions' callers are the same before and after; `signingKid()` gains the two pages and the runner).
+
+- **Live-safe list** (`@mango/db/smoke`, `runLiveChecks()`): (a) a plain fetch with no token, 401; (b) `createPublicClient()` reads `vehicle_types`; (c) `public.request_settings()` as `anon`, `authenticated` and `service_role` through their existing factories, the role checked and `statement_timeout` `8s`; (d) `platform.cancel_rental` with the nil uuid for every id through `@mango/db/platform-server` (the admin's own token), passing on `42501` only. Nothing runs with the switch off.
+- **Neon-branch list** (`src/smoke/branch-only.ts`, not exported; an import-graph test keeps it out of the page's reach): `exactlyOne()`/`atMostOne()` on 0 and several rows; the held lock is **`platform.move_unit()`** behind a row lock on its product (held by a direct `service_role` transaction), answering `55P03` in 6 to 8 s. **Its shop is found or made once and kept, never deleted** (slug `smoke-held-lock`, named "Smoke check: held lock"): making a shop writes `audit_events` rows, which are kept by design, so its tenant can't be deleted, and nothing weakens that guard (Mark, 12 Dec 2026). So the Neon-branch list runs only behind its own gate (`checkBranchTarget()`): everything the runner asks, a `smoke…` kid (never staging's) and no staging marker (`STAGING_MARKERS`; **staging's Neon endpoint is added when that project is made**). `runBranchChecks()` and `smokeShop()` refuse without it, touching nothing.
+- **Runner** (`npm run test:smoke -w @mango/db`): `.env.smoke` read in `try`, yes/no only; it refuses unless the file names a Neon branch and a throwaway, the switch is on, both addresses are on one `ep-…` endpoint and database, no live marker appears, and the kid is `smoke…` or `staging…`. **At the cutover, live's Neon endpoint and database join `LIVE_MARKERS`** (`packages/db/smoke/target.mts`).
+- **Pages:** the platform's `/admin/checks` behind the platform-admin check (page and action), showing the kid and the results; Moto Mangos' `/admin` shows its kid (Q5).
+- **F3:** on the local stacks an owner's granted `cancel_rental` with the nil uuids answers `ok: false`, `not_allowed`, and writes nothing (`apps/platform/tests/db/smoke-cancel-rental.test.ts`).
+- **Against Neon:** waits for Mark's throwaway project `mango-neon-5-6-smoke` (kept after merge for 4.7's proxy check).
+
 #### Stage 8 in detail
 
 - **Each project is prepared in stage 2's order** (Data API on the empty database, schemas and search path by API, bootstrap, baseline, cache refresh). Live also gets stage 7's `cron.database_name` call and a compute restart before its jobs are scheduled; staging gets none.

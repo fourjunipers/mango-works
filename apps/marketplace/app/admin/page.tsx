@@ -4,11 +4,29 @@ import { catalogRequestQueue } from "@/lib/admin-queue";
 import { requireAdmin } from "@/lib/auth/session";
 import { catalogLabel } from "@/lib/catalog";
 import { createAdminClient } from "@mango/db/admin";
+import { signingKid } from "@mango/db/signer";
 import { formatBangkok } from "@mango/core/time";
 
-/** Approval queue: new shops, flagged edits on live shops, catalog requests. */
+/**
+ * The kid this site signs with (public; a key rotation reads it here,
+ * neon-move-plan.md §8b.7, row 5.6, Q5), or null. A signer error's text is
+ * never shown.
+ */
+function kidOrNull(): string | null {
+  try {
+    return signingKid();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Approval queue: new shops, flagged edits on live shops, catalog requests;
+ * and the kid the site signs with.
+ */
 export default async function AdminPage() {
   const profile = await requireAdmin();
+  const kid = kidOrNull();
   const db = createAdminClient();
   const [
     { data: pending },
@@ -54,6 +72,15 @@ export default async function AdminPage() {
           <h1 className="text-2xl font-semibold">Approvals</h1>
           <p className="text-sm text-muted-foreground">
             Signed in as {profile.email}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {kid ? (
+              <>
+                Signing key: <code>{kid}</code>
+              </>
+            ) : (
+              "No signing key on this site"
+            )}
           </p>
         </div>
         <SignOutButton />
