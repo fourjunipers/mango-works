@@ -31,3 +31,11 @@ admin role at sign-in), so its reach is five functions. Its end check restates t
 and closes three gaps of the earlier checks (carried fix 3e): Neon's `anonymous` and PUBLIC are checked
 against all five functions; CREATE on a database counts as reach; and every grantee of the five must be
 the owner or `better_auth_login`, and every grantee of `link_session()` the owner, whatever the role.
+
+Fifth file: step 4.5's Neon-only step, `20261225000200_platform_better_auth_login_end_check.sql`
+(carried from Fable's review of step 4.4): nothing granted or revoked, only a tighter end check of
+`better_auth_login`. It checks select, insert, update and delete separately on each of Better Auth's
+tables (the earlier checks passed a table with SELECT only), that schema `better_auth` holds exactly
+`account`, `session`, `user` and `verification`, that no `pg_default_acl` entry is made by or names the
+role, and that the role's attributes are `bootstrap.sql`'s (login, noinherit; no superuser, createrole,
+createdb, replication or bypassrls). It then restates the fourth file's whole check.
