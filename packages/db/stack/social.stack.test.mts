@@ -741,10 +741,9 @@ describe("a change-of-email link works only in the requester's own session (rule
     const to = new URL(res.headers.get("location") ?? "", BASE);
     expect(to.origin + to.pathname).toBe(`${BASE}/login`);
     expect(to.searchParams.get("error")).toBe("email-change");
-    // No session is made or changed: at most the signed-in user's own
-    // cookie cache is refreshed (the hook reads that session fresh).
-    const set = res.headers.getSetCookie().filter((c) => !/max-age=0/i.test(c));
-    expect(set.map((c) => c.split("=")[0]).filter((n) => !n.endsWith(".session_data"))).toEqual([]);
+    // Refused before Better Auth's route runs: no cookie at all, not even
+    // the signed-in user's own cache refreshed.
+    expect(res.headers.getSetCookie()).toEqual([]);
   };
 
   it("followed signed out (the owner of the new address on another device): refused, the requester unchanged", async () => {
@@ -790,5 +789,85 @@ describe("a change-of-email link works only in the requester's own session (rule
     const { id } = await signUp(email);
     expect((await followMail(email)).status).toBeLessThan(400);
     expect(await baUser(id!)).toEqual({ email, emailVerified: true });
+  });
+});
+
+describe("a verification link of a user with no password works only in that user's own session (rule 2)", () => {
+  // Rule 2 (Mark, 12 Dec 2026): a LINE or Google account that claims an
+  // address gets it verified only by its own holder. The owner of that
+  // address, following the mail signed out or signed in as someone else,
+  // must not verify it for that account (a later verified Google sign-in
+  // with the address would then join it).
+  const refused = (res: Response) => {
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("location") ?? "", BASE);
+    expect(to.origin + to.pathname).toBe(`${BASE}/login`);
+    expect(to.searchParams.get("error")).toBe("email-change");
+    expect(res.headers.getSetCookie()).toEqual([]);
+  };
+
+  async function providerUserWithMail(provider: "line" | "google", what: string) {
+    jar.clear();
+    const email = emailFor(what);
+    const sub = provider === "line" ? subFor(what) : `g-${tag}-${what}`;
+    const idToken =
+      provider === "line"
+        ? lineIdToken({ sub, email, email_verified: true })
+        : googleIdToken({ sub, email, email_verified: false });
+    const { location } = await providerSignIn(provider, idToken);
+    expect(location.searchParams.get("error")).toBeNull();
+    const id = (await userOfAccount(provider, sub))!;
+    expect(await baUser(id)).toEqual({ email, emailVerified: false });
+    expect(await accountsOf(id)).toEqual([provider]);
+    const asked = await post("/send-verification-email", { email, callbackURL: "/" });
+    expect(asked.status).toBe(200);
+    expect(mailTo().filter((t) => t === email).length).toBeGreaterThan(0);
+    return { id, email };
+  }
+
+  for (const provider of ["line", "google"] as const) {
+    it(`a ${provider}-only user's link, opened signed out: refused, the address still unverified`, async () => {
+      const u = await providerUserWithMail(provider, `r2${provider}out`);
+      refused(await followMail(u.email));
+      expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: false });
+    });
+
+    it(`a ${provider}-only user's link, opened in another user's session: refused, both unchanged`, async () => {
+      const u = await providerUserWithMail(provider, `r2${provider}other`);
+      jar.clear();
+      const b = await verifiedUser(`r2${provider}other-b`);
+      expect((await post("/sign-in/email", { email: b.email, password: PASSWORD })).status).toBe(200);
+      refused(await followMail(u.email, { inSession: true }));
+      expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: false });
+      expect(await baUser(b.id)).toEqual({ email: b.email, emailVerified: true });
+    });
+
+    it(`a ${provider}-only user's link, opened in that user's own session: accepted, the address verified`, async () => {
+      const u = await providerUserWithMail(provider, `r2${provider}own`);
+      const res = await followMail(u.email, { inSession: true });
+      expect(res.status).toBeLessThan(400);
+      expect(res.headers.get("location") ?? "").not.toContain("error=");
+      expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: true });
+    });
+  }
+
+  it("an email-and-password user's sign-up link works as today, signed out", async () => {
+    jar.clear();
+    const email = emailFor("r2signup");
+    const { id } = await signUp(email);
+    expect(await accountsOf(id!)).toEqual(["credential"]);
+    const res = await followMail(email);
+    expect(res.status).toBeLessThan(400);
+    expect(res.headers.get("location") ?? "").not.toContain("error=");
+    expect(await baUser(id!)).toEqual({ email, emailVerified: true });
+  });
+
+  it("an unverified email-and-password user still can't sign in", async () => {
+    jar.clear();
+    const email = emailFor("r2unverified");
+    await signUp(email);
+    const res = await post("/sign-in/email", { email, password: PASSWORD });
+    expect(res.status).toBe(403);
+    expect(res.headers.getSetCookie().filter((c) => !/max-age=0/i.test(c))).toEqual([]);
   });
 });
