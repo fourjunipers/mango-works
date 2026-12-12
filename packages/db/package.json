@@ -33,7 +33,8 @@
     "test:stack": "vitest run --config stack/vitest.stack.config.mts",
     "test:jwks-served": "vitest run --config jwks/vitest.build.config.mts",
     "test:neon": "vitest run --config stack/vitest.neon.config.mts",
-    "baseline:make": "node baseline/make.mts"
+    "baseline:make": "node baseline/make.mts",
+    "users:remove": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON users/remove-user.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
