@@ -102,7 +102,7 @@ test("rule 1: a change-of-email link opened in another browser is refused, and t
   await elsewhere.goto(link);
   await expect(elsewhere).toHaveURL(/\/login\?error=email-change/);
   await expect(
-    elsewhere.getByText(/works only on the device signed in to the account that asked for the change/),
+    elsewhere.getByText(/works only on the device signed in to the account it is for/),
   ).toBeVisible();
   await other.close();
 
