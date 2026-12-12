@@ -21,23 +21,37 @@ import { directAddress, DIRECT_ADDRESS_VARIABLE } from "./address";
 import { DirectError, refusedStatement, runAs, type DirectPool } from "./index";
 import { poolFrom } from "./pool";
 
-/** A fake pg pool of one client, recording every query. */
+/** The read after the commit or the rollback. */
+const AFTER =
+  "select current_user, session_user, current_setting('request.jwt.claims', true) as claims";
+/** What a clean connection answers it: its login role, no claims. */
+const CLEAN = { current_user: "owner", session_user: "owner", claims: null };
+
+/**
+ * A fake pg pool of one client, recording every query. The read after the
+ * commit or rollback is answered clean unless `after` says otherwise.
+ */
 function fakePool(
   answer: (
     text: string,
   ) => { rows: Record<string, unknown>[] } | Error = () => ({ rows: [] }),
+  after: () => { rows: Record<string, unknown>[] } | Error = () => ({
+    rows: [CLEAN],
+  }),
 ) {
   const sent: string[] = [];
+  const releasedWith: unknown[] = [];
   let released = 0;
   let connects = 0;
   const client = {
     query: vi.fn(async (text: string) => {
       sent.push(text.trim());
-      const a = answer(text.trim());
+      const a = text.trim() === AFTER ? after() : answer(text.trim());
       if (a instanceof Error) throw a;
       return { ...a, rowCount: a.rows.length };
     }),
-    release: vi.fn(() => {
+    release: vi.fn((destroy?: unknown) => {
+      releasedWith.push(destroy);
       released++;
     }),
   };
@@ -52,6 +66,7 @@ function fakePool(
   return {
     pool: poolFrom(pg as never),
     sent,
+    releasedWith,
     get released() {
       return released;
     },
@@ -90,6 +105,7 @@ describe("runAs(): service_role only", () => {
       "select 1",
       "select current_user, current_setting('request.jwt.claims', true) as claims",
       "commit",
+      AFTER,
     ]);
     expect(f.released).toBe(1);
   });
@@ -133,7 +149,7 @@ describe("runAs(): service_role only", () => {
       },
     );
     expect(callback).not.toHaveBeenCalled();
-    expect(f.sent.at(-1)).toBe("rollback");
+    expect(f.sent.slice(-2)).toEqual(["rollback", AFTER]);
     expect(f.sent).not.toContain("commit");
   });
 
@@ -171,7 +187,7 @@ describe("runAs(): service_role only", () => {
         await db.query("select something_that_sets_a_role()");
       }),
     ).rejects.toMatchObject({ code: "not_service_role" });
-    expect(f.sent.at(-1)).toBe("rollback");
+    expect(f.sent.slice(-2)).toEqual(["rollback", AFTER]);
     expect(f.sent).not.toContain("commit");
   });
 
@@ -193,7 +209,7 @@ describe("runAs(): service_role only", () => {
       /permission|ep-secret|service_role"/,
     );
     expect(error.cause).toBeUndefined();
-    expect(f.sent.at(-1)).toBe("rollback");
+    expect(f.sent.slice(-2)).toEqual(["rollback", AFTER]);
   });
 
   it("a database error in the callback: rolled back, thrown with its code alone", async () => {
@@ -209,7 +225,7 @@ describe("runAs(): service_role only", () => {
     expect(error.code).toBe("P0001");
     expect(error.message).toBe("direct: P0001");
     expect(JSON.stringify(error)).not.toMatch(/jane|hold_expired/);
-    expect(f.sent.at(-1)).toBe("rollback");
+    expect(f.sent.slice(-2)).toEqual(["rollback", AFTER]);
     expect(f.released).toBe(1);
   });
 
@@ -221,7 +237,7 @@ describe("runAs(): service_role only", () => {
         throw mine;
       }),
     ).rejects.toBe(mine);
-    expect(f.sent.at(-1)).toBe("rollback");
+    expect(f.sent.slice(-2)).toEqual(["rollback", AFTER]);
   });
 
   it("a connection that fails: its code only", async () => {
@@ -264,6 +280,86 @@ describe("runAs(): service_role only", () => {
     expect(Object.keys(pool)).toEqual(["end"]);
     expect(pool).not.toHaveProperty("query");
     expect(pool).not.toHaveProperty("connect");
+  });
+});
+
+describe("runAs(): the connection is read again after the commit or the rollback", () => {
+  it("clean: given back to the pool", async () => {
+    const f = fakePool(AS_SERVICE);
+    await runAs(f.pool, "service_role", async () => "done");
+    expect(f.releasedWith).toEqual([undefined]);
+  });
+
+  it.each([
+    [
+      "another role is left for the session",
+      { current_user: "authenticated", session_user: "owner", claims: null },
+    ],
+    [
+      "claims are left for the session",
+      {
+        current_user: "owner",
+        session_user: "owner",
+        claims: '{"role":"anon"}',
+      },
+    ],
+    [
+      "the empty claims of a reset are fine, these are not",
+      { current_user: "owner", session_user: "owner", claims: "{}" },
+    ],
+    ["no answer", undefined],
+  ])(
+    "after a commit, %s: connection_not_clean (the work is committed), the connection destroyed",
+    async (_why, row) => {
+      const f = fakePool(AS_SERVICE, () => ({ rows: row ? [row] : [] }));
+      await expect(
+        runAs(f.pool, "service_role", async () => "done"),
+      ).rejects.toMatchObject({
+        code: "connection_not_clean",
+        message: "direct: connection_not_clean",
+      });
+      expect(f.sent).toContain("commit");
+      expect(f.sent).not.toContain("rollback");
+      expect(f.releasedWith).toEqual([true]);
+    },
+  );
+
+  it("after a commit, the read itself fails: connection_not_clean, destroyed", async () => {
+    const f = fakePool(AS_SERVICE, () =>
+      pgError("08006", "connection to ep-secret lost"),
+    );
+    const error = await runAs(f.pool, "service_role", async () => "done").catch(
+      (e) => e,
+    );
+    expect(error).toMatchObject({ code: "connection_not_clean" });
+    expect(JSON.stringify(error)).not.toMatch(/ep-secret/);
+    expect(f.releasedWith).toEqual([true]);
+  });
+
+  it("after a rollback, not clean: the callback's own error is passed on, the connection destroyed", async () => {
+    const f = fakePool(AS_SERVICE, () => ({
+      rows: [
+        { current_user: "authenticated", session_user: "owner", claims: null },
+      ],
+    }));
+    const mine = new Error("my own");
+    await expect(
+      runAs(f.pool, "service_role", async () => {
+        throw mine;
+      }),
+    ).rejects.toBe(mine);
+    expect(f.sent.slice(-2)).toEqual(["rollback", AFTER]);
+    expect(f.releasedWith).toEqual([true]);
+  });
+
+  it("after a rollback, clean: given back to the pool", async () => {
+    const f = fakePool(AS_SERVICE);
+    await expect(
+      runAs(f.pool, "service_role", async () => {
+        throw new Error("mine");
+      }),
+    ).rejects.toThrow("mine");
+    expect(f.releasedWith).toEqual([undefined]);
   });
 });
 
@@ -334,7 +430,7 @@ describe("the callback's client refuses what would leave the transaction or chan
       ),
     ).rejects.toMatchObject({ code: "statement_refused" });
     expect(f.sent).not.toContain("set statement_timeout = '4s'");
-    expect(f.sent.at(-1)).toBe("rollback");
+    expect(f.sent.slice(-2)).toEqual(["rollback", AFTER]);
   });
 });
 

@@ -14,9 +14,10 @@
  *   2. checks that current_user is service_role and the claims are those
  *      before the callback runs (D2: Neon's owner may take other roles too),
  *      and again before the commit;
- *   3. commits, or rolls back on any error. Either way the pooled connection
- *      is its login role again, with no claims: nothing was set for the
- *      session.
+ *   3. commits, or rolls back on any error, then reads the connection
+ *      again: it must be its login role with no claims, or it is destroyed
+ *      (after a commit, with DirectError "connection_not_clean": the work is
+ *      committed). The statement filter below is a guard, not a boundary.
  * Any other role is refused before a connection is asked for, authenticated
  * included. The callback's client refuses a statement that would set
  * something for the session, change the role or the claims, end the
@@ -43,6 +44,12 @@ const SET_ROLE = "set local role service_role";
 const SET_CLAIMS = `select set_config('request.jwt.claims', '${CLAIMS}', true)`;
 const CHECK =
   "select current_user, current_setting('request.jwt.claims', true) as claims";
+/**
+ * Read after the commit and after a rollback: the connection must be its
+ * login role again (current_user = session_user) with no claims.
+ */
+const AFTER =
+  "select current_user, session_user, current_setting('request.jwt.claims', true) as claims";
 
 export type DirectQueryResult<R> = { rows: R[]; rowCount: number | null };
 
@@ -114,7 +121,8 @@ export async function runAs<T>(
     throw codeOnly(e);
   }
   let open = true;
-  let clean = true;
+  // Destroyed, never given back to the pool, unless it is shown clean.
+  let destroy = true;
   const send = async (text: string) => {
     try {
       return await c.query(text);
@@ -127,6 +135,22 @@ export async function runAs<T>(
       { current_user?: unknown; claims?: unknown } | undefined;
     if (row?.current_user !== "service_role" || row?.claims !== CLAIMS)
       throw new DirectError("not_service_role");
+  };
+  /** After the commit or the rollback: the login role again, no claims. */
+  const backToLogin = async (): Promise<boolean> => {
+    try {
+      const row = (await c.query(AFTER)).rows[0] as
+        | { current_user?: unknown; session_user?: unknown; claims?: unknown }
+        | undefined;
+      return (
+        row !== undefined &&
+        typeof row.session_user === "string" &&
+        row.current_user === row.session_user &&
+        (row.claims === null || row.claims === "")
+      );
+    } catch {
+      return false;
+    }
   };
   const client: DirectClient = Object.freeze({
     query: async <R>(text: string, params?: unknown[]) => {
@@ -151,13 +175,26 @@ export async function runAs<T>(
       open = false;
       await check();
       await send("commit");
+      // The work is committed. The statement filter is a guard, not a
+      // boundary: a DO block (its text dollar-quoted, never read) can set a
+      // role or the claims for the session, which outlive the commit while
+      // the check before it passes. So the connection is read again: if it is
+      // not its login role with no claims, it is destroyed, and the caller
+      // learns it although its work has been committed.
+      if (!(await backToLogin())) throw new DirectError("connection_not_clean");
+      destroy = false;
       return result;
     } catch (e) {
       open = false;
-      try {
-        await c.query("rollback");
-      } catch {
-        clean = false;
+      if (!(e instanceof DirectError && e.code === "connection_not_clean")) {
+        try {
+          await c.query("rollback");
+          // A rollback undoes a session set made in the transaction; read
+          // the connection again all the same.
+          destroy = !(await backToLogin());
+        } catch {
+          destroy = true;
+        }
       }
       throw e;
     }
@@ -165,8 +202,9 @@ export async function runAs<T>(
     throw e instanceof DirectError || !isDatabaseError(e) ? e : codeOnly(e);
   } finally {
     open = false;
-    // A connection whose rollback failed is not given back to the pool.
-    c.release(clean ? undefined : true);
+    // A connection not shown clean (its rollback or its last read failed, or
+    // it is not its login role with no claims) is not given back to the pool.
+    c.release(destroy ? true : undefined);
   }
 }
 
