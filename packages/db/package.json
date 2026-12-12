@@ -14,6 +14,7 @@
     "./auth/switch": "./src/auth/switch.ts",
     "./client": "./src/client.ts",
     "./database.types": "./src/database.types.ts",
+    "./direct": "./src/direct/index.ts",
     "./env": "./src/env.ts",
     "./platform-server": "./src/platform-server.ts",
     "./price-writer": "./src/price-writer.ts",
