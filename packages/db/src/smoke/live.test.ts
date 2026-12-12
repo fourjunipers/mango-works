@@ -31,7 +31,9 @@ const client = (factory: string) => {
   const from = (table: string) => ({
     select: (cols: string) => ({
       limit: (n: number) => {
-        state.calls.push(`${factory}.from(${table}).select(${cols}).limit(${n})`);
+        state.calls.push(
+          `${factory}.from(${table}).select(${cols}).limit(${n})`,
+        );
         return Promise.resolve(state.answers[`${factory}.from`]);
       },
     }),

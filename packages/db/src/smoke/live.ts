@@ -62,9 +62,9 @@ const PUBLIC_TABLE = "vehicle_types";
 const answerOf = (a: { data: unknown; error: { code?: string } | null }) =>
   ({ data: a.data, error: a.error }) as Answer;
 
-const settings = async (
-  client: { schema(s: "public"): { rpc(fn: "request_settings"): PromiseLike<unknown> } },
-) =>
+const settings = async (client: {
+  schema(s: "public"): { rpc(fn: "request_settings"): PromiseLike<unknown> };
+}) =>
   answerOf(
     (await client.schema("public").rpc("request_settings")) as {
       data: unknown;
@@ -118,7 +118,9 @@ export const LIVE_CHECKS: readonly LiveCheck[] = Object.freeze([
     run: async () =>
       judgeRefused(
         answerOf(
-          await (await createPlatformServerClient()).rpc("cancel_rental", {
+          await (
+            await createPlatformServerClient()
+          ).rpc("cancel_rental", {
             p_tenant_id: NIL_UUID,
             p_order_id: NIL_UUID,
             p_rental_id: NIL_UUID,
@@ -145,8 +147,7 @@ export async function runCheck(check: {
 }
 
 export type LiveChecksAnswer =
-  | { ran: false }
-  | { ran: true; results: CheckResult[] };
+  { ran: false } | { ran: true; results: CheckResult[] };
 
 /**
  * The live-safe checks, one after another. With the switch off (unset or

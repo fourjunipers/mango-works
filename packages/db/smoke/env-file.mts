@@ -7,8 +7,7 @@ import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 
 export type SmokeEnvFile =
-  | { ok: true; entries: Record<string, string> }
-  | { ok: false };
+  { ok: true; entries: Record<string, string> } | { ok: false };
 
 export function readSmokeEnvFile(
   path: string,
@@ -24,7 +23,7 @@ export function readSmokeEnvFile(
   log("env file read: yes");
   let entries: Record<string, string>;
   try {
-    entries = { ...parseEnv(text.replace(/^﻿/, "")) } as Record<
+    entries = { ...parseEnv(text.replace(/^\uFEFF/, "")) } as Record<
       string,
       string
     >;

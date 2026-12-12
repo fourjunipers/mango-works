@@ -50,7 +50,14 @@ describe("checkSmokeTarget()", () => {
   });
 
   it("refuses a live kid, or a kid that names no throwaway environment", () => {
-    for (const kid of ["live-2026-12", "live", "prod-2026-12", "local-2026-12", "", null])
+    for (const kid of [
+      "live-2026-12",
+      "live",
+      "prod-2026-12",
+      "local-2026-12",
+      "",
+      null,
+    ])
       expect(refused({ kid }).ok).toBe(false);
   });
 
@@ -142,7 +149,7 @@ describe("readSmokeEnvFile()", () => {
     const path = join(dir, "good.env");
     writeFileSync(
       path,
-      `﻿MW_SMOKE_TARGET=neon-branch\nSOME_KEY=${SENTINEL}\n# a comment\n`,
+      `\uFEFFMW_SMOKE_TARGET=neon-branch\nSOME_KEY=${SENTINEL}\n# a comment\n`,
     );
     const log: string[] = [];
     const r = readSmokeEnvFile(path, (l) => log.push(l));

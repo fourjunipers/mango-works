@@ -32,7 +32,8 @@ const safe = (value: unknown, pattern = SAFE): string | null =>
   typeof value === "string" && pattern.test(value) ? value : null;
 
 function errorDetail(error: { code?: string }): string {
-  if (error.code === undefined || error.code === "") return "error with no code";
+  if (error.code === undefined || error.code === "")
+    return "error with no code";
   return `error ${safe(error.code) ?? "with an unreadable code"}`;
 }
 
@@ -60,9 +61,7 @@ export function judgeTimeout(
 ): Verdict {
   if (answer.error) return { pass: false, detail: errorDetail(answer.error) };
   const data = answer.data as
-    | { role?: unknown; statement_timeout?: unknown }
-    | null
-    | undefined;
+    { role?: unknown; statement_timeout?: unknown } | null | undefined;
   if (!data || typeof data !== "object")
     return { pass: false, detail: "answered no settings" };
   const ranAs = safe(data.role, ROLE);
@@ -105,8 +104,7 @@ export function judgeRows(expect: "refused" | "none", answer: Answer): Verdict {
       pass: expect === "refused" && answer.error.code === "PGRST116",
       detail: errorDetail(answer.error),
     };
-  if (answer.data !== null)
-    return { pass: false, detail: "answered a row" };
+  if (answer.data !== null) return { pass: false, detail: "answered a row" };
   return { pass: expect === "none", detail: "answered no row" };
 }
 

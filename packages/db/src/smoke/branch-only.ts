@@ -181,8 +181,7 @@ const CHECKS = (pool: DirectPool) =>
     },
     {
       id: "exactly_one_several",
-      run: async () =>
-        judgeRows("refused", answerOf(await exactlyOne(rows()))),
+      run: async () => judgeRows("refused", answerOf(await exactlyOne(rows()))),
     },
     {
       id: "at_most_one_none",
@@ -197,7 +196,10 @@ const CHECKS = (pool: DirectPool) =>
       run: async () => judgeRows("refused", answerOf(await atMostOne(rows()))),
     },
     { id: "held_lock", run: () => heldLock(pool) },
-  ] satisfies { id: (typeof BRANCH_CHECK_IDS)[number]; run: () => Promise<Verdict> }[];
+  ] satisfies {
+    id: (typeof BRANCH_CHECK_IDS)[number];
+    run: () => Promise<Verdict>;
+  }[];
 
 /** The Neon-branch checks, one after another, through `pool` (the direct entry). */
 export async function runBranchChecks(

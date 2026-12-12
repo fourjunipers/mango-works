@@ -152,9 +152,9 @@ describe("exactlyOne() and atMostOne() (Neon branch only)", () => {
       pass: true,
       detail: "answered no row",
     });
-    expect(judgeRows("none", { data: null, error: { code: "PGRST116" } })).toEqual(
-      { pass: false, detail: "error PGRST116" },
-    );
+    expect(
+      judgeRows("none", { data: null, error: { code: "PGRST116" } }),
+    ).toEqual({ pass: false, detail: "error PGRST116" });
   });
 });
 

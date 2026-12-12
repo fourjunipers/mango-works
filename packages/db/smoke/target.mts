@@ -63,7 +63,8 @@ export function checkSmokeTarget(i: SmokeTargetInput): SmokeTarget {
   if (!i.apiUrl) return refuse("the Data API's address can't be read");
   if (!i.direct) return refuse("the direct address can't be read");
 
-  const text = `${i.apiUrl} ${i.direct.host} ${i.direct.database}`.toLowerCase();
+  const text =
+    `${i.apiUrl} ${i.direct.host} ${i.direct.database}`.toLowerCase();
   if (LIVE_MARKERS.some((m) => text.includes(m.toLowerCase())))
     return refuse("an address names live");
 
@@ -81,10 +82,14 @@ export function checkSmokeTarget(i: SmokeTargetInput): SmokeTarget {
   if (!directEndpoint)
     return refuse("the direct address is not on a Neon endpoint's host");
   if (apiEndpoint !== directEndpoint)
-    return refuse("the Data API and the direct address name different endpoints");
+    return refuse(
+      "the Data API and the direct address name different endpoints",
+    );
   const apiDatabase = decodeURIComponent(api.pathname.split("/")[1] ?? "");
   if (apiDatabase !== i.direct.database)
-    return refuse("the Data API and the direct address name different databases");
+    return refuse(
+      "the Data API and the direct address name different databases",
+    );
 
   if (!i.kid || /^live/.test(i.kid) || !THROWAWAY_KID.test(i.kid))
     return refuse("the signing key's kid names no throwaway environment");

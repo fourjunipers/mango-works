@@ -21,7 +21,11 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkedSession } from "../src/auth/checked.ts";
 import { signInProvider } from "../src/auth/switch.ts";
-import { directAddress, directPool, type DirectPool } from "../src/direct/index.ts";
+import {
+  directAddress,
+  directPool,
+  type DirectPool,
+} from "../src/direct/index.ts";
 import { dataApiUrl } from "../src/env.ts";
 import { readSmokeEnvFile } from "./env-file.mts";
 import { checkSmokeTarget, readinessLines } from "./target.mts";
@@ -64,7 +68,10 @@ beforeAll(async () => {
   }
   const address = directAddress();
   const direct = address.ok
-    ? { host: address.config.host ?? "", database: address.config.database ?? "" }
+    ? {
+        host: address.config.host ?? "",
+        database: address.config.database ?? "",
+      }
     : null;
   let kid: string | null = null;
   try {

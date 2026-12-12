@@ -18,7 +18,11 @@ import {
 } from "../testing/stack.mts";
 import { migrate, restAdminUrl, stackUrl, withClient } from "./helpers.mts";
 import { checkedSession } from "../src/auth/checked.ts";
-import { directAddress, directPool, type DirectPool } from "../src/direct/index.ts";
+import {
+  directAddress,
+  directPool,
+  type DirectPool,
+} from "../src/direct/index.ts";
 
 const state = vi.hoisted(() => ({ session: null as unknown }));
 
@@ -110,7 +114,9 @@ describe("the live-safe checks", () => {
     state.session = null;
     const answer = await (await live()).runLiveChecks();
     if (!answer.ran) throw new Error("did not run");
-    expect(answer.results.find((r) => r.id === "timeout_authenticated")).toEqual({
+    expect(
+      answer.results.find((r) => r.id === "timeout_authenticated"),
+    ).toEqual({
       id: "timeout_authenticated",
       pass: false,
       detail: "ran as anon, statement_timeout 8s",
@@ -151,7 +157,9 @@ describe("the live-safe checks", () => {
 
   it("(c) fails when the reading ran as another role", async () => {
     const { createPublicClient } = await import("../src/public.ts");
-    const a = await createPublicClient().schema("public").rpc("request_settings");
+    const a = await createPublicClient()
+      .schema("public")
+      .rpc("request_settings");
     expect((await judge()).judgeTimeout("service_role", a)).toEqual({
       pass: false,
       detail: "ran as anon, statement_timeout 8s",
@@ -168,9 +176,7 @@ describe("the live-safe checks", () => {
       ),
     ).toEqual({ pass: false, detail: "answered ok: false, not_found" });
 
-    const { dataApiPlatformClient } = await import(
-      "../src/data-api/client.ts"
-    );
+    const { dataApiPlatformClient } = await import("../src/data-api/client.ts");
     const platformServer = dataApiPlatformClient({
       token: async () => roleToken({ role: "platform_server", sub: ADMIN }),
       retryToken: async () =>
@@ -198,14 +204,16 @@ describe("the Neon-branch checks (here on the stack's own database)", () => {
 
   it("a second run makes no second shop", async () => {
     const count = () =>
-      withClient(stackUrl(), async (c) =>
-        (
-          await c.query<{ n: string }>(
-            `select (select count(*) from platform.tenants where slug = 'smoke-held-lock')
+      withClient(
+        stackUrl(),
+        async (c) =>
+          (
+            await c.query<{ n: string }>(
+              `select (select count(*) from platform.tenants where slug = 'smoke-held-lock')
               || '/' || (select count(*) from platform.products p join platform.tenants t on t.id = p.tenant_id where t.slug = 'smoke-held-lock')
               || '/' || (select count(*) from platform.units u join platform.tenants t on t.id = u.tenant_id where t.slug = 'smoke-held-lock') as n`,
-          )
-        ).rows[0].n,
+            )
+          ).rows[0].n,
       );
     const { smokeShop } = await import("../src/smoke/branch-only.ts");
     await smokeShop(pool!);
@@ -220,7 +228,10 @@ describe("the Neon-branch checks (here on the stack's own database)", () => {
       judgeRows(
         "refused",
         await exactlyOne(
-          createPublicClient().from("vehicle_types").select("key").eq("key", "car"),
+          createPublicClient()
+            .from("vehicle_types")
+            .select("key")
+            .eq("key", "car"),
         ),
       ),
     ).toEqual({ pass: false, detail: "answered a row" });
