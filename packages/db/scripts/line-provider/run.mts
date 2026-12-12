@@ -18,9 +18,9 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import readline from "node:readline";
 import { createClient } from "@supabase/supabase-js";
 import { run, type CustomProviders } from "./core.mts";
+import { ask } from "./prompt.mts";
 
 const ROOT = join(import.meta.dirname, "../../../..");
 
@@ -50,29 +50,6 @@ function liveKey(ref: string): string {
   return key;
 }
 
-function ask(question: string, hidden: boolean): Promise<string> {
-  return new Promise((resolve) => {
-    const rl = readline.createInterface({
-      input: process.stdin,
-      output: process.stdout,
-      terminal: true,
-    });
-    if (hidden) {
-      // Echo the question, never what is typed.
-      (rl as unknown as { _writeToOutput: (text: string) => void })._writeToOutput = (
-        text,
-      ) => {
-        if (text.includes(question)) process.stdout.write(text);
-      };
-    }
-    rl.question(question, (answer) => {
-      rl.close();
-      if (hidden) process.stdout.write("\n");
-      resolve(answer.trim());
-    });
-  });
-}
-
 function providers(url: string, key: string): CustomProviders {
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -84,7 +61,7 @@ process.exitCode = await run({
   env: process.env,
   linkedRef,
   liveKey,
-  ask,
+  ask: (question, hidden) => ask(question, hidden),
   providers,
   print: (line) => console.log(line),
 });

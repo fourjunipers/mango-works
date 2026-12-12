@@ -291,4 +291,30 @@ describe("run", () => {
     expect(thrower.out.join("\n")).not.toContain(SECRET);
     expect(thrower.out.join("\n")).not.toContain("Unexpected token");
   });
+
+  // The Opus review of 755e395: a provider call that throws, rather than
+  // answering an error, must not reach the top-level await unhidden.
+  it.each(["providers", "getProvider", "deleteProvider", "createProvider"])(
+    "%s throwing: exit 1, and no part of the secret is printed",
+    async (which) => {
+      const boom = () => {
+        throw new Error(`fetch failed: client_secret=${SECRET}`);
+      };
+      const calls = {
+        getProvider: async () => ({ data: { provider_type: "oidc" }, error: null }),
+        deleteProvider: async () => ({ error: null }),
+        createProvider: async () => ({ data: null, error: null }),
+      };
+      const f = fakes({
+        providers: () =>
+          which === "providers"
+            ? boom()
+            : ({ ...calls, [which]: async () => boom() } as never),
+      });
+      expect(await run(f.deps)).toBe(1);
+      const printed = f.out.join("\n").toLowerCase();
+      for (let i = 0; i + 6 <= SECRET.length; i++)
+        expect(printed).not.toContain(SECRET.slice(i, i + 6));
+    },
+  );
 });
