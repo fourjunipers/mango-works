@@ -4,17 +4,12 @@ import { expect, test, type Dialog, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 
 type Db = ReturnType<typeof platformClient>;
-const platformClient = (fetch?: typeof globalThis.fetch) =>
+const platformClient = () =>
   createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      db: { schema: "platform" },
-      auth: { persistSession: false },
-      ...(fetch ? { global: { fetch } } : {}),
-    },
+    { db: { schema: "platform" }, auth: { persistSession: false } },
   );
-import { priceWriterFetch } from "@mango/db/testing";
 import { acquireFileLock } from "./file-lock";
 import { demoPassword } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
@@ -63,28 +58,17 @@ const defaults: Settings = {
   returning_rentals_needed: 1,
 };
 
-/**
- * The shop's owner, signed in through the API (not a browser). A call to
- * one of the 14 price-writing functions (the set-ups of calendar.spec.ts,
- * stage-12.spec.ts and unit-move.spec.ts) goes the way the app sends it
- * (neon-move-plan.md row 5.3): on the new stack as `platform_server` with
- * the owner's id, on Supabase with the owner's own token, unchanged
- * (@mango/db/testing's priceWriterFetch()).
- */
+/** The shop's owner, signed in through the API (not a browser). */
 export async function ownerClient(
   email: string,
   slug: string,
 ): Promise<{ db: Db; tenantId: string }> {
-  let userId: string | null = null;
-  const db = platformClient((input, init) =>
-    userId ? priceWriterFetch(userId)(input, init) : fetch(input, init),
-  );
-  const { data: signedIn, error } = await db.auth.signInWithPassword({
+  const db = platformClient();
+  const { error } = await db.auth.signInWithPassword({
     email,
     password: demoPassword(),
   });
   if (error) throw error;
-  userId = signedIn.user.id;
   const { data, error: readError } = await exactlyOne(
     db.from("tenants").select("id").eq("slug", slug),
   );

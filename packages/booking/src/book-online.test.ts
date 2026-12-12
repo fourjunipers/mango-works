@@ -1683,7 +1683,7 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     },
   );
 
-  it("the database tests' helpers (packages/db/testing), which the walk skips, are imported by test code only (an app's e2e/ included)", () => {
+  it("the database tests' helpers (packages/db/testing), which the walk skips, are imported by test code only", () => {
     const listed = execFileSync(
       "git",
       [
@@ -1716,9 +1716,6 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
       return (
         parts.includes("tests") ||
         parts.includes("testing") ||
-        // An app's browser tests (Neon step 5.3: e2e/shop-settings.ts sends
-        // the 14 price writers through priceWriterFetch()).
-        (parts[0] === "apps" && parts[2] === "e2e") ||
         /\.test\./.test(name) ||
         /^vitest(\.[a-z]+)?\.config\.m?ts$/.test(name)
       );
