@@ -189,9 +189,33 @@ describe("the live-safe checks", () => {
 });
 
 describe("the Neon-branch checks (here on the stack's own database)", () => {
+  // The runner makes this gate with checkBranchTarget() from its env file
+  // (smoke/target.mts); the stack is no Neon branch, so the test gives it.
+  const GATE = { ok: true, scope: "branch" } as const;
+
+  it("refuses to run, and touches nothing, without the branch gate", async () => {
+    const { runBranchChecks, smokeShop } =
+      await import("../src/smoke/branch-only.ts");
+    const untouched = new Proxy({} as DirectPool, {
+      get: () => {
+        throw new Error("the pool was used");
+      },
+    });
+    const refusal = { ok: false, reason: "an address names staging" } as const;
+    await expect(runBranchChecks(untouched, refusal)).rejects.toThrow(
+      "refused: an address names staging",
+    );
+    await expect(smokeShop(untouched, refusal)).rejects.toThrow(
+      "refused: an address names staging",
+    );
+    await expect(
+      runBranchChecks(untouched, { ok: true } as never),
+    ).rejects.toThrow("refused: not the branch gate");
+  });
+
   it("all pass; the held lock answers 55P03 between 6 and 8 s", async () => {
     const { runBranchChecks } = await import("../src/smoke/branch-only.ts");
-    const results = await runBranchChecks(pool!);
+    const results = await runBranchChecks(pool!, GATE);
     expect(results.map(({ id, pass }) => ({ id, pass }))).toEqual([
       { id: "exactly_one_none", pass: true },
       { id: "exactly_one_several", pass: true },
@@ -216,7 +240,7 @@ describe("the Neon-branch checks (here on the stack's own database)", () => {
           ).rows[0].n,
       );
     const { smokeShop } = await import("../src/smoke/branch-only.ts");
-    await smokeShop(pool!);
+    await smokeShop(pool!, GATE);
     expect(await count()).toBe("1/1/1");
   });
 
@@ -237,7 +261,7 @@ describe("the Neon-branch checks (here on the stack's own database)", () => {
     ).toEqual({ pass: false, detail: "answered a row" });
 
     const { smokeShop } = await import("../src/smoke/branch-only.ts");
-    const shop = await smokeShop(pool!);
+    const shop = await smokeShop(pool!, GATE);
     const { createAdminClient } = await import("../src/admin.ts");
     const started = performance.now();
     const { error } = await createAdminClient()

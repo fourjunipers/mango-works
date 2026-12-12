@@ -1,14 +1,16 @@
 // The smoke runner's refusals and its env file (neon-move-plan.md, stage 5
 // build outline, row 5.6; K11): it runs only against a Neon branch, named
 // as one in its env file, and prints yes or no, never a value.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { readSmokeEnvFile } from "./env-file.mts";
 import {
+  checkBranchTarget,
   checkSmokeTarget,
   LIVE_MARKERS,
+  STAGING_MARKERS,
   readinessLines,
   type SmokeTargetInput,
 } from "./target.mts";
@@ -115,6 +117,82 @@ describe("checkSmokeTarget()", () => {
     const r = refused({ apiUrl: "https://secret-host.example.com/rest/v1" });
     expect(r.ok).toBe(false);
     expect(JSON.stringify(r)).not.toContain("secret-host");
+  });
+});
+
+// The Neon-branch checks leave a lasting shop (the held lock's: audit rows
+// keep its tenant), so they run only on a throwaway branch: the runner's own
+// gate, then a smoke… kid (never staging's) and no staging marker, whatever
+// checkSmokeTarget() lets the live-safe checks do (Mark, 12 Dec 2026).
+describe("checkBranchTarget()", () => {
+  const branch = (change: Partial<SmokeTargetInput>) =>
+    checkBranchTarget({ ...GOOD, ...change });
+
+  it("accepts a throwaway Neon branch with a smoke kid", () => {
+    expect(checkBranchTarget(GOOD)).toEqual({ ok: true, scope: "branch" });
+  });
+
+  it("refuses unless the env file says neon-branch and throwaway", () => {
+    for (const change of [
+      { target: undefined },
+      { target: "staging" },
+      { throwaway: undefined },
+      { throwaway: "no" },
+    ])
+      expect(branch(change).ok).toBe(false);
+  });
+
+  it("refuses a staging kid, though the live-safe checks accept one", () => {
+    for (const kid of ["staging-2026-12", "staging", "stagingsmoke"]) {
+      expect(refused({ kid }).ok).toBe(true);
+      expect(branch({ kid })).toEqual({
+        ok: false,
+        reason:
+          "the held-lock check leaves a shop: only a smoke kid's throwaway branch",
+      });
+    }
+    for (const kid of ["live-2026-12", "", null])
+      expect(branch({ kid }).ok).toBe(false);
+  });
+
+  it("refuses an address that names staging, wherever it is", () => {
+    expect(STAGING_MARKERS).toContain("qafhmdxsodeqkeznafaq");
+    for (const marker of STAGING_MARKERS) {
+      expect(
+        branch({
+          apiUrl: GOOD.apiUrl!.replace("mango_smoke", marker),
+          direct: { host: GOOD.direct!.host, database: marker },
+        }),
+      ).toEqual({ ok: false, reason: "an address names staging" });
+      expect(
+        branch({
+          direct: {
+            host: GOOD.direct!.host.replace(".c-2.", `.${marker}.`),
+            database: "mango_smoke",
+          },
+        }).ok,
+      ).toBe(false);
+    }
+  });
+
+  it("refuses a host that is not Neon's", () => {
+    for (const change of [
+      { apiUrl: "http://127.0.0.1:56432/rest/v1" },
+      { apiUrl: "https://qafhmdxsodeqkeznafaq.supabase.co/rest/v1" },
+      { direct: { host: "127.0.0.1", database: "mango_smoke" } },
+      { direct: { host: "db.example.com", database: "mango_smoke" } },
+    ])
+      expect(branch(change).ok).toBe(false);
+  });
+
+  it("the runner gives runBranchChecks() this gate, made from its own input", () => {
+    const runner = readFileSync(
+      join(import.meta.dirname, "runner.neon.test.mts"),
+      "utf8",
+    );
+    expect(runner).toMatch(/const branchGate = checkBranchTarget\(input\);/);
+    expect(runner).toMatch(/runBranchChecks\(pool!, branchGate\)/);
+    expect(runner).not.toMatch(/scope:\s*"branch"/);
   });
 });
 
