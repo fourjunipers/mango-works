@@ -19,8 +19,9 @@
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, matchesGlob } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TEST_FILES } from "@mango/config/eslint/entries";
 import { describe, expect, it } from "vitest";
 import {
   bookOnline,
@@ -1710,15 +1711,22 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     ]).toEqual(["packages/db/testing"]);
     const IMPORTS_TESTING =
       /["'`]@mango\/db\/testing(?:\/[^"'`]*)?["'`]|["'`](?:\.\.?\/)+(?:[^"'`]*\/)?testing\/[^"'`]*["'`]/;
+    // Test code is exactly what ESLint's `mango-entries/testing-only`
+    // allows (TEST_FILES, from the rule's own module, so the two can't
+    // drift): tests/, e2e/ and e2e-built/ folders, *.test.* and *.spec.*
+    // files, and the Vitest and Playwright configs, each from its workspace's
+    // folder. Besides: the helpers' own folder, which the walk skips, and
+    // the rule's module and its test, which name the entry as data.
+    const NAMES_THE_ENTRY_AS_DATA = [
+      "packages/config/eslint/entries.mjs",
+      "packages/db/src/entries-eslint.test.ts",
+    ];
     const isTestCode = (path: string) => {
-      const parts = path.split("/");
-      const name = parts[parts.length - 1];
-      return (
-        parts.includes("tests") ||
-        parts.includes("testing") ||
-        /\.test\./.test(name) ||
-        /^vitest(\.[a-z]+)?\.config\.m?ts$/.test(name)
-      );
+      if (path.startsWith("packages/db/testing/")) return true;
+      if (NAMES_THE_ENTRY_AS_DATA.includes(path)) return true;
+      // apps/<app>/… or packages/<name>/…: the path from the workspace.
+      const inWorkspace = path.split("/").slice(2).join("/");
+      return TEST_FILES.some((glob) => matchesGlob(inWorkspace, glob));
     };
     const outside: string[] = [];
     for (const path of new Set(listed)) {
@@ -1750,5 +1758,28 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     expect(IMPORTS_TESTING.test(`import { x } from "@mango/db/admin";`)).toBe(
       false,
     );
+    // And the line between test code and the rest is the rule's.
+    for (const path of [
+      "apps/platform/tests/db/helpers.ts",
+      "apps/platform/e2e/shop-settings.ts",
+      "apps/platform/e2e-built/steps.ts",
+      "apps/platform/lib/x.test.ts",
+      "apps/platform/e2e/x.spec.ts",
+      "apps/platform/vitest.db.config.mts",
+      "apps/platform/playwright.built.config.ts",
+      "packages/booking/vitest.config.mts",
+    ])
+      expect(isTestCode(path), path).toBe(true);
+    for (const path of [
+      "apps/platform/lib/x.ts",
+      "apps/platform/next.config.ts",
+      "apps/platform/eslint.config.mjs",
+      "apps/platform/proxy.ts",
+      "apps/marketplace/app/x/page.tsx",
+      "packages/booking/src/book-online.ts",
+      "packages/config/eslint/next.mjs",
+      "packages/config/eslint/boundaries.mjs",
+    ])
+      expect(isTestCode(path), path).toBe(false);
   });
 });
