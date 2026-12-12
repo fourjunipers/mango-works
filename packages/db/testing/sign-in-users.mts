@@ -99,6 +99,35 @@ export async function signInUserId(
   return rows[0]?.id ?? null;
 }
 
+/** Every Better Auth user on the stack, by (lower-cased) email. */
+export async function signInUsersByEmail(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<Map<string, string>> {
+  const { rows } = await withStackDb(
+    (c) => c.query<{ id: string; email: string }>(`select id, email from better_auth."user"`),
+    env,
+  );
+  return new Map(rows.map((r) => [r.email, r.id]));
+}
+
+/**
+ * A password sign-in through Better Auth (its route's own checks: verified,
+ * not disabled); the user's id. Throws when it is refused.
+ */
+export async function signInWithPassword(
+  email: string,
+  password: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  const m = instanceFor(env);
+  const answer = await m.auth.api.signInEmail({
+    body: { email: email.toLowerCase(), password },
+    headers: headers(),
+  });
+  if (!answer.user?.id) throw new Error(`Better Auth refused the sign-in of ${email}`);
+  return answer.user.id;
+}
+
 /**
  * A new user made through Better Auth, signed in once, and linked: their id
  * (Better Auth's, which is ours). Throws if the link did not make their row.
