@@ -24,11 +24,12 @@ afterEach(() => {
 });
 
 describe("@mango/db/signer", () => {
-  it("exports the four functions and the kid, nothing else", async () => {
+  it("exports the four functions, the fresh anon token and the kid, nothing else", async () => {
     const entry = await freshEntry();
     expect(Object.keys(entry).sort()).toEqual(
       [
         "anonToken",
+        "freshAnonToken",
         "platformServerToken",
         "serviceRoleToken",
         "signingKid",
@@ -58,6 +59,21 @@ describe("@mango/db/signer", () => {
       }),
     );
     expect(user.split(".")).toHaveLength(3);
+  });
+
+  it("freshAnonToken() takes no argument and makes a new anon token for 10 minutes", async () => {
+    vi.stubEnv("MW_JWT_PRIVATE_KEY", privateJwkText("local-2026-12-entry"));
+    const entry = await freshEntry();
+    expect(entry.freshAnonToken.length).toBe(0);
+    // @ts-expect-error: no role, life or claims can be given.
+    const token: string = entry.freshAnonToken("service_role");
+    const kept = entry.anonToken();
+    expect(kept).toBe(token);
+    const claims = JSON.parse(
+      Buffer.from(token.split(".")[1], "base64url").toString(),
+    );
+    expect(claims.role).toBe("anon");
+    expect(claims.exp - claims.iat).toBe(600);
   });
 
   it("refuses when the variable is not set", async () => {

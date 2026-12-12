@@ -267,9 +267,22 @@ function lateTimes(late: number, days = 2) {
 /** 00:00 in Bangkok at or before `t`. */
 const bangkokMidnight = (t: number) => Math.floor((t + BANGKOK) / DAY) * DAY - BANGKOK;
 
+/** 00:00 on 31 January 2029 in Bangkok: the fixed-date case's pickup day. */
+const FROM_31_JANUARY = Date.UTC(2029, 0, 31) - BANGKOK;
+/**
+ * The fixed-date case holds its unit for 39 days and 10 hours from
+ * FROM_31_JANUARY; no random booking here runs longer than 40 days. A random
+ * day within 45 days of it either way is moved 90 days on (outside the
+ * window), never drawn again, so TEST_START_DAY still repeats a run. So a
+ * random booking can never take the fixed case's unit: CI once failed with
+ * unit_taken when one did (docs/PROGRESS.md, Neon step 5.1).
+ */
+const FIXED_CLEAR = 45 * DAY;
+
 /** A day well ahead at 00:00 Bangkok (a random one, so tests never clash for bikes). */
 function aheadMidnight() {
-  return bangkokMidnight(randomDayAhead());
+  const midnight = bangkokMidnight(randomDayAhead());
+  return Math.abs(midnight - FROM_31_JANUARY) < FIXED_CLEAR ? midnight + 2 * FIXED_CLEAR : midnight;
 }
 
 /** Return at `back` through the Return dialog's builder, as `who`; the answer and what was sent. */
@@ -444,7 +457,7 @@ describe("every later pricing uses the order's rules, whatever the shop's are no
   );
   laterMonths(
     "the same from 31 January: the month ends at 00:00 on 28 February, the month's last day (never 3 March)",
-    () => Date.UTC(2029, 0, 31) - BANGKOK,
+    () => FROM_31_JANUARY,
     // 28 Feb 2029 00:00 in Bangkok.
     "2029-02-27T17:00:00.000Z",
   );

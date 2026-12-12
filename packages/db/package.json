@@ -19,6 +19,7 @@
     "./public": "./src/public.ts",
     "./rows": "./src/rows.ts",
     "./server": "./src/server.ts",
+    "./storage": "./src/storage.ts",
     "./signer": "./src/signer/index.ts",
     "./testing": "./testing/stack.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts"
