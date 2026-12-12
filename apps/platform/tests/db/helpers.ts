@@ -121,14 +121,46 @@ export function platformServerClient(userId: string | undefined): Db {
   });
 }
 
+/**
+ * Who makes a test user on the new stack (step 4.6):
+ *   "sign-in"  our Better Auth instance (@mango/db/testing/sign-in-users):
+ *              an email-link sign-up, followed, so the session insert's
+ *              trigger links the user to platform.users and the profile, as
+ *              in production. The default.
+ *   "feeder"   the stand-in for Supabase's users table (test_auth.users,
+ *              PR 2e), whose triggers run Supabase's four feeders. Only for
+ *              the tests of those feeders (a delete in auth.users, an email
+ *              change, a new identity): Supabase's own mechanism, which
+ *              runs until the cutover and has no Better Auth equivalent.
+ * On Supabase both are GoTrue, as before.
+ */
+export type UserSource = "sign-in" | "feeder";
+
+/** The users made through Better Auth on the new stack, for deleteAccount(). */
+const signInUsers = new Set<string>();
+
+const signInUsersModule = () => import("@mango/db/testing/sign-in-users");
+
 /** Creates a confirmed user and returns a client signed in as them. */
-export async function createUser(label: string): Promise<TestUser> {
-  const email = `${label}-${randomUUID().slice(0, 8)}@platform-test.test`;
+export async function createUser(
+  label: string,
+  { via = "sign-in" }: { via?: UserSource } = {},
+): Promise<TestUser> {
+  const given = `${label}-${randomUUID().slice(0, 8)}@platform-test.test`;
+  // Better Auth keeps addresses lower-cased.
+  const email = NEW_STACK ? given.toLowerCase() : given;
   if (NEW_STACK) {
-    // No sign-in server: a row in the stand-in users table, whose trigger
-    // runs handle_new_user() as a sign-up does (platform.users, the
-    // profile), and a token signed here.
-    const id = await createStackUser(email, { name: `Test ${label}` });
+    let id: string;
+    if (via === "feeder") {
+      // A row in the stand-in users table, whose trigger runs
+      // handle_new_user() as a sign-up on Supabase does.
+      id = await createStackUser(email, { name: `Test ${label}` });
+    } else {
+      const { createSignInUser } = await signInUsersModule();
+      id = await createSignInUser({ email, name: `Test ${label}` });
+      signInUsers.add(id);
+    }
+    // The member's token is the signer's, as the platform's server signs it.
     return { id, email, db: newStackMemberClient(id) };
   }
   const service = serviceClient();
@@ -172,6 +204,7 @@ export async function createTenant(
     locale: "vi-VN",
     timezone: "Asia/Ho_Chi_Minh",
   },
+  { via = "sign-in" }: { via?: UserSource } = {},
 ): Promise<TestTenant> {
   const service = serviceClient();
   const slug = `${label}-${randomUUID().slice(0, 8)}`;
@@ -197,7 +230,7 @@ export async function createTenant(
   const roles: Role[] = ["owner", "manager", "staff", "mechanic", "driver"];
   const members = {} as TestTenant["members"];
   for (const role of roles) {
-    const user = await createUser(`${label}-${role}`);
+    const user = await createUser(`${label}-${role}`, { via });
     const { data: membership, error: memberError } = await exactlyOne(
       service
         .from("memberships")
@@ -264,11 +297,21 @@ export async function deleteUser(user: TestUser | undefined) {
 /**
  * Deletes a user's account and returns the error, for tests of what that
  * delete does (PR 2b: removed, or wiped and disabled, or refused). On
- * Supabase through Auth (a delete in auth.users); on the new stack a delete
- * in the stand-in users table, whose trigger runs the same
- * platform_private.handle_auth_user_deleted().
+ * Supabase through Auth (a delete in auth.users). On the new stack, a
+ * feeder user (createUser(..., { via: "feeder" })) is deleted in the
+ * stand-in users table, whose trigger runs the same
+ * platform_private.handle_auth_user_deleted(); a Better Auth user is
+ * removed for cleanup by our wipe and then our row (removeSignInUser(): a
+ * user with history keeps the wiped, disabled row). The app itself never
+ * deletes a user on the new stack (D4).
  */
 export async function deleteAccount(id: string) {
+  if (NEW_STACK && signInUsers.has(id)) {
+    const { removeSignInUser } = await signInUsersModule();
+    const error = await removeSignInUser(id);
+    if (!error) signInUsers.delete(id);
+    return { error };
+  }
   if (NEW_STACK) return { error: await deleteStackUser(id) };
   const { error } = await serviceClient().auth.admin.deleteUser(id);
   return { error };
@@ -289,9 +332,11 @@ export async function changeAccountEmail(id: string, email: string) {
 }
 
 /**
- * The sign-in server's users table: GoTrue's auth.users on Supabase, the
- * stand-in test_auth.users on the new stack (packages/db/testing/test-setup).
- * For a test that counts a user's row there by SQL.
+ * The sign-in server's users table that the feeders run on: GoTrue's
+ * auth.users on Supabase, the stand-in test_auth.users on the new stack
+ * (packages/db/testing/test-setup), which holds only feeder users
+ * (createUser(..., { via: "feeder" })). For a test of the feeders that
+ * counts a user's row there by SQL.
  */
 export const AUTH_USERS = NEW_STACK ? "test_auth.users" : "auth.users";
 /** The same for the sign-in server's identities table. */

@@ -35,6 +35,14 @@ import {
   AUTH_USERS,
 } from "./helpers";
 
+/**
+ * This file tests Supabase's feeder triggers (a user deleted or renamed in
+ * auth.users), so its users are made in the sign-in server's own users
+ * table: GoTrue on Supabase, the stand-in on the new stack (helpers.ts,
+ * UserSource).
+ */
+const FEEDER = { via: "feeder" } as const;
+
 const service = serviceClient();
 const tag = randomUUID().slice(0, 8);
 let shop: TestTenant;
@@ -122,7 +130,7 @@ async function giveHistory(user: TestUser) {
  * their client from before the delete, its access token still valid.
  */
 async function wipedUser(label: string): Promise<TestUser> {
-  const user = await createUser(label);
+  const user = await createUser(label, FEEDER);
   await giveHistory(user);
   const { error } = await deleteAccount(user.id);
   if (error) throw error;
@@ -239,7 +247,7 @@ describe("a wiped user with a token from before the delete", () => {
   });
 
   it("an update of their profile that waited while the wipe committed is refused, and writes nothing", async () => {
-    const user = await createUser("guard2b-profile-race");
+    const user = await createUser("guard2b-profile-race", FEEDER);
     await giveHistory(user);
     const gate = await closedGate();
     const marker = `wipe profile ${randomUUID().slice(0, 8)}`;
@@ -289,7 +297,7 @@ describe("a wiped user with a token from before the delete", () => {
   });
 
   it("can't review their returned booking, and nothing is written", async () => {
-    const user = await createUser("guard2b-review");
+    const user = await createUser("guard2b-review", FEEDER);
     await giveHistory(user);
     const booking = returnedBooking(user.id);
     const { error: deleted } = await deleteAccount(user.id);
@@ -339,7 +347,7 @@ describe("an insert that names a disabled user", () => {
     });
 
     it(`${table}: one that waited while the wipe committed is refused too`, async () => {
-      const user = await createUser("guard2b-race");
+      const user = await createUser("guard2b-race", FEEDER);
       await giveHistory(user);
       const gate = await closedGate();
       const marker = `wipe ${table} ${randomUUID().slice(0, 8)}`;
@@ -368,7 +376,7 @@ describe("an insert that names a disabled user", () => {
 
 describe("the guard refuses nothing else", () => {
   it("the wipe itself still clears a profile that has details, and disables the user", async () => {
-    const user = await createUser("guard2b-wipe");
+    const user = await createUser("guard2b-wipe", FEEDER);
     await giveHistory(user);
     const filled = await user.db
       .schema("public")
@@ -383,7 +391,7 @@ describe("the guard refuses nothing else", () => {
   });
 
   it("a user without history is still removed whole, with their shop staff row", async () => {
-    const user = await createUser("guard2b-clean");
+    const user = await createUser("guard2b-clean", FEEDER);
     expect(sql(INSERTS["public.shop_members"](user.id)).failed).toBe("");
     const { error } = await deleteAccount(user.id);
     expect(error).toBeNull();
@@ -397,7 +405,7 @@ describe("the guard refuses nothing else", () => {
   });
 
   it("a normal customer still reviews their returned booking", async () => {
-    const user = await createUser("guard2b-reviewer");
+    const user = await createUser("guard2b-reviewer", FEEDER);
     const booking = returnedBooking(user.id);
     try {
       const { error } = await user.db
@@ -419,7 +427,7 @@ describe("the guard refuses nothing else", () => {
   });
 
   it("a normal user updates their profile, makes a shop and accepts an invite as before", async () => {
-    const user = await createUser("guard2b-normal");
+    const user = await createUser("guard2b-normal", FEEDER);
     try {
       const updated = await user.db
         .schema("public")

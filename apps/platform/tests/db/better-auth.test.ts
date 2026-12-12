@@ -43,6 +43,15 @@ const API_ROLES = ["anon", "authenticated", "service_role", "platform_server", "
 const service = serviceClient();
 const tag = randomUUID().slice(0, 8);
 let shop: TestTenant;
+/**
+ * A user made as before Better Auth (GoTrue on Supabase, the stand-in on the
+ * new stack; helpers.ts, UserSource): our row and profile, and no Better
+ * Auth row, as the cutover's copy leaves a user. The tests that write a
+ * user's Better Auth rows themselves (betterAuthRows()) and count them need
+ * one: on the new stack createUser()'s default is a Better Auth user, who
+ * has rows of their own.
+ */
+const BEFORE_BETTER_AUTH = { via: "feeder" } as const;
 /** Ids made by the link (no sign-in server row): removed afterwards. */
 const linked: string[] = [];
 /** Better Auth verification rows made here, by their token: removed afterwards. */
@@ -286,7 +295,7 @@ describe("the link (D3): platform_private.link_user(id, email, name)", () => {
   });
 
   it("an existing user (made before Better Auth, as the cutover's copy leaves them): our row and profile kept, the email carried", async () => {
-    const user = await createUser("ba42-existing");
+    const user = await createUser("ba42-existing", BEFORE_BETTER_AUTH);
     try {
       const before = profileOf(user.id);
       expect(link(user.id, user.email, "Another Name")).toBe("");
@@ -326,8 +335,8 @@ describe("the link (D3): platform_private.link_user(id, email, name)", () => {
 
 describe("the disable (L2): platform_private.disable_user(id)", () => {
   it("sets disabled_at, takes away the user's access and deletes their Better Auth sessions, and only theirs", async () => {
-    const user = await createUser("ba42-disable");
-    const other = await createUser("ba42-other");
+    const user = await createUser("ba42-disable", BEFORE_BETTER_AUTH);
+    const other = await createUser("ba42-other", BEFORE_BETTER_AUTH);
     try {
       const added = await service
         .from("memberships")
@@ -436,8 +445,8 @@ function removeBooking(id: string) {
 
 describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
   it("personal details gone, our row kept and disabled, access gone, Better Auth's user, account, sessions and verifications gone; another user's untouched", async () => {
-    const user = await createUser("ba42-wipe");
-    const other = await createUser("ba42-wipe-other");
+    const user = await createUser("ba42-wipe", BEFORE_BETTER_AUTH);
+    const other = await createUser("ba42-wipe-other", BEFORE_BETTER_AUTH);
     let done: string | undefined;
     try {
       done = booking(user.id, "returned");
@@ -490,7 +499,7 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
   });
 
   it("a user disabled earlier is wiped too, and keeps the first disabled_at", async () => {
-    const user = await createUser("ba42-wipe-later");
+    const user = await createUser("ba42-wipe-later", BEFORE_BETTER_AUTH);
     try {
       betterAuthRows(user.id, user.email);
       expect(
@@ -514,7 +523,7 @@ describe("the wipe (D4, L3): platform_private.wipe_user(id)", () => {
   });
 
   it("a customer with a Moto Mangos booking still open is refused, and nothing changes", async () => {
-    const user = await createUser("ba42-wipe-open");
+    const user = await createUser("ba42-wipe-open", BEFORE_BETTER_AUTH);
     let open: string | undefined;
     try {
       open = booking(user.id, "paid");
