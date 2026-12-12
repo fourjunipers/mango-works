@@ -29,9 +29,10 @@ Row 5.1 of `docs/platform/neon-move-plan.md` ("Stage 5 build outline"), with Fab
 3. **The signer: `freshAnonToken()`**, which takes no argument: role and life stay `core.ts`'s constants. It signs a new 10-minute anon token and keeps it in place of the old one.
 4. **`MW_DATA_API_URL`** is read only in `src/env.ts` (`dataApiUrl()`, which refuses an address not ending in `/rest/v1`). ESLint's new `mango/data-api-url-only` (in `@mango/config`'s signer plugin) refuses the name anywhere else. It is turned off for that file and for `packages/db`'s tests and harness.
 5. **`@mango/db/storage`** (row 5.1's storage line). `createStorageClient()` (the user's session) and `createAdminStorageClient()` (service role) are always Supabase Storage, whatever the switch. The marketplace's three server files that remove or list photos (`app/admin/actions.ts`, `app/vendor/actions/fleet.ts`, `app/vendor/actions/shop.ts`) take `.storage` from it; their database calls are unchanged. The browser's uploads (`components/photo-picker.tsx`) stay on `@mango/db/client`.
-6. **Migration `20261224000100_platform_request_settings.sql`** (both stacks; Fable F2, **Mark's decision (a), 12 Dec 2026**). It adds `public.request_settings()`: `security definer`, `stable`, search path `''`, returning `role` and `sub` (from `platform_private.app_role()` and `app_uid()`), `statement_timeout` and `role_setting` (`current_setting('role')`).
+6. **Migration `20261224000100_platform_request_settings.sql`** (both stacks; Fable F2, **Mark's decision (a), 12 Dec 2026**). It adds `public.request_settings()`: `security definer`, `stable`, search path `''`, `lock_timeout` 6s (set on the function, as on every function, though it locks nothing), returning `role` and `sub` (from `platform_private.app_role()` and `app_uid()`), `statement_timeout` and `role_setting` (`current_setting('role')`).
    - **`current_setting('role')` survives definer:** it reports the caller's role, not the owner's. This was seen red first, through the Data API and in SQL, so the field is kept.
    - **Grants:** EXECUTE is revoked from PUBLIC, anon, authenticated and service_role by name, then granted by name to the three. `platform_server` and `better_auth_login` hold no USAGE on `public` and are refused.
+   - **The migration** takes `lock_timeout` 3s for itself first (the DO block, as `20261223000100`), and **ends with a check** that raises unless the function is `security definer` and `stable`, its settings are exactly `search_path=""` and `lock_timeout=6s`, it has an ACL, and its grantees are exactly the owner, anon, authenticated and service_role (no PUBLIC, no `platform_server`, no `better_auth_login`, nobody else). Shown refusing each of those seven bad states in a rolled-back transaction on the stack.
    - **What else changed with it:** `database.types.ts` gains it (equal to `supabase gen types` against the stack, apart from `graphql_public`). `neon.proof.test.mts`'s grants snapshot allows its three EXECUTE lines (15 → 18) and lists it among the functions made after the replay.
 7. **The harness.** `dataPathEnv()` is in `packages/db/testing/data-path-env.mts`, exported through `@mango/db/testing`. It returns the switch on, `MW_DATA_API_URL` pointing at the proxy, and the stack's key A as `MW_JWT_PRIVATE_KEY`. That file alone of the harness may name the key variable (an ESLint exception, pinned by a test). `testing/stack.mts` stays refused, as the signer's ESLint test pins. `packages/booking`'s tsconfig allows `.ts` import names, as `packages/db` and both apps do: `bookOnline()` now reaches the signer's core through the admin factory.
 8. **Plan edits** (`neon-move-plan.md`):
@@ -61,6 +62,28 @@ Row 5.1 of `docs/platform/neon-move-plan.md` ("Stage 5 build outline"), with Fab
     - 5.0 records what Neon's `HEAD` 401 carries, and whether a stray `apikey` matters on Neon (our fetch sends the token in both headers); the fetch is fixed after 5.0 if either differs.
     - On Supabase, `request_settings()`'s `statement_timeout` is pinned as anon `3s`, authenticated and service_role `8s`. That is read from Supabase's role settings, not run locally; CI's Supabase job checks it.
     - A unit test that builds temporary git repos timed out once under a full root run in each of 4.4 (`packages/db/migrate/targets.test.mts`, "on main behind origin/main ... refused" and "on another branch: refused", 5000 ms) and 5.1 (`packages/db/migrate/cli.test.mts`, the same "on main behind" case, 5916 ms; full message not kept). Both passed alone. Suspected load timeout; not fixed yet.
+    - **`charge-rules-callers.test.ts` flake (CI, head `e57ef6c`; fixed in this PR, test only).** "the same from 31 January" books the shop's bike from 31 Jan 2029 and extends it 39 days; the file's random cases book that bike 400 to 3,399 days ahead, and one landed inside that window on the same unit, so the extension was refused `unit_taken`. Fix: `aheadMidnight()` moves a random day within 45 days of 31 Jan 2029 on by 90 days (the longest random booking runs 40 days), so the two can never meet; no assertion changed. Red first with `TEST_START_DAY=2029-02-27T00:00:00Z` (the same `unit_taken`), green after. The full failure message:
+      ```
+      FAIL  tests/db/charge-rules-callers.test.ts > every later pricing uses the order's rules, whatever the shop's are now (§7.1) > the same from 31 January: the month ends at 00:00 on 28 February, the month's last day (never 3 March)
+      AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"2f87278a-5cb0-48e0-877e-75de5871c9f7","order_number":1}: expected { ok: false, …(4) } to match object { ok: true }
+      (4 matching properties omitted from actual)
+
+      - Expected
+      + Received
+
+        {
+      -   "ok": true,
+      +   "ok": false,
+        }
+
+       ❯ tests/db/charge-rules-callers.test.ts:439:46
+          437|         p_request: built.request,
+          438|       });
+          439|       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true …
+             |                                              ^
+          440|     });
+      ```
+    - **`data-path.stack.test.mts` port clash (CI, head `e57ef6c`; fixed in this PR).** Its proxy listened on the fixed default port 55534, inside Linux's range for outgoing connections, and failed once with `listen EADDRINUSE: address already in use 127.0.0.1:55534` (then `Cannot read properties of undefined (reading 'close')` in `afterAll`). It now listens on a free port, as `testing/stack-keys.test.mts` does; red with the port held, green with it held.
     - Steps 5.2 to 5.7 remain.
 
 ## Neon step 4.4: Better Auth behind the sign-in helper, Moto Mangos, switch off (branch `platform/neon-4-4-moto-mangos-sign-in`, 12 Dec 2026)
