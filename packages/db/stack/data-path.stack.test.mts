@@ -14,7 +14,8 @@
 // same role and sub (testing/stack.mts, resignToken()), so what is read back
 // is the factory's role and sub; a token it cannot verify goes up unchanged
 // and PostgREST refuses it.
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   dataPathEnv,
@@ -47,7 +48,7 @@ const signedOut = () => {
   state.session = null;
 };
 
-let proxy: Server;
+let proxy: Server | undefined;
 
 beforeAll(async () => {
   readStackKeys();
@@ -61,6 +62,15 @@ beforeAll(async () => {
     );
   });
   await waitForRestReady({ adminUrl: restAdminUrl(), expected });
+  // The proxy on a free port, never the fixed default (55534): that port is
+  // inside Linux's range for outgoing connections, and an earlier file's
+  // connection held it once in CI (EADDRINUSE). As testing/stack-keys.test.mts.
+  // Set before dataPathEnv(), which reads it for MW_DATA_API_URL.
+  const free = createServer();
+  await new Promise<void>((r) => free.listen(0, "127.0.0.1", r));
+  const port = (free.address() as AddressInfo).port;
+  await new Promise<void>((r) => free.close(() => r()));
+  vi.stubEnv("MW_STACK_PROXY_PORT", String(port));
   for (const [name, value] of Object.entries(dataPathEnv()))
     vi.stubEnv(name, value);
   // Nothing of today's Supabase side is needed.
@@ -72,7 +82,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   vi.unstubAllEnvs();
-  await new Promise<void>((resolve) => proxy.close(() => resolve()));
+  // A beforeAll that failed leaves no proxy: one error, not two.
+  if (!proxy) return;
+  const open = proxy;
+  open.closeAllConnections();
+  await new Promise<void>((resolve) => open.close(() => resolve()));
 });
 
 type Settings = {
