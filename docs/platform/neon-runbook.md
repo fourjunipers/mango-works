@@ -15,7 +15,7 @@ Steps marked *(inferred)* were built from the code and the vendors' documentatio
 | **Local** (`npm run dev`) | `http://localhost:3200` (the port is in `apps/platform/package.json`) | `http://localhost:3000` (Next's default) |
 | **Local built-app tests** | `http://localhost:` + `MW_BUILT_PLATFORM_PORT` (`.env.stack.local`) | `http://localhost:` + `MW_BUILT_MARKETPLACE_PORT` |
 | **Staging** (decided 12 Dec 2026: the branch deploy of branch `neon-staging`) | `https://neon-staging--mango-works-platform.netlify.app` | `https://neon-staging--bike-booking-th.netlify.app` |
-| **Live** | **Not in the repo: a question for Mark** (the end of this file) | `https://www.motomangos.com`; the bare `motomangos.com` redirects to `www` |
+| **Live** | `https://www.dummyducky.com`; the bare `dummyducky.com` redirects to `www` (decided by Mark, 12 Dec 2026) | `https://www.motomangos.com`; the bare `motomangos.com` redirects to `www` |
 
 In every environment, each site's `MW_SITE_URL` is exactly its address in this table: an origin, with no path and no trailing slash. The callbacks and the key file are found under that address:
 
@@ -24,6 +24,10 @@ In every environment, each site's `MW_SITE_URL` is exactly its address in this t
 - the key file: `/.well-known/jwks/v1.json`.
 
 **Neon is given the `www` address only.** A redirect is an outage for Neon (T2).
+
+Live platform: `MW_SITE_URL=https://www.dummyducky.com`; Google's callback `https://www.dummyducky.com/auth/api/callback/google`, LINE's `https://www.dummyducky.com/auth/api/callback/line`, the key file `https://www.dummyducky.com/.well-known/jwks/v1.json`.
+
+**The platform's name, and so its domain, may still change before stage 8; nothing is registered for it on live until then.**
 
 ## 2. Mark's decisions (12 Dec 2026)
 
@@ -104,7 +108,7 @@ Then close the terminal. No AI session, laptop file, CI job or GitHub secret eve
    - The path is from Netlify's docs; the last two labels are *(inferred)*.
    - A branch deploy's address is the branch name, `--`, then the site's Netlify name (section 1).
 3. **No redirect in front of the key file.**
-   - Neon gets the address the site answers on directly: `https://www.motomangos.com/.well-known/jwks/v1.json`, not the bare domain and not `bike-booking-th.netlify.app`.
+   - Neon gets the address the site answers on directly: `https://www.motomangos.com/.well-known/jwks/v1.json`, not the bare domain and not `bike-booking-th.netlify.app`; for the platform, `https://www.dummyducky.com/.well-known/jwks/v1.json`, not `dummyducky.com` and not `mango-works-platform.netlify.app`.
    - Neither `netlify.toml` has `[[redirects]]`; keep it that way.
 4. **A build hook per site, for rotations.**
    - Project configuration → Build & deploy → Build hooks → **Add build hook**: name `key rotation`, branch `release` (live) or `neon-staging` (staging).
@@ -126,7 +130,7 @@ For each environment's Neon project:
    | Environment | Platform | Moto Mangos |
    | --- | --- | --- |
    | Staging | `https://neon-staging--mango-works-platform.netlify.app/.well-known/jwks/v1.json` | `https://neon-staging--bike-booking-th.netlify.app/.well-known/jwks/v1.json` |
-   | Live | the platform's live address (question for Mark) + `/.well-known/jwks/v1.json` | `https://www.motomangos.com/.well-known/jwks/v1.json` |
+   | Live | `https://www.dummyducky.com/.well-known/jwks/v1.json` | `https://www.motomangos.com/.well-known/jwks/v1.json` |
 
 2. Read the entry list back, in the Console or with `GET /projects/{project_id}/jwks`. It must hold exactly the two addresses.
 3. **Never change either site's domain, its primary domain, or the key file's path without first registering the new address with Neon and reading it back.**
@@ -141,7 +145,11 @@ After each deploy of either site, and at every rotation step that says so. Stagi
 node packages/db/jwks/check-addresses.mts https://neon-staging--mango-works-platform.netlify.app/.well-known/jwks/v1.json https://neon-staging--bike-booking-th.netlify.app/.well-known/jwks/v1.json
 ```
 
-Live: the same command, with the platform's live key-file address first and `https://www.motomangos.com/.well-known/jwks/v1.json` second.
+Live:
+
+```powershell
+node packages/db/jwks/check-addresses.mts https://www.dummyducky.com/.well-known/jwks/v1.json https://www.motomangos.com/.well-known/jwks/v1.json
+```
 
 For each address the script prints:
 
@@ -233,7 +241,7 @@ In each brand's project (Mango Works' and Moto Mangos'):
    | --- | --- | --- |
    | Local | `http://localhost:3000/auth/api/callback/google` | `http://localhost:3200/auth/api/callback/google` |
    | Staging | `https://neon-staging--bike-booking-th.netlify.app/auth/api/callback/google` | `https://neon-staging--mango-works-platform.netlify.app/auth/api/callback/google` |
-   | Live | `https://www.motomangos.com/auth/api/callback/google` | the platform's live address (question for Mark) + `/auth/api/callback/google` |
+   | Live | `https://www.motomangos.com/auth/api/callback/google` | `https://www.dummyducky.com/auth/api/callback/google` |
 
    No JavaScript origins are needed: the sign-in starts on the server.
 5. Each client's id and secret go into that site's `MW_GOOGLE_CLIENT_ID` and `MW_GOOGLE_CLIENT_SECRET`, in that environment's context.
@@ -256,7 +264,7 @@ For each channel:
    | --- | --- |
    | Moto Mangos staging | `https://neon-staging--bike-booking-th.netlify.app/auth/api/callback/line` |
    | Mango Works staging | `https://neon-staging--mango-works-platform.netlify.app/auth/api/callback/line` |
-   | Mango Works live | the platform's live address (question for Mark) + `/auth/api/callback/line` |
+   | Mango Works live | `https://www.dummyducky.com/auth/api/callback/line` |
    | Local | `http://localhost:3000/auth/api/callback/line` (Moto Mangos), `http://localhost:3200/auth/api/callback/line` (Mango Works) |
 
 2. **OpenID Connect → Email address permission:** apply **for each channel separately**. The form needs the privacy policy and a screenshot of the consent screen.
@@ -304,4 +312,4 @@ Each one is read back and ticked in PROGRESS before stage 8 switches a site:
 
 ## Open questions (for Mark)
 
-- **The platform's live address.** It is not in the repo. `mango-works-platform.netlify.app` is the Netlify site's own name; is it also live's address, or will the platform have a domain of its own before the cutover? Sections 1, 6, 7 and 10 need it.
+- **The platform's live address: decided** (Mark, 12 Dec 2026): `https://www.dummyducky.com`, the bare `dummyducky.com` redirecting to `www`. Sections 1, 6, 7 and 10 carry it. The name, and so the domain, may still change before stage 8; nothing is registered for it on live until then.
