@@ -57,16 +57,21 @@ const MIGRATIONS = join(ROOT, "supabase/migrations");
 
 type Raise = { file: string; literal: string; code: string };
 
+type SqlText = { file: string; sql: string };
+
+/** The migrations, comments stripped. */
+const migrations = (): SqlText[] =>
+  readdirSync(MIGRATIONS)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .map((f) => ({ file: f, sql: readFileSync(join(MIGRATIONS, f), "utf8").replace(/--[^\n]*/g, "") }));
+
 /** Every `raise exception` in the migrations, with the message's reasons resolved. */
-function scanRaises() {
+function scanRaises(texts: SqlText[] = migrations()) {
   const whole = new Map<string, Set<string>>(); // message → codes
   const others: Raise[] = []; // templates and literals, as written
   const helpers = new Map<string, string>(); // function raising its p_error → code
   const unresolved = new Set<string>();
-  const texts = readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith(".sql"))
-    .sort()
-    .map((f) => ({ file: f, sql: readFileSync(join(MIGRATIONS, f), "utf8").replace(/--[^\n]*/g, "") }));
   const add = (message: string, code: string) =>
     whole.set(message, (whole.get(message) ?? new Set()).add(code));
 
@@ -120,6 +125,40 @@ function scanRaises() {
 }
 
 const scan = scanRaises();
+
+// The Opus review of 755e395: in PL/pgSQL a plain `raise` is an exception
+// too (exception is its default level), so the scan counts every raise
+// that is not notice, warning, info, log or debug.
+describe("the scan counts every raise at the exception level", () => {
+  const fixture = (sql: string) => [{ file: "fixture.sql", sql }];
+
+  it("a plain raise of a reason is read, with its code", () => {
+    const s = scanRaises(fixture(`begin raise 'price_list_falls' using errcode = '22023'; end`));
+    expect([...(s.whole.get("price_list_falls") ?? [])]).toEqual(["22023"]);
+    const p = scanRaises(fixture(`begin raise 'a_plain_reason'; end`));
+    expect([...(p.whole.get("a_plain_reason") ?? [])]).toEqual(["P0001"]);
+  });
+
+  it("a raise the scan can't read fails it, in any spelling", () => {
+    for (const sql of [
+      `begin raise using message = 'price_list_falls'; end`,
+      `begin raise sqlstate '22023' using message = 'price_list_falls'; end`,
+      `begin raise division_by_zero; end`,
+      `begin RAISE\n  USING message = 'x'; end`,
+    ])
+      expect(() => scanRaises(fixture(sql)), sql).toThrow();
+  });
+
+  it("the other levels, and a re-raise in a handler, are not reasons", () => {
+    const s = scanRaises(
+      fixture(
+        `begin raise notice 'n %', 1; raise warning 'w'; raise info 'i'; raise log 'l'; raise debug 'd'; ` +
+          `exception when others then raise; end`,
+      ),
+    );
+    expect([...s.whole.keys()]).toEqual([]);
+  });
+});
 
 const reasonTables: Record<string, ReasonCodes> = {
   "tenant-settings CURRENCY_LOCKED_REASONS": CURRENCY_LOCKED_REASONS,
