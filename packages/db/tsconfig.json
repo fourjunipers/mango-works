@@ -12,6 +12,7 @@
     "baseline/**/*.mts",
     "stack/**/*.mts",
     "testing/**/*.mts",
-    "jwks/**/*.mts"
+    "jwks/**/*.mts",
+    "users/**/*.mts"
   ]
 }

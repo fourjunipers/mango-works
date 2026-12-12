@@ -56,9 +56,17 @@ type Setup = {
   disabled?: boolean;
 };
 
+/**
+ * Made as before Better Auth (GoTrue on Supabase, the stand-in on the new
+ * stack; helpers.ts, UserSource): our row and profile and no Better Auth
+ * row, so person() writes Better Auth's row exactly as each test asks. On
+ * the new stack createUser()'s default is a Better Auth user, who has one.
+ */
+const BEFORE_BETTER_AUTH = { via: "feeder" } as const;
+
 /** A user with our row and profile (as the link makes them), set up as asked. */
 async function person(label: string, setup: Setup = {}): Promise<TestUser> {
-  const user = await createUser(`ras-${label}`);
+  const user = await createUser(`ras-${label}`, BEFORE_BETTER_AUTH);
   users.push(user);
   const id = uuid(user.id);
   const ba = setup.betterAuth ?? "verified";

@@ -40,12 +40,20 @@ import {
   NEW_STACK,
 } from "./helpers";
 
+/**
+ * This file tests Supabase's feeder triggers (a user deleted or renamed in
+ * auth.users), so its users are made in the sign-in server's own users
+ * table: GoTrue on Supabase, the stand-in on the new stack (helpers.ts,
+ * UserSource).
+ */
+const FEEDER = { via: "feeder" } as const;
+
 const service = serviceClient();
 const tag = randomUUID().slice(0, 8);
 let shop: TestTenant;
 
 beforeAll(async () => {
-  shop = await createTenant("users2b");
+  shop = await createTenant("users2b", undefined, FEEDER);
 }, 120_000);
 
 afterAll(async () => {
@@ -181,7 +189,7 @@ describe("platform.users: the table", () => {
 
 describe("the feeders keep platform.users equal to auth.users", () => {
   it("a sign-up writes our row (same id, email and created_at), then the profile", async () => {
-    const user = await createUser("users2b-signup");
+    const user = await createUser("users2b-signup", FEEDER);
     expect(ourRow(user.id)).toBe(`${user.email}|false`);
     expect(
       sqlValue(`
@@ -196,7 +204,7 @@ describe("the feeders keep platform.users equal to auth.users", () => {
   });
 
   it("an email change is carried to our row and the profile", async () => {
-    const user = await createUser("users2b-email");
+    const user = await createUser("users2b-email", FEEDER);
     const next = `next-${randomUUID().slice(0, 8)}@platform-test.test`;
     const { error } = await changeAccountEmail(user.id, next);
     expect(error).toBeNull();
@@ -348,7 +356,7 @@ describe("the two reads of auth.users", () => {
 
 describe("deleting a user in auth.users (D4)", () => {
   it("a user with no history is removed: our row, the profile, their team access and admin row", async () => {
-    const user = await createUser("users2b-clean");
+    const user = await createUser("users2b-clean", FEEDER);
     const member = await service
       .from("memberships")
       .insert({ tenant_id: shop.id, user_id: user.id, role: "staff" });
@@ -372,7 +380,7 @@ describe("deleting a user in auth.users (D4)", () => {
   });
 
   it("a user with history is wiped and disabled: personal details gone, row, profile and history kept, access gone", async () => {
-    const user = await createUser("users2b-history");
+    const user = await createUser("users2b-history", FEEDER);
     await giveHistory(user);
     expect(
       sql(
@@ -407,7 +415,7 @@ describe("deleting a user in auth.users (D4)", () => {
   });
 
   it("a shop's last owner is refused, with or without history, and nothing changes", async () => {
-    const lonely = await createTenant("users2b-lonely");
+    const lonely = await createTenant("users2b-lonely", undefined, FEEDER);
     try {
       const owner = lonely.members.owner;
       // Without history: the cascade reaches the membership and is refused.
@@ -441,7 +449,7 @@ describe("deleting a user in auth.users (D4)", () => {
   }, 60_000);
 
   it("only a refused key leads to the wipe: another error refuses the delete (a last marketplace shop owner)", async () => {
-    const user = await createUser("users2b-shop-owner");
+    const user = await createUser("users2b-shop-owner", FEEDER);
     const shopId = returned(`
       insert into public.shops (name, slug)
       values ('Shop ${tag}', 'users2b-${tag}') returning id;
@@ -540,7 +548,7 @@ function removeBookings(ids: string[]) {
 
 describe("a wipe and the marketplace's bookings (L4)", () => {
   it("a customer with a booking still open is refused, and nothing changes", async () => {
-    const user = await createUser("users2b-open");
+    const user = await createUser("users2b-open", FEEDER);
     const done = booking(user.id, "returned");
     const open = booking(user.id, "paid");
     try {
@@ -562,7 +570,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
 
   for (const open of ["pending_vendor", "confirmed_unpaid", "paid", "picked_up"])
     it(`"${open}" counts as open`, async () => {
-      const user = await createUser("users2b-open-kind");
+      const user = await createUser("users2b-open-kind", FEEDER);
       const id = booking(user.id, open);
       try {
         const { error } = await deleteAccount(user.id);
@@ -575,7 +583,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
     });
 
   it("only finished bookings: the delivery address and place are cleared; the booking, prices, Stripe ids, events and reviews stay", async () => {
-    const user = await createUser("users2b-finished");
+    const user = await createUser("users2b-finished", FEEDER);
     const ids = [
       "returned",
       "declined",
@@ -585,7 +593,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
       "cancelled_unpaid",
       "no_show",
     ].map((status) => booking(user.id, status));
-    const elsewhere = await createUser("users2b-bystander");
+    const elsewhere = await createUser("users2b-bystander", FEEDER);
     const theirs = booking(elsewhere.id, "returned");
     try {
       const { error } = await deleteAccount(user.id);
@@ -615,7 +623,7 @@ describe("a wipe and the marketplace's bookings (L4)", () => {
   });
 
   it("a shop's own customer record (platform.customers) is not touched", async () => {
-    const user = await createUser("users2b-renter");
+    const user = await createUser("users2b-renter", FEEDER);
     const customer = returned(`
       insert into platform.customers (tenant_id, full_name, email, marketplace_account_id)
       values ('${shop.id}', 'Renter ${tag}', '${user.email}', '${user.id}')
@@ -699,8 +707,8 @@ describe("a wipe and booking events (PR 2e)", () => {
       values ('${uuid(bookingId)}', 'vendor', '${uuid(actor)}', 'confirmed');`);
 
   it("a shop staff member who acted on booking events and has no bookings of their own is wiped and disabled; the events keep their actor; their shop access is gone", async () => {
-    const staff = await createUser("users2e-staff");
-    const customer = await createUser("users2e-customer");
+    const staff = await createUser("users2e-staff", FEEDER);
+    const customer = await createUser("users2e-customer", FEEDER);
     const theirs = booking(customer.id, "returned");
     sqlValue(`
       insert into public.shop_members (shop_id, user_id, role)
@@ -731,8 +739,8 @@ describe("a wipe and booking events (PR 2e)", () => {
   });
 
   it("a last Moto Mangos shop owner who also acted on booking events is refused, and nothing changes", async () => {
-    const owner = await createUser("users2e-last-owner");
-    const customer = await createUser("users2e-customer2");
+    const owner = await createUser("users2e-last-owner", FEEDER);
+    const customer = await createUser("users2e-customer2", FEEDER);
     const shopId = returned(`
       insert into public.shops (name, slug)
       values ('Shop 2e ${tag}', 'users2e-${tag}') returning id;

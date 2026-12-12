@@ -12,6 +12,9 @@
  *
  *   npm run seed -w @mango/platform            local Supabase
  *   npm run seed:staging -w @mango/platform    mango-works-staging
+ *   npm run seed:new-stack -w @mango/platform  the local new stack (Neon step 4.6:
+ *                                              tests/new-stack/seed.mts, with real
+ *                                              Better Auth users)
  *
  * Safe to run again: it updates what's there and skips bikes already imported.
  * The plates and frame numbers are clearly fake (DEMO-…); the real fleet
@@ -295,6 +298,57 @@ const catalog: {
   transmission,
 })) as never;
 
+/**
+ * What the seed asks of the sign-in server (Neon step 4.6). By default
+ * Supabase's GoTrue, exactly as before: the service role's admin calls make
+ * and update the demo users, and a demo member signs in with DEMO_PASSWORD
+ * through the publishable key. On the local new stack the driver
+ * (tests/new-stack/seed.mts, test code: it signs the stack's tokens) passes
+ * Better Auth's instead, through main().
+ */
+export type SeedSignIn = {
+  /** Every user the sign-in server knows, by email. */
+  existingUsers(): Promise<Map<string, string>>;
+  /** Makes the demo user, or sets their password and name again; their id. */
+  putUser(
+    user: { email: string; name: string; password: string },
+    existingId: string | undefined,
+  ): Promise<string>;
+  /** A demo member signed in with DEMO_PASSWORD, on the platform schema. */
+  signedInAs(email: string): Promise<SeedClient>;
+};
+
+/** A demo member's client, as signedInAs() makes it on Supabase. */
+export type SeedClient = Awaited<ReturnType<typeof supabaseSignedInAs>>;
+
+const supabaseSignIn: SeedSignIn = {
+  existingUsers,
+  async putUser(user, existingId) {
+    let id = existingId;
+    const attributes = {
+      password: user.password,
+      email_confirm: true,
+      user_metadata: { name: user.name },
+    };
+    if (id) {
+      const { error } = await db.auth.admin.updateUserById(id, attributes);
+      if (error) throw error;
+    } else {
+      const { data, error } = await db.auth.admin.createUser({
+        email: user.email,
+        ...attributes,
+      });
+      if (error) throw error;
+      id = data.user.id;
+    }
+    return id;
+  },
+  signedInAs: supabaseSignedInAs,
+};
+
+/** The sign-in server this run uses: main() sets it. */
+let signIn: SeedSignIn = supabaseSignIn;
+
 async function existingUsers(): Promise<Map<string, string>> {
   const byEmail = new Map<string, string>();
   for (let page = 1; ; page++) {
@@ -572,15 +626,7 @@ async function seedBsrRenewals(tenantId: string) {
   // role included (20261119000100). So the demo records are written as the
   // shop's demo owner, through record_renewal(), which saves a renewal and
   // its cost together.
-  const owner = createClient(url!, publishableKey!, {
-    auth,
-    db: { schema: "platform" },
-  });
-  const signedIn = await owner.auth.signInWithPassword({
-    email: "owner@bsr.demo.test",
-    password: password!,
-  });
-  if (signedIn.error) throw signedIn.error;
+  const owner = await signIn.signedInAs("owner@bsr.demo.test");
   let added = 0;
   for (const [plate, kind, days, cost] of records) {
     const unitId = id(plate);
@@ -627,7 +673,7 @@ async function seedBsrRenewals(tenantId: string) {
  * before trying holds).
  */
 /** A demo member signed in through the publishable key, on the platform schema. */
-async function signedInAs(email: string) {
+async function supabaseSignedInAs(email: string) {
   const client = createClient(url!, publishableKey!, {
     auth,
     db: { schema: "platform" },
@@ -641,8 +687,8 @@ async function signedInAs(email: string) {
 }
 
 async function seedBsrBookings(tenantId: string, locationId: string) {
-  const owner = await signedInAs("owner@bsr.demo.test");
-  const staff = await signedInAs("staff@bsr.demo.test");
+  const owner = await signIn.signedInAs("owner@bsr.demo.test");
+  const staff = await signIn.signedInAs("staff@bsr.demo.test");
   const must = <T,>(
     answer: { data: T; error: { message: string } | null },
     what: string,
@@ -1068,8 +1114,8 @@ const STATUS_MODEL = "Honda Wave 125i";
  * held again), so the demo always has one live hold after a run.
  */
 async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
-  const owner = await signedInAs("owner@bsr.demo.test");
-  const staff = await signedInAs("staff@bsr.demo.test");
+  const owner = await signIn.signedInAs("owner@bsr.demo.test");
+  const staff = await signIn.signedInAs("staff@bsr.demo.test");
   const must = <T,>(
     answer: { data: T; error: { message: string } | null },
     what: string,
@@ -1344,8 +1390,11 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
   );
 }
 
-async function main() {
-  console.log(`Seeding ${staging ? "STAGING" : "local"}: ${url}`);
+export async function main(using: SeedSignIn = supabaseSignIn) {
+  signIn = using;
+  console.log(
+    `Seeding ${staging ? "STAGING" : using === supabaseSignIn ? "local" : "the local new stack"}: ${url}`,
+  );
 
   const tenantIds = new Map<string, string>();
   for (const tenant of tenants) {
@@ -1353,25 +1402,12 @@ async function main() {
     console.log(`  shop  ${tenant.name} (/${tenant.slug})`);
   }
 
-  const known = await existingUsers();
+  const known = await signIn.existingUsers();
   for (const user of users) {
-    let id = known.get(user.email);
-    const attributes = {
-      password,
-      email_confirm: true,
-      user_metadata: { name: user.name },
-    };
-    if (id) {
-      const { error } = await db.auth.admin.updateUserById(id, attributes);
-      if (error) throw error;
-    } else {
-      const { data, error } = await db.auth.admin.createUser({
-        email: user.email,
-        ...attributes,
-      });
-      if (error) throw error;
-      id = data.user.id;
-    }
+    const id = await signIn.putUser(
+      { email: user.email, name: user.name, password: password! },
+      known.get(user.email),
+    );
     // The marketplace's sign-up trigger made a profile; give it the name.
     await pub.from("profiles").update({ name: user.name }).eq("id", id);
 
@@ -1409,7 +1445,9 @@ async function main() {
   console.log("Done. Every demo user's password is DEMO_PASSWORD.");
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+// Run as a script (npm run seed); the new stack's driver imports it and calls main().
+if (import.meta.main)
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });

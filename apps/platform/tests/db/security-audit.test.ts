@@ -29,6 +29,13 @@ import {
 // Gate tests: sized for a busy machine (helpers.ts, GATE_TIMEOUTS).
 vi.setConfig(GATE_TIMEOUTS);
 
+/**
+ * Users for the tests of Supabase's delete feeder (a delete in auth.users):
+ * made in the sign-in server's own users table, GoTrue on Supabase, the
+ * stand-in on the new stack (helpers.ts, UserSource).
+ */
+const FEEDER = { via: "feeder" } as const;
+
 let shop: TestTenant;
 let other: TestTenant;
 const service = serviceClient();
@@ -149,7 +156,7 @@ describe("M5: the audit log can't be changed", () => {
   // `on delete no action`: the account goes, our row is wiped and disabled
   // (D4), and the log keeps the id.
   it("still: a user who is named in the log can be deleted; the log is unchanged and the user is disabled (PR 2b)", async () => {
-    const temp: TestUser = await createUser("audit-actor");
+    const temp: TestUser = await createUser("audit-actor", FEEDER);
     const added = await service
       .from("memberships")
       .insert({ tenant_id: other.id, user_id: temp.id, role: "manager" });
@@ -533,7 +540,7 @@ describe("a lost unit of rental gear: who edits its problem line by writing the 
 
 describe("deleting a user account never leaves a shop without an owner", () => {
   it("the only owner's account can't be deleted; a second owner's can; nor can the membership row go by itself", async () => {
-    const lonely = await createTenant("audit-lonely");
+    const lonely = await createTenant("audit-lonely", undefined, FEEDER);
     try {
       const owner = lonely.members.owner;
       const refused = await deleteAccount(owner.id);
@@ -551,7 +558,7 @@ describe("deleting a user account never leaves a shop without an owner", () => {
       expect(direct.error?.message).toContain("A shop needs at least one owner");
 
       // With a second owner, the first can go.
-      const second = await createUser("audit-second-owner");
+      const second = await createUser("audit-second-owner", FEEDER);
       const added = await service
         .from("memberships")
         .insert({ tenant_id: lonely.id, user_id: second.id, role: "owner" });
@@ -621,7 +628,7 @@ describe("deleting a user account never leaves a shop without an owner", () => {
   }, 60_000);
 
   it("still: a manager's account is deleted like any other", async () => {
-    const temp = await createUser("audit-temp-manager");
+    const temp = await createUser("audit-temp-manager", FEEDER);
     await service
       .from("memberships")
       .insert({ tenant_id: other.id, user_id: temp.id, role: "manager" });
