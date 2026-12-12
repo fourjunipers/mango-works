@@ -65,7 +65,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink } from "better-auth/plugins/magic-link";
 import type { Pool } from "pg";
 import { schemaOptions } from "../../../better-auth/schema-options.mts";
@@ -241,7 +241,7 @@ function provenByChangeLink(
   );
 }
 
-type LinkClaims = { requestType?: unknown; updateTo?: unknown; userId?: unknown };
+type LinkClaims = { email?: unknown; requestType?: unknown; updateTo?: unknown; userId?: unknown };
 
 /**
  * A /verify-email token's claims, once checked as Better Auth signs it
@@ -272,30 +272,76 @@ function verifiedLinkClaims(token: unknown, secret: string): LinkClaims | null {
 /** Where a refused change-of-email link sends the browser (rule 1). */
 export const EMAIL_CHANGE_REFUSED_PATH = "/login?error=email-change";
 
+type HookCtx = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
+
 /**
- * Rule 1 (Mark, 12 Dec 2026; Fable's 4.5 note B): a /verify-email link that
- * changes an address (its token names updateTo, whatever its requestType) is
- * accepted only in a signed-in session of the user who asked for the change
- * (the token's userId). Signed out, or signed in as anyone else, it is
- * refused before Better Auth's route runs: nothing changes, no cookie is
- * set, and the browser goes to the app's login page, which says to open the
- * link on the device signed in to that account or to ask again. Better Auth
- * 1.7.28 itself refused only another user's session, and accepted none: the
- * owner of the new address, following the mail signed out, would have made
- * the requester's account that verified address. A token that does not
- * check is left to Better Auth, which refuses it.
+ * The signed-in user's id, read from the session cookie and the database
+ * (never the cookie cache), or null. Sets no cookie: a refusal must leave
+ * the browser exactly as it was.
  */
-function changeLinkNeedsRequester(baseURL: string, secret: string) {
-  return async (ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0]) => {
+async function sessionUserId(ctx: HookCtx): Promise<string | null> {
+  try {
+    const token = await ctx.getSignedCookie(
+      ctx.context.authCookies.sessionToken.name,
+      ctx.context.secret,
+    );
+    if (!token) return null;
+    const found = await ctx.context.internalAdapter.findSession(token);
+    if (!found || new Date(found.session.expiresAt).getTime() <= Date.now()) return null;
+    return found.user.id;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rules 1 and 2 (Mark, 12 Dec 2026), for /verify-email:
+ *
+ * - Rule 1 (Fable's 4.5 note B): a link that changes an address (its token
+ *   names updateTo, whatever its requestType) is accepted only in a
+ *   signed-in session of the user who asked for the change (the token's
+ *   userId). Better Auth 1.7.28 refused another user's session but accepted
+ *   none: the owner of the new address, following the mail signed out,
+ *   would have made the requester's account that verified address.
+ * - Rule 2: a verification link for a user with no password account (made
+ *   by LINE or Google) is accepted only in that user's own signed-in
+ *   session. Otherwise the owner of an address that a LINE or Google account
+ *   claimed could verify it for that account, and a later verified Google
+ *   sign-in with the address would join it. A user with a password proved
+ *   the address at sign-up the usual way: unchanged.
+ *
+ * Refused means before Better Auth's route runs: nothing changes, no cookie
+ * is set, and the browser goes to the app's login page, which says to open
+ * the link on the device signed in to that account or to ask again. A token
+ * that does not check, or names no user, is left to Better Auth, which
+ * refuses it.
+ */
+function verifyLinkNeedsOwnSession(baseURL: string, secret: string) {
+  return async (ctx: HookCtx) => {
     if (ctx.path !== "/verify-email") return;
     const claims = verifiedLinkClaims((ctx.query as { token?: unknown } | undefined)?.token, secret);
-    if (!claims || claims.updateTo === undefined) return;
-    // A change of email is one of the actions that always asks the database
-    // (§8b.5): the cookie cache is skipped.
-    const session = await getSessionFromCtx(ctx, { disableCookieCache: true }).catch(() => null);
-    if (session && typeof claims.userId === "string" && session.user.id === claims.userId) return;
-    throw ctx.redirect(new URL(EMAIL_CHANGE_REFUSED_PATH, baseURL).toString());
+    if (!claims) return;
+    let needed: string;
+    if (claims.updateTo !== undefined) {
+      if (typeof claims.userId !== "string") return refuse(ctx, baseURL);
+      needed = claims.userId;
+    } else {
+      if (typeof claims.email !== "string") return;
+      const found = await ctx.context.internalAdapter.findUserByEmail(claims.email, {
+        includeAccounts: true,
+      });
+      if (!found) return;
+      if (found.accounts.some((a) => a.providerId === "credential")) return;
+      needed = found.user.id;
+    }
+    // Always read from the database (§8b.5): the cookie cache is skipped.
+    if ((await sessionUserId(ctx)) === needed) return;
+    return refuse(ctx, baseURL);
   };
+}
+
+function refuse(ctx: HookCtx, baseURL: string): never {
+  throw ctx.redirect(new URL(EMAIL_CHANGE_REFUSED_PATH, baseURL).toString());
 }
 
 /**
@@ -324,10 +370,10 @@ function refusePlaceholderAddresses(ctx: { path: string; body?: unknown }) {
 
 /** The instance's one before-hook: both checks, in this order. */
 function beforeRoutes(baseURL: string, secret: string) {
-  const changeLink = changeLinkNeedsRequester(baseURL, secret);
+  const verifyLink = verifyLinkNeedsOwnSession(baseURL, secret);
   return createAuthMiddleware(async (ctx) => {
     refusePlaceholderAddresses(ctx);
-    await changeLink(ctx);
+    await verifyLink(ctx);
   });
 }
 
