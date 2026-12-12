@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { memberChangeErrorKey } from "@/lib/team-errors";
 import { z } from "zod";
 import { roles } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
@@ -43,12 +44,7 @@ export async function changeMember(
           })
         : { error: { code: "invalid", message: "" } };
 
-  if (error) {
-    if (error.message === "A shop needs at least one owner")
-      return { error: "errorLastOwner" };
-    if (error.code === "42501") return { error: "errorNotAllowed" };
-    return { error: "errorGeneric" };
-  }
+  if (error) return { error: memberChangeErrorKey(error) };
   revalidatePath(`/${slug}`, "layout");
   return { ok: true };
 }

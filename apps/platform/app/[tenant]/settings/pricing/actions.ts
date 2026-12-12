@@ -14,7 +14,10 @@ import {
 import { requireMembership } from "@/lib/session";
 import { productsUsingProfile } from "@/lib/settings-data";
 import { createClient } from "@mango/db/platform-server";
-import { pricingErrorKey } from "../../products/pricing-actions";
+import {
+  isReturningPercentRequired,
+  pricingErrorKey,
+} from "@/lib/pricing-errors";
 
 /**
  * Settings › Pricing and tax (stage D6). Every write goes through the stage
@@ -79,9 +82,9 @@ export async function savePricingSettings(
     p_settings: result.payload as never,
   });
   if (error) {
-    if (error.message.includes("returning_percent_required"))
+    if (isReturningPercentRequired(error))
       return { errors: { returningPercent: "returningPercentRequired" } };
-    return { errors: { form: await pricingErrorKey(error) } };
+    return { errors: { form: pricingErrorKey(error) } };
   }
   refresh(slug);
   return { ok: true };
@@ -111,7 +114,7 @@ export async function saveTaxProfile(
     const key =
       error.code === "23505"
         ? "profileNameExists"
-        : await pricingErrorKey(error);
+        : pricingErrorKey(error);
     return key === "profileNameExists"
       ? { errors: { name: key } }
       : { errors: { form: key } };
@@ -138,7 +141,7 @@ export async function archiveTaxProfile(
     p_profile: { id, archived } as never,
   });
   if (error) {
-    const key = await pricingErrorKey(error);
+    const key = pricingErrorKey(error);
     if (key === "taxProfileInUse") {
       const products = await productsUsingProfile(tenant.id, id);
       return {
@@ -172,7 +175,7 @@ export async function addUsualTaxProfile(
     const key =
       error.code === "23505"
         ? "profileNameExists"
-        : await pricingErrorKey(error);
+        : pricingErrorKey(error);
     return { errors: { form: key } };
   }
   const { error: defaultError } = await supabase.rpc("save_pricing_settings", {

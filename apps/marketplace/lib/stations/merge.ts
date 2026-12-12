@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@mango/db/database.types";
+import type { Db } from "@mango/db/types";
 import { planStationMerge, type ExistingStation, type OsmStation } from "./osm";
 
 export type RefreshResult = {
@@ -21,7 +20,7 @@ const point = (s: { lat: number; lng: number }) =>
  * tests/db/stations-refresh.test.ts can run it against the local database.
  */
 export async function mergeStations(
-  db: SupabaseClient<Database>,
+  db: Db,
   osm: OsmStation[],
   now: Date,
 ): Promise<RefreshResult> {

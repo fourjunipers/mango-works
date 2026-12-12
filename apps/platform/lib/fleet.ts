@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseScaled, parseWholeNumber, parseYear } from "./number-input";
+import { constraintNamed, raisedReason } from "./db-errors";
 import { isTimeZone } from "./tenant-settings";
 
 /**
@@ -384,89 +385,135 @@ export function fieldErrors(error: z.ZodError): Record<string, string> {
 }
 
 /**
+ * Our constraint and index names a fleet screen answers in words, each with
+ * its violation's code (read only after the code: lib/db-errors.ts).
+ */
+export const FLEET_CONSTRAINTS = {
+  // A year belongs to one band of a product at most.
+  product_year_bands_no_overlap: "23P01",
+  units_plate_idx: "23505",
+  products_name_idx: "23505",
+  units_label_idx: "23505",
+  products_own_make_model_idx: "23505",
+  locations_name_idx: "23505",
+  // Engine size outside 1 to 20000 cc, on a model or on the catalog entry made from it.
+  products_cc_check: "23514",
+  bike_catalog_cc_check: "23514",
+} as const;
+
+const FLEET_CONSTRAINT_KEYS: Record<keyof typeof FLEET_CONSTRAINTS, string> = {
+  product_year_bands_no_overlap: "bandOverlap",
+  units_plate_idx: "plateExists",
+  products_name_idx: "nameExists",
+  units_label_idx: "labelExists",
+  products_own_make_model_idx: "ownModelExists",
+  locations_name_idx: "nameExists",
+  products_cc_check: "ccRange",
+  bike_catalog_cc_check: "ccRange",
+};
+
+const P0001 = ["P0001"] as const;
+
+/**
+ * The reasons the fleet's functions and triggers raise, each under its
+ * code (read only after the code: lib/db-errors.ts). A reason is its own
+ * message key, but for the three sentences at the end (FLEET_SENTENCE_KEYS).
+ */
+export const FLEET_REASONS = {
+  unit_has_future_blocks: P0001,
+  unit_not_in_fleet: P0001,
+  // Sold or retired while a reservation on it is out (picked up, not
+  // returned): refused since Phase 3 stage 4.
+  unit_is_out: P0001,
+  // A unit can't be deleted at the very moment a booking or a block is
+  // being written on it (20261116000200): nothing is wrong, send it again.
+  unit_busy: ["55P03"],
+  // A booked unit changes product or place through platform.move_unit().
+  unit_has_bookings: P0001,
+  // Sold, retired or lost: one unit per transaction (20261123000100). The
+  // screens change one at a time, and the gear functions lock all their
+  // units first, so this is only met by a caller that does neither.
+  one_unit_status_change: P0001,
+  more_units_than_active: P0001,
+  catalog_entry_not_usable: P0001,
+  not_listable: P0001,
+  already_linked: P0001,
+  only_motorbikes: P0001,
+  merge_target_not_approved: P0001,
+  only_owner_or_manager: ["42501"],
+  currency_locked: P0001,
+  model_has_active_units: P0001,
+  model_retired: P0001,
+  specs_required: P0001,
+  // Products, stage B: stock, the manual order, the Moto Mangos panel.
+  units_blocked: P0001,
+  not_enough_free: P0001,
+  // Rental gear, the stock rework: report a problem, the Out of service list.
+  date_in_future: P0001,
+  expected_before_happened: P0001,
+  notes_too_long: P0001,
+  unit_not_free: P0001,
+  unit_not_found: P0001,
+  // Stage 10: record_renewal() and save_location_hours().
+  invalid_renewal: ["22023"],
+  invalid_hours: ["22023"],
+  location_not_found: P0001,
+  not_in_repair: P0001,
+  not_lost: P0001,
+  not_out_of_service: P0001,
+  quantity_out_of_range: P0001,
+  until_in_past: P0001,
+  label_needs_tracking: P0001,
+  tracked_units_have_records: P0001,
+  stock_below_zero: P0001,
+  product_has_stock: P0001,
+  not_on_list: P0001,
+  same_model: P0001,
+  request_pending: P0001,
+  // locations_guard (20261110000300): only an owner changes a time zone.
+  "Only an owner can change a location's time zone": ["42501"],
+  // The shop's default location can't be deleted or switched off, and a
+  // shop can't be left without one.
+  "A shop keeps its default location": P0001,
+  "A shop needs a default location; create it with platform.create_tenant": ["23514"],
+} as const;
+
+const FLEET_SENTENCE_KEYS: Partial<Record<keyof typeof FLEET_REASONS, string>> = {
+  "Only an owner can change a location's time zone": "timezoneOwnerOnly",
+  "A shop keeps its default location": "keepDefaultLocation",
+  "A shop needs a default location; create it with platform.create_tenant":
+    "keepDefaultLocation",
+};
+
+/**
  * Maps a database error to a message key. The database is the real check
- * (constraints, triggers, RLS); the names are the ones the migrations raise.
+ * (constraints, triggers, RLS). Our names and reasons are read only under
+ * their codes (FLEET_CONSTRAINTS, FLEET_REASONS; lib/db-errors.ts); any
+ * other text is never read.
  */
 export function dbErrorKey(
   error: { code?: string; message?: string } | null,
 ): string {
   if (!error) return "saveFailed";
-  const message = error.message ?? "";
-  if (message.includes("product_year_bands_no_overlap")) return "bandOverlap";
+  const name = constraintNamed(error, FLEET_CONSTRAINTS);
+  if (name) return FLEET_CONSTRAINT_KEYS[name];
   // The availability lock: two blocks of one unit overlap.
   if (error.code === "23P01") return "blockOverlap";
-  if (message.includes("units_plate_idx")) return "plateExists";
-  if (message.includes("products_name_idx")) return "nameExists";
-  if (message.includes("units_label_idx")) return "labelExists";
-  if (message.includes("products_own_make_model_idx")) return "ownModelExists";
-  // Engine size outside 1 to 20000 cc, on a model or on the catalog entry made from it.
-  if (/(products|bike_catalog)_cc_check/.test(message)) return "ccRange";
-  if (message.includes("locations_name_idx")) return "nameExists";
   // A row other rows still point at (a model with units, a unit with blocks).
   if (error.code === "23503") return "inUse";
-  for (const known of [
-    "unit_has_future_blocks",
-    "unit_not_in_fleet",
-    // Sold or retired while a reservation on it is out (picked up, not
-    // returned): refused since Phase 3 stage 4.
-    "unit_is_out",
-    // A unit can't be deleted at the very moment a booking or a block is
-    // being written on it (20261116000200): nothing is wrong, send it again.
-    "unit_busy",
-    // A booked unit changes product or place through platform.move_unit().
-    "unit_has_bookings",
-    // Sold, retired or lost: one unit per transaction (20261123000100). The
-    // screens change one at a time, and the gear functions lock all their
-    // units first, so this is only met by a caller that does neither.
-    "one_unit_status_change",
-    "more_units_than_active",
-    "catalog_entry_not_usable",
-    "not_listable",
-    "already_linked",
-    "only_motorbikes",
-    "merge_target_not_approved",
-    "only_owner_or_manager",
-    "currency_locked",
-    "model_has_active_units",
-    "model_retired",
-    "specs_required",
-    // Products, stage B: stock, the manual order, the Moto Mangos panel.
-    "units_blocked",
-    "not_enough_free",
-    // Rental gear, the stock rework: report a problem, the Out of service list.
-    "date_in_future",
-    "expected_before_happened",
-    "notes_too_long",
-    "unit_not_free",
-    "unit_not_found",
-    // Stage 10: record_renewal() and save_location_hours().
-    "invalid_renewal",
-    "invalid_hours",
-    "location_not_found",
-    "not_in_repair",
-    "not_lost",
-    "not_out_of_service",
-    "quantity_out_of_range",
-    "until_in_past",
-    "label_needs_tracking",
-    "tracked_units_have_records",
-    "stock_below_zero",
-    "product_has_stock",
-    "not_on_list",
-    "same_model",
-    "request_pending",
-  ])
-    if (message.includes(known)) return known;
-  // Only the one refusal (locations_guard, 20261110000300): any other error
-  // that mentions a time zone gets the general message.
-  if (
-    error.code === "42501" &&
-    message.includes("Only an owner can change a location's time zone")
-  )
-    return "timezoneOwnerOnly";
-  if (message.includes("default location")) return "keepDefaultLocation";
+  const reason = raisedReason(error, FLEET_REASONS);
+  if (reason) return FLEET_SENTENCE_KEYS[reason] ?? reason;
   if (error.code === "42501") return "notAllowed";
   return "saveFailed";
+}
+
+/** Deleting a product with stock: `product_has_stock` (P0001). */
+export const PRODUCT_HAS_STOCK = { product_has_stock: P0001 } as const;
+
+export function isProductHasStock(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  return raisedReason(error, PRODUCT_HAS_STOCK) !== null;
 }
 
 /**

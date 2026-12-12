@@ -18,6 +18,7 @@ import {
   type ProductType,
 } from "@/lib/pricing-form";
 import { getProductPricingExtras, getSharedList } from "@/lib/pricing-data";
+import { pricingErrorKey } from "@/lib/pricing-errors";
 import { canPricing } from "@/lib/pricing-permissions";
 import { requireMembership } from "@/lib/session";
 import { createClient } from "@mango/db/platform-server";
@@ -33,38 +34,6 @@ import { atMostOne } from "@mango/db/rows";
 const notAllowed: FormState = { errors: { form: "notAllowed" } };
 const field = (formData: FormData, name: string) =>
   String(formData.get(name) ?? "").trim();
-
-/** The database's refusal in words (FormErrors keys). */
-export async function pricingErrorKey(
-  error: { code?: string; message?: string } | null,
-): Promise<string> {
-  const message = error?.message ?? "";
-  const known: Record<string, string> = {
-    price_list_falls: "priceListFalls",
-    price_list_incomplete: "priceListIncomplete",
-    price_list_in_use: "priceListInUse",
-    price_list_kind_fixed: "priceListKindFixed",
-    price_list_required: "priceListRequired",
-    base_price_required: "basePriceRequired",
-    price_required: "priceRequired",
-    price_zero: "priceZero",
-    pricing_method_not_allowed: "methodNotAllowed",
-    deposit_vehicles_only: "depositVehiclesOnly",
-    invalid_tax_profile: "invalidTaxProfile",
-    tax_profile_in_use: "taxProfileInUse",
-    tax_profile_is_default: "taxProfileIsDefault",
-    tax_profiles_name_idx: "profileNameExists",
-    deposit_number_required: "depositNumberRequired",
-    invalid_season: "invalidSeason",
-    price_templates_name_idx: "listNameExists",
-    only_owner_or_manager: "notAllowed",
-  };
-  for (const [code, key] of Object.entries(known))
-    if (message.includes(code)) return key;
-  if (error?.code === "23505") return "listNameExists";
-  if (error?.code === "42501") return "notAllowed";
-  return "saveFailed";
-}
 
 async function context(formData: FormData) {
   const slug = field(formData, "slug");
@@ -175,7 +144,7 @@ export async function saveProductPricing(
     p_product_id: productId,
     p_settings: result.payload as never,
   });
-  if (error) return { errors: { form: await pricingErrorKey(error) } };
+  if (error) return { errors: { form: pricingErrorKey(error) } };
 
   refresh(slug);
   return { ok: true };
@@ -221,7 +190,7 @@ export async function savePriceList(
     } as never,
   });
   if (error) {
-    const key = await pricingErrorKey(error);
+    const key = pricingErrorKey(error);
     return key === "listNameExists"
       ? { errors: { name: key } }
       : { errors: { form: key } };
@@ -241,7 +210,7 @@ export async function deletePriceList(
   const { error } = await supabase.rpc("delete_price_template", {
     p_template_id: field(formData, "id"),
   });
-  if (error) return { errors: { form: await pricingErrorKey(error) } };
+  if (error) return { errors: { form: pricingErrorKey(error) } };
   refresh(slug);
   redirect(`/${slug}/settings/price-lists?deleted=1`);
 }

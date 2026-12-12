@@ -1,3 +1,4 @@
+import { raisedReason } from "./db-errors";
 import { isTryAgain } from "./try-again";
 
 /**
@@ -70,6 +71,21 @@ export const COUPON_SAVE_REASONS = [
   "coupon_not_found",
   "product_not_found",
 ] as const;
+/**
+ * Each reason under the code save_coupon() raises it with (read only after
+ * the code: lib/db-errors.ts).
+ */
+export const COUPON_SAVE_REASON_CODES: Record<
+  (typeof COUPON_SAVE_REASONS)[number],
+  readonly string[]
+> = {
+  only_owner_or_manager: ["42501"],
+  invalid_coupon: ["22023"],
+  invalid_code: ["22023"],
+  code_taken: ["P0001"],
+  coupon_not_found: ["P0001"],
+  product_not_found: ["P0001"],
+};
 export type CouponSaveReason =
   (typeof COUPON_SAVE_REASONS)[number] | "try_again";
 
@@ -95,7 +111,7 @@ export async function saveCoupon(
     if (isTryAgain(error) || error.code === DEADLOCK) {
       return { ok: false, reason: "try_again" };
     }
-    const reason = COUPON_SAVE_REASONS.find((each) => each === error.message);
+    const reason = raisedReason(error, COUPON_SAVE_REASON_CODES);
     if (reason) return { ok: false, reason };
     throw Object.assign(new Error(error.message), { code: error.code });
   }

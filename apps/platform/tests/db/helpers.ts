@@ -9,9 +9,11 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
-import type { Database } from "@mango/db/database.types";
+import {
+  testPlatformClient,
+  type TestPlatformDb,
+} from "@mango/db/testing/clients";
 import type { Role } from "@/lib/roles";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
 import {
@@ -27,7 +29,7 @@ import {
 } from "@mango/db/testing";
 
 /** Clients point at the `platform` schema, like the app (`.schema("public")` for the catalog). */
-export type Db = SupabaseClient<Database, "platform">;
+export type Db = TestPlatformDb;
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -59,17 +61,13 @@ export const PRICE_WRITER_MEMBER = String(!NEW_STACK);
 // (checked in newStack()).
 assertLocal(url, "NEXT_PUBLIC_SUPABASE_URL");
 
-const options = {
-  auth: { persistSession: false, autoRefreshToken: false },
-  db: { schema: "platform" as const },
-};
 
 export function serviceClient(): Db {
-  return createClient<Database, "platform">(url, serviceKey, options);
+  return testPlatformClient(url, serviceKey);
 }
 
 export function anonClient(): Db {
-  return createClient<Database, "platform">(url, anonKey, options);
+  return testPlatformClient(url, anonKey);
 }
 
 // One throwaway password per test run; the users are deleted afterwards.
@@ -84,9 +82,8 @@ export type TestUser = { id: string; email: string; db: Db };
  * 7), as the platform's server will send them.
  */
 function newStackMemberClient(userId: string): Db {
-  return createClient<Database, "platform">(url, memberToken(userId), {
-    ...options,
-    global: { fetch: priceWriterFetch(userId) },
+  return testPlatformClient(url, memberToken(userId), {
+    fetch: priceWriterFetch(userId),
   });
 }
 
@@ -97,7 +94,7 @@ function newStackMemberClient(userId: string): Db {
  */
 export function ownTokenClient(user: TestUser): Db {
   return NEW_STACK
-    ? createClient<Database, "platform">(url, memberToken(user.id), options)
+    ? testPlatformClient(url, memberToken(user.id))
     : user.db;
 }
 
@@ -108,15 +105,12 @@ export function ownTokenClient(user: TestUser): Db {
  */
 export function platformServerClient(userId: string | undefined): Db {
   if (!NEW_STACK) throw new Error("platform_server is used on the new stack only");
-  return createClient<Database, "platform">(url, platformServerToken(userId), {
-    ...options,
-    global: {
-      // A fresh 60-second token on every call.
-      fetch: (input, init) => {
-        const headers = new Headers(init?.headers);
-        headers.set("authorization", `Bearer ${platformServerToken(userId)}`);
-        return fetch(input, { ...init, headers });
-      },
+  return testPlatformClient(url, platformServerToken(userId), {
+    // A fresh 60-second token on every call.
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("authorization", `Bearer ${platformServerToken(userId)}`);
+      return fetch(input, { ...init, headers });
     },
   });
 }

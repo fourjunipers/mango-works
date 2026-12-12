@@ -11,19 +11,12 @@ export function appImportPatterns(allowedApp) {
   }));
 }
 
-/**
- * Apps never import @supabase/* themselves (root CLAUDE.md, the Neon
- * rules): their client comes from @mango/db. Type-only imports count too.
- * The files that still do are listed in docs/PROGRESS.md and allowed by
- * each app's `supabaseAllowed` (eslint/next.mjs); don't add to them.
- */
-export const supabasePatterns = [
-  {
-    group: ["@supabase/*"],
-    message:
-      "Apps get their database client from @mango/db, never @supabase/* (root CLAUDE.md, the Neon rules).",
-  },
-];
+// No app or package but packages/db imports @supabase/* (root CLAUDE.md,
+// the Neon rules): `mango-entries/supabase-only-in-db` in entries.mjs, a
+// custom rule so that every spelling counts (a type import, a dynamic
+// import, a require) and no block's no-restricted-imports can switch it
+// off. Until Neon step 5.5 it was a pattern here with a list of files
+// still allowed (`supabaseAllowed`); that list is closed.
 
 /**
  * `.single()` and `.maybeSingle()` are refused outside packages/db (root
@@ -82,7 +75,8 @@ export const pureCorePatterns = [
     message: "packages/core is pure TypeScript: no React or Next.js.",
   },
   {
-    group: ["@supabase/*", "@mango/db", "@mango/db/*"],
+    // @supabase/* is refused everywhere outside packages/db (entries.mjs).
+    group: ["@mango/db", "@mango/db/*"],
     message: "packages/core is pure TypeScript: no Supabase or database code.",
   },
 ];

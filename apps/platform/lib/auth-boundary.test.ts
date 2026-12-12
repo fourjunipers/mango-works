@@ -63,14 +63,19 @@ describe("sign-in only through @mango/db/auth", () => {
       "e2e/shop-settings.ts",
       "scripts/seed.mts",
       "scripts/load-bsr-pricing.mts",
-      "scripts/create-line-provider.mjs",
     ]) {
       expect(await refused(strays[0], filePath), filePath).toEqual([]);
     }
   }, 60_000);
 
   it("does not let through other test or e2e files", async () => {
-    for (const filePath of ["tests/db/probe.test.ts", "e2e/probe.spec.ts"]) {
+    // scripts/create-line-provider.mjs moved into packages/db (Neon step
+    // 5.5): a file of that name here is refused like any other.
+    for (const filePath of [
+      "tests/db/probe.test.ts",
+      "e2e/probe.spec.ts",
+      "scripts/create-line-provider.mjs",
+    ]) {
       expect((await refused(strays[0], filePath)).length, filePath)
         .toBeGreaterThan(0);
     }
