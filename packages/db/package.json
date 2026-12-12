@@ -25,6 +25,7 @@
     "./server": "./src/server.ts",
     "./storage": "./src/storage.ts",
     "./signer": "./src/signer/index.ts",
+    "./smoke": "./src/smoke/live.ts",
     "./testing": "./testing/stack.mts",
     "./testing/sign-in-users": "./testing/sign-in-users.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts",
@@ -42,6 +43,7 @@
     "test:built-apps": "vitest run --config built/vitest.built.config.mts",
     "test:neon": "vitest run --config stack/vitest.neon.config.mts neon.proof.test.mts",
     "test:neon:direct": "vitest run --config stack/vitest.neon.config.mts direct.neon.test.mts",
+    "test:smoke": "vitest run --config smoke/vitest.smoke.config.mts",
     "baseline:make": "node baseline/make.mts",
     "users:remove": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON users/remove-user.mts"
   },
