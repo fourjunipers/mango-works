@@ -1339,7 +1339,10 @@ function pathsRoundBookOnline(files: Map<string, string>): string[] {
   const found: string[] = [];
   const callers = [...files].filter(
     ([path, source]) =>
-      path !== ENTRY && path !== GENERATED_TYPES && CALLS_RESERVE.test(source),
+      path !== ENTRY &&
+      path !== GENERATED_TYPES &&
+      !(path === PRICE_WRITER_LIST && isDataOnly(source)) &&
+      CALLS_RESERVE.test(source),
   );
   for (const [path, source] of callers) {
     if (path.startsWith("apps/marketplace/")) {
@@ -1592,8 +1595,15 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     const source = readFileSync(join(root, PRICE_WRITER_LIST), "utf8");
     expect(source).toMatch(/["']create_order["']/);
     expect(isDataOnly(source)).toBe(true);
+    // With the entry point beside it, as the walk finds them.
+    const entry = readFileSync(join(root, ENTRY), "utf8");
     expect(
-      pathsRoundBookOnline(new Map([[PRICE_WRITER_LIST, source]])),
+      pathsRoundBookOnline(
+        new Map([
+          [ENTRY, entry],
+          [PRICE_WRITER_LIST, source],
+        ]),
+      ),
     ).toEqual([]);
   });
 
@@ -1659,7 +1669,9 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
         [...files]
           .filter(
             ([path, source]) =>
-              path !== GENERATED_TYPES && CALLS_RESERVE.test(source),
+              path !== GENERATED_TYPES &&
+              !(path === PRICE_WRITER_LIST && isDataOnly(source)) &&
+              CALLS_RESERVE.test(source),
           )
           .map(([p]) => p)
           .sort(),
