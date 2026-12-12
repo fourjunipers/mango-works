@@ -1721,6 +1721,28 @@
     "yearTo": "Last model year",
     "yearsHelp": "The shop’s own bike is a {year}. Set the range of years before you approve."
   },
+  "AdminChecks": {
+    "title": "Data API checks",
+    "intro": "Runs the checks that are safe on live against this site's Data API, from this site's own server. Nothing is written.",
+    "kid": "This site signs with the key <code>{kid}</code>.",
+    "noKey": "This site has no signing key.",
+    "switchOff": "The Neon data path is off on this site (the sign-in switch is not Better Auth), so there is nothing to check.",
+    "run": "Run the checks",
+    "running": "Running…",
+    "pass": "Pass",
+    "fail": "Fail",
+    "allPassed": "All {count} checks passed.",
+    "someFailed": "{count, plural, one {One check failed.} other {# checks failed.}}",
+    "notRun": "Nothing was run: the Neon data path is off on this site.",
+    "checks": {
+      "no_token": "A call with no token is refused (401)",
+      "anon_read": "A signed-out read of a public table works",
+      "timeout_anon": "The statement timeout is 8 s for a signed-out call",
+      "timeout_authenticated": "The statement timeout is 8 s for a signed-in call",
+      "timeout_service_role": "The statement timeout is 8 s for the service role",
+      "price_writer_refused": "A price-writing function called with your own token is refused (42501)"
+    }
+  },
   "Lists": {
     "sort": {
       "label": "Sort",

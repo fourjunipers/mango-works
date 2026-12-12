@@ -55,6 +55,18 @@ vi.mock("@mango/db/smoke", () => ({
     return { ran: false };
   },
 }));
+// The page's own provider (as the catalog page's) reads Next's request
+// config, which a test has none of: with no props it passes its children on.
+vi.mock("next-intl", async (original) => {
+  const real = await original<typeof import("next-intl")>();
+  return {
+    ...real,
+    NextIntlClientProvider: (
+      props: React.ComponentProps<typeof real.NextIntlClientProvider>,
+    ) =>
+      props.locale ? <real.NextIntlClientProvider {...props} /> : props.children,
+  };
+});
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) =>
     createTranslator({ locale: "en", messages: en, namespace: namespace as never }),
