@@ -107,6 +107,35 @@ What changes on the new stack, all in test code (`packages/db/testing/`, exporte
 
 In CI: "@mango/platform: database tests (new stack)" and "@mango/marketplace: database tests (new stack)", beside the Supabase jobs, which are unchanged. Playwright stays on Supabase.
 
+## Built apps against the new stack (Neon step 5.2)
+
+Each app's real `npm run build` (its prebuild included) and `next start`, with the switch on (`NEXT_PUBLIC_MW_SIGN_IN=better-auth`, which moves sign-in and the data path together), against the local stack: sign-in through Better Auth's tables, data through PostgREST. The set-up is `packages/db/testing/built-app.mts` (exported as `@mango/db/testing/built-app`); test code only.
+
+- **Every value comes from the stack:** the switch, `MW_DATA_API_URL` and the stack's key A as the site's signing key (`dataPathEnv()`), the stack's public set as `MW_JWKS` (`servedKeySetEnv()`; the prebuild refuses a key without it), `better_auth_login` on the stack as `MW_BETTER_AUTH_DATABASE_URL`, a new random `MW_BETTER_AUTH_SECRET` per bring-up, `MW_SIGN_IN_EMAIL=capture`, `MW_SITE_URL` the served origin. `NEXT_PUBLIC_SUPABASE_URL` points at a closed loopback port (only the photo addresses still read it with the switch on, until stage 6). Variables a developer's own `apps/<app>/.env.local` could hold (keys, Resend, Google and LINE, Stripe, staging) are set empty, so Next's env loading cannot bring them in: both providers are absent and the instance offers email only.
+- **The data path** reaches PostgREST through `startPassThroughProxy()`: `/rest/v1` on `MW_STACK_PROXY_PORT`, every request sent on unchanged (the app's own token, never signed afresh as the database suites' proxy does). It runs in the caller's process, so builds are never synchronous: Moto Mangos prerenders with data through it.
+- **Served on `http://localhost:<port>`**, loopback only. Not `--hostname 127.0.0.1`: with an address there, Next 16.4.5's `next start` sends Moto Mangos' language rewrite (`/` to `/en`) through the proxy again, which answers `/en` with its 308 to `/`, so every English page loops (with the switch off too).
+- **Captured mail:** the capturing transport keeps mail in the server's own memory. `testing/built-app-mail.mjs`, loaded into `next start` only (`NODE_OPTIONS=--import`), relays each kept email to a file (`MW_BUILT_APP_MAIL_FILE`); `RunningApp.readMail()` reads it. Nothing is sent or printed.
+
+The tests (`packages/db/built/`):
+
+```bash
+# the stack up, the baseline and every migration loaded (above), MW_STACK_* set, then:
+npm run test:built-apps -w @mango/db
+```
+
+- `platform.built.test.mts`: a user signs up through the built app (no session before verifying), verifies through the mail the app kept, signs in with the password, and loads the start page, which reads through `platform-server` with `userToken()`: it lists the user's two shops and nothing of a third shop with a member of its own; that shop's pages are a 404 for the user, their own are served. Signed out, the start page and a shop page send the visitor to `/login` and show no shop data: **the platform has no signed-out page that reads data**.
+- `marketplace.built.test.mts`: signed out, a shop page made after the app started is read on the request with the anon token (a live shop shown; a draft shop, which RLS keeps from anon, not); the home page lists the stations (the baseline's reference rows) from `station_list()`.
+
+`MW_BUILT_PLATFORM_PORT` and `MW_BUILT_MARKETPLACE_PORT` pick the ports (default: free ones); `MW_BUILT_SKIP_BUILD=1` serves the last build. In CI: the job "@mango/db: both apps built against the new stack".
+
+**Bringing an app up and keeping it up (step 4.7's Playwright starts here):**
+
+```bash
+node packages/db/testing/built-app-up.mts platform=3200 marketplace=3000   # add --no-build to serve the last build
+```
+
+It serves the pass-through proxy, builds each app in turn, serves it with `next start`, prints each origin (`http://localhost:<port>`) and passes each server's output to stderr, and stops everything on Ctrl+C or a signal. With `MW_BUILT_APP_MAIL_DIR` set, each app's captured mail goes to `<dir>/<app>.jsonl`, one JSON object per line (`to`, `subject`, `url`, …): a Playwright test reads the link from there. For 4.7: point Playwright's `webServer.command` at this script with the stack's `MW_STACK_*` in its `env`, `webServer.url` at `http://localhost:<port>/login`, and give it a timeout long enough for a production build (about 1.5 minutes per app locally); or call `bringUpApp()` from a global setup. A Moto Mangos sign-in reads its mail the same way.
+
 ## The baseline
 
 `supabase/baseline/` holds the schema the 91 migrations built, as one load: `schema.sql`, `reference-rows.sql` and `baseline.json` (the files, and every superseded migration's version, name and checksum). The runner loads it into an empty database only (`docs/platform/migration-runner.md`). **It is never edited by hand**, and never changed once loaded: a schema change is a new migration.
