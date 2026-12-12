@@ -22,7 +22,8 @@ const registry = (): Registry => (global.__mwSignInBrand ??= {});
  * its own copy of the app's sign-in module, so each registers a fresh object.
  * The whole object is compared, so a field added later is covered: the same
  * own keys at every level, plain values deeply equal (Object.is at the
- * leaves; arrays and plain objects walked), and at a function key a function
+ * leaves; arrays and plain objects walked by their own keys, so an
+ * array's holes and extra keys count), and at a function key a function
  * on both sides. Every copy in one build comes from the same source, so a
  * different brand always shows in its plain fields; function source can't be
  * compared across separately minified bundles. Any other kind of object is
@@ -35,14 +36,18 @@ function sameByValue(a: unknown, b: unknown): boolean {
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null)
     return false;
   if (Array.isArray(a) || Array.isArray(b)) {
+    // Walked by own keys, below, not by every(): every() skips holes and
+    // ignores an array's own keys beyond its indexes (Neon step 4.7, Fable's
+    // fault A). Own keys hold each index that is present, length and any
+    // extra key, string or symbol.
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => sameByValue(v, b[i]));
+  } else {
+    const plain = (o: object) => {
+      const proto = Object.getPrototypeOf(o);
+      return proto === Object.prototype || proto === null;
+    };
+    if (!plain(a) || !plain(b)) return false;
   }
-  const plain = (o: object) => {
-    const proto = Object.getPrototypeOf(o);
-    return proto === Object.prototype || proto === null;
-  };
-  if (!plain(a) || !plain(b)) return false;
   const keysA = Reflect.ownKeys(a);
   const keysB = Reflect.ownKeys(b);
   if (keysA.length !== keysB.length) return false;

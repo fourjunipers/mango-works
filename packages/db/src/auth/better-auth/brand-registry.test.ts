@@ -192,17 +192,14 @@ describe("4.7: arrays, symbols, undefined and other objects, once built", () => 
 
   // Fault A: Array.prototype.every skips holes.
   it("an array hole in the first, a value in the other", () => {
-    // eslint-disable-next-line no-sparse-arrays
     refusedAfterBuild({ ...bundleCopy(), list: [1, , 3] }, { ...bundleCopy(), list: [1, "x", 3] });
   });
 
   it("a value in the first, an array hole in the other", () => {
-    // eslint-disable-next-line no-sparse-arrays
     refusedAfterBuild({ ...bundleCopy(), list: [1, "x", 3] }, { ...bundleCopy(), list: [1, , 3] });
   });
 
   it("an array hole against undefined at the same index", () => {
-    // eslint-disable-next-line no-sparse-arrays
     refusedAfterBuild({ ...bundleCopy(), list: [1, , 3] }, { ...bundleCopy(), list: [1, undefined, 3] });
   });
 
@@ -272,14 +269,20 @@ describe("4.7: arrays, symbols, undefined and other objects, once built", () => 
 
   it("a class instance against an equal one", () => {
     class Box {
-      constructor(readonly v: number) {}
+      readonly v: number;
+      constructor(v: number) {
+        this.v = v;
+      }
     }
     refusedAfterBuild({ ...bundleCopy(), box: new Box(1) }, { ...bundleCopy(), box: new Box(1) });
   });
 
   it("a class instance against a plain object with the same fields", () => {
     class Box {
-      constructor(readonly v: number) {}
+      readonly v: number;
+      constructor(v: number) {
+        this.v = v;
+      }
     }
     refusedAfterBuild({ ...bundleCopy(), box: new Box(1) }, { ...bundleCopy(), box: { v: 1 } });
   });
