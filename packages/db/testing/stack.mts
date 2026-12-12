@@ -45,28 +45,15 @@ export const onNewStack = (env: NodeJS.ProcessEnv = process.env) =>
 /**
  * The 14 price-writing functions (neon-move-plan.md §8a point 7): on the new
  * stack only `platform_server` (and `service_role`) may call them, with the
- * staff member's id as the token's `sub`.
+ * staff member's id as the token's `sub`. The one list is src's (row 5.3:
+ * the app's factory, these tests and the grant file's check share it).
  */
-export const PRICE_WRITERS = [
-  "create_order",
-  "hold_order",
-  "reserve_order",
-  "save_order",
-  "add_to_order",
-  "change_rental_dates",
-  "cancel_rental",
-  "return_rental",
-  "extend_rental",
-  "swap_rental_unit",
-  "return_early",
-  "edit_return_time",
-  "change_late_charge",
-  "swap_order_coupon",
-] as const;
-export type PriceWriter = (typeof PRICE_WRITERS)[number];
-
-export const isPriceWriter = (name: string): name is PriceWriter =>
-  (PRICE_WRITERS as readonly string[]).includes(name);
+export {
+  isPriceWriter,
+  PRICE_WRITERS,
+  type PriceWriter,
+} from "../src/price-writers.ts";
+import { isPriceWriter } from "../src/price-writers.ts";
 
 // ------------------------------------------------------------- addresses
 

@@ -15,6 +15,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRICE_WRITERS, isPriceWriter } from "@mango/db/price-writers";
 import type { OrderFunction } from "./order-calls";
+import type { StaffDb } from "./staff-booking";
 
 const DATA_API = "https://ep-test.apirest.example.test/app/rest/v1";
 const STAFF = "3a7c0f2e-7d21-4d5e-9b1a-0c7e6f9d2b41";
@@ -185,7 +186,8 @@ describe("lib/order-calls.ts: orderCall()", () => {
 describe("lib/staff-booking.ts through staffCaller()", () => {
   const staff = async () => {
     const { staffCaller } = await import("./staff-booking");
-    return staffCaller(await platformClient());
+    // As New order's action hands it over (actions.ts: `m.db as unknown as StaffDb`).
+    return staffCaller((await platformClient()) as unknown as StaffDb);
   };
 
   it("create_order (reserveAsStaff): platform_server, sub = the staff member", async () => {

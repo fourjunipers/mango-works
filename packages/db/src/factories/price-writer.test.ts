@@ -9,8 +9,8 @@
  *   the `platform` schema, before a token is asked for. The retry rule is
  *   5.1's: a 401 PGRST301/PGRST303 once more with a new token; an RPC's 400
  *   or 500 never.
- * - **Switch off:** the user's own Supabase client, as today; nothing of
- *   the Neon side is loaded.
+ * - **Switch off:** the user's own Supabase client, as today
+ *   (./price-writer-off.test.ts).
  * - **Either side:** only `.rpc()` of the 14; no `.from()`, no `.schema()`,
  *   and a name outside the list is refused before anything is sent.
  */
@@ -18,20 +18,13 @@ import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkedSession, type CheckedSession } from "../auth/checked";
 import { PRICE_WRITERS } from "../price-writers";
-import {
-  ANON_KEY,
-  claimsOf,
-  DATA_API,
-  SERVICE_KEY,
-  SUPABASE_URL,
-} from "./harness";
+import { claimsOf, DATA_API } from "./harness";
 
 const state = vi.hoisted(() => ({
   session: null as unknown,
   sessionsAsked: 0,
-  signerLoaded: false,
-  anonAsked: 0,
-  dataApiUrlRead: 0,
+  /** Tokens signed, by role. */
+  signed: [] as string[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -45,28 +38,20 @@ vi.mock("../auth/server.ts", () => ({
   },
 }));
 vi.mock("../signer/index.ts", async (importOriginal) => {
-  state.signerLoaded = true;
   const real = await importOriginal<typeof import("../signer/index")>();
+  const counted =
+    <A extends unknown[]>(role: string, f: (...a: A) => string) =>
+    (...a: A) => {
+      state.signed.push(role);
+      return f(...a);
+    };
   return {
     ...real,
-    anonToken: () => {
-      state.anonAsked++;
-      return real.anonToken();
-    },
-    freshAnonToken: () => {
-      state.anonAsked++;
-      return real.freshAnonToken();
-    },
-  };
-});
-vi.mock("../env.ts", async (importOriginal) => {
-  const env = await importOriginal<typeof import("../env")>();
-  return {
-    ...env,
-    dataApiUrl: () => {
-      state.dataApiUrlRead++;
-      return env.dataApiUrl();
-    },
+    userToken: counted("authenticated", real.userToken),
+    platformServerToken: counted("platform_server", real.platformServerToken),
+    serviceRoleToken: counted("service_role", real.serviceRoleToken),
+    anonToken: counted("anon", real.anonToken),
+    freshAnonToken: counted("anon", real.freshAnonToken),
   };
 });
 
@@ -105,17 +90,14 @@ function privateJwkText(kid: string) {
   return JSON.stringify({ ...privateKey.export({ format: "jwk" }), kid });
 }
 
-const signedIn = () => {
+const signedIn = async () => {
   state.session = checkedSession({ id: USER, email: null }) as CheckedSession;
 };
 
 beforeEach(() => {
-  vi.resetModules();
   state.session = null;
   state.sessionsAsked = 0;
-  state.signerLoaded = false;
-  state.anonAsked = 0;
-  state.dataApiUrlRead = 0;
+  state.signed = [];
   fakeFetch();
 });
 afterEach(() => {
@@ -139,7 +121,7 @@ describe("the switch on", () => {
   it.each(PRICE_WRITERS)(
     "%s: one POST to /rpc/<it> on platform, signed platform_server with sub = the staff member, 60 s",
     async (fn) => {
-      signedIn();
+      await signedIn();
       const db = await writer();
       const { data, error } = await db.rpc(fn, { p_tenant_id: USER });
       expect(error).toBeNull();
@@ -160,12 +142,12 @@ describe("the switch on", () => {
       expect(s.headers.get("apikey")).toBe(
         s.headers.get("authorization")!.replace(/^Bearer /, ""),
       );
-      expect(state.anonAsked).toBe(0);
+      expect(state.signed).toEqual(["platform_server"]);
     },
   );
 
   it("signs a new token for every call, from the session read once", async () => {
-    signedIn();
+    await signedIn();
     const db = await writer();
     await db.rpc("save_order", {});
     await db.rpc("save_order", {});
@@ -179,12 +161,11 @@ describe("the switch on", () => {
   it("no session: it throws, signs nothing (never the anon token) and sends nothing", async () => {
     await expect(writer()).rejects.toThrow(/no session/);
     expect(sent).toHaveLength(0);
-    expect(state.anonAsked).toBe(0);
-    expect(state.signerLoaded).toBe(false);
+    expect(state.signed).toEqual([]);
   });
 
   it("a name outside the 14: refused, nothing sent", async () => {
-    signedIn();
+    await signedIn();
     const db = await writer();
     for (const fn of ["confirm_order", "record_payment", "save_customer", "pick_up"])
       await expect(db.rpc(fn as never, {})).rejects.toThrow(/not one of the 14/);
@@ -192,7 +173,7 @@ describe("the switch on", () => {
   });
 
   it("only .rpc(): no .from(), .schema(), .auth or .storage", async () => {
-    signedIn();
+    await signedIn();
     const db = await writer();
     expect(Object.keys(db)).toEqual(["rpc"]);
     for (const k of ["from", "schema", "auth", "storage", "functions", "rest"])
@@ -200,7 +181,7 @@ describe("the switch on", () => {
   });
 
   it("a 401 PGRST301: sent once more with a new platform_server token for the same user", async () => {
-    signedIn();
+    await signedIn();
     const db = await writer();
     answers.push({ status: 401, body: { code: "PGRST301", message: "x" } });
     const { error } = await db.rpc("cancel_rental", {});
@@ -212,7 +193,7 @@ describe("the switch on", () => {
     expect(sent[1].headers.get("authorization")).not.toBe(
       sent[0].headers.get("authorization"),
     );
-    expect(state.anonAsked).toBe(0);
+    expect(state.signed).toEqual(["platform_server", "platform_server"]);
   });
 
   it.each([
@@ -223,7 +204,7 @@ describe("the switch on", () => {
     [500, { code: "57014", message: "x" }],
     [503, {}],
   ])("a %i (%j) is never sent again (an RPC)", async (status, body) => {
-    signedIn();
+    await signedIn();
     const db = await writer();
     answers.push({ status, body });
     await db.rpc("create_order", {});
@@ -290,41 +271,6 @@ describe("the switch on: the fetch refuses anything but POST /rpc/<one of the 14
       f(new Request(`${BASE}/rpc/create_order`, POST())),
     ).rejects.toThrow(/price writer:/);
     expect(asked).toBe(0);
-  });
-});
-
-describe("the switch off", () => {
-  beforeEach(() => {
-    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", undefined);
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON_KEY);
-    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY);
-    vi.stubEnv("MW_DATA_API_URL", DATA_API);
-  });
-
-  it.each(PRICE_WRITERS)(
-    "%s: the user's own Supabase client, as today (anon key, the session's cookies), nothing of the Neon side loaded",
-    async (fn) => {
-      const db = await writer();
-      await db.rpc(fn, {});
-      expect(sent).toHaveLength(1);
-      expect(sent[0].url).toBe(`${SUPABASE_URL}/rest/v1/rpc/${fn}`);
-      expect(sent[0].method).toBe("POST");
-      expect(sent[0].headers.get("content-profile")).toBe("platform");
-      expect(sent[0].headers.get("apikey")).toBe(ANON_KEY);
-      expect(state.signerLoaded).toBe(false);
-      expect(state.dataApiUrlRead).toBe(0);
-      expect(state.sessionsAsked).toBe(0);
-    },
-  );
-
-  it("still only the 14, and only .rpc()", async () => {
-    const db = await writer();
-    await expect(db.rpc("confirm_order" as never, {})).rejects.toThrow(
-      /not one of the 14/,
-    );
-    expect(Object.keys(db)).toEqual(["rpc"]);
-    expect(sent).toHaveLength(0);
   });
 });
 

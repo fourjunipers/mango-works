@@ -10,6 +10,7 @@
     "./eslint/package": "./eslint/package.mjs",
     "./eslint/boundaries": "./eslint/boundaries.mjs",
     "./eslint/signer": "./eslint/signer.mjs",
+    "./eslint/entries": "./eslint/entries.mjs",
     "./prettier": "./prettier.mjs"
   }
 }

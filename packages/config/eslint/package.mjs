@@ -5,6 +5,7 @@ import {
   pureCorePatterns,
   restrictedPropertiesRule,
 } from "./boundaries.mjs";
+import { entriesRuleBlocks } from "./entries.mjs";
 import { signerRuleBlock } from "./signer.mjs";
 
 /**
@@ -14,7 +15,9 @@ import { signerRuleBlock } from "./signer.mjs";
  * (`singleRowRule`), and so is any `.auth` (`authProperty`: sign-in goes
  * through @mango/db/auth); packages/db narrows both (its eslint.config.mjs).
  * `mango/signer-only` keeps the signing key and signing in the signer
- * (signer.mjs); packages/db turns its parts off where they belong.
+ * (signer.mjs); packages/db turns its parts off where they belong. No
+ * package imports @mango/db/price-writer (entries.mjs): only the
+ * platform's two callers do.
  */
 export function sharedPackage({ pure = false } = {}) {
   return [
@@ -35,5 +38,6 @@ export function sharedPackage({ pure = false } = {}) {
       },
     },
     signerRuleBlock,
+    ...entriesRuleBlocks(),
   ];
 }

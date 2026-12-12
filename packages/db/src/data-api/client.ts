@@ -31,12 +31,21 @@ type Options = {
   url?: string;
   /** Default: the global fetch. Tests hand in a fake. */
   fetch?: typeof globalThis.fetch;
+  /**
+   * Put in front of the data path's fetch, so it runs first: it may refuse
+   * a call before a token is asked for (the price writer's, row 5.3).
+   */
+  guard?: (dataFetch: typeof globalThis.fetch) => typeof globalThis.fetch;
 };
 
-function settings(tokens: TokenSource, { url = dataApiUrl(), fetch }: Options) {
+function settings(
+  tokens: TokenSource,
+  { url = dataApiUrl(), fetch, guard }: Options,
+) {
   if (!url.endsWith(REST))
     throw new Error("data path: the Data API's address must end in /rest/v1");
   const base = url.slice(0, -REST.length);
+  const guarded = guard ?? ((f: typeof globalThis.fetch) => f);
   return [
     base,
     {
@@ -45,7 +54,7 @@ function settings(tokens: TokenSource, { url = dataApiUrl(), fetch }: Options) {
         autoRefreshToken: false,
         detectSessionInUrl: false,
       },
-      global: { fetch: dataApiFetch({ baseUrl: url, tokens, fetch }) },
+      global: { fetch: guarded(dataApiFetch({ baseUrl: url, tokens, fetch })) },
     },
   ] as const;
 }

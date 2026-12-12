@@ -59,9 +59,16 @@ const authAllowed = [
   "scripts/create-line-provider.mjs",
 ];
 
+/**
+ * The two callers of the 14 price-writing functions (neon-move-plan.md,
+ * row 5.3): only they import @mango/db/price-writer.
+ */
+const priceWriterAllowed = ["lib/staff-booking.ts", "lib/order-calls.ts"];
+
 // Next.js rules, Prettier, "never import from another app" or @supabase/*,
-// sign-in only through @mango/db/auth, and one pricer.
+// sign-in only through @mango/db/auth, the price writer's two callers, and
+// one pricer.
 export default defineConfig([
-  ...nextApp("platform", { supabaseAllowed, authAllowed }),
+  ...nextApp("platform", { supabaseAllowed, authAllowed, priceWriterAllowed }),
   onePricer,
 ]);

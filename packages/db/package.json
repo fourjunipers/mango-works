@@ -16,6 +16,8 @@
     "./database.types": "./src/database.types.ts",
     "./env": "./src/env.ts",
     "./platform-server": "./src/platform-server.ts",
+    "./price-writer": "./src/price-writer.ts",
+    "./price-writers": "./src/price-writers.ts",
     "./public": "./src/public.ts",
     "./rows": "./src/rows.ts",
     "./server": "./src/server.ts",
