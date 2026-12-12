@@ -214,12 +214,20 @@ async function signUp(email: string, password = PASSWORD) {
 }
 
 /** Follows the last link mailed to an address (with no cookies, as from a mail app). */
-async function followMail(to: string) {
+/**
+ * Follows the last mail to `to`: signed out by default (a fresh browser), or
+ * with the jar's cookies (`inSession`: the device that is signed in, which
+ * a change-of-email link needs since rule 1).
+ */
+async function followMail(to: string, { inSession = false } = {}) {
   const sent = mail.capturedMail().filter((m) => m.to === to).at(-1);
   if (!sent) throw new Error(`no mail to ${to}`);
   const saved = new Map(jar);
+  const cookie = inSession ? [...jar].map(([n, v]) => `${n}=${v}`).join("; ") : "";
   jar.clear();
-  const response = await auth.handler(new Request(sent.url, { headers: { origin: BASE } }));
+  const response = await auth.handler(
+    new Request(sent.url, { headers: { origin: BASE, ...(cookie && { cookie }) } }),
+  );
   jar.clear();
   for (const [k, v] of saved) jar.set(k, v);
   return { response, sent };
@@ -514,8 +522,9 @@ describe("a change of email takes effect only when the new address is verified",
     expect(await ourRow(a.id)).toEqual({ email: a.email, disabled: false });
     expect(await profileEmail(a.id)).toBe(a.email);
 
-    // The link went to the new address; following it changes Better Auth's.
-    const { response } = await followMail(next);
+    // The link went to the new address; following it on the device signed
+    // in to the account (rule 1) changes Better Auth's.
+    const { response } = await followMail(next, { inSession: true });
     expect(response.status).toBeLessThan(400);
     expect((await owner<{ email: string }>(`select email from better_auth."user" where id = $1`, [a.id]))[0].email).toBe(next);
 

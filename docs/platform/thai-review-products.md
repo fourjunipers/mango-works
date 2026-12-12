@@ -2414,6 +2414,15 @@ One refusal in `en.json` and `th.json`, for Swap on the order page when the swap
 | --- | --- | --- |
 | `OrderActions.refusal.swap_at_period_start` | This time is the start of a new rental period. Set the swap time at least one minute later. | เวลานี้เป็นเวลาเริ่มรอบเช่าใหม่ กรุณาตั้งเวลาเปลี่ยนรถให้ช้าลงอย่างน้อยหนึ่งนาที |
 
+## Neon step 4.7: email-change and verification links (12 Dec 2026)
+
+One message on the sign-in page of both apps, shown when an email-change link (rule 1) or a LINE or Google user's verification link (rule 2) is opened anywhere but on the device signed in to that account, and (since Fable's review of 93aeb59) when any email link's token has run out, been altered or is missing. Reworded then, in en and th; the other eight Moto Mangos languages still carry the first wording (rule 1 only). It is in `apps/platform/messages/th.json` and `apps/marketplace/messages/th.json`, under the same key. Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Login.errorEmailChange` (platform) | That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link. | ใช้ลิงก์อีเมลนี้ไม่ได้ ลิงก์อาจหมดอายุหรือถูกแก้ไข หรือใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีของลิงก์นั้นไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอลิงก์ใหม่ |
+| `Login.errorEmailChange` (Moto Mangos) | That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link. | ใช้ลิงก์อีเมลนี้ไม่ได้ ลิงก์อาจหมดอายุหรือถูกแก้ไข หรือใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีของลิงก์นั้นไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอลิงก์ใหม่ |
+
 ## Neon step 5.6: the platform-admin Data API checks page (12 Dec 2026)
 
 The page `/admin/checks`, seen by Mango Works staff only (platform admins), not by shops. Words kept in English: Data API, Neon, Better Auth, service role (names of systems). `someFailed` is a plural, as other counts in `th.json` are.
