@@ -28,6 +28,7 @@
  * owner needs the bootstrap's grant of service_role (D1) or the switch is
  * refused with 42501.
  */
+import type { PoolClient } from "pg";
 import { directAddress, type DirectConfig } from "./address";
 import { newPgPool, pgPoolOf, poolFrom, type DirectPool } from "./pool";
 
@@ -106,7 +107,7 @@ export async function runAs<T>(
 ): Promise<T> {
   if (role !== "service_role") throw new DirectError("role_refused");
   const pg = pgPoolOf(pool);
-  let c: Awaited<ReturnType<typeof pg.connect>>;
+  let c: PoolClient;
   try {
     c = await pg.connect();
   } catch (e) {
@@ -239,9 +240,13 @@ function withoutQuoted(text: string): string | null {
       let depth = 1;
       i += 2;
       while (i < text.length && depth > 0) {
-        if (text[i] === "/" && text[i + 1] === "*") (depth++, (i += 2));
-        else if (text[i] === "*" && text[i + 1] === "/") (depth--, (i += 2));
-        else i++;
+        if (text[i] === "/" && text[i + 1] === "*") {
+          depth++;
+          i += 2;
+        } else if (text[i] === "*" && text[i + 1] === "/") {
+          depth--;
+          i += 2;
+        } else i++;
       }
       if (depth > 0) return null;
       out += " ";

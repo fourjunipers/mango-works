@@ -40,8 +40,6 @@ const onePricer = {
 const supabaseAllowed = [
   "scripts/create-line-provider.mjs",
   "tests/db/helpers.ts",
-  "scripts/seed.mts",
-  "scripts/load-bsr-pricing.mts",
   "e2e/shop-settings.ts",
 ];
 
