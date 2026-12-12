@@ -14,10 +14,24 @@
  *   2. checks that current_user is service_role and the claims are those
  *      before the callback runs (D2: Neon's owner may take other roles too),
  *      and again before the commit;
- *   3. commits, or rolls back on any error, then reads the connection
- *      again: it must be its login role with no claims, or it is destroyed
- *      (after a commit, with DirectError "connection_not_clean": the work is
- *      committed). The statement filter below is a guard, not a boundary.
+ *   3. sets the session's role and claims back, inside the transaction, on
+ *      the server backend that ran it: `set_config('role', 'none', false)`
+ *      and `set_config('request.jwt.claims', '', false)`. A session-level
+ *      set after a local one in the same transaction is the value committed,
+ *      so whatever the callback set for the session (a DO block's text is
+ *      dollar-quoted and never read: the statement filter below is a guard,
+ *      not a boundary) is undone on that backend. Then it reads, still
+ *      inside, that current_user = session_user and the claims are empty,
+ *      and refuses otherwise (rolled back, the connection destroyed,
+ *      DirectError "session_not_reset");
+ *   4. commits, or rolls back on any error, then reads the connection once
+ *      more as a second check, destroying it if it is not its login role
+ *      with no claims (after a commit: "connection_not_clean", the work
+ *      committed). That read is a second check only: on Neon the address is
+ *      pooled (PgBouncer, transaction mode), so it may run on another
+ *      backend than the one the transaction ran on, and destroying our
+ *      client connection does not close a backend. Step 3 is what keeps a
+ *      pooled backend clean.
  * Any other role is refused before a connection is asked for, authenticated
  * included. The callback's client refuses a statement that would set
  * something for the session, change the role or the claims, end the
@@ -50,6 +64,28 @@ const CHECK =
  */
 const AFTER =
   "select current_user, session_user, current_setting('request.jwt.claims', true) as claims";
+/**
+ * Inside the transaction, after the callback and its check: the session's
+ * role and claims set back on this backend (a session-level set after a
+ * local one is the value the commit keeps), then read there.
+ */
+const RESET_SESSION =
+  "select set_config('role', 'none', false), set_config('request.jwt.claims', '', false)";
+const BEFORE_COMMIT =
+  "select session_user, current_user, current_setting('request.jwt.claims', true) as claims";
+
+type WhoRow = {
+  current_user?: unknown;
+  session_user?: unknown;
+  claims?: unknown;
+};
+
+/** The login role (current_user = session_user) with no claims. */
+const isLogin = (row: WhoRow | undefined) =>
+  row !== undefined &&
+  typeof row.session_user === "string" &&
+  row.current_user === row.session_user &&
+  (row.claims === null || row.claims === "");
 
 export type DirectQueryResult<R> = { rows: R[]; rowCount: number | null };
 
@@ -139,15 +175,7 @@ export async function runAs<T>(
   /** After the commit or the rollback: the login role again, no claims. */
   const backToLogin = async (): Promise<boolean> => {
     try {
-      const row = (await c.query(AFTER)).rows[0] as
-        | { current_user?: unknown; session_user?: unknown; claims?: unknown }
-        | undefined;
-      return (
-        row !== undefined &&
-        typeof row.session_user === "string" &&
-        row.current_user === row.session_user &&
-        (row.claims === null || row.claims === "")
-      );
+      return isLogin((await c.query(AFTER)).rows[0] as WhoRow | undefined);
     } catch {
       return false;
     }
@@ -174,13 +202,17 @@ export async function runAs<T>(
       const result = await callback(client);
       open = false;
       await check();
+      // Step 3: the session's role and claims set back on the backend that
+      // ran the transaction, and read there, before the commit.
+      await send(RESET_SESSION);
+      const reset = (await send(BEFORE_COMMIT)).rows[0] as WhoRow | undefined;
+      if (!isLogin(reset)) throw new DirectError("session_not_reset");
       await send("commit");
-      // The work is committed. The statement filter is a guard, not a
-      // boundary: a DO block (its text dollar-quoted, never read) can set a
-      // role or the claims for the session, which outlive the commit while
-      // the check before it passes. So the connection is read again: if it is
-      // not its login role with no claims, it is destroyed, and the caller
-      // learns it although its work has been committed.
+      // The work is committed. A second check only: on a pooled address this
+      // read may run on another backend than the one just committed, so it
+      // cannot vouch for that one (step 3 does). An unclean read here still
+      // destroys our connection, and the caller learns it although the work
+      // is committed.
       if (!(await backToLogin())) throw new DirectError("connection_not_clean");
       destroy = false;
       return result;
@@ -191,7 +223,9 @@ export async function runAs<T>(
           await c.query("rollback");
           // A rollback undoes a session set made in the transaction; read
           // the connection again all the same.
-          destroy = !(await backToLogin());
+          destroy =
+            (e instanceof DirectError && e.code === "session_not_reset") ||
+            !(await backToLogin());
         } catch {
           destroy = true;
         }

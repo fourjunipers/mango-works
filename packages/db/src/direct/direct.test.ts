@@ -24,18 +24,27 @@ import { poolFrom } from "./pool";
 /** The read after the commit or the rollback. */
 const AFTER =
   "select current_user, session_user, current_setting('request.jwt.claims', true) as claims";
-/** What a clean connection answers it: its login role, no claims. */
+/** Inside the transaction, before the commit: the session set back, then read. */
+const RESET_SESSION =
+  "select set_config('role', 'none', false), set_config('request.jwt.claims', '', false)";
+const BEFORE_COMMIT =
+  "select session_user, current_user, current_setting('request.jwt.claims', true) as claims";
+/** What a clean connection answers either read: its login role, no claims. */
 const CLEAN = { current_user: "owner", session_user: "owner", claims: null };
 
 /**
- * A fake pg pool of one client, recording every query. The read after the
- * commit or rollback is answered clean unless `after` says otherwise.
+ * A fake pg pool of one client, recording every query. The read before the
+ * commit and the one after the commit or rollback are answered clean unless
+ * `beforeCommit` or `after` says otherwise.
  */
 function fakePool(
   answer: (
     text: string,
   ) => { rows: Record<string, unknown>[] } | Error = () => ({ rows: [] }),
   after: () => { rows: Record<string, unknown>[] } | Error = () => ({
+    rows: [CLEAN],
+  }),
+  beforeCommit: () => { rows: Record<string, unknown>[] } | Error = () => ({
     rows: [CLEAN],
   }),
 ) {
@@ -46,7 +55,12 @@ function fakePool(
   const client = {
     query: vi.fn(async (text: string) => {
       sent.push(text.trim());
-      const a = text.trim() === AFTER ? after() : answer(text.trim());
+      const a =
+        text.trim() === AFTER
+          ? after()
+          : text.trim() === BEFORE_COMMIT
+            ? beforeCommit()
+            : answer(text.trim());
       if (a instanceof Error) throw a;
       return { ...a, rowCount: a.rows.length };
     }),
@@ -104,6 +118,8 @@ describe("runAs(): service_role only", () => {
       "select current_user, current_setting('request.jwt.claims', true) as claims",
       "select 1",
       "select current_user, current_setting('request.jwt.claims', true) as claims",
+      RESET_SESSION,
+      BEFORE_COMMIT,
       "commit",
       AFTER,
     ]);
@@ -280,6 +296,58 @@ describe("runAs(): service_role only", () => {
     expect(Object.keys(pool)).toEqual(["end"]);
     expect(pool).not.toHaveProperty("query");
     expect(pool).not.toHaveProperty("connect");
+  });
+});
+
+describe("runAs(): the session's role and claims set back before the commit, on the same backend", () => {
+  it.each([
+    [
+      "another role is still the session's",
+      { current_user: "authenticated", session_user: "owner", claims: null },
+    ],
+    [
+      "claims are still the session's",
+      {
+        current_user: "owner",
+        session_user: "owner",
+        claims: '{"role":"anon"}',
+      },
+    ],
+    ["no answer", undefined],
+  ])(
+    "%s: session_not_reset, rolled back, never committed, the connection destroyed",
+    async (_why, row) => {
+      const f = fakePool(AS_SERVICE, undefined, () => ({
+        rows: row ? [row] : [],
+      }));
+      await expect(
+        runAs(f.pool, "service_role", async () => "done"),
+      ).rejects.toMatchObject({
+        code: "session_not_reset",
+        message: "direct: session_not_reset",
+      });
+      expect(f.sent.slice(-3)).toEqual([
+        RESET_SESSION,
+        BEFORE_COMMIT,
+        "rollback",
+      ]);
+      expect(f.sent).not.toContain("commit");
+      expect(f.releasedWith).toEqual([true]);
+    },
+  );
+
+  it("the reset fails: its code, rolled back, never committed", async () => {
+    const f = fakePool((text) =>
+      text === RESET_SESSION
+        ? pgError("42501", "permission denied at ep-secret")
+        : AS_SERVICE(text),
+    );
+    const error = await runAs(f.pool, "service_role", async () => "done").catch(
+      (e) => e,
+    );
+    expect(error).toMatchObject({ code: "42501", message: "direct: 42501" });
+    expect(f.sent).not.toContain("commit");
+    expect(f.sent).toContain("rollback");
   });
 });
 
