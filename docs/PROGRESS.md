@@ -37,6 +37,7 @@ Row 5.4 (step 5.0's D1, D2 and Fable's F4; §8b.6 (c)). No migration. Local only
 6. **The Neon check (D1), by hand**: `stack/direct.neon.test.mts` (`npm run test:neon:direct -w @mango/db`, never in CI), on a throwaway Neon project as its owner through the pooled address: the bootstrap's roles without the grant refused 42501, then the grant twice, the callback as `service_role` and the owner's again after. **Not yet run**: it waits for Mark's throwaway project.
 7. **Runs:** `direct.test.ts` 76/76; stack `direct` 11/11, `bootstrap` 15/15; `scripts-dry-run` 4/4 on the new stack. **Not run here:** the seed's dry run on Supabase (CI's Supabase job runs it).
 8. **Different from row 5.4:** the "dry run" each script passes is new (neither had one): the loader's cannot reach a database in tests, since its one target is staging; `remove-user.mts` stays (item 4).
+
 ## Neon step 5.0: trials (branch `platform/neon-5-0-trials`, 12 Dec 2026)
 
 Step 5.0 of `neon-move-plan.md` §7.5 ("Stage 5 build outline"): items (1) to (5), with Fable's additions, on a throwaway Neon project. **Results under the outline, "Step 5.0 results"; §8b.6 and the stage's rules corrected where Mark agreed.** Trial code and raw results kept at the git tag `neon-5-0-trials`, not merged. No migration, no app code; nothing on staging or live.
