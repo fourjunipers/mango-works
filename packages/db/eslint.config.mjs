@@ -11,6 +11,13 @@ export default defineConfig([
   // refused here too, except in the sign-in helper itself (src/auth).
   { rules: { "no-restricted-properties": ["error", authProperty] } },
   { files: ["src/auth/**"], rules: { "no-restricted-properties": "off" } },
+  // The LINE provider script (step 5.5) calls Supabase's Auth admin API
+  // (customProviders), as the two apps' copies did. Supabase-only; stage 10
+  // removes it.
+  {
+    files: ["scripts/line-provider/run.mts"],
+    rules: { "no-restricted-properties": "off" },
+  },
   // `mango/signer-only` (@mango/config/eslint/signer.mjs), narrowed here:
   // - the signer reads the key's variables and signs; it never imports the
   //   any-claims helper;
