@@ -2413,3 +2413,12 @@ One refusal in `en.json` and `th.json`, for Swap on the order page when the swap
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.swap_at_period_start` | This time is the start of a new rental period. Set the swap time at least one minute later. | เวลานี้เป็นเวลาเริ่มรอบเช่าใหม่ กรุณาตั้งเวลาเปลี่ยนรถให้ช้าลงอย่างน้อยหนึ่งนาที |
+
+## Neon step 4.7: email-change and verification links (12 Dec 2026)
+
+One message on the sign-in page of both apps, shown when an email-change link (rule 1) or a LINE or Google user's verification link (rule 2) is opened anywhere but on the device signed in to that account. It is in `apps/platform/messages/th.json` and `apps/marketplace/messages/th.json`, under the same key. Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Login.errorEmailChange` (platform) | That email-change link works only on the device signed in to the account that asked for the change. Open it there, or ask for the change again. | ลิงก์เปลี่ยนอีเมลนี้ใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีที่ขอเปลี่ยนไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอเปลี่ยนอีเมลอีกครั้ง |
+| `Login.errorEmailChange` (Moto Mangos) | That email-change link works only on the device signed in to the account that asked for the change. Open it there, or ask for the change again. | ลิงก์เปลี่ยนอีเมลนี้ใช้ได้เฉพาะบนอุปกรณ์ที่ลงชื่อเข้าใช้บัญชีที่ขอเปลี่ยนไว้ เปิดลิงก์บนอุปกรณ์นั้น หรือขอเปลี่ยนอีเมลอีกครั้ง |
