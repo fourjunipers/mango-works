@@ -11,8 +11,9 @@ import { supabaseAnonKey, supabaseUrl } from "./env";
  * it can be used inside cached functions ("use cache") and on static pages.
  *
  * The switch (NEXT_PUBLIC_MW_SIGN_IN, ./auth/switch.ts) chooses the side.
- * Off (unset or "supabase"): today's Supabase client, unchanged, with
- * nothing of the Neon side loaded and none of its variables read. On
+ * Off (unset or "supabase"): today's Supabase client, unchanged. The Neon
+ * side's modules (./data-api/client, ./data-api/tokens) are imported, but
+ * nothing of it is read, signed or sent until the switch is on. On
  * ("better-auth"): the Neon Data API (neon-move-plan.md, stage 5 build
  * outline, row 5.1): the signer's anon token (10 minutes, kept, signed
  * on the server; a retry gets a new one). The client is made at once; the
