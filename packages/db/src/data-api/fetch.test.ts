@@ -7,9 +7,10 @@
  *   401 PGRST301 / PGRST303   once more with a new token, any method
  *   400 with no code          once more, GET and HEAD only, never an RPC
  *   500 (and anything else)   never
- *   HEAD                      no body: the code is read from what the
- *                             answer carries (PostgREST's Proxy-Status
- *                             header), or the 401 is not retried
+ *   401 on a HEAD             once more with a new token, whatever its code
+ *                             or headers (Mark's D3, from the 5.0 trials)
+ *   HEAD 400                  no body: no code unless Proxy-Status carries
+ *                             one, so the 400 row decides
  */
 import { describe, expect, it } from "vitest";
 import { dataApiFetch, type TokenSource } from "./fetch";
@@ -283,26 +284,50 @@ describe("the retry table: 401", () => {
     expect(b.api.sent).toHaveLength(2);
   });
 
-  it("HEAD 401: retried only when the answer carries its code (Proxy-Status); with none, never", async () => {
-    const carried = setUp(
-      head(401, { "proxy-status": "PostgREST; error=PGRST303" }),
-      ok,
-    );
-    await carried.f(TABLE, { method: "HEAD" });
-    expect(carried.api.sent).toHaveLength(2);
+  // Mark's decision D3 (12 Dec 2026, from the 5.0 trials): on Neon's Data
+  // API a HEAD error carries no readable code (no body, no Proxy-Status to
+  // rely on), so a HEAD 401 is sent once more with a new token whatever its
+  // code or headers. Every other method keeps the table by code.
+  it.each([
+    ["no Proxy-Status (Neon)", {}],
+    ["PGRST301 in Proxy-Status", { "proxy-status": "PostgREST; error=PGRST301" }],
+    ["another code in Proxy-Status", { "proxy-status": "PostgREST; error=PGRST302" }],
+    ["an unreadable Proxy-Status", { "proxy-status": "something else" }],
+  ] as const)(
+    "HEAD 401 with %s: sent once more with a new token (D3)",
+    async (_, headers) => {
+      const { f, api, t } = setUp(head(401, headers), head(200));
+      const res = await f(TABLE, { method: "HEAD" });
+      expect(res.status).toBe(200);
+      expect(api.sent.map((x) => [x.method, x.headers.get("authorization")])).toEqual([
+        ["HEAD", "Bearer first-1"],
+        ["HEAD", "Bearer retry-1"],
+      ]);
+      expect(t.calls).toEqual(["token", "retryToken"]);
+    },
+  );
 
-    const bare = setUp(head(401), ok);
-    const res = await bare.f(TABLE, { method: "HEAD" });
+  it("HEAD 401 twice: sent once more only, the second 401 handed back", async () => {
+    const { f, api } = setUp(head(401), head(401), ok);
+    const res = await f(TABLE, { method: "HEAD" });
     expect(res.status).toBe(401);
-    expect(bare.api.sent).toHaveLength(1);
-
-    const other = setUp(
-      head(401, { "proxy-status": "PostgREST; error=PGRST302" }),
-      ok,
-    );
-    await other.f(TABLE, { method: "HEAD" });
-    expect(other.api.sent).toHaveLength(1);
+    expect(api.sent).toHaveLength(2);
   });
+
+  it.each(["GET", "POST", "PATCH", "DELETE"])(
+    "%s 401 with no code, or another code: never sent again (only HEAD has D3)",
+    async (method) => {
+      for (const code of [null, "PGRST302"]) {
+        const { f, api } = setUp(err(401, code), ok);
+        const res = await f(TABLE, {
+          method,
+          body: method === "GET" ? undefined : '{"a":1}',
+        });
+        expect(res.status).toBe(401);
+        expect(api.sent).toHaveLength(1);
+      }
+    },
+  );
 
   it("a body that cannot be sent twice (a stream) is never sent again", async () => {
     const { f, api } = setUp(err(401, "PGRST301"), ok);
