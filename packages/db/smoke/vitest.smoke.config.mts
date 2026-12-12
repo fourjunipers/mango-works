@@ -10,6 +10,8 @@ export default defineConfig({
     root: import.meta.dirname,
     include: ["runner.neon.test.mts"],
     environment: "node",
+    // The runner's results are its console lines: show them when it passes.
+    silent: false,
     testTimeout: 120_000,
     hookTimeout: 60_000,
     fileParallelism: false,
