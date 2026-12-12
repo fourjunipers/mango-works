@@ -5,7 +5,7 @@
  * provider (Neon move, stage 4) can be checked against them, and so Google,
  * LINE and Apple, which no Playwright spec can drive, are pinned somewhere.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
@@ -117,5 +117,65 @@ describe("signInWithProvider", () => {
       provider: "apple",
       options: { redirectTo },
     });
+  });
+});
+
+// Step 4.5: with the switch on, a provider sign-in posts to Better Auth's own
+// route; a refusal (an account it will not join, a LINE token that fails our
+// check) comes back to the same /auth/callback with ?error=, which the
+// helper's completeProviderSignIn() reads as a failed sign-in, never to
+// Better Auth's own error page.
+describe("signInWithProvider with the switch on (step 4.5)", () => {
+  const redirectTo = "https://x.test/auth/callback?next=%2Faccount";
+  let posted: { url: string; body: Record<string, unknown> }[];
+  let assigned: string[];
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth");
+    posted = [];
+    assigned = [];
+    vi.stubGlobal("window", {
+      location: { assign: (url: string) => assigned.push(url) },
+    });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      posted.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ url: "https://provider.test/authorize?x=1" }), {
+        status: 200,
+      });
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["google", "line"] as const)(
+    "%s: posts to /auth/api/sign-in/social with the callback, the new-user callback and the error callback all the app's /auth/callback",
+    async (provider) => {
+      await signInWithProvider(provider, { redirectTo });
+      expect(posted).toEqual([
+        {
+          url: "/auth/api/sign-in/social",
+          body: {
+            provider,
+            callbackURL: redirectTo,
+            newUserCallbackURL: redirectTo,
+            errorCallbackURL: redirectTo,
+            disableRedirect: true,
+          },
+        },
+      ]);
+      expect(assigned).toEqual(["https://provider.test/authorize?x=1"]);
+      expect(auth.signInWithOAuth).not.toHaveBeenCalled();
+    },
+  );
+
+  it("LINE's bot_prompt goes as additionalParams (Moto Mangos)", async () => {
+    await signInWithProvider("line", {
+      redirectTo,
+      queryParams: { bot_prompt: "aggressive" },
+    });
+    expect(posted[0].body.additionalParams).toEqual({ bot_prompt: "aggressive" });
   });
 });

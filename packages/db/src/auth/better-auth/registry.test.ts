@@ -89,3 +89,47 @@ describe("the app's address, MW_SITE_URL (fix c)", () => {
     vi.unstubAllEnvs();
   });
 });
+
+// Step 4.5, carried from Fable's review of 4.4: the sender (EMAIL_FROM in
+// both apps) is checked only when the instance is built (checkBrand), never
+// when the brand is registered: an app registers it at module load (its
+// proxy, instrumentation and route), so a bad value there would break every
+// page with the switch off.
+describe("the sender (step 4.5)", () => {
+  it("not checked when the brand is registered", () => {
+    registry.resetSignInForTests();
+    expect(() => configureSignIn({ ...brand, from: "no address here" })).not.toThrow();
+  });
+
+  it("checked when the instance is built", () => {
+    registry.resetSignInForTests();
+    configureSignIn({ ...brand, from: "no address here" });
+    expect(() => registry.betterAuthInstance(env())).toThrow(/from must hold an address/);
+  });
+});
+
+// Step 4.5: Google and LINE, each offered when both of its variables are set.
+describe("the providers' variables (step 4.5)", () => {
+  const providers = {
+    MW_GOOGLE_CLIENT_ID: "google-id",
+    MW_GOOGLE_CLIENT_SECRET: "google-secret",
+    MW_LINE_CHANNEL_ID: "1234",
+    MW_LINE_CHANNEL_SECRET: "line-secret",
+  };
+
+  it("both offered when both pairs are set", () => {
+    const auth = registry.betterAuthInstance(env(providers));
+    expect(Object.keys(auth.options.socialProviders ?? {}).sort()).toEqual(["google", "line"]);
+  });
+
+  it("none offered when none is set", () => {
+    const auth = registry.betterAuthInstance(env());
+    expect(Object.keys(auth.options.socialProviders ?? {})).toEqual([]);
+  });
+
+  it("a half pair refuses the build, naming the variable", () => {
+    expect(() =>
+      registry.betterAuthInstance(env({ ...providers, MW_LINE_CHANNEL_SECRET: undefined })),
+    ).toThrow(/MW_LINE_CHANNEL_SECRET/);
+  });
+});

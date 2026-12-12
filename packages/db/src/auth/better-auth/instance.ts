@@ -43,17 +43,39 @@
  *   - The cookie cache, 5 minutes (K6). The helper's fresh-session
  *     functions skip it for one call (query.disableCookieCache, the way
  *     Better Auth's own sensitive routes do).
+ *   - Google and LINE (step 4.5, providers.ts), each offered when the app's
+ *     site has its secrets. Their callbacks are Better Auth's, under the
+ *     app's /auth/api.
+ *   - The joining rule (step 4.5): a provider sign-in whose email matches an
+ *     existing user is joined to that user only when the provider says the
+ *     email is verified (no provider is trusted by name; LINE never says
+ *     so, providers.ts) AND the existing user's own email is verified
+ *     (Fable's note A: requireLocalEmailVerified; 1.7.28's default is true
+ *     already, set here so an upgrade can't change it), and only for the
+ *     same address. A refused join is a refused sign-in
+ *     (?error=account_not_linked on the app's /auth/callback); it never
+ *     makes a second user, as the email is unique. Nothing of the
+ *     provider's profile is copied onto the user it joins.
+ *   - Placeholder addresses (step 4.5, Fable's note B; placeholder.ts): an
+ *     address under .invalid is refused (400 placeholder_email) at email
+ *     sign-up, the email link, password reset, a change of email and a
+ *     resend of the verification email; and every mail goes through
+ *     refusePlaceholderRecipients (mail.ts), so none is ever sent to one.
+ *     Only a LINE sign-in with no email makes one.
  */
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink } from "better-auth/plugins/magic-link";
 import type { Pool } from "pg";
 import { schemaOptions } from "../../../better-auth/schema-options.mts";
 import { SIGN_IN_BASE_PATH } from "../switch";
 import { checkBrand, type SignInBrand } from "./brand";
 import { sessionGuard } from "./guard";
-import type { MailTransport, SignInMail } from "./mail";
+import { refusePlaceholderRecipients, type MailTransport, type SignInMail } from "./mail";
 import { passwordOptions } from "./password";
+import { isPlaceholderEmail } from "./placeholder";
+import { socialProviders, type ProviderSecrets } from "./providers";
 import { adminRoleSyncHook } from "./role-sync";
 
 /** The cookie cache's age, in seconds (K6). */
@@ -67,6 +89,8 @@ export type InstanceDeps = {
   /** Signs the session cookies: one per app. */
   secret: string;
   mail: MailTransport;
+  /** Google's and LINE's secrets (providers.ts); a provider with none is not offered. */
+  providers?: ProviderSecrets;
   /** Tests only: runs at the end of the session-create before-hook. */
   afterSessionCheck?: () => Promise<void>;
 };
@@ -75,8 +99,9 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
   const brand = checkBrand(brandIn);
   const schema = schemaOptions();
 
+  const transport = refusePlaceholderRecipients(deps.mail);
   const send = async (to: string, mail: SignInMail, url: string) =>
-    deps.mail.send({ ...mail, from: brand.from, to }, url);
+    transport.send({ ...mail, from: brand.from, to }, url);
 
   return betterAuth({
     ...schema,
@@ -95,6 +120,9 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
       sendOnSignUp: true,
       autoSignInAfterVerification: false,
       async sendVerificationEmail({ user, url }, request) {
+        // A LINE user's placeholder: Better Auth asks to verify a new
+        // OAuth user's address; there is nobody to send to.
+        if (isPlaceholderEmail(user.email)) return;
         const mail = await brand.emails.verifyAddress({
           url,
           email: user.email,
@@ -105,6 +133,19 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
     },
     user: {
       changeEmail: { enabled: true },
+    },
+    socialProviders: socialProviders(deps.providers ?? {}),
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: [],
+        requireLocalEmailVerified: true,
+        allowDifferentEmails: false,
+        updateUserInfoOnLink: false,
+      },
+    },
+    hooks: {
+      before: refusePlaceholderAddresses,
     },
     session: {
       cookieCache: { enabled: true, maxAge: COOKIE_CACHE_SECONDS },
@@ -128,18 +169,32 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
       },
       user: {
         update: {
-          // An email changes only with the new address verified (the
-          // change-of-email link sets emailVerified with it). Anything else
-          // that would change it is refused.
-          async before(data) {
-            if (
-              typeof data.email === "string" &&
-              data.emailVerified !== true
-            )
+          // An email changes only with the new address verified. Anything
+          // else that would change it is refused, and a placeholder is
+          // never written.
+          //
+          // The change-of-email link (/verify-email with a token of
+          // requestType change-email-verification, mailed to the new
+          // address) proves the new address, but Better Auth 1.7.28 writes
+          // it with the user's OLD emailVerified (email-verification.mjs):
+          // false for a user whose address was never verified, such as a
+          // LINE user's placeholder. That one update is marked verified here,
+          // after checking the token again ourselves (step 4.5: so a LINE
+          // user can set a real email).
+          async before(data, ctx) {
+            if (typeof data.email !== "string") return;
+            if (isPlaceholderEmail(data.email))
               throw new APIError("BAD_REQUEST", {
-                code: "email_not_verified",
-                message: "A new email takes effect only once it is verified.",
+                code: "placeholder_email",
+                message: "This address cannot be used.",
               });
+            if (data.emailVerified === true) return;
+            if (provenByChangeLink(ctx, deps.secret, data.email))
+              return { data: { ...data, emailVerified: true } };
+            throw new APIError("BAD_REQUEST", {
+              code: "email_not_verified",
+              message: "A new email takes effect only once it is verified.",
+            });
           },
         },
       },
@@ -162,6 +217,73 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
 }
 
 export type BetterAuthInstance = ReturnType<typeof createInstance>;
+
+/**
+ * True when this update is Better Auth's /verify-email following a
+ * change-of-email link for exactly `email`: the token, checked again here
+ * (HS256 with the instance's secret, as Better Auth signs it, and not
+ * expired), has requestType change-email-verification and updateTo the new
+ * address. Such a link was mailed to that address, so following it proves
+ * it.
+ */
+function provenByChangeLink(
+  ctx: { path?: string; query?: unknown } | null | undefined,
+  secret: string,
+  email: string,
+): boolean {
+  if (ctx?.path !== "/verify-email") return false;
+  const token = (ctx.query as { token?: unknown } | undefined)?.token;
+  if (typeof token !== "string") return false;
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return false;
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as {
+      alg?: unknown;
+    };
+    if (header.alg !== "HS256") return false;
+    const expected = createHmac("sha256", secret).update(`${parts[0]}.${parts[1]}`).digest();
+    const given = Buffer.from(parts[2], "base64url");
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return false;
+    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      exp?: unknown;
+      requestType?: unknown;
+      updateTo?: unknown;
+    };
+    return (
+      typeof claims.exp === "number" &&
+      claims.exp > Date.now() / 1000 &&
+      claims.requestType === "change-email-verification" &&
+      typeof claims.updateTo === "string" &&
+      claims.updateTo.toLowerCase() === email.toLowerCase()
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The routes that take an address from a visitor, and the body field that
+ * holds it. A placeholder there is refused before the route runs.
+ */
+const ADDRESS_FIELD: Record<string, "email" | "newEmail"> = {
+  "/sign-up/email": "email",
+  "/sign-in/email": "email",
+  "/sign-in/magic-link": "email",
+  "/request-password-reset": "email",
+  "/send-verification-email": "email",
+  "/change-email": "newEmail",
+};
+
+const refusePlaceholderAddresses = createAuthMiddleware(async (ctx) => {
+  const field = ADDRESS_FIELD[ctx.path];
+  if (!field) return;
+  const value = (ctx.body as Record<string, unknown> | undefined)?.[field];
+  if (typeof value === "string" && isPlaceholderEmail(value))
+    throw new APIError("BAD_REQUEST", {
+      code: "placeholder_email",
+      message: "This address cannot be used.",
+    });
+});
 
 /** Where an email sign-in link lands: the app's own route, which the helper finishes. */
 export const EMAIL_LINK_PATH = "/auth/confirm";

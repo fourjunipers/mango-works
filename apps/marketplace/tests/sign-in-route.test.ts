@@ -30,6 +30,7 @@ describe("Better Auth's route in the proxy", () => {
     ["/auth/api/sign-in/magic-link", "POST"],
     ["/auth/api/magic-link/verify", "GET"],
     ["/auth/api/callback/google", "GET"],
+    ["/auth/api/callback/line", "GET"],
     ["/auth/api/get-session", "GET"],
   ])("%s (%s) is let through signed out: no redirect, no language prefix", async (path, method) => {
     const res = await proxy(at(path, method));
@@ -81,5 +82,31 @@ describe("Moto Mangos' brand", () => {
     expect(isListed(null)).toBe(false);
     vi.stubEnv("ADMIN_EMAILS", "");
     expect(isListed("boss@moto.test")).toBe(false);
+  });
+});
+
+// Step 4.5, carried from Fable's review of 4.4: EMAIL_FROM is checked only
+// when the instance is built (packages/db checkBrand), never at module load.
+// The brand is registered when the proxy, instrumentation and the route load,
+// so with the switch off a sender with no @ must break none of them, nor any
+// page behind the proxy.
+describe("a bad EMAIL_FROM with the switch off (step 4.5)", () => {
+  it("the proxy, instrumentation and the route load, and pages answer", async () => {
+    vi.resetModules();
+    (globalThis as { __mwSignInBrand?: unknown }).__mwSignInBrand = undefined;
+    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "");
+    vi.stubEnv("EMAIL_FROM", "Moto Mangos with no address");
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    const fresh = await import("../proxy");
+    const instrumentation = await import("../instrumentation");
+    await expect(instrumentation.register()).resolves.toBeUndefined();
+    const freshRoute = await import("../app/auth/api/[...all]/route");
+    const { motoMangosSignIn: brand } = await import("../lib/auth/sign-in");
+    expect(brand.from).toBe("Moto Mangos with no address");
+    for (const path of ["/", "/en", "/th/login", "/en/account", "/admin"]) {
+      const res = await fresh.proxy(at(path));
+      expect(res.status).toBeLessThan(500);
+    }
+    expect((await freshRoute.GET(at("/auth/api/get-session"))).status).toBe(404);
   });
 });

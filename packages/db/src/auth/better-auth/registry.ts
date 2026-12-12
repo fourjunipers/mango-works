@@ -18,6 +18,11 @@
  *                                here, so only with the switch on (step 4.4,
  *                                carried fix c)
  *   MW_SIGN_IN_EMAIL, RESEND_API_KEY   mail.ts
+ *   MW_GOOGLE_CLIENT_ID, MW_GOOGLE_CLIENT_SECRET,
+ *   MW_LINE_CHANNEL_ID, MW_LINE_CHANNEL_SECRET   providers.ts (step 4.5):
+ *                                each provider offered when both of its
+ *                                variables are set; one of a pair alone
+ *                                refuses the build
  *
  * Both pools carry an "error" listener (step 4.4, carried fix a): a pool
  * emits "error" when an idle connection is dropped by the server (Neon ends
@@ -25,10 +30,11 @@
  * itself drops that client; the next query gets a new one.
  */
 import { Pool } from "pg";
-import { siteAddress } from "./brand";
+import { checkBrand, siteAddress } from "./brand";
 import { resetBrandForTests, takeBrand } from "./brand-registry";
 import { createInstance, type BetterAuthInstance } from "./instance";
 import { chooseTransport } from "./mail";
+import { providerSecrets } from "./providers";
 
 type Pools = { pool: Pool; checkPool: Pool };
 type Registry = { instance?: BetterAuthInstance; pools?: Pools };
@@ -70,13 +76,16 @@ export function betterAuthInstance(
   const url = env.MW_BETTER_AUTH_DATABASE_URL;
   if (!url) throw new Error("MW_BETTER_AUTH_DATABASE_URL is missing");
   const baseURL = siteAddress(env);
+  const providers = providerSecrets(env);
+  // The whole brand (the sender too) before any pool is opened.
+  checkBrand({ ...brand, baseURL });
   const pools = {
     pool: signInPool(url, 5, "Better Auth"),
     checkPool: signInPool(url, 2, "check"),
   };
   r.instance = createInstance(
     { ...brand, baseURL },
-    { ...pools, secret, mail: chooseTransport(env).transport },
+    { ...pools, secret, mail: chooseTransport(env).transport, providers },
   );
   r.pools = pools;
   return r.instance;
