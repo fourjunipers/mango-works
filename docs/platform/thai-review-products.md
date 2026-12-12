@@ -2413,3 +2413,28 @@ One refusal in `en.json` and `th.json`, for Swap on the order page when the swap
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.swap_at_period_start` | This time is the start of a new rental period. Set the swap time at least one minute later. | เวลานี้เป็นเวลาเริ่มรอบเช่าใหม่ กรุณาตั้งเวลาเปลี่ยนรถให้ช้าลงอย่างน้อยหนึ่งนาที |
+
+## Neon step 5.6: the platform-admin Data API checks page (12 Dec 2026)
+
+The page `/admin/checks`, seen by Mango Works staff only (platform admins), not by shops. Words kept in English: Data API, Neon, Better Auth, service role (names of systems). `someFailed` is a plural, as other counts in `th.json` are.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `AdminChecks.title` | Data API checks | ตรวจสอบ Data API |
+| `AdminChecks.intro` | Runs the checks that are safe on live against this site's Data API, from this site's own server. Nothing is written. | รันการตรวจสอบที่ปลอดภัยบนระบบจริงกับ Data API ของเว็บไซต์นี้ จากเซิร์ฟเวอร์ของเว็บไซต์นี้เอง ไม่มีการเขียนข้อมูลใด ๆ |
+| `AdminChecks.kid` | This site signs with the key <code>{kid}</code>. | เว็บไซต์นี้ลงนามด้วยคีย์ <code>{kid}</code> |
+| `AdminChecks.noKey` | This site has no signing key. | เว็บไซต์นี้ไม่มีคีย์สำหรับลงนาม |
+| `AdminChecks.switchOff` | The Neon data path is off on this site (the sign-in switch is not Better Auth), so there is nothing to check. | เส้นทางข้อมูล Neon ปิดอยู่บนเว็บไซต์นี้ (สวิตช์การเข้าสู่ระบบไม่ใช่ Better Auth) จึงไม่มีอะไรให้ตรวจสอบ |
+| `AdminChecks.run` | Run the checks | รันการตรวจสอบ |
+| `AdminChecks.running` | Running… | กำลังรัน… |
+| `AdminChecks.pass` | Pass | ผ่าน |
+| `AdminChecks.fail` | Fail | ไม่ผ่าน |
+| `AdminChecks.allPassed` | All {count} checks passed. | ผ่านการตรวจสอบทั้ง {count} รายการ |
+| `AdminChecks.someFailed` | {count, plural, one {One check failed.} other {# checks failed.}} | {count, plural, other {ไม่ผ่าน # รายการ}} |
+| `AdminChecks.notRun` | Nothing was run: the Neon data path is off on this site. | ไม่ได้รันอะไร: เส้นทางข้อมูล Neon ปิดอยู่บนเว็บไซต์นี้ |
+| `AdminChecks.checks.no_token` | A call with no token is refused (401) | การเรียกที่ไม่มีโทเคนถูกปฏิเสธ (401) |
+| `AdminChecks.checks.anon_read` | A signed-out read of a public table works | การอ่านตารางสาธารณะโดยไม่เข้าสู่ระบบทำงานได้ |
+| `AdminChecks.checks.timeout_anon` | The statement timeout is 8 s for a signed-out call | เวลาจำกัดของคำสั่งคือ 8 วินาที สำหรับการเรียกที่ไม่ได้เข้าสู่ระบบ |
+| `AdminChecks.checks.timeout_authenticated` | The statement timeout is 8 s for a signed-in call | เวลาจำกัดของคำสั่งคือ 8 วินาที สำหรับการเรียกที่เข้าสู่ระบบแล้ว |
+| `AdminChecks.checks.timeout_service_role` | The statement timeout is 8 s for the service role | เวลาจำกัดของคำสั่งคือ 8 วินาที สำหรับ service role |
+| `AdminChecks.checks.price_writer_refused` | A price-writing function called with your own token is refused (42501) | ฟังก์ชันที่เขียนราคาซึ่งเรียกด้วยโทเคนของคุณเองถูกปฏิเสธ (42501) |
