@@ -56,14 +56,19 @@ beforeEach(() => {
   // Set, so that a read of it would succeed and be counted.
   vi.stubEnv("MW_DATA_API_URL", DATA_API);
   sent = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    sent.push({
-      url: String(input),
-      method: (init?.method ?? "GET").toUpperCase(),
-      headers: new Headers(init?.headers),
-    });
-    return new Response("{}", { headers: { "content-type": "application/json" } });
-  });
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({
+        url: String(input),
+        method: (init?.method ?? "GET").toUpperCase(),
+        headers: new Headers(init?.headers),
+      });
+      return new Response("{}", {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  );
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -74,7 +79,6 @@ const writer = async () =>
   (await import("../price-writer")).createPriceWriter();
 
 describe("the switch off", () => {
-
   it.each(PRICE_WRITERS)(
     "%s: the user's own Supabase client, as today (anon key, the session's cookies), nothing of the Neon side loaded",
     async (fn) => {
@@ -101,4 +105,3 @@ describe("the switch off", () => {
     expect(sent).toHaveLength(0);
   });
 });
-

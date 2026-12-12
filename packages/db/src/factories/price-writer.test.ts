@@ -167,8 +167,15 @@ describe("the switch on", () => {
   it("a name outside the 14: refused, nothing sent", async () => {
     await signedIn();
     const db = await writer();
-    for (const fn of ["confirm_order", "record_payment", "save_customer", "pick_up"])
-      await expect(db.rpc(fn as never, {})).rejects.toThrow(/not one of the 14/);
+    for (const fn of [
+      "confirm_order",
+      "record_payment",
+      "save_customer",
+      "pick_up",
+    ])
+      await expect(db.rpc(fn as never, {})).rejects.toThrow(
+        /not one of the 14/,
+      );
     expect(sent).toHaveLength(0);
   });
 
@@ -240,9 +247,21 @@ describe("the switch on: the fetch refuses anything but POST /rpc/<one of the 14
   });
 
   it.each([
-    ["GET of one of the 14", `${BASE}/rpc/create_order`, { method: "GET", headers: { "accept-profile": "platform" } }],
-    ["no method (GET)", `${BASE}/rpc/create_order`, { headers: { "content-profile": "platform" } }],
-    ["HEAD", `${BASE}/rpc/create_order`, { method: "HEAD", headers: { "accept-profile": "platform" } }],
+    [
+      "GET of one of the 14",
+      `${BASE}/rpc/create_order`,
+      { method: "GET", headers: { "accept-profile": "platform" } },
+    ],
+    [
+      "no method (GET)",
+      `${BASE}/rpc/create_order`,
+      { headers: { "content-profile": "platform" } },
+    ],
+    [
+      "HEAD",
+      `${BASE}/rpc/create_order`,
+      { method: "HEAD", headers: { "accept-profile": "platform" } },
+    ],
     ["PATCH", `${BASE}/rpc/create_order`, { ...POST(), method: "PATCH" }],
     ["another function", `${BASE}/rpc/confirm_order`, POST()],
     ["a payment function", `${BASE}/rpc/record_payment`, POST()],
@@ -257,13 +276,24 @@ describe("the switch on: the fetch refuses anything but POST /rpc/<one of the 14
     ["a fragment", `${BASE}/rpc/create_order#x`, POST()],
     ["the public schema", `${BASE}/rpc/create_order`, POST("public")],
     ["no profile", `${BASE}/rpc/create_order`, { method: "POST", body: "{}" }],
-    ["another origin", "https://elsewhere.example.test/app/rest/v1/rpc/create_order", POST()],
-    ["Auth's path", `${BASE.replace("/rest/v1", "/auth/v1")}/rpc/create_order`, POST()],
-  ] as [string, string, RequestInit][])("refuses %s, sending nothing", async (_, url, init) => {
-    const f = await guard();
-    await expect(f(url, init)).rejects.toThrow(/price writer:/);
-    expect(asked).toBe(0);
-  });
+    [
+      "another origin",
+      "https://elsewhere.example.test/app/rest/v1/rpc/create_order",
+      POST(),
+    ],
+    [
+      "Auth's path",
+      `${BASE.replace("/rest/v1", "/auth/v1")}/rpc/create_order`,
+      POST(),
+    ],
+  ] as [string, string, RequestInit][])(
+    "refuses %s, sending nothing",
+    async (_, url, init) => {
+      const f = await guard();
+      await expect(f(url, init)).rejects.toThrow(/price writer:/);
+      expect(asked).toBe(0);
+    },
+  );
 
   it("refuses a Request object", async () => {
     const f = await guard();

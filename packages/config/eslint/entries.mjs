@@ -49,8 +49,10 @@ function sources(check) {
 
 /** The file's path from the linted project's folder, with forward slashes. */
 const fileOf = (context) =>
-  relative(context.cwd ?? context.getCwd(), context.filename ?? context.getFilename())
-    .replace(/\\/g, "/");
+  relative(
+    context.cwd ?? context.getCwd(),
+    context.filename ?? context.getFilename(),
+  ).replace(/\\/g, "/");
 
 const priceWriterOnly = {
   meta: {

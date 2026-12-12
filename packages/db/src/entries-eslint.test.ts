@@ -26,7 +26,12 @@ const booking = linter("../../booking");
 const platform = linter("../../../apps/platform");
 const marketplace = linter("../../../apps/marketplace");
 
-async function hits(eslint: ESLint, rule: string, code: string, filePath: string) {
+async function hits(
+  eslint: ESLint,
+  rule: string,
+  code: string,
+  filePath: string,
+) {
   const [result] = await eslint.lintText(code, { filePath });
   expect(result.messages.filter((m) => m.fatal)).toEqual([]);
   return result.messages.filter((m) => m.ruleId === rule);
@@ -48,8 +53,12 @@ describe("mango-entries/price-writer-only", () => {
   it.each(Object.entries(code))(
     "%s: allowed in lib/staff-booking.ts and lib/order-calls.ts",
     async (_, text) => {
-      expect(await hits(platform, RULE, text, "lib/staff-booking.ts")).toEqual([]);
-      expect(await hits(platform, RULE, text, "lib/order-calls.ts")).toEqual([]);
+      expect(await hits(platform, RULE, text, "lib/staff-booking.ts")).toEqual(
+        [],
+      );
+      expect(await hits(platform, RULE, text, "lib/order-calls.ts")).toEqual(
+        [],
+      );
     },
     60_000,
   );
@@ -67,16 +76,24 @@ describe("mango-entries/price-writer-only", () => {
         "tests/db/x.test.ts",
         "e2e/x.ts",
       ])
-        expect((await hits(platform, RULE, text, file)).length, file).toBeGreaterThan(0);
-      expect((await hits(marketplace, RULE, text, "lib/x.ts")).length).toBeGreaterThan(0);
-      expect((await hits(booking, RULE, text, "src/x.ts")).length).toBeGreaterThan(0);
+        expect(
+          (await hits(platform, RULE, text, file)).length,
+          file,
+        ).toBeGreaterThan(0);
+      expect(
+        (await hits(marketplace, RULE, text, "lib/x.ts")).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await hits(booking, RULE, text, "src/x.ts")).length,
+      ).toBeGreaterThan(0);
     },
     60_000,
   );
 
   it("a file of the same name elsewhere is refused (the path, not the name)", async () => {
     expect(
-      (await hits(platform, RULE, code.import, "app/lib/staff-booking.ts")).length,
+      (await hits(platform, RULE, code.import, "app/lib/staff-booking.ts"))
+        .length,
     ).toBeGreaterThan(0);
     expect(
       (await hits(marketplace, RULE, code.import, "lib/order-calls.ts")).length,
@@ -106,7 +123,10 @@ describe("mango-entries/scripts-only", () => {
           [marketplace, "lib/x.ts"],
           [marketplace, "components/x.tsx"],
         ] as const)
-          expect((await hits(eslint, RULE, text, file)).length, file).toBeGreaterThan(0);
+          expect(
+            (await hits(eslint, RULE, text, file)).length,
+            file,
+          ).toBeGreaterThan(0);
       },
       60_000,
     );

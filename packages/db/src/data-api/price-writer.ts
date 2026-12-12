@@ -60,8 +60,7 @@ export function priceWriterGuard(baseUrl: string) {
         text !== `${base.origin}${prefix}${name}`
       )
         refuse("only the 14 price-writing functions are called through it");
-      if ((init.method ?? "GET").toUpperCase() !== "POST")
-        refuse("only POST");
+      if ((init.method ?? "GET").toUpperCase() !== "POST") refuse("only POST");
       if (new Headers(init.headers).get("content-profile") !== "platform")
         refuse("only the platform schema");
       return inner(url.href, init);

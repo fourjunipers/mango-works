@@ -183,6 +183,13 @@ const userSession = (userId: string) =>
   checkedSession({ id: userId, email: null });
 
 /**
+ * A test user's checked session, as getSessionUser() answers it: for a test
+ * that stands in for the sign-in helper and runs a real factory that signs
+ * from the session (the price writer's, row 5.3). Test code only.
+ */
+export const checkedTestSession = (userId: string) => userSession(userId);
+
+/**
  * What a test run on the new stack puts in the apps' environment: the API
  * address (the proxy) and anon and service_role tokens in place of the two
  * keys, so the apps' own factories (`@mango/db/admin`, `bookOnline()`) reach
