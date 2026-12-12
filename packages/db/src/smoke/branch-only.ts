@@ -76,8 +76,27 @@ async function one<R>(db: DirectClient, text: string, params: unknown[]) {
   return (await db.query<R>(text, params)).rows[0];
 }
 
-/** The throwaway shop, found or made (service_role, one transaction). */
-export function smokeShop(pool: DirectPool): Promise<Shop> {
+/**
+ * The Neon-branch checks' gate, made by the runner with checkBranchTarget()
+ * (smoke/target.mts) from its own env file. Without it nothing here runs and
+ * the pool is never touched.
+ */
+export type BranchGate =
+  { ok: true; scope: "branch" } | { ok: false; reason: string };
+
+function passGate(gate: BranchGate): void {
+  if (!gate || gate.ok !== true || gate.scope !== "branch")
+    throw new Error(
+      `refused: ${gate && gate.ok === false ? gate.reason : "not the branch gate"}`,
+    );
+}
+
+/** The throwaway shop, found or made once and kept (service_role, one transaction). */
+export async function smokeShop(
+  pool: DirectPool,
+  gate: BranchGate,
+): Promise<Shop> {
+  passGate(gate);
   return runAs(pool, "service_role", async (db) => {
     let tenant = await one<{ id: string }>(
       db,
@@ -133,8 +152,11 @@ export function smokeShop(pool: DirectPool): Promise<Shop> {
   });
 }
 
-async function heldLock(pool: DirectPool): Promise<Verdict> {
-  const shop = await smokeShop(pool);
+async function heldLock(
+  pool: DirectPool,
+  branchGate: BranchGate,
+): Promise<Verdict> {
+  const shop = await smokeShop(pool, branchGate);
   let open!: () => void;
   const gate = new Promise<void>((r) => (open = r));
   let held!: () => void;
@@ -169,7 +191,7 @@ async function heldLock(pool: DirectPool): Promise<Verdict> {
   }
 }
 
-const CHECKS = (pool: DirectPool) =>
+const CHECKS = (pool: DirectPool, gate: BranchGate) =>
   [
     {
       id: "exactly_one_none",
@@ -195,17 +217,22 @@ const CHECKS = (pool: DirectPool) =>
       id: "at_most_one_several",
       run: async () => judgeRows("refused", answerOf(await atMostOne(rows()))),
     },
-    { id: "held_lock", run: () => heldLock(pool) },
+    { id: "held_lock", run: () => heldLock(pool, gate) },
   ] satisfies {
     id: (typeof BRANCH_CHECK_IDS)[number];
     run: () => Promise<Verdict>;
   }[];
 
-/** The Neon-branch checks, one after another, through `pool` (the direct entry). */
+/**
+ * The Neon-branch checks, one after another, through `pool` (the direct
+ * entry). Refused, before anything is sent, without the branch gate.
+ */
 export async function runBranchChecks(
   pool: DirectPool,
+  gate: BranchGate,
 ): Promise<CheckResult[]> {
+  passGate(gate);
   const results: CheckResult[] = [];
-  for (const check of CHECKS(pool)) results.push(await runCheck(check));
+  for (const check of CHECKS(pool, gate)) results.push(await runCheck(check));
   return results;
 }

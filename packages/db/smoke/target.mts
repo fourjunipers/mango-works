@@ -24,6 +24,15 @@ export const LIVE_MARKERS: readonly string[] = Object.freeze([
   "mfaqydyoweerlqsgwnay",
 ]);
 
+/**
+ * Text that marks staging, refused anywhere in either address for the
+ * Neon-branch checks: staging's Supabase project today. **Staging's Neon
+ * endpoint id (ep-…) is added here when staging's Neon project is made.**
+ */
+export const STAGING_MARKERS: readonly string[] = Object.freeze([
+  "qafhmdxsodeqkeznafaq",
+]);
+
 export type SmokeTargetInput = {
   /** MW_SMOKE_TARGET from the env file. */
   target?: string;
@@ -94,6 +103,35 @@ export function checkSmokeTarget(i: SmokeTargetInput): SmokeTarget {
   if (!i.kid || /^live/.test(i.kid) || !THROWAWAY_KID.test(i.kid))
     return refuse("the signing key's kid names no throwaway environment");
   return { ok: true };
+}
+
+/** The Neon-branch checks' gate: passed to runBranchChecks() and smokeShop(). */
+export type BranchGate =
+  { ok: true; scope: "branch" } | { ok: false; reason: string };
+
+const SMOKE_KID = /^smoke[a-z0-9._-]*$/;
+
+/**
+ * The Neon-branch checks leave a lasting shop (the held lock's: its audit
+ * rows are kept by design, so its tenant can't be deleted), so they run
+ * only on a throwaway branch (Mark, 12 Dec 2026): everything
+ * checkSmokeTarget() asks, and a smoke… kid (never staging's), and no
+ * staging marker in either address, whatever the live-safe checks may do.
+ */
+export function checkBranchTarget(i: SmokeTargetInput): BranchGate {
+  const base = checkSmokeTarget(i);
+  if (!base.ok) return base;
+  if (!i.kid || !SMOKE_KID.test(i.kid))
+    return {
+      ok: false,
+      reason:
+        "the held-lock check leaves a shop: only a smoke kid's throwaway branch",
+    };
+  const text =
+    `${i.apiUrl} ${i.direct?.host} ${i.direct?.database}`.toLowerCase();
+  if (STAGING_MARKERS.some((m) => text.includes(m.toLowerCase())))
+    return { ok: false, reason: "an address names staging" };
+  return { ok: true, scope: "branch" };
 }
 
 const yn = (b: boolean) => (b ? "yes" : "no");

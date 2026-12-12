@@ -28,7 +28,12 @@ import {
 } from "../src/direct/index.ts";
 import { dataApiUrl } from "../src/env.ts";
 import { readSmokeEnvFile } from "./env-file.mts";
-import { checkSmokeTarget, readinessLines } from "./target.mts";
+import {
+  checkBranchTarget,
+  checkSmokeTarget,
+  readinessLines,
+  type BranchGate,
+} from "./target.mts";
 
 const state = vi.hoisted(() => ({ session: null as unknown }));
 
@@ -47,6 +52,7 @@ const ENV_FILE = process.env.MW_SMOKE_ENV_FILE || join(REPO, ".env.smoke");
 const log = (line: string) => console.log(`smoke: ${line}`);
 
 let pool: DirectPool | undefined;
+const gates: { branch?: BranchGate } = {};
 
 beforeAll(async () => {
   const file = readSmokeEnvFile(ENV_FILE, log);
@@ -91,6 +97,11 @@ beforeAll(async () => {
   const target = checkSmokeTarget(input);
   if (!target.ok) throw new Error(`smoke: refused: ${target.reason}`);
   log("target is a Neon branch named as one: yes");
+  const branchGate = checkBranchTarget(input);
+  log(
+    `throwaway branch for the held-lock shop (smoke kid, no staging marker): ${branchGate.ok ? "yes" : "no"}`,
+  );
+  gates.branch = branchGate;
   if (!address.ok) throw new Error("smoke: refused: no direct address");
   pool = directPool(address.config, { max: 4 });
 });
@@ -118,7 +129,8 @@ describe("the smoke checks on a Neon branch", () => {
 
   it("the Neon-branch checks", async () => {
     const { runBranchChecks } = await import("../src/smoke/branch-only.ts");
-    const results = await runBranchChecks(pool!);
+    const branchGate = gates.branch!;
+    const results = await runBranchChecks(pool!, branchGate);
     print(results);
     expect(results.filter((r) => !r.pass).map((r) => r.id)).toEqual([]);
   });
