@@ -254,6 +254,57 @@ describe("mango-entries/testing-only", () => {
 });
 
 /**
+ * The configs that may import the test and script entries are the test
+ * runners' own (vitest*.config.*, playwright*.config.*), never a build
+ * config such as next.config.ts (coordinator's read of PR 190, fault 2).
+ */
+describe("build configs are runtime code to the entry rules", () => {
+  const cases = [
+    ["mango-entries/testing-only", "@mango/db/testing/clients"],
+    ["mango-entries/testing-only", "@mango/db/testing"],
+    ["mango-entries/scripts-only", "@mango/db/direct"],
+    ["mango-entries/scripts-only", "@mango/db/script"],
+  ] as const;
+
+  it.each(cases)("%s: %s is refused in next.config.ts in each app", async (rule, entry) => {
+    for (const [eslint, name] of [
+      [platform, "platform"],
+      [marketplace, "marketplace"],
+    ] as const)
+      for (const text of [spellings(entry).import, spellings(entry).dynamic])
+        expect(
+          (await hits(eslint, rule, text, "next.config.ts")).length,
+          `${name}: ${text}`,
+        ).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("other non-test configs are refused too", async () => {
+    const text = spellings("@mango/db/testing/clients").import;
+    for (const file of ["postcss.config.mjs", "tailwind.config.ts", "eslint.config.mjs"])
+      expect(
+        (await hits(platform, "mango-entries/testing-only", text, file)).length,
+        file,
+      ).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("the test runners' configs may still import the testing entries", async () => {
+    const text = spellings("@mango/db/testing").import;
+    for (const [eslint, file] of [
+      [platform, "vitest.config.mts"],
+      [platform, "vitest.db.config.mts"],
+      [platform, "playwright.config.ts"],
+      [platform, "playwright.built.config.ts"],
+      [marketplace, "vitest.db.config.mts"],
+      [marketplace, "playwright.config.ts"],
+      [booking, "vitest.config.mts"],
+    ] as const) {
+      expect(await hits(eslint, "mango-entries/testing-only", text, file), file).toEqual([]);
+      expect(await hits(eslint, "mango-entries/scripts-only", spellings("@mango/db/script").import, file), file).toEqual([]);
+    }
+  }, 60_000);
+});
+
+/**
  * `mango-entries/supabase-only-in-db`: no file outside packages/db imports
  * @supabase/* (root CLAUDE.md, the Neon rules; neon-move-plan.md row 5.5).
  * Tests, scripts and e2e helpers too: they make their clients through
