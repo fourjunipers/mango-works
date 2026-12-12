@@ -29,8 +29,14 @@ export const TARGETS = ["local", "platform-staging", "marketplace-live"] as cons
 export type Target = (typeof TARGETS)[number];
 
 const IDENTIFIER = "custom:line";
+/**
+ * The two hosted projects, each the only one its target accepts, whatever
+ * is linked on this machine (coordinator's read of PR 190): staging is
+ * mango-works-staging, live is today's Bike-Booking project.
+ */
+export const STAGING_REF = "qafhmdxsodeqkeznafaq";
+export const LIVE_REF = "mfaqydyoweerlqsgwnay";
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/?$/;
-const REF = /^[a-z0-9]{20}$/;
 const CONFIRM_LIVE = "Type the live project's ref to go on: ";
 
 const USAGE =
@@ -80,20 +86,32 @@ type Resolved =
   | { ok: true; label: "live"; url: string; key: null; ref: string }
   | { ok: false; error: string };
 
-const hostOf = (url: string) => {
+/** `url` is exactly https://<ref>.supabase.co (a trailing "/" allowed). */
+function isProjectAddress(url: string, ref: string): boolean {
+  let u: URL;
   try {
-    return new URL(url).host;
+    u = new URL(url);
   } catch {
-    return null;
+    return false;
   }
-};
+  return (
+    u.protocol === "https:" &&
+    u.host === `${ref}.supabase.co` &&
+    !u.username &&
+    !u.password &&
+    u.pathname === "/" &&
+    !u.search &&
+    !u.hash
+  );
+}
 
 /**
  * Where the target is, and its key where it comes from the environment.
  * Each target reads its own variables only, and each is checked against the
- * others: local must be a loopback address; staging must be https, not
- * loopback, and not the linked (live) project; live is the linked project,
- * whose key the CLI gives once its ref has been typed back.
+ * others: local must be a loopback address; staging must be exactly
+ * staging's own address (STAGING_REF), so live's is refused whether or not
+ * anything is linked; live is the linked project, and only if that is live's
+ * own (LIVE_REF), whose key the CLI gives once its ref has been typed back.
  */
 export function resolveTarget(
   target: Target,
@@ -120,20 +138,22 @@ export function resolveTarget(
         ok: false,
         error: "Set STAGING_SUPABASE_URL and STAGING_SUPABASE_SECRET_KEY (the platform's .env.local).",
       };
-    const host = hostOf(url);
-    if (!url.startsWith("https://") || !host || /^(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(host))
-      return { ok: false, error: `Refusing: ${url} isn't a hosted https address.` };
-    if (linkedRef && host === `${linkedRef}.supabase.co`)
+    if (!isProjectAddress(url, STAGING_REF))
       return {
         ok: false,
-        error: "Refusing: STAGING_SUPABASE_URL is the linked project, which is live.",
+        error: `Refusing: ${url} isn't staging's address (https://${STAGING_REF}.supabase.co).`,
       };
     return { ok: true, label: "staging", url, key };
   }
-  if (!linkedRef || !REF.test(linkedRef))
+  if (!linkedRef)
     return {
       ok: false,
       error: "No linked project (supabase/.temp/project-ref): run `npx supabase link` first.",
+    };
+  if (linkedRef !== LIVE_REF)
+    return {
+      ok: false,
+      error: `Refusing: the linked project is ${linkedRef}, not live's (${LIVE_REF}).`,
     };
   return {
     ok: true,
