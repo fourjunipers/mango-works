@@ -60,6 +60,7 @@ Row 5.1 of `docs/platform/neon-move-plan.md` ("Stage 5 build outline"), with Fab
 11. **Open:**
     - 5.0 records what Neon's `HEAD` 401 carries, and whether a stray `apikey` matters on Neon (our fetch sends the token in both headers); the fetch is fixed after 5.0 if either differs.
     - On Supabase, `request_settings()`'s `statement_timeout` is pinned as anon `3s`, authenticated and service_role `8s`. That is read from Supabase's role settings, not run locally; CI's Supabase job checks it.
+    - A unit test that builds temporary git repos timed out once under a full root run in each of 4.4 (`packages/db/migrate/targets.test.mts`, "on main behind origin/main ... refused" and "on another branch: refused", 5000 ms) and 5.1 (`packages/db/migrate/cli.test.mts`, the same "on main behind" case, 5916 ms; full message not kept). Both passed alone. Suspected load timeout; not fixed yet.
     - Steps 5.2 to 5.7 remain.
 
 ## Neon step 4.4: Better Auth behind the sign-in helper, Moto Mangos, switch off (branch `platform/neon-4-4-moto-mangos-sign-in`, 12 Dec 2026)
