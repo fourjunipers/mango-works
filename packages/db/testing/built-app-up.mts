@@ -3,7 +3,10 @@
 // set-up (testing/built-app.mts); step 4.7's Playwright starts from it
 // (docs/platform/new-stack.md, "Built apps against the new stack").
 //
-//   node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build]
+//   node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build] [--fake-providers]
+//
+// --fake-providers (step 4.7): Google and LINE offered with made-up pairs,
+// their token endpoints faked inside `next start` (built-app-providers.mjs).
 //
 // The stack must be up with the baseline and every migration loaded, and
 // MW_STACK_* set as for its tests. Also serves PostgREST under /rest/v1 on
@@ -24,12 +27,13 @@ const DEFAULT_PORT: Record<BuiltAppName, number> = { platform: 3200, marketplace
 
 const args = process.argv.slice(2);
 const build = !args.includes("--no-build");
-const wanted = args.filter((a) => a !== "--no-build");
+const fakeProviders = args.includes("--fake-providers");
+const wanted = args.filter((a) => a !== "--no-build" && a !== "--fake-providers");
 const apps = wanted.map((a) => {
   const [name, port] = a.split("=");
   if (name !== "platform" && name !== "marketplace") {
     console.error(
-      "usage: node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build]",
+      "usage: node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build] [--fake-providers]",
     );
     process.exit(2);
   }
@@ -62,6 +66,7 @@ try {
     running.push(
       await bringUpApp(name, port, {
         build,
+        fakeProviders,
         mailFile: mailDir ? join(mailDir, `${name}.jsonl`) : undefined,
         echo: (chunk) => process.stderr.write(chunk),
       }),
