@@ -1,0 +1,3 @@
+/.well-known/jwks.json
+  Content-Type: application/json
+  Cache-Control: public, max-age=0, must-revalidate

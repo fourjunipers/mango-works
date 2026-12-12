@@ -1,0 +1,284 @@
+{
+  "at": "2026-12-12T02:35:44.237Z",
+  "rows": [
+    {
+      "case": "raise exception 'hold_expired' (P0001 by default)",
+      "expect": {
+        "code": "P0001",
+        "text": "hold_expired"
+      },
+      "direct": {
+        "code": "P0001",
+        "message": "hold_expired",
+        "detail": null,
+        "hint": null
+      },
+      "api": {
+        "status": 400,
+        "code": "P0001",
+        "message": "hold_expired",
+        "details": null,
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "P0001",
+        "message": "hold_expired",
+        "details": null,
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": true,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "raise 'try_again' using errcode P0001, detail, hint",
+      "expect": {
+        "code": "P0001",
+        "text": "try_again"
+      },
+      "direct": {
+        "code": "P0001",
+        "message": "try_again",
+        "detail": "trial detail",
+        "hint": "trial hint"
+      },
+      "api": {
+        "status": 400,
+        "code": "P0001",
+        "message": "try_again",
+        "details": "trial detail",
+        "hint": "trial hint"
+      },
+      "supabaseJs": {
+        "code": "P0001",
+        "message": "try_again",
+        "details": "trial detail",
+        "hint": "trial hint"
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": true,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "raise 'invalid_request' using errcode 22023",
+      "expect": {
+        "code": "22023",
+        "text": "invalid_request"
+      },
+      "direct": {
+        "code": "22023",
+        "message": "invalid_request",
+        "detail": null,
+        "hint": null
+      },
+      "api": {
+        "status": 400,
+        "code": "22023",
+        "message": "invalid_request",
+        "details": null,
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "22023",
+        "message": "invalid_request",
+        "details": null,
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": true,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "check constraint trial_counter_n_nonneg (inside a function)",
+      "expect": {
+        "code": "23514",
+        "text": "trial_counter_n_nonneg"
+      },
+      "direct": {
+        "code": "23514",
+        "message": "new row for relation \"trial_counter\" violates check constraint \"trial_counter_n_nonneg\"",
+        "detail": "Failing row contains (1, -1, one).",
+        "hint": null
+      },
+      "api": {
+        "status": 400,
+        "code": "23514",
+        "message": "new row for relation \"trial_counter\" violates check constraint \"trial_counter_n_nonneg\"",
+        "details": null,
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "23514",
+        "message": "new row for relation \"trial_counter\" violates check constraint \"trial_counter_n_nonneg\"",
+        "details": null,
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": false,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "unique constraint trial_counter_label_key (inside a function)",
+      "expect": {
+        "code": "23505",
+        "text": "trial_counter_label_key"
+      },
+      "direct": {
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"trial_counter_label_key\"",
+        "detail": "Key (label)=(one) already exists.",
+        "hint": null
+      },
+      "api": {
+        "status": 409,
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"trial_counter_label_key\"",
+        "details": null,
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"trial_counter_label_key\"",
+        "details": null,
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": false,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "check constraint trial_counter_n_nonneg (PATCH)",
+      "expect": {
+        "code": "23514",
+        "text": "trial_counter_n_nonneg"
+      },
+      "direct": {
+        "code": "23514",
+        "message": "new row for relation \"trial_counter\" violates check constraint \"trial_counter_n_nonneg\"",
+        "detail": "Failing row contains (1, -1, one).",
+        "hint": null
+      },
+      "api": {
+        "status": 400,
+        "code": "23514",
+        "message": "new row for relation \"trial_counter\" violates check constraint \"trial_counter_n_nonneg\"",
+        "details": null,
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "23514",
+        "message": "new row for relation \"trial_counter\" violates check constraint \"trial_counter_n_nonneg\"",
+        "details": null,
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": false,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "unique constraint trial_counter_label_key (POST)",
+      "expect": {
+        "code": "23505",
+        "text": "trial_counter_label_key"
+      },
+      "direct": {
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"trial_counter_label_key\"",
+        "detail": "Key (label)=(one) already exists.",
+        "hint": null
+      },
+      "api": {
+        "status": 409,
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"trial_counter_label_key\"",
+        "details": null,
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "23505",
+        "message": "duplicate key value violates unique constraint \"trial_counter_label_key\"",
+        "details": null,
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": false,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "real: platform.add_to_order(null, null, null) as service_role",
+      "expect": {
+        "code": "22023",
+        "text": "invalid_request"
+      },
+      "direct": {
+        "code": "22023",
+        "message": "invalid_request",
+        "detail": null,
+        "hint": null
+      },
+      "api": {
+        "status": 400,
+        "code": "22023",
+        "message": "invalid_request",
+        "details": null,
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "22023",
+        "message": "invalid_request",
+        "details": null,
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": true,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    },
+    {
+      "case": "real: platform.tenants currency 'thb' as service_role",
+      "expect": {
+        "code": "23514",
+        "text": "tenants_currency_check"
+      },
+      "direct": {
+        "code": "23514",
+        "message": "new row for relation \"tenants\" violates check constraint \"tenants_currency_check\"",
+        "detail": "Failing row contains (6d8ba543-45f1-49af-806e-53fa3395df4b, t, trial-5-0, TH, thb, th-TH, 2026-12-12 02:35:43.823301+00, 2026-12-12 02:35:43.823301+00, km, {45,30,14,7}, null, f, 15, null, null, t, t, t, f, f, f, 15, none, 0, {1,3,15,30}, {}, t, 7, 60).",
+        "hint": null
+      },
+      "api": {
+        "status": 400,
+        "code": "23514",
+        "message": "new row for relation \"tenants\" violates check constraint \"tenants_currency_check\"",
+        "details": "Failing row contains (7f525cef-8561-493c-a6ac-da8a3906dc18, t, trial-5-0, TH, thb, th-TH, 2026-12-12 02:35:43.94733+00, 2026-12-12 02:35:43.94733+00, km, {45,30,14,7}, null, f, 15, null, null, t, t, t",
+        "hint": null
+      },
+      "supabaseJs": {
+        "code": "23514",
+        "message": "new row for relation \"tenants\" violates check constraint \"tenants_currency_check\"",
+        "details": "Failing row contains (d94d2cb8-87ad-4a7d-8566-c55cfb9e2656, t, trial-5-0, TH, thb, th-TH, 2026-12-12 02:35:44.007165+00, 2026-12-12 02:35:44.007165+00, km, {45,30,14,7}, null, f, 15, null, null, t, t, t, f, f, f, 15, none, 0, {1,3,15,30}, {}, t, 7, 60).",
+        "hint": null
+      },
+      "codeUnchanged": true,
+      "messageUnchanged": true,
+      "detailUnchanged": false,
+      "hintUnchanged": true,
+      "reasonOrConstraintNamed": true
+    }
+  ]
+}

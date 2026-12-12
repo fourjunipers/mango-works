@@ -1,0 +1,6 @@
+503 select retry:false -> 1 attempt(s) (flag false); no db option -> 4 attempt(s) (flag true)
+503 head   retry:false -> 1 attempt(s) (flag false); no db option -> 4 attempt(s) (flag true)
+503 rpc    retry:false -> 1 attempt(s) (flag false); no db option -> 1 attempt(s) (flag true)
+520 select retry:false -> 1 attempt(s) (flag false); no db option -> 4 attempt(s) (flag true)
+520 head   retry:false -> 1 attempt(s) (flag false); no db option -> 4 attempt(s) (flag true)
+520 rpc    retry:false -> 1 attempt(s) (flag false); no db option -> 1 attempt(s) (flag true)

@@ -1,0 +1,448 @@
+{
+  "at": "2026-12-12T02:32:38.562Z",
+  "supabase-js": "2.118.0",
+  "postgrest-js": "2.118.0",
+  "from().select()": {
+    "status": 200,
+    "data": [
+      {
+        "id": 1,
+        "n": 0
+      }
+    ],
+    "error": null
+  },
+  "from().update()": {
+    "status": 200,
+    "data": [
+      {
+        "id": 1,
+        "n": 0
+      }
+    ],
+    "error": null
+  },
+  "rpc() POST (trial_bump)": {
+    "status": 200,
+    "data": 0,
+    "error": null
+  },
+  "rpc() GET (trial_peek, get: true)": {
+    "status": 200,
+    "data": 0,
+    "error": null
+  },
+  "schema('platform').rpc() as authenticated": {
+    "status": 200,
+    "data": {
+      "claims_role": "authenticated",
+      "current_user": "authenticated",
+      "lock_timeout": "0",
+      "statement_timeout": "8s"
+    },
+    "error": null
+  },
+  "schema('platform').from('tenants') as service_role": {
+    "status": 200,
+    "data": [],
+    "error": null
+  },
+  "schema('platform_private') (not exposed)": {
+    "status": 406,
+    "data": null,
+    "error": {
+      "code": "PGRST106",
+      "message": "Invalid schema: unknown",
+      "details": null,
+      "hint": "Only the following schemas are exposed: public, platform"
+    }
+  },
+  "head: true count (trial_rows)": {
+    "status": 200,
+    "data": null,
+    "count": 4,
+    "error": null
+  },
+  "exactlyOne, 0 rows": {
+    "status": 406,
+    "data": null,
+    "error": {
+      "code": "PGRST116",
+      "message": "Cannot coerce the result to a single JSON object",
+      "details": "The result contains 0 rows",
+      "hint": null
+    }
+  },
+  "atMostOne, 0 rows": {
+    "status": 200,
+    "data": null,
+    "error": null
+  },
+  "exactlyOne, 1 row": {
+    "status": 200,
+    "data": {
+      "id": 1
+    },
+    "error": null
+  },
+  "atMostOne, 1 row": {
+    "status": 200,
+    "data": {
+      "id": 1
+    },
+    "error": null
+  },
+  "exactlyOne, 3 rows": {
+    "status": 406,
+    "data": null,
+    "error": {
+      "code": "PGRST116",
+      "message": "Cannot coerce the result to a single JSON object",
+      "details": "The result contains 3 rows",
+      "hint": null
+    }
+  },
+  "atMostOne, 3 rows": {
+    "status": 406,
+    "data": null,
+    "error": {
+      "code": "PGRST116",
+      "message": "JSON object requested, multiple (or no) rows returned",
+      "details": "Results contain 3 rows, application/vnd.pgrst.object+json requires 1 row",
+      "hint": null
+    }
+  },
+  "unknown kid: select": {
+    "status": 400,
+    "data": null,
+    "error": {
+      "code": null,
+      "message": "jwk not found",
+      "details": null,
+      "hint": null
+    }
+  },
+  "unknown kid: head count": {
+    "status": 400,
+    "data": null,
+    "error": {
+      "message": "",
+      "hint": null
+    }
+  },
+  "unknown kid: rpc": {
+    "status": 400,
+    "data": null,
+    "error": {
+      "code": null,
+      "message": "jwk not found",
+      "details": null,
+      "hint": null
+    }
+  },
+  "expired: select": {
+    "status": 401,
+    "data": null,
+    "error": {
+      "code": "PGRST303",
+      "message": "JWT token has expired (exp=1797042459)",
+      "details": null,
+      "hint": null
+    }
+  },
+  "expired: head count": {
+    "status": 401,
+    "data": null,
+    "error": {
+      "message": "",
+      "hint": null
+    }
+  },
+  "bad column: head count": {
+    "status": 400,
+    "data": null,
+    "error": {
+      "message": "",
+      "hint": null
+    }
+  },
+  "requests sent": 20,
+  "requests carrying X-Retry-Count": 0,
+  "headers of the first request": {
+    "method": "GET",
+    "path": "/trial_counter",
+    "query": "?select=id%2Cn&id=eq.1",
+    "headers": {
+      "accept-profile": "public",
+      "apikey": "<the key given to createClient>",
+      "authorization": "Bearer <the key given to createClient>",
+      "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+    }
+  },
+  "distinct header names": [
+    "accept-profile",
+    "apikey",
+    "authorization",
+    "content-profile",
+    "content-type",
+    "prefer",
+    "x-client-info"
+  ],
+  "x-client-info values": [
+    "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+  ],
+  "one request per call (no retries)": [
+    "GET /trial_counter",
+    "PATCH /trial_counter",
+    "POST /rpc/trial_bump",
+    "GET /rpc/trial_peek",
+    "POST /rpc/trial_settings",
+    "GET /tenants",
+    "POST /rpc/app_role",
+    "HEAD /trial_rows",
+    "GET /trial_rows",
+    "GET /trial_rows",
+    "GET /trial_rows",
+    "GET /trial_rows",
+    "GET /trial_rows",
+    "GET /trial_rows",
+    "GET /trial_counter",
+    "HEAD /trial_counter",
+    "POST /rpc/trial_bump",
+    "GET /trial_counter",
+    "HEAD /trial_counter",
+    "HEAD /trial_counter"
+  ],
+  "sent": [
+    {
+      "method": "GET",
+      "path": "/trial_counter",
+      "query": "?select=id%2Cn&id=eq.1",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/trial_counter",
+      "query": "?id=eq.1&select=id%2Cn",
+      "headers": {
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "content-profile": "public",
+        "content-type": "application/json",
+        "prefer": "return=representation",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/rpc/trial_bump",
+      "query": "",
+      "headers": {
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "content-profile": "public",
+        "content-type": "application/json",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/rpc/trial_peek",
+      "query": "",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/rpc/trial_settings",
+      "query": "",
+      "headers": {
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "content-profile": "platform",
+        "content-type": "application/json",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/tenants",
+      "query": "?select=id&limit=1",
+      "headers": {
+        "accept-profile": "platform",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/rpc/app_role",
+      "query": "",
+      "headers": {
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "content-profile": "platform_private",
+        "content-type": "application/json",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "HEAD",
+      "path": "/trial_rows",
+      "query": "?select=*",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "prefer": "count=exact",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_rows",
+      "query": "?select=id&grp=eq.none",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_rows",
+      "query": "?select=id&grp=eq.none",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_rows",
+      "query": "?select=id&grp=eq.single",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_rows",
+      "query": "?select=id&grp=eq.single",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_rows",
+      "query": "?select=id&grp=eq.many",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_rows",
+      "query": "?select=id&grp=eq.many",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_counter",
+      "query": "?select=id&id=eq.1",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "HEAD",
+      "path": "/trial_counter",
+      "query": "?select=*",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "prefer": "count=exact",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/rpc/trial_bump",
+      "query": "",
+      "headers": {
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "content-profile": "public",
+        "content-type": "application/json",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/trial_counter",
+      "query": "?select=id&id=eq.1",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "HEAD",
+      "path": "/trial_counter",
+      "query": "?select=*",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "prefer": "count=exact",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    },
+    {
+      "method": "HEAD",
+      "path": "/trial_counter",
+      "query": "?select=nope",
+      "headers": {
+        "accept-profile": "public",
+        "apikey": "<the key given to createClient>",
+        "authorization": "Bearer <the key given to createClient>",
+        "prefer": "count=exact",
+        "x-client-info": "supabase-js/2.118.0; runtime=node; runtime-version=24.16.0"
+      }
+    }
+  ]
+}
