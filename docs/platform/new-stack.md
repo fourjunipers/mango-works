@@ -61,6 +61,17 @@ SQL
 
 The bootstrap must have run on the database's branch before the runner reaches `20261221000200` (it refuses otherwise, naming the bootstrap). Its rights come from that Neon-only step: USAGE on `better_auth` and `platform_private`, select, insert, update and delete on the four tables, EXECUTE on the three functions; the step's end check refuses anything more.
 
+### The scripts' direct connection on Neon (step 5.4)
+
+`@mango/db/direct` runs a script's statements as `service_role` inside one transaction, connected as the database's owner: `runAs(pool, "service_role", callback)` (`packages/db/src/direct/`). The address is `MW_DIRECT_DATABASE_URL`, in an env file that is never committed, read in `src/direct/address.ts` alone. On Neon the owner made `service_role` and so holds it with ADMIN only, which allows no `set role`: the bootstrap's line `grant service_role to current_user with inherit false, set true;` (step 5.0 D1) gives it the switch, never inherited. Without it the entry is refused with `42501`. Locally the runner is the superuser and needs none.
+
+The check on Neon is by hand, on a throwaway project Mark makes (never staging or live, never in CI): `MW_DIRECT_DATABASE_URL` (the owner's pooled address of the app database, not `neondb`) and `MW_DIRECT_NEON_THROWAWAY=yes` in that file, then
+
+```bash
+node --env-file=<that file> node_modules/vitest/vitest.mjs run --config packages/db/stack/vitest.neon.config.mts direct.neon.test.mts
+# or: npm run test:neon:direct -w @mango/db, with the two variables in the environment
+```
+
 ## The tests
 
 ```bash
@@ -72,8 +83,9 @@ npm run test:stack -w @mango/db      # the stack's own tests
 
 `MW_STACK_REST_URL` (default `http://127.0.0.1:55533`) must match the stack, and the key file (`stack/.env`, or `MW_STACK_KEYS_FILE`) must be the one the stack started with. The stack tests:
 
-- `bootstrap.stack.test.mts`: every role's attributes, `authenticator`'s four memberships and nothing else, the timeout on `authenticator` only, the bootstrap refusing a changed role, the extensions and their versions.
+- `bootstrap.stack.test.mts`: every role's attributes, `authenticator`'s four memberships and nothing else, the runner's own `service_role` membership (D1: inherit false, set true, run twice), the timeout on `authenticator` only, the bootstrap refusing a changed role, the extensions and their versions.
 - `baseline.stack.test.mts`: the runner loads the baseline, with only the migrations it supersedes, into a fresh database (91 recorded, a second run applies nothing), so a migration added later never turns it red; every function's `md5(prosrc)` and definition, the tables' columns, constraints, indexes, policies, triggers and RLS flags, the types, the reference rows, the grants (`anon`, `authenticated`, `service_role`, `platform_server`, `PUBLIC`), the default privileges and what a new table, sequence and function get equal the Supabase replay's snapshot (`packages/db/baseline/replay-snapshot.json`), apart from the allow-list.
+- `direct.stack.test.mts`: `@mango/db/direct` as an owner made as Neon makes one (createrole, no superuser, ADMIN-only membership): refused with `42501` before the bootstrap's D1 grant; after it, `service_role` with the constant claims, `app_role()`, RLS passed, the pooled connection the owner's again after a commit and a rollback, session sets and other roles refused.
 - `postgrest.stack.test.mts`: through PostgREST, no token is refused; `anon`, a member, another shop's member, a user with no membership and `service_role` each read what they should.
 - `forgeries.stack.test.mts`: the 17 forgeries of trial T9 (neon-move-plan.md §8b.10), each refused by the local PostgREST, and the local stack's own edges pinned and named (a token with no `kid` accepted locally, refused on Neon; a future `iat` or `nbf` refused locally, accepted on Neon; no `exp` accepted on both).
 - `roles.stack.test.mts`: each of the signer's four tokens runs as its role, the two with a user carry its `sub`, from either key of the set (through a function made for that file and dropped at its end).
