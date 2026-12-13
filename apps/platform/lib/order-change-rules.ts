@@ -225,8 +225,10 @@ export function lastDaySwapChoices(
  * the option's figure, never above `newDay` (swapFor() brings the line to it
  * by a discount, never a surcharge), so the ratio is that figure of
  * `newDay`. Null for "no_charge" (its line is skipped: the line before it
- * gives the ratio), for "manual" (not offered on the last day) and for a new
- * period priced ฿0 (nothing to carry).
+ * gives the ratio), for "manual" (not offered on the last day), for a new
+ * period priced ฿0 (nothing to carry), and for a figure of ฿0 (review of
+ * PR 195): the day-earlier twin's line is then ฿0, and a ฿0 line carries
+ * nothing (lastPeriodOf()), so later days are at full price there too.
  */
 export function lastDaySwapRatio(
   earlier: Pick<SwapAmounts, "unusedCharged" | "remainder" | "proratedDifference">,
@@ -236,6 +238,7 @@ export function lastDaySwapRatio(
 ): PeriodAmounts | null {
   if (option === "no_charge" || option === "manual" || newDay <= ZERO) return null;
   const figure = swapNewCharged(earlier, option, keepDiscount);
+  if (figure <= ZERO) return null;
   return { priceBeforeDiscount: newDay, charged: figure < newDay ? figure : newDay };
 }
 
