@@ -1954,8 +1954,11 @@ export async function swapFor(
   const ratioCarried: PeriodAmounts | null = swapRatios ? swapRatios.last : period;
   const floor = swapRatios?.floor ?? null;
   // The floor product's price over the span: its list price and its price
-  // after seasons, as laterDayOff() reads a day (issue 197).
-  const floorOver = (from: Date): LaterDayPrice | null => {
+  // after seasons, as laterDayOff() reads a day (issue 197). When it can't be
+  // priced, the refusal (issue 203, Mark, 13 Dec 2026, decision A): a kept
+  // discount that needs the floor is then refused, as Extend is, never
+  // priced at the carried ratio alone.
+  const floorOver = (from: Date): LaterDayPrice | BuildRefused | null => {
     if (!floor) return null;
     const q = priced({
       ...quoteInputFor(pricing, [
@@ -1972,30 +1975,77 @@ export async function swapFor(
       ]),
       deposit: { shop: { mode: "none" as const } },
     });
-    return q.ok ? dayPrice(q.lines[0]) : null;
+    return q.ok ? dayPrice(q.lines[0]) : q;
   };
-  // laterDayOff() itself (issue 197, Mark, 13 Dec 2026), so the floor is
-  // Extend's: the ratio taken off the floor product's list price, its season
-  // adjustment kept whole (inside a season it took the ratio off the price
-  // after seasons). The remainder is read as it is, list and price alike.
-  const keptOf = (remainder: bigint, from: Date, ratio: PeriodAmounts | null = ratioCarried) => {
+  // "Remainder" (issue 201, Mark, 13 Dec 2026, decision B): the new bike's
+  // days at what a booking of them costs, its season included, so `day` is
+  // the new period priced by quote(): its list price and its price after
+  // seasons. The customer's discount kept is laterDayOff() itself (issue 197
+  // and decision 1 of 13 Dec 2026), on every branch below: the ratio taken
+  // off the list price, the season adjustment kept whole, and after a manual
+  // swap the floor as Extend's. Never below ฿0 (a season that lowers the
+  // price, a large discount).
+  const keptOf = (
+    day: LaterDayPrice,
+    from: Date,
+    ratio: PeriodAmounts | null = ratioCarried,
+  ): bigint | BuildRefused => {
     const floorPrice = floorOver(from);
-    const day: LaterDayPrice = { list: remainder, seasonPrice: remainder };
-    return (
-      remainder -
-      laterDayOff(day, ratio, floor && floorPrice ? { price: floorPrice, last: floor.last } : null)
-    );
+    if (floorPrice !== null && "ok" in floorPrice) return floorPrice;
+    const kept =
+      day.seasonPrice -
+      laterDayOff(day, ratio, floor && floorPrice ? { price: floorPrice, last: floor.last } : null);
+    return kept < ZERO ? ZERO : kept;
   };
-  const withKept = (a: SwapAmounts, from: Date, ratio?: PeriodAmounts | null): SwapAmounts => {
-    const kept = keptOf(a.newRemainder, from, ratio);
+  // Both Remainder figures from the new period's `day`; `floorRefused` when
+  // the kept one needs a floor that can't be priced (its figure is then
+  // never used: refusedFor()).
+  const withKept = <A extends Omit<EarlierSwap, "remainder">>(
+    a: A,
+    day: LaterDayPrice,
+    from: Date,
+    ratio?: PeriodAmounts | null,
+  ): { amounts: A & Pick<SwapAmounts, "remainder">; floorRefused: BuildRefused | null } => {
+    const kept = keptOf(day, from, ratio);
+    const keptFigure = typeof kept === "bigint" ? kept : ZERO;
     return {
-      ...a,
-      remainder: { ...a.remainder, keepDiscount: { newCharged: kept, extra: kept - a.unusedCharged } },
+      amounts: {
+        ...a,
+        remainder: {
+          keepDiscount: { newCharged: keptFigure, extra: keptFigure - a.unusedCharged },
+          fullPrice: { newCharged: day.seasonPrice, extra: day.seasonPrice - a.unusedCharged },
+        },
+      },
+      floorRefused: typeof kept === "bigint" ? null : kept,
     };
   };
-  const amounts = period ? withKept(swapAmounts(period, newPricing), at) : null;
-  const unusedCredit = amounts?.unusedCharged ?? ZERO;
   const keepDiscount = carryNow.has("0") ? false : settings.swapKeepDiscount;
+  // The refusal an option meets (decision A): only Remainder with the
+  // discount kept uses the floored figure.
+  const refusedFor = (k: { floorRefused: BuildRefused | null } | null, option: SwapOption) =>
+    keepDiscount && option === "remainder" ? (k?.floorRefused ?? null) : null;
+
+  // The new bike's period, brought to the option's figure below by a staff
+  // discount (never above its price: quote() takes no surcharge). Priced
+  // here first: its days are what Remainder charges (decision B).
+  const line: LineRequest = {
+    id: "0",
+    productId: unit.product_id,
+    quantity: 1,
+    span: span(ctx, at, periodEnd),
+    rentalStart: new Date(main.starts_at),
+  };
+  const base = {
+    ...quoteInputFor(pricing, [line]),
+    deposit: { shop: { mode: "none" as const } },
+  };
+  const plain = priced(base);
+  if (!plain.ok) return plain;
+  const swapNow = period ? withKept(swapAmounts(period, newPricing), dayPrice(plain.lines[0]), at) : null;
+  const amounts = swapNow?.amounts ?? null;
+  const unusedCredit = amounts?.unusedCharged ?? ZERO;
+  const refusedNow = refusedFor(swapNow, choice.option);
+  if (refusedNow) return refusedNow;
   const target = amounts
     ? swapNewCharged(
         amounts,
@@ -2013,7 +2063,9 @@ export async function swapFor(
   // that swap's own day-earlier twin, the line it records (last_day_twin):
   // the same two swaps one day earlier. Its ratio is that line's, or, when
   // the line is a no-charge swap's (skipped), the one before it, as now.
-  let earlier: { amounts: EarlierSwap; newDay: bigint; from: Date } | null = null;
+  let earlier:
+    | { amounts: EarlierSwap; newDay: bigint; from: Date; floorRefused: BuildRefused | null }
+    | null = null;
   if (lastDay && period) {
     const twin =
       charged === ZERO && current
@@ -2047,48 +2099,46 @@ export async function swapFor(
     const newDay = newPlain.lines[0].amount;
     if (from === back) {
       earlier = {
-        amounts: withKept(swapAmounts({ ...twinPeriod, at: back }, newPricing), back, twinRatio),
+        ...withKept(swapAmounts({ ...twinPeriod, at: back }, newPricing), dayPrice(newPlain.lines[0]), back, twinRatio),
         newDay,
         from,
       };
     } else {
       // A day earlier is at or before the period's start (a 1-day rental):
-      // a swap at its start, the whole period unused and still to come.
+      // a swap at its start, the whole period unused and still to come. Its
+      // Remainder as every other path's (the PR 202 review's comment on
+      // #201): the ratio off the new bike's list price, the season whole.
+      // Prorated stays as it is (Mark, 13 Dec 2026: no rule for Prorated in
+      // a season yet, issue 206).
       const oldPlain = plainOver(out.reservation.product_id);
       if (!oldPlain.ok) return oldPlain;
-      const kept = keptOf(newDay, from, twinRatio);
       earlier = {
-        amounts: {
-          unusedCharged: twinPeriod.charged,
-          remainder: {
-            keepDiscount: { newCharged: kept, extra: kept - twinPeriod.charged },
-            fullPrice: { newCharged: newDay, extra: newDay - twinPeriod.charged },
+        ...withKept(
+          {
+            unusedCharged: twinPeriod.charged,
+            proratedDifference: { amount: newDay - oldPlain.lines[0].amount, remainingDays: 1, periodDays: 1 },
           },
-          proratedDifference: { amount: newDay - oldPlain.lines[0].amount, remainingDays: 1, periodDays: 1 },
-        },
+          dayPrice(newPlain.lines[0]),
+          from,
+          twinRatio,
+        ),
         newDay,
         from,
       };
+    }
+    // The dialog prices every offered option's later day (laterDays below),
+    // so on the last charged day it refuses as a whole when the Remainder
+    // row needs a floor that can't be priced (fail closed, issue 203, Mark,
+    // 13 Dec 2026): a Prorated or No-charge choice is refused too in that
+    // state.
+    for (const option of lastDay.options) {
+      const refused = refusedFor(earlier, option);
+      if (refused) return refused;
     }
   }
   const ratioFor = (option: SwapOption) =>
     earlier ? lastDaySwapRatio(earlier.amounts, option, keepDiscount, earlier.newDay) : null;
 
-  // The new bike's period, brought to the option's figure by a staff
-  // discount (never above its list price: quote() takes no surcharge).
-  const line: LineRequest = {
-    id: "0",
-    productId: unit.product_id,
-    quantity: 1,
-    span: span(ctx, at, periodEnd),
-    rentalStart: new Date(main.starts_at),
-  };
-  const base = {
-    ...quoteInputFor(pricing, [line]),
-    deposit: { shop: { mode: "none" as const } },
-  };
-  const plain = priced(base);
-  if (!plain.ok) return plain;
   const off = discountTo(plain.lines[0].amount, target);
   const discounted: QuoteInput = off > ZERO
     ? {
