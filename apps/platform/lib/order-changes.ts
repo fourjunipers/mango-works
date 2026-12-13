@@ -76,6 +76,7 @@ import {
   laterProductOf,
   lastDaySwapChoices,
   lastDaySwapRatio,
+  lastDayTwinOf,
   swapChoicesFor,
   swapKindOf,
   returnRequest,
@@ -841,26 +842,6 @@ function lastDayRatioOf(snapshot: unknown): PeriodAmounts | null {
   const charged = int(kept?.charged);
   if (before === null || charged === null || before <= ZERO || charged > before) return null;
   return { priceBeforeDiscount: before, charged };
-}
-
-/**
- * The day-earlier twin a last-day swap's ฿0 period line records in its
- * snapshot (`last_day_twin`, written by swapFor(), issue 196): where that
- * twin swap is made, its new period's price and what its line is charged.
- * Null for anything else (a line written before issue 196 included: a
- * second swap off it is priced as before).
- */
-function lastDayTwinOf(
-  snapshot: unknown,
-): { start: Date; priceBeforeDiscount: bigint; charged: bigint } | null {
-  const twin = (snapshot as { last_day_twin?: { start?: unknown; price_before_discount?: unknown; charged?: unknown } } | null)
-    ?.last_day_twin;
-  const int = (v: unknown) => (typeof v === "string" && /^[0-9]+$/.test(v) ? BigInt(v) : null);
-  const before = int(twin?.price_before_discount);
-  const charged = int(twin?.charged);
-  const start = typeof twin?.start === "string" ? Date.parse(twin.start) : Number.NaN;
-  if (before === null || charged === null || charged > before || Number.isNaN(start)) return null;
-  return { start: new Date(start), priceBeforeDiscount: before, charged };
 }
 
 /** One order line's snapshot (null when it has none). */
