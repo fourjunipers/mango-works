@@ -95,14 +95,24 @@ async function betterAuthSession(
 }
 
 /**
- * A GET page navigation: not a Server Action, an RSC fetch or a router
- * prefetch. Only these are sent through the refresh route; anything else
- * passes through (the page checks the session again on Node).
+ * A browser's GET page navigation: not a Server Action, an RSC fetch or a
+ * router prefetch. Only these are sent through the refresh route; anything
+ * else passes through (the page checks the session again on Node).
+ *
+ * Next 16.4.5 strips the RSC and prefetch headers and the _rsc query before
+ * the proxy runs (next/dist/server/web/adapter.js), so a router fetch can't
+ * be told by them here. The browser's Fetch Metadata can: a page load is
+ * Sec-Fetch-Mode navigate, a router fetch is cors. Not Sec-Fetch-Dest: a
+ * navigation a service worker passes on (the platform's sw.js) arrives as
+ * navigate with dest "empty". A request without Sec-Fetch-Mode is never
+ * redirected. The Next headers are still checked, for a runtime that
+ * leaves them in.
  */
 function isPageNavigation(request: NextRequest): boolean {
   const h = request.headers;
   return (
     request.method === "GET" &&
+    h.get("sec-fetch-mode") === "navigate" &&
     !h.has("rsc") &&
     !h.has("next-router-prefetch") &&
     !h.has("next-action")

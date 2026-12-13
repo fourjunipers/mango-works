@@ -174,6 +174,11 @@ async function expectRefreshForPage(cookies: Record<string, string>) {
   expect(to.pathname).toBe("/auth/refresh");
   expect(to.searchParams.get("next")).toBe("/bsr/orders?x=1");
   expect(page.refresh!.headers.get("cache-control")).toBe("no-store");
+  // A navigation a service worker passes on (Chrome: dest "empty") is a page too.
+  const viaWorker = await check(
+    request("/bsr/orders?x=1", cookies, { headers: { "sec-fetch-dest": "empty" } }),
+  );
+  expect(viaWorker.refresh?.headers.get("location")).toBe(page.refresh!.headers.get("location"));
 
   for (const [method, headers] of [
     ["POST", {}],
@@ -187,7 +192,6 @@ async function expectRefreshForPage(cookies: Record<string, string>) {
     // browser's Fetch Metadata kept.
     ["GET", { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }],
     ["GET", { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" }],
-    ["GET", { "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" }],
     // No Fetch Metadata at all (not a browser we can read): never redirected.
     ["GET", { "sec-fetch-mode": "", "sec-fetch-dest": "" }],
   ] as const) {
@@ -341,6 +345,8 @@ describe("the proxy with the switch on reads cookies only", () => {
     const req = new NextRequest(`${SITE}/bsr/orders`, {
       headers: {
         cookie: `${PREFIX}.session_token=${sessionCookie()}; ${PREFIX}.session_data=${cacheCookie()}; ${PREFIX}.session_data=${cacheCookie()}`,
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-dest": "document",
       },
     });
     const out = await check(req);
