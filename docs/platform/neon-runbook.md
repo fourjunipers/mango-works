@@ -130,7 +130,7 @@ Then close the terminal. No AI session, laptop file, CI job or GitHub secret eve
    - With the switch on, each app's `proxy.ts` asks Better Auth for the session, and Better Auth opens a `pg` connection when the cookie cache has run out.
    - Netlify runs Next's proxy through an Edge Function, and nothing documented says whether a `pg` connection works there.
    - One branch deploy with the switch on settles it: the steps are in PR 188's report, and PROGRESS records the result.
-   - > **OPEN (4.7 open (b)): Does Netlify run `proxy.ts` (with `pg`) on Node? Not yet proved.** The coordinator runs this check separately from PR 5.7; its result replaces this line before that PR merges.
+   - Proved by the coordinator on 13 Dec 2026 from PR 192's deploy preview of mango-works-platform (deploy 6b1e00f70d17c87f9b2966d6, Next.js Runtime v5.16.11): Netlify runs each app's proxy.ts as an Edge Function on Deno (`___netlify-edge-handler-node-middleware`), not on Node; only the pages run on Node (`___netlify-server-handler`). Whether a `pg` connection works there is NOT proved. With the switch on, the proxy is what refreshes the 5-minute cookie cache through `pg`; if that connection fails, refreshSession() answers signed out and the visitor is sent to /login once their cache runs out (fail-closed, but unusable). So: no site's switch goes on (staging included) until this is settled, by proof on a branch deploy or by taking the database out of the proxy. Mark's decision is pending.
 
 ## 6. Registering the key files with Neon
 
@@ -319,7 +319,7 @@ Each one is read back and ticked in PROGRESS before stage 8 switches a site:
 - Neon's key-file list is read back as exactly the two addresses per project (section 6.2), and `check-addresses.mts` passes on both (section 7).
 - Each LINE channel's email permission is granted (section 10).
 - Each Google live client's brand is verified (section 10).
-- The proxy-runtime check (section 5.6) has passed.
+- The proxy-runtime question (section 5.6) is settled, and sign-in survives a cookie-cache expiry on that environment's deploy.
 - The smoke checks pass on that environment's Neon branch (`npm run test:smoke -w @mango/db`, section 12.3), with the three timeout readings at 8 s.
 
 ## 12. The data path (stage 5)
