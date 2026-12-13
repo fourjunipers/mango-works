@@ -12,6 +12,7 @@ import {
   laterDayOff,
   laterProductOf,
   lastDaySwapChoices,
+  lastDaySwapRatio,
   swapKindOf,
   swapNewCharged,
   type SwapStep,
@@ -212,13 +213,52 @@ describe("lastDaySwapChoices: the options offered on the last charged day", () =
     });
   });
 
+  it("nothing but Manual offered (a shop allowing only Manual, or a member without the price permission): no choice, so a same-price swap", () => {
+    expect(lastDaySwapChoices(["manual"], "manual")).toBeNull();
+    expect(lastDaySwapChoices([], "remainder")).toBeNull();
+  });
+
   it("฿0 now under each option offered: nothing unused, nothing left to charge", () => {
     const nothing = {
       unusedCharged: BigInt(0),
       remainder: { keepDiscount: { newCharged: BigInt(0) }, fullPrice: { newCharged: BigInt(0) } },
       proratedDifference: { amount: BigInt(0) },
     } as Parameters<typeof swapNewCharged>[0];
-    for (const option of lastDaySwapChoices(all, "remainder").options)
+    for (const option of lastDaySwapChoices(all, "remainder")!.options)
       for (const keep of [true, false]) expect(swapNewCharged(nothing, option, keep)).toBe(BigInt(0));
+  });
+});
+
+// Issue 174, Mark, 13 Dec 2026: a last-day swap carries the customer's
+// discount exactly as a swap one day earlier with the same option would. The
+// amounts are that earlier swap's (swapAmounts()): a 3-day ฿300 booking at
+// 10% off, swapped with one day left to the ฿500 bike: ฿270 unused, the new
+// day ฿450 at the customer's discount or ฿500 at list, the prorated
+// difference (฿1,500 − ฿900) × 1/3 = ฿200.
+describe("lastDaySwapRatio: the ratio a last-day swap's ฿0 line carries", () => {
+  const earlier = {
+    unusedCharged: thb(270),
+    remainder: { keepDiscount: { newCharged: thb(450) }, fullPrice: { newCharged: thb(500) } },
+    proratedDifference: { amount: thb(200) },
+  } as Parameters<typeof lastDaySwapRatio>[0];
+
+  it("Remainder, the discount kept: ฿450 of ฿500 (a later ฿500 day is ฿450)", () => {
+    expect(lastDaySwapRatio(earlier, "remainder", true, thb(500))).toEqual(ratio(450, 500));
+  });
+
+  it("Remainder, the discount not kept: ฿500 of ฿500 (a later day at list)", () => {
+    expect(lastDaySwapRatio(earlier, "remainder", false, thb(500))).toEqual(ratio(500, 500));
+  });
+
+  it("Prorated: ฿270 + ฿200 = ฿470 of ฿500, whatever the keep setting", () => {
+    expect(lastDaySwapRatio(earlier, "prorated", true, thb(500))).toEqual(ratio(470, 500));
+    expect(lastDaySwapRatio(earlier, "prorated", false, thb(500))).toEqual(ratio(470, 500));
+  });
+
+  it("never above the new day's price; nothing for No charge or Manual, or a day priced ฿0", () => {
+    expect(lastDaySwapRatio(earlier, "remainder", false, thb(400))).toEqual(ratio(400, 400));
+    expect(lastDaySwapRatio(earlier, "no_charge", true, thb(500))).toBeNull();
+    expect(lastDaySwapRatio(earlier, "manual", true, thb(500))).toBeNull();
+    expect(lastDaySwapRatio(earlier, "remainder", true, BigInt(0))).toBeNull();
   });
 });

@@ -1170,8 +1170,9 @@ describe("issue 152: added and late days after a swap", () => {
   }
 
   beforeAll(async () => {
-    old = await perDay(300, 36);
-    dear = await perDay(500, 30);
+    // Enough units for every booking below at once (they all run now).
+    old = await perDay(300, 48);
+    dear = await perDay(500, 42);
     cheap = await perDay(200, 6);
     samePrice = await vehicle(shop, 4);
     const tiered = await db("owner").rpc("save_product_pricing", {
@@ -1452,6 +1453,23 @@ describe("issue 152: added and late days after a swap", () => {
   // charged day offers Remainder, Prorated and No charge (Manual left out),
   // charges ฿0 now, and its ฿0 swap charge records the option, so Extend and
   // late days are priced by it.
+  type SwapOptionName = "remainder" | "prorated" | "no_charge" | "manual";
+  /** This block's swap settings (all four options, Remainder, the discount not kept), `more` changed. */
+  async function swapSettings(
+    more: { swap_options?: SwapOptionName[]; swap_default?: SwapOptionName; swap_keep_discount?: boolean } = {},
+  ) {
+    const { data, error } = await db("owner").rpc("save_order_settings", {
+      p_tenant_id: shop.id,
+      p_settings: {
+        swap_options: ["remainder", "prorated", "no_charge", "manual"],
+        swap_default: "remainder",
+        swap_keep_discount: false,
+        ...more,
+      } as never,
+    });
+    if (error || !(data as { ok?: boolean } | null)?.ok) throw new Error(error?.message ?? JSON.stringify(data));
+  }
+
   describe("issue 174: a swap on the last charged day", () => {
     /** A 3-day ฿300 rental picked up 2 days and an hour ago, swapped now (day 3) to the ฿500 bike. */
     const onDayThree = (option: "remainder" | "prorated" | "no_charge") =>
@@ -1493,17 +1511,7 @@ describe("issue 152: added and late days after a swap", () => {
     }
 
     it("a shop whose default is Manual: Remainder pre-selected, Manual not offered, and a Manual choice sent is taken as Remainder", async () => {
-      const set = async (swap_default: string) => {
-        const { data, error } = await db("owner").rpc("save_order_settings", {
-          p_tenant_id: shop.id,
-          p_settings: {
-            swap_options: ["remainder", "prorated", "no_charge", "manual"],
-            swap_default,
-            swap_keep_discount: false,
-          } as never,
-        });
-        if (error || !(data as { ok?: boolean } | null)?.ok) throw new Error(error?.message ?? JSON.stringify(data));
-      };
+      const set = (swap_default: SwapOptionName) => swapSettings({ swap_default });
       await set("manual");
       try {
         const start = new Date(Date.now() - 2 * DAY - HOUR);
@@ -1543,6 +1551,83 @@ describe("issue 152: added and late days after a swap", () => {
       expect(preview.laterDays).toBeUndefined();
       expect(preview.options).toContain("manual");
       expect(preview.option).toBe("manual");
+    });
+
+    // The coordinator's read of PR 195: a shop offering only Manual (or a
+    // member offered only Manual) has nothing left to choose on the last
+    // charged day, so the swap is the same-price swap it was before issue 174.
+    it("a shop offering only Manual: the swap goes through as a same-price swap, as before (nothing charged, no option recorded, later days ฿300)", async () => {
+      await swapSettings({ swap_options: ["manual"], swap_default: "manual" });
+      try {
+        const { o, end, preview } = await swappedTo(dear.id, "manual", {
+          manualExtra: thb(100),
+          days: 3,
+          start: new Date(Date.now() - 2 * DAY - HOUR),
+        });
+        expect(preview.samePrice).toBe(true);
+        expect(preview.lastChargedDay).toBeUndefined();
+        expect(preview.total).toBe(0);
+        expect(swapCharges(o.orderId)).toBe(0);
+        expect(await addedDay(o, end)).toBe(thb(300));
+        expect(await lateDay(o, end)).toBe(thb(300));
+      } finally {
+        await swapSettings();
+      }
+    });
+  });
+
+  // Mark, 13 Dec 2026: a last-day swap carries the customer's discount
+  // exactly as a swap one day earlier with the same option would. A 3-day
+  // ฿300 booking at 10% off (฿270 a day) swapped to the ฿500 bike on day 3,
+  // and its twin swapped on day 2: a 1-day Extend and a day late cost the same
+  // on both, and the dialog's later-days list shows that amount.
+  describe("issue 174: the customer's discount on a last-day swap", () => {
+    const onDay = (day: 2 | 3, option: "remainder" | "prorated" | "no_charge") =>
+      swappedTo(dear.id, option, {
+        days: 3,
+        start: new Date(Date.now() - (day - 1) * DAY - HOUR),
+        discountBp: 1000,
+      });
+
+    for (const [option, keep, amount] of [
+      ["remainder", true, 450],
+      ["remainder", false, 500],
+      ["prorated", true, 470],
+      ["prorated", false, 470],
+    ] as const) {
+      it(`${option}, the shop ${keep ? "keeps" : "does not keep"} the discount: Extend 1 day and a day late ฿${amount}, as the day-2 twin; the dialog shows ฿${amount}`, async () => {
+        await swapSettings({ swap_keep_discount: keep });
+        try {
+          const last = await onDay(3, option);
+          expect(last.preview.lastChargedDay).toBe(true);
+          expect(last.preview.total).toBe(0);
+          expect(last.preview.laterDays?.find((d) => d.option === option)?.day).toBe(thb(amount));
+          expect(await addedDay(last.o, last.end)).toBe(thb(amount));
+          expect(await lateDay(last.o, last.end)).toBe(thb(amount));
+          const twin = await onDay(2, option);
+          expect(twin.preview.lastChargedDay).toBeUndefined();
+          expect(await addedDay(twin.o, twin.end)).toBe(thb(amount));
+          expect(await lateDay(twin.o, twin.end)).toBe(thb(amount));
+        } finally {
+          await swapSettings();
+        }
+      });
+    }
+
+    it("No charge: ฿270, unchanged (the old bike at the booking's discount), in the dialog too", async () => {
+      await swapSettings({ swap_keep_discount: true });
+      try {
+        const last = await onDay(3, "no_charge");
+        expect(last.preview.laterDays).toEqual([
+          { option: "remainder", day: thb(450) },
+          { option: "prorated", day: thb(470) },
+          { option: "no_charge", day: thb(270) },
+        ]);
+        expect(await addedDay(last.o, last.end)).toBe(thb(270));
+        expect(await lateDay(last.o, last.end)).toBe(thb(270));
+      } finally {
+        await swapSettings();
+      }
     });
   });
 
