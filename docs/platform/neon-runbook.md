@@ -131,6 +131,8 @@ Then close the terminal. No AI session, laptop file, CI job or GitHub secret eve
    - With the switch on, the proxy reads cookies only: the session cookie, and the cookie cache's signature (with `MW_BETTER_AUTH_SECRET`) and expiry. No `pg`, no Better Auth instance, no database adapter (step 5.8, Mark's option B). A guard test and the built-apps job hold it.
    - When the cache has run out (5 minutes) or doesn't check, a page navigation goes through `/auth/refresh`, a route handler on Node, which reads the session from the database, sets a new cache and sends the browser on. Signed out there: to the sign-in page.
    - So the Edge Function reads `MW_BETTER_AUTH_SECRET` and `MW_SITE_URL` (for `__Secure-` on https). Netlify gives a site's variables to its Edge Functions too; keep both in the Functions scope.
+   - **The hop is bounded by `mw-refreshed`.** `/auth/refresh` sets it for 30 seconds when it found a session, and a page that would be refreshed but carries it passes through, as any non-navigation does. Without it, an Edge that can never check the cache Node sets would send every signed-in page round `/auth/refresh` until the browser stops on too many redirects. Forging it gains nothing a non-navigation doesn't already get: pages check the session on Node, RLS guards the data.
+   - **When a site's switch first goes on (staging's `neon-staging` deploy first):** sign in, open a few pages over two minutes, and watch the network panel. More than one hop through `/auth/refresh` a minute on every page means the Edge can't check the cache: check `MW_BETTER_AUTH_SECRET` (the same value, at least 32 characters, in the Functions scope) and `MW_SITE_URL` (exactly the site's `https` address) on the Edge.
 
 ## 6. Registering the key files with Neon
 

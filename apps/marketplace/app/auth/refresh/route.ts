@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { setRefreshedMarker } from "@mango/db/auth/proxy";
 import { getFreshSessionUser } from "@mango/db/auth/server";
 import { localePath, splitLocalePath } from "@/i18n/config";
 import { safeNextPath } from "@/lib/auth/redirect";
@@ -19,7 +20,9 @@ const dashboards = /^\/(vendor|admin)(\/|$)/;
  * "/". Signed out, or the session refused: to the sign-in page the proxy
  * would have sent the visitor to, with `next` kept, never back to `next`,
  * so there is no loop (and the proxy never sends /auth/* here). Never
- * cached.
+ * cached. With a session found it also sets mw-refreshed for 30 seconds
+ * (setRefreshedMarker), which bounds the hop should the proxy never be able
+ * to check the new cache.
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
@@ -38,5 +41,8 @@ export async function GET(request: NextRequest) {
   }
   const response = NextResponse.redirect(to);
   response.headers.set("cache-control", "no-store");
+  // Bounds the hop: should the proxy still be unable to check the new
+  // cache, the next page passes instead of coming back here.
+  if (user) setRefreshedMarker(response);
   return response;
 }

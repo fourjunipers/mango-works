@@ -26,6 +26,44 @@ export type ProxySession = {
 /** Where the proxy sends a page whose cookie cache needs a refresh (on Node). */
 export const REFRESH_PATH = "/auth/refresh";
 
+/**
+ * The marker that bounds the refresh hop. /auth/refresh sets it (for 30
+ * seconds) only when it found a session; a page navigation that would be
+ * refreshed but carries it passes through instead. Should the Edge never be
+ * able to check the cache Node sets (MW_BETTER_AUTH_SECRET missing, short or
+ * another there; MW_SITE_URL's scheme giving the wrong __Secure- name; the
+ * route unable to set cookies), every page would otherwise loop proxy ->
+ * /auth/refresh -> page until the browser gives up on too many redirects.
+ */
+export const REFRESHED_COOKIE = "mw-refreshed";
+
+/** The marker's attributes; Secure when MW_SITE_URL is https. */
+export function refreshedCookieOptions(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    maxAge: 30,
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: isHttps(env.MW_SITE_URL),
+  };
+}
+
+/** Sets the marker on the refresh route's answer (a session was found). */
+export function setRefreshedMarker(
+  response: NextResponse,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  response.cookies.set(REFRESHED_COOKIE, "1", refreshedCookieOptions(env));
+}
+
+function isHttps(address: string | undefined): boolean {
+  try {
+    return new URL(address?.trim() ?? "").protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** The sign-in routes: with the switch on the proxy never reads a session there. */
 const authPaths = /^\/auth(\/|$)/;
 
@@ -91,7 +129,18 @@ async function betterAuthSession(
     return { response: respond(), signedIn: false, refresh: null };
   if (verdict === "signed-in" || !isPageNavigation(request))
     return { response: respond(), signedIn: true, refresh: null };
-  return { response: respond(), signedIn: true, refresh: refreshRedirect(request) };
+  // Just refreshed and still not checkable here: pass, as a non-navigation
+  // does. The marker can be forged, and forging it gains only the
+  // pass-through every non-navigation already gets (pages check the session
+  // on Node, RLS guards the data), so it bounds the hop without granting
+  // anything.
+  if (request.cookies.has(REFRESHED_COOKIE))
+    return { response: respond(), signedIn: true, refresh: null };
+  return {
+    response: respond(),
+    signedIn: true,
+    refresh: refreshRedirect(request),
+  };
 }
 
 /**
@@ -123,7 +172,10 @@ function refreshRedirect(request: NextRequest): NextResponse {
   const url = request.nextUrl.clone();
   url.pathname = REFRESH_PATH;
   url.search = "";
-  url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+  url.searchParams.set(
+    "next",
+    request.nextUrl.pathname + request.nextUrl.search,
+  );
   const response = NextResponse.redirect(url);
   response.headers.set("cache-control", "no-store");
   return response;
