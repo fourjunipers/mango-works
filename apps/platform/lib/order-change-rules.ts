@@ -247,10 +247,14 @@ export function lastDaySwapRatio(
  * snapshot (`last_day_twin`, written by swapFor(), issue 196): where that
  * twin swap is made, its new period's price and what its line is charged.
  * Null for anything else (a line written before issue 196 included: a
- * second swap off it is priced as before).
+ * second swap off it is priced as before), and for a start outside
+ * [the rental's start, the period's end) (Fable's review of PR 199): before
+ * the pickup swapAmounts() would throw, at or after the period's end the
+ * twin's span would be empty. swapFor() never writes one there.
  */
 export function lastDayTwinOf(
   snapshot: unknown,
+  bounds: { rentalStart: Date; periodEnd: Date },
 ): { start: Date; priceBeforeDiscount: bigint; charged: bigint } | null {
   const twin = (snapshot as { last_day_twin?: { start?: unknown; price_before_discount?: unknown; charged?: unknown } } | null)
     ?.last_day_twin;
@@ -259,6 +263,7 @@ export function lastDayTwinOf(
   const charged = int(twin?.charged);
   const start = typeof twin?.start === "string" ? Date.parse(twin.start) : Number.NaN;
   if (before === null || charged === null || charged > before || Number.isNaN(start)) return null;
+  if (start < bounds.rentalStart.getTime() || start >= bounds.periodEnd.getTime()) return null;
   return { start: new Date(start), priceBeforeDiscount: before, charged };
 }
 
