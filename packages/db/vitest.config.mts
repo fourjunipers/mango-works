@@ -18,6 +18,8 @@ export default defineConfig({
       // The smoke runner's refusals and env file (Neon step 5.6). The runner
       // itself (smoke/runner.neon.test.mts) runs on its own: test:smoke.
       "smoke/**/*.test.mts",
+      // stackUrl()'s loopback refusal (Neon step 5.7).
+      "stack/helpers.test.mts",
     ],
     // The served key set needs two app builds: npm run test:jwks-served.
     exclude: [

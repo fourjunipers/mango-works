@@ -13,6 +13,7 @@ import {
   NIL_UUID,
   type Answer,
   type CheckResult,
+  type LiveCheckId,
   type Verdict,
 } from "./judge";
 
@@ -44,15 +45,7 @@ import {
  * throws fails, and its detail never carries the error's message.
  */
 
-export const LIVE_CHECK_IDS = [
-  "no_token",
-  "anon_read",
-  "timeout_anon",
-  "timeout_authenticated",
-  "timeout_service_role",
-  "price_writer_refused",
-] as const;
-export type LiveCheckId = (typeof LIVE_CHECK_IDS)[number];
+export { LIVE_CHECK_IDS, type LiveCheckId } from "./judge";
 
 type LiveCheck = { id: LiveCheckId; run: () => Promise<Verdict> };
 

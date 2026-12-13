@@ -1,7 +1,13 @@
 // The smoke runner's refusals and its env file (neon-move-plan.md, stage 5
 // build outline, row 5.6; K11): it runs only against a Neon branch, named
 // as one in its env file, and prints yes or no, never a value.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -12,8 +18,20 @@ import {
   LIVE_MARKERS,
   STAGING_MARKERS,
   readinessLines,
+  type LiveRun,
   type SmokeTargetInput,
 } from "./target.mts";
+import * as judge from "../src/smoke/judge.ts";
+
+/** The six live-safe checks (src/smoke/live.ts), as the gate must read them. */
+const LIVE_CHECK_IDS = [
+  "no_token",
+  "anon_read",
+  "timeout_anon",
+  "timeout_authenticated",
+  "timeout_service_role",
+  "price_writer_refused",
+] as const;
 
 const GOOD: SmokeTargetInput = {
   target: "neon-branch",
@@ -27,6 +45,21 @@ const GOOD: SmokeTargetInput = {
   },
   kid: "smoke56-2026-12",
 };
+
+/** The live-safe checks of the same run, every one passed. */
+const PASSED: LiveRun = {
+  ran: true,
+  results: LIVE_CHECK_IDS.map((id) => ({ id, pass: true, detail: "ok" })),
+};
+/** The same run with one live-safe check failed. */
+const failed = (id: string): LiveRun => ({
+  ran: true,
+  results: LIVE_CHECK_IDS.map((x) => ({
+    id: x,
+    pass: x !== id,
+    detail: x === id ? "error PGRST301" : "ok",
+  })),
+});
 
 const refused = (change: Partial<SmokeTargetInput>) =>
   checkSmokeTarget({ ...GOOD, ...change });
@@ -125,11 +158,62 @@ describe("checkSmokeTarget()", () => {
 // gate, then a smoke… kid (never staging's) and no staging marker, whatever
 // checkSmokeTarget() lets the live-safe checks do (Mark, 12 Dec 2026).
 describe("checkBranchTarget()", () => {
-  const branch = (change: Partial<SmokeTargetInput>) =>
-    checkBranchTarget({ ...GOOD, ...change });
+  const branch = (change: Partial<SmokeTargetInput>, live = PASSED) =>
+    checkBranchTarget({ ...GOOD, ...change }, live);
 
-  it("accepts a throwaway Neon branch with a smoke kid", () => {
-    expect(checkBranchTarget(GOOD)).toEqual({ ok: true, scope: "branch" });
+  it("accepts a throwaway Neon branch with a smoke kid, once every live-safe check passed", () => {
+    expect(checkBranchTarget(GOOD, PASSED)).toEqual({
+      ok: true,
+      scope: "branch",
+    });
+  });
+
+  // 5.6 review point 1: nothing else ties the signing key's kid to the
+  // database. A passing timeout_authenticated proves the Data API trusts
+  // the key, so the branch checks (which write the lasting held-lock shop)
+  // run only when every live-safe check passed in the same run.
+  it("refuses when any live-safe check failed in the same run, naming it", () => {
+    for (const id of LIVE_CHECK_IDS)
+      expect(checkBranchTarget(GOOD, failed(id))).toEqual({
+        ok: false,
+        reason: `the live-safe checks did not all pass in this run (failed: ${id})`,
+      });
+  });
+
+  it("refuses when the live-safe checks did not run, or not all of them", () => {
+    expect(checkBranchTarget(GOOD, undefined)).toEqual({
+      ok: false,
+      reason: "the live-safe checks did not run in this run",
+    });
+    expect(checkBranchTarget(GOOD, { ran: false })).toEqual({
+      ok: false,
+      reason: "the live-safe checks did not run in this run",
+    });
+    const short: LiveRun = {
+      ran: true,
+      results: PASSED.ran ? PASSED.results.slice(1) : [],
+    };
+    expect(checkBranchTarget(GOOD, short)).toEqual({
+      ok: false,
+      reason: `the live-safe checks did not all run in this run (missing: ${LIVE_CHECK_IDS[0]})`,
+    });
+  });
+
+  it("the smallest wrong case: a smoke key pointed at an endpoint no marker names yet, its live-safe checks refused", () => {
+    // The Data API refuses the key (it is not that branch's), so the
+    // authenticated reading fails: the held-lock shop is never written.
+    const unmarked = {
+      ...GOOD,
+      apiUrl: GOOD.apiUrl!.replace("ep-quiet-sun-a1b2c3d4", "ep-live-not-yet-marked"),
+      direct: {
+        host: GOOD.direct!.host.replace("ep-quiet-sun-a1b2c3d4", "ep-live-not-yet-marked"),
+        database: "mango_smoke",
+      },
+    };
+    expect(checkSmokeTarget(unmarked)).toEqual({ ok: true });
+    expect(checkBranchTarget(unmarked, failed("timeout_authenticated")).ok).toBe(
+      false,
+    );
   });
 
   it("refuses unless the env file says neon-branch and throwaway", () => {
@@ -185,14 +269,64 @@ describe("checkBranchTarget()", () => {
       expect(branch(change).ok).toBe(false);
   });
 
-  it("the runner gives runBranchChecks() this gate, made from its own input", () => {
-    const runner = readFileSync(
-      join(import.meta.dirname, "runner.neon.test.mts"),
-      "utf8",
+  const runner = () =>
+    readFileSync(join(import.meta.dirname, "runner.neon.test.mts"), "utf8");
+
+  it("the runner gives runBranchChecks() this gate, made from its own input and the same run's live-safe answer", () => {
+    const text = runner();
+    expect(text).toMatch(
+      /const branchGate = checkBranchTarget\(input!, liveRun\);/,
     );
-    expect(runner).toMatch(/const branchGate = checkBranchTarget\(input\);/);
-    expect(runner).toMatch(/runBranchChecks\(pool!, branchGate\)/);
-    expect(runner).not.toMatch(/scope:\s*"branch"/);
+    expect(text).toMatch(/runBranchChecks\(pool!, branchGate\)/);
+    expect(text).not.toMatch(/scope:\s*"branch"/);
+    // The live-safe answer is kept before anything about it is asserted, so
+    // a failed check still reaches the gate as failed, never as missing.
+    expect(text).toMatch(
+      /const answer = await runLiveChecks\(\);\s*liveRun = answer;/,
+    );
+  });
+
+  // 5.6 review point 5: a refused gate (a staging kid, a failed live-safe
+  // check) skips the branch checks with the reason; it neither fails the
+  // run nor attempts them.
+  it("the runner skips the branch checks with the gate's reason when the gate refuses", () => {
+    const text = runner();
+    expect(text).toMatch(
+      /if \(!branchGate\.ok\) \{\s*log\(`the Neon-branch checks: not run \(\$\{branchGate\.reason\}\)`\);\s*ctx\.skip\(branchGate\.reason\);\s*return;\s*\}/,
+    );
+    const skipAt = text.indexOf("ctx.skip(branchGate.reason)");
+    const runAt = text.indexOf("runBranchChecks(pool!, branchGate)");
+    expect(skipAt).toBeGreaterThan(0);
+    expect(runAt).toBeGreaterThan(skipAt);
+    expect(
+      branch({ kid: "staging-2026-12" }),
+    ).toEqual({
+      ok: false,
+      reason:
+        "the held-lock check leaves a shop: only a smoke kid's throwaway branch",
+    });
+  });
+});
+
+// 5.6 review point 3: the gate's type is declared once.
+describe("BranchGate and the live-safe ids", () => {
+  it("the gate reads the live list's own ids (judge.ts, re-exported by live.ts)", () => {
+    expect(judge.LIVE_CHECK_IDS).toEqual(LIVE_CHECK_IDS);
+  });
+
+  it("is declared in one file only", () => {
+    const dirs = [
+      import.meta.dirname,
+      join(import.meta.dirname, "../src/smoke"),
+    ];
+    const declaring = dirs.flatMap((dir) =>
+      readdirSync(dir)
+        .filter((f) => /\.m?ts$/.test(f))
+        .filter((f) =>
+          /type BranchGate\s*=/.test(readFileSync(join(dir, f), "utf8")),
+        ),
+    );
+    expect(declaring).toEqual(["judge.ts"]);
   });
 });
 

@@ -13,12 +13,35 @@
 // 5. The kid the signer signs with (signingKid()) names a throwaway
 //    environment: smoke… or staging… (§8b.7: a kid names its environment).
 //
+// The Neon-branch checks ask more (checkBranchTarget()): a smoke… kid, no
+// staging marker, and every live-safe check passed in the same run.
+//
 // Its refusals and readiness lines carry fixed words only, never a value.
+import {
+  LIVE_CHECK_IDS,
+  type BranchGate,
+  type CheckResult,
+} from "../src/smoke/judge.ts";
+
+export type { BranchGate };
+
+/**
+ * The same run's live-safe answer (runLiveChecks()), or undefined when that
+ * test did not get an answer (it threw, or was not run).
+ */
+export type LiveRun =
+  | { ran: false }
+  | { ran: true; results: readonly CheckResult[] }
+  | undefined;
 
 /**
  * Text that marks live, refused anywhere in either address: live's
- * Supabase project today. **At the cutover live's Neon endpoint id (ep-…)
- * and its database's name are added here** (step 5.7's runbook line).
+ * Supabase project today. **Live's Neon endpoint id (ep-…) and its
+ * database's name are added here once they exist** (they don't yet, at
+ * step 5.7; the runbook, docs/platform/neon-runbook.md, says so). Until
+ * then the markers can't see live's Neon endpoint, which is why the
+ * Neon-branch checks also wait for the same run's live-safe checks
+ * (checkBranchTarget()).
  */
 export const LIVE_MARKERS: readonly string[] = Object.freeze([
   "mfaqydyoweerlqsgwnay",
@@ -27,7 +50,8 @@ export const LIVE_MARKERS: readonly string[] = Object.freeze([
 /**
  * Text that marks staging, refused anywhere in either address for the
  * Neon-branch checks: staging's Supabase project today. **Staging's Neon
- * endpoint id (ep-…) is added here when staging's Neon project is made.**
+ * endpoint id (ep-…) is added here once staging's Neon project exists**
+ * (it doesn't yet, at step 5.7).
  */
 export const STAGING_MARKERS: readonly string[] = Object.freeze([
   "qafhmdxsodeqkeznafaq",
@@ -105,10 +129,6 @@ export function checkSmokeTarget(i: SmokeTargetInput): SmokeTarget {
   return { ok: true };
 }
 
-/** The Neon-branch checks' gate: passed to runBranchChecks() and smokeShop(). */
-export type BranchGate =
-  { ok: true; scope: "branch" } | { ok: false; reason: string };
-
 const SMOKE_KID = /^smoke[a-z0-9._-]*$/;
 
 /**
@@ -117,8 +137,19 @@ const SMOKE_KID = /^smoke[a-z0-9._-]*$/;
  * only on a throwaway branch (Mark, 12 Dec 2026): everything
  * checkSmokeTarget() asks, and a smoke… kid (never staging's), and no
  * staging marker in either address, whatever the live-safe checks may do.
+ *
+ * **And every live-safe check passed in the same run** (5.6 review point
+ * 1). Nothing else ties the signing key's kid to the database: a smoke key
+ * pointed at an endpoint no marker names yet (live's Neon endpoint before
+ * its id is in LIVE_MARKERS) passes every test above. A passing
+ * timeout_authenticated proves that this Data API trusts this key, and so
+ * that the key is this branch's. Any live-safe failure, a check missing, or
+ * no answer at all: the branch checks are not run, with the reason.
  */
-export function checkBranchTarget(i: SmokeTargetInput): BranchGate {
+export function checkBranchTarget(
+  i: SmokeTargetInput,
+  live: LiveRun,
+): BranchGate {
   const base = checkSmokeTarget(i);
   if (!base.ok) return base;
   if (!i.kid || !SMOKE_KID.test(i.kid))
@@ -131,6 +162,27 @@ export function checkBranchTarget(i: SmokeTargetInput): BranchGate {
     `${i.apiUrl} ${i.direct?.host} ${i.direct?.database}`.toLowerCase();
   if (STAGING_MARKERS.some((m) => text.includes(m.toLowerCase())))
     return { ok: false, reason: "an address names staging" };
+  if (!live || !live.ran)
+    return {
+      ok: false,
+      reason: "the live-safe checks did not run in this run",
+    };
+  const seen = new Set(live.results.map((r) => r.id));
+  const missing = LIVE_CHECK_IDS.filter((id) => !seen.has(id));
+  if (missing.length > 0)
+    return {
+      ok: false,
+      reason: `the live-safe checks did not all run in this run (missing: ${missing.join(", ")})`,
+    };
+  // Any result that did not pass, whatever its id (an id is a fixed word).
+  const failed = [
+    ...new Set(live.results.filter((r) => r.pass !== true).map((r) => r.id)),
+  ];
+  if (failed.length > 0)
+    return {
+      ok: false,
+      reason: `the live-safe checks did not all pass in this run (failed: ${failed.join(", ")})`,
+    };
   return { ok: true, scope: "branch" };
 }
 

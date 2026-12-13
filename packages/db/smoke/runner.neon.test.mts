@@ -16,6 +16,13 @@
 // The authenticated reading and (d) sign a user token for a random id
 // (no such user is needed: request_settings() reports the claims, and
 // cancel_rental is refused 42501 before it runs).
+//
+// The Neon-branch checks write (the held-lock shop, kept), so they run only
+// when checkBranchTarget() lets them, and that asks for every live-safe check
+// of this same run to have passed (5.6 review point 1: a passing
+// timeout_authenticated proves the Data API trusts this key). Otherwise, or
+// with a staging kid, the second test is skipped with the gate's reason
+// (point 5), never attempted and never failed.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -32,7 +39,8 @@ import {
   checkBranchTarget,
   checkSmokeTarget,
   readinessLines,
-  type BranchGate,
+  type LiveRun,
+  type SmokeTargetInput,
 } from "./target.mts";
 
 const state = vi.hoisted(() => ({ session: null as unknown }));
@@ -52,7 +60,9 @@ const ENV_FILE = process.env.MW_SMOKE_ENV_FILE || join(REPO, ".env.smoke");
 const log = (line: string) => console.log(`smoke: ${line}`);
 
 let pool: DirectPool | undefined;
-const gates: { branch?: BranchGate } = {};
+let input: SmokeTargetInput | undefined;
+/** This run's live-safe answer, kept by the first test before it asserts. */
+let liveRun: LiveRun;
 
 beforeAll(async () => {
   const file = readSmokeEnvFile(ENV_FILE, log);
@@ -85,7 +95,7 @@ beforeAll(async () => {
   } catch {
     kid = null;
   }
-  const input = {
+  input = {
     target: process.env.MW_SMOKE_TARGET,
     throwaway: process.env.MW_SMOKE_THROWAWAY,
     switchOn,
@@ -97,11 +107,6 @@ beforeAll(async () => {
   const target = checkSmokeTarget(input);
   if (!target.ok) throw new Error(`smoke: refused: ${target.reason}`);
   log("target is a Neon branch named as one: yes");
-  const branchGate = checkBranchTarget(input);
-  log(
-    `throwaway branch for the held-lock shop (smoke kid, no staging marker): ${branchGate.ok ? "yes" : "no"}`,
-  );
-  gates.branch = branchGate;
   if (!address.ok) throw new Error("smoke: refused: no direct address");
   pool = directPool(address.config, { max: 4 });
 });
@@ -121,15 +126,24 @@ describe("the smoke checks on a Neon branch", () => {
     state.session = checkedSession({ id: randomUUID(), email: null });
     const { runLiveChecks } = await import("../src/smoke/live.ts");
     const answer = await runLiveChecks();
+    liveRun = answer;
     expect(answer.ran).toBe(true);
     if (!answer.ran) return;
     print(answer.results);
     expect(answer.results.filter((r) => !r.pass).map((r) => r.id)).toEqual([]);
   });
 
-  it("the Neon-branch checks", async () => {
+  it("the Neon-branch checks", async (ctx) => {
+    const branchGate = checkBranchTarget(input!, liveRun);
+    log(
+      `the Neon-branch checks may run (smoke kid, no staging marker, every live-safe check passed in this run): ${branchGate.ok ? "yes" : "no"}`,
+    );
+    if (!branchGate.ok) {
+      log(`the Neon-branch checks: not run (${branchGate.reason})`);
+      ctx.skip(branchGate.reason);
+      return;
+    }
     const { runBranchChecks } = await import("../src/smoke/branch-only.ts");
-    const branchGate = gates.branch!;
     const results = await runBranchChecks(pool!, branchGate);
     print(results);
     expect(results.filter((r) => !r.pass).map((r) => r.id)).toEqual([]);
