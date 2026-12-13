@@ -19,6 +19,22 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 - **`apps/platform/tests/db/charge-rules-callers.test.ts`, "every later pricing uses the order's rules … > a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date"** (Supabase stack, 13 Dec 2026, branch `platform/swap-last-day-chained-floor`, after merging `main` at `173976f`). Start instant **2033-08-28T05:36:21.762Z**. The booking was refused: `AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"c1d85395-5db8-443b-a4f6-164ee30dd6a4","order_number":2}: expected { ok: false, …(4) } to match object { ok: true }` (line 452). It passed with `TEST_START_DAY` set to that instant, and again on an ordinary run. Most likely two of the file's random-day bookings of `bike` fell within 40 days of each other (the same kind as PR 173's 31 January `unit_taken`); not proven, not fixed.
 
+## CI sharding: the two long jobs in shards (branch `infra/ci-sharding`, 13 Dec 2026)
+
+Workflow only (`.github/workflows/ci.yml`, new `.github/scripts/ci-shards.mjs`); no app code, no migration, no new package. Every other job is unchanged; branch protection's required checks are unchanged.
+
+- **"@mango/platform: database tests (new stack)"** is now a summary job over 4 shards, **"@mango/platform: database tests (new stack) [1/4]"** to **"[4/4]"**: `vitest --shard=i/4` by file, each shard with its own new stack.
+- **"@mango/platform: RLS + Playwright"** is now a summary job over 5 shards: **"@mango/platform: RLS + Playwright, RLS [1/3]"** to **"[3/3]"** (`vitest --shard=i/3`) and **"@mango/platform: RLS + Playwright, Playwright [1/2]"** and **"[2/2]"** (`playwright --shard=i/2`, CI's 2 retries kept). Each has its own Supabase. Playwright reads only the demo seed, not what the RLS tests leave behind, so its shards run the seed and skip the RLS tests.
+- **The summaries** run with `if: always()`, so they are never skipped (a skipped required check counts as passed). Each passes only if its shards' result is `success`: failed, cancelled or skipped fails it. Each prints the counts summed over the shards, read from each shard's JSON reporter (uploaded as `report-platform-*` artifacts). A shard that ran no test fails, and so does a summary missing a shard's report.
+- **Vitest splits by a hash of each file's path, not by time.** The new-stack shard holding `unit-lock-rules.test.ts` (about 260s alone) is the longest. A new or renamed file can move between shards. If one shard grows past about 13 minutes, add a shard rather than balancing by hand.
+- **Jobs per run: 22, up from 13.** 20 start at once (the 2 summaries wait for their shards), which is exactly the free plan's limit of 20 running jobs on the account. A run that overlaps another PR's run queues some jobs.
+- **Wall times:** before, main at `39012bd` (run 49105992985): new-stack DB 27m29s, RLS + Playwright 31m59s, about 32 min for the run. After, PR 200 at `e846098` (run 49109876256): **11m53s for the run.** The longest shard was new-stack [1/4] at 10m55s, after 48s in the queue: another PR's run held 2 runners, so 2 of this run's 20 jobs waited. Totals equal to main's. **With the runners to itself, 11m21s** (PR 200 at `b32a431`, run 49112819431: every job started within 2 s; the longest shard was RLS [1/3] at 11m09s). Totals equal to main's.
+- **Every `report-platform-*` upload has `overwrite: true`**, so a shard re-run with "Re-run failed jobs" replaces its report: the upload doesn't fail on the name, and the summary doesn't count two copies.
+- **The red path, proved on PR 200:** a temporary commit (`8249565`, reverted in the next commit) failed new-stack shard [2/4]. The summary "@mango/platform: database tests (new stack)" ran and went red, not skipped.
+- **Totals to match (main at `39012bd`):** new-stack DB 78 files, 1750 passed / 12 skipped; RLS 78 files, 1744 passed / 18 skipped; Playwright 280 passed / 26 skipped / 0 flaky.
+
+**PR 194 (Neon 5.8) merged** as `3394bcf`; **PR 195 (issues 174 and 175, the last-day swap) merged** as `39012bd` (13 Dec 2026).
+
 ## #196: two swaps on the last charged day (branch `platform/swap-196-last-day-double-swap`, 13 Dec 2026)
 
 Follow-up to #174 (PR 195, merged as `39012bd`). App code only, no migration. Opus build; an independent Fable review before merge (money code). Local only (new stack `mw-swap-196`, ports 56330 to 56339).

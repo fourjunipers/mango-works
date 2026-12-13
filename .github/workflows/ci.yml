@@ -220,11 +220,22 @@ jobs:
   # (those stay on Supabase). Tests that need Supabase itself are skipped by
   # each app's closed list (tests/db/stack-skips.ts), each with its reason.
   # The test setup (packages/db/testing/test-setup) runs before each suite.
-  platform-db-new-stack:
-    name: "@mango/platform: database tests (new stack)"
+  #
+  # Sharded by file (vitest --shard, which splits by a hash of each file's
+  # path, not by time): 4 shards, each with its own stack, 13 Dec 2026. The
+  # required check "@mango/platform: database tests (new stack)" is the
+  # summary job below, which passes only if every shard succeeded. The shard
+  # count is in this matrix and in the summary's SHARDS_VITEST.
+  platform-db-new-stack-shards:
+    name: "@mango/platform: database tests (new stack) [${{ matrix.shard }}/${{ matrix.of }}]"
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        of: [4]
     env:
       MW_DB_STACK: new
       MW_STACK_PROJECT: mw-stack-ci
@@ -248,12 +259,55 @@ jobs:
         run: docker compose up -d --build --wait
       - name: Load the baseline and every newer migration
         run: npm run migrate -- --target local
-      - name: Platform database tests on the new stack
-        run: npm run test:db -w @mango/platform
+      - name: Platform database tests on the new stack (this shard's files)
+        run: >-
+          npm run test:db -w @mango/platform --
+          --shard=${{ matrix.shard }}/${{ matrix.of }}
+          --reporter=default --reporter=github-actions --reporter=json
+          --outputFile.json=${{ runner.temp }}/shard-report/vitest.json
+      - name: This shard's counts (fails if it ran no test)
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/ci-shards.mjs shard vitest "${{ runner.temp }}/shard-report/vitest.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: report-platform-db-new-stack-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-report/vitest.json
+          retention-days: 7
+          # A re-run of this shard (Re-run failed jobs) replaces its report
+          # instead of failing on the name or leaving two.
+          overwrite: true
       - name: The stack's logs
         if: failure()
         working-directory: packages/db/stack
         run: docker compose logs --no-color
+
+  # The required check: never skipped (if: always()), and green only if every
+  # shard's result is "success" (failed, cancelled or skipped fail it). It
+  # prints the shards' counts summed.
+  platform-db-new-stack:
+    name: "@mango/platform: database tests (new stack)"
+    needs: [platform-db-new-stack-shards]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        # A shard that wrote no report is caught by the count below.
+        continue-on-error: true
+        with:
+          pattern: report-platform-db-new-stack-*
+          path: ${{ runner.temp }}/reports/vitest
+      - name: Every shard succeeded, and the summed counts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:4
+        run: node .github/scripts/ci-shards.mjs summary
 
   marketplace-db-new-stack:
     name: "@mango/marketplace: database tests (new stack)"
@@ -293,11 +347,28 @@ jobs:
   # Platform tests that need a database: tenant isolation (RLS) and the
   # Playwright click-through, against a throwaway local Supabase with every
   # migration applied. Nothing here touches staging or live.
-  platform-db:
-    name: "@mango/platform: RLS + Playwright"
+  #
+  # Sharded, 13 Dec 2026: the RLS and team tests by file (vitest --shard,
+  # 3 shards) and Playwright by test (playwright --shard, 2 shards), each
+  # entry with its own Supabase. Playwright needs only the demo seed, not
+  # what the RLS tests leave behind, so its shards skip the RLS tests. The
+  # required check "@mango/platform: RLS + Playwright" is the summary job
+  # below, which passes only if all five succeeded. The shard counts are in
+  # this matrix and in the summary's SHARDS_VITEST and SHARDS_PLAYWRIGHT.
+  platform-db-shards:
+    name: "@mango/platform: RLS + Playwright, ${{ matrix.part }} [${{ matrix.shard }}/${{ matrix.of }}]"
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: RLS, shard: 1, of: 3 }
+          - { part: RLS, shard: 2, of: 3 }
+          - { part: RLS, shard: 3, of: 3 }
+          - { part: Playwright, shard: 1, of: 2 }
+          - { part: Playwright, shard: 2, of: 2 }
     env:
       # Throwaway password for this run's demo users.
       DEMO_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -355,24 +426,84 @@ jobs:
             echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
             echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
           } > apps/platform/.env.local
-      - name: RLS and team tests
-        run: npm run test:db -w @mango/platform
+      - name: RLS and team tests (this shard's files)
+        if: matrix.part == 'RLS'
+        run: >-
+          npm run test:db -w @mango/platform --
+          --shard=${{ matrix.shard }}/${{ matrix.of }}
+          --reporter=default --reporter=github-actions --reporter=json
+          --outputFile.json=${{ runner.temp }}/shard-report/report.json
       - name: Demo seed
+        if: matrix.part == 'Playwright'
         run: npm run seed -w @mango/platform
       - name: Install Playwright's Chromium
+        if: matrix.part == 'Playwright'
         # --with-deps adds system packages (mostly fonts) from Ubuntu's servers.
         # When those can't be reached (11 Nov 2026: hours of failed lookups
         # from the runners), carry on with what the runner image already has.
         run: npx playwright install --with-deps chromium || npx playwright install chromium
         working-directory: apps/platform
-      - name: Playwright (phone and desktop)
-        run: npm run test:e2e -w @mango/platform
+      - name: Playwright (phone and desktop, this shard's tests)
+        if: matrix.part == 'Playwright'
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
+        run: >-
+          npm run test:e2e -w @mango/platform --
+          --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,json
+      - name: This shard's counts (fails if it ran no test)
+        if: ${{ !cancelled() }}
+        run: >-
+          node .github/scripts/ci-shards.mjs shard
+          ${{ matrix.part == 'RLS' && 'vitest' || 'playwright' }}
+          "${{ runner.temp }}/shard-report/report.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
-          name: platform-playwright
+          name: report-platform-${{ matrix.part }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-report/report.json
+          retention-days: 7
+          # A re-run of this shard (Re-run failed jobs) replaces its report
+          # instead of failing on the name or leaving two.
+          overwrite: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && matrix.part == 'Playwright'
+        with:
+          name: platform-playwright-${{ matrix.shard }}
           path: apps/platform/test-results
           retention-days: 7
+
+  # The required check: never skipped (if: always()), and green only if every
+  # shard's result is "success" (failed, cancelled or skipped fail it). It
+  # prints the RLS shards' and the Playwright shards' counts, each summed.
+  platform-db:
+    name: "@mango/platform: RLS + Playwright"
+    needs: [platform-db-shards]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        # A shard that wrote no report is caught by the count below.
+        continue-on-error: true
+        with:
+          pattern: report-platform-RLS-*
+          path: ${{ runner.temp }}/reports/vitest
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true
+        with:
+          pattern: report-platform-Playwright-*
+          path: ${{ runner.temp }}/reports/playwright
+      - name: Every shard succeeded, and the summed counts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:3
+          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:2
+        run: node .github/scripts/ci-shards.mjs summary
 
   # The marketplace's own database tests (RLS, search, the admin queue),
   # against a throwaway local Supabase with every migration applied, on a
