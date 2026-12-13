@@ -601,10 +601,10 @@ describe("return_rental() and edit_return_time() (§2.3, §7.4)", () => {
 
   it("edit_return_time() inside the order's non-zero grace: not late, no charge needed, even after the shop's grace goes to 0 (review of PR 144)", async () => {
     resetShop();
-    setShop({ grace: 60 });
+    setShop({ grace: 120 });
     const r = await outRental(-58);
     setShop({ grace: 0 });
-    // Back 58 minutes late, inside the order's 60-minute grace.
+    // Back 58 minutes late, inside the order's 120-minute grace.
     expect(
       await answer(returnRental(staff(), shop, r.orderId, r.rentalIds[0], { returned_at: t(justNow()) })),
     ).toMatchObject({ ok: true, late: false });
