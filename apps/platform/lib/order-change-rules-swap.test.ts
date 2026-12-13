@@ -8,7 +8,14 @@
  * Amounts are THB minor units.
  */
 import { describe, expect, it } from "vitest";
-import { laterDayOff, laterProductOf, type SwapStep } from "./order-change-rules";
+import {
+  laterDayOff,
+  laterProductOf,
+  lastDaySwapChoices,
+  swapKindOf,
+  swapNewCharged,
+  type SwapStep,
+} from "./order-change-rules";
 
 const thb = (baht: number) => BigInt(baht * 100);
 /** A day of a bike with no season: list and season price the same. */
@@ -155,5 +162,63 @@ describe("laterProductOf: the product later days are priced by", () => {
     ]);
     expect(got.productId).toBe("c");
     expect([...got.manual]).toEqual([["c2", "a"]]);
+  });
+});
+
+// Issue 174 (Mark, 11 and 13 Dec 2026, decision B): a swap on the last
+// charged day (nothing left to charge) is no longer "same price": the usual
+// options, Manual left out, ฿0 now under each.
+describe("swapKindOf: same price, the last charged day, or priced", () => {
+  it("another product, nothing left to charge on either bike: the last charged day", () => {
+    expect(swapKindOf({ oldRest: BigInt(0), newRest: BigInt(0), sameProduct: false })).toBe("last_charged_day");
+  });
+
+  it("another unit of the same product, nothing left to charge: same price, as before", () => {
+    expect(swapKindOf({ oldRest: BigInt(0), newRest: BigInt(0), sameProduct: true })).toBe("same_price");
+  });
+
+  it("the rest the same and above ฿0 (days left): same price, as before", () => {
+    expect(swapKindOf({ oldRest: thb(600), newRest: thb(600), sameProduct: false })).toBe("same_price");
+  });
+
+  it("the rest differs: priced, as before", () => {
+    expect(swapKindOf({ oldRest: thb(300), newRest: thb(500), sameProduct: false })).toBe("priced");
+  });
+});
+
+describe("lastDaySwapChoices: the options offered on the last charged day", () => {
+  const all = ["remainder", "prorated", "no_charge", "manual"] as const;
+
+  it("Manual left out; the shop's default pre-selected", () => {
+    expect(lastDaySwapChoices(all, "remainder")).toEqual({
+      options: ["remainder", "prorated", "no_charge"],
+      option: "remainder",
+    });
+    expect(lastDaySwapChoices(all, "prorated").option).toBe("prorated");
+    expect(lastDaySwapChoices(all, "no_charge").option).toBe("no_charge");
+  });
+
+  it("a shop whose default is Manual: Remainder pre-selected, by name", () => {
+    expect(lastDaySwapChoices(["no_charge", "remainder", "manual"], "manual")).toEqual({
+      options: ["no_charge", "remainder"],
+      option: "remainder",
+    });
+  });
+
+  it("Manual by default and Remainder not allowed: the first option left", () => {
+    expect(lastDaySwapChoices(["no_charge", "prorated", "manual"], "manual")).toEqual({
+      options: ["no_charge", "prorated"],
+      option: "no_charge",
+    });
+  });
+
+  it("฿0 now under each option offered: nothing unused, nothing left to charge", () => {
+    const nothing = {
+      unusedCharged: BigInt(0),
+      remainder: { keepDiscount: { newCharged: BigInt(0) }, fullPrice: { newCharged: BigInt(0) } },
+      proratedDifference: { amount: BigInt(0) },
+    } as Parameters<typeof swapNewCharged>[0];
+    for (const option of lastDaySwapChoices(all, "remainder").options)
+      for (const keep of [true, false]) expect(swapNewCharged(nothing, option, keep)).toBe(BigInt(0));
   });
 });
