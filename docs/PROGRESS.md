@@ -19,7 +19,42 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 - **`apps/platform/tests/db/charge-rules-callers.test.ts`, "every later pricing uses the order's rules … > a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date"** (Supabase stack, 13 Dec 2026, branch `platform/swap-last-day-chained-floor`, after merging `main` at `173976f`). Start instant **2033-08-28T05:36:21.762Z**. The booking was refused: `AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"c1d85395-5db8-443b-a4f6-164ee30dd6a4","order_number":2}: expected { ok: false, …(4) } to match object { ok: true }` (line 452). It passed with `TEST_START_DAY` set to that instant, and again on an ordinary run. Most likely two of the file's random-day bookings of `bike` fell within 40 days of each other (the same kind as PR 173's 31 January `unit_taken`); not proven, not fixed.
 
-## #197 and #198: seasons in a swap's floor, and a long rental's second swap in month 1 (branch `platform/swap-197-198-floor-seasons`, 13 Dec 2026)
+## #201 and #203: a Remainder swap in a season, and a floor that can't be priced (branch `platform/swap-201-203-season-refuse`, 13 Dec 2026)
+
+App code only (`swapFor()` in `apps/platform/lib/order-changes.ts`), no migration, no SQL change. Opus build; a Fable review before merge. Local only (new stack `mw-swap-201`, ports 56340 to 56345).
+
+**Merged before this branch:** PR 202 at `f288088aec7c433627cc48725ea70ed4682543bb` (#197 and #198 **DONE**, section below), and PR 204 at `c0a9cd5ee3c73e4a345d8bc4c147e850c9bef1e6` (#146: the grace test's margin in `charge-rules.test.ts` from 2 to 62 minutes).
+
+### Mark's decisions (13 Dec 2026)
+
+- **A (#203).** When "keep the customer's discount" needs a floor (after a manual swap) and the floor's bike can't be priced, the swap is **refused** `cant_be_priced` (line 0), as Extend refuses in that state, never priced at the carried ratio. Only where the floored figure is used: Remainder with the discount kept. On the last charged day the dialog prices every option's later day, so it refuses as a whole when its Remainder row needs that floor (fail closed): a Prorated choice is refused too there.
+- **B (#201).** A Remainder swap charges the new bike's days at what a booking of that bike for those days costs, its season included.
+- **1.** With the discount kept in a season (R1): the ratio comes off the new bike's **list** price and the season stays whole, as `laterDayOff()`: 10% off, a +20% season on the ฿500 bike: ฿500 × 90% + ฿100 = **฿550**. No "Extend after the swap" value is pinned where a discount and a season fall on the same line (#205).
+- **2.** Prorated is **not changed** on any branch (the 1-day branch stays at ฿600 in a season): no rule covers a seasonal Prorated yet (#206). Nothing is pinned for Prorated in a season.
+
+### #201: fixed here
+
+1. **The bug.** The Remainder figure was the new bike's list remainder (`continuationPrice()`, no season); the line was priced through `quote()` with the season and brought down to the list by a staff discount, which Extend then read as a discount. 2 days of the ฿300 bike, no discount, a +20% season on the ฿500 bike: Remainder on day 1 **฿500 → ฿600**; Extend 1 day **฿516.67 → ฿600**. The day-earlier twin (3 days, day 1): **฿1,000 → ฿1,200**; Extend ฿600.
+2. **The fix.** `swapFor()` prices the new bike's period first and reads both Remainder figures from it (`withKept()`): in full, its price after seasons; kept, `keptOf()` = `laterDayOff()` on its list price and price after seasons (and the floor after a manual swap), never below ฿0. The same on the day-earlier twin of a last-day swap, and on the 1-day branch, which took the ratio off the price after seasons (the PR 202 review's comment on #201: ฿540 → ฿550 of ฿600 at 10% off). With no season every amount is as before.
+3. **Extend needed no change.** Its ฿516.67 came from the swap's line (฿500 of ฿600, read as 5/6). With the line at ฿600 of ฿600, Extend is ฿600.
+
+### #203: fixed here
+
+3 days of a ฿300 bike, the discount kept; day 2, a manual swap to the ฿200 bike with −฿300 typed (line ฿0); the ฿300 bike made unpriceable (`save_product_pricing` with `pricing_method` null, the real path); Remainder to the ฿500 bike: **฿0 → refused `cant_be_priced`**, line 0 (the day-1 twin, −฿600 typed, the same). `floorOver()` now returns the refusal; `refusedFor()` applies it to Remainder with the discount kept only. The other floor users (`extensionFor()`, `priceLate()`, `vehicleDayAfter()`) already refused.
+
+### Found, not changed (issues opened)
+
+- **[#205](https://github.com/fourjunipers/mango-works/issues/205): Extend drifts upward when a discount and a season fall on the same line.** `lastPeriodOf()` reads charged ÷ (list + season), `laterDayOff()` takes the ratio off the list only: ฿324 a day (฿300, +20%, 10% off) → Extend ฿330, then ฿335; after a kept-discount swap ฿550 → ฿558.33; partly-in-season twins ฿454.55 against ฿458.33. Proposed: a line priced through `laterDayOff()` records the ratio it carried in its snapshot (as `last_day_ratio`), read first by `lastPeriodOf()` and `swapFor()`'s `period`.
+- **[#206](https://github.com/fourjunipers/mango-works/issues/206): Prorated in a season: the swap paths disagree.** The 1-day branch counts the season (฿300 + (฿600 − ฿300) = ฿600); a 3-day rental's last day and the real day-2 swap count the list only (฿500; Extend ฿516.67). Needs a rule from Mark.
+
+### Tests and runs
+
+- **The PR 202 review's note 3** (a span wholly in season, and one only partly in season) is covered by this PR's pins: day 1, two days left, the season on day 3 alone: **฿1,000 → ฿1,100**, Extend day 4 ฿454.55 → **฿500**; day 2, wholly in season: **฿500 → ฿600**, Extend ฿416.67 → **฿500**.
+- **Committed red first** (`709b751`), `tests/db/charge-rules-callers.test.ts` on the new stack: **20 red of 145** (`expected 50000 to be 60000`, `100000 to be 120000`, `45000 to be 55000`, `40000 to be 35000`, `100000 to be 110000`, `51667 to be 60000`, `'45000/60000'` and `'54000/60000'` `to be '55000/60000'`, `16667 to be 20000`, and `{ ok: true, … }` where the refusal is due). Red: issue 201's example and twin; the day-2/day-1 grid with +20% on the new bike (no discount keep off and on, 10% off keep off and on), −20% with 10% off kept, +20% on both bikes (no discount, 10% off kept); both partly-in-season cases; the last charged day (keep off and on); `last_day_ratio` on both last-day branches; the chain cells Remainder→Remainder (keep on) and Remainder→No charge (keep on and off); #203's refusal on day 2 and on its day-1 twin.
+- **Pins, green before (15):** −20% on the new bike with no discount, and with 10% off not kept (฿400); 100% off kept, clamped at ฿0; a season on the old bike only (฿500; 10% off kept ฿450); No charge to the +20% bike (฿300, ฿600; Extend ฿300); a 1-day rental with no discount, keep on and off (฿600); the chain cells No charge→Remainder (฿200), No charge→No charge (฿300) and Remainder→Remainder with keep off (฿200); #203 with keep off (฿500), Prorated (not refused), and the last charged day keep on and off (refused already, through the No-charge row's later day). The same tests' "priced" halves (฿300, ฿600) and Extend's own refusal are pins too. The block's unit counts were raised (the ฿300 bike 90 → 140, the ฿500 bike 70 → 80, the ฿200 bike 32 → 56); no existing amount changed.
+- **After the fix** (`71551df`), on the new stack, one file at a time: `charge-rules-callers.test.ts` **145/145**, `order-changes.test.ts` **119/119**. Platform unit 91 files, 1,407; `npm test -w @mango/db` 56 files, 1,413; typecheck and lint, every workspace, clean. Not run locally: the Supabase stack, Playwright, the full database suites (CI).
+
+## #197 and #198: seasons in a swap's floor, and a long rental's second swap in month 1 (branch `platform/swap-197-198-floor-seasons`, 13 Dec 2026): DONE (PR 202, `f288088`)
 
 Follow-ups to #174 (PR 195), with Fable's review notes on PR 199 (#196). App code only, no migration. Opus build. Local only (new stack `mw-swap-197`, ports 56330 to 56339). Mark's decisions of 13 Dec 2026 in the build chat.
 
@@ -28,7 +63,7 @@ Follow-ups to #174 (PR 195), with Fable's review notes on PR 199 (#196). App cod
 1. **The bug.** After a manual swap, a "keep the customer's discount" swap's floor took the ratio off the floor product's price **after seasons** (`floorOver()`), where Extend (`laterDayOff()`) takes it off the **list** price and keeps the season adjustment whole. A +20% season on the ฿300 bike only, 3 days at 10% off (฿900 + ฿180 season = ฿1,080, charged ฿972): on day 2, manual to the ฿200 bike with −฿324 typed (line ฿0), then Remainder to the ฿500 bike: **฿324 → ฿330** (฿300 × 90% + ฿60); Extend 1 day afterwards ฿324 → **฿330**. Day-1 twin (−฿648 typed): **฿648 → ฿660** for 2 days; Extend ฿324 → **฿330**. Extend's own floor for the same booking (manual to ฿500 with a ฿0 line, then Extend 1 day) was already ฿330 (a pin).
 2. **The fix (`swapFor()`).** `keptOf()` calls `laterDayOff()` itself, with the floor line's list price and price after seasons (`floorOver()` now answers both) and the remainder read as it is. With no season the amounts are as before, to the satang.
 3. **The quantity (the issue's comment).** `floorOver()` prices quantity 1 where `vehicleDayAfter()` uses `main.quantity`: they can't differ, since the database refuses a vehicle rental of any other quantity (`rentals_vehicle_quantity_check`). Mark's choice 1: a database test pins the refusal (23514), and a comment at `floorOver()` names the check. No code change.
-4. **Found, not changed: [#201](https://github.com/fourjunipers/mango-works/issues/201).** A Remainder swap ignores a season on the new bike (its figure is the list remainder): 2 days of ฿300, a +20% season on the ฿500 bike, Remainder on day 1: ฿500 where the day is ฿600; Extend then ฿516.67. No rule says what Remainder charges in a season.
+4. **Found, not changed: [#201](https://github.com/fourjunipers/mango-works/issues/201)** (fixed by `platform/swap-201-203-season-refuse`, above). A Remainder swap ignores a season on the new bike (its figure is the list remainder): 2 days of ฿300, a +20% season on the ฿500 bike, Remainder on day 1: ฿500 where the day is ฿600; Extend then ฿516.67. No rule says what Remainder charges in a season.
 
 ### #198: a long rental's second swap in month 1, after a no-charge swap
 
