@@ -2447,3 +2447,13 @@ The page `/admin/checks`, seen by Mango Works staff only (platform admins), not 
 | `AdminChecks.checks.timeout_authenticated` | The statement timeout is 8 s for a signed-in call | เวลาจำกัดของคำสั่งคือ 8 วินาที สำหรับการเรียกที่เข้าสู่ระบบแล้ว |
 | `AdminChecks.checks.timeout_service_role` | The statement timeout is 8 s for the service role | เวลาจำกัดของคำสั่งคือ 8 วินาที สำหรับ service role |
 | `AdminChecks.checks.price_writer_refused` | A price-writing function called with your own token is refused (42501) | ฟังก์ชันที่เขียนราคาซึ่งเรียกด้วยโทเคนของคุณเองถูกปฏิเสธ (42501) |
+
+## Issues 174 and 175: a swap on the last charged day (13 Dec 2026)
+
+Three lines in `apps/platform/messages/en.json` and `th.json`, in the Swap dialog on the order page, shown only when the swap falls on the rental's last charged day (nothing left to charge, so the swap costs ฿0 now): a note, and what a later day of the vehicle (Extend, or a day late) costs under each option. `{option}` is one of the existing option names (`OrderChanges.swap.options.*`, e.g. ส่วนที่เหลือของรอบเช่า), `{amount}` a price. Issue 175 added no words. Words kept: เปลี่ยนรถ (swap), ขยายเวลา (Extend), คืนช้า (late return). Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.swap.lastChargedDay` | Nothing is left to charge on this rental: the swap costs nothing now, whichever option you choose. The option sets what later days cost. | การเช่านี้ไม่มีส่วนที่ต้องเรียกเก็บเพิ่มแล้ว: การเปลี่ยนรถตอนนี้ไม่มีค่าใช้จ่าย ไม่ว่าจะเลือกวิธีใด วิธีที่เลือกจะกำหนดราคาของวันถัดไป |
+| `OrderChanges.swap.laterDays` | A later day for the vehicle (Extend, or a day late): | ค่ารถสำหรับวันถัดไป (ขยายเวลา หรือคืนช้า 1 วัน): |
+| `OrderChanges.swap.laterDay` | {option}: {amount} a day | {option}: วันละ {amount} |
