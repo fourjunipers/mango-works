@@ -1808,7 +1808,22 @@ export async function swapFor(
   if (current && Date.parse(current.period_start!) === at.getTime())
     return { ok: false, reason: "swap_at_period_start" };
   const periodEnd = new Date(current?.period_end ?? main.ends_at);
-  const pricing = await readPricing(ctx, [out.reservation.product_id, unit.product_id]);
+  // The ratio "keep the customer's discount" carries (review of PR 195,
+  // Medium 1). After a no-charge or a manual swap, the period's line is that
+  // swap's own, not a discount of the booking: the ratio is read as an added
+  // day's is (laterRatiosFor(), issue 152), a no-charge swap's line skipped
+  // and a manual one floored. Any other line gives its own ratio, as before.
+  const steps = current ? await laterProductFor(ctx, main) : null;
+  const swapRatios =
+    current && steps && (steps.skip.has(current.charge_id) || steps.manual.has(current.charge_id))
+      ? await laterRatiosFor(ctx, rentalId, steps)
+      : null;
+  const floorProduct = swapRatios?.floor?.productId ?? null;
+  const pricing = await readPricing(ctx, [
+    out.reservation.product_id,
+    unit.product_id,
+    ...(floorProduct ? [floorProduct] : []),
+  ]);
   const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
   const oldPricing = pricingOf(byProduct.get(out.reservation.product_id));
   const newPricing = pricingOf(byProduct.get(unit.product_id));
@@ -1915,7 +1930,46 @@ export async function swapFor(
           charged,
         }
       : null;
-  const amounts = period ? swapAmounts(period, newPricing) : null;
+  // "Keep the discount" on a new remainder from `from` to the period's end:
+  // the ratio carried (never above 100%), and after a manual swap never
+  // below the lower of the product priced before it at the line before its
+  // ratio and the new remainder itself (laterDayOff()'s floor, on the span).
+  const ratioCarried: PeriodAmounts | null = swapRatios ? swapRatios.last : period;
+  const floor = swapRatios?.floor ?? null;
+  const carriedOn = (amount: bigint, ratio: PeriodAmounts | null) =>
+    !ratio || ratio.charged >= ratio.priceBeforeDiscount ? amount : carryDiscount(amount, ratio);
+  const floorOver = (from: Date): bigint | null => {
+    if (!floor) return null;
+    const q = priced({
+      ...quoteInputFor(pricing, [
+        {
+          id: "0",
+          productId: floor.productId,
+          quantity: 1,
+          span: span(ctx, from, periodEnd),
+          rentalStart: from.getTime() > Date.parse(main.starts_at) ? new Date(main.starts_at) : null,
+        },
+      ]),
+      deposit: { shop: { mode: "none" as const } },
+    });
+    return q.ok ? q.lines[0].amount : null;
+  };
+  const keptOf = (remainder: bigint, from: Date) => {
+    const carried = carriedOn(remainder, ratioCarried);
+    const floorRemainder = floorOver(from);
+    if (floor === null || floorRemainder === null) return carried;
+    const noSwap = carriedOn(floorRemainder, floor.last);
+    const lowest = noSwap < remainder ? noSwap : remainder;
+    return carried > lowest ? carried : lowest;
+  };
+  const withKept = (a: SwapAmounts, from: Date): SwapAmounts => {
+    const kept = keptOf(a.newRemainder, from);
+    return {
+      ...a,
+      remainder: { ...a.remainder, keepDiscount: { newCharged: kept, extra: kept - a.unusedCharged } },
+    };
+  };
+  const amounts = period ? withKept(swapAmounts(period, newPricing), at) : null;
   const unusedCredit = amounts?.unusedCharged ?? ZERO;
   const keepDiscount = carryNow.has("0") ? false : settings.swapKeepDiscount;
   const target = amounts
@@ -1952,13 +2006,13 @@ export async function swapFor(
     if (!newPlain.ok) return newPlain;
     const newDay = newPlain.lines[0].amount;
     if (from === back) {
-      earlier = { amounts: swapAmounts({ ...period, at: back }, newPricing), newDay };
+      earlier = { amounts: withKept(swapAmounts({ ...period, at: back }, newPricing), back), newDay };
     } else {
       // A day earlier is at or before the period's start (a 1-day rental):
       // a swap at its start, the whole period unused and still to come.
       const oldPlain = plainOver(out.reservation.product_id);
       if (!oldPlain.ok) return oldPlain;
-      const kept = carryDiscount(newDay, period);
+      const kept = keptOf(newDay, from);
       earlier = {
         amounts: {
           unusedCharged: charged,
