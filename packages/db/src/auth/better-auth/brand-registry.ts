@@ -79,6 +79,15 @@ export function takeBrand(): AppSignInBrand | undefined {
   return r.brand;
 }
 
+/**
+ * The registered brand, without marking it as used: the proxy reads its
+ * cookie prefix (Neon step 5.8) and builds no instance, so the brand may
+ * still be replaced as before.
+ */
+export function registeredBrand(): AppSignInBrand | undefined {
+  return registry().brand;
+}
+
 /** Tests only. */
 export function resetBrandForTests(): void {
   global.__mwSignInBrand = {};
