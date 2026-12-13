@@ -3,6 +3,7 @@
 // checks a gate of its own, so the address they reach must be the local
 // stack: the same loopback refusal as testing/stack.mts's assertLocal().
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { assertLocal } from "../testing/local-address.ts";
 import { stackUrl } from "./helpers.mts";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -41,5 +42,27 @@ describe("stackUrl()", () => {
   it("refuses when unset", () => {
     vi.stubEnv("MW_STACK_DB_URL", undefined);
     expect(() => stackUrl()).toThrow(/MW_STACK_DB_URL/);
+  });
+
+  // helpers.mts holds its own copy of assertLocal() (it may not import
+  // packages/db/testing, book-online.test.ts): the twins answer alike.
+  it("answers as testing/local-address.ts's assertLocal() does, host by host", () => {
+    const answer = (f: () => unknown) => {
+      try {
+        f();
+        return "accepted";
+      } catch (e) {
+        return `refused: ${(e as Error).message}`;
+      }
+    };
+    for (const host of ["127.0.0.1", "localhost", "[::1]", "ep-x.neon.tech", "10.0.0.1"]) {
+      const url = `postgresql://postgres:postgres@${host}:56330/postgres`;
+      vi.stubEnv("MW_STACK_DB_URL", url);
+      const twin = answer(() => assertLocal(url, "MW_STACK_DB_URL"));
+      expect(answer(() => stackUrl()), host).toBe(twin);
+      expect(twin.startsWith("accepted"), host).toBe(
+        ["127.0.0.1", "localhost", "[::1]"].includes(host),
+      );
+    }
   });
 });

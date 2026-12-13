@@ -10,14 +10,37 @@ import pg from "pg";
 import { readBaseline, readFolder } from "../migrate/files.mts";
 import { run, type RunResult } from "../migrate/runner.mts";
 import { parseTarget } from "../migrate/targets.mts";
-import { assertLocal } from "../testing/stack.mts";
 
 export const REPO = join(import.meta.dirname, "../../..");
 export const BOOTSTRAP = join(import.meta.dirname, "bootstrap.sql");
 
+// The loopback rule, a twin of testing/local-address.ts's assertLocal():
+// the same pattern and the same two messages. **The two copies must stay
+// the same.** This file can't import it: packages/booking's
+// book-online.test.ts lets only test code import packages/db/testing, and
+// this helper is not test code by its path. helpers.test.mts checks that
+// the twins answer alike.
+const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])$/;
+
+function assertLocal(address: string | undefined, what: string): URL {
+  let url: URL;
+  try {
+    url = new URL(address ?? "");
+  } catch {
+    throw new Error(
+      `${what} is not set or not an address: DB tests only run against a local stack (127.0.0.1)`,
+    );
+  }
+  if (!LOCAL.test(url.hostname))
+    throw new Error(
+      `${what} is ${url.hostname}: DB tests only run against a local stack (127.0.0.1)`,
+    );
+  return url;
+}
+
 /**
  * The stack's superuser address (its `postgres` database). Loopback only,
- * by testing/stack.mts's assertLocal() (Neon step 5.7; the 5.6 review's
+ * by the rule above (Neon step 5.7; the 5.6 review's
  * point 2): these tests create and delete shops and users, and
  * smoke.stack.test.mts gives the Neon-branch checks a gate of its own, so
  * they never reach a hosted database. (PR 2f once ran some of them on a
