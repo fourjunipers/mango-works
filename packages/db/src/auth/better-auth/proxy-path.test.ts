@@ -90,7 +90,9 @@ function cacheCookie(options: CacheOptions = {}) {
       id: "s-1",
       token: options.token ?? TOKEN,
       userId: "u-1",
-      expiresAt: new Date(options.sessionExpiresAt ?? now + 7 * 86_400_000).toISOString(),
+      expiresAt: new Date(
+        options.sessionExpiresAt ?? now + 7 * 86_400_000,
+      ).toISOString(),
       createdAt: new Date(now - 60_000).toISOString(),
       updatedAt: new Date(now - 60_000).toISOString(),
       ipAddress: "",
@@ -152,7 +154,10 @@ beforeEach(() => {
   vi.stubEnv("MW_BETTER_AUTH_SECRET", SECRET);
   vi.stubEnv("MW_SITE_URL", SITE);
   // Would be read only if the instance were built (it must not be).
-  vi.stubEnv("MW_BETTER_AUTH_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none");
+  vi.stubEnv(
+    "MW_BETTER_AUTH_DATABASE_URL",
+    "postgres://nobody@127.0.0.1:1/none",
+  );
   resetBrandForTests();
   configureSignIn(brand(PREFIX));
 });
@@ -176,9 +181,13 @@ async function expectRefreshForPage(cookies: Record<string, string>) {
   expect(page.refresh!.headers.get("cache-control")).toBe("no-store");
   // A navigation a service worker passes on (Chrome: dest "empty") is a page too.
   const viaWorker = await check(
-    request("/bsr/orders?x=1", cookies, { headers: { "sec-fetch-dest": "empty" } }),
+    request("/bsr/orders?x=1", cookies, {
+      headers: { "sec-fetch-dest": "empty" },
+    }),
   );
-  expect(viaWorker.refresh?.headers.get("location")).toBe(page.refresh!.headers.get("location"));
+  expect(viaWorker.refresh?.headers.get("location")).toBe(
+    page.refresh!.headers.get("location"),
+  );
 
   for (const [method, headers] of [
     ["POST", {}],
@@ -195,7 +204,9 @@ async function expectRefreshForPage(cookies: Record<string, string>) {
     // No Fetch Metadata at all (not a browser we can read): never redirected.
     ["GET", { "sec-fetch-mode": "", "sec-fetch-dest": "" }],
   ] as const) {
-    const other = await check(request("/bsr/orders", cookies, { method, headers }));
+    const other = await check(
+      request("/bsr/orders", cookies, { method, headers }),
+    );
     expect(other.signedIn, `${method} ${JSON.stringify(headers)}`).toBe(true);
     expect(other.refresh, `${method} ${JSON.stringify(headers)}`).toBeNull();
     expect(other.response).toBe(other.first);
@@ -252,11 +263,15 @@ describe("the proxy with the switch on reads cookies only", () => {
   });
 
   it("a session cookie with no cache: refresh for a page, pass for the rest", async () => {
-    await expectRefreshForPage({ [`${PREFIX}.session_token`]: sessionCookie() });
+    await expectRefreshForPage({
+      [`${PREFIX}.session_token`]: sessionCookie(),
+    });
   });
 
   it("an expired cache: refresh", async () => {
-    await expectRefreshForPage(signedInCookies(cacheCookie({ expiresAt: Date.now() - 1000 })));
+    await expectRefreshForPage(
+      signedInCookies(cacheCookie({ expiresAt: Date.now() - 1000 })),
+    );
   });
 
   it("a cache whose session has run out: refresh", async () => {
@@ -269,12 +284,20 @@ describe("the proxy with the switch on reads cookies only", () => {
     const good = cacheCookie();
     const payload = JSON.parse(Buffer.from(good, "base64url").toString());
     payload.session.user.id = "u-2";
-    await expectRefreshForPage(signedInCookies(b64url(JSON.stringify(payload))));
+    await expectRefreshForPage(
+      signedInCookies(b64url(JSON.stringify(payload))),
+    );
     // A changed signature, its last character, or none at all.
     await expectRefreshForPage(
-      signedInCookies(cacheCookie({ signature: (s) => `${s[0] === "A" ? "B" : "A"}${s.slice(1)}` })),
+      signedInCookies(
+        cacheCookie({
+          signature: (s) => `${s[0] === "A" ? "B" : "A"}${s.slice(1)}`,
+        }),
+      ),
     );
-    await expectRefreshForPage(signedInCookies(cacheCookie({ signature: () => "" })));
+    await expectRefreshForPage(
+      signedInCookies(cacheCookie({ signature: () => "" })),
+    );
     // Not base64, not JSON.
     await expectRefreshForPage(signedInCookies("not-a-cache"));
     await expectRefreshForPage(signedInCookies("%%%"));
@@ -296,7 +319,13 @@ describe("the proxy with the switch on reads cookies only", () => {
 
   it("the same lesson on the cookie's own value: a trailing '=' (raw or %3D) or white space", async () => {
     const good = cacheCookie();
-    for (const cache of [`${good}=`, `${good}%3D`, `${good}=junk`, `"${good}"`, `${good}%20`])
+    for (const cache of [
+      `${good}=`,
+      `${good}%3D`,
+      `${good}=junk`,
+      `"${good}"`,
+      `${good}%20`,
+    ])
       await expectRefreshForPage(signedInCookies(cache));
   });
 
@@ -304,16 +333,21 @@ describe("the proxy with the switch on reads cookies only", () => {
     const good = cacheCookie();
     const payload = JSON.parse(Buffer.from(good, "base64url").toString());
     const sig: string = payload.signature;
-    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     const last = alphabet.indexOf(sig.at(-1)!);
     payload.signature = sig.slice(0, -1) + alphabet[last | 1];
     expect(payload.signature).not.toBe(sig);
-    await expectRefreshForPage(signedInCookies(b64url(JSON.stringify(payload))));
+    await expectRefreshForPage(
+      signedInCookies(b64url(JSON.stringify(payload))),
+    );
   });
 
   it("a cache from another brand's prefix, or signed with another app's secret: refresh", async () => {
     // Moto Mangos' cookies, sent to the platform: no platform session cookie.
-    const other = await check(request("/bsr/orders", signedInCookies(cacheCookie(), "moto-mangos")));
+    const other = await check(
+      request("/bsr/orders", signedInCookies(cacheCookie(), "moto-mangos")),
+    );
     expect(other.signedIn).toBe(false);
     // The platform's session cookie, Moto Mangos' cache beside it.
     await expectRefreshForPage({
@@ -321,11 +355,17 @@ describe("the proxy with the switch on reads cookies only", () => {
       "moto-mangos.session_data": cacheCookie(),
     });
     // Our names, another app's secret.
-    await expectRefreshForPage(signedInCookies(cacheCookie({ secret: OTHER_SECRET })));
+    await expectRefreshForPage(
+      signedInCookies(cacheCookie({ secret: OTHER_SECRET })),
+    );
   });
 
   it("a cache of another session, or a session cookie not in better-call's form: refresh", async () => {
-    await expectRefreshForPage(signedInCookies(cacheCookie({ token: "AnotherSessionToken0000000000001" })));
+    await expectRefreshForPage(
+      signedInCookies(
+        cacheCookie({ token: "AnotherSessionToken0000000000001" }),
+      ),
+    );
     await expectRefreshForPage({
       [`${PREFIX}.session_token`]: encodeURIComponent(TOKEN),
       [`${PREFIX}.session_data`]: cacheCookie(),
@@ -369,8 +409,17 @@ describe("the proxy with the switch on reads cookies only", () => {
   });
 
   it("/auth/* is skipped: no session read, never a refresh, whatever the cookies", async () => {
-    for (const path of ["/auth", "/auth/api/verify-email?token=x", "/auth/refresh?next=/", "/auth/confirm"]) {
-      for (const cookies of [{}, signedInCookies(), { [`${PREFIX}.session_token`]: sessionCookie() }]) {
+    for (const path of [
+      "/auth",
+      "/auth/api/verify-email?token=x",
+      "/auth/refresh?next=/",
+      "/auth/confirm",
+    ]) {
+      for (const cookies of [
+        {},
+        signedInCookies(),
+        { [`${PREFIX}.session_token`]: sessionCookie() },
+      ]) {
         const first = NextResponse.next();
         const out = await refreshSession(request(path, cookies), () => first);
         expect(out.refresh).toBeNull();
@@ -385,5 +434,93 @@ describe("the proxy with the switch on reads cookies only", () => {
     const out = await check(request("/bsr/orders", signedInCookies()));
     expect(out.signedIn).toBe(false);
     expect(out.refresh).toBeNull();
+  });
+});
+
+/**
+ * The refresh hop is bounded (coordinator's fix to PR 194): /auth/refresh
+ * sets mw-refreshed (30 seconds) when it found a session. Should the proxy
+ * never be able to check the cache Node sets (MW_BETTER_AUTH_SECRET missing,
+ * short or another on the Edge; MW_SITE_URL's scheme giving the wrong
+ * __Secure- name; the route unable to set cookies), a page with the marker
+ * passes through instead of looping proxy -> /auth/refresh -> page until the
+ * browser gives up. Forging the marker gains only the pass-through every
+ * non-navigation already gets: the page checks on Node, RLS guards the data.
+ */
+describe("the mw-refreshed marker bounds the refresh hop", () => {
+  const marked = (cookies: Record<string, string>) => ({
+    ...cookies,
+    "mw-refreshed": "1",
+  });
+  const noCache = () => ({ [`${PREFIX}.session_token`]: sessionCookie() });
+
+  it("a refresh verdict on a page navigation with the marker: passed through, signed in, no refresh", async () => {
+    for (const cookies of [
+      noCache(),
+      signedInCookies(cacheCookie({ expiresAt: Date.now() - 1_000 })),
+      signedInCookies(cacheCookie({ secret: OTHER_SECRET })),
+    ]) {
+      const out = await check(request("/bsr/orders?x=1", marked(cookies)));
+      expect(out.signedIn).toBe(true);
+      expect(out.refresh).toBeNull();
+      expect(out.response).toBe(out.first);
+    }
+  });
+
+  it("the same without the marker: refresh, as before", async () => {
+    const out = await check(request("/bsr/orders?x=1", noCache()));
+    expect(out.refresh).not.toBeNull();
+  });
+
+  it("the marker with no session cookie: still signed out", async () => {
+    for (const cookies of [
+      { "mw-refreshed": "1" },
+      { [`${PREFIX}.session_data`]: cacheCookie(), "mw-refreshed": "1" },
+    ]) {
+      const out = await check(request("/bsr/orders", cookies));
+      expect(out.signedIn).toBe(false);
+      expect(out.refresh).toBeNull();
+    }
+  });
+
+  it("the marker on a fresh, valid cache: signed in as before", async () => {
+    const out = await check(request("/bsr/orders", marked(signedInCookies())));
+    expect(out.signedIn).toBe(true);
+    expect(out.refresh).toBeNull();
+    expect(out.response).toBe(out.first);
+  });
+
+  it("the marker under another name or the old prefix's name does not count", async () => {
+    for (const name of [
+      "mw-refreshed2",
+      `${PREFIX}.mw-refreshed`,
+      "MW-REFRESHED",
+    ]) {
+      const out = await check(
+        request("/bsr/orders", { ...noCache(), [name]: "1" }),
+      );
+      expect(out.refresh, name).not.toBeNull();
+    }
+  });
+
+  it("the loop case: no secret on the Edge, the route's marker ends the hop on the second visit", async () => {
+    vi.stubEnv("MW_BETTER_AUTH_SECRET", "");
+    // First visit: the Edge can't check the cache Node set, so a refresh.
+    const first = await check(request("/bsr/orders", signedInCookies()));
+    expect(first.refresh).not.toBeNull();
+    // What the route answers when the session read succeeds (its helper).
+    const { setRefreshedMarker } = await import("../proxy");
+    const routeAnswer = NextResponse.redirect(new URL("/bsr/orders", SITE));
+    setRefreshedMarker(routeAnswer);
+    const set = routeAnswer.cookies.getAll().map((c) => [c.name, c.value]);
+    // Second visit with the route's cookies: passed through, no second refresh.
+    const second = await check(
+      request("/bsr/orders", {
+        ...signedInCookies(),
+        ...Object.fromEntries(set),
+      }),
+    );
+    expect(second.signedIn).toBe(true);
+    expect(second.refresh).toBeNull();
   });
 });

@@ -7,7 +7,7 @@
  * Signed out: to /login, never back to `next`, so there is no loop.
  */
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({
   user: null as null | { id: string; email: string | null },
@@ -114,5 +114,96 @@ describe("/auth/refresh", () => {
     session.fail = true;
     const { location } = await refresh("/bsr");
     expect(location.pathname).toBe("/login");
+  });
+});
+
+/**
+ * The refresh hop is bounded (coordinator's fix to PR 194): with a session
+ * found, the route sets mw-refreshed for 30 seconds, so a proxy that can
+ * never check the cache Node sets lets the page through on the next visit
+ * instead of sending it here again until the browser gives up.
+ */
+describe("/auth/refresh: the mw-refreshed marker", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function markerOf(next = "/x") {
+    const url = new URL("/auth/refresh", ORIGIN);
+    url.searchParams.set("next", next);
+    const answer = await GET(new NextRequest(url));
+    const set = answer.headers.getSetCookie().filter((c) => c.startsWith("mw-refreshed="));
+    expect(set.length).toBeLessThanOrEqual(1);
+    if (!set[0]) return null;
+    const [pair, ...rest] = set[0].split(";").map((s) => s.trim());
+    const attributes = new Map(
+      rest.map((a) => {
+        const [k, v = ""] = a.split("=");
+        return [k!.toLowerCase(), v] as const;
+      }),
+    );
+    return { pair, attributes };
+  }
+
+  it("signed in on an http site: mw-refreshed=1, Max-Age 30, Path /, HttpOnly, SameSite Lax, not Secure", async () => {
+    vi.stubEnv("MW_SITE_URL", ORIGIN);
+    const marker = await markerOf();
+    expect(marker?.pair).toBe("mw-refreshed=1");
+    expect(marker!.attributes.get("max-age")).toBe("30");
+    expect(marker!.attributes.get("path")).toBe("/");
+    expect(marker!.attributes.has("httponly")).toBe(true);
+    expect(marker!.attributes.get("samesite")?.toLowerCase()).toBe("lax");
+    expect(marker!.attributes.has("secure")).toBe(false);
+  });
+
+  it("signed in on an https MW_SITE_URL: Secure as well", async () => {
+    vi.stubEnv("MW_SITE_URL", "https://www.example.test");
+    const marker = await markerOf();
+    expect(marker?.pair).toBe("mw-refreshed=1");
+    expect(marker!.attributes.has("secure")).toBe(true);
+    expect(marker!.attributes.get("max-age")).toBe("30");
+  });
+
+  it("signed out, or the session read fails: no marker", async () => {
+    vi.stubEnv("MW_SITE_URL", ORIGIN);
+    session.user = null;
+    expect(await markerOf()).toBeNull();
+    session.user = { id: "u-1", email: "a@example.test" };
+    session.fail = true;
+    expect(await markerOf()).toBeNull();
+  });
+});
+
+/**
+ * The loop case, in unit form: the app's own proxy, this route, then the
+ * proxy again with the route's cookies. With no MW_BETTER_AUTH_SECRET on the
+ * Edge the proxy can never check a cache, so without the marker every page
+ * would loop proxy -> /auth/refresh -> page.
+ */
+describe("the loop case: no secret on the Edge", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("proxy -> /auth/refresh (signed in) -> proxy with the route's cookies passes on the second visit", async () => {
+    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth");
+    vi.stubEnv("MW_SITE_URL", ORIGIN);
+    vi.stubEnv("MW_BETTER_AUTH_SECRET", "");
+    const { proxy } = await import("../../../proxy");
+    const session = "mw-platform.session_token=SessTok3nForTheLoopTest0001.c2ln";
+    const page = (cookie: string) =>
+      new NextRequest(`${ORIGIN}/bsr/orders`, {
+        headers: { cookie, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+      });
+
+    const first = await proxy(page(session));
+    expect(first.status).toBe(307);
+    const hop = new URL(first.headers.get("location")!);
+    expect(hop.pathname).toBe("/auth/refresh");
+
+    const answer = await GET(new NextRequest(hop, { headers: { cookie: session } }));
+    expect(new URL(answer.headers.get("location")!).pathname).toBe("/bsr/orders");
+    const set = answer.cookies.getAll().map((c) => `${c.name}=${c.value}`);
+    expect(set).toContain("mw-refreshed=1");
+
+    const second = await proxy(page([session, ...set].join("; ")));
+    expect(second.headers.get("location")).toBeNull();
+    expect(second.headers.get("x-middleware-next")).toBe("1");
   });
 });

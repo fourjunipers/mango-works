@@ -8,7 +8,7 @@
  * `next`, so there is no loop.
  */
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({
   user: null as null | { id: string; email: string | null },
@@ -123,5 +123,60 @@ describe("/auth/refresh", () => {
     session.fail = true;
     const { location } = await refresh("/account");
     expect(location.pathname).toBe("/login");
+  });
+});
+
+/**
+ * The refresh hop is bounded (coordinator's fix to PR 194): with a session
+ * found, the route sets mw-refreshed for 30 seconds, so a proxy that can
+ * never check the cache Node sets lets the page through on the next visit
+ * instead of sending it here again until the browser gives up.
+ */
+describe("/auth/refresh: the mw-refreshed marker", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function markerOf(next = "/x") {
+    const url = new URL("/auth/refresh", ORIGIN);
+    url.searchParams.set("next", next);
+    const answer = await GET(new NextRequest(url));
+    const set = answer.headers.getSetCookie().filter((c) => c.startsWith("mw-refreshed="));
+    expect(set.length).toBeLessThanOrEqual(1);
+    if (!set[0]) return null;
+    const [pair, ...rest] = set[0].split(";").map((s) => s.trim());
+    const attributes = new Map(
+      rest.map((a) => {
+        const [k, v = ""] = a.split("=");
+        return [k!.toLowerCase(), v] as const;
+      }),
+    );
+    return { pair, attributes };
+  }
+
+  it("signed in on an http site: mw-refreshed=1, Max-Age 30, Path /, HttpOnly, SameSite Lax, not Secure", async () => {
+    vi.stubEnv("MW_SITE_URL", ORIGIN);
+    const marker = await markerOf();
+    expect(marker?.pair).toBe("mw-refreshed=1");
+    expect(marker!.attributes.get("max-age")).toBe("30");
+    expect(marker!.attributes.get("path")).toBe("/");
+    expect(marker!.attributes.has("httponly")).toBe(true);
+    expect(marker!.attributes.get("samesite")?.toLowerCase()).toBe("lax");
+    expect(marker!.attributes.has("secure")).toBe(false);
+  });
+
+  it("signed in on an https MW_SITE_URL: Secure as well", async () => {
+    vi.stubEnv("MW_SITE_URL", "https://www.example.test");
+    const marker = await markerOf();
+    expect(marker?.pair).toBe("mw-refreshed=1");
+    expect(marker!.attributes.has("secure")).toBe(true);
+    expect(marker!.attributes.get("max-age")).toBe("30");
+  });
+
+  it("signed out, or the session read fails: no marker", async () => {
+    vi.stubEnv("MW_SITE_URL", ORIGIN);
+    session.user = null;
+    expect(await markerOf()).toBeNull();
+    session.user = { id: "u-1", email: "a@example.test" };
+    session.fail = true;
+    expect(await markerOf()).toBeNull();
   });
 });
