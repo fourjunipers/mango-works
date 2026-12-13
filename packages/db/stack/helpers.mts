@@ -10,17 +10,27 @@ import pg from "pg";
 import { readBaseline, readFolder } from "../migrate/files.mts";
 import { run, type RunResult } from "../migrate/runner.mts";
 import { parseTarget } from "../migrate/targets.mts";
+import { assertLocal } from "../testing/stack.mts";
 
 export const REPO = join(import.meta.dirname, "../../..");
 export const BOOTSTRAP = join(import.meta.dirname, "bootstrap.sql");
 
-/** The stack's superuser address (its `postgres` database). */
+/**
+ * The stack's superuser address (its `postgres` database). Loopback only,
+ * by testing/stack.mts's assertLocal() (Neon step 5.7; the 5.6 review's
+ * point 2): these tests create and delete shops and users, and
+ * smoke.stack.test.mts gives the Neon-branch checks a gate of its own, so
+ * they never reach a hosted database. (PR 2f once ran some of them on a
+ * Neon branch through this address; that proof is done and its project
+ * deleted. onNeon() below now always answers false.)
+ */
 export function stackUrl(): string {
   const url = process.env.MW_STACK_DB_URL;
   if (!url)
     throw new Error(
       "Set MW_STACK_DB_URL to the new stack's postgres address (docs/platform/new-stack.md).",
     );
+  assertLocal(url, "MW_STACK_DB_URL");
   return url;
 }
 

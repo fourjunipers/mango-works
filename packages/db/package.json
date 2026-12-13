@@ -31,7 +31,8 @@
     "./testing/clients": "./testing/clients.mts",
     "./testing/sign-in-users": "./testing/sign-in-users.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts",
-    "./testing/built-app": "./testing/built-app.mts"
+    "./testing/built-app": "./testing/built-app.mts",
+    "./testing/signer-imports": "./testing/signer-imports.mts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

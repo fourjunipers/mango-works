@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
+import { signerImports } from "@mango/db/testing/signer-imports";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -77,9 +78,7 @@ describe("/admin: the signing kid", () => {
 
   it("the page takes only signingKid() from the signer", () => {
     const source = readFileSync(join(import.meta.dirname, "page.tsx"), "utf8");
-    const imports = [
-      ...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@mango\/db\/signer"/g),
-    ];
-    expect(imports.map((m) => m[1].trim())).toEqual(["signingKid"]);
+    // Every form of import, in either quote (signerImports(), 5.6 review point 4).
+    expect(signerImports(source)).toEqual(["signingKid"]);
   });
 });
