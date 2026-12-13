@@ -190,7 +190,9 @@ describe("the live-safe checks", () => {
 
 describe("the Neon-branch checks (here on the stack's own database)", () => {
   // The runner makes this gate with checkBranchTarget() from its env file
-  // (smoke/target.mts); the stack is no Neon branch, so the test gives it.
+  // and the same run's live-safe answer (smoke/target.mts); the stack is no
+  // Neon branch, so the test gives it. It can only reach the local stack:
+  // stackUrl() refuses any address but loopback (helpers.mts, step 5.7).
   const GATE = { ok: true, scope: "branch" } as const;
 
   it("refuses to run, and touches nothing, without the branch gate", async () => {

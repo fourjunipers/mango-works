@@ -54,30 +54,13 @@ export {
   type PriceWriter,
 } from "../src/price-writers.ts";
 import { isPriceWriter } from "../src/price-writers.ts";
+import { assertLocal } from "./local-address.ts";
 
 // ------------------------------------------------------------- addresses
 
-const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])$/;
-
-/**
- * Refuses anything but a loopback address: the database tests create and
- * delete users and shops, so they never run against a hosted database.
- */
-export function assertLocal(address: string | undefined, what: string): URL {
-  let url: URL;
-  try {
-    url = new URL(address ?? "");
-  } catch {
-    throw new Error(
-      `${what} is not set or not an address: DB tests only run against a local stack (127.0.0.1)`,
-    );
-  }
-  if (!LOCAL.test(url.hostname))
-    throw new Error(
-      `${what} is ${url.hostname}: DB tests only run against a local stack (127.0.0.1)`,
-    );
-  return url;
-}
+// assertLocal() lives in ./local-address.ts (no import.meta), so a
+// Playwright spec can reach the stack's database too (./stack-db.ts).
+export { assertLocal };
 
 /** The new stack's addresses, each checked to be local. */
 export function newStack(env: NodeJS.ProcessEnv = process.env) {

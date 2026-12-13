@@ -18,6 +18,27 @@ export const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 export type Verdict = { pass: boolean; detail: string };
 export type CheckResult = Verdict & { id: string };
 
+/** The live-safe checks' ids, in the order ./live.ts runs them. */
+export const LIVE_CHECK_IDS = [
+  "no_token",
+  "anon_read",
+  "timeout_anon",
+  "timeout_authenticated",
+  "timeout_service_role",
+  "price_writer_refused",
+] as const;
+export type LiveCheckId = (typeof LIVE_CHECK_IDS)[number];
+
+/**
+ * The Neon-branch checks' gate (runBranchChecks() and smokeShop() take it),
+ * made only by the runner's checkBranchTarget() (smoke/target.mts) from its
+ * own env file and the same run's live-safe answer. Declared here, once: a
+ * type only, so the target check need not name the Neon-branch list's file
+ * (import-graph.test.ts keeps that to the runner and the stack test).
+ */
+export type BranchGate =
+  { ok: true; scope: "branch" } | { ok: false; reason: string };
+
 /** A supabase-js answer, as far as the rules read it. */
 export type Answer = {
   data: unknown;

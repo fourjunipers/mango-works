@@ -8,6 +8,7 @@ import {
   judgeHeldLock,
   judgeRows,
   type Answer,
+  type BranchGate,
   type CheckResult,
   type Verdict,
 } from "./judge";
@@ -77,13 +78,11 @@ async function one<R>(db: DirectClient, text: string, params: unknown[]) {
 }
 
 /**
- * The Neon-branch checks' gate, made by the runner with checkBranchTarget()
- * (smoke/target.mts) from its own env file. Without it nothing here runs and
- * the pool is never touched.
+ * The Neon-branch checks' gate (BranchGate, ./judge.ts), made by the runner
+ * with checkBranchTarget() (smoke/target.mts) from its own env file and the
+ * same run's live-safe answer. Without it nothing here runs and the pool is
+ * never touched.
  */
-export type BranchGate =
-  { ok: true; scope: "branch" } | { ok: false; reason: string };
-
 function passGate(gate: BranchGate): void {
   if (!gate || gate.ok !== true || gate.scope !== "branch")
     throw new Error(
