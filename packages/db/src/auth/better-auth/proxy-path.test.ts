@@ -126,7 +126,13 @@ function request(
     .join("; ");
   return new NextRequest(`${SITE}${path}`, {
     method: init.method ?? "GET",
-    headers: { ...(cookie ? { cookie } : {}), ...init.headers },
+    // A browser's page navigation, unless the test says otherwise.
+    headers: {
+      ...(cookie ? { cookie } : {}),
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-dest": "document",
+      ...init.headers,
+    },
   });
 }
 
@@ -176,6 +182,14 @@ async function expectRefreshForPage(cookies: Record<string, string>) {
     ["GET", { "next-router-prefetch": "1" }],
     ["POST", { "next-action": "abc123" }],
     ["GET", { "next-action": "abc123" }],
+    // What Next 16 hands the proxy for a router fetch or prefetch: the RSC
+    // headers and _rsc stripped (next/dist/server/web/adapter.js), the
+    // browser's Fetch Metadata kept.
+    ["GET", { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }],
+    ["GET", { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" }],
+    ["GET", { "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" }],
+    // No Fetch Metadata at all (not a browser we can read): never redirected.
+    ["GET", { "sec-fetch-mode": "", "sec-fetch-dest": "" }],
   ] as const) {
     const other = await check(request("/bsr/orders", cookies, { method, headers }));
     expect(other.signedIn, `${method} ${JSON.stringify(headers)}`).toBe(true);
