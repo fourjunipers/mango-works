@@ -19,6 +19,34 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 - **`apps/platform/tests/db/charge-rules-callers.test.ts`, "every later pricing uses the order's rules … > a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date"** (Supabase stack, 13 Dec 2026, branch `platform/swap-last-day-chained-floor`, after merging `main` at `173976f`). Start instant **2033-08-28T05:36:21.762Z**. The booking was refused: `AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"c1d85395-5db8-443b-a4f6-164ee30dd6a4","order_number":2}: expected { ok: false, …(4) } to match object { ok: true }` (line 452). It passed with `TEST_START_DAY` set to that instant, and again on an ordinary run. Most likely two of the file's random-day bookings of `bike` fell within 40 days of each other (the same kind as PR 173's 31 January `unit_taken`); not proven, not fixed.
 
+## #197 and #198: seasons in a swap's floor, and a long rental's second swap in month 1 (branch `platform/swap-197-198-floor-seasons`, 13 Dec 2026)
+
+Follow-ups to #174 (PR 195), with Fable's review notes on PR 199 (#196). App code only, no migration. Opus build. Local only (new stack `mw-swap-197`, ports 56330 to 56339). Mark's decisions of 13 Dec 2026 in the build chat.
+
+### #197: seasons inside a swap's floor after a manual swap
+
+1. **The bug.** After a manual swap, a "keep the customer's discount" swap's floor took the ratio off the floor product's price **after seasons** (`floorOver()`), where Extend (`laterDayOff()`) takes it off the **list** price and keeps the season adjustment whole. A +20% season on the ฿300 bike only, 3 days at 10% off (฿900 + ฿180 season = ฿1,080, charged ฿972): on day 2, manual to the ฿200 bike with −฿324 typed (line ฿0), then Remainder to the ฿500 bike: **฿324 → ฿330** (฿300 × 90% + ฿60); Extend 1 day afterwards ฿324 → **฿330**. Day-1 twin (−฿648 typed): **฿648 → ฿660** for 2 days; Extend ฿324 → **฿330**. Extend's own floor for the same booking (manual to ฿500 with a ฿0 line, then Extend 1 day) was already ฿330 (a pin).
+2. **The fix (`swapFor()`).** `keptOf()` calls `laterDayOff()` itself, with the floor line's list price and price after seasons (`floorOver()` now answers both) and the remainder read as it is. With no season the amounts are as before, to the satang.
+3. **The quantity (the issue's comment).** `floorOver()` prices quantity 1 where `vehicleDayAfter()` uses `main.quantity`: they can't differ, since the database refuses a vehicle rental of any other quantity (`rentals_vehicle_quantity_check`). Mark's choice 1: a database test pins the refusal (23514), and a comment at `floorOver()` names the check. No code change.
+4. **Found, not changed: [#201](https://github.com/fourjunipers/mango-works/issues/201).** A Remainder swap ignores a season on the new bike (its figure is the list remainder): 2 days of ฿300, a +20% season on the ฿500 bike, Remainder on day 1: ฿500 where the day is ฿600; Extend then ฿516.67. No rule says what Remainder charges in a season.
+
+### #198: a long rental's second swap in month 1, after a no-charge swap
+
+1. **Mark's rule (13 Dec 2026):** "keep the customer's discount" keeps the booking's discount for the rest of the booked month. A swap in month 1 reads its ratio from month 1's lines (a no-charge line skipped to the one before it), never from a later month re-issued at list. The later months stay re-issued at the new bike's list price (Mark, 1 Dec 2026), so Extend after them is at list.
+2. **The bug.** 40 days of the ฿300 bike at 10% off (฿270 a day), the discount kept: day 2, no charge to the ฿500 bike (month 2 re-issued for it at list), then Remainder to the ฿200 bike: the ratio came from the re-issued month 2 (100%), so the rest of month 1 was **฿200 a day: ฿5,800 → ฿5,220** for 29 days (month 1 of 31 days in the run); day-1 twin **฿6,000 → ฿5,400** for 30 days. Extend 1 day **฿200** before and after. The 3-day version stays **฿180** (a pin).
+3. **The fix (`swapFor()`).** After a no-charge or manual swap the ratio is read through `laterRatiosFor()` with only the lines that end by the swap's period end (`lastPeriodOf()`'s `bookedTo`). Extend and the dialog's later days read every line, as before.
+
+### Fable's review of PR 199 (same code)
+
+- **(a)** `lastDayTwinOf()` moved to `lib/order-change-rules.ts` (pure, exported; the move is its own commit) and answers null for a recorded start outside [the rental's start, the period's end): before the pickup `swapAmounts()` threw, at or after the period's end the twin's span was empty. Such a line is priced as before #196 (no twin). `swapFor()` never writes one there.
+- **(b)** A pin with "keep the customer's discount" **off**: 3 days at 10% off, day 3 Remainder to ฿500, then Remainder to ฿200: Extend 1 day **฿200**, the same on the day-2 twin. **A pin: it passed before the change.**
+- **(c)** Traced, no change: a staff price change isn't in `last_day_twin` or `last_day_ratio`, and no amount is wrong because of it. With a change on the rental, every reader carries the change and none reads those ratios (the swap turns keep-discount off; Extend, the dialog's later days and the late charge skip the ratio), and a last-day swap charges ฿0.
+
+### Tests and runs
+
+- **Committed red first** (`dda6ef9`, after the move `d0a4959`): unit, 3 red of 42 in `lib/order-change-rules-swap.test.ts` (a start before the rental, at the period's end, after it); database, 4 red of 110 in `tests/db/charge-rules-callers.test.ts` on the new stack (`expected 32400 to be 33000`, `64800 to be 66000`, `580000 to be 522000`, `600000 to be 540000`). **Pins, green before:** the booking's ฿972 of ฿1,080, Extend's own floor ฿330, the quantity-2 refusal, the 3-day ฿180, (b)'s ฿200. No existing expected amount changed.
+- **After the fix** (`fc7fa22`), on the new stack, one file at a time: `charge-rules-callers.test.ts` **110/110**, `order-changes.test.ts` **119/119**. Platform unit 91 files, 1,407; `npm test -w @mango/db` 56 files, 1,413; typecheck and lint, every workspace, clean. Not run locally: the Supabase stack, Playwright, the full database suites (CI).
+
 ## #196: two swaps on the last charged day (branch `platform/swap-196-last-day-double-swap`, 13 Dec 2026)
 
 Follow-up to #174 (PR 195, merged as `39012bd`). App code only, no migration. Opus build; an independent Fable review before merge (money code). Local only (new stack `mw-swap-196`, ports 56330 to 56339).
