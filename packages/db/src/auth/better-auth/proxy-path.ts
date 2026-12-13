@@ -6,8 +6,10 @@
  * database adapter (src/auth/proxy-imports.test.ts holds that).
  *
  *   - no session cookie: "signed-out";
- *   - the session cookie, signed with this app's secret, and a cookie cache
- *     of that same session, signed, not run out: "signed-in";
+ *   - the session cookie, its signature in the form better-call writes
+ *     (the signature itself is checked on Node, not here), and a cookie
+ *     cache of that same session, its signature verified with this app's
+ *     secret, not run out: "signed-in";
  *   - anything else (no cache, run out, any check failing, anything this
  *     can't read): "refresh". Fail closed (PR 188's lesson): a cookie that
  *     doesn't verify, or that this can't read, is never "signed in". The
