@@ -473,10 +473,11 @@ describe("the mw-refreshed marker bounds the refresh hop", () => {
   });
 
   it("the marker with no session cookie: still signed out", async () => {
-    for (const cookies of [
+    const cases: Record<string, string>[] = [
       { "mw-refreshed": "1" },
       { [`${PREFIX}.session_data`]: cacheCookie(), "mw-refreshed": "1" },
-    ]) {
+    ];
+    for (const cookies of cases) {
       const out = await check(request("/bsr/orders", cookies));
       expect(out.signedIn).toBe(false);
       expect(out.refresh).toBeNull();
