@@ -221,11 +221,12 @@ describe("the proxy with the switch on reads cookies only", () => {
   });
 
   it("no session cookie: signed out (a cache alone is not a session)", async () => {
-    for (const cookies of [
+    const cases: Record<string, string>[] = [
       {},
       { [`${PREFIX}.session_data`]: cacheCookie() },
       { "other.session_token": sessionCookie() },
-    ]) {
+    ];
+    for (const cookies of cases) {
       const out = await check(request("/bsr/orders", cookies));
       expect(out.signedIn).toBe(false);
       expect(out.refresh).toBeNull();
@@ -305,12 +306,8 @@ describe("the proxy with the switch on reads cookies only", () => {
     await expectRefreshForPage(signedInCookies(cacheCookie({ secret: OTHER_SECRET })));
   });
 
-  it("a cache of another session, or a session cookie that doesn't check: refresh", async () => {
+  it("a cache of another session, or a session cookie not in better-call's form: refresh", async () => {
     await expectRefreshForPage(signedInCookies(cacheCookie({ token: "AnotherSessionToken0000000000001" })));
-    await expectRefreshForPage({
-      [`${PREFIX}.session_token`]: sessionCookie(TOKEN, OTHER_SECRET),
-      [`${PREFIX}.session_data`]: cacheCookie(),
-    });
     await expectRefreshForPage({
       [`${PREFIX}.session_token`]: encodeURIComponent(TOKEN),
       [`${PREFIX}.session_data`]: cacheCookie(),

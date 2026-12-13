@@ -1,30 +1,58 @@
 import { createServerClient } from "@supabase/ssr";
-import type { NextRequest, NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "../env";
 import { onBetterAuth } from "./switch";
 
 /**
- * Sign-in in the apps' proxy.ts: refreshes the session cookie before a page
- * renders and says whether anyone is signed in. The check is local (the
- * token's signature against the cached signing keys, no call to Auth with
- * asymmetric keys). It is only an optimistic check: pages check again
- * (getSessionUser) and RLS guards the data.
+ * What the proxy's session check answers.
  *
- * `respond` makes the response to send when the visitor may stay (a next()
- * or a rewrite). It is called once, and again if the session was refreshed,
- * so the fresh response carries the request's new cookies; the new cookies
- * and the cache headers the refresh asks for are then set on it.
+ * `response` is the response to send when the visitor may stay. `signedIn`
+ * says whether to let the visitor through as signed in; it is only an
+ * optimistic check: pages check again (getSessionUser) and RLS guards the
+ * data.
+ *
+ * `refresh` (the switch on only, Neon step 5.8) is a redirect through
+ * /auth/refresh, given for a GET page navigation whose session cookie is
+ * there but whose cookie cache is missing, run out or doesn't check. A page
+ * that needs a signed-in user sends it instead of `response`; a public page
+ * ignores it. Otherwise null.
+ */
+export type ProxySession = {
+  response: NextResponse;
+  signedIn: boolean;
+  refresh: NextResponse | null;
+};
+
+/** Where the proxy sends a page whose cookie cache needs a refresh (on Node). */
+export const REFRESH_PATH = "/auth/refresh";
+
+/** The sign-in routes: with the switch on the proxy never reads a session there. */
+const authPaths = /^\/auth(\/|$)/;
+
+/**
+ * Sign-in in the apps' proxy.ts.
+ *
+ * The switch off (Supabase), unchanged: refreshes the session cookie before
+ * a page renders and says whether anyone is signed in. The check is local
+ * (the token's signature against the cached signing keys, no call to Auth
+ * with asymmetric keys). `respond` makes the response to send when the
+ * visitor may stay (a next() or a rewrite). It is called once, and again if
+ * the session was refreshed, so the fresh response carries the request's
+ * new cookies; the new cookies and the cache headers the refresh asks for
+ * are then set on it.
+ *
+ * The switch on (Better Auth; Neon step 5.8, Mark's option B): Netlify runs
+ * proxy.ts as an Edge Function on Deno, so this reads cookies only and
+ * never touches the database (better-auth/proxy-path.ts). It sets no
+ * cookie: the cache is refreshed by /auth/refresh, on Node. /auth/* is
+ * skipped entirely, no session read, so a sign-in route never carries a
+ * cookie the proxy wrote.
  */
 export async function refreshSession(
   request: NextRequest,
   respond: () => NextResponse,
-): Promise<{ response: NextResponse; signedIn: boolean }> {
-  // The switch on: Better Auth's check (loaded only then). Off: unchanged.
-  if (onBetterAuth())
-    return (await import("./better-auth/proxy-path")).refreshSession(
-      request,
-      respond,
-    );
+): Promise<ProxySession> {
+  if (onBetterAuth()) return betterAuthSession(request, respond);
   let response = respond();
 
   const supabase = createServerClient(supabaseUrl(), supabaseAnonKey(), {
@@ -47,5 +75,46 @@ export async function refreshSession(
   });
 
   const { data } = await supabase.auth.getClaims();
-  return { response, signedIn: !!data?.claims };
+  return { response, signedIn: !!data?.claims, refresh: null };
+}
+
+async function betterAuthSession(
+  request: NextRequest,
+  respond: () => NextResponse,
+): Promise<ProxySession> {
+  if (authPaths.test(request.nextUrl.pathname))
+    return { response: respond(), signedIn: false, refresh: null };
+  // Loaded only with the switch on (Better Auth's cookie helpers).
+  const { proxyVerdict } = await import("./better-auth/proxy-path");
+  const verdict = await proxyVerdict(request);
+  if (verdict === "signed-out")
+    return { response: respond(), signedIn: false, refresh: null };
+  if (verdict === "signed-in" || !isPageNavigation(request))
+    return { response: respond(), signedIn: true, refresh: null };
+  return { response: respond(), signedIn: true, refresh: refreshRedirect(request) };
+}
+
+/**
+ * A GET page navigation: not a Server Action, an RSC fetch or a router
+ * prefetch. Only these are sent through the refresh route; anything else
+ * passes through (the page checks the session again on Node).
+ */
+function isPageNavigation(request: NextRequest): boolean {
+  const h = request.headers;
+  return (
+    request.method === "GET" &&
+    !h.has("rsc") &&
+    !h.has("next-router-prefetch") &&
+    !h.has("next-action")
+  );
+}
+
+function refreshRedirect(request: NextRequest): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = REFRESH_PATH;
+  url.search = "";
+  url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+  const response = NextResponse.redirect(url);
+  response.headers.set("cache-control", "no-store");
+  return response;
 }

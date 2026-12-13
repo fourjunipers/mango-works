@@ -23,8 +23,11 @@ const DB = resolve(import.meta.dirname, "../..");
 const REPO = resolve(DB, "../..");
 const APPS = ["platform", "marketplace"] as const;
 
+// A type-only import or export ("import type …", "export type … from") is
+// erased by the compiler and bundles nothing, so it is not followed (brand.ts
+// names role-sync.ts's IsListed type that way).
 const IMPORTS =
-  /(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["']|require\s*\(\s*["']([^"']+)["']\s*\)/g;
+  /(?:import|export)\s(?!type\s)[^;]*?from\s*["']([^"']+)["']|import\s*\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["']|require\s*\(\s*["']([^"']+)["']\s*\)/g;
 
 const asPath = (p: string) => p.replace(/\\/g, "/").toLowerCase();
 
@@ -151,6 +154,12 @@ describe("nothing reachable from either app's proxy.ts touches the database", ()
     const route = reachable(join(DB, "src/auth/route.ts"));
     expect(route.files.has(REFUSED_FILES[0])).toBe(true);
     expect(route.packages.has("pg")).toBe(true);
+    // A type-only import is not followed (it is erased), a value import is.
+    const brand = reachable(join(DB, "src/auth/better-auth/brand.ts"));
+    expect(brand.files.has(asPath(join(DB, "src/auth/better-auth/role-sync.ts")))).toBe(false);
+    // role-sync.ts's own pg import is a type too; the registry's is a value.
+    expect(reachable(join(DB, "src/auth/better-auth/role-sync.ts")).packages.has("pg")).toBe(false);
+    expect(reachable(join(DB, "src/auth/better-auth/registry.ts")).packages.has("pg")).toBe(true);
     // better-auth's main entry reaches adapters: the walk of its files sees it.
     const main = betterAuthReach("better-auth");
     expect([...main.packages].some(isRefusedPackage) || [...main.files].some((f) => /[\\/]adapters?[\\/]/.test(f))).toBe(true);

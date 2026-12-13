@@ -84,8 +84,11 @@ async function withSession(
   respond: () => NextResponse,
   loginPath: string,
 ) {
-  const { response, signedIn } = await refreshSession(request, respond);
+  const { response, signedIn, refresh } = await refreshSession(request, respond);
 
+  // The switch on, a cookie cache to refresh: through /auth/refresh, on
+  // Node (this proxy runs on the Edge and reads cookies only; step 5.8).
+  if (refresh) return refresh;
   if (!signedIn) {
     const login = request.nextUrl.clone();
     login.pathname = loginPath;
