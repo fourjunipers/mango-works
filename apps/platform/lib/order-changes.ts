@@ -1902,8 +1902,15 @@ export async function swapFor(
           timeZone: ctx.timeZone,
           rules: ctx.rules,
           pricing: oldPricing,
-          priceBeforeDiscount: BigInt(
-            Math.max(current.season_total ?? current.amount, current.amount),
+          // The list price plus the season adjustment, as lastPeriodOf()
+          // reads it (season_total is the signed adjustment, not the price
+          // after it). Until 13 Dec 2026 this read max(season_total, amount),
+          // so a discounted line read as 0% off (issue 174, Mark). Never
+          // below what was charged (a line priced up reads as 0% off).
+          priceBeforeDiscount: ((before) => (before > charged ? before : charged))(
+            current.list_price === null
+              ? charged
+              : BigInt(current.list_price) + BigInt(current.season_total ?? 0),
           ),
           charged,
         }
