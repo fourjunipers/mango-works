@@ -23,7 +23,8 @@ function cli(args: string[], env: Record<string, string> = {}) {
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
-describe("the command line", () => {
+// 60 s, above the child's own 30 s: a slow start of Node passes, and a hung child is reported by spawnSync's limit.
+describe("the command line", { timeout: 60_000 }, () => {
   it("with no target: refused, with the usage", () => {
     const r = cli([]);
     expect(r.code).toBe(2);
