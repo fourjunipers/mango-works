@@ -1173,7 +1173,7 @@ describe("issue 152: added and late days after a swap", () => {
     // Enough units for every booking below at once (they all run now).
     old = await perDay(300, 60);
     dear = await perDay(500, 50);
-    cheap = await perDay(200, 12);
+    cheap = await perDay(200, 20);
     samePrice = await vehicle(shop, 4);
     const tiered = await db("owner").rpc("save_product_pricing", {
       p_product_id: samePrice.id,
@@ -1771,6 +1771,72 @@ describe("issue 152: added and late days after a swap", () => {
         await swapSettings();
       }
     });
+  });
+
+  // Issue 196 (follow-up to #174): two swaps to different products on the
+  // last charged day. Mark's rule (13 Dec 2026): a last-day swap carries the
+  // customer's discount exactly as a swap one day earlier with the same
+  // option would, so the day-3 chain costs what the same two swaps on day 2
+  // cost. A 3-day ฿300 booking at 10% off (฿270 a day), the discount kept:
+  // the first swap to the ฿500 bike, the second to the ฿200 bike.
+  describe("issue 196: two swaps on the last charged day", () => {
+    const firstOnDay = (day: 2 | 3, option: "remainder" | "prorated" | "no_charge") =>
+      swappedTo(dear.id, option, {
+        days: 3,
+        start: new Date(Date.now() - (day - 1) * DAY - HOUR),
+        discountBp: 1000,
+      });
+
+    async function thenToCheap(
+      first: Awaited<ReturnType<typeof swappedTo>>,
+      option: "remainder" | "prorated" | "no_charge",
+    ) {
+      const when = nowSent();
+      const built = await swapFor(await ctxOf(first.o.orderId, "owner"), first.o.rentalIds[0], when, {
+        unitId: freeUnit(cheap.id, when, first.end),
+        option,
+        leftover: "credit",
+        repair: false,
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const answer = await call(
+        "swap_rental_unit",
+        { p_order_id: first.o.orderId, p_rental_id: first.o.rentalIds[0], p_request: built.request },
+        "owner",
+      );
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      return built.preview;
+    }
+
+    for (const [first, second, amount] of [
+      ["remainder", "remainder", 180],
+      ["remainder", "prorated", 150],
+      ["no_charge", "remainder", 180],
+      ["remainder", "no_charge", 450],
+    ] as const) {
+      it(`day 3: ${first} to ฿500, then ${second} to ฿200: Extend 1 day and a day late ฿${amount}, the dialog too, as on the day-2 twin`, async () => {
+        await swapSettings({ swap_keep_discount: true });
+        try {
+          const last = await firstOnDay(3, first);
+          expect(last.preview.lastChargedDay).toBe(true);
+          const lastSecond = await thenToCheap(last, second);
+          expect(lastSecond.lastChargedDay).toBe(true);
+          expect(lastSecond.total).toBe(0);
+          expect(lastSecond.laterDays?.find((d) => d.option === second)?.day).toBe(thb(amount));
+          expect(await addedDay(last.o, last.end)).toBe(thb(amount));
+          expect(await lateDay(last.o, last.end)).toBe(thb(amount));
+          // The day-2 twin (a pin: the same two swaps one day earlier).
+          const twin = await firstOnDay(2, first);
+          expect(twin.preview.lastChargedDay).toBeUndefined();
+          const twinSecond = await thenToCheap(twin, second);
+          expect(twinSecond.lastChargedDay).toBeUndefined();
+          expect(await addedDay(twin.o, twin.end)).toBe(thb(amount));
+          expect(await lateDay(twin.o, twin.end)).toBe(thb(amount));
+        } finally {
+          await swapSettings();
+        }
+      });
+    }
   });
 
   // Issue 175: two manual swaps in a row, the first one's line at ฿0. The
