@@ -8,7 +8,15 @@
  * Amounts are THB minor units.
  */
 import { describe, expect, it } from "vitest";
-import { laterDayOff, laterProductOf, type SwapStep } from "./order-change-rules";
+import {
+  laterDayOff,
+  laterProductOf,
+  lastDaySwapChoices,
+  lastDaySwapRatio,
+  swapKindOf,
+  swapNewCharged,
+  type SwapStep,
+} from "./order-change-rules";
 
 const thb = (baht: number) => BigInt(baht * 100);
 /** A day of a bike with no season: list and season price the same. */
@@ -155,5 +163,116 @@ describe("laterProductOf: the product later days are priced by", () => {
     ]);
     expect(got.productId).toBe("c");
     expect([...got.manual]).toEqual([["c2", "a"]]);
+  });
+});
+
+// Issue 174 (Mark, 11 and 13 Dec 2026, decision B): a swap on the last
+// charged day (nothing left to charge) is no longer "same price": the usual
+// options, Manual left out, ฿0 now under each.
+describe("swapKindOf: same price, the last charged day, or priced", () => {
+  it("another product, nothing left to charge on either bike: the last charged day", () => {
+    expect(swapKindOf({ oldRest: BigInt(0), newRest: BigInt(0), sameProduct: false })).toBe("last_charged_day");
+  });
+
+  it("another unit of the same product, nothing left to charge: same price, as before", () => {
+    expect(swapKindOf({ oldRest: BigInt(0), newRest: BigInt(0), sameProduct: true })).toBe("same_price");
+  });
+
+  it("the rest the same and above ฿0 (days left): same price, as before", () => {
+    expect(swapKindOf({ oldRest: thb(600), newRest: thb(600), sameProduct: false })).toBe("same_price");
+  });
+
+  it("the rest differs: priced, as before", () => {
+    expect(swapKindOf({ oldRest: thb(300), newRest: thb(500), sameProduct: false })).toBe("priced");
+  });
+});
+
+describe("lastDaySwapChoices: the options offered on the last charged day", () => {
+  const all = ["remainder", "prorated", "no_charge", "manual"] as const;
+
+  it("Manual left out; the shop's default pre-selected", () => {
+    expect(lastDaySwapChoices(all, "remainder")).toEqual({
+      options: ["remainder", "prorated", "no_charge"],
+      option: "remainder",
+    });
+    expect(lastDaySwapChoices(all, "prorated")!.option).toBe("prorated");
+    expect(lastDaySwapChoices(all, "no_charge")!.option).toBe("no_charge");
+  });
+
+  it("a shop whose default is Manual: Remainder pre-selected, by name", () => {
+    expect(lastDaySwapChoices(["no_charge", "remainder", "manual"], "manual")).toEqual({
+      options: ["no_charge", "remainder"],
+      option: "remainder",
+    });
+  });
+
+  it("Manual by default and Remainder not allowed: the first option left", () => {
+    expect(lastDaySwapChoices(["no_charge", "prorated", "manual"], "manual")).toEqual({
+      options: ["no_charge", "prorated"],
+      option: "no_charge",
+    });
+  });
+
+  it("nothing but Manual offered (a shop allowing only Manual, or a member without the price permission): no choice, so a same-price swap", () => {
+    expect(lastDaySwapChoices(["manual"], "manual")).toBeNull();
+    expect(lastDaySwapChoices([], "remainder")).toBeNull();
+  });
+
+  it("฿0 now under each option offered: nothing unused, nothing left to charge", () => {
+    const nothing = {
+      unusedCharged: BigInt(0),
+      remainder: { keepDiscount: { newCharged: BigInt(0) }, fullPrice: { newCharged: BigInt(0) } },
+      proratedDifference: { amount: BigInt(0) },
+    } as Parameters<typeof swapNewCharged>[0];
+    for (const option of lastDaySwapChoices(all, "remainder")!.options)
+      for (const keep of [true, false]) expect(swapNewCharged(nothing, option, keep)).toBe(BigInt(0));
+  });
+});
+
+// Issue 174, Mark, 13 Dec 2026: a last-day swap carries the customer's
+// discount exactly as a swap one day earlier with the same option would. The
+// amounts are that earlier swap's (swapAmounts()): a 3-day ฿300 booking at
+// 10% off, swapped with one day left to the ฿500 bike: ฿270 unused, the new
+// day ฿450 at the customer's discount or ฿500 at list, the prorated
+// difference (฿1,500 − ฿900) × 1/3 = ฿200.
+describe("lastDaySwapRatio: the ratio a last-day swap's ฿0 line carries", () => {
+  const earlier = {
+    unusedCharged: thb(270),
+    remainder: { keepDiscount: { newCharged: thb(450) }, fullPrice: { newCharged: thb(500) } },
+    proratedDifference: { amount: thb(200) },
+  } as Parameters<typeof lastDaySwapRatio>[0];
+
+  it("Remainder, the discount kept: ฿450 of ฿500 (a later ฿500 day is ฿450)", () => {
+    expect(lastDaySwapRatio(earlier, "remainder", true, thb(500))).toEqual(ratio(450, 500));
+  });
+
+  it("Remainder, the discount not kept: ฿500 of ฿500 (a later day at list)", () => {
+    expect(lastDaySwapRatio(earlier, "remainder", false, thb(500))).toEqual(ratio(500, 500));
+  });
+
+  it("Prorated: ฿270 + ฿200 = ฿470 of ฿500, whatever the keep setting", () => {
+    expect(lastDaySwapRatio(earlier, "prorated", true, thb(500))).toEqual(ratio(470, 500));
+    expect(lastDaySwapRatio(earlier, "prorated", false, thb(500))).toEqual(ratio(470, 500));
+  });
+
+  it("never above the new day's price; nothing for No charge or Manual, or a day priced ฿0", () => {
+    expect(lastDaySwapRatio(earlier, "remainder", false, thb(400))).toEqual(ratio(400, 400));
+    expect(lastDaySwapRatio(earlier, "no_charge", true, thb(500))).toBeNull();
+    expect(lastDaySwapRatio(earlier, "manual", true, thb(500))).toBeNull();
+    expect(lastDaySwapRatio(earlier, "remainder", true, BigInt(0))).toBeNull();
+  });
+
+  it("nothing when the option's figure is ฿0 (review of PR 195, Medium 2): a ฿0 line carries no ratio, as the day-earlier twin's", () => {
+    const free = {
+      unusedCharged: BigInt(0),
+      remainder: { keepDiscount: { newCharged: BigInt(0) }, fullPrice: { newCharged: thb(500) } },
+      proratedDifference: { amount: -thb(100) },
+    } as Parameters<typeof lastDaySwapRatio>[0];
+    // A 100%-off booking, Remainder with the discount kept: ฿0.
+    expect(lastDaySwapRatio(free, "remainder", true, thb(500))).toBeNull();
+    // Not kept: ฿500 of ฿500, as before.
+    expect(lastDaySwapRatio(free, "remainder", false, thb(500))).toEqual(ratio(500, 500));
+    // Prorated to a cheaper bike: ฿0 − ฿100 clamps to ฿0.
+    expect(lastDaySwapRatio(free, "prorated", true, thb(200))).toBeNull();
   });
 });

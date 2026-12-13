@@ -447,6 +447,114 @@ test("a swap offers 'Manual amount' to staff only with 'Change a price' on", asy
   }
 });
 
+// Issue 174 (Mark, 11 and 13 Dec 2026): a swap on the last charged day (a
+// 1-day rental swapped minutes after its pickup, nothing left to charge)
+// offers Remainder, Prorated and No charge, Manual left out; a shop whose
+// default is Manual sees Remainder pre-selected; the dialog says what a
+// later day costs under each. Nothing is swapped: the order is given back.
+test("a swap on the last charged day: Manual left out, Remainder pre-selected for a Manual default, later days shown", async ({
+  page,
+}, info) => {
+  test.skip(isPhone(info.project.name), "one width is enough");
+  test.setTimeout(4 * 60_000);
+  // The Manual test's bikes and locks: its permission and this test's
+  // default are shop settings, set back at the end.
+  const release = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-staff-permissions-bsr.lock"),
+  );
+  const releaseStep = await acquireFileLock(
+    join(tmpdir(), "mango-e2e-time-step-bsr.lock"),
+  );
+  const owner = await ownerClient(demo.bsrOwner, BSR);
+  const swapDefault = async (option: string) => {
+    const { data, error } = await owner.db.rpc("save_order_settings", {
+      p_tenant_id: owner.tenantId,
+      p_settings: {
+        swap_options: ["remainder", "prorated", "no_charge", "manual"],
+        swap_default: option,
+      },
+    });
+    if (error) throw error;
+    if (!(data as { ok: boolean }).ok) throw new Error(JSON.stringify(data));
+  };
+  let url: string | undefined;
+  try {
+    const nx = {
+      name: "Honda NX500",
+      search: "Honda NX500",
+      plates: ["DEMO-017", "DEMO-018"],
+      perDay: 600,
+    };
+    const cb = {
+      name: "Honda CB500X (2022-2023)",
+      search: "Honda CB500X",
+      plates: ["DEMO-019"],
+      perDay: 900,
+    };
+    const from = bangkokNow(15);
+    const to = { date: dayAfter(from.date, 1), time: from.time };
+    // One bike of each model free for the day: the booked one and the one to swap to.
+    const freeOf = async (model: typeof nx) => {
+      try {
+        return (await freeBike(model.plates, from, to)).plate;
+      } catch {
+        return null;
+      }
+    };
+    const nxPlate = await freeOf(nx);
+    const cbPlate = await freeOf(cb);
+    if (!nxPlate || !cbPlate)
+      throw new Error(
+        "needs a free Honda NX500 and a free Honda CB500X for the day",
+      );
+    await price(nx.name, nx.perDay);
+    await price(cb.name, cb.perDay);
+    await swapDefault("manual");
+    await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
+    url = await reserve(page, nx.search, nxPlate, from, to, who("LastDay"));
+    await pickUp(page);
+
+    await page.getByRole("button", { name: "Swap vehicle" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog
+      .locator("label")
+      .filter({ hasText: cbPlate })
+      .getByRole("radio")
+      .check();
+    await expect(dialog.getByTestId("swap-last-day")).toBeVisible();
+    const choice = dialog.getByLabel("How the new vehicle is charged");
+    await expect(choice).toHaveValue("remainder");
+    expect(await choice.locator("option").allTextContents()).toEqual([
+      "Remainder of the period",
+      "Prorated difference",
+      "No extra charge",
+    ]);
+    await expect(dialog.getByLabel("Extra the customer pays")).toHaveCount(0);
+    await expect(dialog.getByTestId("swap-later-day-remainder")).toContainText(
+      "900",
+    );
+    await expect(dialog.getByTestId("swap-later-day-prorated")).toContainText(
+      "900",
+    );
+    await expect(dialog.getByTestId("swap-later-day-no_charge")).toContainText(
+      "600",
+    );
+    // Another option chosen stays chosen.
+    await choice.selectOption("no_charge");
+    await expect(choice).toHaveValue("no_charge");
+    await expect(dialog.getByTestId("swap-last-day")).toBeVisible();
+    await dialog.getByRole("button", { name: "Back" }).click();
+  } finally {
+    try {
+      await swapDefault("remainder");
+      await giveBack([url]);
+    } finally {
+      releaseStep();
+      release();
+    }
+  }
+});
+
 test("the order list: search by plate, phone and number, filters and paging links", async ({
   page,
 }, info) => {

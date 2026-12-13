@@ -2678,7 +2678,10 @@
       "depositHigher": "The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here.",
       "depositLower": "The new vehicle's deposit is {amount} lower. Nothing is moved.",
       "confirm": "Swap",
-      "samePrice": "Same price: only the vehicle changes. Nothing is charged or credited."
+      "samePrice": "Same price: only the vehicle changes. Nothing is charged or credited.",
+      "lastChargedDay": "Nothing is left to charge on this rental: the swap costs nothing now, whichever option you choose. The option sets what later days cost.",
+      "laterDays": "A later day for the vehicle (Extend, or a day late):",
+      "laterDay": "{option}: {amount} a day"
     },
     "early": {
       "title": "Return {name} early",

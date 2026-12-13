@@ -172,6 +172,77 @@ export function swapChoicesFor(
 }
 
 /**
+ * What a swap is, from both bikes priced plain from the swap to the rental's
+ * end (swapFor(), answered before anything else is priced):
+ *  - `same_price`: the rest costs the same on both (decision 3, Mark, 4 Dec
+ *    2026), only the vehicle changes and no charge is written. Another unit
+ *    of the same product is always this, whatever is left;
+ *  - `last_charged_day`: another product with nothing left to charge on
+ *    either bike (issue 174, Mark, 11 Dec 2026, decision B): priced as any
+ *    swap, ฿0 now, so its ฿0 swap charge records the option later days are
+ *    priced by (laterProductOf());
+ *  - `priced`: any other swap.
+ */
+export function swapKindOf(rest: {
+  oldRest: bigint;
+  newRest: bigint;
+  sameProduct: boolean;
+}): "same_price" | "last_charged_day" | "priced" {
+  if (rest.oldRest !== rest.newRest) return "priced";
+  return rest.oldRest === ZERO && !rest.sameProduct ? "last_charged_day" : "same_price";
+}
+
+/**
+ * The options a swap on the last charged day offers (issue 174, Mark, 13
+ * Dec 2026): the member's own (swapChoicesFor()) with "manual" left out,
+ * since nothing is left to charge and a manual swap there would price later
+ * days as "remainder" does. `chosen` stays when offered; "manual" (the
+ * shop's default, say) becomes "remainder" by name, else the first left.
+ * Null when nothing is left (a shop offering only Manual, or a member
+ * offered only Manual): there is no choice to make, so the swap is the
+ * same-price swap it was before issue 174 (the coordinator's read of PR 195).
+ */
+export function lastDaySwapChoices(
+  options: readonly SwapOption[],
+  chosen: SwapOption,
+): { options: SwapOption[]; option: SwapOption } | null {
+  const left: SwapOption[] = options.filter((o) => o !== "manual");
+  if (left.length === 0) return null;
+  const option = left.includes(chosen)
+    ? chosen
+    : left.includes("remainder")
+      ? "remainder"
+      : left[0];
+  return { options: left, option };
+}
+
+/**
+ * The ratio a last-day swap's ฿0 line carries to later days (issue 174,
+ * Mark, 13 Dec 2026: the customer's discount exactly as a swap one day
+ * earlier with the same option would carry it). `earlier` is that earlier
+ * swap's amounts (swapAmounts()) and `newDay` its new period's price after
+ * seasons and before any discount: the earlier swap's line would be charged
+ * the option's figure, never above `newDay` (swapFor() brings the line to it
+ * by a discount, never a surcharge), so the ratio is that figure of
+ * `newDay`. Null for "no_charge" (its line is skipped: the line before it
+ * gives the ratio), for "manual" (not offered on the last day), for a new
+ * period priced ฿0 (nothing to carry), and for a figure of ฿0 (review of
+ * PR 195): the day-earlier twin's line is then ฿0, and a ฿0 line carries
+ * nothing (lastPeriodOf()), so later days are at full price there too.
+ */
+export function lastDaySwapRatio(
+  earlier: Pick<SwapAmounts, "unusedCharged" | "remainder" | "proratedDifference">,
+  option: SwapOption,
+  keepDiscount: boolean,
+  newDay: bigint,
+): PeriodAmounts | null {
+  if (option === "no_charge" || option === "manual" || newDay <= ZERO) return null;
+  const figure = swapNewCharged(earlier, option, keepDiscount);
+  if (figure <= ZERO) return null;
+  return { priceBeforeDiscount: newDay, charged: figure < newDay ? figure : newDay };
+}
+
+/**
  * What the new bike's period is charged before the old bike's unused part
  * is set against it (settleSwap): "remainder" the new bike's remainder (at
  * the customer's discount when the shop keeps it), "prorated" the unused
