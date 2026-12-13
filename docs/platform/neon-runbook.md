@@ -1,6 +1,6 @@
 # Neon move: sign-in and key runbook
 
-What to do by hand for sign-in (Better Auth) and the key the Data API trusts, per environment. Written at step 4.7 (`neon-move-plan.md` §8b.9 row 4.7), 12 Dec 2026. The design and its reasons are in `neon-move-plan.md` §8b, above all §8b.7 and §8b.11; this file is the steps.
+What to do by hand for sign-in (Better Auth) and the key the Data API trusts, per environment. Written at step 4.7 (`neon-move-plan.md` §8b.9 row 4.7), 12 Dec 2026. **Step 5.7 (13 Dec 2026) added the data path**: section 3's data-path table, the open line in 5.6, and section 12 (the one switch, the 8-second line, where live is checked after a publish). The design and its reasons are in `neon-move-plan.md` §8b, above all §8b.7 and §8b.11; this file is the steps.
 
 **Nothing here is done yet on staging or live.** Until stage 8, every site runs with the switch off (`NEXT_PUBLIC_MW_SIGN_IN` unset), on Supabase.
 
@@ -52,7 +52,7 @@ Every value lives only in that site's Netlify environment variables, in the cont
 | `NEXT_PUBLIC_MW_SIGN_IN` | no | `better-auth`. Unset until stage 8 |
 | `MW_JWT_PRIVATE_KEY` | **yes** | The private line that `new-key-pair.mts` printed for this environment (section 4). **The same on both sites of one environment** |
 | `MW_JWKS` | no | A JSON object: `"version"` is `"v1"`, and `"keys"` is a list holding the public line that `new-key-pair.mts` printed (section 4). The same on both sites. With the switch on, a build without it is refused |
-| `MW_DATA_API_URL` | no | The Neon branch's Data API address, ending `/rest/v1` (Neon Console → the branch → Data API) |
+| `MW_DATA_API_URL` | no | The Neon branch's Data API address, ending `/rest/v1` (Neon Console → the branch → Data API). Read on the server only (no `NEXT_PUBLIC_` name). The data path's one new variable (stage 5): see the table below |
 | `MW_BETTER_AUTH_SECRET` | **yes** | 32 random bytes as hex, **different on each site**. Changing it signs that site's users out |
 | `MW_BETTER_AUTH_DATABASE_URL` | **yes** | The branch's **pooled** address for the role `better_auth_login` (section 8) |
 | `MW_SITE_URL` | no | The site's address from section 1 |
@@ -64,6 +64,16 @@ Every value lives only in that site's Netlify environment variables, in the cont
 | `NEXT_PUBLIC_AUTH_PROVIDERS` | no | `line,google`. List only providers whose pair is set |
 | `ADMIN_EMAILS` | no | Moto Mangos only, as today |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | key: yes | As today. Photo uploads and photo addresses still read them until stage 6 |
+| `MW_DIRECT_DATABASE_URL` | **yes** | **Never set in a site, in any context.** The direct (pooled) owner address is for scripts only (`@mango/db/direct`: the seed, the copy, the cutover checks, the smoke runner), from an env file on the machine that runs them, never committed |
+
+**The data path's variables, per environment** (stage 5). With the switch on, a site reaches Neon's Data API with tokens it signs itself: the signing key is the one it already has from stage 4 (sign-in and the data path use the same key and the same `kid`), and the only new variable is the API's address. Nothing else: no database address, no service key.
+
+| Environment | `MW_DATA_API_URL` | Signing key (`MW_JWT_PRIVATE_KEY`, `MW_JWKS`) | Direct address |
+| --- | --- | --- | --- |
+| **Local** (`npm run dev`) | The stack's proxy, `http://127.0.0.1:` + `MW_STACK_PROXY_PORT` + `/rest/v1`, in each app's `.env.local` | The stack's key A (`packages/db/stack/.env`, made by `make-keys.mts`) and its public set | Only in a script's own env file (the stack's superuser address) |
+| **Local built-app tests** | Set by the harness (`dataPathEnv()`, `packages/db/testing`) | Set by the harness: the stack's key A | Not used by the apps |
+| **Staging** (branch `neon-staging`) | Staging's Neon branch's Data API, a branch value for `neon-staging` on both sites | Staging's key from section 4, the same on both sites | **Never on a site.** Scripts only, from an env file |
+| **Live** (Production context) | Live's Neon branch's Data API, on both sites | Live's key from section 4, the same on both sites | **Never on a site.** Scripts only, from an env file |
 
 **Contexts:**
 
@@ -116,10 +126,11 @@ Then close the terminal. No AI session, laptop file, CI job or GitHub secret eve
 5. **Every deploy of a rotation is started with the build hook or "Clear cache and deploy site", never a plain "Deploy site".**
    - Changing a variable starts no build.
    - A plain "Deploy site" can skip the build through the ignore script and leave the old files live (§8b.11).
-6. **Proxy runtime: open, to prove before 5.7.**
+6. **Proxy runtime.**
    - With the switch on, each app's `proxy.ts` asks Better Auth for the session, and Better Auth opens a `pg` connection when the cookie cache has run out.
    - Netlify runs Next's proxy through an Edge Function, and nothing documented says whether a `pg` connection works there.
    - One branch deploy with the switch on settles it: the steps are in PR 188's report, and PROGRESS records the result.
+   - > **OPEN (4.7 open (b)): Does Netlify run `proxy.ts` (with `pg`) on Node? Not yet proved.** The coordinator runs this check separately from PR 5.7; its result replaces this line before that PR merges.
 
 ## 6. Registering the key files with Neon
 
@@ -309,6 +320,26 @@ Each one is read back and ticked in PROGRESS before stage 8 switches a site:
 - Each LINE channel's email permission is granted (section 10).
 - Each Google live client's brand is verified (section 10).
 - The proxy-runtime check (section 5.6) has passed.
+- The smoke checks pass on that environment's Neon branch (`npm run test:smoke -w @mango/db`, section 12.3), with the three timeout readings at 8 s.
+
+## 12. The data path (stage 5)
+
+### 12.1 One switch
+
+**`NEXT_PUBLIC_MW_SIGN_IN` moves sign-in and the data path together on a site** (Q1, decided (a)): `better-auth` means Better Auth's sign-in and the Neon Data API, unset or `supabase` means Supabase's for both. There is no second switch, and a site never runs one side of each. **Rolling a site back is that one value**: set it back to unset (or `supabase`) in the site's context and deploy with "Clear cache and deploy site" (section 5.5); nothing else changes. Any other value is refused by the switch's reader, never read as either side.
+
+### 12.2 The 8-second line
+
+**On Neon every Data API request runs with the login role's statement timeout, 8 s, whatever role its token names, and we cannot change it** (spike point 6; role-level settings are ignored, CLAUDE.md). The booking functions' 6-second lock timeout stays under it **only because Neon's default equals Supabase's** (8 s): a lock wait gives up with `55P03` and the app answers "try again" before the API would cut the statement off.
+
+The smoke checks read it on every run: `timeout_anon`, `timeout_authenticated` and `timeout_service_role` each pass only on exactly `8s`. **If Neon's default ever changes, any of those three failing stops a publish, or the cutover, until the lock rules (CLAUDE.md, "Lock order") have been looked at again.** Do not lengthen or shorten a function's `lock_timeout` to fit a new default without that review.
+
+### 12.3 Where live is checked after a publish
+
+- **The platform: `/admin/checks`** (platform admins only; anyone else gets "not found"). After every publish of a site with the switch on, open it on live and press **Run the checks**: the six live-safe checks run from the site's own server against its own Data API (no token answers 401; a signed-out read; the 8-second timeout as each of the three roles; a price writer refused `42501` with your own token). Nothing is written. Every line must say **Pass**. The page also shows the `kid` the site signs with.
+- **Moto Mangos: `/admin`** (its admins only) shows the `kid` it signs with. It runs no checks: the platform's page covers the shared Data API.
+- **After a key rotation** (section 9), read the `kid` on both pages before the old entries are deleted: both must show the new one.
+- **On a Neon branch** (staging, or a throwaway one), the smoke runner (`npm run test:smoke -w @mango/db`, with that branch's own env file at the repo root as `.env.smoke`) runs the same six checks and, on a throwaway branch with a `smoke…` kid and only when all six passed in the same run, the four row checks and the held lock. It refuses live outright (`packages/db/smoke/target.mts`). **Live's and staging's Neon endpoint ids go into its marker lists once those projects exist.**
 
 ## Open questions (for Mark)
 
