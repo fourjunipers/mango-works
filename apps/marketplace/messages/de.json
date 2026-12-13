@@ -16,7 +16,7 @@
     "apple": "Weiter mit Apple",
     "errorSignin": "Die Anmeldung wurde nicht abgeschlossen. Bitte versuche es erneut.",
     "errorLink": "Dieser Anmeldelink ist ungültig oder abgelaufen. Fordere unten einen neuen an.",
-    "errorEmailChange": "Dieser Link zur E-Mail-Änderung funktioniert nur auf dem Gerät, auf dem du bei dem Konto angemeldet bist, das die Änderung angefordert hat. Öffne ihn dort oder fordere die Änderung erneut an.",
+    "errorEmailChange": "Dieser E-Mail-Link kann nicht verwendet werden. Möglicherweise ist er abgelaufen oder wurde verändert, oder er funktioniert nur auf dem Gerät, das bei dem Konto angemeldet ist, für das er bestimmt ist. Öffne ihn dort oder fordere einen neuen Link an.",
     "sent": "Wir haben dir einen Anmeldelink per E-Mail geschickt. Er funktioniert einmal und läuft nach 1 Stunde ab.",
     "email": "E-Mail",
     "send": "Anmeldelink per E-Mail senden",
