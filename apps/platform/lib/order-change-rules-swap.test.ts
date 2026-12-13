@@ -261,4 +261,18 @@ describe("lastDaySwapRatio: the ratio a last-day swap's ฿0 line carries", () =
     expect(lastDaySwapRatio(earlier, "manual", true, thb(500))).toBeNull();
     expect(lastDaySwapRatio(earlier, "remainder", true, BigInt(0))).toBeNull();
   });
+
+  it("nothing when the option's figure is ฿0 (review of PR 195, Medium 2): a ฿0 line carries no ratio, as the day-earlier twin's", () => {
+    const free = {
+      unusedCharged: BigInt(0),
+      remainder: { keepDiscount: { newCharged: BigInt(0) }, fullPrice: { newCharged: thb(500) } },
+      proratedDifference: { amount: -thb(100) },
+    } as Parameters<typeof lastDaySwapRatio>[0];
+    // A 100%-off booking, Remainder with the discount kept: ฿0.
+    expect(lastDaySwapRatio(free, "remainder", true, thb(500))).toBeNull();
+    // Not kept: ฿500 of ฿500, as before.
+    expect(lastDaySwapRatio(free, "remainder", false, thb(500))).toEqual(ratio(500, 500));
+    // Prorated to a cheaper bike: ฿0 − ฿100 clamps to ฿0.
+    expect(lastDaySwapRatio(free, "prorated", true, thb(200))).toBeNull();
+  });
 });

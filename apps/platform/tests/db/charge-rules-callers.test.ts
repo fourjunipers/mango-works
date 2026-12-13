@@ -1171,9 +1171,9 @@ describe("issue 152: added and late days after a swap", () => {
 
   beforeAll(async () => {
     // Enough units for every booking below at once (they all run now).
-    old = await perDay(300, 48);
-    dear = await perDay(500, 42);
-    cheap = await perDay(200, 6);
+    old = await perDay(300, 60);
+    dear = await perDay(500, 50);
+    cheap = await perDay(200, 12);
     samePrice = await vehicle(shop, 4);
     const tiered = await db("owner").rpc("save_product_pricing", {
       p_product_id: samePrice.id,
@@ -1651,6 +1651,122 @@ describe("issue 152: added and late days after a swap", () => {
         ]);
         expect(await addedDay(last.o, last.end)).toBe(thb(270));
         expect(await lateDay(last.o, last.end)).toBe(thb(270));
+      } finally {
+        await swapSettings();
+      }
+    });
+
+    // Review of PR 195 at 7b160f8, Low: the 1-day branch (a day earlier is
+    // the period's start), with a discount.
+    for (const [option, amount] of [
+      ["remainder", 450],
+      ["prorated", 470],
+    ] as const) {
+      it(`a 1-day ฿270 booking (10% off) swapped to ฿500 on its only day by ${option}, discount kept: Extend 1 day and a day late ฿${amount}, the dialog too`, async () => {
+        await swapSettings({ swap_keep_discount: true });
+        try {
+          const one = await swappedTo(dear.id, option, { days: 1, discountBp: 1000 });
+          expect(one.preview.lastChargedDay).toBe(true);
+          expect(one.preview.total).toBe(0);
+          expect(one.preview.laterDays?.find((d) => d.option === option)?.day).toBe(thb(amount));
+          expect(await addedDay(one.o, one.end)).toBe(thb(amount));
+          expect(await lateDay(one.o, one.end)).toBe(thb(amount));
+        } finally {
+          await swapSettings();
+        }
+      });
+    }
+  });
+
+  // Review of PR 195 at 7b160f8, Medium 2: a last-day swap whose option
+  // comes to ฿0 a day earlier carries no ratio (a ฿0 line carries nothing),
+  // as its day-earlier twin's ฿0 line carries nothing: later days at full.
+  describe("issue 174: a last-day swap whose figure is ฿0", () => {
+    const freeOnDay = (day: 2 | 3, to: string, option: "remainder" | "prorated") =>
+      swappedTo(to, option, {
+        days: 3,
+        start: new Date(Date.now() - (day - 1) * DAY - HOUR),
+        discountBp: 10000,
+      });
+
+    for (const [option, to, amount] of [
+      ["remainder", "dear", 500],
+      ["prorated", "cheap", 200],
+    ] as const) {
+      it(`a 100%-off booking swapped by ${option} to the ฿${amount} bike, discount kept: Extend 1 day ฿${amount} on the last day, as on the day-2 twin`, async () => {
+        await swapSettings({ swap_keep_discount: true });
+        try {
+          const id = to === "dear" ? dear.id : cheap.id;
+          const last = await freeOnDay(3, id, option);
+          expect(last.preview.lastChargedDay).toBe(true);
+          expect(last.preview.laterDays?.find((d) => d.option === option)?.day).toBe(thb(amount));
+          expect(await addedDay(last.o, last.end)).toBe(thb(amount));
+          const twin = await freeOnDay(2, id, option);
+          expect(twin.preview.lastChargedDay).toBeUndefined();
+          expect(await addedDay(twin.o, twin.end)).toBe(thb(amount));
+        } finally {
+          await swapSettings();
+        }
+      });
+    }
+  });
+
+  // Review of PR 195 at 7b160f8, Medium 1: a second swap's "keep the
+  // discount" reads the ratio as lastPeriodOf() does (issue 152): a
+  // no-charge swap's line skipped (it holds the old bike's unused part, not
+  // a discount), a manual one floored. swap_keep_discount is true by default.
+  describe("issue 174: a Remainder swap after a first swap, the discount kept", () => {
+    async function thenRemainderToCheap(first: Awaited<ReturnType<typeof swappedTo>>) {
+      const when = nowSent();
+      const built = await swapFor(await ctxOf(first.o.orderId, "owner"), first.o.rentalIds[0], when, {
+        unitId: freeUnit(cheap.id, when, first.end),
+        option: "remainder",
+        leftover: "credit",
+        repair: false,
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const answer = await call(
+        "swap_rental_unit",
+        { p_order_id: first.o.orderId, p_rental_id: first.o.rentalIds[0], p_request: built.request },
+        "owner",
+      );
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      return Number(
+        run(
+          `select l.amount from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${first.o.orderId}' and c.kind = 'swap' and l.kind = 'period' and l.period_start = '${when.toISOString()}';`,
+        ),
+      );
+    }
+
+    it("฿300 for 3 days, a no-charge swap to ฿500 on day 1 (line ฿600 of ฿1,000), then Remainder to ฿200: ฿400, the ฿200 bike at the booking's 0% off, not 60%", async () => {
+      await swapSettings({ swap_keep_discount: true });
+      try {
+        const first = await swappedTo(dear.id, "no_charge", { days: 3, at: new Date(Date.now() - 10 * MIN) });
+        expect(
+          run(
+            `select string_agg(l.amount::text || '/' || (l.list_price + coalesce(l.season_total, 0))::text, ',') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${first.o.orderId}' and c.kind = 'swap' and l.kind = 'period';`,
+          ),
+        ).toBe(`${thb(600)}/${thb(1000)}`);
+        expect(await thenRemainderToCheap(first)).toBe(thb(400));
+      } finally {
+        await swapSettings();
+      }
+    });
+
+    it("฿300 for 3 days, a manual swap to ฿500 on day 1 with −฿600 typed (line ฿0), then Remainder to ฿200: ฿400 (the floor), not ฿0", async () => {
+      await swapSettings({ swap_keep_discount: true });
+      try {
+        const first = await swappedTo(dear.id, "manual", {
+          days: 3,
+          manualExtra: -thb(600),
+          at: new Date(Date.now() - 10 * MIN),
+        });
+        expect(
+          run(
+            `select string_agg(l.amount::text, ',') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${first.o.orderId}' and c.kind = 'swap' and l.kind = 'period';`,
+          ),
+        ).toBe("0");
+        expect(await thenRemainderToCheap(first)).toBe(thb(400));
       } finally {
         await swapSettings();
       }
