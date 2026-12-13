@@ -897,10 +897,13 @@ async function laterRatiosFor(
   });
   const before = last ? later.manual.get(last.chargeId) : undefined;
   if (!last || before === undefined) return { last, floor: null };
+  // No zeroRatio here (issue 175): a manual swap's ฿0 line before this one
+  // carries nothing for the floor, so the floor's day is the full price it
+  // was swapped from, never ฿0 (A ฿300, −฿300 typed to B ฿500, ฿0 typed to C
+  // ฿200: an added day is ฿200, not ฿0).
   const floorLast = await lastPeriodOf(ctx, rentalId, {
     bookedTo,
     skip: new Set([...later.skip, last.chargeId]),
-    zeroRatio: new Set(later.manual.keys()),
   });
   return { last, floor: { productId: before, last: floorLast } };
 }
