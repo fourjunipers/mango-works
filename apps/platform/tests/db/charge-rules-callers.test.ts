@@ -1614,6 +1614,32 @@ describe("issue 152: added and late days after a swap", () => {
       });
     }
 
+    // Since PR 106 swapFor() read the old period's price before discount as
+    // the larger of season_total and the amount. season_total is the season
+    // adjustment, so a discounted line read as 0% off and Remainder charged
+    // the full price at a shop that keeps the discount (Mark, 13 Dec 2026).
+    for (const [keep, amount] of [
+      [true, 450],
+      [false, 500],
+    ] as const) {
+      it(`a day-2 swap by Remainder, the shop ${keep ? "keeps" : "does not keep"} the discount: the swapped day ฿${amount}`, async () => {
+        await swapSettings({ swap_keep_discount: keep });
+        try {
+          const twin = await onDay(2, "remainder");
+          const now = new Date().toISOString();
+          expect(
+            Number(
+              run(
+                `select l.amount from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where c.order_id = '${twin.o.orderId}' and c.kind = 'swap' and l.kind = 'period' and l.period_start <= '${now}' and l.period_end > '${now}';`,
+              ),
+            ),
+          ).toBe(thb(amount));
+        } finally {
+          await swapSettings();
+        }
+      });
+    }
+
     it("No charge: ฿270, unchanged (the old bike at the booking's discount), in the dialog too", async () => {
       await swapSettings({ swap_keep_discount: true });
       try {
