@@ -198,18 +198,45 @@ export function swapKindOf(rest: {
  * since nothing is left to charge and a manual swap there would price later
  * days as "remainder" does. `chosen` stays when offered; "manual" (the
  * shop's default, say) becomes "remainder" by name, else the first left.
+ * Null when nothing is left (a shop offering only Manual, or a member
+ * offered only Manual): there is no choice to make, so the swap is the
+ * same-price swap it was before issue 174 (the coordinator's read of PR 195).
  */
 export function lastDaySwapChoices(
   options: readonly SwapOption[],
   chosen: SwapOption,
-): { options: SwapOption[]; option: SwapOption } {
+): { options: SwapOption[]; option: SwapOption } | null {
   const left: SwapOption[] = options.filter((o) => o !== "manual");
+  if (left.length === 0) return null;
   const option = left.includes(chosen)
     ? chosen
     : left.includes("remainder")
       ? "remainder"
-      : (left[0] ?? chosen);
+      : left[0];
   return { options: left, option };
+}
+
+/**
+ * The ratio a last-day swap's ฿0 line carries to later days (issue 174,
+ * Mark, 13 Dec 2026: the customer's discount exactly as a swap one day
+ * earlier with the same option would carry it). `earlier` is that earlier
+ * swap's amounts (swapAmounts()) and `newDay` its new period's price after
+ * seasons and before any discount: the earlier swap's line would be charged
+ * the option's figure, never above `newDay` (swapFor() brings the line to it
+ * by a discount, never a surcharge), so the ratio is that figure of
+ * `newDay`. Null for "no_charge" (its line is skipped: the line before it
+ * gives the ratio), for "manual" (not offered on the last day) and for a new
+ * period priced ฿0 (nothing to carry).
+ */
+export function lastDaySwapRatio(
+  earlier: Pick<SwapAmounts, "unusedCharged" | "remainder" | "proratedDifference">,
+  option: SwapOption,
+  keepDiscount: boolean,
+  newDay: bigint,
+): PeriodAmounts | null {
+  if (option === "no_charge" || option === "manual" || newDay <= ZERO) return null;
+  const figure = swapNewCharged(earlier, option, keepDiscount);
+  return { priceBeforeDiscount: newDay, charged: figure < newDay ? figure : newDay };
 }
 
 /**

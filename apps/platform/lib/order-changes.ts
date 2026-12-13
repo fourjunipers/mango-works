@@ -21,11 +21,15 @@ import {
 } from "@mango/core/quote";
 import { snapshotQuote, upgradeSnapshot, type Json } from "@mango/core/quote-snapshot";
 import {
+  carryDiscount,
   earlyReturn,
   settleSwap,
   swapAmounts,
   type LeftoverChoice,
+  type PeriodAmounts,
+  type SwapAmounts,
 } from "@mango/core/rental-period";
+import { addZonedDays } from "@mango/core/zoned";
 import { bookingChargeOf } from "@mango/booking/charges";
 import {
   codeGiven,
@@ -71,6 +75,7 @@ import {
   laterDayOff,
   laterProductOf,
   lastDaySwapChoices,
+  lastDaySwapRatio,
   swapChoicesFor,
   swapKindOf,
   returnRequest,
@@ -772,10 +777,11 @@ async function lastPeriodOf(
     charge_id: string;
     created_at: string;
     id: string;
+    snapshot: unknown;
   }>(
     ctx.db
       .from("order_lines")
-      .select("amount, season_total, list_price, period_start, period_end, charge_id, created_at, id")
+      .select("amount, season_total, list_price, period_start, period_end, charge_id, created_at, id, snapshot")
       .eq("tenant_id", ctx.tenantId)
       .eq("order_id", ctx.orderId)
       .eq("rental_id", rentalId)
@@ -811,11 +817,30 @@ async function lastPeriodOf(
     last.list_price === null
       ? charged
       : BigInt(last.list_price) + BigInt(last.season_total ?? 0);
+  // A swap on the last charged day (issue 174, Mark, 13 Dec 2026): its ฿0
+  // line carries the ratio a swap one day earlier would have (swapFor()).
+  const lastDay = charged === ZERO ? lastDayRatioOf(last.snapshot) : null;
+  if (lastDay) return { ...lastDay, chargeId: last.charge_id };
   if (charged === ZERO && before > ZERO && zeroRatio?.has(last.charge_id))
     return { priceBeforeDiscount: before, charged, chargeId: last.charge_id };
   return charged > ZERO && before >= charged
     ? { priceBeforeDiscount: before, charged, chargeId: last.charge_id }
     : null;
+}
+
+/**
+ * The ratio a last-day swap's ฿0 period line holds in its snapshot
+ * (`last_day_ratio`, written by swapFor(), issue 174), or null: anything
+ * else, or amounts that are not a ratio of at most 100%.
+ */
+function lastDayRatioOf(snapshot: unknown): PeriodAmounts | null {
+  const kept = (snapshot as { last_day_ratio?: { price_before_discount?: unknown; charged?: unknown } } | null)
+    ?.last_day_ratio;
+  const int = (v: unknown) => (typeof v === "string" && /^[0-9]+$/.test(v) ? BigInt(v) : null);
+  const before = int(kept?.price_before_discount);
+  const charged = int(kept?.charged);
+  if (before === null || charged === null || before <= ZERO || charged > before) return null;
+  return { priceBeforeDiscount: before, charged };
 }
 
 /**
@@ -1805,7 +1830,7 @@ export async function swapFor(
     });
   const oldRest = rest(out.reservation.product_id);
   const newRest = rest(unit.product_id);
-  const kind =
+  let kind: ReturnType<typeof swapKindOf> =
     oldRest.ok && newRest.ok
       ? swapKindOf({
           oldRest: oldRest.totals.listPrice,
@@ -1815,14 +1840,16 @@ export async function swapFor(
       : "priced";
   // The last charged day (issue 174): the usual options less "manual",
   // priced as any swap (฿0 now), so the swap charge records the option.
+  // With nothing but "manual" offered there is no choice to make: the
+  // same-price swap it was before (the coordinator's read of PR 195).
   let lastDay: { options: SwapOption[]; option: SwapOption } | null = null;
   if (kind === "last_charged_day") {
     lastDay = lastDaySwapChoices(
       swapChoicesFor(settings.swapOptions, settings.swapDefault, ctx.read.may).options,
       choice.option,
     );
-    if (lastDay.options.length === 0) return { ok: false, reason: "not_allowed" };
-    choice = { ...choice, option: lastDay.option, manualExtra: 0, manualReason: null };
+    if (lastDay) choice = { ...choice, option: lastDay.option, manualExtra: 0, manualReason: null };
+    else kind = "same_price";
   }
   if (kind === "same_price") {
     const settingsNow = settings;
@@ -1865,34 +1892,81 @@ export async function swapFor(
   carryNow.delete("");
   const charged = BigInt(current?.amount ?? 0);
   const periodStart = new Date(current?.period_start ?? main.starts_at);
-  const amounts =
+  const period =
     oldPricing && current
-      ? swapAmounts(
-          {
-            rentalStart: new Date(main.starts_at),
-            start: periodStart,
-            end: periodEnd,
-            at,
-            timeZone: ctx.timeZone,
-            rules: ctx.rules,
-            pricing: oldPricing,
-            priceBeforeDiscount: BigInt(
-              Math.max(current.season_total ?? current.amount, current.amount),
-            ),
-            charged,
-          },
-          newPricing,
-        )
+      ? {
+          rentalStart: new Date(main.starts_at),
+          start: periodStart,
+          end: periodEnd,
+          at,
+          timeZone: ctx.timeZone,
+          rules: ctx.rules,
+          pricing: oldPricing,
+          priceBeforeDiscount: BigInt(
+            Math.max(current.season_total ?? current.amount, current.amount),
+          ),
+          charged,
+        }
       : null;
+  const amounts = period ? swapAmounts(period, newPricing) : null;
   const unusedCredit = amounts?.unusedCharged ?? ZERO;
+  const keepDiscount = carryNow.has("0") ? false : settings.swapKeepDiscount;
   const target = amounts
     ? swapNewCharged(
         amounts,
         choice.option,
-        carryNow.has("0") ? false : settings.swapKeepDiscount,
+        keepDiscount,
         BigInt(choice.manualExtra ?? 0),
       )
     : ZERO;
+  // On the last charged day (issue 174, Mark, 13 Dec 2026), the same swap
+  // one day earlier on the tenant's clock: the ratio its line would carry
+  // is what this one's ฿0 line carries (lastDaySwapRatio()), so a later day
+  // costs what it would after that swap.
+  let earlier: { amounts: EarlierSwap; newDay: bigint } | null = null;
+  if (lastDay && period) {
+    const back = addZonedDays(at, -1, ctx.timeZone);
+    const from = back.getTime() > periodStart.getTime() ? back : periodStart;
+    const plainOver = (productId: string) =>
+      priced({
+        ...quoteInputFor(pricing, [
+          {
+            id: "0",
+            productId,
+            quantity: 1,
+            span: span(ctx, from, periodEnd),
+            // From the pickup itself: a fresh quote, not a continuation.
+            rentalStart: from.getTime() > Date.parse(main.starts_at) ? new Date(main.starts_at) : null,
+          },
+        ]),
+        deposit: { shop: { mode: "none" as const } },
+      });
+    const newPlain = plainOver(unit.product_id);
+    if (!newPlain.ok) return newPlain;
+    const newDay = newPlain.lines[0].amount;
+    if (from === back) {
+      earlier = { amounts: swapAmounts({ ...period, at: back }, newPricing), newDay };
+    } else {
+      // A day earlier is at or before the period's start (a 1-day rental):
+      // a swap at its start, the whole period unused and still to come.
+      const oldPlain = plainOver(out.reservation.product_id);
+      if (!oldPlain.ok) return oldPlain;
+      const kept = carryDiscount(newDay, period);
+      earlier = {
+        amounts: {
+          unusedCharged: charged,
+          remainder: {
+            keepDiscount: { newCharged: kept, extra: kept - charged },
+            fullPrice: { newCharged: newDay, extra: newDay - charged },
+          },
+          proratedDifference: { amount: newDay - oldPlain.lines[0].amount, remainingDays: 1, periodDays: 1 },
+        },
+        newDay,
+      };
+    }
+  }
+  const ratioFor = (option: SwapOption) =>
+    earlier ? lastDaySwapRatio(earlier.amounts, option, keepDiscount, earlier.newDay) : null;
 
   // The new bike's period, brought to the option's figure by a staff
   // discount (never above its list price: quote() takes no surcharge).
@@ -1966,6 +2040,18 @@ export async function swapFor(
     { amount: leftOver, taxRateBp: taxRate },
   );
   markCarried(charge.lines as Record<string, unknown>[], kept.offs);
+  // The ratio the last-day swap's ฿0 line carries (lastPeriodOf()).
+  const carried = lastDay ? ratioFor(choice.option) : null;
+  if (carried)
+    for (const l of charge.lines as Record<string, unknown>[])
+      if (l.kind === "period")
+        l.snapshot = {
+          ...(l.snapshot as Record<string, unknown> | null),
+          last_day_ratio: {
+            price_before_discount: carried.priceBeforeDiscount.toString(),
+            charged: carried.charged.toString(),
+          },
+        };
 
   // A long rental's later months, not started yet, re-issued for the new bike.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
@@ -2057,8 +2143,9 @@ export async function swapFor(
   if (lastDay) {
     // What a later day costs after each option (laterProductOf()): one that
     // charges (remainder, prorated) moves it to the new bike, its ฿0 line
-    // carrying no discount; "no charge" leaves it as it is now (its line is
-    // skipped). A staff price change on the rental is carried either way.
+    // carrying the ratio a swap one day earlier would (ratioFor()); "no
+    // charge" leaves it as it is now (its line is skipped). A staff price
+    // change on the rental is carried either way.
     const now = await laterProductFor(ctx, main);
     const nowRatios = await laterRatiosFor(ctx, rentalId, now);
     const laterDays: { option: SwapOption; day: number }[] = [];
@@ -2066,7 +2153,7 @@ export async function swapFor(
       const day =
         option === "no_charge"
           ? await vehicleDayAfter(ctx, main, now.productId, nowRatios, carryNow)
-          : await vehicleDayAfter(ctx, main, unit.product_id, { last: null, floor: null }, carryNow);
+          : await vehicleDayAfter(ctx, main, unit.product_id, { last: ratioFor(option), floor: null }, carryNow);
       if (!day.ok) return day;
       laterDays.push({ option, day: day.amount });
     }
@@ -2091,6 +2178,9 @@ export async function swapFor(
   };
 }
 
+/** What lastDaySwapRatio() reads of a swap one day earlier. */
+type EarlierSwap = Pick<SwapAmounts, "unusedCharged" | "remainder" | "proratedDifference">;
+
 /**
  * One day of a rental's vehicle after its booked end, as Extend prices it
  * (extensionFor(): a staff price change carried, else the last period's
@@ -2102,7 +2192,7 @@ async function vehicleDayAfter(
   ctx: ChangeContext,
   main: RentalRow,
   productId: string,
-  ratios: Pick<Awaited<ReturnType<typeof laterRatiosFor>>, "last" | "floor">,
+  ratios: { last: PeriodAmounts | null; floor: { productId: string; last: PeriodAmounts | null } | null },
   carry: Map<string, Ratio>,
 ): Promise<{ ok: true; amount: number } | BuildRefused> {
   const end = new Date(main.ends_at);

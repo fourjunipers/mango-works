@@ -195,8 +195,8 @@ describe("lastDaySwapChoices: the options offered on the last charged day", () =
       options: ["remainder", "prorated", "no_charge"],
       option: "remainder",
     });
-    expect(lastDaySwapChoices(all, "prorated").option).toBe("prorated");
-    expect(lastDaySwapChoices(all, "no_charge").option).toBe("no_charge");
+    expect(lastDaySwapChoices(all, "prorated")!.option).toBe("prorated");
+    expect(lastDaySwapChoices(all, "no_charge")!.option).toBe("no_charge");
   });
 
   it("a shop whose default is Manual: Remainder pre-selected, by name", () => {
