@@ -1171,9 +1171,9 @@ describe("issue 152: added and late days after a swap", () => {
 
   beforeAll(async () => {
     // Enough units for every booking below at once (they all run now).
-    old = await perDay(300, 60);
-    dear = await perDay(500, 50);
-    cheap = await perDay(200, 12);
+    old = await perDay(300, 90);
+    dear = await perDay(500, 70);
+    cheap = await perDay(200, 32);
     samePrice = await vehicle(shop, 4);
     const tiered = await db("owner").rpc("save_product_pricing", {
       p_product_id: samePrice.id,
@@ -1767,6 +1767,123 @@ describe("issue 152: added and late days after a swap", () => {
           ),
         ).toBe("0");
         expect(await thenRemainderToCheap(first)).toBe(thb(400));
+      } finally {
+        await swapSettings();
+      }
+    });
+  });
+
+  // Issue 196 (follow-up to #174): two swaps to different products on the
+  // last charged day. Mark's rule (13 Dec 2026): a last-day swap carries the
+  // customer's discount exactly as a swap one day earlier with the same
+  // option would, so the day-3 chain costs what the same two swaps on day 2
+  // cost. A 3-day ฿300 booking at 10% off (฿270 a day), the discount kept:
+  // the first swap to the ฿500 bike, the second to the ฿200 bike.
+  describe("issue 196: two swaps on the last charged day", () => {
+    const firstOnDay = (day: 2 | 3, option: "remainder" | "prorated" | "no_charge") =>
+      swappedTo(dear.id, option, {
+        days: 3,
+        start: new Date(Date.now() - (day - 1) * DAY - HOUR),
+        discountBp: 1000,
+      });
+
+    async function thenTo(
+      first: Awaited<ReturnType<typeof swappedTo>>,
+      option: "remainder" | "prorated" | "no_charge",
+      to: string = cheap.id,
+    ) {
+      const when = nowSent();
+      const built = await swapFor(await ctxOf(first.o.orderId, "owner"), first.o.rentalIds[0], when, {
+        unitId: freeUnit(to, when, first.end),
+        option,
+        leftover: "credit",
+        repair: false,
+      });
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const answer = await call(
+        "swap_rental_unit",
+        { p_order_id: first.o.orderId, p_rental_id: first.o.rentalIds[0], p_request: built.request },
+        "owner",
+      );
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      return built.preview;
+    }
+
+    for (const [first, second, amount] of [
+      ["remainder", "remainder", 180],
+      ["remainder", "prorated", 150],
+      ["no_charge", "remainder", 180],
+      ["remainder", "no_charge", 450],
+      // The rest of the grid (pins; each amount is its day-2 twin's): the
+      // Prorated line is ฿270 + ฿200 = ฿470 of ฿500 (94%), the No-charge
+      // line is skipped (the line before it gives the ratio).
+      ["prorated", "remainder", 188],
+      ["prorated", "prorated", 170],
+      ["prorated", "no_charge", 470],
+      ["no_charge", "prorated", 200],
+      ["no_charge", "no_charge", 270],
+    ] as const) {
+      it(`day 3: ${first} to ฿500, then ${second} to ฿200: Extend 1 day and a day late ฿${amount}, the dialog too, as on the day-2 twin`, async () => {
+        await swapSettings({ swap_keep_discount: true });
+        try {
+          const last = await firstOnDay(3, first);
+          expect(last.preview.lastChargedDay).toBe(true);
+          const lastSecond = await thenTo(last, second);
+          expect(lastSecond.lastChargedDay).toBe(true);
+          expect(lastSecond.total).toBe(0);
+          expect(lastSecond.laterDays?.find((d) => d.option === second)?.day).toBe(thb(amount));
+          expect(await addedDay(last.o, last.end)).toBe(thb(amount));
+          expect(await lateDay(last.o, last.end)).toBe(thb(amount));
+          // The day-2 twin (a pin: the same two swaps one day earlier).
+          const twin = await firstOnDay(2, first);
+          expect(twin.preview.lastChargedDay).toBeUndefined();
+          const twinSecond = await thenTo(twin, second);
+          expect(twinSecond.lastChargedDay).toBeUndefined();
+          expect(await addedDay(twin.o, twin.end)).toBe(thb(amount));
+          expect(await lateDay(twin.o, twin.end)).toBe(thb(amount));
+        } finally {
+          await swapSettings();
+        }
+      });
+    }
+
+    // swapFor()'s other branch: on a 1-day rental a day earlier is before
+    // the period's start, so the day-earlier swap is one at the start. That
+    // twin can't be run (a swap at the pickup is refused, before_pickup, and
+    // any later time is the last charged day again), so the amount alone:
+    // ฿200 at the booking's 10% off.
+    it("a 1-day ฿270 booking (10% off): Remainder to ฿500, then Remainder to ฿200: a day late ฿180, the dialog too", async () => {
+      await swapSettings({ swap_keep_discount: true });
+      try {
+        const one = await swappedTo(dear.id, "remainder", { days: 1, discountBp: 1000 });
+        expect(one.preview.lastChargedDay).toBe(true);
+        const second = await thenTo(one, "remainder");
+        expect(second.lastChargedDay).toBe(true);
+        expect(second.total).toBe(0);
+        expect(second.laterDays?.find((d) => d.option === "remainder")?.day).toBe(thb(180));
+        expect(await lateDay(one.o, one.end)).toBe(thb(180));
+      } finally {
+        await swapSettings();
+      }
+    });
+
+    it("day 3: Remainder to ฿500, Remainder to ฿200, Remainder back to ฿500: Extend 1 day and a day late ฿450, the dialog too, as on the day-2 twin", async () => {
+      await swapSettings({ swap_keep_discount: true });
+      try {
+        const last = await firstOnDay(3, "remainder");
+        await thenTo(last, "remainder");
+        const third = await thenTo(last, "remainder", dear.id);
+        expect(third.lastChargedDay).toBe(true);
+        expect(third.total).toBe(0);
+        expect(third.laterDays?.find((d) => d.option === "remainder")?.day).toBe(thb(450));
+        expect(await addedDay(last.o, last.end)).toBe(thb(450));
+        expect(await lateDay(last.o, last.end)).toBe(thb(450));
+        const twin = await firstOnDay(2, "remainder");
+        await thenTo(twin, "remainder");
+        const twinThird = await thenTo(twin, "remainder", dear.id);
+        expect(twinThird.lastChargedDay).toBeUndefined();
+        expect(await addedDay(twin.o, twin.end)).toBe(thb(450));
+        expect(await lateDay(twin.o, twin.end)).toBe(thb(450));
       } finally {
         await swapSettings();
       }

@@ -844,6 +844,39 @@ function lastDayRatioOf(snapshot: unknown): PeriodAmounts | null {
 }
 
 /**
+ * The day-earlier twin a last-day swap's ฿0 period line records in its
+ * snapshot (`last_day_twin`, written by swapFor(), issue 196): where that
+ * twin swap is made, its new period's price and what its line is charged.
+ * Null for anything else (a line written before issue 196 included: a
+ * second swap off it is priced as before).
+ */
+function lastDayTwinOf(
+  snapshot: unknown,
+): { start: Date; priceBeforeDiscount: bigint; charged: bigint } | null {
+  const twin = (snapshot as { last_day_twin?: { start?: unknown; price_before_discount?: unknown; charged?: unknown } } | null)
+    ?.last_day_twin;
+  const int = (v: unknown) => (typeof v === "string" && /^[0-9]+$/.test(v) ? BigInt(v) : null);
+  const before = int(twin?.price_before_discount);
+  const charged = int(twin?.charged);
+  const start = typeof twin?.start === "string" ? Date.parse(twin.start) : Number.NaN;
+  if (before === null || charged === null || charged > before || Number.isNaN(start)) return null;
+  return { start: new Date(start), priceBeforeDiscount: before, charged };
+}
+
+/** One order line's snapshot (null when it has none). */
+async function lineSnapshot(ctx: ChangeContext, lineId: string): Promise<unknown> {
+  const found = await rows<{ snapshot: unknown }>(
+    ctx.db
+      .from("order_lines")
+      .select("snapshot")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .eq("id", lineId),
+  );
+  return found[0]?.snapshot ?? null;
+}
+
+/**
  * The product a rental's added and late days are priced by, after its swaps
  * (issue 152, laterProductOf()): each swap from the rental's reservations
  * (a swap ends one at `swapped_at` and starts the next there, on the new
@@ -1954,16 +1987,16 @@ export async function swapFor(
     });
     return q.ok ? q.lines[0].amount : null;
   };
-  const keptOf = (remainder: bigint, from: Date) => {
-    const carried = carriedOn(remainder, ratioCarried);
+  const keptOf = (remainder: bigint, from: Date, ratio: PeriodAmounts | null = ratioCarried) => {
+    const carried = carriedOn(remainder, ratio);
     const floorRemainder = floorOver(from);
     if (floor === null || floorRemainder === null) return carried;
     const noSwap = carriedOn(floorRemainder, floor.last);
     const lowest = noSwap < remainder ? noSwap : remainder;
     return carried > lowest ? carried : lowest;
   };
-  const withKept = (a: SwapAmounts, from: Date): SwapAmounts => {
-    const kept = keptOf(a.newRemainder, from);
+  const withKept = (a: SwapAmounts, from: Date, ratio?: PeriodAmounts | null): SwapAmounts => {
+    const kept = keptOf(a.newRemainder, from, ratio);
     return {
       ...a,
       remainder: { ...a.remainder, keepDiscount: { newCharged: kept, extra: kept - a.unusedCharged } },
@@ -1984,10 +2017,20 @@ export async function swapFor(
   // one day earlier on the tenant's clock: the ratio its line would carry
   // is what this one's ฿0 line carries (lastDaySwapRatio()), so a later day
   // costs what it would after that swap.
-  let earlier: { amounts: EarlierSwap; newDay: bigint } | null = null;
+  // When the period's line is itself a last-day swap's ฿0 line (issue 196:
+  // two swaps on the last charged day), the swap a day earlier is made off
+  // that swap's own day-earlier twin, the line it records (last_day_twin):
+  // the same two swaps one day earlier. Its ratio is that line's, or, when
+  // the line is a no-charge swap's (skipped), the one before it, as now.
+  let earlier: { amounts: EarlierSwap; newDay: bigint; from: Date } | null = null;
   if (lastDay && period) {
+    const twin = charged === ZERO && current ? lastDayTwinOf(await lineSnapshot(ctx, current.id)) : null;
+    const twinPeriod = twin
+      ? { ...period, start: twin.start, priceBeforeDiscount: twin.priceBeforeDiscount, charged: twin.charged }
+      : period;
+    const twinRatio: PeriodAmounts | null = twin ? (swapRatios ? swapRatios.last : twinPeriod) : ratioCarried;
     const back = addZonedDays(at, -1, ctx.timeZone);
-    const from = back.getTime() > periodStart.getTime() ? back : periodStart;
+    const from = back.getTime() > twinPeriod.start.getTime() ? back : twinPeriod.start;
     const plainOver = (productId: string) =>
       priced({
         ...quoteInputFor(pricing, [
@@ -2006,23 +2049,28 @@ export async function swapFor(
     if (!newPlain.ok) return newPlain;
     const newDay = newPlain.lines[0].amount;
     if (from === back) {
-      earlier = { amounts: withKept(swapAmounts({ ...period, at: back }, newPricing), back), newDay };
+      earlier = {
+        amounts: withKept(swapAmounts({ ...twinPeriod, at: back }, newPricing), back, twinRatio),
+        newDay,
+        from,
+      };
     } else {
       // A day earlier is at or before the period's start (a 1-day rental):
       // a swap at its start, the whole period unused and still to come.
       const oldPlain = plainOver(out.reservation.product_id);
       if (!oldPlain.ok) return oldPlain;
-      const kept = keptOf(newDay, from);
+      const kept = keptOf(newDay, from, twinRatio);
       earlier = {
         amounts: {
-          unusedCharged: charged,
+          unusedCharged: twinPeriod.charged,
           remainder: {
-            keepDiscount: { newCharged: kept, extra: kept - charged },
-            fullPrice: { newCharged: newDay, extra: newDay - charged },
+            keepDiscount: { newCharged: kept, extra: kept - twinPeriod.charged },
+            fullPrice: { newCharged: newDay, extra: newDay - twinPeriod.charged },
           },
           proratedDifference: { amount: newDay - oldPlain.lines[0].amount, remainingDays: 1, periodDays: 1 },
         },
         newDay,
+        from,
       };
     }
   }
@@ -2103,15 +2151,32 @@ export async function swapFor(
   markCarried(charge.lines as Record<string, unknown>[], kept.offs);
   // The ratio the last-day swap's ฿0 line carries (lastPeriodOf()).
   const carried = lastDay ? ratioFor(choice.option) : null;
-  if (carried)
+  // And the line its day-earlier twin would have (issue 196), for a later
+  // swap on the same last day to make its own twin off: where that swap
+  // would be made, its new period's price, and what the line would be
+  // charged (the option's figure, never above the price).
+  const twinFigure = earlier ? swapNewCharged(earlier.amounts, choice.option, keepDiscount) : ZERO;
+  const twinLine = earlier
+    ? {
+        start: earlier.from.toISOString(),
+        price_before_discount: earlier.newDay.toString(),
+        charged: (twinFigure < earlier.newDay ? twinFigure : earlier.newDay).toString(),
+      }
+    : null;
+  if (carried || twinLine)
     for (const l of charge.lines as Record<string, unknown>[])
       if (l.kind === "period")
         l.snapshot = {
           ...(l.snapshot as Record<string, unknown> | null),
-          last_day_ratio: {
-            price_before_discount: carried.priceBeforeDiscount.toString(),
-            charged: carried.charged.toString(),
-          },
+          ...(carried
+            ? {
+                last_day_ratio: {
+                  price_before_discount: carried.priceBeforeDiscount.toString(),
+                  charged: carried.charged.toString(),
+                },
+              }
+            : {}),
+          ...(twinLine ? { last_day_twin: twinLine } : {}),
         };
 
   // A long rental's later months, not started yet, re-issued for the new bike.
