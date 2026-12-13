@@ -740,6 +740,13 @@ function SwapBody(p: Inner & { rental: RentalView }) {
     [unitId, chosenOption, manual, chosenLeftover, repair],
   );
   const x = preview.value?.preview;
+  // The last charged day (issue 174): the server's options (no "manual")
+  // and the option it priced ("remainder" for a "manual" default). The
+  // preview stays keyed on what staff picked, so it never loops.
+  const lastDay = x?.lastChargedDay ? x : null;
+  const shownOptions = lastDay ? lastDay.options : (s?.options ?? []);
+  const sentOption = lastDay ? lastDay.option : chosenOption;
+  const sent = choice && { ...choice, option: sentOption };
   return (
     <>
       {!s ? (
@@ -766,15 +773,15 @@ function SwapBody(p: Inner & { rental: RentalView }) {
           ))}
         </fieldset>
       )}
-      {s && s.options.length > 1 && (
+      {s && shownOptions.length > 1 && (
         <Field label={t("swap.option")} htmlFor={`${ids}-option`}>
           <select
             id={`${ids}-option`}
             className={inputClass}
-            value={chosenOption}
+            value={sentOption}
             onChange={(e) => setOption(e.target.value as SwapOption)}
           >
-            {s.options.map((o) => (
+            {shownOptions.map((o) => (
               <option key={o} value={o}>
                 {t(`swap.options.${o}`)}
               </option>
@@ -782,7 +789,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
           </select>
         </Field>
       )}
-      {chosenOption === "manual" && (
+      {sentOption === "manual" && (
         <>
           <Field label={t("swap.manualAmount")} htmlFor={`${ids}-manual`}>
             <input
@@ -837,6 +844,11 @@ function SwapBody(p: Inner & { rental: RentalView }) {
               {t("swap.samePrice")}
             </p>
           )}
+          {x.lastChargedDay && (
+            <p className="text-sm" data-testid="swap-last-day">
+              {t("swap.lastChargedDay")}
+            </p>
+          )}
           <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
           <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
           <Row label={t("swap.total")} value={p.f.money(x.total)} strong />
@@ -844,6 +856,21 @@ function SwapBody(p: Inner & { rental: RentalView }) {
             <p className="text-xs text-muted-foreground">
               {t("swap.laterMonths", { count: x.laterMonths })}
             </p>
+          )}
+          {x.laterDays && x.laterDays.length > 0 && (
+            <div className="text-xs text-muted-foreground" data-testid="swap-later-days">
+              <p>{t("swap.laterDays")}</p>
+              <ul className="list-inside list-disc">
+                {x.laterDays.map((d) => (
+                  <li key={d.option} data-testid={`swap-later-day-${d.option}`}>
+                    {t("swap.laterDay", {
+                      option: t(`swap.options.${d.option}`),
+                      amount: p.f.money(d.day),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {x.depositDifference !== 0 && (
             <p className="text-xs text-muted-foreground">
@@ -860,12 +887,12 @@ function SwapBody(p: Inner & { rental: RentalView }) {
         busy={p.busy}
         disabled={
           !x ||
-          (chosenOption === "manual" && (manualMinor === null || manualReason.trim() === ""))
+          (sentOption === "manual" && (manualMinor === null || manualReason.trim() === ""))
         }
         testId="swap-confirm"
         onBack={p.onClose}
         onConfirm={() =>
-          choice && p.submit(() => swapRental(p.slug, p.order.id, p.rental.id, choice))
+          sent && p.submit(() => swapRental(p.slug, p.order.id, p.rental.id, sent))
         }
       />
     </>

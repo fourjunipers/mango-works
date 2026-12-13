@@ -172,6 +172,47 @@ export function swapChoicesFor(
 }
 
 /**
+ * What a swap is, from both bikes priced plain from the swap to the rental's
+ * end (swapFor(), answered before anything else is priced):
+ *  - `same_price`: the rest costs the same on both (decision 3, Mark, 4 Dec
+ *    2026), only the vehicle changes and no charge is written. Another unit
+ *    of the same product is always this, whatever is left;
+ *  - `last_charged_day`: another product with nothing left to charge on
+ *    either bike (issue 174, Mark, 11 Dec 2026, decision B): priced as any
+ *    swap, ฿0 now, so its ฿0 swap charge records the option later days are
+ *    priced by (laterProductOf());
+ *  - `priced`: any other swap.
+ */
+export function swapKindOf(rest: {
+  oldRest: bigint;
+  newRest: bigint;
+  sameProduct: boolean;
+}): "same_price" | "last_charged_day" | "priced" {
+  if (rest.oldRest !== rest.newRest) return "priced";
+  return rest.oldRest === ZERO && !rest.sameProduct ? "last_charged_day" : "same_price";
+}
+
+/**
+ * The options a swap on the last charged day offers (issue 174, Mark, 13
+ * Dec 2026): the member's own (swapChoicesFor()) with "manual" left out,
+ * since nothing is left to charge and a manual swap there would price later
+ * days as "remainder" does. `chosen` stays when offered; "manual" (the
+ * shop's default, say) becomes "remainder" by name, else the first left.
+ */
+export function lastDaySwapChoices(
+  options: readonly SwapOption[],
+  chosen: SwapOption,
+): { options: SwapOption[]; option: SwapOption } {
+  const left: SwapOption[] = options.filter((o) => o !== "manual");
+  const option = left.includes(chosen)
+    ? chosen
+    : left.includes("remainder")
+      ? "remainder"
+      : (left[0] ?? chosen);
+  return { options: left, option };
+}
+
+/**
  * What the new bike's period is charged before the old bike's unused part
  * is set against it (settleSwap): "remainder" the new bike's remainder (at
  * the customer's discount when the shop keeps it), "prorated" the unused

@@ -70,6 +70,9 @@ import {
   lastBookedFirst,
   laterDayOff,
   laterProductOf,
+  lastDaySwapChoices,
+  swapChoicesFor,
+  swapKindOf,
   returnRequest,
   swapNewCharged,
   type LaterDayPrice,
@@ -1617,6 +1620,17 @@ export type SwapPreview = {
    * decision 3).
    */
   samePrice?: boolean;
+  /**
+   * A swap to another product on the last charged day, nothing left to
+   * charge (issue 174, Mark, 11 and 13 Dec 2026): ฿0 now, `options` without
+   * "manual", `option` the one priced (a "manual" sent becomes "remainder").
+   */
+  lastChargedDay?: true;
+  /**
+   * With `lastChargedDay`: what a later day of the vehicle (one added by
+   * Extend, or a day late) costs under each option offered.
+   */
+  laterDays?: { option: SwapOption; day: number }[];
 };
 
 /** The rental's one live reservation that is out, its unit and place. */
@@ -1791,7 +1805,26 @@ export async function swapFor(
     });
   const oldRest = rest(out.reservation.product_id);
   const newRest = rest(unit.product_id);
-  if (oldRest.ok && newRest.ok && oldRest.totals.listPrice === newRest.totals.listPrice) {
+  const kind =
+    oldRest.ok && newRest.ok
+      ? swapKindOf({
+          oldRest: oldRest.totals.listPrice,
+          newRest: newRest.totals.listPrice,
+          sameProduct: unit.product_id === out.reservation.product_id,
+        })
+      : "priced";
+  // The last charged day (issue 174): the usual options less "manual",
+  // priced as any swap (฿0 now), so the swap charge records the option.
+  let lastDay: { options: SwapOption[]; option: SwapOption } | null = null;
+  if (kind === "last_charged_day") {
+    lastDay = lastDaySwapChoices(
+      swapChoicesFor(settings.swapOptions, settings.swapDefault, ctx.read.may).options,
+      choice.option,
+    );
+    if (lastDay.options.length === 0) return { ok: false, reason: "not_allowed" };
+    choice = { ...choice, option: lastDay.option, manualExtra: 0, manualReason: null };
+  }
+  if (kind === "same_price") {
     const settingsNow = settings;
     return {
       ok: true,
@@ -2020,10 +2053,29 @@ export async function swapFor(
     request.charges = reissued.charges;
   }
   const deposit = (id: string) => Number(byProduct.get(id)?.deposit ?? 0);
+  let lastDayPreview: Pick<SwapPreview, "lastChargedDay" | "laterDays"> = {};
+  if (lastDay) {
+    // What a later day costs after each option (laterProductOf()): one that
+    // charges (remainder, prorated) moves it to the new bike, its ฿0 line
+    // carrying no discount; "no charge" leaves it as it is now (its line is
+    // skipped). A staff price change on the rental is carried either way.
+    const now = await laterProductFor(ctx, main);
+    const nowRatios = await laterRatiosFor(ctx, rentalId, now);
+    const laterDays: { option: SwapOption; day: number }[] = [];
+    for (const option of lastDay.options) {
+      const day =
+        option === "no_charge"
+          ? await vehicleDayAfter(ctx, main, now.productId, nowRatios, carryNow)
+          : await vehicleDayAfter(ctx, main, unit.product_id, { last: null, floor: null }, carryNow);
+      if (!day.ok) return day;
+      laterDays.push({ option, day: day.amount });
+    }
+    lastDayPreview = { lastChargedDay: true, laterDays };
+  }
   return {
     ok: true,
     preview: {
-      options: settings.swapOptions,
+      options: lastDay ? lastDay.options : settings.swapOptions,
       option: choice.option,
       leftoverOptions: settings.leftoverOptions,
       leftover: choice.leftover,
@@ -2033,9 +2085,61 @@ export async function swapFor(
       laterMonths: later.length,
       depositDifference:
         deposit(unit.product_id) - deposit(out.reservation.product_id),
+      ...lastDayPreview,
     },
     request,
   };
+}
+
+/**
+ * One day of a rental's vehicle after its booked end, as Extend prices it
+ * (extensionFor(): a staff price change carried, else the last period's
+ * ratio by laterDayOff(), with the floor after a manual swap), on
+ * `productId`: what the swap dialog shows for later days on the last
+ * charged day (issue 174). The vehicle's line only, no extras.
+ */
+async function vehicleDayAfter(
+  ctx: ChangeContext,
+  main: RentalRow,
+  productId: string,
+  ratios: Pick<Awaited<ReturnType<typeof laterRatiosFor>>, "last" | "floor">,
+  carry: Map<string, Ratio>,
+): Promise<{ ok: true; amount: number } | BuildRefused> {
+  const end = new Date(main.ends_at);
+  const line: LineRequest = {
+    id: "0",
+    productId,
+    quantity: main.quantity,
+    span: span(ctx, end, new Date(end.getTime() + 24 * 60 * 60 * 1000)),
+    rentalStart: new Date(main.starts_at),
+  };
+  const pricing = await readPricing(ctx, [
+    productId,
+    ...(ratios.floor ? [ratios.floor.productId] : []),
+  ]);
+  let input: QuoteInput = { ...quoteInputFor(pricing, [line]), deposit: { shop: { mode: "none" } } };
+  if (!carry.has("0") && ratios.last) {
+    const plain = priced(input);
+    if (!plain.ok) return plain;
+    let floor: { price: LaterDayPrice; last: typeof ratios.last | null } | null = null;
+    if (ratios.floor) {
+      const noSwap = priced({
+        ...quoteInputFor(pricing, [{ ...line, productId: ratios.floor.productId }]),
+        deposit: { shop: { mode: "none" } },
+      });
+      if (!noSwap.ok) return noSwap;
+      floor = { price: dayPrice(noSwap.lines[0]), last: ratios.floor.last };
+    }
+    const off = laterDayOff(dayPrice(plain.lines[0]), ratios.last, floor);
+    if (off > ZERO)
+      input = {
+        ...input,
+        discounts: [{ id: "keep_last_discount", source: "staff", lines: ["0"], amount: off }],
+      };
+  }
+  const q = priced(carryOnto(input, carry).input);
+  if (!q.ok) return q;
+  return { ok: true, amount: Number(q.lines[0].amount) };
 }
 
 // ------------------------------------------------------------ the booking re-priced
