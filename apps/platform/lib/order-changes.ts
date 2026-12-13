@@ -21,7 +21,6 @@ import {
 } from "@mango/core/quote";
 import { snapshotQuote, upgradeSnapshot, type Json } from "@mango/core/quote-snapshot";
 import {
-  carryDiscount,
   earlyReturn,
   settleSwap,
   swapAmounts,
@@ -76,6 +75,7 @@ import {
   laterProductOf,
   lastDaySwapChoices,
   lastDaySwapRatio,
+  lastDayTwinOf,
   swapChoicesFor,
   swapKindOf,
   returnRequest,
@@ -841,26 +841,6 @@ function lastDayRatioOf(snapshot: unknown): PeriodAmounts | null {
   const charged = int(kept?.charged);
   if (before === null || charged === null || before <= ZERO || charged > before) return null;
   return { priceBeforeDiscount: before, charged };
-}
-
-/**
- * The day-earlier twin a last-day swap's ฿0 period line records in its
- * snapshot (`last_day_twin`, written by swapFor(), issue 196): where that
- * twin swap is made, its new period's price and what its line is charged.
- * Null for anything else (a line written before issue 196 included: a
- * second swap off it is priced as before).
- */
-function lastDayTwinOf(
-  snapshot: unknown,
-): { start: Date; priceBeforeDiscount: bigint; charged: bigint } | null {
-  const twin = (snapshot as { last_day_twin?: { start?: unknown; price_before_discount?: unknown; charged?: unknown } } | null)
-    ?.last_day_twin;
-  const int = (v: unknown) => (typeof v === "string" && /^[0-9]+$/.test(v) ? BigInt(v) : null);
-  const before = int(twin?.price_before_discount);
-  const charged = int(twin?.charged);
-  const start = typeof twin?.start === "string" ? Date.parse(twin.start) : Number.NaN;
-  if (before === null || charged === null || charged > before || Number.isNaN(start)) return null;
-  return { start: new Date(start), priceBeforeDiscount: before, charged };
 }
 
 /** One order line's snapshot (null when it has none). */
@@ -1846,10 +1826,14 @@ export async function swapFor(
   // swap's own, not a discount of the booking: the ratio is read as an added
   // day's is (laterRatiosFor(), issue 152), a no-charge swap's line skipped
   // and a manual one floored. Any other line gives its own ratio, as before.
+  // Only lines that end by the period's end count (issue 198, Mark, 13 Dec
+  // 2026): "keep the customer's discount" keeps the booking's discount for
+  // the rest of the booked month, so a swap in month 1 reads month 1's lines,
+  // never a later month re-issued at list by an earlier swap.
   const steps = current ? await laterProductFor(ctx, main) : null;
   const swapRatios =
     current && steps && (steps.skip.has(current.charge_id) || steps.manual.has(current.charge_id))
-      ? await laterRatiosFor(ctx, rentalId, steps)
+      ? await laterRatiosFor(ctx, rentalId, steps, periodEnd.toISOString())
       : null;
   const floorProduct = swapRatios?.floor?.productId ?? null;
   const pricing = await readPricing(ctx, [
@@ -1969,15 +1953,18 @@ export async function swapFor(
   // ratio and the new remainder itself (laterDayOff()'s floor, on the span).
   const ratioCarried: PeriodAmounts | null = swapRatios ? swapRatios.last : period;
   const floor = swapRatios?.floor ?? null;
-  const carriedOn = (amount: bigint, ratio: PeriodAmounts | null) =>
-    !ratio || ratio.charged >= ratio.priceBeforeDiscount ? amount : carryDiscount(amount, ratio);
-  const floorOver = (from: Date): bigint | null => {
+  // The floor product's price over the span: its list price and its price
+  // after seasons, as laterDayOff() reads a day (issue 197).
+  const floorOver = (from: Date): LaterDayPrice | null => {
     if (!floor) return null;
     const q = priced({
       ...quoteInputFor(pricing, [
         {
           id: "0",
           productId: floor.productId,
+          // A vehicle rental is always one vehicle (the database's
+          // rentals_vehicle_quantity_check), so 1 is main.quantity, as
+          // vehicleDayAfter() uses (issue 197's comment).
           quantity: 1,
           span: span(ctx, from, periodEnd),
           rentalStart: from.getTime() > Date.parse(main.starts_at) ? new Date(main.starts_at) : null,
@@ -1985,15 +1972,19 @@ export async function swapFor(
       ]),
       deposit: { shop: { mode: "none" as const } },
     });
-    return q.ok ? q.lines[0].amount : null;
+    return q.ok ? dayPrice(q.lines[0]) : null;
   };
+  // laterDayOff() itself (issue 197, Mark, 13 Dec 2026), so the floor is
+  // Extend's: the ratio taken off the floor product's list price, its season
+  // adjustment kept whole (inside a season it took the ratio off the price
+  // after seasons). The remainder is read as it is, list and price alike.
   const keptOf = (remainder: bigint, from: Date, ratio: PeriodAmounts | null = ratioCarried) => {
-    const carried = carriedOn(remainder, ratio);
-    const floorRemainder = floorOver(from);
-    if (floor === null || floorRemainder === null) return carried;
-    const noSwap = carriedOn(floorRemainder, floor.last);
-    const lowest = noSwap < remainder ? noSwap : remainder;
-    return carried > lowest ? carried : lowest;
+    const floorPrice = floorOver(from);
+    const day: LaterDayPrice = { list: remainder, seasonPrice: remainder };
+    return (
+      remainder -
+      laterDayOff(day, ratio, floor && floorPrice ? { price: floorPrice, last: floor.last } : null)
+    );
   };
   const withKept = (a: SwapAmounts, from: Date, ratio?: PeriodAmounts | null): SwapAmounts => {
     const kept = keptOf(a.newRemainder, from, ratio);
@@ -2024,7 +2015,13 @@ export async function swapFor(
   // the line is a no-charge swap's (skipped), the one before it, as now.
   let earlier: { amounts: EarlierSwap; newDay: bigint; from: Date } | null = null;
   if (lastDay && period) {
-    const twin = charged === ZERO && current ? lastDayTwinOf(await lineSnapshot(ctx, current.id)) : null;
+    const twin =
+      charged === ZERO && current
+        ? lastDayTwinOf(await lineSnapshot(ctx, current.id), {
+            rentalStart: new Date(main.starts_at),
+            periodEnd,
+          })
+        : null;
     const twinPeriod = twin
       ? { ...period, start: twin.start, priceBeforeDiscount: twin.priceBeforeDiscount, charged: twin.charged }
       : period;
