@@ -13,6 +13,7 @@ import {
   laterProductOf,
   lastDaySwapChoices,
   lastDaySwapRatio,
+  lastDayTwinOf,
   swapKindOf,
   swapNewCharged,
   type SwapStep,
@@ -274,5 +275,59 @@ describe("lastDaySwapRatio: the ratio a last-day swap's ฿0 line carries", () =
     expect(lastDaySwapRatio(free, "remainder", false, thb(500))).toEqual(ratio(500, 500));
     // Prorated to a cheaper bike: ฿0 − ฿100 clamps to ฿0.
     expect(lastDaySwapRatio(free, "prorated", true, thb(200))).toBeNull();
+  });
+});
+
+// Fable's review of PR 199 (a): the recorded twin's start is used only inside
+// [the rental's start, the period's end). Before the pickup swapAmounts()
+// would throw; at or after the period's end the twin's span is empty. Outside
+// it the line is read as having no twin: the swap is priced as before #196.
+describe("lastDayTwinOf: the recorded day-earlier twin, only inside the rental and the period", () => {
+  const rentalStart = new Date("2027-03-01T03:00:00.000Z");
+  const periodEnd = new Date("2027-03-04T03:00:00.000Z");
+  const bounds = { rentalStart, periodEnd };
+  const line = (start: string) => ({
+    last_day_twin: { start, price_before_discount: "50000", charged: "45000" },
+  });
+  const twin = (start: string) => ({
+    start: new Date(start),
+    priceBeforeDiscount: thb(500),
+    charged: thb(450),
+  });
+
+  it("inside: the twin as recorded", () => {
+    expect(lastDayTwinOf(line("2027-03-02T03:00:00.000Z"), bounds)).toEqual(twin("2027-03-02T03:00:00.000Z"));
+  });
+
+  it("at the rental's start: inside (a 1-day rental's twin starts there)", () => {
+    expect(lastDayTwinOf(line("2027-03-01T03:00:00.000Z"), bounds)).toEqual(twin("2027-03-01T03:00:00.000Z"));
+  });
+
+  it("a millisecond before the rental's start: null", () => {
+    expect(lastDayTwinOf(line("2027-03-01T02:59:59.999Z"), bounds)).toBeNull();
+  });
+
+  it("at the period's end: null (an empty span)", () => {
+    expect(lastDayTwinOf(line("2027-03-04T03:00:00.000Z"), bounds)).toBeNull();
+  });
+
+  it("after the period's end: null", () => {
+    expect(lastDayTwinOf(line("2027-03-05T03:00:00.000Z"), bounds)).toBeNull();
+  });
+
+  it("a millisecond before the period's end: inside", () => {
+    expect(lastDayTwinOf(line("2027-03-04T02:59:59.999Z"), bounds)).toEqual(twin("2027-03-04T02:59:59.999Z"));
+  });
+
+  it("anything else is null, as before: no twin, a bad amount, a charge above the price, a bad start", () => {
+    expect(lastDayTwinOf(null, bounds)).toBeNull();
+    expect(lastDayTwinOf({}, bounds)).toBeNull();
+    expect(
+      lastDayTwinOf({ last_day_twin: { start: "2027-03-02T03:00:00.000Z", price_before_discount: "500.5", charged: "1" } }, bounds),
+    ).toBeNull();
+    expect(
+      lastDayTwinOf({ last_day_twin: { start: "2027-03-02T03:00:00.000Z", price_before_discount: "100", charged: "101" } }, bounds),
+    ).toBeNull();
+    expect(lastDayTwinOf({ last_day_twin: { start: "soon", price_before_discount: "100", charged: "1" } }, bounds)).toBeNull();
   });
 });
