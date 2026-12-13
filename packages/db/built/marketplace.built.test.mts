@@ -141,11 +141,18 @@ describe("4.7: Moto Mangos, built with the switch on: signed in, and stage 4's d
 
   // Neon step 5.8: Netlify runs proxy.ts on the Edge (Deno). The built proxy
   // loads no pg and no adapter, by name or by its trace; Better Auth's own
-  // route (on Node) does, which shows the check reads the build.
-  it("the built proxy contains no pg; the Better Auth route does", () => {
+  // route (on Node) does, by each of the two, which shows each half of the
+  // check reads the build. The finder lists the trace's package files (under
+  // node_modules) and the entry's own files that load pg by name (never
+  // under node_modules), so the halves are told apart by that.
+  it("the built proxy contains no pg; the Better Auth route does, in its trace and by name", () => {
     const next = join(import.meta.dirname, "../../../apps/marketplace/.next");
     expect(pgInServerEntry(next, "middleware")).toEqual([]);
-    expect(pgInServerEntry(next, "app/auth/api/[...all]/route").length).toBeGreaterThan(0);
+    const route = pgInServerEntry(next, "app/auth/api/[...all]/route");
+    const traced = route.filter((p) => /(^|\/)node_modules\//.test(p));
+    const byName = route.filter((p) => !/(^|\/)node_modules\//.test(p));
+    expect(traced.length, "the route's trace lists pg's files").toBeGreaterThan(0);
+    expect(byName.length, "a file of the route loads pg by name").toBeGreaterThan(0);
   });
 
   it("signed in by email link: the account page reads the user's own profile through the data path", async () => {
