@@ -42,12 +42,7 @@ vi.mock("./better-auth/server-paths", () => {
 });
 vi.mock("./better-auth/proxy-path", () => {
   loaded.proxy++;
-  return {
-    refreshSession: async (_: unknown, respond: () => unknown) => ({
-      response: respond(),
-      signedIn: true,
-    }),
-  };
+  return { proxyVerdict: async () => "signed-in" };
 });
 
 const { signInProvider } = await import("./switch");
@@ -193,7 +188,8 @@ describe("the switch on (better-auth)", () => {
 
   it("the proxy hands over to Better Auth's check", async () => {
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth");
-    const out = await proxy.refreshSession({} as never, () => ({}) as never);
+    const request = { nextUrl: new URL("http://x.test/bsr"), method: "GET", headers: new Headers() };
+    const out = await proxy.refreshSession(request as never, () => ({}) as never);
     expect(out.signedIn).toBe(true);
     expect(loaded.proxy).toBe(1);
     expect(supabase.getClaims).not.toHaveBeenCalled();

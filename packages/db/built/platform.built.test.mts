@@ -21,6 +21,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type http from "node:http";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   bringUpApp,
@@ -30,6 +31,7 @@ import {
 } from "../testing/built-app.mts";
 import { withStackDb } from "../testing/stack.mts";
 import { Jar, fakeProvidersInBuild, steps } from "../testing/built-sign-in-steps.mts";
+import { pgInServerEntry } from "../testing/proxy-bundle.mts";
 
 const run = randomUUID().slice(0, 8);
 const shop = (k: string) => ({
@@ -250,6 +252,15 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
   it("the fake providers are in no file of the build's output", () => {
     if (process.env.MW_BUILT_SKIP_BUILD === "1") return;
     expect(fakeProvidersInBuild("platform")).toEqual([]);
+  });
+
+  // Neon step 5.8: Netlify runs proxy.ts on the Edge (Deno). The built proxy
+  // loads no pg and no adapter, by name or by its trace; Better Auth's own
+  // route (on Node) does, which shows the check reads the build.
+  it("the built proxy contains no pg; the Better Auth route does", () => {
+    const next = join(import.meta.dirname, "../../../apps/platform/.next");
+    expect(pgInServerEntry(next, "middleware")).toEqual([]);
+    expect(pgInServerEntry(next, "app/auth/api/[...all]/route").length).toBeGreaterThan(0);
   });
 
   it("email verification is required: an email-and-password sign-up can't sign in, or reach a signed-in page, before the link is followed", async () => {

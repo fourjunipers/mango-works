@@ -27,16 +27,19 @@ const keySetPath = /^\/\.well-known\/jwks(\/|$)/;
 /**
  * Refreshes the session cookie before pages render, and sends signed-out
  * visitors to sign in. This is only an optimistic check: pages verify access
- * again (lib/session.ts), and RLS guards the data.
+ * again (lib/session.ts), and RLS guards the data. With the switch on it
+ * reads cookies only (Netlify runs this on the Edge; Neon step 5.8): a page
+ * whose cookie cache needs a refresh goes through /auth/refresh, on Node.
  */
 export async function proxy(request: NextRequest) {
   if (keySetPath.test(request.nextUrl.pathname)) return NextResponse.next();
 
-  const { response, signedIn } = await refreshSession(request, () =>
+  const { response, signedIn, refresh } = await refreshSession(request, () =>
     NextResponse.next({ request }),
   );
   const { pathname, search } = request.nextUrl;
 
+  if (refresh && !publicPaths.test(pathname)) return refresh;
   if (!signedIn && !publicPaths.test(pathname)) {
     const login = request.nextUrl.clone();
     login.pathname = "/login";
