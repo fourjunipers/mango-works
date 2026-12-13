@@ -25,6 +25,7 @@ import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { asStaff, money, serverPays, taken } from "./ledger";
 import {
   answer,
+  archiveOrder,
   cancel,
   customer,
   minutes,
@@ -1275,6 +1276,53 @@ describe("order_view: what the order page shows (OrderView)", () => {
     // An owner may refund: offered once something is paid.
     expect(ownerView.more.map((m) => m.action)).toContain("refund");
     expect(ownerView.more.map((m) => m.action)).not.toContain("archive");
+  });
+
+  const moreOf = async (orderId: string) => {
+    const view = orderViewFrom(
+      (await orderView(staff(shop), shop, orderId)) as never,
+      new Date(),
+    );
+    return { status: view.status, more: view.more.map((m) => m.action) };
+  };
+  const booked = async (action: "reserve" | "draft", from: number) => {
+    const bike = await vehicle(shop, 1);
+    const rental = {
+      product: bike.id,
+      from: minutes(from),
+      to: minutes(from + 60 * 6),
+      unit: action === "reserve" ? bike.units[0] : undefined,
+    };
+    return order(shop, [rental], { action });
+  };
+
+  it("a draft offers Take payment under More actions (#129)", async () => {
+    const draft = await moreOf((await booked("draft", 60 * 24)).orderId);
+    expect(draft.status).toBe("draft");
+    expect(draft.more).toContain("take_payment");
+  });
+
+  it("a canceled order doesn't offer Take payment", async () => {
+    const { orderId } = await booked("reserve", 60 * 24);
+    await answer(
+      cancel(staff(shop), shop, orderId, "customer", "customer_request"),
+    );
+    const canceled = await moreOf(orderId);
+    expect(canceled.status).toBe("canceled");
+    expect(canceled.more).not.toContain("take_payment");
+  });
+
+  it("an archived order doesn't offer Take payment", async () => {
+    const s = await booked("reserve", -60);
+    await answer(pickUp(staff(shop), shop, s.orderId));
+    await answer(
+      returnRental(staff(shop), shop, s.orderId, s.rentalIds[0]),
+    );
+    // Archiving is the owner's or a manager's.
+    await answer(archiveOrder(owner(shop), shop, s.orderId));
+    const archived = await moreOf(s.orderId);
+    expect(archived.status).toBe("archived");
+    expect(archived.more).not.toContain("take_payment");
   });
 });
 

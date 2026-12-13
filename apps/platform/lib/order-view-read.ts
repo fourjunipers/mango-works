@@ -717,7 +717,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     main = { action: "archive", rentalId: null, productName: null };
 
   const more: MoreAction[] = [];
-  if (status !== "canceled" && status !== "archived" && status !== "draft")
+  if (status !== "canceled" && status !== "archived")
     more.push({ action: "take_payment" });
   if (read.may.refund && read.money.paid > 0) more.push({ action: "refund" });
   if (read.may.write_off_credit)
