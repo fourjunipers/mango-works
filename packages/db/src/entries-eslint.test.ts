@@ -186,8 +186,9 @@ describe("mango-entries/scripts-only", () => {
 /**
  * `mango-entries/testing-only`: packages/db's test harness
  * (`@mango/db/testing` and every subpath: clients, sql-caller,
- * sign-in-users, built-app) is for tests, e2e helpers and test configs
- * only, never an app's or a package's runtime code (step 5.5).
+ * sign-in-users, built-app, stack-db, signer-imports) is for tests, e2e
+ * helpers and test configs only, never an app's or a package's runtime code
+ * (step 5.5).
  */
 describe("mango-entries/testing-only", () => {
   const RULE = "mango-entries/testing-only";
@@ -197,6 +198,8 @@ describe("mango-entries/testing-only", () => {
     "@mango/db/testing/sql-caller",
     "@mango/db/testing/sign-in-users",
     "@mango/db/testing/built-app",
+    "@mango/db/testing/stack-db",
+    "@mango/db/testing/signer-imports",
   ];
 
   for (const entry of entries)
