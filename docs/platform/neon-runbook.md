@@ -116,10 +116,11 @@ Then close the terminal. No AI session, laptop file, CI job or GitHub secret eve
 5. **Every deploy of a rotation is started with the build hook or "Clear cache and deploy site", never a plain "Deploy site".**
    - Changing a variable starts no build.
    - A plain "Deploy site" can skip the build through the ignore script and leave the old files live (§8b.11).
-6. **Proxy runtime: open, to prove before 5.7.**
-   - With the switch on, each app's `proxy.ts` asks Better Auth for the session, and Better Auth opens a `pg` connection when the cookie cache has run out.
-   - Netlify runs Next's proxy through an Edge Function, and nothing documented says whether a `pg` connection works there.
-   - One branch deploy with the switch on settles it: the steps are in PR 188's report, and PROGRESS records the result.
+6. **Proxy runtime: the proxy runs on the Edge and no longer touches the database (step 5.8).**
+   - Netlify runs each app's `proxy.ts` as an Edge Function on Deno (`___netlify-edge-handler-node-middleware`); only the pages run on Node (`___netlify-server-handler`). The coordinator read this from PR 192's deploy on 13 Dec 2026.
+   - With the switch on, the proxy reads cookies only: the session cookie, and the cookie cache's signature (with `MW_BETTER_AUTH_SECRET`) and expiry. No `pg`, no Better Auth instance, no database adapter (step 5.8, Mark's option B). A guard test and the built-apps job hold it.
+   - When the cache has run out (5 minutes) or doesn't check, a page navigation goes through `/auth/refresh`, a route handler on Node, which reads the session from the database, sets a new cache and sends the browser on. Signed out there: to the sign-in page.
+   - So the Edge Function reads `MW_BETTER_AUTH_SECRET` and `MW_SITE_URL` (for `__Secure-` on https). Netlify gives a site's variables to its Edge Functions too; keep both in the Functions scope.
 
 ## 6. Registering the key files with Neon
 
