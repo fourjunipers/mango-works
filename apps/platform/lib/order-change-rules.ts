@@ -352,6 +352,84 @@ export function laterDayOff(
 }
 
 /**
+ * What a line priced through laterDayOff() carried (issue 205, Mark, 13 and
+ * 14 Dec 2026): the ratio it took off the list price, and after a manual
+ * swap its floor, the product priced before that swap and the ratio it was
+ * priced at. `last` null: nothing to carry, the day at its price.
+ */
+export type LaterDayRatios = {
+  last: PeriodAmounts | null;
+  floor: { productId: string; last: PeriodAmounts | null } | null;
+};
+
+const amountsOf = (r: PeriodAmounts) => ({
+  price_before_discount: r.priceBeforeDiscount.toString(),
+  charged: r.charged.toString(),
+});
+
+/**
+ * The record a line priced through laterDayOff() keeps in its snapshot
+ * (`later_day_ratio`, issue 205): exactly the ratio and floor it was priced
+ * with, as integer strings of minor units, never worked out again from the
+ * line. Its next read (laterDayRatioOf()) then takes the same ratio off the
+ * list price, where the line's own charged ÷ (list + season) would drift once
+ * a season and a discount meet on it (฿330, then ฿335).
+ */
+export function laterDayRecord(
+  last: PeriodAmounts,
+  floor: { productId: string; last: PeriodAmounts | null } | null,
+): Record<string, Json> {
+  return {
+    ...amountsOf(last),
+    ...(floor ? { floor: { product_id: floor.productId, ...(floor.last ? amountsOf(floor.last) : {}) } } : {}),
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A recorded ratio: integer strings, a price above 0, charged at most the price. */
+function recordedRatio(o: Record<string, unknown>): PeriodAmounts | null {
+  const int = (v: unknown) => (typeof v === "string" && /^[0-9]+$/.test(v) ? BigInt(v) : null);
+  const before = int(o.price_before_discount);
+  const charged = int(o.charged);
+  if (before === null || charged === null || before <= ZERO || charged > before) return null;
+  return { priceBeforeDiscount: before, charged };
+}
+
+/**
+ * The ratios a line's snapshot recorded (`later_day_ratio`, laterDayRecord()),
+ * the one place a later day's read of such a line is decided (issue 205):
+ *  - null: no record (a line written before issue 205, a booking's line, a
+ *    staff price change's, a manual or no-charge swap's, a late charge's), or
+ *    one that can't be read, its floor included: ignored, never a made-up
+ *    ratio, as lastDayRatioOf() ignores a malformed `last_day_ratio`. The
+ *    line is then read as before;
+ *  - a recorded 0% with no floor carries nothing (decision 1, Mark, 14 Dec
+ *    2026), as a ฿0 booking line does: `last` null, the day at its price;
+ *  - otherwise the ratio and the floor as recorded. A 0% with a floor stays
+ *    0% (a manual swap's ฿0 line, whose floor applies: issue 152).
+ */
+export function laterDayRatioOf(snapshot: unknown): LaterDayRatios | null {
+  const record = isObject(snapshot) ? snapshot.later_day_ratio : undefined;
+  if (!isObject(record)) return null;
+  const last = recordedRatio(record);
+  if (!last) return null;
+  let floor: LaterDayRatios["floor"] = null;
+  if (record.floor !== undefined) {
+    const f = record.floor;
+    if (!isObject(f) || typeof f.product_id !== "string" || !UUID.test(f.product_id)) return null;
+    const priced = f.price_before_discount !== undefined || f.charged !== undefined;
+    const floorLast = priced ? recordedRatio(f) : null;
+    if (priced && !floorLast) return null;
+    floor = { productId: f.product_id, last: floorLast };
+  }
+  if (last.charged === ZERO && !floor) return { last: null, floor: null };
+  return { last, floor };
+}
+
+/**
  * One swap of a rental, in order (reservations.swapped_at): the products
  * from and to, the swap charge's option, or null where the swap wrote no
  * charge (the same price for the rest of the rental, decision 3: a swap to

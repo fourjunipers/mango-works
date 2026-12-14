@@ -72,6 +72,8 @@ import {
   repricedSet,
   lastBookedFirst,
   laterDayOff,
+  laterDayRatioOf,
+  laterDayRecord,
   laterProductOf,
   lastDaySwapChoices,
   lastDaySwapRatio,
@@ -81,6 +83,7 @@ import {
   returnRequest,
   swapNewCharged,
   type LaterDayPrice,
+  type LaterDayRatios,
   type SwapOption,
   type SwapStep,
 } from "./order-change-rules";
@@ -491,6 +494,10 @@ async function priceLate(
     extraOf: k > 0 && billed[0] === main ? "0" : null,
   }));
   const ratios = billed[0] === main ? await laterRatiosFor(ctx, main.id, later, main.ends_at) : null;
+  // The late lines record no `later_day_ratio` (issue 205, decision 2, Mark,
+  // 14 Dec 2026), though their vehicle line is priced through laterDayOff():
+  // nothing reads a late line's ratio (lastPeriodOf() reads only booked
+  // periods here, `bookedTo`; nothing is extended or swapped after a return).
   const pricing = await readPricing(ctx, [
     ...lines.map((l) => l.productId),
     ...(ratios?.floor ? [ratios.floor.productId] : []),
@@ -525,7 +532,7 @@ async function priceLate(
   // vehicle's last booked period's ratio.
   // After a manual swap, the floor's day (issue 152): the vehicle's late
   // line on the product priced before that swap.
-  let floor: { price: LaterDayPrice; last: Awaited<ReturnType<typeof lastPeriodOf>> } | null = null;
+  let floor: { price: LaterDayPrice; last: PeriodAmounts | null } | null = null;
   if (ratios?.floor && plain.lines[0]?.id === "0") {
     const noSwap = priced({
       ...quoteInputFor(pricing, [{ ...lines[0], productId: ratios.floor.productId }]),
@@ -766,7 +773,14 @@ async function lastPeriodOf(
      */
     zeroRatio?: ReadonlySet<string>;
   } = {},
-) {
+): Promise<
+  | (PeriodAmounts & {
+      chargeId: string;
+      /** Present only on a line that recorded what it carried (issue 205). */
+      recordedFloor?: LaterDayRatios["floor"];
+    })
+  | null
+> {
   const { bookedTo, skip, zeroRatio } = options;
   const lines = await rows<{
     amount: number;
@@ -809,6 +823,17 @@ async function lastPeriodOf(
       !isTakenBack({ ...l, rental_id: rentalId, charge_batch: batchOf(l.charge_id) }, credits),
   );
   if (!last) return null;
+  // A line priced through laterDayOff() (an Extend, a Remainder swap with the
+  // discount kept, a last-day swap's ฿0 line for one: issue 205, Mark, 13 and
+  // 14 Dec 2026) recorded the ratio it carried and its floor: that, the same
+  // ratio again, never its charged ÷ (list + season), which drifts once a
+  // season and a discount meet on it. A recorded 0% with no floor carries
+  // nothing (decision 1). No record, or one that can't be read: as before.
+  const recorded = laterDayRatioOf(last.snapshot);
+  if (recorded)
+    return recorded.last
+      ? { ...recorded.last, chargeId: last.charge_id, recordedFloor: recorded.floor }
+      : null;
   const charged = BigInt(last.amount);
   // The price after seasons and before any discount: the list price plus
   // the season adjustment (season_total is the adjustment, signed, not the
@@ -930,12 +955,14 @@ async function laterRatiosFor(
   rentalId: string,
   later: Awaited<ReturnType<typeof laterProductFor>>,
   bookedTo?: string,
-) {
+): Promise<{ last: (PeriodAmounts & { chargeId: string }) | null; floor: LaterDayRatios["floor"] }> {
   const last = await lastPeriodOf(ctx, rentalId, {
     bookedTo,
     skip: later.skip,
     zeroRatio: new Set(later.manual.keys()),
   });
+  // A recorded line (issue 205) gives its floor as recorded, or none.
+  if (last?.recordedFloor !== undefined) return { last, floor: last.recordedFloor };
   const before = last ? later.manual.get(last.chargeId) : undefined;
   if (!last || before === undefined) return { last, floor: null };
   // No zeroRatio here (issue 175): a manual swap's ฿0 line before this one
@@ -954,6 +981,18 @@ const dayPrice = (line: { listPrice: bigint; seasonPrice: bigint }): LaterDayPri
   list: line.listPrice,
   seasonPrice: line.seasonPrice,
 });
+
+/**
+ * Puts what the vehicle's line carried through laterDayOff() in its snapshot
+ * (`later_day_ratio`, issue 205): the vehicle's period line (rental 0), never
+ * an extra's. Nothing when nothing was carried.
+ */
+function recordLaterDay(lines: Record<string, unknown>[], record: ReturnType<typeof laterDayRecord> | null): void {
+  if (!record) return;
+  for (const l of lines)
+    if (l.kind === "period" && l.rental === 0)
+      l.snapshot = { ...(l.snapshot as Record<string, unknown> | null), later_day_ratio: record };
+}
 
 /**
  * extend_rental's charges (§6.1): the rental and the extras that end with
@@ -1020,6 +1059,8 @@ export async function extensionFor(
     snapshot: ReturnType<typeof snapshotQuote>;
     dueAt: string;
     offs: Map<string, bigint>;
+    /** What the vehicle's line carried through laterDayOff() (issue 205). */
+    record: ReturnType<typeof laterDayRecord> | null;
   }[] = [];
   const preview: ExtensionPreview = { periods: [], total: 0 };
   for (const p of periods) {
@@ -1032,10 +1073,12 @@ export async function extensionFor(
       extraOf: k > 0 ? "0" : null,
     }));
     let input = quoteInputFor(pricing, lines);
+    let record: ReturnType<typeof laterDayRecord> | null = null;
     if (last && !carry.has("0")) {
       const plain = priced(input);
       if (!plain.ok) return plain;
-      let floor: { price: LaterDayPrice; last: typeof last | null } | null = null;
+      record = laterDayRecord(last, ratios.floor);
+      let floor: { price: LaterDayPrice; last: PeriodAmounts | null } | null = null;
       if (ratios.floor) {
         const noSwap = priced(
           quoteInputFor(pricing, [{ ...lines[0], productId: ratios.floor.productId }]),
@@ -1065,10 +1108,12 @@ export async function extensionFor(
       ),
       dueAt: p.start.toISOString(),
       offs: kept.offs,
+      record,
     });
   }
   const charges = extensionChargesOf(built, (id) => Number(id));
   charges.forEach((c, i) => markCarried(c.lines as Record<string, unknown>[], built[i].offs));
+  charges.forEach((c, i) => recordLaterDay(c.lines as Record<string, unknown>[], built[i].record));
   charges.forEach((c, i) => {
     preview.periods.push({
       start: periods[i].start.toISOString(),
@@ -1835,7 +1880,10 @@ export async function swapFor(
     current && steps && (steps.skip.has(current.charge_id) || steps.manual.has(current.charge_id))
       ? await laterRatiosFor(ctx, rentalId, steps, periodEnd.toISOString())
       : null;
-  const floorProduct = swapRatios?.floor?.productId ?? null;
+  // The period's line priced through laterDayOff() (issue 205): its recorded
+  // ratio and floor, the same again, never its charged ÷ (list + season).
+  const currentRecord = current && !swapRatios ? laterDayRatioOf(await lineSnapshot(ctx, current.id)) : null;
+  const floorProduct = swapRatios?.floor?.productId ?? currentRecord?.floor?.productId ?? null;
   const pricing = await readPricing(ctx, [
     out.reservation.product_id,
     unit.product_id,
@@ -1951,8 +1999,12 @@ export async function swapFor(
   // the ratio carried (never above 100%), and after a manual swap never
   // below the lower of the product priced before it at the line before its
   // ratio and the new remainder itself (laterDayOff()'s floor, on the span).
-  const ratioCarried: PeriodAmounts | null = swapRatios ? swapRatios.last : period;
-  const floor = swapRatios?.floor ?? null;
+  const ratioCarried: PeriodAmounts | null = swapRatios
+    ? swapRatios.last
+    : currentRecord
+      ? currentRecord.last
+      : period;
+  const floor = swapRatios ? swapRatios.floor : (currentRecord?.floor ?? null);
   // The floor product's price over the span: its list price and its price
   // after seasons, as laterDayOff() reads a day (issue 197). When it can't be
   // priced, the refusal (issue 203, Mark, 13 Dec 2026, decision A): a kept
@@ -2066,6 +2118,8 @@ export async function swapFor(
   let earlier:
     | { amounts: EarlierSwap; newDay: bigint; from: Date; floorRefused: BuildRefused | null }
     | null = null;
+  // The ratio the day-earlier twin carried through laterDayOff() (issue 205).
+  let earlierRatio: PeriodAmounts | null = null;
   if (lastDay && period) {
     const twin =
       charged === ZERO && current
@@ -2077,7 +2131,15 @@ export async function swapFor(
     const twinPeriod = twin
       ? { ...period, start: twin.start, priceBeforeDiscount: twin.priceBeforeDiscount, charged: twin.charged }
       : period;
-    const twinRatio: PeriodAmounts | null = twin ? (swapRatios ? swapRatios.last : twinPeriod) : ratioCarried;
+    // A last-day line that recorded its twin's ratio (issue 205) gives it again.
+    const twinRatio: PeriodAmounts | null = twin
+      ? swapRatios
+        ? swapRatios.last
+        : currentRecord
+          ? currentRecord.last
+          : twinPeriod
+      : ratioCarried;
+    earlierRatio = twinRatio;
     const back = addZonedDays(at, -1, ctx.timeZone);
     const from = back.getTime() > twinPeriod.start.getTime() ? back : twinPeriod.start;
     const plainOver = (productId: string) =>
@@ -2138,6 +2200,12 @@ export async function swapFor(
   }
   const ratioFor = (option: SwapOption) =>
     earlier ? lastDaySwapRatio(earlier.amounts, option, keepDiscount, earlier.newDay) : null;
+  // What a Remainder with the discount kept carries through laterDayOff()
+  // (issue 205): the ratio and floor it was priced with, recorded on its
+  // line; on the last charged day its day-earlier twin's. Nothing to record
+  // when nothing was carried.
+  const keptRatio = lastDay ? (earlier ? earlierRatio : null) : ratioCarried;
+  const keptRecord = keepDiscount && keptRatio ? laterDayRecord(keptRatio, floor) : null;
 
   const off = discountTo(plain.lines[0].amount, target);
   const discounted: QuoteInput = off > ZERO
@@ -2196,6 +2264,7 @@ export async function swapFor(
     { amount: leftOver, taxRateBp: taxRate },
   );
   markCarried(charge.lines as Record<string, unknown>[], kept.offs);
+  if (choice.option === "remainder") recordLaterDay(charge.lines as Record<string, unknown>[], keptRecord);
   // The ratio the last-day swap's ฿0 line carries (lastPeriodOf()).
   const carried = lastDay ? ratioFor(choice.option) : null;
   // And the line its day-earlier twin would have (issue 196), for a later
@@ -2326,7 +2395,18 @@ export async function swapFor(
       const day =
         option === "no_charge"
           ? await vehicleDayAfter(ctx, main, now.productId, nowRatios, carryNow)
-          : await vehicleDayAfter(ctx, main, unit.product_id, { last: ratioFor(option), floor: null }, carryNow);
+          : await vehicleDayAfter(
+              ctx,
+              main,
+              unit.product_id,
+              // Remainder with the discount kept: what its line records, read
+              // as Extend reads it (issue 205).
+              (option === "remainder" && keptRecord ? laterDayRatioOf({ later_day_ratio: keptRecord }) : null) ?? {
+                last: ratioFor(option),
+                floor: null,
+              },
+              carryNow,
+            );
       if (!day.ok) return day;
       laterDays.push({ option, day: day.amount });
     }
