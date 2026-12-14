@@ -79,6 +79,7 @@ import {
   laterDayRecord,
   laterProductOf,
   lastDaySwapChoices,
+  earlyReturnSeasons,
   lastDaySwapRatio,
   lastDayTwinOf,
   swapChoicesFor,
@@ -406,9 +407,6 @@ function oldSeasonsOver(
   if (!whole.ok || !left.ok) return null;
   return { period: seasonOfLine(whole.lines[0]), left: seasonOfLine(left.lines[0]) };
 }
-
-/** No season (issue 220): the list-only split, an early return's fallback. */
-const NO_OLD_SEASONS: OldSeasons = { period: ZERO, left: ZERO };
 
 // ------------------------------------------------------------ return (late charge)
 
@@ -1329,8 +1327,9 @@ export async function earlyReturnFor(
       // The old product's seasons on today's rules (issue 220). When they
       // can't be priced the return still goes ahead, at today's list-only
       // split (Mark, 14 Dec 2026, decision 3): only a code is logged.
-      const seasons = oldSeasonsOver(ctx, pricing, l.product_id!, new Date(rental.starts_at), { start, at, end });
-      if (!seasons) console.warn("early_return_season_unpriced");
+      const seasons = earlyReturnSeasons(
+        oldSeasonsOver(ctx, pricing, l.product_id!, new Date(rental.starts_at), { start, at, end }),
+      );
       amount = earlyReturn(
         {
           rentalStart: new Date(rental.starts_at),
@@ -1344,7 +1343,7 @@ export async function earlyReturnFor(
           charged: BigInt(l.amount),
         },
         leftover,
-        seasons ?? NO_OLD_SEASONS,
+        seasons,
       ).unusedCharged;
     }
     if (amount <= ZERO) continue;
