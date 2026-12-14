@@ -8,6 +8,11 @@
  * what a clock on the wall would show: 10:00 to 10:00 the next day is 24
  * hours, whether or not the clocks changed that night.
  *
+ * On the night the clocks go back the wall clock runs backwards for an hour,
+ * so a rental's return is not read with `toWallClock` alone: `returnWall()`
+ * in rental-days.ts reads it as the latest time the clock has shown since the
+ * pickup, so a later return never counts fewer days (issue 142).
+ *
  * No fixed offset is assumed anywhere; the offset comes from the platform's
  * time zone data through `Intl`.
  */
