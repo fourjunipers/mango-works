@@ -113,6 +113,15 @@ describe("laterDayRatioOf: the same ratio again, never a drifted one", () => {
     expect(priced(day(200), { last: read!.last, floor: null })).toBe(BigInt(0));
   });
 
+  it("Fable's fault 3 (decision 1, Mark, 14 Dec 2026): a floor recorded at 0%: inPeriod keeps 0%, after the booked period it carries nothing", () => {
+    const snapshot = { later_day_ratio: laterDayRecord(ratio(0, 400), { productId: FLOOR_PRODUCT, last: ratio(0, 500) }) };
+    expect(laterDayRatioOf(snapshot, { inPeriod: true })).toEqual({
+      last: ratio(0, 400),
+      floor: { productId: FLOOR_PRODUCT, last: ratio(0, 500) },
+    });
+    expect(laterDayRatioOf(snapshot)).toEqual({ last: ratio(0, 400), floor: { productId: FLOOR_PRODUCT, last: null } });
+  });
+
   it("inside the booked period any other record reads as after it", () => {
     const record = laterDayRecord(ratio(972, 1080), { productId: FLOOR_PRODUCT, last: null });
     expect(laterDayRatioOf({ later_day_ratio: record }, { inPeriod: true })).toEqual(laterDayRatioOf({ later_day_ratio: record }));
