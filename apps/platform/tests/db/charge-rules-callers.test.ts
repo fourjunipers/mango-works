@@ -53,10 +53,11 @@ let shop: TestTenant;
 /** ฿300 a day (฿300 × days, 1 to 30), ฿50 an hour. */
 let bike: { id: string; units: string[] };
 /**
- * Like `bike`, one for each later-months case and booked by nothing else:
- * on `bike`, another test's booking could take the days the case extends
- * into (unit_taken, issue 214).
+ * Like `bike`, one for each test that extends a booking over days it did not
+ * book, and booked by nothing else: on `bike`, another test's booking could
+ * take those days (unit_taken, issue 214).
  */
+let extendBike: { id: string; units: string[] };
 let marchBike: { id: string; units: string[] };
 let januaryBike: { id: string; units: string[] };
 /** ฿20 a day, no hourly price. */
@@ -73,6 +74,7 @@ beforeAll(async () => {
     timezone: "Asia/Bangkok",
   });
   bike = await tieredBike();
+  extendBike = await tieredBike();
   marchBike = await tieredBike();
   januaryBike = await tieredBike();
   const made = await db("owner").rpc("create_general_product", {
@@ -387,7 +389,7 @@ describe("every later pricing uses the order's rules, whatever the shop's are no
     const midnight = aheadMidnight();
     const start = new Date(midnight + 18 * HOUR);
     const end = new Date(midnight + DAY + 9 * HOUR);
-    const o = await book([{ product: bike.id, start, end }]);
+    const o = await book([{ product: extendBike.id, start, end }]);
     setShop({ dayCounting: "periods_24h" });
     // Mon 18:00 → Wed 09:00 is 3 calendar days (฿900): ฿300 more. On 24-hour
     // periods it would be 2 days, nothing more.
