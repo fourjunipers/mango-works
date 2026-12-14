@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 import { newStackEnv, onNewStack } from "@mango/db/testing";
+import { DurationSequencer } from "./tests/db/shard-sequencer";
 import { STACK_SKIPS } from "./tests/db/stack-skips";
 
 // Database tests: run against the local Supabase stack (`npx supabase start`
@@ -25,7 +26,9 @@ export default defineConfig({
     exclude: [
       ...configDefaults.exclude,
       ...(onNewStack()
-        ? STACK_SKIPS.filter((s) => s.test === "*").map((s) => `tests/db/${s.file}`)
+        ? STACK_SKIPS.filter((s) => s.test === "*").map(
+            (s) => `tests/db/${s.file}`,
+          )
         : []),
     ],
     environment: "node",
@@ -42,5 +45,7 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 30_000,
     fileParallelism: false,
+    // CI's --shard splits the files by recorded duration (shard-weights.ts).
+    sequence: { sequencer: DurationSequencer },
   },
 });
