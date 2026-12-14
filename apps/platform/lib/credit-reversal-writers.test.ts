@@ -151,7 +151,8 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
 
   it("every TypeScript source that sets a line kind to \"manual\" is reviewed", () => {
     const found = tsSources()
-      .filter((s) => /\bkind\b\s*[:=][^,;\n]*["'`]manual["'`]/.test(s.text))
+      // `kind: "manual"`, `kind = "manual"`, `kind: x ? "manual" : …`; not a comparison (`===`).
+      .filter((s) => /\bkind\b\s*(?::|=(?!=))[^,;\n]*["'`]manual["'`]/.test(s.text))
       .map((s) => s.file)
       .sort();
     expect(found).toEqual(Object.keys(REVIEWED_TS).sort());

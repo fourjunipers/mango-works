@@ -620,15 +620,15 @@ describe("credits after chained re-prices (issue 137)", () => {
     const shown = text(part(html, "line-lin-reversal"));
     expect(shown).toContain("Credit reversed");
     expect(shown).not.toContain(r0.productName);
-    expect(shown).toContain(fmt(chained).money(54000));
+    expect(shown).toContain(text(fmt(chained).money(54000)));
   });
 
   it("pin: the totals say 'Credits from order changes', with the netted figure", () => {
     const shown = text(render(<TotalsCard totals={chained.totals} currency={chained.currency} timeZone={chained.timeZone} />));
     expect(shown).toContain("Credits from order changes");
     expect(shown).not.toContain("Credits from swaps and returns");
-    expect(shown).toContain(fmt(chained).money(-104000));
-    expect(shown).toContain(fmt(chained).money(158000));
+    expect(shown).toContain(text(fmt(chained).money(-104000)));
+    expect(shown).toContain(text(fmt(chained).money(158000)));
   });
 
   it("pin: in Thai, both labels (drafts for Korn)", () => {
