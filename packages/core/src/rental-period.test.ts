@@ -357,7 +357,7 @@ describe("an extension on its own invoice", () => {
 
 describe("Swap bike: the owner's example, remainder of the period", () => {
   it("costs ฿300 extra at the two-week point after paying ฿3,000", () => {
-    const swap = swapAmounts(january(), BIKE_B);
+    const swap = swapAmounts(january(), BIKE_B, { old: 0n, new: 0n });
     // B's remainder: 3,500 − 1,700.
     expect(swap.newRemainder).toBe(thb("1800"));
     // A's paid remainder: 3,000 × (1,500 ÷ 3,000).
@@ -376,7 +376,10 @@ describe("Swap bike: the owner's example, remainder of the period", () => {
   });
 
   it("with ฿2,500 paid against ฿3,000: ฿250 keeping the discount, ฿550 without", () => {
-    const swap = swapAmounts(january({ charged: thb("2500") }), BIKE_B);
+    const swap = swapAmounts(january({ charged: thb("2500") }), BIKE_B, {
+      old: 0n,
+      new: 0n,
+    });
     // The paid remainder is 2,500 × (1,500 ÷ 3,000).
     expect(swap.unusedCharged).toBe(thb("1250"));
     // Keep the discount: B's remainder scales by 2,500 ÷ 3,000.
@@ -391,7 +394,7 @@ describe("Swap bike: the owner's example, remainder of the period", () => {
   });
 
   it("gives the same ฿300 on the new invoice, with VAT on the ฿300 paid", () => {
-    const swap = swapAmounts(january(), BIKE_B);
+    const swap = swapAmounts(january(), BIKE_B, { old: 0n, new: 0n });
     const q = invoice({
       lines: [
         continuationLine(
@@ -412,7 +415,10 @@ describe("Swap bike: the owner's example, remainder of the period", () => {
   });
 
   it("gives the same ฿250 on the new invoice when the discount is kept", () => {
-    const swap = swapAmounts(january({ charged: thb("2500") }), BIKE_B);
+    const swap = swapAmounts(january({ charged: thb("2500") }), BIKE_B, {
+      old: 0n,
+      new: 0n,
+    });
     const q = invoice({
       lines: [
         continuationLine(
@@ -441,6 +447,7 @@ describe("Swap bike: the owner's example, remainder of the period", () => {
     const inSeason = swapAmounts(
       january({ priceBeforeDiscount: thb("2400"), charged: thb("2400") }),
       BIKE_B,
+      { old: 0n, new: 0n },
     );
     expect(inSeason.remainder.keepDiscount.newCharged).toBe(thb("1800"));
     expect(inSeason.unusedCharged).toBe(thb("1200"));
@@ -448,6 +455,7 @@ describe("Swap bike: the owner's example, remainder of the period", () => {
     const discounted = swapAmounts(
       january({ priceBeforeDiscount: thb("2400"), charged: thb("2000") }),
       BIKE_B,
+      { old: 0n, new: 0n },
     );
     expect(discounted.remainder.keepDiscount.newCharged).toBe(thb("1500"));
     expect(discounted.unusedCharged).toBe(thb("1000"));
@@ -458,6 +466,7 @@ describe("Swap bike: the owner's example, remainder of the period", () => {
     const swap = swapAmounts(
       january({ at: bkk("2027-01-15", "15:00") }),
       BIKE_B,
+      { old: 0n, new: 0n },
     );
     const a = BIKE_A.method === "tiered" ? BIKE_A.list.days : [];
     const b = BIKE_B.method === "tiered" ? BIKE_B.list.days : [];
@@ -474,6 +483,7 @@ describe("Swap bike: the owner's example, remainder of the period", () => {
         at: bkk("2027-02-15"),
       }),
       BIKE_B,
+      { old: 0n, new: 0n },
     );
     // A: the month is ฿3,000; the 14 days used are 14 × ฿100.
     expect(swap).toMatchObject({
@@ -493,7 +503,7 @@ describe("⚑ 1: the unused part is credited whether or not it was paid (Mark)",
     // January charged ฿2,500 (a ฿500 discount on ฿3,000); swap at two weeks,
     // keeping the discount.
     const period = january({ charged: thb("2500") });
-    const swap = swapAmounts(period, BIKE_B);
+    const swap = swapAmounts(period, BIKE_B, { old: 0n, new: 0n });
     // Nothing about payment goes in: the credit is the charged amount × the
     // unused share, ฿1,250.
     expect(swap.unusedCharged).toBe(thb("1250"));
@@ -514,7 +524,7 @@ describe("⚑ 1: the unused part is credited whether or not it was paid (Mark)",
   it("early return follows the same rule (stage 6): the charged amount, not money received", () => {
     const period = january({ charged: thb("2500") });
     expect(earlyReturn(period, "credit").unusedCharged).toBe(
-      swapAmounts(period, BIKE_B).unusedCharged,
+      swapAmounts(period, BIKE_B, { old: 0n, new: 0n }).unusedCharged,
     );
     // Unpaid, the credit leaves the customer owing only the time used.
     expect(
@@ -526,7 +536,9 @@ describe("⚑ 1: the unused part is credited whether or not it was paid (Mark)",
 describe("Swap bike: prorated difference", () => {
   it("is the two bikes' list prices for the period × the remaining share of days", () => {
     // (3,500 − 3,000) × 17 ÷ 31 = 274.193…
-    expect(swapAmounts(january(), BIKE_B).proratedDifference).toEqual({
+    expect(
+      swapAmounts(january(), BIKE_B, { old: 0n, new: 0n }).proratedDifference,
+    ).toEqual({
       amount: thb("274.19"),
       remainingDays: 17,
       periodDays: 31,
@@ -535,8 +547,10 @@ describe("Swap bike: prorated difference", () => {
 
   it("is not scaled by the customer's discount", () => {
     expect(
-      swapAmounts(january({ charged: thb("2500") }), BIKE_B).proratedDifference
-        .amount,
+      swapAmounts(january({ charged: thb("2500") }), BIKE_B, {
+        old: 0n,
+        new: 0n,
+      }).proratedDifference.amount,
     ).toBe(thb("274.19"));
   });
 
@@ -549,6 +563,7 @@ describe("Swap bike: prorated difference", () => {
           charged: thb("3500"),
         }),
         BIKE_A,
+        { old: 0n, new: 0n },
       ).proratedDifference.amount,
     ).toBe(thb("-274.19"));
   });
@@ -605,9 +620,9 @@ describe("Swap bike: prorated difference in a season (issue 206)", () => {
   });
 
   it("a pin: no season is the list difference alone, as before", () => {
-    expect(
-      swapAmounts(january(), BIKE_B, NONE).proratedDifference.amount,
-    ).toBe(thb("274.19"));
+    expect(swapAmounts(january(), BIKE_B, NONE).proratedDifference.amount).toBe(
+      thb("274.19"),
+    );
   });
 
   it("a pin: leaves the unused part credited, newRemainder and Remainder as they are", () => {
@@ -671,6 +686,7 @@ describe("Swap to a cheaper bike: credit, refund or no charge", () => {
       charged: thb("3500"),
     }),
     BIKE_A,
+    { old: 0n, new: 0n },
   );
 
   it("comes to a negative amount", () => {
@@ -792,7 +808,7 @@ describe("Early return: a swap to nothing", () => {
     expect(returned.unusedCharged).toBe(thb("1250"));
     expect(returned.settlement.refund).toBe(thb("1250"));
     expect(returned.unusedCharged).toBe(
-      swapAmounts(period, BIKE_B).unusedCharged,
+      swapAmounts(period, BIKE_B, { old: 0n, new: 0n }).unusedCharged,
     );
     expect(unusedPart(period).unusedCharged).toBe(thb("1250"));
   });
@@ -810,7 +826,7 @@ describe("Early return: a swap to nothing", () => {
 describe("the deposit is not touched by any of this", () => {
   it("no swap, settlement, early-return or extension result has a deposit in it", () => {
     const results = [
-      swapAmounts(january(), BIKE_B),
+      swapAmounts(january(), BIKE_B, { old: 0n, new: 0n }),
       settleSwap(thb("1500"), thb("1800"), "refund"),
       earlyReturn(january(), "credit"),
       extensionPrice({
@@ -829,7 +845,7 @@ describe("the deposit is not touched by any of this", () => {
   });
 
   it("the swap's invoice and its VAT are the same whatever the deposit setting", () => {
-    const swap = swapAmounts(january(), BIKE_B);
+    const swap = swapAmounts(january(), BIKE_B, { old: 0n, new: 0n });
     const swapInvoice = (deposit: DepositSetting, bikeDeposit: bigint | null) =>
       invoice({
         lines: [

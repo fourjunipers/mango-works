@@ -967,7 +967,7 @@ describe("a swap and an early return take their shares from the snapshot", () =>
 
   it("the owner's swap: ฿300 extra, and the swap's own invoice snapshots too", () => {
     const period = periodFrom(snapshotOf(firstBooking()), bkk("2027-01-15"));
-    const swap = swapAmounts(period, bikeB());
+    const swap = swapAmounts(period, bikeB(), { old: 0n, new: 0n });
     expect(swap.remainder.fullPrice).toEqual({
       newCharged: thb("1800"),
       extra: thb("300"),
@@ -1000,7 +1000,7 @@ describe("a swap and an early return take their shares from the snapshot", () =>
     };
     const period = periodFrom(snapshotOf(onB), bkk("2027-01-15"));
     expect(period.charged).toBe(thb("3500"));
-    const down = swapAmounts(period, bikeA());
+    const down = swapAmounts(period, bikeA(), { old: 0n, new: 0n });
     expect(down.remainder.fullPrice.extra).toBe(thb("-300"));
     expect(
       settleSwap(down.newRemainder, down.unusedCharged, "refund"),

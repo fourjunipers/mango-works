@@ -284,8 +284,11 @@ export function pinnedQuotes(): Pinned[] {
     line("plain", bike300(), { deposit: null }),
     line("helmet", fixed("100"), { vehicle: false, deposit: thb("999") }),
   ];
-  const up = swapAmounts(january(), bikeB());
-  const upKept = swapAmounts(january({ charged: thb("2500") }), bikeB());
+  const up = swapAmounts(january(), bikeB(), { old: 0n, new: 0n });
+  const upKept = swapAmounts(january({ charged: thb("2500") }), bikeB(), {
+    old: 0n,
+    new: 0n,
+  });
   const down = swapAmounts(
     january({
       pricing: bikeB(),
@@ -293,6 +296,7 @@ export function pinnedQuotes(): Pinned[] {
       charged: thb("3500"),
     }),
     bikeA(),
+    { old: 0n, new: 0n },
   );
   const settled = settleSwap(down.newRemainder, down.unusedCharged, "credit");
   const jan1 = bkk("2027-01-01");

@@ -22,11 +22,13 @@ import {
 import { snapshotQuote, upgradeSnapshot, type Json } from "@mango/core/quote-snapshot";
 import {
   earlyReturn,
+  proratedDifference,
   settleSwap,
   swapAmounts,
   type LeftoverChoice,
   type PeriodAmounts,
   type SwapAmounts,
+  type SwapSeasons,
 } from "@mango/core/rental-period";
 import { addZonedDays } from "@mango/core/zoned";
 import { bookingChargeOf } from "@mango/booking/charges";
@@ -2114,7 +2116,37 @@ export async function swapFor(
   };
   const plain = priced(base);
   if (!plain.ok) return plain;
-  const swapNow = period ? withKept(swapAmounts(period, newPricing), dayPrice(plain.lines[0]), at) : null;
+  // `productId` priced plain from `from` to the period's end, as a
+  // continuation from the pickup (from the pickup itself: a fresh quote).
+  const plainOver = (productId: string, from: Date) =>
+    priced({
+      ...quoteInputFor(pricing, [
+        {
+          id: "0",
+          productId,
+          quantity: 1,
+          span: span(ctx, from, periodEnd),
+          rentalStart: from.getTime() > Date.parse(main.starts_at) ? new Date(main.starts_at) : null,
+        },
+      ]),
+      deposit: { shop: { mode: "none" as const } },
+    });
+  // Each bike's season on the days a swap at `from` leaves (issue 206, Mark,
+  // 14 Dec 2026: Prorated counts the season on every path), on the same
+  // basis as the price it sits beside: the quote over [from, the period's
+  // end], its price after seasons less its list price. The new bike's is
+  // that line's own; the old bike's is priced here, from the same price
+  // rows the period was (so it can't fail where the period exists: if it
+  // ever does, the refusal, as the 1-day branch's oldPlain).
+  const seasonOf = (line: { listPrice: bigint; seasonPrice: bigint }) => line.seasonPrice - line.listPrice;
+  const seasonsOver = (newLine: { listPrice: bigint; seasonPrice: bigint }, from: Date): SwapSeasons | BuildRefused => {
+    const oldOver = plainOver(out.reservation.product_id, from);
+    return oldOver.ok ? { old: seasonOf(oldOver.lines[0]), new: seasonOf(newLine) } : oldOver;
+  };
+  const seasonsNow = period ? seasonsOver(plain.lines[0], at) : null;
+  if (seasonsNow && "ok" in seasonsNow) return seasonsNow;
+  const swapNow =
+    period && seasonsNow ? withKept(swapAmounts(period, newPricing, seasonsNow), dayPrice(plain.lines[0]), at) : null;
   const amounts = swapNow?.amounts ?? null;
   const unusedCredit = amounts?.unusedCharged ?? ZERO;
   const refusedNow = refusedFor(swapNow, choice.option);
@@ -2163,26 +2195,22 @@ export async function swapFor(
     earlierRatio = twinRatio;
     const back = addZonedDays(at, -1, ctx.timeZone);
     const from = back.getTime() > twinPeriod.start.getTime() ? back : twinPeriod.start;
-    const plainOver = (productId: string) =>
-      priced({
-        ...quoteInputFor(pricing, [
-          {
-            id: "0",
-            productId,
-            quantity: 1,
-            span: span(ctx, from, periodEnd),
-            // From the pickup itself: a fresh quote, not a continuation.
-            rentalStart: from.getTime() > Date.parse(main.starts_at) ? new Date(main.starts_at) : null,
-          },
-        ]),
-        deposit: { shop: { mode: "none" as const } },
-      });
-    const newPlain = plainOver(unit.product_id);
+    const newPlain = plainOver(unit.product_id, from);
     if (!newPlain.ok) return newPlain;
     const newDay = newPlain.lines[0].amount;
+    // Both bikes' seasons on the days the twin leaves, [from, the period's
+    // end] (issue 206), on both branches below.
+    const oldPlain = plainOver(out.reservation.product_id, from);
+    if (!oldPlain.ok) return oldPlain;
+    const seasons: SwapSeasons = { old: seasonOf(oldPlain.lines[0]), new: seasonOf(newPlain.lines[0]) };
     if (from === back) {
       earlier = {
-        ...withKept(swapAmounts({ ...twinPeriod, at: back }, newPricing), dayPrice(newPlain.lines[0]), back, twinRatio),
+        ...withKept(
+          swapAmounts({ ...twinPeriod, at: back }, newPricing, seasons),
+          dayPrice(newPlain.lines[0]),
+          back,
+          twinRatio,
+        ),
         newDay,
         from,
       };
@@ -2191,15 +2219,20 @@ export async function swapFor(
       // a swap at its start, the whole period unused and still to come. Its
       // Remainder as every other path's (the PR 202 review's comment on
       // #201): the ratio off the new bike's list price, the season whole.
-      // Prorated stays as it is (Mark, 13 Dec 2026: no rule for Prorated in
-      // a season yet, issue 206).
-      const oldPlain = plainOver(out.reservation.product_id);
-      if (!oldPlain.ok) return oldPlain;
+      // Its Prorated through the same formula as every other path (issue
+      // 206): the whole period left, 1 of 1 day, the list difference and
+      // both seasons (฿300 → ฿500 at +20%: ฿200 + ฿100, as it always was).
       earlier = {
         ...withKept(
           {
             unusedCharged: twinPeriod.charged,
-            proratedDifference: { amount: newDay - oldPlain.lines[0].amount, remainingDays: 1, periodDays: 1 },
+            proratedDifference: proratedDifference({
+              newPeriodList: newPlain.lines[0].listPrice,
+              oldPeriodList: oldPlain.lines[0].listPrice,
+              remainingDays: 1,
+              periodDays: 1,
+              seasons,
+            }),
           },
           dayPrice(newPlain.lines[0]),
           from,
