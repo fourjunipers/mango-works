@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { createClient } from "@mango/db/platform-server";
 import { requireTab } from "@/lib/access";
 import {
+  getNewOrderUnits,
   getPriceCheckLocations,
   getPriceCheckProducts,
 } from "@/lib/new-order-data";
@@ -31,19 +31,12 @@ export default async function NewOrderPage({
   const { tenant: slug } = await params;
   const { membership } = await requireTab(slug, "new-order");
   const { tenant } = membership;
-  const supabase = await createClient();
   const [locations, products, settings, units] = await Promise.all([
     getPriceCheckLocations(tenant.id),
     getPriceCheckProducts(tenant.id),
     readShopOrderSettings(tenant.id),
-    supabase
-      .from("units")
-      .select("id, plate, label, product_id, location_id")
-      .eq("tenant_id", tenant.id)
-      .eq("status", "active")
-      .order("plate"),
+    getNewOrderUnits(tenant.id),
   ]);
-  if (units.error) throw units.error;
   return (
     <NewOrderForm
       slug={slug}
@@ -52,7 +45,7 @@ export default async function NewOrderPage({
       products={products.map(
         (p): NewOrderProduct => ({ id: p.id, name: p.name, type: p.type }),
       )}
-      units={units.data.map(
+      units={units.map(
         (u): NewOrderUnit => ({
           id: u.id,
           name: u.plate ?? u.label ?? u.id.slice(0, 8),

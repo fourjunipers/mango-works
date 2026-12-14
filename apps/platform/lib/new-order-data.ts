@@ -103,3 +103,16 @@ export async function getPriceCheckReads(
   }
   return first ? { inputs: { ...first, products: inputProducts }, rows } : null;
 }
+
+/** The units a New order line can be given, by plate (New order form). */
+export async function getNewOrderUnits(tenantId: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("units")
+    .select("id, plate, label, product_id, location_id")
+    .eq("tenant_id", tenantId)
+    .eq("status", "active")
+    .order("plate");
+  if (error) throw error;
+  return data;
+}

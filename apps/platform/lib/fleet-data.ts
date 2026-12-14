@@ -669,3 +669,23 @@ export async function getGearUnitAudit(
   if (ended.error) throw ended.error;
   return [...ends.data, ...changes.data, ...blocks.data, ...ended.data];
 }
+
+/**
+ * What a fleet import checks the file against (fleet/actions.ts
+ * importFleet): the shop's vehicle products, and every plate in the shop.
+ */
+export async function getImportTargets(tenantId: string) {
+  const supabase = await createClient();
+  const [products, units] = await Promise.all([
+    supabase
+      .from("products")
+      .select("id, name")
+      .eq("tenant_id", tenantId)
+      .eq("type", "vehicle"),
+    supabase.from("units").select("plate").eq("tenant_id", tenantId),
+  ]);
+  return {
+    products: products.data ?? [],
+    plates: (units.data ?? []).flatMap((u) => (u.plate ? [u.plate] : [])),
+  };
+}
