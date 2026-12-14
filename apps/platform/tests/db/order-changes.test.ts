@@ -87,6 +87,20 @@ async function price(productId: string, perDay: number) {
   if (error) throw new Error(error.message);
 }
 
+/** A fixed start (10:00 in Bangkok) for the cases that ask for later days. */
+const OWN_DAY = new Date("2029-03-10T03:00:00.000Z");
+
+/**
+ * A vehicle at ฿300 a day which nothing else books, for a case that asks for
+ * more time of a unit it holds (issue 225): on the shared `bike`, another of
+ * the file's bookings could hold that unit on the later days.
+ */
+async function freshBike(units = 1) {
+  const own = await vehicle(shop, units);
+  await price(own.id, thb(300));
+  return own.id;
+}
+
 async function settings(values: Record<string, unknown>) {
   const { error } = await shop.members.owner.db.rpc("save_pricing_settings", {
     p_tenant_id: shop.id,
@@ -297,9 +311,10 @@ describe("add products: the deposit is asked once (review R1, Mark 3 Dec 2026)",
 
   it("re-pricing an added rental (its dates) asks no deposit again, fixed per order", async () => {
     await settings({ deposit_mode: "fixed_per_order", deposit_amount: "300000" });
-    const when = twoDays();
-    const o = await book([{ product: bike.id, ...when }]);
-    await addProducts(o.orderId, [{ productId: bike.id, quantity: 1, ...when }]);
+    const own = await freshBike(2);
+    const when = { start: OWN_DAY, end: new Date(OWN_DAY.getTime() + 2 * DAY) };
+    const o = await book([{ product: own, ...when }]);
+    await addProducts(o.orderId, [{ productId: own, quantity: 1, ...when }]);
     const ctx = await ctxOf(o.orderId);
     const added = ctx.rentals[1].id;
     const end = new Date(when.end.getTime() + DAY);
@@ -317,7 +332,7 @@ describe("add products: the deposit is asked once (review R1, Mark 3 Dec 2026)",
         charges: built.repriced.charges,
       },
     });
-    expect(answer).toMatchObject({ ok: true });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
     expect(open(o.orderId).reduce((s, c) => s + c.deposit, 0)).toBe(thb(3000));
     expect((await money(o.orderId)).deposit).toBe(thb(3000));
   });
@@ -387,10 +402,11 @@ describe("extend", () => {
   for (const paid of [false, true])
     it(`keeps the last period's discount (${paid ? "booking paid" : "unpaid"})`, async () => {
       await settings({ deposit_mode: "none" });
-      const start = ahead(0);
+      const own = await freshBike();
+      const start = OWN_DAY;
       const end = new Date(start.getTime() + 2 * DAY);
       // 20% off the booking: ฿600 → ฿480.
-      const o = await book([{ product: bike.id, start, end }], { discountBp: 2000 });
+      const o = await book([{ product: own, start, end }], { discountBp: 2000 });
       expect(charges(o.orderId)[0].total).toBe(thb(480));
       if (paid) await pay(o.orderId, thb(480));
       const newEnd = new Date(end.getTime() + DAY);
@@ -403,7 +419,7 @@ describe("extend", () => {
         p_rental_id: o.rentalIds[0],
         p_request: built.request,
       });
-      expect(answer).toMatchObject({ ok: true });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
       expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
         ["booking", thb(480)],
         ["extension", thb(240)],
@@ -451,7 +467,7 @@ describe("return early", () => {
     const start = minutes(-60);
     const twoDays = new Date(start.getTime() + 2 * DAY);
     const threeDays = new Date(start.getTime() + 3 * DAY);
-    const o = await book([{ product: bike.id, start, end: twoDays }]);
+    const o = await book([{ product: await freshBike(), start, end: twoDays }]);
     await pay(o.orderId, thb(600));
     const moveEnd = async (end: Date) => {
       const built = await repriceBooking(await ctxOf(o.orderId), {
@@ -594,7 +610,7 @@ describe("swap", () => {
         p_rental_id: o.rentalIds[0],
         p_request: built.request,
       });
-      expect(answer).toMatchObject({ ok: true });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
       expect(charges(o.orderId)).toEqual(before);
       expect((await money(o.orderId)).balance).toBe(paid ? 0 : thb(900));
     });
@@ -659,9 +675,10 @@ describe("a manual swap price without staff_can_change_price (PR 107's refusal, 
 describe("re-pricing a booking (change dates)", () => {
   async function longer(paid: boolean) {
     await settings({ deposit_mode: "none" });
-    const start = ahead(0);
+    const own = await freshBike();
+    const start = OWN_DAY;
     const end = new Date(start.getTime() + 2 * DAY);
-    const o = await book([{ product: bike.id, start, end }]);
+    const o = await book([{ product: own, start, end }]);
     if (paid) await pay(o.orderId, thb(600));
     const ctx = await ctxOf(o.orderId);
     const newEnd = new Date(end.getTime() + DAY);
@@ -679,7 +696,7 @@ describe("re-pricing a booking (change dates)", () => {
         charges: built.repriced.charges,
       },
     });
-    expect(answer).toMatchObject({ ok: true });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
     return o;
   }
 
@@ -781,9 +798,10 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     try {
       const who = await customer(shop);
       await returnedOnce(who);
-      const start = ahead(0);
+      const own = await ownBike();
+      const start = OWN_DAY;
       const o = await book(
-        [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+        [{ product: own, start, end: new Date(start.getTime() + 2 * DAY) }],
         { customerId: who },
       );
       // Two days at ฿300, 10% off.
@@ -800,9 +818,10 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     await settings(returning);
     try {
       const who = await customer(shop);
-      const start = ahead(0);
+      const own = await ownBike();
+      const start = OWN_DAY;
       const o = await book(
-        [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+        [{ product: own, start, end: new Date(start.getTime() + 2 * DAY) }],
         { customerId: who },
       );
       expect(charges(o.orderId)[0].total).toBe(thb(600));
@@ -821,13 +840,14 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     await settings(returning);
     try {
       const who = await customer(shop);
-      const start = ahead(0);
+      const own = await freshBike(2);
+      const start = OWN_DAY;
       // One booking charge for two rentals: one now, handed over and
       // returned; one later, the one moved.
       const o = await book(
         [
-          { product: bike.id, start: minutes(-24 * 60), end: minutes(120) },
-          { product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) },
+          { product: own, start: minutes(-24 * 60), end: minutes(120) },
+          { product: own, start, end: new Date(start.getTime() + 2 * DAY) },
         ],
         { customerId: who },
       );
@@ -975,8 +995,9 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     try {
       const [extra, who] = await Promise.all([small(), customer(shop)]);
       await returnedOnce(who);
-      const when = twoDaysFrom(ahead(0));
-      const o = await book([{ product: bike.id, ...when }], { customerId: who });
+      const own = await ownBike();
+      const when = twoDaysFrom(OWN_DAY);
+      const o = await book([{ product: own, ...when }], { customerId: who });
       expect(charges(o.orderId)[0].total).toBe(thb(540));
       const added = await addProducts(o.orderId, [{ productId: extra, quantity: 1, ...when }]);
       expect(added.total).toBe(thb(180));
@@ -998,8 +1019,9 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     await settings(returning);
     try {
       const [extra, who] = await Promise.all([small(), customer(shop)]);
-      const when = twoDaysFrom(ahead(0));
-      const o = await book([{ product: bike.id, ...when }], { customerId: who });
+      const own = await ownBike();
+      const when = twoDaysFrom(OWN_DAY);
+      const o = await book([{ product: own, ...when }], { customerId: who });
       expect(charges(o.orderId)[0].total).toBe(thb(600));
       const added = await addProducts(o.orderId, [{ productId: extra, quantity: 1, ...when }]);
       expect(added.total).toBe(thb(200));
@@ -2354,7 +2376,7 @@ describe("thin spots the re-check of PR 106 found", () => {
           : {}),
       },
     });
-    expect(answer).toMatchObject({ ok: true });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
     // The same booking made fresh (the same dates, so the same calendar
     // months), on another bike of the kind.
     const fresh = await book([{ product: odd.id, start, end: newEnd }], { couponCode: code });
@@ -2412,7 +2434,7 @@ describe("thin spots the re-check of PR 106 found", () => {
         p_rental_id: o.rentalIds[0],
         p_request: built.request,
       });
-      expect(answer).toMatchObject({ ok: true });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
       // The same days at ฿500 a day (paid: the old months kept, the
       // difference beside them).
       const later = open(o.orderId).filter((c) => !["booking", "swap"].includes(c.kind));
@@ -2818,9 +2840,9 @@ describe("a price change kept through a re-price (S1)", () => {
 
   it("Proof 1: one bike, two days, ฿600 changed to ฿450 by the owner; staff move it a day, the same length: still ฿450, a price change kept, nothing lost; History says so", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const start = ahead(30);
+    const start = OWN_DAY;
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 2 * DAY) }],
       { line: 0, amount: thb(450), reason: "Returning customer" },
     );
     expect(openLines(o.orderId)[0]).toMatchObject({ amount: thb(450), price_change_carried: false });
@@ -2831,7 +2853,7 @@ describe("a price change kept through a re-price (S1)", () => {
       new Date(start.getTime() + 3 * DAY),
     );
     expect(moved.error, moved.error?.message).toBeNull();
-    expect(moved.data).toMatchObject({ ok: true });
+    expect(moved.data, JSON.stringify(moved.data)).toMatchObject({ ok: true });
     const [line] = openLines(o.orderId);
     expect(line).toMatchObject({
       rental_id: o.rentalIds[0],
@@ -2859,20 +2881,20 @@ describe("a price change kept through a re-price (S1)", () => {
   // the database had no change to check a carried one against.
   it("after the price came back (2 days at ฿450 paid, 3 days paid, 2 days again with the ฿225 refunded, the change kept): 3 days again carries the owner's 25% off, and the database takes it", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const start = ahead(32);
+    const start = OWN_DAY;
     const twoDays = new Date(start.getTime() + 2 * DAY);
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: twoDays }],
+      [{ product: await freshBike(), start, end: twoDays }],
       { line: 0, amount: thb(450), reason: "Returning customer" },
     );
     await pay(o.orderId, thb(450));
     const longer = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
     expect(longer.error, longer.error?.message).toBeNull();
-    expect(longer.data).toMatchObject({ ok: true });
+    expect(longer.data, JSON.stringify(longer.data)).toMatchObject({ ok: true });
     await pay(o.orderId, thb(225));
     const back = await moveAsStaff(o.orderId, o.rentalIds[0], start, twoDays, undefined, "keep");
     expect(back.error, back.error?.message).toBeNull();
-    expect(back.data).toMatchObject({ ok: true });
+    expect(back.data, JSON.stringify(back.data)).toMatchObject({ ok: true });
     expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
       ["booking", thb(450)],
       ["difference", thb(225)],
@@ -2954,21 +2976,21 @@ describe("a price change kept through a re-price (S1)", () => {
 
   it("a longer date change scales the price at 25% off (four days, ฿1,200 → ฿900)", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const start = ahead(32);
+    const start = OWN_DAY;
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 2 * DAY) }],
       { line: 0, amount: thb(450) },
     );
     const moved = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 4 * DAY));
-    expect(moved.data).toMatchObject({ ok: true });
+    expect(moved.data, JSON.stringify(moved.data)).toMatchObject({ ok: true });
     expect(openLines(o.orderId)[0]).toMatchObject({ amount: thb(900), price_change_carried: true });
   });
 
   it("a 45-day rental changed by a third, moved by staff: every month 1/3 off its new price, each marked", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const start = ahead(34);
+    const start = OWN_DAY;
     const end = new Date(start.getTime() + 45 * DAY);
-    const o = await bookChangedByOwner([{ product: bike.id, start, end }], { line: 0, amount: thb(9000) });
+    const o = await bookChangedByOwner([{ product: await freshBike(), start, end }], { line: 0, amount: thb(9000) });
     // ฿13,500 at list, ฿9,000 typed: 4,500/13,500 off.
     const moved = await moveAsStaff(o.orderId, o.rentalIds[0], new Date(start.getTime() + DAY), new Date(end.getTime() + DAY));
     expect(moved.data, JSON.stringify(moved)).toMatchObject({ ok: true });
@@ -3048,14 +3070,14 @@ describe("a price change kept through a re-price (S1)", () => {
     return plan.priced.reduce((sum, c) => sum + Number(c.quote.totals.total), 0);
   }
   /** The reviewer's rental: 75 days at ฿300 (฿22,500) changed to ฿5,000 by the owner. */
-  async function reviewersRental(start: Date) {
+  async function reviewersRental(start: Date, product = bike.id) {
     const end = new Date(start.getTime() + 75 * DAY);
-    const o = await bookChangedByOwner([{ product: bike.id, start, end }], {
+    const o = await bookChangedByOwner([{ product, start, end }], {
       line: 0,
       amount: thb(5_000),
       reason: "Long stay",
     });
-    return { ...o, start, end };
+    return { ...o, start, end, product };
   }
   /** return_early as `db`, as the Return early dialog sends it. */
   async function returnEarlyAs(
@@ -3181,7 +3203,7 @@ describe("a price change kept through a re-price (S1)", () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const start = minutes(-60);
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 2 * DAY) }],
       { line: 0, amount: thb(450) },
     );
     await pickUp(o.orderId);
@@ -3308,9 +3330,10 @@ describe("a price change kept through a re-price (S1)", () => {
   it("minors: an owner can't carry a change dropped earlier; two changes on one rental, the latest is carried; a carried line with its own ratio, or new and carried at once, is refused", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     // Dropped (shortened, recalculated), then "kept" by the owner by hand.
-    const o = await reviewersRental(ahead(80));
+    const o = await reviewersRental(OWN_DAY, await freshBike());
     const end40 = new Date(o.start.getTime() + 40 * DAY);
-    expect((await moveAsStaff(o.orderId, o.rentalIds[0], o.start, end40)).data).toMatchObject({ ok: true });
+    const shortened = await moveAsStaff(o.orderId, o.rentalIds[0], o.start, end40);
+    expect(shortened.data, JSON.stringify(shortened)).toMatchObject({ ok: true });
     const forged = await moveAsStaff(
       o.orderId,
       o.rentalIds[0],
@@ -3327,9 +3350,9 @@ describe("a price change kept through a re-price (S1)", () => {
     expect(forged.error?.message ?? forged.data?.reason).toBe("invalid_charge");
     // Two changes: 25% by the owner at booking, then 50% by the owner on a
     // shortening date change; staff then move it: 50% carried.
-    const start = ahead(90);
+    const start = OWN_DAY;
     const two = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 4 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 4 * DAY) }],
       { line: 0, amount: thb(900) },
     );
     expect(
@@ -3402,9 +3425,9 @@ describe("a price change kept through a re-price (S1)", () => {
 
   it("two changes on the charges a re-price replaces (a paid charge kept, the newer change beside it): the latest is carried", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const start = ahead(95);
+    const start = OWN_DAY;
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 4 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 4 * DAY) }],
       { line: 0, amount: thb(900) },
     );
     await pay(o.orderId, thb(900));
@@ -3450,7 +3473,7 @@ describe("a price change kept through a re-price (S1)", () => {
     const start = minutes(-60);
     // Owner: 4 days, ฿1,200 changed to ฿600, paid.
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 4 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 4 * DAY) }],
       { line: 0, amount: thb(600) },
     );
     await pay(o.orderId, thb(600));
@@ -3484,7 +3507,7 @@ describe("a price change kept through a re-price (S1)", () => {
   for (const choice of ["recalculate", "new", "keep"] as const)
     it(`S2: reverting an early return (${choice}) restores the special price whole: ฿5,000, three months at 77.78% off`, async () => {
       await settings({ deposit_mode: "none", coupons_enabled: false });
-      const o = await reviewersRental(minutes(-31 * 24 * 60));
+      const o = await reviewersRental(minutes(-31 * 24 * 60), await freshBike());
       await pickUp(o.orderId);
       const before = openLines(o.orderId).map((l) => l.amount);
       const back = await returnEarlyAs(
@@ -3494,7 +3517,7 @@ describe("a price change kept through a re-price (S1)", () => {
         shop.members.owner.db,
       );
       expect(back.data, JSON.stringify(back)).toMatchObject({ ok: true });
-      if (choice === "recalculate") expect(live(o.orderId)).toBe(await listFor(bike.id, o.start, new Date(back.built.request.returned_at)));
+      if (choice === "recalculate") expect(live(o.orderId)).toBe(await listFor(o.product, o.start, new Date(back.built.request.returned_at)));
       const reverted = await revertReturn(o.orderId, o.rentalIds[0]);
       expect(reverted.error, reverted.error?.message).toBeNull();
       expect(reverted.data, JSON.stringify(reverted.data)).toMatchObject({ ok: true });
@@ -3516,7 +3539,7 @@ describe("a price change kept through a re-price (S1)", () => {
 
   it("S2 with money on the difference: the revert leaves it and credits it back beside it; the order comes to ฿5,000", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const o = await reviewersRental(minutes(-31 * 24 * 60));
+    const o = await reviewersRental(minutes(-31 * 24 * 60), await freshBike());
     await pickUp(o.orderId);
     const back = await returnEarlyAs(o.orderId, o.rentalIds[0], "recalculate");
     expect(back.data).toMatchObject({ ok: true });
@@ -3840,7 +3863,8 @@ describe("a price change kept through a re-price (S1)", () => {
       await price(dearer.id, thb(500));
       const start = minutes(-60);
       const end = new Date(start.getTime() + 2 * DAY);
-      const o = await bookChangedByOwner([{ product: bike.id, start, end }], { line: 0, amount: thb(450) });
+      const own = await freshBike();
+      const o = await bookChangedByOwner([{ product: own, start, end }], { line: 0, amount: thb(450) });
       await pickUp(o.orderId);
       const ctx = await ctxOf(o.orderId);
       let request: Record<string, unknown>;
@@ -3868,7 +3892,7 @@ describe("a price change kept through a re-price (S1)", () => {
           values ('${shop.id}', '${o.orderId}', 'difference', 'THB', now(), 100, 0, 0, '[]', '{"non_taxable": 100}')
           returning id)
         insert into platform.order_lines (tenant_id, order_id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, amount, currency, position)
-        select '${shop.id}', '${o.orderId}', c.id, '${o.rentalIds[0]}', 'period', '${bike.id}', 'vehicle', '${start.toISOString()}', '${end.toISOString()}', 100, 'THB', 0 from c;
+        select '${shop.id}', '${o.orderId}', c.id, '${o.rentalIds[0]}', 'period', '${own}', 'vehicle', '${start.toISOString()}', '${end.toISOString()}', 100, 'THB', 0 from c;
         ${gate.wait(marker)}
         commit;`);
       await holding(marker, held);
@@ -3897,9 +3921,9 @@ describe("a price change kept through a re-price (S1)", () => {
 
   it("staff can't drop, raise or lower the percentage by any path: no marker, a new change, or a carried discount off by one", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const start = ahead(36);
+    const start = OWN_DAY;
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 2 * DAY) }],
       { line: 0, amount: thb(450) },
     );
     const to = [new Date(start.getTime() + DAY), new Date(start.getTime() + 3 * DAY)] as const;
@@ -3956,8 +3980,8 @@ describe("a price change kept through a re-price (S1)", () => {
     });
     expect(off.error?.message).toBe("invalid_charge");
     // A carried change on a rental that has none: invalid_charge.
-    const plainStart = ahead(37);
-    const plain = await book([{ product: bike.id, start: plainStart, end: new Date(plainStart.getTime() + DAY) }]);
+    const plainStart = OWN_DAY;
+    const plain = await book([{ product: await freshBike(), start: plainStart, end: new Date(plainStart.getTime() + DAY) }]);
     const forged = await moveAsStaff(plain.orderId, plain.rentalIds[0], new Date(plainStart.getTime() + DAY), new Date(plainStart.getTime() + 2 * DAY), (req) => {
       const l = lineOf(req);
       l.price_change_carried = true;
@@ -3978,9 +4002,9 @@ describe("a price change kept through a re-price (S1)", () => {
       p_coupon: { code, kind: "percent", percent_bp: 1000, channels: ["staff"] },
     } as never);
     if (made.error) throw new Error(made.error.message);
-    const start = ahead(38);
+    const start = OWN_DAY;
     const o = await bookChangedByOwner(
-      [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+      [{ product: await freshBike(), start, end: new Date(start.getTime() + 2 * DAY) }],
       { line: 0, amount: thb(405) },
       code,
     );
@@ -4004,9 +4028,9 @@ describe("a price change kept through a re-price (S1)", () => {
         default_tax_profile_id: profile.data,
       });
       try {
-        const start = ahead(40);
+        const start = OWN_DAY;
         const o = await bookChangedByOwner(
-          [{ product: bike.id, start, end: new Date(start.getTime() + 2 * DAY) }],
+          [{ product: await freshBike(), start, end: new Date(start.getTime() + 2 * DAY) }],
           { line: 0, amount: thb(450) },
         );
         const moved = await moveAsStaff(o.orderId, o.rentalIds[0], start, new Date(start.getTime() + 3 * DAY));
