@@ -2488,3 +2488,11 @@ Lines in `apps/platform/messages/en.json` and `th.json`, shown on the order page
 | `OrderActions.refusal.hold_expired_cancel_online` | The hold ran out, and the whole order was canceled as expired. There is nothing left to cancel. | การกันรถหมดเวลาแล้ว คำสั่งซื้อทั้งหมดถูกยกเลิกเพราะหมดเวลา ไม่มีรายการเหลือให้ยกเลิก |
 | `OrderActions.refusal.hold_expired_coupon` | The hold ran out, so the coupon wasn't changed. The order is a draft now. | การกันรถหมดเวลาแล้ว จึงไม่ได้เปลี่ยนคูปอง คำสั่งซื้อกลับเป็นแบบร่าง |
 | `OrderActions.refusal.status_changed_cancel` | The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again. | สถานะของคำสั่งซื้อเปลี่ยนไป (การกันรถอาจหมดเวลา) จึงไม่ได้ยกเลิกรายการใด โปรดตรวจสอบคำสั่งซื้อแล้วกดยกเลิกอีกครั้ง |
+
+## Issue 230: an order edit priced again at another figure (14 Dec 2026)
+
+One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), shown in the Change dates and Coupon dialogs on the order page when Confirm would price the edit at another figure than the preview showed (a price, a season, a coupon or a setting changed meanwhile). Nothing is saved; the dialog shows the new price under it. Words kept: ราคา (price), ฤดูกาล (season), คูปอง (coupon), as elsewhere under `OrderActions`. Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.total_changed` | The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again. | ราคาเปลี่ยนไปหลังจากที่แสดง เนื่องจากมีการเปลี่ยนราคา ฤดูกาล คูปอง หรือการตั้งค่าในระหว่างนั้น ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |

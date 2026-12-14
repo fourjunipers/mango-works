@@ -2400,6 +2400,7 @@
       "charges_changed": "The charges changed since they were priced. Reload and try again.",
       "status_changed": "This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again.",
       "status_changed_cancel": "The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again.",
+      "total_changed": "The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again.",
       "later_periods_needed": "The later months must be priced again. Reload and try again.",
       "no_later_periods": "There are no later months to price again.",
       "difference_needed": "Money was paid on the old charge: a difference is needed. Reload and try again.",

@@ -38,6 +38,7 @@ import {
   type PricedAs,
   type SpecialPrice,
 } from "@/lib/order-changes";
+import { confirmCoupon, confirmDates } from "@/lib/order-edit-confirm";
 import { readProductOrders } from "@/lib/order-data";
 import { assignable, assignOptionsFor, type AssignOptions } from "@/lib/order-assign";
 import {
@@ -108,6 +109,31 @@ const bad = (reason = "invalid_request"): { ok: false; refusal: RefusalAnswer } 
  */
 const shownAsOf = (shown: unknown): PricedAs | null =>
   shown === "draft" || shown === "booked" ? shown : null;
+
+/** A figure a dialog showed: a whole number of minor units, 0 or more. */
+const isFigure = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
+
+/**
+ * Issue 230: the figures the dialog's preview showed, as it sent them back
+ * on Confirm (its "Was" and "Now"; the coupon's also whether it applied).
+ * Required: left out, or not that shape, is invalid_request and nothing is
+ * priced or sent. Confirm refuses total_changed when its own re-price
+ * differs (lib/order-edit-confirm.ts).
+ */
+export type ShownFigures = { total: number; was: number };
+export type ShownCouponFigures = ShownFigures & { applied: boolean };
+
+function figuresOf(shown: unknown): ShownFigures | null {
+  if (shown === null || typeof shown !== "object") return null;
+  const { total, was } = shown as Record<string, unknown>;
+  return isFigure(total) && isFigure(was) ? { total, was } : null;
+}
+
+function couponFiguresOf(shown: unknown): ShownCouponFigures | null {
+  const figures = figuresOf(shown);
+  const applied = (shown as { applied?: unknown } | null)?.applied;
+  return figures && typeof applied === "boolean" ? { ...figures, applied } : null;
+}
 
 /**
  * A shorter rental's special-price choice as the dialog sent it (Mark, 4 Dec
@@ -713,32 +739,25 @@ export async function changeDates(
   priceChoice: Record<string, SentPriceChoice> | undefined,
   /** How the preview shown was priced (issue 133). */
   shownAs: PricedAs,
+  /** The figures the preview showed (issue 230). */
+  shownFigures: ShownFigures,
 ): Promise<ActionResult> {
   const dates = datesOf(asked);
   const choices = priceChoicesOf(priceChoice);
   const shown = shownAsOf(shownAs);
-  if (!dates || !choices || !shown) return bad();
+  const figures = figuresOf(shownFigures);
+  if (!dates || !choices || !shown || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await repriceBooking(o.ctx, { dates, priceChoice: choices });
-  if (!built.ok) return refused(built);
-  if (built.repriced.pricedAs !== shown) return bad("status_changed");
-  const { replace, charges, couponAmount, pricedAs } = built.repriced;
-  const answer = await orderCall(o.db, "change_rental_dates", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_request: {
-      rentals: [...dates].map(([rental_id, d]) => ({
-        rental_id,
-        starts_at: d.start.toISOString(),
-        ends_at: d.end.toISOString(),
-      })),
-      replace,
-      charges,
-      ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
-      priced_as: pricedAs,
-    },
-  });
+  const confirmed = await confirmDates(
+    o.ctx,
+    dates,
+    choices,
+    { pricedAs: shown, ...figures },
+    (fn, args) => orderCall(o.db, fn, args),
+  );
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
   done(slug, orderId, answer);
   if (answer.ok) return { ok: true };
   if (answer.reason === "unavailable" || answer.reason === "unit_taken") {
@@ -824,20 +843,19 @@ export async function swapCoupon(
   code: string,
   /** How the preview shown was priced (issue 133). */
   shownAs: PricedAs,
+  /** The figures the preview showed, and whether the coupon applied (issue 230). */
+  shownFigures: ShownCouponFigures,
 ): Promise<ActionResult> {
   const shown = shownAsOf(shownAs);
-  if (!shown) return bad();
+  const figures = couponFiguresOf(shownFigures);
+  if (!shown || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await repriceBooking(o.ctx, { couponCode: code.trim() });
-  if (!built.ok) return refused(built);
-  if (built.repriced.pricedAs !== shown) return bad("status_changed");
-  const { replace, charges, coupon, pricedAs } = built.repriced;
-  const answer = await orderCall(o.db, "swap_order_coupon", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_request: { coupon: coupon ?? null, replace, charges, priced_as: pricedAs },
-  });
+  const confirmed = await confirmCoupon(o.ctx, code, { pricedAs: shown, ...figures }, (fn, args) =>
+    orderCall(o.db, fn, args),
+  );
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
   done(slug, orderId, answer);
   return answer.ok ? { ok: true } : refused(answer);
 }

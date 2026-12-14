@@ -27,6 +27,7 @@ import {
   refusalMessageKey,
   refusalWords,
 } from "./order-refusals";
+import * as refusals from "./order-refusals";
 import type { RentalView } from "./order-view";
 import en from "../messages/en.json";
 import th from "../messages/th.json";
@@ -55,6 +56,20 @@ describe("refusals in words", () => {
     );
     expect((th.OrderActions.refusal as Record<string, string>).status_changed).toBe(
       "คำสั่งซื้อนี้ถูกจอง กันรถ หรือกลับเป็นแบบร่างหลังจากคำนวณราคา จึงคิดราคาต่างไปจากเดิม ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง",
+    );
+  });
+
+  it("issue 230: total_changed, the figures shown no longer what Confirm prices, is known and has its English and Thai words", () => {
+    expect(isKnownRefusal("total_changed")).toBe(true);
+    expect(refusalWords({ ok: false, reason: "total_changed" }, fmt)).toEqual({
+      key: "total_changed",
+      values: {},
+    });
+    expect((en.OrderActions.refusal as Record<string, string>).total_changed).toBe(
+      "The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again.",
+    );
+    expect((th.OrderActions.refusal as Record<string, string>).total_changed).toBe(
+      "ราคาเปลี่ยนไปหลังจากที่แสดง เนื่องจากมีการเปลี่ยนราคา ฤดูกาล คูปอง หรือการตั้งค่าในระหว่างนั้น ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง",
     );
   });
 
@@ -381,4 +396,54 @@ describe("the order page's dialogs", () => {
     expect(holdRanOut({ status: "draft", holdExpiresAt: "2026-12-02T04:59:00Z" }, now)).toBe(false);
     expect(holdRanOut({ status: "held", holdExpiresAt: null }, now)).toBe(false);
   });
+});
+
+// Issue 230 (and 133): a Confirm refused because what it would price is not
+// what was shown runs the preview again, so the dialog shows the new
+// figures; it never sends again by itself. Each new round needs staff to
+// press Confirm (Mark, 14 Dec 2026, addition c).
+describe("after a Confirm: preview again, never confirm again", () => {
+  const refusal = (reason: string) => ({ ok: false as const, refusal: { reason } });
+
+  for (const reason of ["total_changed", "status_changed"]) {
+    it(`${reason}: the preview runs again once, and Confirm is not sent again`, async () => {
+      let confirms = 0;
+      let previews = 0;
+      const answer = await refusals.confirmOnce(
+        async () => {
+          confirms++;
+          return refusal(reason);
+        },
+        () => {
+          previews++;
+        },
+      );
+      expect(answer).toEqual(refusal(reason));
+      // Whatever runs after it (the new preview's own answer), nothing confirms again.
+      await new Promise((done) => setTimeout(done, 20));
+      expect({ confirms, previews }).toEqual({ confirms: 1, previews: 1 });
+      expect(refusals.previewsAgain(reason)).toBe(true);
+    });
+  }
+
+  for (const answer of [{ ok: true as const }, refusal("try_again"), refusal("coupon_not_valid"), refusal("unavailable")]) {
+    it(`${answer.ok ? "saved" : answer.refusal.reason}: no new preview, sent once`, async () => {
+      let confirms = 0;
+      let previews = 0;
+      expect(
+        await refusals.confirmOnce(
+          async () => {
+            confirms++;
+            return answer;
+          },
+          () => {
+            previews++;
+          },
+        ),
+      ).toEqual(answer);
+      await new Promise((done) => setTimeout(done, 20));
+      expect({ confirms, previews }).toEqual({ confirms: 1, previews: 0 });
+      if (!answer.ok) expect(refusals.previewsAgain(answer.refusal.reason)).toBe(false);
+    });
+  }
 });
