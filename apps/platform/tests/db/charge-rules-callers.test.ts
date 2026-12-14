@@ -52,6 +52,14 @@ const thb = (baht: number) => baht * 100;
 let shop: TestTenant;
 /** ฿300 a day (฿300 × days, 1 to 30), ฿50 an hour. */
 let bike: { id: string; units: string[] };
+/**
+ * Like `bike`, one for each test that extends a booking over days it did not
+ * book, and booked by nothing else: on `bike`, another test's booking could
+ * take those days (unit_taken, issue 214).
+ */
+let extendBike: { id: string; units: string[] };
+let marchBike: { id: string; units: string[] };
+let januaryBike: { id: string; units: string[] };
 /** ฿20 a day, no hourly price. */
 let helmet: string;
 
@@ -65,22 +73,10 @@ beforeAll(async () => {
     locale: "th-TH",
     timezone: "Asia/Bangkok",
   });
-  bike = await vehicle(shop, 60);
-  const priced = await db("owner").rpc("save_product_pricing", {
-    p_product_id: bike.id,
-    p_settings: {
-      pricing_method: "tiered",
-      own_list: {
-        hourly: thb(50),
-        days: Array.from({ length: 30 }, (_, i) => ({
-          day: i + 1,
-          value: thb(300) * (i + 1),
-          source: "manual",
-        })),
-      },
-    } as never,
-  });
-  if (priced.error) throw new Error(priced.error.message);
+  bike = await tieredBike();
+  extendBike = await tieredBike();
+  marchBike = await tieredBike();
+  januaryBike = await tieredBike();
   const made = await db("owner").rpc("create_general_product", {
     p_tenant_id: shop.id,
     p_type: "gear",
@@ -97,6 +93,27 @@ beforeAll(async () => {
   if (helmetPriced.error) throw new Error(helmetPriced.error.message);
 }, 120_000);
 afterAll(async () => deleteTenant(shop));
+
+/** A vehicle of the shop's own: ฿300 a day (฿300 × days, 1 to 30), ฿50 an hour. */
+async function tieredBike() {
+  const made = await vehicle(shop, 60);
+  const priced = await db("owner").rpc("save_product_pricing", {
+    p_product_id: made.id,
+    p_settings: {
+      pricing_method: "tiered",
+      own_list: {
+        hourly: thb(50),
+        days: Array.from({ length: 30 }, (_, i) => ({
+          day: i + 1,
+          value: thb(300) * (i + 1),
+          source: "manual",
+        })),
+      },
+    } as never,
+  });
+  if (priced.error) throw new Error(priced.error.message);
+  return made;
+}
 
 function run(statement: string) {
   const done = sql(statement);
@@ -267,23 +284,8 @@ function lateTimes(late: number, days = 2) {
 /** 00:00 in Bangkok at or before `t`. */
 const bangkokMidnight = (t: number) => Math.floor((t + BANGKOK) / DAY) * DAY - BANGKOK;
 
-/** 00:00 on 31 January 2029 in Bangkok: the fixed-date case's pickup day. */
-const FROM_31_JANUARY = Date.UTC(2029, 0, 31) - BANGKOK;
-/**
- * The fixed-date case holds its unit for 39 days and 10 hours from
- * FROM_31_JANUARY; no random booking here runs longer than 40 days. A random
- * day within 45 days of it either way is moved 90 days on (outside the
- * window), never drawn again, so TEST_START_DAY still repeats a run. So a
- * random booking can never take the fixed case's unit: CI once failed with
- * unit_taken when one did (docs/PROGRESS.md, Neon step 5.1).
- */
-const FIXED_CLEAR = 45 * DAY;
-
-/** A day well ahead at 00:00 Bangkok (a random one, so tests never clash for bikes). */
-function aheadMidnight() {
-  const midnight = bangkokMidnight(randomDayAhead());
-  return Math.abs(midnight - FROM_31_JANUARY) < FIXED_CLEAR ? midnight + 2 * FIXED_CLEAR : midnight;
-}
+/** A day well ahead at 00:00 Bangkok (a random one, so tests rarely share a day). */
+const aheadMidnight = () => bangkokMidnight(randomDayAhead());
 
 /** Return at `back` through the Return dialog's builder, as `who`; the answer and what was sent. */
 async function returnAt(
@@ -387,7 +389,7 @@ describe("every later pricing uses the order's rules, whatever the shop's are no
     const midnight = aheadMidnight();
     const start = new Date(midnight + 18 * HOUR);
     const end = new Date(midnight + DAY + 9 * HOUR);
-    const o = await book([{ product: bike.id, start, end }]);
+    const o = await book([{ product: extendBike.id, start, end }]);
     setShop({ dayCounting: "periods_24h" });
     // Mon 18:00 → Wed 09:00 is 3 calendar days (฿900): ฿300 more. On 24-hour
     // periods it would be 2 days, nothing more.
@@ -416,22 +418,22 @@ describe("every later pricing uses the order's rules, whatever the shop's are no
 
   // The month after a start date the next month lacks ends on that month's
   // last day (addWallMonths(), owner decision, 15 Nov 2026): from 31 Jan it
-  // is 28 Feb, not 3 Mar. The random case below once expected the overflow
-  // (Date.UTC(year, month + 1, 31)), so it failed on the 56 start days in
-  // 3,000 whose next month is shorter; the fixed case holds that date.
+  // is 28 Feb, not 3 Mar; the second case holds that date. The first starts
+  // on 10 March, whose day April has too. Each case has a fixed start day and
+  // its own vehicle, so no other booking in this file can take its unit.
   const laterMonths = (
     title: string,
-    startMidnight: () => number,
-    expected?: string,
+    product: () => string,
+    midnight: number,
+    expected: string,
   ) =>
     it(title, async () => {
       setShop({ dayCounting: "calendar_days" });
       // 25 calendar days from 10:00 on a day ahead, extended to 40 days: the
       // months run from 00:00 on the pickup date (decision D, §5.3).
-      const midnight = startMidnight();
       const start = new Date(midnight + 10 * HOUR);
       const end = new Date(midnight + 24 * DAY + 10 * HOUR);
-      const o = await book([{ product: bike.id, start, end }]);
+      const o = await book([{ product: product(), start, end }]);
       const built = await extensionFor(await ctxOf(o.orderId), o.rentalIds[0], new Date(midnight + 39 * DAY + 10 * HOUR));
       if (!built.ok) throw new Error(JSON.stringify(built));
       const wall = new Date(midnight + BANGKOK);
@@ -439,7 +441,7 @@ describe("every later pricing uses the order's rules, whatever the shop's are no
       const lastDay = new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 2, 0)).getUTCDate();
       const monthOn =
         Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, Math.min(wall.getUTCDate(), lastDay)) - BANGKOK;
-      if (expected) expect(new Date(monthOn).toISOString()).toBe(expected);
+      expect(new Date(monthOn).toISOString()).toBe(expected);
       expect(built.request.charges.map((c) => c.due_at)).toEqual([
         end.toISOString(),
         new Date(monthOn).toISOString(),
@@ -453,11 +455,17 @@ describe("every later pricing uses the order's rules, whatever the shop's are no
     });
   laterMonths(
     "a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date",
-    aheadMidnight,
+    () => marchBike.id,
+    // 10 March 2029 00:00 in Bangkok.
+    Date.UTC(2029, 2, 10) - BANGKOK,
+    // 10 Apr 2029 00:00 in Bangkok.
+    "2029-04-09T17:00:00.000Z",
   );
   laterMonths(
     "the same from 31 January: the month ends at 00:00 on 28 February, the month's last day (never 3 March)",
-    () => FROM_31_JANUARY,
+    () => januaryBike.id,
+    // 31 January 2029 00:00 in Bangkok.
+    Date.UTC(2029, 0, 31) - BANGKOK,
     // 28 Feb 2029 00:00 in Bangkok.
     "2029-02-27T17:00:00.000Z",
   );

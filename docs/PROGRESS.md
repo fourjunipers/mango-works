@@ -17,10 +17,43 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
 
-- **`apps/platform/tests/db/charge-rules-callers.test.ts`, "every later pricing uses the order's rules … > a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date"** (Supabase stack, 13 Dec 2026, branch `platform/swap-last-day-chained-floor`, after merging `main` at `173976f`). Start instant **2033-08-28T05:36:21.762Z**. The booking was refused: `AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"c1d85395-5db8-443b-a4f6-164ee30dd6a4","order_number":2}: expected { ok: false, …(4) } to match object { ok: true }` (line 452). It passed with `TEST_START_DAY` set to that instant, and again on an ordinary run. Most likely two of the file's random-day bookings of `bike` fell within 40 days of each other (the same kind as PR 173's 31 January `unit_taken`); not proven, not fixed.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+- **[#225](https://github.com/fourjunipers/mango-works/issues/225): `order-changes.test.ts`, extend "keeps the last period's discount (unpaid)"**: `extend_rental` answered `ok: false` (line 406) on PR 224's CI, run 49258506103, attempt 1, "RLS [2/3]", head `a07f041bc6fd66ba3ef24b8e4a595fc58be10e71`, start instant **2034-08-25T09:52:29.994Z**; passed on the re-run. Second failure of this test (the first is recorded further down as unexplained). The reason code is not in the log. Probably the #214 pattern (the shared bike, a random day, an extension); not proven. Open.
 
-## #206: Prorated counts the season on every path (branch `fix/206-prorated-season`, 14 Dec 2026)
+## #214: the later-months cases book their own vehicle on fixed days (branch `fix/214-own-days`, 14 Dec 2026)
+
+Test-only, with a shard-weights refresh. No app code, SQL or migration. Local new stack `mw-214` (ports 56330 to 56332).
+
+**Merged before this branch:** PR 222 at `aae8dc253341e6acb166712564c8447b8fb3a1fb` (#134 **DONE**: swap and assign at a place with many vehicles; follow-up [#221](https://github.com/fourjunipers/mango-works/issues/221), reads past 1,000 rows cut with no error, open), merged into this branch; one conflict, in `shard-weights.ts` (this table, plus its `large-location.test.ts` line). Then PR 224 at `a0a65878d10067b5234c4e954a97a16cf825daa8` (#220, section below), merged in too; one conflict, in `shard-weights.ts` again: this table plus `unused-day-prices.test.ts` at 22 s, its CI time on run 49258506103, shard [4/4] (PR 224's local 70 s was too high). `charge-rules-callers.test.ts` was not run locally on `main`'s changes from these two PRs; CI runs it.
+
+**Fixed (was under "Unexplained test failures"):** `charge-rules-callers.test.ts`, "a long rental's later months on calendar days", refused `unit_taken` twice: on 13 Dec on the Supabase stack (start instant 2033-08-28T05:36:21.762Z, branch `platform/swap-last-day-chained-floor`) and in CI run 49189961357 on PR 212, new stack (start instant 2028-10-10T01:12:00.500Z, against order number 3).
+
+**Cause.** The case shared `bike` with three earlier random-day bookings of the file (15, 15 and 39 hours long; the last is order number 3). Best fit puts them and this booking on one unit. The case books days 0 to 24 and extends to day 39, so it was refused when one of them started between day 24 and day 39.
+
+**Fix.** Each of the two later-months cases has its own vehicle, which nothing else books. The first starts on a fixed day, 10 March 2029, whose date April has too (10 April), and checks that instant as the 31 January case checks 28 February. They do not share one vehicle: 31 January + 39 days reaches 11 March. `FIXED_CLEAR` and the 90-day move in `aheadMidnight()` are gone: they only kept `bike`'s random bookings off the 31 January case. `TEST_START_DAY` still replays the other random-day tests. "made on calendar days, extended after…", which extends a day past what it booked, has its own vehicle too (its start day stays random).
+
+**Runs.** A pin that can't be red: the failure needs two random days close together, and `TEST_START_DAY` gives every draw the same day. On the new stack, one after another: the file 3 times with `TEST_START_DAY=2033-08-28T05:36:21.762Z` and once without, 177/177 each. After the extend test moved: once more with a random start day, 177/177, before PR 222 was merged in. No failure.
+
+**Shard weights** from CI runs 49238694956 (PR 218) and 49240231719 (`main` at `84a54dc`), the slowest time per file: `charge-rules-callers.test.ts` 424 → 377 s (343.8 s and 376.6 s in the two runs), `charge-rules-prorated-season.test.ts` 102 s (new in the table).
+
+**No `unit_taken` risk left in the file.** The other far-ahead random-day bookings of `bike` never take days they did not book: the two "calendar days: Mon 18:00 → Tue 09:00" and "a settings change between the price and the save" cases only book, and "change dates on calendar days" shortens 25 h to 23 h. Every other booking of `bike` is at a fixed offset from now, far short of the random days (400 days or more ahead); none of them lengthens a `bike` unit's time (their swaps move to another product's unit, and Extend and the late charge after them are priced, not saved).
+
+**Also fixed here: a flake in PR 222's test.** `large-location.test.ts`, "swap, assign and the booking count", failed on `main`'s run 49270632437 (RLS [3/3]) and this PR's run 49273788668 (new stack [1/4]): `expected 411 to be 413`. The addresses carry timestamps as Postgres prints them, without trailing zeros, and the two fixtures' times come from their own `Date.now()`. The test now counts each timestamp as one placeholder before comparing; the code under test is unchanged. Forced locally (the 1,100-unit fixture's milliseconds ending in 0): red at 411 vs 413 before the fix, green after; then the file 3 times unforced on the `mw-214` stack, 10/10 each.
+
+**Open: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test runs** (PR 224's run 49258506103, and `main`'s run 49270632437, Moto Mangos new-stack job). Not fixed here.
+
+## #220: the unused part split by each day's real price (PR 224, `a0a65878d10067b5234c4e954a97a16cf825daa8`, 14 Dec 2026): DONE
+
+Mark's rule, option B: the unused part credited for the old bike is split by list + season, each day's real price, as the Prorated difference takes the season, so the two agree. An early return whose seasons can't be priced still goes ahead at the list-only split and logs only `early_return_season_unpriced`. Fable: MERGE.
+
+Fable's non-blocking notes, all open:
+
+- A falling price list with a season on some days credits by the rule (฿240 where day by day would be ฿260).
+- The clamp can credit the whole charge under a cut of about two thirds or more on a long-stay rate.
+- A whole of 0 or less gives ฿0, where the list-only split would be safer.
+- A throw inside `oldSeasonsOver()` isn't caught.
+
+## #206: Prorated counts the season on every path (branch `fix/206-prorated-season`, 14 Dec 2026; merged as PR 218, `84a54dcc56bbab14344e61102d5a421f85a9d7e7`): DONE
 
 App and core code only (`packages/core/src/rental-period.ts`, `apps/platform/lib/order-changes.ts`), no migration, no SQL change. Opus build; a Fable review before merge. Local new stack `mw-206` (ports 56330 to 56333).
 
@@ -68,7 +101,7 @@ Also: the 1-day branch (pins, the same as the 3-day rows now): ฿600, ฿575, �
 
 ### Fable's review of PR 218 (head `2de8e92`): MERGE, three non-blocking points (14 Dec 2026)
 
-- **Open: [#220](https://github.com/fourjunipers/mango-works/issues/220), Prorated with a season on the old bike over part of the period** (Mark's rule still to decide). `unusedPart()` spreads the old bike's season evenly while Prorated takes it whole: with +20% on the old bike's day 3 only, the line ฿460 is read by Extend as 8% off (day 4 ฿460, not ฿500); with −20% on day 3 only, the rule's ฿540 is capped at the new bike's ฿500 by `discountTo` (the cap is old).
+- **Done (PR 224, section above): [#220](https://github.com/fourjunipers/mango-works/issues/220), Prorated with a season on the old bike over part of the period** (open when PR 218 merged; Mark's rule: option B). `unusedPart()` spreads the old bike's season evenly while Prorated takes it whole: with +20% on the old bike's day 3 only, the line ฿460 is read by Extend as 8% off (day 4 ฿460, not ฿500); with −20% on day 3 only, the rule's ฿540 is capped at the new bike's ฿500 by `discountTo` (the cap is old).
 - The month-long case's pickup is now on day 1 to 28 of its month, so its Extend check always runs (it was skipped for a pickup on the 29th to 31st).
 - A comment in `swapFor()`: the old bike's season is read from today's price rows and season rules, as `unusedPart()` reads its list prices.
 - **The issue 206 block moved** to `apps/platform/tests/db/charge-rules-prorated-season.test.ts` (unchanged apart from its own setup: its own shop, the helpers it uses), because CI run 49232285584 on `2de8e92` ran `charge-rules-callers.test.ts` for 424 s (weight 283) and its shard 2 for 11 m 6 s (shards 7 m 11 s, 11 m 6 s, 9 m 46 s, 10 m 16 s). Locally the block alone takes 272 s. `shard-weights.ts` refreshed from that run's reports; it can't know the split yet (the callers file at 424, the new file at the default 30), so the next refresh should come from runs after this one.

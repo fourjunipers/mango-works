@@ -236,10 +236,14 @@ describe.each([
 });
 
 describe("the addresses stay the same length (issue 134)", () => {
+  /** A date and time, with or without fractional seconds and a zone. */
+  const TIMESTAMP = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)?/g;
   /**
    * The longest address each read sends, without the page's own `offset`
    * and `limit` (a later page's offset has more digits): with 1,100 units
-   * the same as with 10, and short.
+   * the same as with 10, and short. Every timestamp counts as one placeholder:
+   * Postgres prints them without trailing zeros, and the fixtures' times come
+   * from Date.now().
    */
   async function longest(run: () => Promise<unknown>) {
     const sent = await addresses(run);
@@ -249,6 +253,9 @@ describe("the addresses stay the same length (issue 134)", () => {
         const u = new URL(url);
         u.searchParams.delete("offset");
         u.searchParams.delete("limit");
+        u.search = new URLSearchParams(
+          [...u.searchParams].map(([key, value]) => [key, value.replace(TIMESTAMP, "TIME")]),
+        ).toString();
         return u.href.length;
       }),
     );
