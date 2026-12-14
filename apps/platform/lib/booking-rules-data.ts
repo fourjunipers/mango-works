@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
+import { allPages } from "./paged";
 import type { BookingRulesRead } from "./booking-rules";
 import { exactlyOne } from "@mango/db/rows";
 
@@ -72,13 +73,18 @@ export async function getShopNoticeHours(
   productId: string,
 ): Promise<number | null> {
   const supabase = await createClient();
-  const { data: units, error } = await supabase
-    .from("units")
-    .select("location_id")
-    .eq("tenant_id", tenantId)
-    .eq("product_id", productId)
-    .eq("status", "active");
-  if (error) throw error;
+  // Page by page: one product can have more than the API's 1,000 units, and
+  // the places of those past it were left out (issue 221).
+  const units = await allPages((from, to) =>
+    supabase
+      .from("units")
+      .select("id, location_id", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .eq("product_id", productId)
+      .eq("status", "active")
+      .order("id")
+      .range(from, to),
+  );
   const ids = [...new Set(units.map((u) => u.location_id))];
   if (ids.length === 0) return null;
   const { data: locations, error: e2 } = await supabase
