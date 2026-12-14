@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
+import { allPages } from "./paged";
 import type { AvailabilityRow, BookingInputs } from "./booking-inputs";
 
 /**
@@ -104,15 +105,24 @@ export async function getPriceCheckReads(
   return first ? { inputs: { ...first, products: inputProducts }, rows } : null;
 }
 
-/** The units a New order line can be given, by plate (New order form). */
+/**
+ * The vehicles a New order line can be given, by plate (New order form:
+ * only a vehicle line picks a unit). Vehicles only, on the server, and page
+ * by page: a shop can have more than the API's 1,000 units (issue 221).
+ */
 export async function getNewOrderUnits(tenantId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("units")
-    .select("id, plate, label, product_id, location_id")
-    .eq("tenant_id", tenantId)
-    .eq("status", "active")
-    .order("plate");
-  if (error) throw error;
-  return data;
+  return allPages(
+    (from, to) =>
+      supabase
+        .from("units")
+        .select("id, plate, label, product_id, location_id", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .eq("product_type", "vehicle")
+        .eq("status", "active")
+        .order("plate", { nullsFirst: false })
+        .order("id")
+        .range(from, to),
+    { key: (u) => u.id },
+  );
 }
