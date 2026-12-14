@@ -52,6 +52,9 @@ import {
 
 type Priced = Extract<Quote, { ok: true }>;
 
+/** The old bike's seasons, none (issue 220): the list-only split. */
+const NO_SEASON = { period: 0n, left: 0n };
+
 function priced(quoteInput: QuoteInput): Priced {
   const result = quote(quoteInput);
   if (!result.ok) throw new Error("expected a priced quote");
@@ -921,7 +924,7 @@ describe("a swap and an early return take their shares from the snapshot", () =>
   it("an early return on 15 Jan: ฿1,500 of the ฿3,000 paid is unused, under each of the shop's choices", () => {
     const json = snapshotOf(firstBooking());
     const period = periodFrom(json, bkk("2027-01-15"));
-    expect(earlyReturn(period, "credit")).toMatchObject({
+    expect(earlyReturn(period, "credit", NO_SEASON)).toMatchObject({
       periodList: thb("3000"),
       usedList: thb("1500"),
       unusedList: thb("1500"),
@@ -933,8 +936,10 @@ describe("a swap and an early return take their shares from the snapshot", () =>
         forgone: 0n,
       },
     });
-    expect(earlyReturn(period, "refund").settlement.refund).toBe(thb("1500"));
-    expect(earlyReturn(period, "no_charge").settlement.forgone).toBe(
+    expect(earlyReturn(period, "refund", NO_SEASON).settlement.refund).toBe(
+      thb("1500"),
+    );
+    expect(earlyReturn(period, "no_charge", NO_SEASON).settlement.forgone).toBe(
       thb("1500"),
     );
   });
@@ -942,8 +947,8 @@ describe("a swap and an early return take their shares from the snapshot", () =>
   it("with ฿2,500 paid against ฿3,000: ฿1,250", () => {
     const json = snapshotOf(firstBooking(thb("500")));
     expect(
-      earlyReturn(periodFrom(json, bkk("2027-01-15")), "refund").settlement
-        .refund,
+      earlyReturn(periodFrom(json, bkk("2027-01-15")), "refund", NO_SEASON)
+        .settlement.refund,
     ).toBe(thb("1250"));
   });
 
@@ -956,18 +961,25 @@ describe("a swap and an early return take their shares from the snapshot", () =>
     // The first two weeks now cost as much as the month: nothing would be unused.
     for (let i = 13; i < 29; i++) days[i] = days[29];
     expect(
-      earlyReturn({ ...periodFrom(json, bkk("2027-01-15")), pricing }, "refund")
-        .settlement.refund,
+      earlyReturn(
+        { ...periodFrom(json, bkk("2027-01-15")), pricing },
+        "refund",
+        NO_SEASON,
+      ).settlement.refund,
     ).toBe(0n);
     expect(
-      earlyReturn(periodFrom(json, bkk("2027-01-15")), "refund").settlement
-        .refund,
+      earlyReturn(periodFrom(json, bkk("2027-01-15")), "refund", NO_SEASON)
+        .settlement.refund,
     ).toBe(thb("1500"));
   });
 
   it("the owner's swap: ฿300 extra, and the swap's own invoice snapshots too", () => {
     const period = periodFrom(snapshotOf(firstBooking()), bkk("2027-01-15"));
-    const swap = swapAmounts(period, bikeB(), { old: 0n, new: 0n });
+    const swap = swapAmounts(period, bikeB(), {
+      old: 0n,
+      new: 0n,
+      oldPeriod: 0n,
+    });
     expect(swap.remainder.fullPrice).toEqual({
       newCharged: thb("1800"),
       extra: thb("300"),
@@ -1000,7 +1012,11 @@ describe("a swap and an early return take their shares from the snapshot", () =>
     };
     const period = periodFrom(snapshotOf(onB), bkk("2027-01-15"));
     expect(period.charged).toBe(thb("3500"));
-    const down = swapAmounts(period, bikeA(), { old: 0n, new: 0n });
+    const down = swapAmounts(period, bikeA(), {
+      old: 0n,
+      new: 0n,
+      oldPeriod: 0n,
+    });
     expect(down.remainder.fullPrice.extra).toBe(thb("-300"));
     expect(
       settleSwap(down.newRemainder, down.unusedCharged, "refund"),
