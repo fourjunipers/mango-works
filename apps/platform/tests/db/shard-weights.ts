@@ -41,6 +41,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/order-core.test.ts": 46,
   "tests/db/order-edits-races.test.ts": 73,
   "tests/db/order-edits.test.ts": 17,
+  // Issue 133: an estimate (185 s locally, 42 tests), until the next refresh.
+  "tests/db/order-edits-status.test.ts": 120,
   "tests/db/order-follow-ups.test.ts": 8,
   "tests/db/order-jobs-archive.test.ts": 11,
   "tests/db/order-jobs-holds.test.ts": 10,

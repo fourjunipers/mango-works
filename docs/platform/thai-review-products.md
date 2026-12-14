@@ -2466,3 +2466,11 @@ Two lines in `apps/platform/messages/en.json` and `th.json`, on the order page (
 | --- | --- | --- |
 | `OrderPage.totals.credits` | Credits from order changes | เครดิตจากการแก้ไขออเดอร์ |
 | `OrderPage.lines.creditReversed` | Credit reversed | กลับรายการเครดิต (alternative: ยกเลิกเครดิตเดิม, "earlier credit cancelled") |
+
+## Issue 133: an order edit priced under another status (14 Dec 2026)
+
+One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), shown in the Change dates and Coupon dialogs on the order page, and after Cancel on a rental, when the order was reserved, held or put back to a draft between the price shown and Confirm (a draft is priced again whole, a booked or held order keeps its discounts, so the price differs). The dialog shows the new price under it. Words kept: จอง (reserve), กันรถ (hold), แบบร่าง (draft), as elsewhere under `OrderActions`. Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.status_changed` | This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again. | คำสั่งซื้อนี้ถูกจอง กันรถ หรือกลับเป็นแบบร่างหลังจากคำนวณราคา จึงคิดราคาต่างไปจากเดิม ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |
