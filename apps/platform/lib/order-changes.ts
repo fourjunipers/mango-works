@@ -1829,19 +1829,21 @@ export async function swapUnitsFor(
   }>((from, to) =>
     ctx.db
       .from("units")
-      .select("id, plate, label, product_id, status")
+      .select("id, plate, label, product_id, status", { count: "exact" })
       .eq("tenant_id", ctx.tenantId)
       .eq("location_id", location)
       .eq("status", "active")
       .order("id")
       .range(from, to),
+    // A bike listed twice would be offered twice.
+    { key: (u) => u.id },
   );
   const candidates = units.filter((u) => u.id !== out.unitId);
   if (candidates.length === 0) return [];
   const busy = await allPages<{ unit_id: string }>((from, to) =>
     ctx.db
       .from("unit_blocks")
-      .select("unit_id, unit:units!inner(location_id, status)")
+      .select("unit_id, unit:units!inner(location_id, status)", { count: "exact" })
       .eq("tenant_id", ctx.tenantId)
       .eq("unit.location_id", location)
       .eq("unit.status", "active")

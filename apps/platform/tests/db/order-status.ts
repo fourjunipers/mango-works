@@ -57,20 +57,27 @@ export async function vehicle(
       .select("id")
       .throwOnError(),
   );
-  const units = await service
-    .from("units")
-    .insert(
-      Array.from({ length: count }, () => ({
-        tenant_id: tenant.id,
-        product_id: product.data!.id,
-        location_id: tenant.locationId,
-        plate: `ST-${tag}-${++counter}`,
-      })),
-    )
-    .select("id")
-    .order("id")
-    .throwOnError();
-  return { id: product.data!.id, units: units.data!.map((u) => u.id) };
+  // At most 1,000 a request, each checked: the API answers a read with at
+  // most 1,000 rows, so a larger insert could hand back fewer ids than it
+  // made (issue 221).
+  const ids: string[] = [];
+  for (let made = 0; made < count; made += 1000) {
+    const rows = Array.from({ length: Math.min(1000, count - made) }, () => ({
+      tenant_id: tenant.id,
+      product_id: product.data!.id,
+      location_id: tenant.locationId,
+      plate: `ST-${tag}-${++counter}`,
+    }));
+    const units = await service
+      .from("units")
+      .insert(rows)
+      .select("id")
+      .throwOnError();
+    if (units.data!.length !== rows.length)
+      throw new Error("vehicle(): fewer ids than units made");
+    ids.push(...units.data!.map((u) => u.id));
+  }
+  return { id: product.data!.id, units: ids.sort() };
 }
 
 /** An item for sale with `stock` on hand at the shop's place. */

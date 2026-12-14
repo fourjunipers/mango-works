@@ -53,7 +53,12 @@ import {
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import type { AssignOptions } from "@/lib/order-assign";
-import { confirmOnce, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
+import {
+  confirmOnce,
+  isOnlineChannel,
+  type Overlap,
+  type RefusalAnswer,
+} from "@/lib/order-refusals";
 import { parseMoney } from "@/lib/money";
 import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
@@ -199,6 +204,8 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
             overlap={refusal.overlap}
             currency={props.order.currency}
             timeZone={props.order.timeZone}
+            action={kind === "coupon" ? "swap_coupon" : undefined}
+            online={isOnlineChannel(props.order.channel)}
           />
         )}
       </div>
