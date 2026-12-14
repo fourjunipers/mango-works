@@ -1136,12 +1136,15 @@ describe("charged_days(): the SQL twin of rentalDays() (§7.3)", () => {
 describe("charged_days(): the edges, as explicit cases (review of PR 144)", () => {
   const days = (starts: string, ends: string, zone: string, mode: string) =>
     sql(`select coalesce(platform_private.charged_days('${starts}', '${ends}', '${zone}', ${mode})::text, 'null');`);
-  it("null for a span that doesn't run forward: the same instant, backwards, and inside London's repeated hour", () => {
+  it("null for a span that doesn't run forward: the same instant and backwards; London's repeated hour counts (issue 142)", () => {
     for (const mode of ["'periods_24h'", "'calendar_days'"]) {
       expect(days("2026-12-07T03:00:00Z", "2026-12-07T03:00:00Z", "Asia/Bangkok", mode).out, mode).toBe("null");
       expect(days("2026-12-07T03:00:00Z", "2026-12-06T03:00:00Z", "Asia/Bangkok", mode).out, mode).toBe("null");
-      // 01:30 BST, then 01:10 GMT 40 minutes later: back 20 minutes on the clock.
-      expect(days("2026-10-25T00:30:00Z", "2026-10-25T01:10:00Z", "Europe/London", mode).out, mode).toBe("null");
+      // 01:30 BST, then 01:10 GMT 40 minutes later: back 20 minutes on the
+      // clock. Null until issue 142 (Mark, 14 Dec 2026): the return now
+      // reads as the latest time the clock has shown since the pickup
+      // (02:00 BST, when the clocks went back), so it runs forward: 1 day.
+      expect(days("2026-10-25T00:30:00Z", "2026-10-25T01:10:00Z", "Europe/London", mode).out, mode).toBe("1");
     }
   });
   it("an unknown or missing counting mode is refused (invalid_day_counting, 22023)", () => {

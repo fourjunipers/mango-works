@@ -29,6 +29,7 @@ import {
   rentalDays,
   rentalHours,
   rentalMonths,
+  returnWall as readReturnWall,
   type ChargeRules,
 } from "./rental-days";
 import { fromWallClock, startOfZonedDay, toWallClock } from "./zoned";
@@ -448,7 +449,10 @@ export function lateReturnPoint(
 
   const zone = span.timeZone;
   const pickupWall = toWallClock(pickup, zone);
-  const returnWall = toWallClock(returnedAt, zone);
+  // As rentalDays() reads it: the latest time the clock has shown since the
+  // pickup (issue 142), so a return in the hour repeated after the clocks go
+  // back counts as at the moment they went back.
+  const returnWall = readReturnWall(pickup, returnedAt, zone);
   // The latest day boundary at or before the return, and its wall clock.
   let dayBoundary: DayBoundary | null;
   let dayBoundaryWall: number;
@@ -457,9 +461,10 @@ export function lateReturnPoint(
     dayBoundaryWall = pickupWall + k * DAY_MS;
     dayBoundary = k >= 1 ? boundaryAtWall(dayBoundaryWall, zone) : null;
   } else {
-    const at = startOfZonedDay(returnedAt, zone);
-    dayBoundary = { at, pricedTo: at };
+    // The first instant of the return's date, as the return reads (issue 142).
     dayBoundaryWall = floorToDate(returnWall);
+    const at = fromWallClock(dayBoundaryWall, zone);
+    dayBoundary = { at, pricedTo: at };
   }
   const usable =
     dayBoundary !== null &&

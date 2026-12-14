@@ -374,6 +374,14 @@ Picked up Mon 10:00 at ฿300/day, returned Wed 10:45: **3 days, ฿900** with n
 
 The charged span runs from **00:00 on the pickup date** to **00:00 after the return date** (a return at exactly 00:00 ends the day before), then is counted in 24-hour days on the wall clock, exactly as 24-hour periods count. So the days are the calendar dates touched. A day when the clocks change (23 or 25 hours) is still one day, because the count is on the wall clock (`toWallClock()`), as it already is for 24-hour periods. Availability is untouched: blocks use the real pickup and return times and buffers (products-redesign §9.17, "What does not change").
 
+**When the clocks go back (issue 142; Mark, 14 Dec 2026).** A later return never costs less than an earlier one. The wall clock runs backwards for an hour on that night, so a return is read on the location's clock as **the latest time that clock has shown since the pickup**: in the stretch after the clocks go back, until they read again what they read when they went back, it counts as at that moment (02:00 in New York); everywhere else it is the clock's own reading. A night with a clock change is still one day, and Bangkok, which has no clock changes, is unchanged to the minute. Both modes and both copies read it so: `returnWall()` in `rental-days.ts` (used by `rentalDays()`, `isUnderOneDay()`, `rentalMonths()` and `lateReturnPoint()`) and `platform_private.charged_days()` (migration `20261226000100`), each finding the moment the clocks went back to the second, from the offsets 6 hours apart. The shared table is `packages/core/src/clock-change-days.cases.ts`, run against both.
+
+- New York, Sun 7 Nov 2027, pickup Fri 01:30 EDT, due Sat 01:30, ฿300 a day: back at 01:54 EDT, +฿600; seven minutes later, at 01:01 EST, +฿600 too (it was +฿300).
+- **The accepted consequence (Mark, 14 Dec):** an end that is an instant in the second reading of the hour can count one day more. Booked Sat 01:30 EDT to Sun 01:30 EST is 2 days, ฿600 (it was 1 day, ฿300), because Sun 01:59 EDT, an hour earlier, is already 2 days. A time picked on a screen is always the first reading; the second is reached by an instant: "now", or the Extend and Add-products dialogs' default end (+24 real hours, kept on purpose).
+- Calendar days: the return's date is the one it reads as, and its first instant is that date's 00:00 read back on the clock. In Havana, where midnight is read twice, a return at the second 00:00 counts Sunday (it ended Saturday before).
+- A span that runs forward in time is never refused any more: 01:50 EDT to 01:10 EST is 1 day (it was refused, null in SQL).
+- When the clocks go forward nothing changes: the clock only jumps ahead, and Sat 10:00 to Sun 10:00 (23 hours) is one day.
+
 ### 5.3 Months and long stays
 
 A rental of more than 30 charged days is priced in whole months plus leftover days (SPEC, Over 30 days). Each long rental's months run from its own pickup (phase-3-plan §6.3). Decision D:
@@ -476,7 +484,7 @@ In code: `tieredPrice()`'s hourly branch computes `cap = calendar ? list price f
 
 This catches a quote made before a settings change that lands on a new order, and a caller that priced a later charge with the shop's current rules instead of the order's. As everywhere in the platform, the database does not redo the arithmetic: it checks shape, sums and inputs (phase-3-plan §6, "Every amount is worked out in `@mango/core` before the transaction").
 
-The one rental-day count in SQL, `edit_charges()`'s "fewer rental days", moves to `platform_private.charged_days(starts, ends, zone, day_counting)` (revoked from `public` and `anon`, no grant: it is called only inside security-definer functions), with a test that runs it against `rentalDays()` on a generated set of spans in three zones, one with daylight saving. The app's own copies of that count move to `rentalDays()` with the order's rules in CR3 (§2.2), so the dialog and the database always agree.
+The one rental-day count in SQL, `edit_charges()`'s "fewer rental days", moves to `platform_private.charged_days(starts, ends, zone, day_counting)` (revoked from `public` and `anon`, no grant: it is called only inside security-definer functions), with a test that runs it against `rentalDays()` on a generated set of spans in three zones, one with daylight saving. Since issue 142 both read the return as the latest time the clock has shown since the pickup (§5.2), with a shared table and minute-by-minute sweeps over nine nights (`apps/platform/tests/db/clock-change-days.test.ts`). The app's own copies of that count move to `rentalDays()` with the order's rules in CR3 (§2.2), so the dialog and the database always agree.
 
 ### 7.4 The late charge, the staff override and ฿0 (D5, decisions B and E)
 
