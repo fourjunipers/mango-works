@@ -9,16 +9,20 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import en from "../../../messages/en.json";
+import th from "../../../messages/th.json";
+
 const session = vi.hoisted(() => ({
   user: null as null | { id: string; email: string | null },
   fail: false,
+  error: null as unknown,
   calls: 0,
 }));
 
 vi.mock("@mango/db/auth/server", () => ({
   getFreshSessionUser: async () => {
     session.calls++;
-    if (session.fail) throw new Error("database down");
+    if (session.fail) throw session.error ?? new Error("database down");
     return session.user;
   },
 }));
@@ -40,6 +44,7 @@ async function refresh(next: string | null) {
 beforeEach(() => {
   session.user = { id: "u-1", email: "a@example.test" };
   session.fail = false;
+  session.error = null;
   session.calls = 0;
 });
 
@@ -110,10 +115,84 @@ describe("/auth/refresh", () => {
     expect(location.pathname + location.search).toBe("/login");
   });
 
-  it("the session read fails: treated as signed out, to /login", async () => {
+});
+
+/**
+ * The session read fails (the database, the network, a timeout: anything
+ * getFreshSessionUser() throws): 503 with "Sign-in didn't finish" in the
+ * staff language, never "signed out". No redirect, no cookie set or cleared,
+ * no mw-refreshed marker, so nothing is given and nothing loops: the next
+ * try is the visitor's own.
+ */
+describe("/auth/refresh: the session read fails", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function failed(next: string, headers: Record<string, string> = {}) {
     session.fail = true;
-    const { location } = await refresh("/bsr");
-    expect(location.pathname).toBe("/login");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const url = new URL("/auth/refresh", ORIGIN);
+    url.searchParams.set("next", next);
+    const answer = await GET(new NextRequest(url, { headers }));
+    return { answer, body: await answer.text(), errors };
+  }
+
+  it("503, no Location, no Set-Cookie, never cached, the message shown", async () => {
+    const { answer, body } = await failed("/bsr/orders");
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get("location")).toBeNull();
+    expect(answer.headers.getSetCookie()).toEqual([]);
+    expect(answer.headers.get("set-cookie")).toBeNull();
+    expect(answer.headers.get("cache-control")).toBe("no-store");
+    expect(answer.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(body).toContain(en.Login.errorSignin);
+    expect(body).toContain('lang="en"');
+  });
+
+  it("no mw-refreshed marker, even on an https site", async () => {
+    vi.stubEnv("MW_SITE_URL", "https://www.example.test");
+    try {
+      const { answer } = await failed("/bsr");
+      expect(answer.cookies.getAll()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("in the staff language: the mw_locale cookie, else Accept-Language", async () => {
+    let r = await failed("/bsr", { cookie: "mw_locale=th" });
+    expect(r.body).toContain(th.Login.errorSignin);
+    expect(r.body).toContain('lang="th"');
+    r = await failed("/bsr", { "accept-language": "th-TH,th;q=0.9,en;q=0.5" });
+    expect(r.body).toContain(th.Login.errorSignin);
+    r = await failed("/bsr", { "accept-language": "de-DE" });
+    expect(r.body).toContain(en.Login.errorSignin);
+  });
+
+  it("logged with a checked code only, never the message", async () => {
+    session.error = Object.assign(new Error("password=hunter2 token=abc"), {
+      code: "ECONNREFUSED",
+    });
+    let r = await failed("/bsr");
+    expect(r.errors).toHaveBeenCalledTimes(1);
+    let logged = r.errors.mock.calls[0]!.join(" ");
+    expect(logged).toContain("ECONNREFUSED");
+    expect(logged).not.toContain("hunter2");
+    expect(logged).not.toContain("abc");
+    expect(r.errors.mock.calls[0]!.every((a) => typeof a === "string")).toBe(true);
+    r.errors.mockRestore();
+
+    // A code that isn't a plain identifier is not logged as it came.
+    session.error = Object.assign(new Error("x"), { code: "token=abc; x" });
+    r = await failed("/bsr");
+    logged = r.errors.mock.calls[0]!.join(" ");
+    expect(logged).toContain("unknown");
+    expect(logged).not.toContain("abc");
+  });
+
+  it("the page is the same whatever next is: next is not echoed", async () => {
+    const { body } = await failed("/bsr/<script>alert(1)</script>");
+    expect(body).not.toContain("<script>");
+    expect(body).not.toContain("alert(1)");
   });
 });
 

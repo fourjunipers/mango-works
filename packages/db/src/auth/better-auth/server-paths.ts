@@ -3,6 +3,7 @@
  * only then). Each uses the request's headers and cookies, as the Supabase
  * paths do; none is ever the service role.
  */
+import { APIError } from "better-auth/api";
 import { cookies, headers } from "next/headers";
 import { checkedSession, type CheckedSession } from "../checked";
 import type { SignInOutcome, SignedInUser } from "../types";
@@ -27,13 +28,39 @@ async function setCookies(response: Headers | null | undefined) {
   );
 }
 
+/**
+ * The one thrown error that means "signed out". better-auth 1.7.28 (pinned
+ * exactly in @mango/db's package.json), dist/api/routes/session.mjs:200-210:
+ * on the daily refresh (updateAge) getSession reads the session row
+ * (findSession), then updates it; a row deleted in between (a sign-out
+ * elsewhere, disable_user(), wipe_user()) makes the update find nothing, and
+ * it throws UNAUTHORIZED FAILED_TO_GET_SESSION instead of answering null.
+ * Matched by status and code, never by message. Every other error, another
+ * UNAUTHORIZED code or a failed database read (INTERNAL_SERVER_ERROR
+ * FAILED_TO_GET_SESSION) included, is thrown on: a caller must never mistake
+ * an outage for "signed out". Check this again when better-auth moves.
+ */
+function isDeletedDuringRefresh(error: unknown): boolean {
+  return (
+    error instanceof APIError &&
+    error.status === "UNAUTHORIZED" &&
+    (error.body as { code?: unknown } | undefined)?.code === "FAILED_TO_GET_SESSION"
+  );
+}
+
 async function readSession(fresh: boolean): Promise<CheckedSession | null> {
   const auth = betterAuthInstance();
-  const result = await auth.api.getSession({
-    headers: await headers(),
-    query: fresh ? { disableCookieCache: true } : {},
-    returnHeaders: true,
-  });
+  let result;
+  try {
+    result = await auth.api.getSession({
+      headers: await headers(),
+      query: fresh ? { disableCookieCache: true } : {},
+      returnHeaders: true,
+    });
+  } catch (error) {
+    if (isDeletedDuringRefresh(error)) return null;
+    throw error;
+  }
   await setCookies(result.headers);
   const user = result.response?.user;
   if (!user?.id) return null;
