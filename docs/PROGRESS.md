@@ -21,7 +21,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, watching: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen (55534 is inside Linux's range for outgoing connections, 32768-60999). The issue stays open until a few clean days.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
-## #236: the sign-in route unit test's own timeout (branch `platform/236-sign-in-timeout`, this PR, 15 Dec 2026)
+## #236: the sign-in route unit test's own timeout (PR 238, branch `platform/236-sign-in-timeout`, 15 Dec 2026)
 
 Test and docs only. No app code, SQL or migration. No local stack.
 
