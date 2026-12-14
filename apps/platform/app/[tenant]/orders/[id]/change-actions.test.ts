@@ -114,7 +114,7 @@ beforeEach(() => {
   }));
   state.reprice.mockReset().mockResolvedValue({
     ok: true,
-    repriced: { replace: [], charges: [], total: 100, was: 90 },
+    repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft" },
   });
   state.call.mockReset().mockResolvedValue({ ok: true });
 });
@@ -130,7 +130,7 @@ describe("the order page's changes after the shop changed its step (30 to 60 min
   it("change dates: previewed and sent to half past", async () => {
     const asked = [{ rentalId: RENTAL, startsAt: "2026-12-05T02:30:00.000Z", endsAt: HALF_PAST }];
     expect(await actions.previewChangeDates("bsr", ORDER, asked)).toMatchObject({ ok: true });
-    expect(await actions.changeDates("bsr", ORDER, asked)).toEqual({ ok: true });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft")).toEqual({ ok: true });
     expect(state.call).toHaveBeenCalledWith(expect.anything(), "change_rental_dates", expect.anything());
   });
 
@@ -312,5 +312,77 @@ describe("assigning a bike", () => {
       state.reservation = "out";
     }
     expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+// Issue 133: each booking edit names the status it was priced under. The
+// preview says it; the dialog sends it back on Confirm; the action prices
+// again and refuses status_changed, sending nothing, when its own price was
+// worked out under another status (window (a): between the preview and
+// Confirm). It sends its own (window (b): the database checks it).
+describe("issue 133: the status an edit was priced under", () => {
+  const asked = [{ rentalId: RENTAL, startsAt: "2026-12-05T02:30:00.000Z", endsAt: HALF_PAST }];
+  const sent = () => state.call.mock.lastCall?.[2] as { p_request: Record<string, unknown> };
+
+  it("the previews say how they priced", async () => {
+    expect(await actions.previewChangeDates("bsr", ORDER, asked)).toMatchObject({ ok: true, pricedAs: "draft" });
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked" },
+    });
+    expect(await actions.previewCoupon("bsr", ORDER, "TEN")).toMatchObject({ ok: true, pricedAs: "booked" });
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("change dates, cancel a rental and the coupon send priced_as as the action priced it", async () => {
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft")).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("change_rental_dates");
+    expect(sent().p_request).toMatchObject({ priced_as: "draft" });
+
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked" },
+    });
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
+    expect(sent().p_request).toMatchObject({ priced_as: "booked" });
+
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "booked")).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("swap_order_coupon");
+    expect(sent().p_request).toMatchObject({ priced_as: "booked" });
+  });
+
+  it("the order was reserved (or held, or put back to a draft) after the preview: status_changed, nothing sent", async () => {
+    // Shown as a draft; priced again at Confirm as booked.
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked" },
+    });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft")).toMatchObject({
+      ok: false,
+      refusal: { reason: "status_changed" },
+    });
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft")).toMatchObject({
+      ok: false,
+      refusal: { reason: "status_changed" },
+    });
+    // And the mirror: shown as booked, a draft at Confirm.
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft" },
+    });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked")).toMatchObject({
+      ok: false,
+      refusal: { reason: "status_changed" },
+    });
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the database's own status_changed comes back as it was given", async () => {
+    state.call.mockResolvedValue({ ok: false, reason: "status_changed" });
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toMatchObject({
+      ok: false,
+      refusal: { reason: "status_changed" },
+    });
   });
 });

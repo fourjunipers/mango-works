@@ -62,6 +62,7 @@ describe("cancel_rental with the nil uuid, by a role granted it (F3)", () => {
       p_tenant_id: NIL,
       p_order_id: NIL,
       p_rental_id: NIL,
+      p_request: { priced_as: "booked" },
     });
     expect(error).toBeNull();
     expect(data).toEqual({ ok: false, reason: "not_allowed" });

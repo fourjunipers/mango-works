@@ -35,6 +35,7 @@ import {
   type SwapPreview,
   type SwapUnit,
   type PriceChoice,
+  type PricedAs,
   type SpecialPrice,
 } from "@/lib/order-changes";
 import { readProductOrders } from "@/lib/order-data";
@@ -97,6 +98,16 @@ const outAt = (o: Ctx, rentalId: string, iso: string, at: Date) =>
 
 const bad = (reason = "invalid_request"): { ok: false; refusal: RefusalAnswer } =>
   refused({ ok: false, reason });
+
+/**
+ * Issue 133: the status the dialog's preview was priced under, as it sent
+ * it back on Confirm. The action prices again, and when that price was
+ * worked out under the other status (Reserve, Hold or Unreserve between the
+ * preview and Confirm) it refuses status_changed and sends nothing: the
+ * dialog previews again and shows the new figures.
+ */
+const shownAsOf = (shown: unknown): PricedAs | null =>
+  shown === "draft" || shown === "booked" ? shown : null;
 
 /**
  * A shorter rental's special-price choice as the dialog sent it (Mark, 4 Dec
@@ -671,7 +682,9 @@ export async function previewChangeDates(
   orderId: string,
   asked: DatesAsked[],
   priceChoice?: Record<string, SentPriceChoice>,
-): Promise<ActionResult<{ total: number; was: number; special: SpecialPrice[] }>> {
+): Promise<
+  ActionResult<{ total: number; was: number; special: SpecialPrice[]; pricedAs: PricedAs }>
+> {
   const dates = datesOf(asked);
   const choices = priceChoicesOf(priceChoice);
   if (!dates || !choices) return bad();
@@ -684,6 +697,7 @@ export async function previewChangeDates(
     total: built.repriced.total,
     was: built.repriced.was,
     special: built.repriced.special ?? [],
+    pricedAs: built.repriced.pricedAs,
   };
 }
 
@@ -696,16 +710,20 @@ export async function changeDates(
   slug: string,
   orderId: string,
   asked: DatesAsked[],
-  priceChoice?: Record<string, SentPriceChoice>,
+  priceChoice: Record<string, SentPriceChoice> | undefined,
+  /** How the preview shown was priced (issue 133). */
+  shownAs: PricedAs,
 ): Promise<ActionResult> {
   const dates = datesOf(asked);
   const choices = priceChoicesOf(priceChoice);
-  if (!dates || !choices) return bad();
+  const shown = shownAsOf(shownAs);
+  if (!dates || !choices || !shown) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { dates, priceChoice: choices });
   if (!built.ok) return refused(built);
-  const { replace, charges, couponAmount } = built.repriced;
+  if (built.repriced.pricedAs !== shown) return bad("status_changed");
+  const { replace, charges, couponAmount, pricedAs } = built.repriced;
   const answer = await orderCall(o.db, "change_rental_dates", {
     p_tenant_id: o.tenantId,
     p_order_id: orderId,
@@ -718,6 +736,7 @@ export async function changeDates(
       replace,
       charges,
       ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+      priced_as: pricedAs,
     },
   });
   done(slug, orderId, answer);
@@ -760,7 +779,9 @@ export async function cancelRental(
   ];
   const built = await repriceBooking(o.ctx, { cancel });
   if (!built.ok) return refused(built);
-  const { replace, charges, couponAmount } = built.repriced;
+  const { replace, charges, couponAmount, pricedAs } = built.repriced;
+  // No preview is shown before a cancel: the status it was priced under
+  // here is checked by the database (issue 133).
   const answer = await orderCall(o.db, "cancel_rental", {
     p_tenant_id: o.tenantId,
     p_order_id: orderId,
@@ -769,6 +790,7 @@ export async function cancelRental(
       replace,
       charges,
       ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+      priced_as: pricedAs,
     },
   });
   done(slug, orderId, answer);
@@ -781,7 +803,7 @@ export async function previewCoupon(
   slug: string,
   orderId: string,
   code: string,
-): Promise<ActionResult<{ total: number; was: number; applied: boolean }>> {
+): Promise<ActionResult<{ total: number; was: number; applied: boolean; pricedAs: PricedAs }>> {
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { couponCode: code.trim() });
@@ -791,6 +813,7 @@ export async function previewCoupon(
     total: built.repriced.total,
     was: built.repriced.was,
     applied: Boolean(built.repriced.coupon),
+    pricedAs: built.repriced.pricedAs,
   };
 }
 
@@ -799,16 +822,21 @@ export async function swapCoupon(
   slug: string,
   orderId: string,
   code: string,
+  /** How the preview shown was priced (issue 133). */
+  shownAs: PricedAs,
 ): Promise<ActionResult> {
+  const shown = shownAsOf(shownAs);
+  if (!shown) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { couponCode: code.trim() });
   if (!built.ok) return refused(built);
-  const { replace, charges, coupon } = built.repriced;
+  if (built.repriced.pricedAs !== shown) return bad("status_changed");
+  const { replace, charges, coupon, pricedAs } = built.repriced;
   const answer = await orderCall(o.db, "swap_order_coupon", {
     p_tenant_id: o.tenantId,
     p_order_id: orderId,
-    p_request: { coupon: coupon ?? null, replace, charges },
+    p_request: { coupon: coupon ?? null, replace, charges, priced_as: pricedAs },
   });
   done(slug, orderId, answer);
   return answer.ok ? { ok: true } : refused(answer);

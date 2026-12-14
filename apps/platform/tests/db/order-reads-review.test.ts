@@ -230,6 +230,7 @@ describe("fix 2: a cancelled rental's deposit is not required (Mark, 2 Dec 2026)
       made.order_id,
       made.lines[1].rental_id,
       {
+        priced_as: "booked",
         replace: [asSeen(booking)],
         charges: [plainCharge("difference", [creditLine(1, bike.id, 50_000)])],
       },
@@ -555,6 +556,7 @@ describe("order_history carries the details of a date change, an extension and a
     const newTo = minutes(60 * 812);
     const moved = await answer(
       changeDates(staff(shop), shop, b.orderId, {
+        priced_as: "booked",
         rentals: [
           {
             rental_id: b.rentalIds[0],

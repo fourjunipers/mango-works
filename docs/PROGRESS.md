@@ -24,7 +24,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 Platform code and tests. No SQL or migration. Local new stack `mw-221` (ports 56330 to 56335).
 
-**Merged before this branch:** PR 227 at `20e620b58150f4e44887f531948c63c0a9ef6b38` (#225 **DONE**, section below), the branch's base; then PR 228 at `4e181f041ac06113715a1c78b8371f083fabe6f8` (#226: the stack proxy's default port 55534 → 25534; "Refs #226", the issue stays open to watch), merged in.
+**Merged before this branch:** PR 227 at `20e620b58150f4e44887f531948c63c0a9ef6b38` (#225 **DONE**, section below), the branch's base; then PR 228 at `4e181f041ac06113715a1c78b8371f083fabe6f8` (#226: the stack proxy's default port 55534 → 25534; "Refs #226", the issue stays open to watch), merged in; then PR 232 at `241f3c9f3eeaba18013f4e6892dd65adeb46795b` (#133 **DONE**, section below), merged in.
 
 **What.** Both stacks answer a read with at most 1,000 rows (`max_rows`) and no error. The reads that grow with units now read page by page through `apps/platform/lib/paged.ts` `allPages()`: `getFleet()`'s units (B1); the vehicles held now (B2, vehicles only, filtered on the server); every renewal (B4); a gear product's units and running blocks (B5); Moto Mangos notice (B6); New order's units (B7, `getNewOrderUnits()`, vehicles only, on the server); the import's plates (B8, `getImportTargets()`). `getPurchaseDates()` had no caller and is gone (B3). The `vehicle()` test helper inserts at most 1,000 units a request and checks the ids it gets back (B9). The coupons' history (`getCouponAudit()`) asked for 2,000 rows and got 1,000; it now reads its 2,000. None of these fed a stored value, a price or a charge; the one choice list that could offer a held unit (gear) was refused by the database anyway, and an import that missed a plate was refused whole (`units_plate_idx`, one transaction) as "saveFailed".
 
@@ -39,6 +39,19 @@ Platform code and tests. No SQL or migration. Local new stack `mw-221` (ports 56
 **Shard weights** from CI runs 49285808847 (PR 227) and 49288305399 (`main` at `20e620b`), plus `large-fleet.test.ts` at 15 s by hand. CI's reports time `large-location.test.ts` at about 1 s though its fixture takes about 15 s locally: the reports seem to leave out `beforeAll`.
 
 **Follow-up:** [#229](https://github.com/fourjunipers/mango-works/issues/229), the reads that grow with products, the catalog and the marketplace, and keyset paging.
+
+## #133: order edits check the status they were priced under (PR 232, `241f3c9f3eeaba18013f4e6892dd65adeb46795b`, 14 Dec 2026): DONE
+
+Opus build from `main` at `cea2c02`, merged with `main` at `4e181f0`. One migration, **local only** (not on staging or live): `20261227000100_platform_order_edits_priced_as.sql`.
+
+- `change_rental_dates()`, `cancel_rental()` and `swap_order_coupon()` take a required `priced_as` (`draft` or `booked`) and answer `status_changed` with nothing written when the order's status now prices otherwise (Reserve, Hold or Unreserve since the price). This is checked before any lock and again under the order's row.
+- `cancel_rental()` answers `hold_expired` for a hold that runs out inside the call, with the settlement kept, as `swap_order_coupon()` does.
+- The dates and coupon dialogs send back how their preview priced; on `status_changed` they preview again.
+- **Staging (Mark):** migration `20261227000100` is local only. It goes to staging together with a "publish" of `release`, in one sitting, on Mark's words. The old functions refuse the new key, so until then main's deploys get `invalid_request` on date change, cancel and coupon edits.
+- **Migrations not yet on staging:** `20261227000100` (this one). PROGRESS keeps no fuller list.
+- **Follow-ups:** [#230](https://github.com/fourjunipers/mango-works/issues/230), compare the shown total at commit (window (a): something other than the status changes between the preview and Confirm); [#233](https://github.com/fourjunipers/mango-works/issues/233), the `hold_expired` and `status_changed` wording. Korn to check the new Thai line (`OrderActions.refusal.status_changed`, in `docs/platform/thai-review-products.md`).
+- **Tests:** a new tests/db file, `order-edits-status.test.ts` (42 tests), shard weight estimated at 120 s.
+- **Normal counts on `main` after PR 232:** new-stack database tests 83 files, 2039 passed / 12 skipped; RLS 83 files, 2033 / 18; `@mango/db` unit 1454 (each new migration file adds 3 generated cases: posix-classes 1, scan 2); platform unit 1477.
 
 ## #225: the cases that ask `bike` for later days book their own vehicle (PR 227, `20e620b58150f4e44887f531948c63c0a9ef6b38`, 14 Dec 2026): DONE
 

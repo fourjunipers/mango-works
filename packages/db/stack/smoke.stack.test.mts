@@ -168,7 +168,12 @@ describe("the live-safe checks", () => {
 
   it("(d) fails when the call is let in: service_role answers not_found, platform_server not_allowed", async () => {
     const { judgeRefused } = await judge();
-    const args = { p_tenant_id: NIL, p_order_id: NIL, p_rental_id: NIL };
+    const args = {
+      p_tenant_id: NIL,
+      p_order_id: NIL,
+      p_rental_id: NIL,
+      p_request: { priced_as: "booked" },
+    };
     const { createAdminClient } = await import("../src/admin.ts");
     expect(
       judgeRefused(

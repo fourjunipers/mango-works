@@ -117,6 +117,7 @@ describe("runLiveChecks(), switch on", () => {
         p_tenant_id: NIL,
         p_order_id: NIL,
         p_rental_id: NIL,
+        p_request: { priced_as: "booked" },
       })})`,
     ]);
   });

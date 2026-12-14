@@ -154,6 +154,7 @@ async function cancelOne(m: Made, index: number) {
     m.orderId,
     m.rentalIds[index],
     {
+      priced_as: "booked",
       replace: [asSeen(booking)],
       charges: [
         plainCharge("difference", [creditLine(index, m.bikeId, 50_000)]),

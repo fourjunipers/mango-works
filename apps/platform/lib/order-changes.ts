@@ -2705,6 +2705,9 @@ export function couponChangeRefusal(a: {
   return null;
 }
 
+/** How repriceBooking() priced an edit: as a draft, or as booked (held or booked). */
+export type PricedAs = "draft" | "booked";
+
 export type Repriced = {
   replace: { charge_id: string; allocated: string }[];
   charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
@@ -2716,6 +2719,13 @@ export type Repriced = {
   total: number;
   /** The old total of the charges replaced. */
   was: number;
+  /**
+   * The status this was priced under (issue 133): "draft" (the whole order,
+   * the discount decided again) or "booked" (any other status). Sent to the
+   * order function as `priced_as`, which answers status_changed, with
+   * nothing written, when the order is no longer priced that way.
+   */
+  pricedAs: PricedAs;
   /**
    * Rentals with a staff price change this re-price makes shorter: the
    * dialog asks what to do with the special price (Mark, 4 Dec 2026,
@@ -2796,6 +2806,7 @@ export async function repriceBooking(
   // PR 116, finding 1): the whole order, so that one decision (the coupon
   // or the returning-customer discount, the bigger) stands on every charge.
   const draft = order?.status === "draft";
+  const pricedAs: PricedAs = draft ? "draft" : "booked";
   const all = change.couponCode !== undefined || draft;
   const set = repricedSet(
     stored.map((c) => ({
@@ -2840,6 +2851,7 @@ export async function repriceBooking(
         ...(hadCoupon ? { couponAmount: null } : {}),
         total: 0,
         was,
+        pricedAs,
       },
     };
   }
@@ -3099,6 +3111,7 @@ export async function repriceBooking(
           : {}),
       total,
       was,
+      pricedAs,
       ...(special.length ? { special } : {}),
     },
   };
