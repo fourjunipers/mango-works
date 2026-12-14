@@ -2,7 +2,13 @@
 // hand-made shard reports: it must fail when a database test file is in no
 // shard's report, or in two.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +56,9 @@ function summary(shards: string[][]) {
   });
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    NEEDS: JSON.stringify({ "platform-db-new-stack-shards": { result: "success" } }),
+    NEEDS: JSON.stringify({
+      "platform-db-new-stack-shards": { result: "success" },
+    }),
     SHARDS_VITEST: `${dir}:4`,
   };
   // In CI these belong to the real job: the made-up counts stay out of it.
