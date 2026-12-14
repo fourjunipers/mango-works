@@ -396,10 +396,11 @@ describe("issue 220: the unused part split by each day's real price", () => {
   });
 
   // Inside a later billed period: month 2 of a long rental, at ฿100 a day.
-  // Month 2 starts 14 days and an hour ago (15 charged days used), +20% on
-  // its last 5 days: the month ฿100 × M + ฿100, the days left ฿100 × (M −
-  // 15) + ฿100, so the unused part is that, whatever the month's length M
-  // (it was (100 × M + 100) × (M − 15) ÷ M).
+  // Month 2 starts 14 days and an hour ago, moved back up to 3 days more so
+  // its date exists a month either side (15 to 18 charged days used: k),
+  // +20% on its last 5 days: the month ฿100 × M + ฿100, the days left ฿100 ×
+  // (M − k) + ฿100, so the unused part is that, whatever the month's length
+  // M (it was (100 × M + 100) × (M − k) ÷ M).
   async function monthTwo() {
     const near = new Date(Date.now() - 14 * DAY - HOUR);
     // Day 1 to 28 of its month (Bangkok), so a month on and back always exists.
@@ -424,7 +425,8 @@ describe("issue 220: the unused part split by each day's real price", () => {
 
   it("month 2 of a long rental, +20% on its last 5 days, Prorated: unused ฿100 × the days left + ฿100", async () => {
     const t = await monthTwo();
-    expect(t.used).toBe(15);
+    expect(t.used).toBeGreaterThanOrEqual(15);
+    expect(t.used).toBeLessThanOrEqual(18);
     const s = await swapOf(t.o, t.end, p500.id, "prorated");
     expect(s.preview.unusedCredit).toBe(t.expected);
   });
