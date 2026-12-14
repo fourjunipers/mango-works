@@ -2474,3 +2474,11 @@ One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), 
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.status_changed` | This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again. | คำสั่งซื้อนี้ถูกจอง กันรถ หรือกลับเป็นแบบร่างหลังจากคำนวณราคา จึงคิดราคาต่างไปจากเดิม ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |
+
+## Issue 230: an order edit priced again at another figure (14 Dec 2026)
+
+One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), shown in the Change dates and Coupon dialogs on the order page when Confirm would price the edit at another figure than the preview showed (a price, a season, a coupon or a setting changed meanwhile). Nothing is saved; the dialog shows the new price under it. Words kept: ราคา (price), ฤดูกาล (season), คูปอง (coupon), as elsewhere under `OrderActions`. Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.total_changed` | The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again. | ราคาเปลี่ยนไปหลังจากที่แสดง เนื่องจากมีการเปลี่ยนราคา ฤดูกาล คูปอง หรือการตั้งค่าในระหว่างนั้น ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |

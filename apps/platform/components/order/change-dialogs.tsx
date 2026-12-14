@@ -53,7 +53,7 @@ import {
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import type { AssignOptions } from "@/lib/order-assign";
-import type { Overlap, RefusalAnswer } from "@/lib/order-refusals";
+import { confirmOnce, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { parseMoney } from "@/lib/money";
 import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
@@ -307,20 +307,6 @@ function usePreview<T>(
   return run && state?.key === key
     ? { value: state.value, refusal: state.refusal }
     : { value: null, refusal: null };
-}
-
-/**
- * Issue 133: an edit refused status_changed (priced under another status
- * than the order has now) runs its preview again, so the dialog shows the
- * new figures under the refusal's words; nothing was saved.
- */
-async function againIfStatusChanged(
-  run: Promise<ActionResult<object>>,
-  setRound: (next: (n: number) => number) => void,
-): Promise<ActionResult<object>> {
-  const result = await run;
-  if (!result.ok && result.refusal.reason === "status_changed") setRound((n) => n + 1);
-  return result;
 }
 
 function PreviewRefusal({ p, order }: { p: { refusal: Refusal | null }; order: OrderView }) {
@@ -1424,8 +1410,10 @@ function DatesBody(p: Inner) {
     if (sent === null) specialsValid = false;
     else sentSpecials[rentalId] = sent;
   }
-  // Issue 133: a Confirm refused status_changed (the order was reserved,
-  // held or put back to a draft since the preview) previews again.
+  // Issues 133 and 230: a Confirm refused status_changed (the order was
+  // reserved, held or put back to a draft since the preview) or
+  // total_changed (a price, season, coupon or setting changed) previews
+  // again.
   const [round, setRound] = useState(0);
   const preview = usePreview<{
     total: number;
@@ -1510,9 +1498,16 @@ function DatesBody(p: Inner) {
         onConfirm={() =>
           x &&
           p.submit(() =>
-            againIfStatusChanged(
-              changeDates(p.slug, p.order.id, asked, sentSpecials, x.pricedAs),
-              setRound,
+            // Issues 133 and 230: the figures shown go back with Confirm;
+            // refused status_changed or total_changed, it previews again
+            // and waits for staff's next Confirm.
+            confirmOnce(
+              () =>
+                changeDates(p.slug, p.order.id, asked, sentSpecials, x.pricedAs, {
+                  total: x.total,
+                  was: x.was,
+                }),
+              () => setRound((n) => n + 1),
             ),
           )
         }
@@ -1778,7 +1773,8 @@ function CouponBody(p: Inner) {
   const ids = useId();
   const [code, setCode] = useState("");
   const [asked, setAsked] = useState<string | null>(null);
-  // Issue 133: previewed again after a Confirm refused status_changed.
+  // Issues 133 and 230: previewed again after a Confirm refused
+  // status_changed or total_changed.
   const [round, setRound] = useState(0);
   const preview = usePreview<{ total: number; was: number; applied: boolean; pricedAs: PricedAs }>(
     asked !== null ? () => previewCoupon(p.slug, p.order.id, asked) : null,
@@ -1829,7 +1825,15 @@ function CouponBody(p: Inner) {
         onConfirm={() =>
           x &&
           p.submit(() =>
-            againIfStatusChanged(swapCoupon(p.slug, p.order.id, code, x.pricedAs), setRound),
+            confirmOnce(
+              () =>
+                swapCoupon(p.slug, p.order.id, code, x.pricedAs, {
+                  total: x.total,
+                  was: x.was,
+                  applied: x.applied,
+                }),
+              () => setRound((n) => n + 1),
+            ),
           )
         }
       />

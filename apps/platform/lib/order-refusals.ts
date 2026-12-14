@@ -129,6 +129,10 @@ export const refusalReasons = [
   // An edit priced under another status than the order has now (issue
   // 133, 20261227000100): the dialog previews again
   "status_changed",
+  // The figures an edit's preview showed are not what Confirm prices now
+  // (issue 230: a price, season rule, coupon or setting changed meanwhile;
+  // checked by the app, nothing sent): the dialog previews again
+  "total_changed",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",
@@ -138,6 +142,29 @@ export type RefusalReason = (typeof refusalReasons)[number];
 
 export function isKnownRefusal(reason: string): reason is RefusalReason {
   return (refusalReasons as readonly string[]).includes(reason);
+}
+
+/**
+ * A Confirm refused because what it would price is not what the dialog
+ * showed (issues 133 and 230): the dialog runs its preview again, so the
+ * new figures show under the refusal's words.
+ */
+export function previewsAgain(reason: string): boolean {
+  return reason === "status_changed" || reason === "total_changed";
+}
+
+/**
+ * A dialog's Confirm, sent once: refused status_changed or total_changed,
+ * `previewAgain()` asks for a new preview, and nothing is sent again by
+ * itself (Mark, 14 Dec 2026): each new round needs staff to press Confirm.
+ */
+export async function confirmOnce<R extends { ok: true } | { ok: false; refusal: { reason: string } }>(
+  confirm: () => Promise<R>,
+  previewAgain: () => void,
+): Promise<R> {
+  const result = await confirm();
+  if (!result.ok && previewsAgain(result.refusal.reason)) previewAgain();
+  return result;
 }
 
 /**
