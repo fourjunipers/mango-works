@@ -362,11 +362,11 @@ function pickupsFor(night: { at: string; minutes: number }, step = 15): Date[] {
   return out;
 }
 
-/** Every minute from 3 hours before the change to 3 hours after, and the change's own instant. */
-function returnsFor(night: { at: string }): Date[] {
+/** Every minute from `minutes` before the change to `minutes` after, and the seconds either side of it. */
+function returnsFor(night: { at: string }, minutes = 180): Date[] {
   const at = Date.parse(night.at);
   const out: Date[] = [];
-  for (let m = -180; m <= 180; m++) out.push(new Date(at + m * MINUTE));
+  for (let m = -minutes; m <= minutes; m++) out.push(new Date(at + m * MINUTE));
   out.push(new Date(at - 1000), new Date(at + 1000));
   return out.sort((a, b) => a.getTime() - b.getTime());
 }
@@ -424,7 +424,8 @@ describe("sweeps: a later return never costs less", () => {
             rules: v.rules,
           };
           let before = BigInt(-1);
-          for (const end of returnsFor(night)) {
+          // ±130 minutes: past the longest change back (Troll's 2 hours).
+          for (const end of returnsFor(night, 130)) {
             if (end.getTime() <= span.end.getTime()) continue;
             const amount = lateReturnPrice(v.pricing, span, end).amount;
             if (amount < before)
