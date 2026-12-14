@@ -152,7 +152,7 @@ describe.each([
         [perDay(50), "credit"],
         [perDay(50), "refund"],
       ] as const) {
-        const swap = swapAmounts(period(old, thb(3100)), pricing);
+        const swap = swapAmounts(period(old, thb(3100)), pricing, { old: BigInt(0), new: BigInt(0) });
         const settled = settleSwap(
           swap.remainder.fullPrice.newCharged,
           swap.unusedCharged,

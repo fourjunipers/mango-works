@@ -2170,7 +2170,7 @@ describe("issue 152: added and late days after a swap", () => {
   // swap" where a discount and a season fall on the same line (a separate
   // issue: lastPeriodOf() reads charged ÷ (list + season), laterDayOff()
   // takes the ratio off the list only), and any Prorated in a season
-  // (no rule yet: a separate issue).
+  // (issue 206's own block, below: Prorated counts the season).
   describe("issue 201: a Remainder swap in a season", () => {
     let newUp: { id: string; units: string[] };
     let newDown: { id: string; units: string[] };
@@ -2379,7 +2379,8 @@ describe("issue 152: added and late days after a swap", () => {
     // PR 199's chain on the last charged day with the season on the first
     // swap's bike: 3 days of the ฿300 bike, no discount, the first swap to the
     // +20% ฿500 bike, the second to the ฿200 bike (no season). Prorated cells
-    // are left out (no rule for Prorated in a season yet). The amount is
+    // are left out here (issue 206's block below pins Prorated in a season,
+    // a second swap after one included). The amount is
     // Extend 1 day and a day late, the same on day 3, its day-2 twin and in
     // the dialog.
     async function thenTo(first: Awaited<ReturnType<typeof swappedTo>>, option: "remainder" | "no_charge") {
@@ -2974,6 +2975,18 @@ describe("issue 152: added and late days after a swap", () => {
     });
   });
 
+  // Issue 206 (Mark, 14 Dec 2026): Prorated counts the season on every path.
+  // Prorated = the unused part + the two bikes' list difference for the
+  // period × the remaining share of its days (one rounding, as before) + each
+  // bike's season adjustment on the days left, taken whole and never scaled
+  // (decision 1: a period partly in season counts only the days left). The
+  // 1-day branch already did (฿300 + (฿600 − ฿300) = ฿600); a 3-day rental's
+  // last charged day and the real day-2 swap took the list alone (฿500, then
+  // Extend ฿516.67). The swap's own unused part is unchanged on every path;
+  // a reader after the swap that takes the Prorated line as its charged
+  // amount (an early return, a second swap) moves with the line (decision 2).
+  // This block's bikes and seasons are its own, with units for every booking
+  // below at once; each booking is at a fixed offset from now, no random day.
   // Issue 203 (Mark, 13 Dec 2026, decision A): when "keep the customer's
   // discount" needs a floor (after a manual swap) and the floor's bike can't
   // be priced, the swap is refused with cant_be_priced, as Extend is, never

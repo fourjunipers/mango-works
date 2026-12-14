@@ -226,26 +226,88 @@ export type SwapAmounts = UnusedPart & {
     fullPrice: { newCharged: bigint; extra: bigint };
   };
   /**
-   * "Prorated difference": the two bikes' list prices for the period × the
-   * remaining share of its days. Nothing is scaled by a discount (owner, 15
-   * Nov 2026). Negative when the new bike is cheaper.
+   * "Prorated difference" (proratedDifference()): the two bikes' list prices
+   * for the period × the remaining share of its days, plus each bike's
+   * season on the days left. Nothing is scaled by a discount (owner, 15 Nov
+   * 2026). Negative when the new bike is cheaper.
    */
-  proratedDifference: {
-    amount: bigint;
-    remainingDays: number;
-    periodDays: number;
-  };
+  proratedDifference: ProratedDifference;
 };
+
+/**
+ * Each bike's season adjustment on the days a swap leaves (issue 206): the
+ * swap's new period priced by quote() on that bike, as a continuation from
+ * the rental's pickup, its price after seasons less its list price. Signed
+ * (a season that lowers a price is below 0); 0 for a bike with no season
+ * there. Required, so no caller gets the list-only figure by leaving it out.
+ */
+export type SwapSeasons = { old: bigint; new: bigint };
+
+export type ProratedDifference = {
+  amount: bigint;
+  remainingDays: number;
+  periodDays: number;
+};
+
+/**
+ * "Prorated difference" (Mark, 14 Dec 2026, issue 206: Prorated counts the
+ * season on every path): (the new bike's list price for the period − the
+ * old bike's) × the period's remaining charged days ÷ its charged days,
+ * rounded once, half up, as since 15 Nov 2026; plus the new bike's season
+ * adjustment on the days left, less the old bike's, each taken whole and
+ * never scaled. A period only partly in season counts only the season on
+ * the days left (decision 1). The one formula for every path: a swap inside
+ * the period (swapAmounts()) and swapFor()'s 1-day branch (the whole period
+ * left, 1 of 1 day). ฿300 → ฿500 with +20% on the new bike, 3 days, swapped
+ * on day 2: (฿1,500 − ฿900) × 1 ÷ 3 + ฿100 = ฿300.
+ */
+export function proratedDifference(input: {
+  newPeriodList: bigint;
+  oldPeriodList: bigint;
+  remainingDays: number;
+  periodDays: number;
+  seasons: SwapSeasons;
+}): ProratedDifference {
+  const { remainingDays, periodDays } = input;
+  if (
+    !Number.isInteger(remainingDays) ||
+    !Number.isInteger(periodDays) ||
+    remainingDays < 0 ||
+    remainingDays > periodDays
+  ) {
+    throw new RangeError("The days left must be a whole share of the period");
+  }
+  const difference = input.newPeriodList - input.oldPeriodList;
+  const size =
+    periodDays === 0
+      ? ZERO
+      : divideHalfUp(
+          (difference < ZERO ? -difference : difference) *
+            BigInt(remainingDays),
+          BigInt(periodDays),
+        );
+  return {
+    amount:
+      (difference < ZERO ? -size : size) +
+      input.seasons.new -
+      input.seasons.old,
+    remainingDays,
+    periodDays,
+  };
+}
 
 /**
  * Swap bike, at the swap time: what each pricing option comes to. The old
  * period closes at `period.at`; the new period runs from there to the same
  * end on the new bike. "No charge" is 0 and "manual amount" is what staff
- * type, so neither needs a function.
+ * type, so neither needs a function. `seasons` is each bike's season on the
+ * days left (SwapSeasons): it reaches only the prorated difference, never
+ * the unused part credited.
  */
 export function swapAmounts(
   period: OpenPeriod,
   newPricing: Pricing,
+  seasons: SwapSeasons,
 ): SwapAmounts {
   const unused = unusedPart(period);
   const span: RentalSpan = {
@@ -274,15 +336,6 @@ export function swapAmounts(
   const newPeriodList =
     priceTo(newPricing, period, period.end) -
     priceTo(newPricing, period, period.start);
-  const difference = newPeriodList - unused.periodList;
-  const size =
-    periodDays === 0
-      ? ZERO
-      : divideHalfUp(
-          (difference < ZERO ? -difference : difference) *
-            BigInt(remainingDays),
-          BigInt(periodDays),
-        );
 
   return {
     ...unused,
@@ -295,11 +348,13 @@ export function swapAmounts(
         extra: newRemainder - unused.unusedCharged,
       },
     },
-    proratedDifference: {
-      amount: difference < ZERO ? -size : size,
+    proratedDifference: proratedDifference({
+      newPeriodList,
+      oldPeriodList: unused.periodList,
       remainingDays,
       periodDays,
-    },
+      seasons,
+    }),
   };
 }
 
