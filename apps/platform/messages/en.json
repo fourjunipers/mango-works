@@ -2394,6 +2394,7 @@
       "unit_not_in_fleet": "That vehicle was sold, retired or marked lost.",
       "unchanged": "Nothing changed.",
       "charges_changed": "The charges changed since they were priced. Reload and try again.",
+      "status_changed": "This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again.",
       "later_periods_needed": "The later months must be priced again. Reload and try again.",
       "no_later_periods": "There are no later months to price again.",
       "difference_needed": "Money was paid on the old charge: a difference is needed. Reload and try again.",
