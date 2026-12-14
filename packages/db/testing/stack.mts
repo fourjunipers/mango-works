@@ -69,7 +69,9 @@ export function newStack(env: NodeJS.ProcessEnv = process.env) {
     "postgresql://postgres:postgres@127.0.0.1:55532/postgres";
   const restUrl = env.MW_STACK_REST_URL ?? "http://127.0.0.1:55533";
   const restAdminUrl = env.MW_STACK_REST_ADMIN_URL ?? "http://127.0.0.1:55535";
-  const proxyPort = Number(env.MW_STACK_PROXY_PORT ?? "55534");
+  // Below Linux's range for outgoing connections (32768-60999), so none of
+  // them can be holding it when the proxy listens (issue 226).
+  const proxyPort = Number(env.MW_STACK_PROXY_PORT ?? "25534");
   assertLocal(dbUrl, "MW_STACK_DB_URL");
   assertLocal(restUrl, "MW_STACK_REST_URL");
   assertLocal(restAdminUrl, "MW_STACK_REST_ADMIN_URL");
