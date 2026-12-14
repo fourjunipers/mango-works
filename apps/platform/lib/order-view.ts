@@ -186,6 +186,14 @@ export type LineView = {
   /** When a swap or an early return closed this period. */
   closedAt: string | null;
   /**
+   * A line that takes an earlier credit back ("Credit reversed", issue 137):
+   * a `manual` line above 0 on a `difference` charge, which only
+   * editCharges() and revert_return() write, each as a credit line negated
+   * (pinned by lib/credit-reversal-writers.test.ts). Netted into the
+   * totals' credits.
+   */
+  reversal: boolean;
+  /**
    * A late charge's hourly part-day (charge-rules-plan §6.4), from the line's
    * stored snapshot: "Late 3 hours at ฿50/hour". Absent on any other line.
    */
@@ -231,6 +239,12 @@ export type OrderTotals = {
   listTotal: number | null;
   priceChanges: number | null;
   coupon: number | null;
+  /**
+   * The credit lines, with the lines that take an earlier credit back
+   * netted in (issue 137): what the order's changes credited, all told.
+   * Shown only when there is one. listTotal + priceChanges − coupon +
+   * credits = total.
+   */
   credits: number | null;
   total: number;
   net: number;

@@ -262,7 +262,9 @@ function SubLine({
         : t("lines.period")
       : l.kind === "marketplace_fee"
         ? t("lines.marketplaceFee")
-        : (l.name ?? "");
+        : l.reversal
+          ? t("lines.creditReversed")
+          : (l.name ?? "");
 
   return (
     <div

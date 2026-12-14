@@ -38,6 +38,7 @@ const line = (l: Partial<LineView> & Pick<LineView, "id" | "chargeId">) =>
     overrideReason: null,
     void: false,
     closedAt: null,
+    reversal: false,
     ...l,
   }) satisfies LineView;
 
