@@ -395,7 +395,7 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
     }
   });
 
-  it("against the hold sweep at the expiry instant: settled once, and the cancel carries on from the draft", async () => {
+  it("against the hold sweep at the expiry instant: settled once; the cancel answers hold_expired, the settlement kept (issue 133)", async () => {
     for (const shop of shops) {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop, 2);
@@ -413,9 +413,12 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
           { as: "none", call: `(select platform.release_expired_holds())` },
         ]);
         expect(raced.map((r) => r.failed)).toEqual(["", ""]);
-        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({ ok: true });
+        // Issue 133 (Mark, decision 4): a hold that runs out inside the call
+        // is settled and kept, and the cancel answers hold_expired, as
+        // swap_order_coupon() does; it was priced for a held order.
+        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({ ok: false, reason: "hold_expired" });
         expect(statusOf(b.orderId)).toBe("draft");
-        expect(rentalStatus(b.rentalIds[1])).toBe("canceled");
+        expect(rentalStatus(b.rentalIds[1])).toBe("draft");
         expect(rentalStatus(b.rentalIds[0])).toBe("draft");
         expect(sql(`select count(*) from platform.audit_events where entity = 'bookings' and entity_id = '${b.orderId}' and action = 'hold_expired';`).out).toBe("1");
       }
