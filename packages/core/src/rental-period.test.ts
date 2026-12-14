@@ -10,6 +10,7 @@ import {
   carryDiscount,
   earlyReturn,
   extensionPrice,
+  proratedDifference,
   settleSwap,
   swapAmounts,
   unusedPart,
@@ -550,6 +551,114 @@ describe("Swap bike: prorated difference", () => {
         BIKE_A,
       ).proratedDifference.amount,
     ).toBe(thb("-274.19"));
+  });
+});
+
+// Issue 206 (Mark, 14 Dec 2026): Prorated counts the season on every path.
+// The list difference × the remaining share (one rounding, as before) plus
+// each bike's season adjustment on the days left, taken whole, never scaled.
+// The unused part credited is not changed.
+describe("Swap bike: prorated difference in a season (issue 206)", () => {
+  const NONE = { old: 0n, new: 0n };
+
+  it("adds the new bike's season on the days left, whole: ฿274.19 + ฿150", () => {
+    expect(
+      swapAmounts(january(), BIKE_B, { old: 0n, new: thb("150") })
+        .proratedDifference,
+    ).toEqual({ amount: thb("424.19"), remainingDays: 17, periodDays: 31 });
+  });
+
+  it("takes off the old bike's season on the days left: ฿274.19 − ฿200", () => {
+    expect(
+      swapAmounts(january(), BIKE_B, { old: thb("200"), new: 0n })
+        .proratedDifference.amount,
+    ).toBe(thb("74.19"));
+  });
+
+  it("takes both, and a season that lowers a price: ฿274.19 + (−฿100) − ฿50", () => {
+    expect(
+      swapAmounts(january(), BIKE_B, { old: thb("50"), new: thb("-100") })
+        .proratedDifference.amount,
+    ).toBe(thb("124.19"));
+  });
+
+  it("can turn a cheaper bike's difference: −฿274.19 + ฿300 = ฿25.81", () => {
+    expect(
+      swapAmounts(
+        january({
+          pricing: BIKE_B,
+          priceBeforeDiscount: thb("3500"),
+          charged: thb("3500"),
+        }),
+        BIKE_A,
+        { old: 0n, new: thb("300") },
+      ).proratedDifference.amount,
+    ).toBe(thb("25.81"));
+  });
+
+  it("is not scaled by the customer's discount", () => {
+    const seasons = { old: 0n, new: thb("150") };
+    expect(
+      swapAmounts(january({ charged: thb("2500") }), BIKE_B, seasons)
+        .proratedDifference.amount,
+    ).toBe(swapAmounts(january(), BIKE_B, seasons).proratedDifference.amount);
+  });
+
+  it("a pin: no season is the list difference alone, as before", () => {
+    expect(
+      swapAmounts(january(), BIKE_B, NONE).proratedDifference.amount,
+    ).toBe(thb("274.19"));
+  });
+
+  it("a pin: leaves the unused part credited, newRemainder and Remainder as they are", () => {
+    for (const period of [january(), january({ charged: thb("2500") })]) {
+      const plain = swapAmounts(period, BIKE_B, NONE);
+      const seasoned = swapAmounts(period, BIKE_B, {
+        old: thb("200"),
+        new: thb("150"),
+      });
+      expect(seasoned.unusedCharged).toBe(plain.unusedCharged);
+      expect(seasoned.unusedCharged).toBe(unusedPart(period).unusedCharged);
+      expect(seasoned.newRemainder).toBe(plain.newRemainder);
+      expect(seasoned.remainder).toEqual(plain.remainder);
+    }
+  });
+
+  it("proratedDifference(): the 1-day branch's one period, ฿500 − ฿300 + ฿100 = ฿300", () => {
+    expect(
+      proratedDifference({
+        newPeriodList: thb("500"),
+        oldPeriodList: thb("300"),
+        remainingDays: 1,
+        periodDays: 1,
+        seasons: { old: 0n, new: thb("100") },
+      }),
+    ).toEqual({ amount: thb("300"), remainingDays: 1, periodDays: 1 });
+  });
+
+  it("proratedDifference(): 3 days, day 2: (฿1,500 − ฿900) × 1 ÷ 3 + ฿100 = ฿300", () => {
+    expect(
+      proratedDifference({
+        newPeriodList: thb("1500"),
+        oldPeriodList: thb("900"),
+        remainingDays: 1,
+        periodDays: 3,
+        seasons: { old: 0n, new: thb("100") },
+      }).amount,
+    ).toBe(thb("300"));
+  });
+
+  it("proratedDifference(): one rounding of the list part, half up, then the seasons whole", () => {
+    // (3,500 − 3,000) × 17 ÷ 31 = 274.193…; the seasons in satang added as they are.
+    expect(
+      proratedDifference({
+        newPeriodList: thb("3500"),
+        oldPeriodList: thb("3000"),
+        remainingDays: 17,
+        periodDays: 31,
+        seasons: { old: thb("0.01"), new: thb("0.03") },
+      }).amount,
+    ).toBe(thb("274.21"));
   });
 });
 
