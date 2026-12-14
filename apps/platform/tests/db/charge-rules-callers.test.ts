@@ -2659,7 +2659,8 @@ describe("issue 152: added and late days after a swap", () => {
               : await swappedTo(newUp205.id, "remainder", { days: 1, product: p300.id, discountBp: 1000 });
           expect(last.preview.lastChargedDay).toBe(true);
           expect(last.preview.laterDays?.find((d) => d.option === "remainder")?.day).toBe(thb(550));
-          expect(recorded(last.o.orderId, "swap")).toBe(`${thb(810)}/${thb(900)}`);
+          // The booking's 90%: ฿810 of ฿900 for 3 days, ฿270 of ฿300 for one.
+          expect(recorded(last.o.orderId, "swap")).toBe(days === 3 ? `${thb(810)}/${thb(900)}` : `${thb(270)}/${thb(300)}`);
           expect(await addedDay(last.o, last.end)).toBe(thb(550));
           expect(await lateDay(last.o, last.end)).toBe(thb(550));
           if (days === 3) {
