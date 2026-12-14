@@ -1483,7 +1483,7 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `OrderPage.totals.subtotal` | Subtotal (list prices) | ยอดรวมย่อย (ราคาปกติ) |
 | `OrderPage.totals.priceChanges` | Price changes | การปรับราคา |
 | `OrderPage.totals.coupon` | Coupon | คูปอง |
-| `OrderPage.totals.credits` | Credits from swaps and returns | เครดิตจากการเปลี่ยนรถและคืนรถ |
+| `OrderPage.totals.credits` | ~~Credits from swaps and returns~~ | ~~เครดิตจากการเปลี่ยนรถและคืนรถ~~ (replaced 14 Dec 2026, issue 137: see below) |
 | `OrderPage.totals.total` | Total | รวมทั้งสิ้น |
 | `OrderPage.totals.net` | Net | ยอดก่อนภาษี |
 | `OrderPage.totals.vatIncluded` | VAT {rate} (included) | VAT {rate} (รวมในราคาแล้ว) |
@@ -2457,3 +2457,12 @@ Three lines in `apps/platform/messages/en.json` and `th.json`, in the Swap dialo
 | `OrderChanges.swap.lastChargedDay` | Nothing is left to charge on this rental: the swap costs nothing now, whichever option you choose. The option sets what later days cost. | การเช่านี้ไม่มีส่วนที่ต้องเรียกเก็บเพิ่มแล้ว: การเปลี่ยนรถตอนนี้ไม่มีค่าใช้จ่าย ไม่ว่าจะเลือกวิธีใด วิธีที่เลือกจะกำหนดราคาของวันถัดไป |
 | `OrderChanges.swap.laterDays` | A later day for the vehicle (Extend, or a day late): | ค่ารถสำหรับวันถัดไป (ขยายเวลา หรือคืนช้า 1 วัน): |
 | `OrderChanges.swap.laterDay` | {option}: {amount} a day | {option}: วันละ {amount} |
+
+## Issue 137: credits after chained re-prices (14 Dec 2026)
+
+Two lines in `apps/platform/messages/en.json` and `th.json`, on the order page (Mark, 14 Dec 2026). The Credits row in the totals now counts credits from re-prices too (date changes, coupon changes, a late charge changed), not only swaps and returns, and nets in the lines that take an earlier credit back; it replaces the old `OrderPage.totals.credits` above. `creditReversed` names such a line (it charges back a credit an earlier change gave). Words kept: เครดิต (credit on an order), ออเดอร์ (order, as elsewhere under `OrderPage`). Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.totals.credits` | Credits from order changes | เครดิตจากการแก้ไขออเดอร์ |
+| `OrderPage.lines.creditReversed` | Credit reversed | กลับรายการเครดิต (alternative: ยกเลิกเครดิตเดิม, "earlier credit cancelled") |

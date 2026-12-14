@@ -384,6 +384,14 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     };
   });
 
+  // A line that takes an earlier credit back (issue 137): a manual line
+  // above 0 on a difference charge. Only editCharges() and revert_return()
+  // write one, each as a credit line negated (lib/credit-reversal-writers.
+  // test.ts pins them); told by kind and charge, never by its note's text.
+  const chargeKindOf = new Map(read.charges.map((c) => [c.id, c.kind]));
+  const isReversal = (l: OrderViewRead["lines"][number]) =>
+    l.kind === "manual" && l.amount > 0 && chargeKindOf.get(l.charge_id) === "difference";
+
   // Lines: on their vehicle's row, or loose.
   const lineView = (l: OrderViewRead["lines"][number]): LineView => {
     const rental = l.rental_id ? byId.get(l.rental_id) : undefined;
@@ -420,6 +428,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       overrideReason: l.override_reason,
       void: l.void,
       closedAt: l.closed_at,
+      reversal: isReversal(l),
       lateHours: l.late_hours
         ? {
             hours: l.late_hours.hours,
@@ -560,7 +569,9 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const priceChanges = changed.length
     ? changed.reduce((sum, l) => sum + l.amount - num(l.list_price), 0)
     : null;
-  const creditLines = keptLines.filter((l) => l.kind === "credit");
+  // Credits: the credit lines, with the lines that take one back netted in
+  // (issue 137), so Subtotal + Credits = Total after chained re-prices.
+  const creditLines = keptLines.filter((l) => l.kind === "credit" || isReversal(l));
   const credits = creditLines.length
     ? creditLines.reduce((sum, l) => sum + l.amount, 0)
     : null;
