@@ -9,7 +9,7 @@
  * This is the only place a rental day is counted, for every channel.
  */
 
-import { addWallMonths, startOfZonedDay, toWallClock } from "./zoned";
+import { addWallMonths, fromWallClock, toWallClock } from "./zoned";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -123,7 +123,9 @@ export function sameChargeRules(
 export type RentalDaysOptions = {
   /**
    * The location's time zone. With it, a day is 24 hours on the clock at the
-   * location, so a night when the clocks change is still one day. Without it
+   * location, so a night when the clocks change is still one day; the return
+   * is read as `returnWall()` reads it, so a later one never counts fewer
+   * days (issue 142). Without it
    * a day is 24 elapsed hours, which is the same thing wherever there is no
    * daylight saving (the marketplace, Thailand only, until 3M).
    */
@@ -136,11 +138,49 @@ const floorToDate = (wall: number) =>
   wall - (((wall % DAY_MS) + DAY_MS) % DAY_MS);
 
 /**
- * The wall-clock value of the first instant of `instant`'s date at the
- * location: 00:00, or 01:00 where the clocks skip midnight (America/Santiago).
+ * The wall-clock value of the first instant of the date that starts at the
+ * wall-clock value `date` (00:00), read back on the clock: 00:00, or 01:00
+ * where the clocks skip midnight (America/Santiago). The database's
+ * charged_days() reads it the same way.
  */
-function firstInstantWall(instant: Date, timeZone: string): number {
-  return toWallClock(startOfZonedDay(instant, timeZone), timeZone);
+function firstInstantWall(date: number, timeZone: string): number {
+  return toWallClock(fromWallClock(date, timeZone), timeZone);
+}
+
+const SECOND_MS = 1000;
+/** Longer than any clock change goes back (Antarctica/Troll: 2 hours). */
+const LOOK_BACK_S = 6 * 60 * 60;
+
+/**
+ * The return on the clock at the location, read as the latest time that
+ * clock has shown since `start` (issue 142; Mark, 14 Dec 2026). In the stretch
+ * after the clocks go back, until they read again what they read when they
+ * went back, the return counts as at that moment (02:00 in New York on its
+ * night in November); everywhere else it is the clock's own reading. So a
+ * later return never counts fewer days, and a night when the clocks change
+ * is still one day. Where the clocks never go back (Asia/Bangkok) it is
+ * always `toWallClock(end)`.
+ *
+ * Offsets change on whole seconds, so the moment is found to the second, in
+ * whole seconds: the database's charged_days() makes the same search.
+ */
+export function returnWall(start: Date, end: Date, timeZone: string): number {
+  const wall = toWallClock(end, timeZone);
+  const offsetAt = (second: number) =>
+    toWallClock(new Date(second * SECOND_MS), timeZone) - second * SECOND_MS;
+  let hi = Math.floor(end.getTime() / SECOND_MS);
+  let lo = hi - LOOK_BACK_S;
+  const now = offsetAt(hi);
+  const before = offsetAt(lo);
+  if (!(before > now)) return wall;
+  // The first second on the later offset: the moment the clocks went back.
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (offsetAt(mid) === now) hi = mid;
+    else lo = mid;
+  }
+  if (!(hi * SECOND_MS > start.getTime())) return wall;
+  return Math.max(wall, hi * SECOND_MS + before);
 }
 
 /** The real pickup and return as comparable numbers: wall clock with a time zone, else elapsed. */
@@ -153,7 +193,7 @@ function realSpan(
     ? toWallClock(start, options.timeZone)
     : start.getTime();
   const to = options.timeZone
-    ? toWallClock(end, options.timeZone)
+    ? returnWall(start, end, options.timeZone)
     : end.getTime();
   if (!(to > from)) {
     throw new RangeError("The return must be after the pickup");
@@ -166,7 +206,8 @@ function realSpan(
  * it is widened to 00:00 on the pickup date and 00:00 after the return date,
  * as wall-clock values; a return at the first instant of a date (00:00, or
  * 01:00 where midnight is skipped) ends the day before. Counted in 24-hour
- * wall-clock days, so a 23- or 25-hour date is still one day.
+ * wall-clock days, so a 23- or 25-hour date is still one day. The return's
+ * date is the one `returnWall()` reads (issue 142).
  */
 function span(
   start: Date,
@@ -184,7 +225,7 @@ function span(
   const from = floorToDate(real.from);
   const endWall = real.to;
   const date = floorToDate(endWall);
-  const to = endWall === firstInstantWall(end, zone) ? date : date + DAY_MS;
+  const to = endWall === firstInstantWall(date, zone) ? date : date + DAY_MS;
   return { from, to };
 }
 
