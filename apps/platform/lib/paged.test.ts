@@ -50,6 +50,16 @@ describe("allPages", () => {
     expect(await allPages<Row>(read.page)).toHaveLength(1500);
   });
 
+  it("stops at `limit` rows, asking for no row past it", async () => {
+    const read = rows(2500);
+    const got = await allPages<Row>(read.page, { limit: 2000 });
+    expect(got).toHaveLength(2000);
+    expect(read.asked).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+  });
+
   it("refuses a read that did not ask for the count", async () => {
     const read = rows(10, { count: false });
     await expect(allPages<Row>(read.page)).rejects.toThrow(
@@ -77,7 +87,7 @@ describe("allPages", () => {
           error: null,
           count: PAGE + 1 + (n > 1 ? 1 : 0),
         }),
-      (row) => row.id,
+      { key: (row) => row.id },
     );
     expect(got).toHaveLength(PAGE + 1);
     expect(got.filter((r) => r.id === `a${PAGE - 1}`)).toHaveLength(1);
