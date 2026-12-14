@@ -19,7 +19,56 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 - **`apps/platform/tests/db/charge-rules-callers.test.ts`, "every later pricing uses the order's rules … > a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date"** (Supabase stack, 13 Dec 2026, branch `platform/swap-last-day-chained-floor`, after merging `main` at `173976f`). Start instant **2033-08-28T05:36:21.762Z**. The booking was refused: `AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"c1d85395-5db8-443b-a4f6-164ee30dd6a4","order_number":2}: expected { ok: false, …(4) } to match object { ok: true }` (line 452). It passed with `TEST_START_DAY` set to that instant, and again on an ordinary run. Most likely two of the file's random-day bookings of `bike` fell within 40 days of each other (the same kind as PR 173's 31 January `unit_taken`); not proven, not fixed.
 
-## #205: a later day takes the same ratio again (branch `platform/extend-drift-205`, 14 Dec 2026)
+## #206: Prorated counts the season on every path (branch `fix/206-prorated-season`, 14 Dec 2026)
+
+App and core code only (`packages/core/src/rental-period.ts`, `apps/platform/lib/order-changes.ts`), no migration, no SQL change. Opus build; a Fable review before merge. Local new stack `mw-206` (ports 56330 to 56333).
+
+**Merged before this branch:** PR 213 at `f30901e4b823491020c8cdd95e53b87784b79d10` (#205 **DONE**: a later day takes the same ratio again; three Fable rounds; section below). PR 216 at `c51ff1d5292e780578a08275c32f12f5afd90cbb` (#215 **DONE**, "Board Price Race": the order-list e2e search books its own vehicle, not the shared CB500X), merged into this branch with no conflict (two e2e files).
+
+### The issue
+
+"Prorated difference" took the two bikes' **list** prices on every path but one. swapFor()'s 1-day branch counted the season (฿300 old bike, ฿500 new bike at +20%: ฿300 + (฿600 − ฿300) = **฿600**); a 3-day rental's last charged day and the real day-2 swap took the list alone (฿300 + (฿1,500 − ฿900) × 1 ÷ 3 = **฿500**, of a ฿600 day, so Extend read it as a discount: **฿516.67**).
+
+### Mark's rule and decisions (14 Dec 2026)
+
+- **The rule.** Prorated counts the season on every path. Prorated = the unused part + the two bikes' list difference for the period × the remaining share of its days (one rounding, half up, as since 15 Nov) + **each bike's season adjustment on the days left** (the new bike's added, the old bike's taken off), taken whole and never scaled. Nothing in Prorated is scaled by a discount (unchanged).
+- **1. A period only partly in season (C):** only the season on the days left counts. ฿300 bike booked 3 days, swapped on day 2 to a ฿500 bike with +20% on day 3 only: the line ฿600; Extend onto day 4 (out of season) ฿500; the day-1 twin ฿1,100 (Extend ฿500). Under the other reading (the whole period's season × the share) an out-of-season day with no discount came out discounted (฿444.44).
+- **2. The higher credit after a Prorated swap is right.** The swap's own unused part is unchanged on every path; a reader after it that takes the Prorated line as its charged amount moves with the line: Prorated on day 1 (new +20%), an early return on day 2: credit **฿600** (was ฿500); a second swap's unused part and its "keep the discount" ratio the same way.
+- PR 208's "decision 2: Prorated is not changed on any branch" (below) is **superseded** by this.
+
+### The fix
+
+1. `@mango/core`: `proratedDifference()` is the one formula. `swapAmounts(period, newPricing, seasons)` takes `SwapSeasons` (`{ old, new }`, each bike's season on the days left, signed) as a **required** argument, so no caller gets the list-only figure by leaving it out. `unusedPart()` is not touched. Every other caller (`quote-pinned.fixtures.ts`, the core and booking tests, `rental-changes-money.test.ts`) passes explicit zeros: no pinned figure moves (the fixtures never read `proratedDifference`).
+2. `swapFor()`: each bike's season on the same basis as the price it sits beside: the continuation quote over [the swap, the period's end] with the rental's pickup (`plainOver()`), its price after seasons less its list price; on the swap itself and on the last charged day's day-earlier twin; the 1-day branch through the same helper (its figure unchanged). The old bike's quote is made only where the period exists, from the same price rows, so it can't fail with real rows; if it ever does, swapFor() refuses as the 1-day branch's `oldPlain` (`cant_be_priced`). The reachable neighbour (the old bike unpriceable after the pickup) is pinned as before.
+3. Readers that change with the figure, no code change: the swap's line, `settleSwap()`'s leftover on a cheaper bike, `last_day_ratio` and `last_day_twin`, the dialog's later days, Extend, the late charge (and Edit return time), an early return or a second swap after the swap. A Prorated line still records no `later_day_ratio`: the first Extend reads it as charged ÷ (list + season) and records that ratio, the next takes it again (฿575, ฿575).
+
+### The grid (3 days of the old bike; ฿300 old, ฿500 new; Extend = Extend 1 day, a day late and day 3's later day; unused unchanged on every row; keep the discount on and off the same)
+
+| Row | Unused day 2 / day 1 | Day 2 line | Day-1 twin | Extend |
+| --- | --- | --- | --- | --- |
+| +20% new, no discount | ฿300 / ฿600 | ฿500 → **฿600** | ฿1,000 → **฿1,200** | ฿516.67 → **฿600** |
+| +20% new, 10% off | ฿270 / ฿540 | ฿470 → **฿570** | ฿940 → **฿1,140** | ฿491.67 → **฿575** |
+| −20% new, no discount (pin) | ฿300 / ฿600 | ฿400 | ฿800 | ฿400 |
+| −20% new, 10% off | ฿270 / ฿540 | ฿400 → **฿370** | ฿800 → **฿740** | ฿400 → **฿362.50** |
+| +20% old, no discount (pin) | ฿360 / ฿720 | ฿500 | ฿1,000 | ฿500 |
+| +20% old, 10% off | ฿324 / ฿648 | ฿500 → **฿464** | ฿1,000 → **฿928** | ฿500 → **฿464** |
+| −20% old, no discount | ฿240 / ฿480 | ฿440 → **฿500** | ฿880 → **฿1,000** | ฿440 → **฿500** |
+| +20% both, no discount | ฿360 / ฿720 | ฿560 → **฿600** | ฿1,120 → **฿1,200** | ฿566.67 → **฿600** |
+| +20% both, 10% off | ฿324 / ฿648 | ฿524 → **฿564** | ฿1,048 → **฿1,128** | ฿536.67 → **฿570** |
+| No season, none / 10% off (pins) | ฿300 / ฿600, ฿270 / ฿540 | ฿500, ฿470 | ฿1,000, ฿940 | ฿500, ฿470 |
+| ฿200 bike +20% (cheaper), credit kept | ฿300 / ฿600 | ฿200 → **฿240**, kept ฿100 → **฿60** | ฿400 → **฿480**, kept ฿200 → **฿120** | ฿206.67 → **฿240** |
+| Partly: +20% on new day 3 only | ฿300 / ฿600 | ฿500 → **฿600** | ฿1,000 → **฿1,100** | ฿416.67 / ฿454.55 → **฿500** |
+| Season on a used day only (pin) | ฿300 / ฿600 | ฿500 | ฿1,000 | ฿500 |
+
+Also: the 1-day branch (pins, the same as the 3-day rows now): ฿600, ฿575, ฿362.50, ฿500, ฿570. Extend twice after a day-2 swap (+20%, 10% off): ฿491.67, ฿491.67 → **฿575, ฿575**. Early return (decision 2): ฿500 → **฿600**. A second swap, Remainder to the ฿200 bike after a day-1 Prorated (+20%, 10% off; line ฿940 → **฿1,140**): unused ฿470 → **฿570**; the line, keep on ฿156.67 → **฿190**, keep off ฿200 (pin). A month at a monthly rate (the owner's lists A ฿3,000, B ฿3,500, 30 days, B +20% on days 25 to 30): day 16 unused ฿1,310, line ฿1,543.33 → **฿1,677.90**, Extend to the second month ฿3,168.93 → **฿3,445.24**; the day-15 twin unused ฿1,410, ฿1,660 → **฿1,795.20**, Extend ฿3,183.21 → **฿3,442.47** (the Extend is checked where the pickup's date exists two months on). A shop not offering Prorated: no Prorated row in the dialog, a Prorated swap refused `not_allowed` (pin).
+
+### Tests and runs
+
+- **Red first** (`07e97ac`): `charge-rules-callers.test.ts`, the issue 206 block alone, **24 red of 46**, each at today's figure (`expected 50000 to be 60000`, `47000 to be 57000`, `40000 to be 37000`, `50000 to be 46400`, `44000 to be 50000`, `56000 to be 60000`, `52400 to be 56400`, `20000 to be 24000`, `50000 to be 60000`, `100000 to be 110000`, `41667 to be 50000`, `47000 to be 57000`, `100000 to be 120000`, `94000 to be 114000`, `154333 to be 167790`, `166000 to be 179520`); the 22 others are pins. Core `rental-period.test.ts`: **7 red**, 3 pins.
+- **After the fix** (`433e227`, merged with `main` at `c51ff1d`): `charge-rules-callers.test.ts` **223/223** (new stack, 1,108 s locally), `rental-changes-money.test.ts` 19/19; unit: core 29 files, 1,049; booking 5 files, 72; `npm test -w @mango/db` 56 files, 1,433; platform 95 files, 1,466; marketplace 39 files, 451; typecheck and lint clean, every workspace. No failure seen, none on a rerun.
+- The issue 206 block's bikes are its own (the ฿300 bike 64 units, ฿500 34, ฿200 4; +20% ฿300 28, −20% ฿300 10, +20% ฿500 36, −20% ฿500 16, +20% ฿200 8; per-test bikes for the partly-in-season, monthly and unpriceable cases), each booking at a fixed offset from now, seasons only on its own products.
+
+## #205: a later day takes the same ratio again (branch `platform/extend-drift-205`, 14 Dec 2026; merged as PR 213, `f30901e`)
 
 App code only (`apps/platform/lib/order-change-rules.ts`, `apps/platform/lib/order-changes.ts`), no migration, no SQL change: `store_charges()` keeps a line's `snapshot` object as sent. Opus build; a Fable review before merge. Local only (new stack `mw-drift-205`, ports 56330 to 56335).
 
@@ -97,7 +146,7 @@ App code only (`swapFor()` in `apps/platform/lib/order-changes.ts`), no migratio
 - **A (#203).** When "keep the customer's discount" needs a floor (after a manual swap) and the floor's bike can't be priced, the swap is **refused** `cant_be_priced` (line 0), as Extend refuses in that state, never priced at the carried ratio. Only where the floored figure is used: Remainder with the discount kept. On the last charged day the dialog prices every option's later day, so it refuses as a whole when its Remainder row needs that floor (fail closed): a Prorated choice is refused too there.
 - **B (#201).** A Remainder swap charges the new bike's days at what a booking of that bike for those days costs, its season included.
 - **1.** With the discount kept in a season (R1): the ratio comes off the new bike's **list** price and the season stays whole, as `laterDayOff()`: 10% off, a +20% season on the ฿500 bike: ฿500 × 90% + ฿100 = **฿550**. No "Extend after the swap" value is pinned where a discount and a season fall on the same line (#205).
-- **2.** Prorated is **not changed** on any branch (the 1-day branch stays at ฿600 in a season): no rule covers a seasonal Prorated yet (#206). Nothing is pinned for Prorated in a season.
+- **2.** Prorated is **not changed** on any branch (the 1-day branch stays at ฿600 in a season): no rule covers a seasonal Prorated yet (#206). Nothing is pinned for Prorated in a season. *(Superseded by #206, Mark, 14 Dec 2026: Prorated counts the season on every path; section above.)*
 
 ### #201: fixed here
 
@@ -111,8 +160,8 @@ App code only (`swapFor()` in `apps/platform/lib/order-changes.ts`), no migratio
 
 ### Found, not changed (issues opened)
 
-- **[#205](https://github.com/fourjunipers/mango-works/issues/205): Extend drifts upward when a discount and a season fall on the same line.** (Fixed by `platform/extend-drift-205`, above.) `lastPeriodOf()` reads charged ÷ (list + season), `laterDayOff()` takes the ratio off the list only: ฿324 a day (฿300, +20%, 10% off) → Extend ฿330, then ฿335; after a kept-discount swap ฿550 → ฿558.33; partly-in-season twins ฿454.55 against ฿458.33. Proposed: a line priced through `laterDayOff()` records the ratio it carried in its snapshot (as `last_day_ratio`), read first by `lastPeriodOf()` and `swapFor()`'s `period`.
-- **[#206](https://github.com/fourjunipers/mango-works/issues/206): Prorated in a season: the swap paths disagree.** The 1-day branch counts the season (฿300 + (฿600 − ฿300) = ฿600); a 3-day rental's last day and the real day-2 swap count the list only (฿500; Extend ฿516.67). Needs a rule from Mark.
+- **[#205](https://github.com/fourjunipers/mango-works/issues/205): Extend drifts upward when a discount and a season fall on the same line.** **DONE** (PR 213, `f30901e`). (Fixed by `platform/extend-drift-205`, above.) `lastPeriodOf()` reads charged ÷ (list + season), `laterDayOff()` takes the ratio off the list only: ฿324 a day (฿300, +20%, 10% off) → Extend ฿330, then ฿335; after a kept-discount swap ฿550 → ฿558.33; partly-in-season twins ฿454.55 against ฿458.33. Proposed: a line priced through `laterDayOff()` records the ratio it carried in its snapshot (as `last_day_ratio`), read first by `lastPeriodOf()` and `swapFor()`'s `period`.
+- **[#206](https://github.com/fourjunipers/mango-works/issues/206): Prorated in a season: the swap paths disagree.** The 1-day branch counts the season (฿300 + (฿600 − ฿300) = ฿600); a 3-day rental's last day and the real day-2 swap count the list only (฿500; Extend ฿516.67). Needs a rule from Mark. *(Rule given 14 Dec 2026; fixed by `fix/206-prorated-season`, above.)*
 
 ### Tests and runs
 
