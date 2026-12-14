@@ -19,7 +19,42 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 - **`apps/platform/tests/db/charge-rules-callers.test.ts`, "every later pricing uses the order's rules … > a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date"** (Supabase stack, 13 Dec 2026, branch `platform/swap-last-day-chained-floor`, after merging `main` at `173976f`). Start instant **2033-08-28T05:36:21.762Z**. The booking was refused: `AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"c1d85395-5db8-443b-a4f6-164ee30dd6a4","order_number":2}: expected { ok: false, …(4) } to match object { ok: true }` (line 452). It passed with `TEST_START_DAY` set to that instant, and again on an ordinary run. Most likely two of the file's random-day bookings of `bike` fell within 40 days of each other (the same kind as PR 173's 31 January `unit_taken`); not proven, not fixed.
 
-## #201 and #203: a Remainder swap in a season, and a floor that can't be priced (branch `platform/swap-201-203-season-refuse`, 13 Dec 2026)
+## #205: a later day takes the same ratio again (branch `platform/extend-drift-205`, 14 Dec 2026)
+
+App code only (`apps/platform/lib/order-change-rules.ts`, `apps/platform/lib/order-changes.ts`), no migration, no SQL change: `store_charges()` keeps a line's `snapshot` object as sent. Opus build; a Fable review before merge. Local only (new stack `mw-drift-205`, ports 56330 to 56335).
+
+**Merged before this branch:** PR 207 at `40605e88d5306807b480acb1b57d70cf8d10b38f` (#129 **DONE**: Take payment under More actions on a draft); PR 208 at `3e8b6192759c8340fbdf228e404e0f29f3520642` (#201 and #203 **DONE**, section below); PR 209 at `175b4e23844eb40ffe7730f9d5cef166e4dd4d53` (Fable 5.8's guard-test notes in `packages/db`: unresolved and non-literal imports, built-app control halves, testing paths).
+
+### The issue
+
+`lastPeriodOf()` read a line's ratio as charged ÷ (list + season), but `laterDayOff()` takes the ratio off the **list** price and keeps the season whole (#197, decision 1 of PR 208). So a line priced through `laterDayOff()` read back a smaller discount than it carried, and each later day crept: ฿300 a day, +20% season, 10% off: booked ฿324 a day, Extend ฿330, then ฿335, then ฿339.17 (−20%: ฿210, ฿202.50, ฿193.13); after a kept-discount Remainder ฿550, Extend ฿558.33; partly in season ฿454.55 against ฿458.33.
+
+### The fix (#205 fixed here)
+
+1. **One place decides** (`order-change-rules.ts`): `laterDayRecord(last, floor)` makes the record and `laterDayRatioOf(snapshot)` reads it. The record is the vehicle's period line's `later_day_ratio`: `{ price_before_discount, charged }` (integer strings of minor units, exactly the ratio `laterDayOff()` was given, never worked out again from the line) and, after a manual swap, `floor: { product_id, price_before_discount?, charged? }` (the floor's product and the ratio it was priced at; no amounts when it had none). The floor has to be recorded: with the ratio alone, an Extend floored at ฿270 would fall to ฿100 on the next.
+2. **Written by** Extend (each month charge's vehicle line, when the ratio was carried: not with a staff price change in force), and a Remainder swap with the discount kept (its line; on the last charged day the ฿0 line records its day-earlier twin's ratio and floor, beside `last_day_ratio`, which is unchanged).
+3. **Read first by** `lastPeriodOf()` (and so `laterRatiosFor()`, which takes the recorded floor), swapFor's carried ratio, its floor and its twin's ratio, and the last-day dialog's Remainder row (`vehicleDayAfter()`, through `laterDayRatioOf()`). swapFor's `period` for money (the unused part) is unchanged.
+4. **Not written:** a staff price change (the carry path), a manual or no-charge swap's line, Prorated, Remainder with the discount not kept, the booking's own lines and months (its discount is taken after the season: charged ÷ (list + season) is its ratio), re-issued later months (at list), and the late charge (decision 2).
+
+### Mark's decisions (14 Dec 2026)
+
+1. **100% off with the discount kept:** a recorded ratio of 0% carries nothing, as a ฿0 booking line does (PR 195's rule): after a 100%-off booking and a kept Remainder, Extend is at full price (฿600 on the +20% ฿500 bike, ฿400 at −20%), as a 100%-off booking extended with no swap. A recorded 0% **with a floor** stays 0% (a manual swap's ฿0 line, issue 152), else issue 197's ฿330 pins would fall to full price.
+2. **The late charge records nothing:** nothing reads a late line's ratio (`bookedTo` leaves it out; nothing is extended or swapped after a return). Said in a comment at `priceLate()`.
+3. **Old lines** with no `later_day_ratio` read exactly as before. No guessing back from `season_total`: an extension or kept swap already stored where a discount and a season meet keeps today's figures.
+4. **A malformed record** (or its floor) is **ignored**, as `lastDayRatioOf()` ignores a malformed `last_day_ratio` (it returns null and the line is read as before): never a made-up ratio. A recorded floor whose product can't be priced now refuses `cant_be_priced`, as decision A of PR 208.
+
+### Snapshot readers checked (none breaks, none shows the field)
+
+`order_view()` (reads a line snapshot's `periods` only), `late-hours.ts` / `late-hours-data.ts` (the one strict parser, `readSnapshotLine()`, which refuses unknown fields: it reads late charges' lines only, which never get the field), `price-change-carry.ts` (`markCarried()`, reads `id`), `staff-booking.ts` (a booking line's `discounts`), `order-changes.ts` (`lastDayRatioOf()`, `lastDayTwinOf()`, `lineSnapshot()`), `@mango/booking` (`charges.ts`, `rental-changes.ts`: charge-level snapshots), `store_charges()` and the SQL (a line snapshot must be an object or null, stored as sent; no SQL compares line snapshots). Receipts, refunds, the timeline and exports read through `order_view()`. The marketplace reads no line snapshot.
+
+### Tests and runs
+
+- **Committed red first** (`7b30eed`). Unit: `lib/order-change-rules-later-day.test.ts`, 25 new, all red (no such export). Database, `tests/db/charge-rules-callers.test.ts` on the new stack: **17 red of 165**: Extend ×3 at +20% (`[33000, 33500, 33917]`) and −20% (`[21000, 20250, 19313]`); the Extend's record; a day late after an Extend (33500, 20250); the grid's kept-discount cells, +20% on the new bike, on both bikes (55833) and −20% (33750); the kept Remainder then Extend ×2, +20% and −20% (no record yet); the second kept Remainder to ฿200 (18333); partly in season (45455, 45833); the last charged day, 3 days and 1 day (55833); the manual swap's floor through two Extends (`[27000, 32500]`); 100% off kept on the +20% bike (18333 where ฿600 is due).
+- **Pins, green before:** Extend ×3 with no season (฿270); a day late after the booking (฿330, ฿210) and the 4-day twin; the grid's 100%-off −20% cell (฿0, then ฿400) and decision 1's −20% case with its no-swap twin; Remainder with the discount not kept (฿600, ฿600); a staff price change carried (฿270, ฿270, nothing recorded); Mark's pin 6b both ways (manual → Extend ฿270 → kept Remainder to ฿200: ฿200, the day-1 twin ฿400; a further Extend ฿200, the Extend's day re-issued at the ฿200 bike's list); `last_day_ratio` still ฿550 of ฿600. No existing amount changed; the new block has its own bikes, so no unit count was raised.
+- **One failure on the way, in the test:** `expected '27000/30000' to be '81000/90000'` (the 1-day rental's booking line is ฿270 of ฿300, the same 90%); the expectation was corrected.
+- **After the fix** (`c07fcd5`), on the new stack, one file at a time: `charge-rules-callers.test.ts` **165/165**, `order-changes.test.ts` **119/119**. Platform unit 92 files, 1,432 (the new file 25/25); `npm test -w @mango/db` 56 files, 1,430; typecheck and lint, every workspace, clean. No import between folders or packages and no lint rule changed. Not run locally: the Supabase stack, Playwright, the full database suites (CI).
+
+## #201 and #203: a Remainder swap in a season, and a floor that can't be priced (branch `platform/swap-201-203-season-refuse`, 13 Dec 2026): DONE (PR 208, `3e8b619`)
 
 App code only (`swapFor()` in `apps/platform/lib/order-changes.ts`), no migration, no SQL change. Opus build; a Fable review before merge. Local only (new stack `mw-swap-201`, ports 56340 to 56345).
 
@@ -44,7 +79,7 @@ App code only (`swapFor()` in `apps/platform/lib/order-changes.ts`), no migratio
 
 ### Found, not changed (issues opened)
 
-- **[#205](https://github.com/fourjunipers/mango-works/issues/205): Extend drifts upward when a discount and a season fall on the same line.** `lastPeriodOf()` reads charged ÷ (list + season), `laterDayOff()` takes the ratio off the list only: ฿324 a day (฿300, +20%, 10% off) → Extend ฿330, then ฿335; after a kept-discount swap ฿550 → ฿558.33; partly-in-season twins ฿454.55 against ฿458.33. Proposed: a line priced through `laterDayOff()` records the ratio it carried in its snapshot (as `last_day_ratio`), read first by `lastPeriodOf()` and `swapFor()`'s `period`.
+- **[#205](https://github.com/fourjunipers/mango-works/issues/205): Extend drifts upward when a discount and a season fall on the same line.** (Fixed by `platform/extend-drift-205`, above.) `lastPeriodOf()` reads charged ÷ (list + season), `laterDayOff()` takes the ratio off the list only: ฿324 a day (฿300, +20%, 10% off) → Extend ฿330, then ฿335; after a kept-discount swap ฿550 → ฿558.33; partly-in-season twins ฿454.55 against ฿458.33. Proposed: a line priced through `laterDayOff()` records the ratio it carried in its snapshot (as `last_day_ratio`), read first by `lastPeriodOf()` and `swapFor()`'s `period`.
 - **[#206](https://github.com/fourjunipers/mango-works/issues/206): Prorated in a season: the swap paths disagree.** The 1-day branch counts the season (฿300 + (฿600 − ฿300) = ฿600); a 3-day rental's last day and the real day-2 swap count the list only (฿500; Extend ฿516.67). Needs a rule from Mark.
 
 ### Tests and runs
