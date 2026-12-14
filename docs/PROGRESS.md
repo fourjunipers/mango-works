@@ -17,10 +17,25 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
 
-- **`apps/platform/tests/db/charge-rules-callers.test.ts`, "every later pricing uses the order's rules … > a long rental's later months on calendar days: cut at 00:00 on the date a month after the pickup date"** (Supabase stack, 13 Dec 2026, branch `platform/swap-last-day-chained-floor`, after merging `main` at `173976f`). Start instant **2033-08-28T05:36:21.762Z**. The booking was refused: `AssertionError: {"ok":false,"reason":"unit_taken","downtime":false,"order_id":"c1d85395-5db8-443b-a4f6-164ee30dd6a4","order_number":2}: expected { ok: false, …(4) } to match object { ok: true }` (line 452). It passed with `TEST_START_DAY` set to that instant, and again on an ordinary run. Most likely two of the file's random-day bookings of `bike` fell within 40 days of each other (the same kind as PR 173's 31 January `unit_taken`); not proven, not fixed.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
-## #206: Prorated counts the season on every path (branch `fix/206-prorated-season`, 14 Dec 2026)
+## #214: the later-months cases book their own vehicle on fixed days (branch `fix/214-own-days`, 14 Dec 2026)
+
+Test-only, with a shard-weights refresh. No app code, SQL or migration. Local new stack `mw-214` (ports 56330 to 56332).
+
+**Fixed (was under "Unexplained test failures"):** `charge-rules-callers.test.ts`, "a long rental's later months on calendar days", refused `unit_taken` twice: on 13 Dec on the Supabase stack (start instant 2033-08-28T05:36:21.762Z, branch `platform/swap-last-day-chained-floor`) and in CI run 49189961357 on PR 212, new stack (start instant 2028-10-10T01:12:00.500Z, against order number 3).
+
+**Cause.** The case shared `bike` with three earlier random-day bookings of the file (15, 15 and 39 hours long; the last is order number 3). Best fit puts them and this booking on one unit. The case books days 0 to 24 and extends to day 39, so it was refused when one of them started between day 24 and day 39.
+
+**Fix.** Each of the two later-months cases has its own vehicle, which nothing else books. The first starts on a fixed day, 10 March 2029, whose date April has too (10 April), and checks that instant as the 31 January case checks 28 February. They do not share one vehicle: 31 January + 39 days reaches 11 March. `FIXED_CLEAR` and the 90-day move in `aheadMidnight()` are gone: they only kept `bike`'s random bookings off the 31 January case. `TEST_START_DAY` still replays the other random-day tests.
+
+**Runs.** A pin that can't be red: the failure needs two random days close together, and `TEST_START_DAY` gives every draw the same day. On the new stack, one after another: the file 3 times with `TEST_START_DAY=2033-08-28T05:36:21.762Z` and once without, 177/177 each. No failure.
+
+**Shard weights** from CI runs 49238694956 (PR 218) and 49240231719 (`main` at `84a54dc`), the slowest time per file: `charge-rules-callers.test.ts` 424 → 377 s (343.8 s and 376.6 s in the two runs), `charge-rules-prorated-season.test.ts` 102 s (new in the table).
+
+**Left as it is:** the file's other random-day bookings still share `bike`. "made on calendar days, extended after…" extends by one day and would be refused if an earlier one started the day after it (about 2 in 3,000 runs).
+
+## #206: Prorated counts the season on every path (branch `fix/206-prorated-season`, 14 Dec 2026; merged as PR 218, `84a54dcc56bbab14344e61102d5a421f85a9d7e7`): DONE
 
 App and core code only (`packages/core/src/rental-period.ts`, `apps/platform/lib/order-changes.ts`), no migration, no SQL change. Opus build; a Fable review before merge. Local new stack `mw-206` (ports 56330 to 56333).
 
