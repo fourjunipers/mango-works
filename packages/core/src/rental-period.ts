@@ -149,14 +149,25 @@ export type UnusedPart = {
   unusedList: bigint;
   /**
    * The unused part, credited: the amount charged for the period × the
-   * unused share of the old bike's list price, whether or not it was paid
-   * (Mark's rule, ⚑ 1 of docs/phase-3-plan.md §9.2: the customer then owes
-   * the time used on the old bike plus the new bike's remainder, the same
-   * total as if they had paid first). One rounding, half up. Early return
-   * credits the same amount (stage 6).
+   * unused share of the old bike's price after seasons (list + season, issue
+   * 220), whether or not it was paid (Mark's rule, ⚑ 1 of
+   * docs/phase-3-plan.md §9.2: the customer then owes the time used on the
+   * old bike plus the new bike's remainder, the same total as if they had
+   * paid first). One rounding, half up, never below 0 or above what was
+   * charged. Early return credits the same amount (stage 6).
    */
   unusedCharged: bigint;
 };
+
+/**
+ * The old bike's season adjustment (issue 220), each signed and priced on
+ * today's season rules as a continuation from the rental's pickup, as
+ * quote() prices it (its price after seasons less its list price): over the
+ * billed period [start, end] and over the days left [at, end]. Required, so
+ * no caller gets the list-only split by leaving it out; all zero is that
+ * split (no season, or an early return whose seasons can't be priced).
+ */
+export type OldSeasons = { period: bigint; left: bigint };
 
 function assertOpen(period: OpenPeriod): void {
   const [origin, start, at, end] = [
@@ -184,24 +195,37 @@ function priceTo(pricing: Pricing, period: OpenPeriod, end: Date): bigint {
 
 /**
  * The unused part of a period when its bike leaves early, by swap or by
- * return. Shares are taken on the old bike's **list** prices, so a discount
- * is spread evenly over the period: ฿3,000 charged, half the list price
- * unused, ฿1,500 credited; ฿2,500 charged, ฿1,250 credited. Paid or not.
+ * return (Mark, 14 Dec 2026, issue 220, option B): shares are taken on each
+ * day's real price, the old bike's list price plus its season (`seasons`),
+ * so a season on only some days stays on those days, as the Prorated
+ * difference takes it, and a discount is spread evenly over the period.
+ * ฿3,000 charged, half the list price unused and no season, ฿1,500
+ * credited; ฿2,500 charged, ฿1,250. ฿300 × 3 days with +20% on day 3 alone
+ * (฿960), swapped on day 2: 960 × (300 + 60) ÷ (900 + 60) = ฿360 (it was
+ * 960 × 300 ÷ 900 = ฿320). Paid or not. Never below 0 or above what was
+ * charged: on a long-stay rate a continuation's days need not cost the
+ * period's average (Mark, decision 2 of #220).
  */
-export function unusedPart(period: OpenPeriod): UnusedPart {
+export function unusedPart(
+  period: OpenPeriod,
+  seasons: OldSeasons,
+): UnusedPart {
   assertOpen(period);
   const before = priceTo(period.pricing, period, period.start);
   const periodList = priceTo(period.pricing, period, period.end) - before;
   const usedList = priceTo(period.pricing, period, period.at) - before;
   const unusedList = periodList - usedList;
+  const whole = periodList + seasons.period;
+  const left = unusedList + seasons.left;
+  const share =
+    whole <= ZERO
+      ? ZERO
+      : divideHalfUp(period.charged * (left < ZERO ? ZERO : left), whole);
   return {
     periodList,
     usedList,
     unusedList,
-    unusedCharged:
-      periodList === ZERO
-        ? ZERO
-        : divideHalfUp(period.charged * unusedList, periodList),
+    unusedCharged: share > period.charged ? period.charged : share,
   };
 }
 
@@ -239,9 +263,11 @@ export type SwapAmounts = UnusedPart & {
  * swap's new period priced by quote() on that bike, as a continuation from
  * the rental's pickup, its price after seasons less its list price. Signed
  * (a season that lowers a price is below 0); 0 for a bike with no season
- * there. Required, so no caller gets the list-only figure by leaving it out.
+ * there. `oldPeriod` is the old bike's over the whole billed period, priced
+ * the same way (issue 220): with `old` it splits the unused part credited.
+ * Required, so no caller gets the list-only figure by leaving it out.
  */
-export type SwapSeasons = { old: bigint; new: bigint };
+export type SwapSeasons = { old: bigint; new: bigint; oldPeriod: bigint };
 
 export type ProratedDifference = {
   amount: bigint;
@@ -266,7 +292,8 @@ export function proratedDifference(input: {
   oldPeriodList: bigint;
   remainingDays: number;
   periodDays: number;
-  seasons: SwapSeasons;
+  /** Each bike's season on the days left: the old bike's over the period is not read here. */
+  seasons: Pick<SwapSeasons, "old" | "new">;
 }): ProratedDifference {
   const { remainingDays, periodDays } = input;
   if (
@@ -301,15 +328,19 @@ export function proratedDifference(input: {
  * period closes at `period.at`; the new period runs from there to the same
  * end on the new bike. "No charge" is 0 and "manual amount" is what staff
  * type, so neither needs a function. `seasons` is each bike's season on the
- * days left (SwapSeasons): it reaches only the prorated difference, never
- * the unused part credited.
+ * days left and the old bike's over the period (SwapSeasons): the old
+ * bike's season on the days left is one figure for both the prorated
+ * difference and the unused part credited (issue 220), so the two agree.
  */
 export function swapAmounts(
   period: OpenPeriod,
   newPricing: Pricing,
   seasons: SwapSeasons,
 ): SwapAmounts {
-  const unused = unusedPart(period);
+  const unused = unusedPart(period, {
+    period: seasons.oldPeriod,
+    left: seasons.old,
+  });
   const span: RentalSpan = {
     start: period.at,
     end: period.end,
@@ -405,7 +436,9 @@ export function settleSwap(
  * closes at the return time and no new period opens, so all of the unused
  * part is left over, under the same three choices. **The same rule as a
  * swap (⚑ 1, decided in stage 6):** the unused part is the amount charged ×
- * the unused share, credited whether or not it was paid. With credit applied
+ * the unused share (each day's real price, season included: issue 220,
+ * `seasons` as unusedPart() takes them), credited whether or not it was
+ * paid. With credit applied
  * automatically (⚑ 4) an unpaid period then leaves the customer owing only
  * the time used, and a paid one the same net: crediting only money received
  * would bill an unpaid customer for days the bike stood in the shop.
@@ -413,8 +446,9 @@ export function settleSwap(
 export function earlyReturn(
   period: OpenPeriod,
   leftover: LeftoverChoice,
+  seasons: OldSeasons,
 ): UnusedPart & { settlement: Settlement } {
-  const unused = unusedPart(period);
+  const unused = unusedPart(period, seasons);
   return {
     ...unused,
     settlement: settleSwap(ZERO, unused.unusedCharged, leftover),

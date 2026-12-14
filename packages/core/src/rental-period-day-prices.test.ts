@@ -88,7 +88,8 @@ function priced(
         pricing,
         quantity: 1,
         span: { start: from, end, timeZone: BANGKOK },
-        rentalStart: from.getTime() > rentalStart.getTime() ? rentalStart : null,
+        rentalStart:
+          from.getTime() > rentalStart.getTime() ? rentalStart : null,
         taxRateBp: 700,
         vehicle: true,
       },
@@ -184,7 +185,11 @@ describe("issue 220: Mark's examples (old ฿300 × 3 days, Prorated on day 2 to
     const s = swap({ oldRules: down([DATES[2]]) });
     expect(s.period.charged).toBe(thb("840"));
     expect(s.unused + s.amounts.proratedDifference.amount).toBe(thb("500"));
-    expect(s).toMatchObject({ unused: thb("240"), line: thb("500"), extra: thb("260") });
+    expect(s).toMatchObject({
+      unused: thb("240"),
+      line: thb("500"),
+      extra: thb("260"),
+    });
   });
 
   it("early return after day 2: ฿360 (not ฿320) for +20% on day 3, ฿240 (not ฿280) for −20%", () => {
@@ -204,9 +209,17 @@ describe("issue 220: Mark's examples (old ฿300 × 3 days, Prorated on day 2 to
   it("10% off, old +20% on day 3: the line and Extend day 4 ฿464 (not ฿428); the no-season twin ฿470 (a pin)", () => {
     const s = swap({ oldRules: up([DATES[2]]), offBp: 1000 });
     expect(s.period.charged).toBe(thb("864"));
-    expect(s).toMatchObject({ unused: thb("324"), line: thb("464"), extend: thb("464") });
+    expect(s).toMatchObject({
+      unused: thb("324"),
+      line: thb("464"),
+      extend: thb("464"),
+    });
     const plain = swap({ offBp: 1000 });
-    expect(plain).toMatchObject({ unused: thb("270"), line: thb("470"), extend: thb("470") });
+    expect(plain).toMatchObject({
+      unused: thb("270"),
+      line: thb("470"),
+      extend: thb("470"),
+    });
   });
 });
 
@@ -214,13 +227,49 @@ describe("issue 220: the grid, Prorated on day 2 (day 3 left)", () => {
   // [what, old rules, unused, line, extra] with the new bike plain; the
   // same with the new bike at +20% on every day (line +฿100, extra +฿100).
   const rows: Array<[string, () => SeasonRule[], string, string, string]> = [
-    ["+20% day 1 (was ฿320, line ฿500 capped, extra ฿180)", () => up([DATES[0]]), "300", "500", "200"],
-    ["+20% day 2 (was ฿320, line ฿500 capped, extra ฿180)", () => up([DATES[1]]), "300", "500", "200"],
-    ["+20% day 3 (was ฿320, line ฿460)", () => up([DATES[2]]), "360", "500", "140"],
+    [
+      "+20% day 1 (was ฿320, line ฿500 capped, extra ฿180)",
+      () => up([DATES[0]]),
+      "300",
+      "500",
+      "200",
+    ],
+    [
+      "+20% day 2 (was ฿320, line ฿500 capped, extra ฿180)",
+      () => up([DATES[1]]),
+      "300",
+      "500",
+      "200",
+    ],
+    [
+      "+20% day 3 (was ฿320, line ฿460)",
+      () => up([DATES[2]]),
+      "360",
+      "500",
+      "140",
+    ],
     ["+20% all days (a pin)", () => up(DATES), "360", "500", "140"],
-    ["−20% day 1 (was ฿280, line ฿480)", () => down([DATES[0]]), "300", "500", "200"],
-    ["−20% day 2 (was ฿280, line ฿480)", () => down([DATES[1]]), "300", "500", "200"],
-    ["−20% day 3 (was ฿280, line ฿500 capped, extra ฿220)", () => down([DATES[2]]), "240", "500", "260"],
+    [
+      "−20% day 1 (was ฿280, line ฿480)",
+      () => down([DATES[0]]),
+      "300",
+      "500",
+      "200",
+    ],
+    [
+      "−20% day 2 (was ฿280, line ฿480)",
+      () => down([DATES[1]]),
+      "300",
+      "500",
+      "200",
+    ],
+    [
+      "−20% day 3 (was ฿280, line ฿500 capped, extra ฿220)",
+      () => down([DATES[2]]),
+      "240",
+      "500",
+      "260",
+    ],
     ["−20% all days (a pin)", () => down(DATES), "240", "500", "260"],
     ["no season (a pin)", () => [], "300", "500", "200"],
   ];
@@ -273,7 +322,9 @@ describe("issue 220: the day-earlier twins, Prorated on day 1 (days 2 and 3 left
   });
 
   it("10% off, +20% on day 3: the line ฿934 (not ฿916), Extend ฿467 (not ฿458); the no-season twin ฿940, ฿470 (a pin)", () => {
-    expect(swap({ oldRules: up([DATES[2]]), offBp: 1000, at: DAY_1 })).toMatchObject({
+    expect(
+      swap({ oldRules: up([DATES[2]]), offBp: 1000, at: DAY_1 }),
+    ).toMatchObject({
       unused: thb("594"),
       line: thb("934"),
       extend: thb("467"),
@@ -289,9 +340,16 @@ describe("issue 220: the day-earlier twins, Prorated on day 1 (days 2 and 3 left
 describe("issue 220: Remainder, 100% off, and what does not change", () => {
   it("Remainder's extra is its figure less the new unused part: full price ฿500 − ฿360 = ฿140 (not ฿180); kept at 10% off ฿450 − ฿324 = ฿126 (not ฿162)", () => {
     const full = swap({ oldRules: up([DATES[2]]) }).amounts.remainder;
-    expect(full.fullPrice).toEqual({ newCharged: thb("500"), extra: thb("140") });
-    const kept = swap({ oldRules: up([DATES[2]]), offBp: 1000 }).amounts.remainder;
-    expect(kept.keepDiscount).toEqual({ newCharged: thb("450"), extra: thb("126") });
+    expect(full.fullPrice).toEqual({
+      newCharged: thb("500"),
+      extra: thb("140"),
+    });
+    const kept = swap({ oldRules: up([DATES[2]]), offBp: 1000 }).amounts
+      .remainder;
+    expect(kept.keepDiscount).toEqual({
+      newCharged: thb("450"),
+      extra: thb("126"),
+    });
   });
 
   it("a pin: 100% off credits nothing, and Prorated is the difference alone (฿140)", () => {
@@ -301,19 +359,29 @@ describe("issue 220: Remainder, 100% off, and what does not change", () => {
   });
 
   it("a pin: the Prorated difference itself is unchanged (฿200 − the old bike's ฿60 on day 3)", () => {
-    expect(swap({ oldRules: up([DATES[2]]) }).amounts.proratedDifference.amount).toBe(thb("140"));
+    expect(
+      swap({ oldRules: up([DATES[2]]) }).amounts.proratedDifference.amount,
+    ).toBe(thb("140"));
   });
 
   it("a pin: no season (all zero) is today's list-only split, the early-return fallback", () => {
     const period = swap({ oldRules: up([DATES[2]]) }).period;
-    expect(unusedPart(period, { period: 0n, left: 0n }).unusedCharged).toBe(thb("320"));
-    expect(earlyReturn(period, "credit", { period: 0n, left: 0n }).unusedCharged).toBe(thb("320"));
+    expect(unusedPart(period, { period: 0n, left: 0n }).unusedCharged).toBe(
+      thb("320"),
+    );
+    expect(
+      earlyReturn(period, "credit", { period: 0n, left: 0n }).unusedCharged,
+    ).toBe(thb("320"));
   });
 
   it("clamps the unused part to [0, charged] (a guard: real seasons never reach it)", () => {
     const period = swap({}).period;
-    expect(unusedPart(period, { period: 0n, left: thb("5000") }).unusedCharged).toBe(thb("900"));
-    expect(unusedPart(period, { period: 0n, left: thb("-400") }).unusedCharged).toBe(0n);
+    expect(
+      unusedPart(period, { period: 0n, left: thb("5000") }).unusedCharged,
+    ).toBe(thb("900"));
+    expect(
+      unusedPart(period, { period: 0n, left: thb("-400") }).unusedCharged,
+    ).toBe(0n);
   });
 });
 
@@ -325,27 +393,45 @@ describe("issue 220: a month at a monthly rate", () => {
   // ฿3,135.48: unused 3,135.48 × 1,623.53 ÷ 3,135.48 = ฿1,623.53 (not
   // 3,135.48 × 1,500 ÷ 3,000 = ฿1,567.74).
   const filled = fillPriceList(
-    { daily: thb("300"), weekly: thb("900"), twoWeeks: thb("1500"), monthly: thb("3000") },
+    {
+      daily: thb("300"),
+      weekly: thb("900"),
+      twoWeeks: thb("1500"),
+      monthly: thb("3000"),
+    },
     new Map(),
     thb("10"),
   );
   const A: Pricing = {
     method: "tiered",
-    list: { days: filled.days.map((d) => d.total), hourly: null } as ResolvedList,
+    list: {
+      days: filled.days.map((d) => d.total),
+      hourly: null,
+    } as ResolvedList,
     longStayDay: thb("100"),
   };
   const jan = bkk("2027-01-01");
   const feb = bkk("2027-02-01");
   const at = bkk("2027-01-15");
   const range = (from: string, to: string): SeasonRule[] => [
-    { id: `a-${from}`, startsOn: from, endsOn: to, repeatsYearly: false, adjustBp: 2000, products: ["a"] },
+    {
+      id: `a-${from}`,
+      startsOn: from,
+      endsOn: to,
+      repeatsYearly: false,
+      adjustBp: 2000,
+      products: ["a"],
+    },
   ];
   const rules = range("2027-01-25", "2027-01-31");
 
   it("unused ฿1,623.53 (not ฿1,567.74); a later month (February) the same way", () => {
     const whole = priced("a", A, rules, jan, feb, jan);
     const left = priced("a", A, rules, at, feb, jan);
-    expect([seasonOf(whole), seasonOf(left)]).toEqual([thb("135.48"), thb("123.53")]);
+    expect([seasonOf(whole), seasonOf(left)]).toEqual([
+      thb("135.48"),
+      thb("123.53"),
+    ]);
     const period: OpenPeriod = {
       rentalStart: jan,
       start: jan,
@@ -356,9 +442,10 @@ describe("issue 220: a month at a monthly rate", () => {
       priceBeforeDiscount: whole.seasonPrice,
       charged: whole.seasonPrice,
     };
-    expect(unusedPart(period, { period: seasonOf(whole), left: seasonOf(left) }).unusedCharged).toBe(
-      thb("1623.53"),
-    );
+    expect(
+      unusedPart(period, { period: seasonOf(whole), left: seasonOf(left) })
+        .unusedCharged,
+    ).toBe(thb("1623.53"));
   });
 
   it("month 2 (1 Feb to 1 Mar), +20% on 22 to 28 Feb, swapped on 15 Feb: the days left carry their season", () => {
@@ -370,12 +457,12 @@ describe("issue 220: a month at a monthly rate", () => {
     // A: the month ฿3,000, the 14 days used 14 × ฿100, ฿1,600 left over 14
     // days: ฿3,000 × 20% × 7 ÷ 28 = ฿150 for the month, ฿1,600 × 20% × 7 ÷
     // 14 = ฿160 left; unused 3,150 × 1,760 ÷ 3,150 = ฿1,760 (not ฿1,680).
-    expect([whole.listPrice, seasonOf(whole), left.listPrice, seasonOf(left)]).toEqual([
-      thb("3000"),
-      thb("150"),
-      thb("1600"),
-      thb("160"),
-    ]);
+    expect([
+      whole.listPrice,
+      seasonOf(whole),
+      left.listPrice,
+      seasonOf(left),
+    ]).toEqual([thb("3000"), thb("150"), thb("1600"), thb("160")]);
     const period: OpenPeriod = {
       rentalStart: jan,
       start: feb,
@@ -386,8 +473,14 @@ describe("issue 220: a month at a monthly rate", () => {
       priceBeforeDiscount: whole.seasonPrice,
       charged: whole.seasonPrice,
     };
-    expect(unusedPart(period, { period: thb("150"), left: thb("160") }).unusedCharged).toBe(thb("1760"));
+    expect(
+      unusedPart(period, { period: thb("150"), left: thb("160") })
+        .unusedCharged,
+    ).toBe(thb("1760"));
     // The clamp holds: never above what was charged.
-    expect(unusedPart(period, { period: thb("150"), left: thb("160") }).unusedCharged <= period.charged).toBe(true);
+    expect(
+      unusedPart(period, { period: thb("150"), left: thb("160") })
+        .unusedCharged <= period.charged,
+    ).toBe(true);
   });
 });

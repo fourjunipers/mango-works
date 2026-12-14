@@ -159,7 +159,7 @@ describe.each([
       amount: thb(150),
       period: "day" as const,
     };
-    const swap = swapAmounts(period, dearer, { old: 0n, new: 0n });
+    const swap = swapAmounts(period, dearer, { old: 0n, new: 0n, oldPeriod: 0n });
     const settled = settleSwap(
       swap.remainder.fullPrice.newCharged,
       swap.unusedCharged,
@@ -218,7 +218,7 @@ describe.each([
       amount: thb(50),
       period: "day" as const,
     };
-    const swap = swapAmounts(period, cheaper, { old: 0n, new: 0n });
+    const swap = swapAmounts(period, cheaper, { old: 0n, new: 0n, oldPeriod: 0n });
     const settled = settleSwap(
       swap.remainder.fullPrice.newCharged,
       swap.unusedCharged,

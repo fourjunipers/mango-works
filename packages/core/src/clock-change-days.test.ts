@@ -246,6 +246,7 @@ describe("the flows that can reach the second reading without a typed time (Mark
         charged: thb("600"),
       },
       "refund",
+      { period: 0n, left: 0n },
     );
     expect(done.usedList).toBe(thb("600"));
     expect(done.unusedCharged).toBe(thb("0"));
