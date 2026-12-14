@@ -84,13 +84,15 @@ export async function assignOptionsFor(
     (from, to) =>
       ctx.db
         .from("units")
-        .select("id, plate, label")
+        .select("id, plate, label", { count: "exact" })
         .eq("tenant_id", ctx.tenantId)
         .eq("product_id", reservation.product_id)
         .eq("location_id", reservation.location_id)
         .eq("status", "active")
         .order("id")
         .range(from, to),
+    // A bike listed twice would be offered twice.
+    (u) => u.id,
   );
   const holding = new Set(own.map((b) => b.unit_id));
   const candidates = units.filter((u) => !holding.has(u.id));
@@ -102,7 +104,9 @@ export async function assignOptionsFor(
       : await allPages<{ unit_id: string }>((from, to) =>
           ctx.db
             .from("unit_blocks")
-            .select("unit_id, unit:units!inner(product_id, location_id, status)")
+            .select("unit_id, unit:units!inner(product_id, location_id, status)", {
+              count: "exact",
+            })
             .eq("tenant_id", ctx.tenantId)
             .eq("unit.product_id", reservation.product_id)
             .eq("unit.location_id", reservation.location_id)
