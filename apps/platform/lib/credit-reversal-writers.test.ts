@@ -63,7 +63,8 @@ const REVIEWED_TS: Record<string, Verdict> = {
   },
   "apps/platform/lib/order-view-fixtures.ts": {
     is: "not_a_writer",
-    reason: "Page fixtures (a staff 'Scratched side panel' line); writes nothing.",
+    reason:
+      "Page fixtures (a staff 'Scratched side panel' line); writes nothing.",
   },
 };
 
@@ -91,21 +92,36 @@ function sqlFunctions(): Map<string, { file: string; body: string }> {
 const writesLines = (body: string) =>
   /insert\s+into\s+platform\.order_lines\b/i.test(body) ||
   // An update that sets a line's kind (not one that only filters on it).
-  /update\s+platform\.order_lines\b(?:(?!\bwhere\b)[^;])*\bset\b(?:(?!\bwhere\b)[^;])*\bkind\s*=/i.test(body);
+  /update\s+platform\.order_lines\b(?:(?!\bwhere\b)[^;])*\bset\b(?:(?!\bwhere\b)[^;])*\bkind\s*=/i.test(
+    body,
+  );
 const storesCharges = (body: string) =>
   /platform_private\.(?:store_charges|replace_charges)\s*\(/i.test(body);
 const namesManual = (body: string) => /'manual'/i.test(body);
 
 // ------------------------------------------------------------ TypeScript
 
-const SKIP_DIRS = new Set(["node_modules", ".next", "dist", "coverage", "tests", "e2e", "e2e-built", ".netlify"]);
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".next",
+  "dist",
+  "coverage",
+  "tests",
+  "e2e",
+  "e2e-built",
+  ".netlify",
+]);
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) {
       if (!SKIP_DIRS.has(name)) sources(path, out);
-    } else if (/\.(ts|tsx)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name) && !name.endsWith(".d.ts")) {
+    } else if (
+      /\.(ts|tsx)$/.test(name) &&
+      !/\.test\.(ts|tsx)$/.test(name) &&
+      !name.endsWith(".d.ts")
+    ) {
       out.push(path);
     }
   }
@@ -113,10 +129,12 @@ function sources(dir: string, out: string[] = []): string[] {
 }
 
 const tsSources = () =>
-  [...sources(join(ROOT, "apps")), ...sources(join(ROOT, "packages"))].map((p) => ({
-    file: relative(ROOT, p).split(sep).join("/"),
-    text: readFileSync(p, "utf8"),
-  }));
+  [...sources(join(ROOT, "apps")), ...sources(join(ROOT, "packages"))].map(
+    (p) => ({
+      file: relative(ROOT, p).split(sep).join("/"),
+      text: readFileSync(p, "utf8"),
+    }),
+  );
 
 // ------------------------------------------------------------ the pin
 
@@ -130,7 +148,10 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
 
   it("every SQL function that writes order_lines, or stores charges and names 'manual', is reviewed", () => {
     const found = [...functions]
-      .filter(([, f]) => writesLines(f.body) || (storesCharges(f.body) && namesManual(f.body)))
+      .filter(
+        ([, f]) =>
+          writesLines(f.body) || (storesCharges(f.body) && namesManual(f.body)),
+      )
       .map(([name]) => name)
       .sort();
     expect(found).toEqual(Object.keys(REVIEWED_SQL).sort());
@@ -138,7 +159,9 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
 
   it("revert_return() still writes a manual line only as a credit line negated", () => {
     const body = functions.get("platform.revert_return")!.body;
-    expect(body).toMatch(/case when l\.amount > 0 then 'credit' else 'manual' end/);
+    expect(body).toMatch(
+      /case when l\.amount > 0 then 'credit' else 'manual' end/,
+    );
     expect(body).toMatch(/-l\.amount,/);
     expect(body).toMatch(/'Taken back from charge ' \|\| v_diff\.id/);
   });
@@ -146,28 +169,41 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
   it("store_charges() still lets only a credit line go below 0", () => {
     const body = functions.get("platform_private.store_charges")!.body;
     expect(body).toMatch(/if v_line ->> 'kind' = 'credit' then/);
-    expect(body).toMatch(/v_amount := platform_private\.json_whole\(v_line, 'amount', 'invalid_charge'\)/);
+    expect(body).toMatch(
+      /v_amount := platform_private\.json_whole\(v_line, 'amount', 'invalid_charge'\)/,
+    );
   });
 
-  it("every TypeScript source that sets a line kind to \"manual\" is reviewed", () => {
+  it('every TypeScript source that sets a line kind to "manual" is reviewed', () => {
     const found = tsSources()
       // `kind: "manual"`, `kind = "manual"`, `kind: x ? "manual" : …`; not a comparison (`===`).
-      .filter((s) => /\bkind\b\s*(?::|=(?!=))[^,;\n]*["'`]manual["'`]/.test(s.text))
+      .filter((s) =>
+        /\bkind\b\s*(?::|=(?!=))[^,;\n]*["'`]manual["'`]/.test(s.text),
+      )
       .map((s) => s.file)
       .sort();
     expect(found).toEqual(Object.keys(REVIEWED_TS).sort());
   });
 
   it("editCharges() still sends manual only for a kept line below 0", () => {
-    const src = readFileSync(join(ROOT, "packages/booking/src/order-edits.ts"), "utf8");
-    expect(src).toMatch(/const recharged = big\(line\.amount\) < ZERO \|\| big\(line\.tax_amount\) < ZERO;/);
+    const src = readFileSync(
+      join(ROOT, "packages/booking/src/order-edits.ts"),
+      "utf8",
+    );
+    expect(src).toMatch(
+      /const recharged = big\(line\.amount\) < ZERO \|\| big\(line\.tax_amount\) < ZERO;/,
+    );
     expect(src).toMatch(/kind: recharged \? "manual" : "credit",/);
     expect(src).toMatch(/amount: \(-big\(line\.amount\)\)\.toString\(\),/);
   });
 
   it("no TypeScript source writes order_lines directly", () => {
     const direct = tsSources()
-      .filter((s) => /\.from\(\s*["'`]order_lines["'`]\s*\)\s*\.(?:insert|update|upsert)\s*\(/.test(s.text))
+      .filter((s) =>
+        /\.from\(\s*["'`]order_lines["'`]\s*\)\s*\.(?:insert|update|upsert)\s*\(/.test(
+          s.text,
+        ),
+      )
       .map((s) => s.file);
     expect(direct).toEqual([]);
   });
