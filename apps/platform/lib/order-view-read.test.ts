@@ -1172,3 +1172,193 @@ describe("a changed long rental shown as one line", () => {
     expect(view.rentals[0].lines.filter((l) => l.kind === "period")).toHaveLength(2);
   });
 });
+
+/**
+ * Issue 137 (Mark, 14 Dec 2026): after chained re-prices the Credits figure
+ * nets in the take-backs, and the line that takes a credit back says
+ * "Credit reversed". Such a line is a `manual` line above 0 on a charge of
+ * kind `difference`: editCharges() (packages/booking/src/order-edits.ts)
+ * and revert_return() are the only writers of one (pinned by
+ * credit-reversal-writers.test.ts). Subtotal + Credits = Total, and what is
+ * due is the read's money, untouched. No VAT here: a shop without VAT.
+ */
+describe("credits after chained re-prices (issue 137)", () => {
+  const periodLine = (id: string, chargeId: string, amount: number) =>
+    line(id, chargeId, "r1", { amount, periods: { unit: "day", count: 3 } });
+  const creditLine = (id: string, chargeId: string, amount: number) =>
+    line(id, chargeId, "r1", { kind: "credit", amount, periods: null, note: "Taken back from charge x" });
+  const reversalLine = (id: string, chargeId: string, amount: number) =>
+    line(id, chargeId, "r1", { kind: "manual", amount, periods: null, note: "Taken back from charge x" });
+  /** Every charge settled: nothing is due. */
+  const settled = (charges: OrderViewRead["charges"], paid: number): Partial<OrderViewRead> => ({
+    charges,
+    money: {
+      balance: 0,
+      open: 0,
+      credit: 0,
+      paid,
+      charges: charges.map((c) => ({
+        charge_id: c.id,
+        status: "open",
+        total: c.total,
+        allocated: c.total,
+        open: 0,
+        settled: true,
+        due: "2026-11-25T03:00:00Z",
+        from_credit: 0,
+      })),
+    },
+  });
+  const sumOfShownLines = (view: ReturnType<typeof orderViewFrom>) =>
+    view.rentals.flatMap((r) => r.lines).reduce((s, l) => s + l.amount, 0);
+
+  it("guard: no re-price, one early-return credit: Credits as before, no reversal", () => {
+    const view = orderViewFrom(
+      read({
+        lines: [periodLine("l1", "c-b", 90000), creditLine("l2", "c-e", -30000)],
+        ...settled(
+          [charge("c-b", { kind: "booking", total: 90000 }), charge("c-e", { kind: "early_return", total: -30000 })],
+          60000,
+        ),
+      }),
+      NOW,
+    );
+    expect(view.totals).toMatchObject({ listTotal: 90000, credits: -30000, total: 60000 });
+    expect(view.rentals[0].lines.filter((l) => l.reversal)).toEqual([]);
+    expect(view.payments.dueNow).toBe(0);
+  });
+
+  it("guard: one re-price (฿540 paid, then ฿500): Credits −฿540, Subtotal ฿1,040, Total ฿500, no reversal", () => {
+    const view = orderViewFrom(
+      read({
+        lines: [periodLine("l1", "c-b", 54000), periodLine("l2", "c-d1", 50000), creditLine("l3", "c-d1", -54000)],
+        ...settled(
+          [charge("c-b", { kind: "booking", total: 54000 }), charge("c-d1", { kind: "difference", total: -4000 })],
+          54000,
+        ),
+      }),
+      NOW,
+    );
+    expect(view.totals).toMatchObject({ listTotal: 104000, credits: -54000, total: 50000 });
+    expect(view.rentals[0].lines.filter((l) => l.reversal)).toEqual([]);
+  });
+
+  it("pin: two chained re-prices (฿540, ฿500, ฿540 again): Credits −฿1,040, Subtotal ฿1,580, Total ฿540, nothing due", () => {
+    const view = orderViewFrom(
+      read({
+        lines: [
+          periodLine("l1", "c-b", 54000),
+          periodLine("l2", "c-d1", 50000),
+          creditLine("l3", "c-d1", -54000),
+          periodLine("l4", "c-d2", 54000),
+          creditLine("l5", "c-d2", -54000),
+          creditLine("l6", "c-d2", -50000),
+          reversalLine("l7", "c-d2", 54000),
+        ],
+        ...settled(
+          [
+            charge("c-b", { kind: "booking", total: 54000 }),
+            charge("c-d1", { kind: "difference", total: -4000 }),
+            charge("c-d2", { kind: "difference", total: 4000 }),
+          ],
+          54000,
+        ),
+      }),
+      NOW,
+    );
+    expect(view.totals).toMatchObject({ listTotal: 158000, credits: -104000, total: 54000 });
+    expect(view.totals.listTotal! + view.totals.credits!).toBe(view.totals.total);
+    expect(view.rentals[0].total).toBe(54000);
+    expect(sumOfShownLines(view)).toBe(view.totals.total);
+    expect(view.payments).toMatchObject({ dueNow: 0, dueLater: 0, paid: 54000 });
+  });
+
+  it("pin: the line that takes a credit back is flagged a reversal, and only that line", () => {
+    const view = orderViewFrom(
+      read({
+        lines: [
+          periodLine("l1", "c-b", 54000),
+          periodLine("l2", "c-d1", 50000),
+          creditLine("l3", "c-d1", -54000),
+          periodLine("l4", "c-d2", 54000),
+          creditLine("l5", "c-d2", -54000),
+          creditLine("l6", "c-d2", -50000),
+          reversalLine("l7", "c-d2", 54000),
+        ],
+        ...settled(
+          [
+            charge("c-b", { kind: "booking", total: 54000 }),
+            charge("c-d1", { kind: "difference", total: -4000 }),
+            charge("c-d2", { kind: "difference", total: 4000 }),
+          ],
+          54000,
+        ),
+      }),
+      NOW,
+    );
+    expect(view.rentals[0].lines.map((l) => [l.id, l.reversal])).toEqual([
+      ["l1", false],
+      ["l2", false],
+      ["l3", false],
+      ["l4", false],
+      ["l5", false],
+      ["l6", false],
+      ["l7", true],
+    ]);
+  });
+
+  it("pin: revert_return() of an early return with money on its difference: Credits −฿300, Subtotal ฿840, Total ฿540", () => {
+    // ฿540 paid; returned early, re-priced to ฿300 for the days used (a −฿240
+    // difference, refunded); the return reverted: a +฿240 difference takes it
+    // back line by line (the ฿300 period as a credit, the −฿540 credit as a
+    // manual ฿540).
+    const view = orderViewFrom(
+      read({
+        lines: [
+          periodLine("l1", "c-b", 54000),
+          periodLine("l2", "c-d1", 30000),
+          creditLine("l3", "c-d1", -54000),
+          creditLine("l4", "c-d2", -30000),
+          reversalLine("l5", "c-d2", 54000),
+        ],
+        ...settled(
+          [
+            charge("c-b", { kind: "booking", total: 54000 }),
+            charge("c-d1", { kind: "difference", total: -24000 }),
+            charge("c-d2", { kind: "difference", total: 24000 }),
+          ],
+          54000,
+        ),
+      }),
+      NOW,
+    );
+    expect(view.totals).toMatchObject({ listTotal: 84000, credits: -30000, total: 54000 });
+    expect(view.rentals[0].lines.find((l) => l.id === "l5")?.reversal).toBe(true);
+  });
+
+  it("pin: nothing to take back: no reversal; a staff manual line above 0 on another charge stays a plain charge, out of Credits", () => {
+    const view = orderViewFrom(
+      read({
+        lines: [
+          periodLine("l1", "c-b", 54000),
+          line("l2", "c-a", "r1", { kind: "manual", amount: 80000, product_name: null, note: "Scratched side panel", periods: null }),
+          periodLine("l3", "c-d1", 50000),
+          creditLine("l4", "c-d1", -54000),
+        ],
+        ...settled(
+          [
+            charge("c-b", { kind: "booking", total: 54000 }),
+            charge("c-a", { kind: "addition", total: 80000 }),
+            charge("c-d1", { kind: "difference", total: -4000 }),
+          ],
+          134000,
+        ),
+      }),
+      NOW,
+    );
+    expect(view.totals).toMatchObject({ listTotal: 184000, credits: -54000, total: 130000 });
+    const staff = view.rentals[0].lines.find((l) => l.id === "l2");
+    expect(staff).toMatchObject({ name: "Scratched side panel", amount: 80000, reversal: false });
+    expect(view.rentals[0].lines.filter((l) => l.reversal)).toEqual([]);
+  });
+});

@@ -30,6 +30,7 @@ import { OrderLines } from "./order-lines";
 import { OrderPageView } from "./order-page-view";
 import { OtherOrdersList } from "./other-orders";
 import { ChargesCard, PaymentsCard } from "./payments-card";
+import { TotalsCard } from "./totals-card";
 
 function render(node: ReactNode, locale: "en" | "th" = "en") {
   return renderToStaticMarkup(
@@ -587,5 +588,59 @@ describe("History: late returns (charge rules CR4)", () => {
     expect(line({ late: true, waived: false, with_money: false })).toContain(
       "Returned late, nothing to pay",
     );
+  });
+});
+
+/**
+ * Issue 137 (Mark, 14 Dec 2026): the line that takes a credit back reads
+ * "Credit reversed" (LineView.reversal), and the Credits row is "Credits
+ * from order changes", the take-backs netted in. The example: ฿540, re-priced
+ * to ฿500, then to ฿540 again.
+ */
+describe("credits after chained re-prices (issue 137)", () => {
+  const r0 = reservedOrder.rentals[0];
+  const reversal = {
+    ...r0.lines[0],
+    id: "lin-reversal",
+    kind: "manual" as const,
+    name: r0.productName,
+    period: null,
+    amount: 54000,
+    listPrice: null,
+    reversal: true,
+  };
+  const chained: OrderView = {
+    ...reservedOrder,
+    rentals: [{ ...r0, lines: [...r0.lines, reversal] }, ...reservedOrder.rentals.slice(1)],
+    totals: { ...reservedOrder.totals, listTotal: 158000, credits: -104000, total: 54000 },
+  };
+
+  it("pin: the reversal line says 'Credit reversed' in place of the product's name", () => {
+    const html = render(<OrderLines order={chained} />);
+    const shown = text(part(html, "line-lin-reversal"));
+    expect(shown).toContain("Credit reversed");
+    expect(shown).not.toContain(r0.productName);
+    expect(shown).toContain(fmt(chained).money(54000));
+  });
+
+  it("pin: the totals say 'Credits from order changes', with the netted figure", () => {
+    const shown = text(render(<TotalsCard totals={chained.totals} currency={chained.currency} timeZone={chained.timeZone} />));
+    expect(shown).toContain("Credits from order changes");
+    expect(shown).not.toContain("Credits from swaps and returns");
+    expect(shown).toContain(fmt(chained).money(-104000));
+    expect(shown).toContain(fmt(chained).money(158000));
+  });
+
+  it("pin: in Thai, both labels (drafts for Korn)", () => {
+    expect(text(render(<OrderLines order={chained} />, "th"))).toContain("กลับรายการเครดิต");
+    expect(
+      text(render(<TotalsCard totals={chained.totals} currency={chained.currency} timeZone={chained.timeZone} />, "th")),
+    ).toContain("เครดิตจากการแก้ไขออเดอร์");
+  });
+
+  it("guard: no fixture shows 'Credit reversed'; a staff manual line keeps its own name", () => {
+    for (const order of Object.values(orderFixtures))
+      expect(text(render(<OrderLines order={order} />))).not.toContain("Credit reversed");
+    expect(text(render(<OrderLines order={returnedOrder} />))).toContain("Scratched side panel");
   });
 });
