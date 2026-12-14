@@ -20,7 +20,15 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, watching: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen (55534 is inside Linux's range for outgoing connections, 32768-60999). The issue stays open until a few clean days.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
-## #221: reads past 1,000 rows page through every row (branch `platform/221-row-limits`, 14 Dec 2026)
+## #233: words for a run-out hold and a changed status (branch `platform/233-hold-wording`, 14 Dec 2026)
+
+Display only. No SQL, migration, server answer, stored value or charge changed. No local stack.
+
+**Merged before this branch:** PR 231 at `d36ee21a4892b77ddf57368f57a11ffa85fe7207` (#221 **DONE**, section below), the branch's base (it merged while this branch was being set up; fast-forwarded before the first commit). Nothing else had merged.
+
+**What.** `refusalMessageKey()` (`apps/platform/lib/order-refusals.ts`) picks the line by the reason, the action and whether the order was booked online (`booking_page`, `marketplace`, `api`: the orders a run-out hold cancels). (a) `hold_expired` has its own line for Cancel on a rental and for Coupon, and an online order is told it was canceled as expired, after any action. (b) Cancel on a rental has its own `status_changed` line (it shows no preview); it also covers a hold settled by something else first (the issue's point c). (c) `not_booked` and `hold_expired` now both end by saying the action wasn't done. Change dates and Coupon keep the old `status_changed` line. Five new keys and two changed lines in `en.json` and `th.json`; Thai drafts for Korn in `docs/platform/thai-review-products.md`.
+
+## #221: reads past 1,000 rows page through every row (PR 231, `d36ee21a4892b77ddf57368f57a11ffa85fe7207`, 14 Dec 2026): DONE
 
 Platform code and tests. No SQL or migration. Local new stack `mw-221` (ports 56330 to 56335).
 

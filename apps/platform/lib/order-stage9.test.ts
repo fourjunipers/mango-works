@@ -23,6 +23,8 @@ import {
   isKnownRefusal,
   overlapOf,
   refusalReasons,
+  isOnlineChannel,
+  refusalMessageKey,
   refusalWords,
 } from "./order-refusals";
 import type { RentalView } from "./order-view";
@@ -54,6 +56,36 @@ describe("refusals in words", () => {
     expect((th.OrderActions.refusal as Record<string, string>).status_changed).toBe(
       "คำสั่งซื้อนี้ถูกจอง กันรถ หรือกลับเป็นแบบร่างหลังจากคำนวณราคา จึงคิดราคาต่างไปจากเดิม ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง",
     );
+  });
+
+  it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {
+    expect(refusalMessageKey("hold_expired")).toBe("hold_expired");
+    expect(refusalMessageKey("hold_expired", { online: true })).toBe("hold_expired_online");
+    expect(refusalMessageKey("hold_expired", { action: "cancel_rental" })).toBe("hold_expired_cancel");
+    expect(refusalMessageKey("hold_expired", { action: "cancel_rental", online: true })).toBe(
+      "hold_expired_cancel_online",
+    );
+    expect(refusalMessageKey("hold_expired", { action: "swap_coupon" })).toBe("hold_expired_coupon");
+    expect(refusalMessageKey("hold_expired", { action: "swap_coupon", online: true })).toBe(
+      "hold_expired_online",
+    );
+    expect(refusalMessageKey("status_changed", { action: "cancel_rental" })).toBe("status_changed_cancel");
+    // The dialogs with a preview keep the words that ask for the new price.
+    expect(refusalMessageKey("status_changed", { action: "swap_coupon" })).toBe("status_changed");
+    expect(refusalMessageKey("status_changed")).toBe("status_changed");
+    expect(refusalMessageKey("not_booked", { action: "cancel_rental" })).toBe("not_booked");
+    for (const key of [
+      "hold_expired_online",
+      "hold_expired_cancel",
+      "hold_expired_cancel_online",
+      "hold_expired_coupon",
+      "status_changed_cancel",
+    ]) {
+      expect(en.OrderActions.refusal, key).toHaveProperty(key);
+      expect(th.OrderActions.refusal, key).toHaveProperty(key);
+    }
+    expect(["booking_page", "marketplace", "api"].every(isOnlineChannel)).toBe(true);
+    expect(["walk_in", "phone"].some(isOnlineChannel)).toBe(false);
   });
 
   it("shows an unknown reason by its code, never silently", () => {
