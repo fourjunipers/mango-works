@@ -707,10 +707,12 @@ describe("re-pricing a booking (change dates)", () => {
  * never taken away.
  */
 describe("the returning-customer discount on a re-price (stage 12)", () => {
-  // The vehicles made here, put into maintenance once these cases are done:
-  // swapUnitsFor() sends every active unit of the place in one address,
-  // which this file's later swap cases would otherwise push past the
-  // API's limit ("URI too long").
+  // The vehicles made here, put into maintenance once these cases are done.
+  // Kept from before issue 134, when swapUnitsFor() sent every active unit
+  // of the place in one address and this file's later swap cases would
+  // otherwise have pushed it past the API's limit ("URI too long"). The
+  // swap list now reads by the place on the server, page by page
+  // (large-location.test.ts); this still keeps the later swap lists short.
   const madeHere: string[] = [];
   afterAll(() => {
     if (madeHere.length === 0) return;

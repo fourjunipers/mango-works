@@ -18,6 +18,7 @@
  * under its locks.
  */
 import type { ChangeContext } from "./order-changes";
+import { allPages } from "./paged";
 
 export type AssignUnit = { unitId: string; plate: string | null };
 
@@ -75,14 +76,21 @@ export async function assignOptionsFor(
   // A tstzrange, which the API sends as its text ("[from,to)").
   const period = blocked[0]?.block_period;
   if (typeof period !== "string") return { ok: false, reason: "not_assignable" };
-  const units = await rows<{ id: string; plate: string | null; label: string | null }>(
-    ctx.db
-      .from("units")
-      .select("id, plate, label")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("product_id", reservation.product_id)
-      .eq("location_id", reservation.location_id)
-      .eq("status", "active"),
+  // Page by page, and the blocks filtered on the server by their unit's
+  // product, place and status: a product can have more than the API's 1,000
+  // rows at one place, and its unit ids would not fit in one address
+  // (issue 134).
+  const units = await allPages<{ id: string; plate: string | null; label: string | null }>(
+    (from, to) =>
+      ctx.db
+        .from("units")
+        .select("id, plate, label")
+        .eq("tenant_id", ctx.tenantId)
+        .eq("product_id", reservation.product_id)
+        .eq("location_id", reservation.location_id)
+        .eq("status", "active")
+        .order("id")
+        .range(from, to),
   );
   const holding = new Set(own.map((b) => b.unit_id));
   const candidates = units.filter((u) => !holding.has(u.id));
@@ -91,16 +99,17 @@ export async function assignOptionsFor(
   const busy =
     candidates.length === 0
       ? []
-      : await rows<{ unit_id: string }>(
+      : await allPages<{ unit_id: string }>((from, to) =>
           ctx.db
             .from("unit_blocks")
-            .select("unit_id")
+            .select("unit_id, unit:units!inner(product_id, location_id, status)")
             .eq("tenant_id", ctx.tenantId)
-            .in(
-              "unit_id",
-              candidates.map((u) => u.id),
-            )
-            .overlaps("period", period),
+            .eq("unit.product_id", reservation.product_id)
+            .eq("unit.location_id", reservation.location_id)
+            .eq("unit.status", "active")
+            .overlaps("period", period)
+            .order("id")
+            .range(from, to),
         );
   const taken = new Set(busy.map((b) => b.unit_id));
   const plate = (u: { plate: string | null; label: string | null }) => u.plate ?? u.label;

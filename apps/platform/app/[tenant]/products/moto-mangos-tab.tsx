@@ -65,10 +65,7 @@ export async function MotoMangosTab({
   const approved = entry?.status === "approved";
   // Bookings that changing the model or disconnecting must leave alone.
   const upcoming = approved
-    ? await countUpcomingBookings(
-        tenantId,
-        units.map((unit) => unit.id),
-      )
+    ? await countUpcomingBookings(tenantId, model.id)
     : 0;
   const news = reviewNews(model, new Date());
   // Open item 9 (a): a listed product with no price by rental length is

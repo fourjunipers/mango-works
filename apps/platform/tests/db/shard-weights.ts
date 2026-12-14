@@ -33,6 +33,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 9,
   "tests/db/gear-stock-rework.test.ts": 7,
+  "tests/db/large-location.test.ts": 15,
   "tests/db/late-charge-change.test.ts": 92,
   "tests/db/lock-strength.test.ts": 1,
   "tests/db/lock-takers.test.ts": 1,
