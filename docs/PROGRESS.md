@@ -17,9 +17,43 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
 
+- **Explained, watching: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen (55534 is inside Linux's range for outgoing connections, 32768-60999). The issue stays open until a few clean days.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
-## #225: the cases that ask `bike` for later days book their own vehicle (branch `test/225-extend-days`, 14 Dec 2026)
+## #221: reads past 1,000 rows page through every row (branch `platform/221-row-limits`, 14 Dec 2026)
+
+Platform code and tests. No SQL or migration. Local new stack `mw-221` (ports 56330 to 56335).
+
+**Merged before this branch:** PR 227 at `20e620b58150f4e44887f531948c63c0a9ef6b38` (#225 **DONE**, section below), the branch's base; then PR 228 at `4e181f041ac06113715a1c78b8371f083fabe6f8` (#226: the stack proxy's default port 55534 → 25534; "Refs #226", the issue stays open to watch), merged in; then PR 232 at `241f3c9f3eeaba18013f4e6892dd65adeb46795b` (#133 **DONE**, section below), merged in.
+
+**What.** Both stacks answer a read with at most 1,000 rows (`max_rows`) and no error. The reads that grow with units now read page by page through `apps/platform/lib/paged.ts` `allPages()`: `getFleet()`'s units (B1); the vehicles held now (B2, vehicles only, filtered on the server); every renewal (B4); a gear product's units and running blocks (B5); Moto Mangos notice (B6); New order's units (B7, `getNewOrderUnits()`, vehicles only, on the server); the import's plates (B8, `getImportTargets()`). `getPurchaseDates()` had no caller and is gone (B3). The `vehicle()` test helper inserts at most 1,000 units a request and checks the ids it gets back (B9). The coupons' history (`getCouponAudit()`) asked for 2,000 rows and got 1,000; it now reads its 2,000. None of these fed a stored value, a price or a charge; the one choice list that could offer a held unit (gear) was refused by the database anyway, and an import that missed a plate was refused whole (`units_plate_idx`, one transaction) as "saveFailed".
+
+**`allPages()` needs `{ count: "exact" }` on every page** (PR 222's Fable note c): a page shorter than asked while the count says more is refused (`allPages: short page`), so a server `max_rows` below 1,000 can no longer cut silently; a page with no count is refused (`allPages: count missing`). The client's types always carry `count`, so ESLint checks the option at every call (`apps/platform/eslint.config.mjs`, `pagedReads`). **Every paged read now needs the Data API to return an exact count (`Content-Range` with a total): Neon's Data API must be checked for it before stage 8.** `{ key }` drops a row read twice between pages (note b: Fleet units, gear units, New order units, renewals, the coupons' history, and PR 222's swap and assign lists); `{ limit }` stops at a number of rows. A row deleted between two pages can still make the next page skip one: accepted (Mark, 14 Dec 2026), keyset paging is in #229.
+
+**Import.** A plates or products read that fails now answers "saveFailed" instead of saving the file unchecked (Mark, 14 Dec 2026).
+
+**Tests.** New `tests/db/large-fleet.test.ts` (11 tests): one shop with 1,050 + 60 vehicles, 1,100 tracked gear units, 2,220 renewals and 1,001 coupons, built by SQL at fixed offsets from now, and a second shop for `vehicle()` at 1,001 units. Ten were red first on the new stack; `vehicle()` at 1,001 is a pin there (the new stack returns every inserted id). Moto Mangos notice (B6) is a pin that can't be red reliably: with no order in the old read, any 1,000 of the 1,050 rows could come back, so no fixture can make the 48-hour place's one unit miss them whatever the order; built so that it is the last inserted, it was red on the new stack. New `lib/paged.test.ts` (9 platform unit tests). `large-location.test.ts`: a second product in each shop with one booking ahead; the product's count stays 2 (PR 222's Fable note a), a pin, seen red (3) once locally with the product filter removed.
+
+**Runs, 14 Dec 2026, on the new stack, one file at a time:** `large-fleet.test.ts` 11/11 (again after merging `main`), `large-location.test.ts` 10/10, `order-changes.test.ts` 119/119 (458 s), `charge-rules-callers.test.ts` 177/177 (1,146 s). After merging `main`: `npm run test:stack -w @mango/db` 16 files, 267; unit tests in every workspace (the lint rule changed): booking 72, core 1,074, db 1,451, platform 1,481 (97 files), marketplace 465; typecheck and lint clean everywhere. Not run on the Supabase stack locally, and the full database suite was left to CI.
+
+**Shard weights** from CI runs 49285808847 (PR 227) and 49288305399 (`main` at `20e620b`), plus `large-fleet.test.ts` at 15 s by hand. CI's reports time `large-location.test.ts` at about 1 s though its fixture takes about 15 s locally: the reports seem to leave out `beforeAll`.
+
+**Follow-up:** [#229](https://github.com/fourjunipers/mango-works/issues/229), the reads that grow with products, the catalog and the marketplace, and keyset paging.
+
+## #133: order edits check the status they were priced under (PR 232, `241f3c9f3eeaba18013f4e6892dd65adeb46795b`, 14 Dec 2026): DONE
+
+Opus build from `main` at `cea2c02`, merged with `main` at `4e181f0`. One migration, **local only** (not on staging or live): `20261227000100_platform_order_edits_priced_as.sql`.
+
+- `change_rental_dates()`, `cancel_rental()` and `swap_order_coupon()` take a required `priced_as` (`draft` or `booked`) and answer `status_changed` with nothing written when the order's status now prices otherwise (Reserve, Hold or Unreserve since the price). This is checked before any lock and again under the order's row.
+- `cancel_rental()` answers `hold_expired` for a hold that runs out inside the call, with the settlement kept, as `swap_order_coupon()` does.
+- The dates and coupon dialogs send back how their preview priced; on `status_changed` they preview again.
+- **Staging (Mark):** migration `20261227000100` is local only. It goes to staging together with a "publish" of `release`, in one sitting, on Mark's words. The old functions refuse the new key, so until then main's deploys get `invalid_request` on date change, cancel and coupon edits.
+- **Migrations not yet on staging:** `20261227000100` (this one). PROGRESS keeps no fuller list.
+- **Follow-ups:** [#230](https://github.com/fourjunipers/mango-works/issues/230), compare the shown total at commit (window (a): something other than the status changes between the preview and Confirm); [#233](https://github.com/fourjunipers/mango-works/issues/233), the `hold_expired` and `status_changed` wording. Korn to check the new Thai line (`OrderActions.refusal.status_changed`, in `docs/platform/thai-review-products.md`).
+- **Tests:** a new tests/db file, `order-edits-status.test.ts` (42 tests), shard weight estimated at 120 s.
+- **Normal counts on `main` after PR 232:** new-stack database tests 83 files, 2039 passed / 12 skipped; RLS 83 files, 2033 / 18; `@mango/db` unit 1454 (each new migration file adds 3 generated cases: posix-classes 1, scan 2); platform unit 1477.
+
+## #225: the cases that ask `bike` for later days book their own vehicle (PR 227, `20e620b58150f4e44887f531948c63c0a9ef6b38`, 14 Dec 2026): DONE
 
 Test-only: `apps/platform/tests/db/order-changes.test.ts`. No app code, SQL or migration. Local new stack `mw-225` (ports 56330 to 56333).
 
@@ -55,7 +89,7 @@ Test-only, with a shard-weights refresh. No app code, SQL or migration. Local ne
 
 **Also fixed here: a flake in PR 222's test.** `large-location.test.ts`, "swap, assign and the booking count", failed on `main`'s run 49270632437 (RLS [3/3]) and this PR's run 49273788668 (new stack [1/4]): `expected 411 to be 413`. The addresses carry timestamps as Postgres prints them, without trailing zeros, and the two fixtures' times come from their own `Date.now()`. The test now counts each timestamp as one placeholder before comparing; the code under test is unchanged. Forced locally (the 1,100-unit fixture's milliseconds ending in 0): red at 411 vs 413 before the fix, green after; then the file 3 times unforced on the `mw-214` stack, 10/10 each.
 
-**Open: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test runs** (PR 224's run 49258506103, and `main`'s run 49270632437, Moto Mangos new-stack job). Not fixed here.
+**#226, `listen EADDRINUSE 127.0.0.1:55534` before any test ran: port moved.** The stack proxy's default `MW_STACK_PROXY_PORT` is now 25534, below Linux's range for outgoing connections (32768-60999), pinned in `testing/stack-keys.test.mts` (the default and every value in `ci.yml`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen. The issue stays open until a few clean days. (PR 228, `4e181f041ac06113715a1c78b8371f083fabe6f8`, 14 Dec 2026; see "Unexplained test failures" › Explained, watching.)
 
 ## #220: the unused part split by each day's real price (PR 224, `a0a65878d10067b5234c4e954a97a16cf825daa8`, 14 Dec 2026): DONE
 

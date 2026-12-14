@@ -5,6 +5,7 @@ import type { RenewalKind } from "./fleet";
 import { catalogName } from "./fleet-import";
 import { exactAuditRows, type AuditRow } from "./history";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
+import { allPages } from "./paged";
 
 export { catalogName };
 
@@ -79,17 +80,24 @@ export const getFleet = cache(async (tenantId: string) => {
       // Vehicles: general products are read by getGeneralProducts.
       .eq("type", "vehicle")
       .order("name"),
-    supabase
-      .from("units")
-      .select(unitColumns)
-      .eq("tenant_id", tenantId)
-      // Gear units are counted in the database (getProductStock), not listed.
-      .eq("product_type", "vehicle")
-      .order("plate", { nullsFirst: false }),
+    // Page by page: a shop can have more than the API's 1,000 rows of
+    // units, and they would be cut without an error (issue 221).
+    allPages(
+      (from, to) =>
+        supabase
+          .from("units")
+          .select(unitColumns, { count: "exact" })
+          .eq("tenant_id", tenantId)
+          // Gear units are counted in the database (getProductStock), not listed.
+          .eq("product_type", "vehicle")
+          .order("plate", { nullsFirst: false })
+          .order("id")
+          .range(from, to),
+      { key: (u) => u.id },
+    ),
     getCatalog(),
   ]);
   if (models.error) throw models.error;
-  if (units.error) throw units.error;
   const vehicles = models.data.map(
     ({ product_listings: listing, ...model }) => ({
       ...asVehicle(model),
@@ -130,7 +138,7 @@ export const getFleet = cache(async (tenantId: string) => {
       cc: model.cc,
       transmission: model.transmission,
     },
-    units: units.data.filter((u) => u.product_id === model.id),
+    units: units.filter((u) => u.product_id === model.id),
   }));
 });
 
@@ -195,30 +203,26 @@ export const getYearBands = cache(async (tenantId: string) => {
 });
 
 /**
- * The units held by a block (downtime, a booking, a hold) at this moment:
+ * The vehicles held by a block (downtime, a booking, a hold) at this moment:
  * "available" on the Fleet list is an active vehicle that isn't one of these.
+ * Vehicles only, filtered on the server (gear has its own count), and page
+ * by page: a unit has one block at a time, so a shop with more than 1,000
+ * busy at once would be cut at the API's 1,000 rows (issue 221).
  */
 export async function getBlockedUnitIds(tenantId: string, now: Date) {
   const supabase = await createClient();
   const at = now.toISOString();
-  const { data, error } = await supabase
-    .from("unit_blocks")
-    .select("unit_id")
-    .eq("tenant_id", tenantId)
-    .overlaps("period", `[${at},${at}]`);
-  if (error) throw error;
-  return new Set(data.map((block) => block.unit_id));
-}
-
-/** Purchase dates by unit, for sorting. Empty for roles that may not see money (RLS). */
-export async function getPurchaseDates(tenantId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("unit_financials")
-    .select("unit_id, purchase_date")
-    .eq("tenant_id", tenantId);
-  if (error) throw error;
-  return new Map(data.map((row) => [row.unit_id, row.purchase_date]));
+  const blocks = await allPages((from, to) =>
+    supabase
+      .from("unit_blocks")
+      .select("unit_id, unit:units!inner(product_type)", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .eq("unit.product_type", "vehicle")
+      .overlaps("period", `[${at},${at}]`)
+      .order("id")
+      .range(from, to),
+  );
+  return new Set(blocks.map((block) => block.unit_id));
 }
 
 export async function getModel(tenantId: string, id: string) {
@@ -341,13 +345,21 @@ export async function getRenewalCosts(tenantId: string, renewalIds: string[]) {
  */
 export async function getFleetRenewals(tenantId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("unit_renewals")
-    .select(renewalColumns)
-    .eq("tenant_id", tenantId)
-    .order("expires_at", { ascending: false });
-  if (error) throw error;
-  return data as RenewalRow[];
+  // Page by page: the records are kept, so a shop of a few hundred bikes
+  // passes the API's 1,000 rows in a few years; the oldest, a lapsed one
+  // among them, came last and was cut (issue 221).
+  const rows = await allPages(
+    (from, to) =>
+      supabase
+        .from("unit_renewals")
+        .select(renewalColumns, { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .order("expires_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    { key: (r) => r.id },
+  );
+  return rows as RenewalRow[];
 }
 
 /** The shop's reminder setting. */
@@ -515,32 +527,42 @@ const runningNow = () => {
  */
 export async function getGearUnits(tenantId: string, productId: string) {
   const supabase = await createClient();
+  // Both page by page: one product can have more than the API's 1,000 units
+  // or running blocks (issue 221).
   const [units, blocks] = await Promise.all([
-    supabase
-      .from("units")
-      .select(
-        "id, label, status, location_id, created_at, problem_on, expected_back, problem_notes",
-      )
-      .eq("tenant_id", tenantId)
-      .eq("product_id", productId)
-      .in("status", ["active", "maintenance", "lost"])
-      .order("label", { nullsFirst: false })
-      .order("created_at")
-      .order("id"),
-    supabase
-      .from("unit_blocks")
-      .select("unit_id, kind, unit:units!inner(product_id)")
-      .eq("tenant_id", tenantId)
-      .eq("unit.product_id", productId)
-      .overlaps("period", runningNow()),
+    allPages(
+      (from, to) =>
+        supabase
+          .from("units")
+          .select(
+            "id, label, status, location_id, created_at, problem_on, expected_back, problem_notes",
+            { count: "exact" },
+          )
+          .eq("tenant_id", tenantId)
+          .eq("product_id", productId)
+          .in("status", ["active", "maintenance", "lost"])
+          .order("label", { nullsFirst: false })
+          .order("created_at")
+          .order("id")
+          .range(from, to),
+      { key: (u) => u.id },
+    ),
+    allPages((from, to) =>
+      supabase
+        .from("unit_blocks")
+        .select("unit_id, kind, unit:units!inner(product_id)", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .eq("unit.product_id", productId)
+        .overlaps("period", runningNow())
+        .order("id")
+        .range(from, to),
+    ),
   ]);
-  if (units.error) throw units.error;
-  if (blocks.error) throw blocks.error;
   const inRepair = new Set(
-    blocks.data.filter((b) => b.kind === "downtime").map((b) => b.unit_id),
+    blocks.filter((b) => b.kind === "downtime").map((b) => b.unit_id),
   );
-  const held = new Set(blocks.data.map((b) => b.unit_id));
-  return units.data.map((unit) => ({
+  const held = new Set(blocks.map((b) => b.unit_id));
+  return units.map((unit) => ({
     ...unit,
     inRepair: inRepair.has(unit.id),
     /** A block of any kind is running on it now: a booking, or a repair. */
@@ -668,4 +690,36 @@ export async function getGearUnitAudit(
           .in("entity_id", blockIds);
   if (ended.error) throw ended.error;
   return [...ends.data, ...changes.data, ...blocks.data, ...ended.data];
+}
+
+/**
+ * What a fleet import checks the file against (fleet/actions.ts
+ * importFleet): the shop's vehicle products, and every plate in the shop,
+ * page by page (a shop can have more than the API's 1,000 units: issue
+ * 221). A read that fails throws: the import is then refused, never saved
+ * unchecked.
+ */
+export async function getImportTargets(tenantId: string) {
+  const supabase = await createClient();
+  const [products, units] = await Promise.all([
+    supabase
+      .from("products")
+      .select("id, name")
+      .eq("tenant_id", tenantId)
+      .eq("type", "vehicle"),
+    allPages((from, to) =>
+      supabase
+        .from("units")
+        .select("id, plate", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .not("plate", "is", null)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  if (products.error) throw new Error(products.error.message);
+  return {
+    products: products.data,
+    plates: units.flatMap((u) => (u.plate ? [u.plate] : [])),
+  };
 }

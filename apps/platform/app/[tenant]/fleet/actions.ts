@@ -23,7 +23,7 @@ import {
   vehicleTypes,
   wholeMinute,
 } from "@/lib/fleet";
-import { getLocations } from "@/lib/fleet-data";
+import { getImportTargets, getLocations } from "@/lib/fleet-data";
 import { planImport, type ImportError } from "@/lib/fleet-import";
 import { productDeleteRefusal } from "@/lib/product-delete";
 import { parseMoney } from "@/lib/money";
@@ -750,15 +750,17 @@ export async function importFleet(
     throw error;
   }
 
-  const [locations, products, units] = await Promise.all([
-    getLocations(tenant.id),
-    supabase
-      .from("products")
-      .select("id, name")
-      .eq("tenant_id", tenant.id)
-      .eq("type", "vehicle"),
-    supabase.from("units").select("plate").eq("tenant_id", tenant.id),
-  ]);
+  // A plate or product that could not be read is not checked: refused
+  // rather than saved unchecked (issue 221).
+  let locations, targets;
+  try {
+    [locations, targets] = await Promise.all([
+      getLocations(tenant.id),
+      getImportTargets(tenant.id),
+    ]);
+  } catch {
+    return { fileError: "saveFailed" };
+  }
   const plan = planImport(table, {
     currency: tenant.currency,
     distanceUnit: tenant.distanceUnit,
@@ -767,8 +769,8 @@ export async function importFleet(
       name: l.name,
       isDefault: l.is_default,
     })),
-    products: products.data ?? [],
-    plates: (units.data ?? []).flatMap((u) => (u.plate ? [u.plate] : [])),
+    products: targets.products,
+    plates: targets.plates,
     newId: randomUUID,
   });
   if (plan.errors.length > 0) return { problems: plan.errors };

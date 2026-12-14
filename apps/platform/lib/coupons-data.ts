@@ -3,6 +3,7 @@ import { createClient } from "@mango/db/platform-server";
 import type { CouponRecord } from "./coupon-form";
 import { readCouponsById, type CouponListDb } from "./coupons";
 import { exactAuditRows, type AuditRow } from "./history";
+import { allPages } from "./paged";
 import { atMostOne } from "@mango/db/rows";
 
 /**
@@ -125,7 +126,7 @@ const auditColumns =
 /**
  * The audit rows of the shop's coupons (owners and managers, by RLS), or of
  * one coupon: the row events and the `coupon_change` events of its product
- * links. The newest 2,000, read newest first so a long history keeps its
+ * links. The newest 2,000 (page by page), read newest first so a long history keeps its
  * latest changes (review of PR 50); lib/coupon-history.ts sorts and replays
  * them. A coupon whose "created" row is older than those is named by its
  * code now.
@@ -135,16 +136,22 @@ export async function getCouponAudit(
   couponId?: string,
 ): Promise<AuditRow[]> {
   const supabase = await createClient();
-  let query = supabase
-    .from("audit_events")
-    .select(auditColumns)
-    .eq("tenant_id", tenantId)
-    .eq("entity", "coupons");
-  if (couponId) query = query.eq("entity_id", couponId);
-  const { data, error } = await query
-    .order("at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(2000);
-  if (error) throw error;
-  return exactAuditRows(data);
+  // Page by page: the API answers at most 1,000 rows, so `.limit(2000)`
+  // got 1,000 (issue 221).
+  const rows = await allPages(
+    (from, to) => {
+      let query = supabase
+        .from("audit_events")
+        .select(auditColumns, { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .eq("entity", "coupons");
+      if (couponId) query = query.eq("entity_id", couponId);
+      return query
+        .order("at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+    },
+    { key: (row) => String(row.id), limit: 2000 },
+  );
+  return exactAuditRows(rows);
 }
