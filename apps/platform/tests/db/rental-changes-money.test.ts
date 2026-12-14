@@ -152,7 +152,7 @@ describe.each([
         [perDay(50), "credit"],
         [perDay(50), "refund"],
       ] as const) {
-        const swap = swapAmounts(period(old, thb(3100)), pricing, { old: BigInt(0), new: BigInt(0) });
+        const swap = swapAmounts(period(old, thb(3100)), pricing, { old: BigInt(0), new: BigInt(0), oldPeriod: BigInt(0) });
         const settled = settleSwap(
           swap.remainder.fullPrice.newCharged,
           swap.unusedCharged,
@@ -215,6 +215,8 @@ describe.each([
       const unused = earlyReturn(
         period(old, thb(3100)),
         "credit",
+        // No season in this shop (issue 220): the list-only split.
+        { period: BigInt(0), left: BigInt(0) },
       ).unusedCharged;
       for (const leftover of ["credit", "refund", "no_charge"] as const) {
         const charge = earlyReturnChargeOf({

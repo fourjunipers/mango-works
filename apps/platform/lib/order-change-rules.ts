@@ -12,11 +12,27 @@ import { vatFor, type DepositSetting } from "@mango/core/quote";
 import type { Json } from "@mango/core/quote-snapshot";
 import type { SentCharge } from "@mango/booking/order-edits";
 import { chargeRulesOf, rentalDays, type ChargeRules } from "@mango/core/rental-days";
-import { carryDiscount, type PeriodAmounts, type SwapAmounts } from "@mango/core/rental-period";
+import { carryDiscount, type OldSeasons, type PeriodAmounts, type SwapAmounts } from "@mango/core/rental-period";
 import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
 
 const ZERO = BigInt(0);
 const DAY_MS = 86_400_000;
+
+/** The one thing logged when an early return's seasons can't be priced (issue 220). */
+export const EARLY_RETURN_SEASON_UNPRICED = "early_return_season_unpriced";
+
+/**
+ * The old product's seasons an early return splits its unused part by
+ * (issue 220, Mark, 14 Dec 2026, option B). When they can't be priced
+ * (null) the return is never refused (decision 3): no season, so the
+ * credit is today's list-only split, and only the code is logged, never a
+ * message or an error object. A swap refuses instead (cant_be_priced).
+ */
+export function earlyReturnSeasons(seasons: OldSeasons | null): OldSeasons {
+  if (seasons) return seasons;
+  console.warn(EARLY_RETURN_SEASON_UNPRICED);
+  return { period: ZERO, left: ZERO };
+}
 
 /**
  * Late = the recorded return is after the booked end plus the ORDER's grace
