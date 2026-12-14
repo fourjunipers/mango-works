@@ -85,7 +85,8 @@ describe("the address (step 4.4, carried fix c)", () => {
 // so with the switch off a sender with no @ must break none of them, nor any
 // page behind the proxy.
 describe("a bad EMAIL_FROM with the switch off (step 4.5)", () => {
-  it("the proxy, instrumentation and the route load, and pages answer", async () => {
+  // #236: the first cold import of @sentry/nextjs, through ../instrumentation (about 1.2-1.5 s alone, more under load).
+  it("the proxy, instrumentation and the route load, and pages answer", { timeout: 30_000 }, async () => {
     vi.resetModules();
     (globalThis as { __mwSignInBrand?: unknown }).__mwSignInBrand = undefined;
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "");

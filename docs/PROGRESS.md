@@ -17,10 +17,21 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
 
+- **Explained: [#236](https://github.com/fourjunipers/mango-works/issues/236), `apps/platform/tests/sign-in-route.test.ts` timed out at 5 s under load** ("the proxy, instrumentation and the route load, and pages answer"; twice on Mark's PC on 14 Dec, never in CI; see the #236 section below). The cost is the first cold import of `@sentry/nextjs`, through `../instrumentation`.
 - **Explained, watching: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen (55534 is inside Linux's range for outgoing connections, 32768-60999). The issue stays open until a few clean days.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
-## #233: words for a run-out hold and a changed status (branch `platform/233-hold-wording`, 14 Dec 2026)
+## #236: the sign-in route unit test's own timeout (branch `platform/236-sign-in-timeout`, this PR, 15 Dec 2026)
+
+Test and docs only. No app code, SQL or migration. No local stack.
+
+**Merged before this branch:** PR 235 at `45837642780688b73db0e9c4bfb6836c503289b9` (#233 **DONE**, section below), merged in before the first commit. Nothing later had merged.
+
+**Cause.** The test is the first in its file to load `instrumentation.ts`, which imports `@sentry/nextjs`; that cold load is nearly all of the test's time, and under load it passed vitest's 5 s. Timed with the file run alone, three times: the whole test 1,525, 1,221 and 1,357 ms, of which the `../instrumentation` import 1,497, 1,206 and 1,341 ms (`@sentry/nextjs` imported by itself: 1,292, 1,172 and 1,174 ms). Every other fresh import took 15 ms or less.
+
+**What.** That one test has its own 30 s timeout. What it checks and the default timeout are unchanged. Stubbing Sentry would take the test to 25 to 40 ms, but it would no longer load the real package: not done (Mark, 15 Dec 2026).
+
+## #233: words for a run-out hold and a changed status (PR 235, `45837642780688b73db0e9c4bfb6836c503289b9`, 14 Dec 2026): DONE
 
 Display only. No SQL, migration, server answer, stored value or charge changed. No local stack.
 
@@ -423,7 +434,7 @@ Row 5.5, with Mark's points of 12 Dec 2026 (the guard checks whole messages; `@m
    - On Windows, `path.matchesGlob` (booking's test-code check) can ignore case where ESLint doesn't, so the two could disagree about a file whose folder or name differs only in case.
    - `entries-eslint.test.ts` doesn't check that a file it calls "allowed" was really linted rather than ignored: an "allowed" result can come from a file the config ignores.
    - Both apps still list `@supabase/ssr` and `@supabase/supabase-js` as dependencies (until stage 10, as decided).
-   - **A flake to watch:** `apps/platform/tests/sign-in-route.test.ts` ("a bad EMAIL_FROM with the switch off (step 4.5) > the proxy, instrumentation and the route load, and pages answer") failed once in a full `npm test -w @mango/platform` run on 12 Dec 2026 and passed on rerun (the file alone 10/10, the full run 1343/1343). The failure text wasn't kept. If it recurs, keep the full text.
+   - **A flake to watch:** `apps/platform/tests/sign-in-route.test.ts` ("a bad EMAIL_FROM with the switch off (step 4.5) > the proxy, instrumentation and the route load, and pages answer") failed once in a full `npm test -w @mango/platform` run on 12 Dec 2026 and passed on rerun (the file alone 10/10, the full run 1343/1343). The failure text wasn't kept. If it recurs, keep the full text. (It recurred on 14 Dec 2026 as a 5 s timeout, now explained: #236, top of this file. The 12 Dec failure itself can't be confirmed without its text.)
 8. **Runs:** the touched test files one at a time, all of `npm test -w @mango/db`, typecheck and lint of both apps and the three packages. **The database suites** (both helpers changed): CI, on both stacks.
 
 ## Neon step 4.7: stage 4 closed, switch on (branch `platform/neon-4-7-stage-4-close`, 12 Dec 2026)
