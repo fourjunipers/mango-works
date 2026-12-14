@@ -1836,7 +1836,7 @@ export async function swapUnitsFor(
       .order("id")
       .range(from, to),
     // A bike listed twice would be offered twice.
-    (u) => u.id,
+    { key: (u) => u.id },
   );
   const candidates = units.filter((u) => u.id !== out.unitId);
   if (candidates.length === 0) return [];

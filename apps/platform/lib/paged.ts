@@ -34,12 +34,19 @@ export type Page<T> = {
 
 export async function allPages<T>(
   page: (from: number, to: number) => PromiseLike<Page<T>>,
-  key?: (row: T) => string,
+  options: {
+    /** Drops a row whose key was already read (a row's id). */
+    key?: (row: T) => string;
+    /** At most this many rows, the first in the read's order. */
+    limit?: number;
+  } = {},
 ): Promise<T[]> {
+  const { key, limit = Infinity } = options;
   const all: T[] = [];
   const seen = new Set<string>();
-  for (let from = 0; ; from += PAGE) {
-    const { data, error, count } = await page(from, from + PAGE - 1);
+  for (let from = 0; from < limit; from += PAGE) {
+    const to = Math.min(from + PAGE, limit) - 1;
+    const { data, error, count } = await page(from, to);
     if (error) throw new Error(error.message);
     if (typeof count !== "number") throw new Error("allPages: count missing");
     const rows = data ?? [];
@@ -51,10 +58,11 @@ export async function allPages<T>(
       }
       all.push(row);
     }
-    if (rows.length < PAGE) {
+    if (rows.length < to - from + 1) {
       if (from + rows.length < count) throw new Error("allPages: short page");
       return all;
     }
     if (from + rows.length >= count) return all;
   }
+  return all;
 }

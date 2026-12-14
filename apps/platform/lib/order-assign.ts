@@ -92,7 +92,7 @@ export async function assignOptionsFor(
         .order("id")
         .range(from, to),
     // A bike listed twice would be offered twice.
-    (u) => u.id,
+    { key: (u) => u.id },
   );
   const holding = new Set(own.map((b) => b.unit_id));
   const candidates = units.filter((u) => !holding.has(u.id));
