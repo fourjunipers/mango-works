@@ -269,7 +269,7 @@ describe("the addresses stay the same length (issue 134)", () => {
 
   /**
    * The audit log has no link to `units` to join on: History asks for the
-   * vehicles' rows 150 ids at a time (as the calendar does), so its address
+   * vehicles' rows 100 ids at a time, so its address
    * is bounded, not fixed: under 6,000 characters at any size (about 200
    * ids is where the API refuses).
    */

@@ -393,7 +393,13 @@ export async function getProductHistory(
   // the History as its digits (lib/history.ts parseExactJson).
   const columns =
     "id, entity, entity_id, action, actor, before::text, after::text, at";
-  const [product, units] = await Promise.all([
+  // The vehicles' rows 100 ids at a time (the audit log has no link to
+  // `units` to join on): every id in one address fails past about 200
+  // (issue 134). Each part keeps its newest `limit`; together, the newest.
+  const parts: string[][] = [];
+  for (let i = 0; i < unitIds.length; i += 100)
+    parts.push(unitIds.slice(i, i + 100));
+  const [product, ...units] = await Promise.all([
     supabase
       .from("audit_events")
       .select(columns)
@@ -409,20 +415,23 @@ export async function getProductHistory(
       .eq("entity_id", productId)
       .order("at", { ascending: false })
       .limit(limit),
-    unitIds.length === 0
-      ? { data: [], error: null }
-      : supabase
-          .from("audit_events")
-          .select(columns)
-          .eq("tenant_id", tenantId)
-          .eq("entity", "units")
-          .in("entity_id", unitIds)
-          .order("at", { ascending: false })
-          .limit(limit),
+    ...parts.map((ids) =>
+      supabase
+        .from("audit_events")
+        .select(columns)
+        .eq("tenant_id", tenantId)
+        .eq("entity", "units")
+        .in("entity_id", ids)
+        .order("at", { ascending: false })
+        .limit(limit),
+    ),
   ]);
   if (product.error) throw product.error;
-  if (units.error) throw units.error;
-  return exactAuditRows([...product.data, ...units.data])
+  for (const part of units) if (part.error) throw part.error;
+  return exactAuditRows([
+    ...product.data,
+    ...units.flatMap((part) => part.data ?? []),
+  ])
     .sort((a, b) => b.at.localeCompare(a.at) || b.id - a.id)
     .slice(0, limit);
 }
@@ -583,20 +592,20 @@ export async function countUnitUpcomingBookings(
 /**
  * Bookings on a product's vehicles that have not ended. Changing or
  * disconnecting its Moto Mangos list entry leaves them as they are; the panel
- * says how many.
+ * says how many. Found by the vehicles' product on the server, not by their
+ * ids: a large product's ids would not fit in one address (issue 134).
  */
 export async function countUpcomingBookings(
   tenantId: string,
-  unitIds: string[],
+  productId: string,
 ) {
-  if (unitIds.length === 0) return 0;
   const supabase = await createClient();
   const { count, error } = await supabase
     .from("unit_blocks")
-    .select("id", { count: "exact", head: true })
+    .select("id, unit:units!inner(product_id)", { count: "exact", head: true })
     .eq("tenant_id", tenantId)
     .eq("kind", "allocation")
-    .in("unit_id", unitIds)
+    .eq("unit.product_id", productId)
     .overlaps("period", `[${new Date().toISOString()},)`);
   if (error) throw error;
   return count ?? 0;

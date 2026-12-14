@@ -1,5 +1,6 @@
 import "server-only";
 import { defaultOrderSettings } from "./order-settings";
+import { allPages } from "./paged";
 import {
   carryOnto,
   changesToCarry,
@@ -1768,38 +1769,44 @@ export async function swapUnitsFor(
   const main = ctx.rentals.find((r) => r.id === rentalId);
   const out = await outBlock(ctx, rentalId);
   if (!main || !out) return [];
-  const units = await rows<{
+  // Page by page, and the blocks filtered on the server by their unit's
+  // place and status: a large place has more than the API's 1,000 rows,
+  // and its unit ids would not fit in one address (issue 134).
+  const location = out.reservation.location_id;
+  const units = await allPages<{
     id: string;
     plate: string | null;
     label: string | null;
     product_id: string;
     status: string;
-  }>(
+  }>((from, to) =>
     ctx.db
       .from("units")
       .select("id, plate, label, product_id, status")
       .eq("tenant_id", ctx.tenantId)
-      .eq("location_id", out.reservation.location_id)
-      .eq("status", "active"),
+      .eq("location_id", location)
+      .eq("status", "active")
+      .order("id")
+      .range(from, to),
   );
   const candidates = units.filter((u) => u.id !== out.unitId);
   if (candidates.length === 0) return [];
-  const busy = await rows<{ unit_id: string }>(
+  const busy = await allPages<{ unit_id: string }>((from, to) =>
     ctx.db
       .from("unit_blocks")
-      .select("unit_id")
+      .select("unit_id, unit:units!inner(location_id, status)")
       .eq("tenant_id", ctx.tenantId)
-      .in(
-        "unit_id",
-        candidates.map((u) => u.id),
-      )
-      .overlaps("period", `[${at.toISOString()},${main.ends_at}]`),
+      .eq("unit.location_id", location)
+      .eq("unit.status", "active")
+      .overlaps("period", `[${at.toISOString()},${main.ends_at}]`)
+      .order("id")
+      .range(from, to),
   );
   const taken = new Set(busy.map((b) => b.unit_id));
   const free = candidates.filter((u) => !taken.has(u.id));
+  // One id per product, not per unit.
   const pricing = await readPricing(ctx, [
-    main.product_id,
-    ...free.map((u) => u.product_id),
+    ...new Set([main.product_id, ...free.map((u) => u.product_id)]),
   ]);
   const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
   const deposit = (id: string) => Number(byProduct.get(id)?.deposit ?? 0);
