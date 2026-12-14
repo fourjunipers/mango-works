@@ -406,12 +406,21 @@ function recordedRatio(o: Record<string, unknown>): PeriodAmounts | null {
  *    one that can't be read, its floor included: ignored, never a made-up
  *    ratio, as lastDayRatioOf() ignores a malformed `last_day_ratio`. The
  *    line is then read as before;
- *  - a recorded 0% with no floor carries nothing (decision 1, Mark, 14 Dec
- *    2026), as a ฿0 booking line does: `last` null, the day at its price;
+ *  - for a day after the booked period (Extend, the late charge, the
+ *    dialog's later days: the default), a recorded 0% with no floor carries
+ *    nothing (decision 1, Mark, 14 Dec 2026), as a ฿0 booking line does:
+ *    `last` null, the day at its price;
+ *  - inside the booked period (`inPeriod`: a swap's "keep the customer's
+ *    discount", Fable's fault 2 on PR 213, Mark's rule of 14 Dec 2026) the
+ *    same ratio again, 0% included, as #198 keeps the booking's discount for
+ *    the rest of the booked period;
  *  - otherwise the ratio and the floor as recorded. A 0% with a floor stays
  *    0% (a manual swap's ฿0 line, whose floor applies: issue 152).
  */
-export function laterDayRatioOf(snapshot: unknown): LaterDayRatios | null {
+export function laterDayRatioOf(
+  snapshot: unknown,
+  options: { inPeriod?: boolean } = {},
+): LaterDayRatios | null {
   const record = isObject(snapshot) ? snapshot.later_day_ratio : undefined;
   if (!isObject(record)) return null;
   const last = recordedRatio(record);
@@ -425,7 +434,7 @@ export function laterDayRatioOf(snapshot: unknown): LaterDayRatios | null {
     if (priced && !floorLast) return null;
     floor = { productId: f.product_id, last: floorLast };
   }
-  if (last.charged === ZERO && !floor) return { last: null, floor: null };
+  if (last.charged === ZERO && !floor && !options.inPeriod) return { last: null, floor: null };
   return { last, floor };
 }
 

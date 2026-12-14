@@ -772,6 +772,13 @@ async function lastPeriodOf(
      * a ฿0 line anywhere else carries nothing, as before.
      */
     zeroRatio?: ReadonlySet<string>;
+    /** Read for a swap inside the booked period (laterDayRatioOf()'s `inPeriod`). */
+    inPeriod?: boolean;
+    /**
+     * For a floor's own ratio (laterRatiosFor()): a line that recorded a
+     * floor is read as before, charged ÷ (list + season) (Fable's fault 1).
+     */
+    recordedFloorAsLine?: boolean;
   } = {},
 ): Promise<
   | (PeriodAmounts & {
@@ -781,7 +788,7 @@ async function lastPeriodOf(
     })
   | null
 > {
-  const { bookedTo, skip, zeroRatio } = options;
+  const { bookedTo, skip, zeroRatio, inPeriod, recordedFloorAsLine } = options;
   const lines = await rows<{
     amount: number;
     season_total: number | null;
@@ -829,8 +836,8 @@ async function lastPeriodOf(
   // ratio again, never its charged ÷ (list + season), which drifts once a
   // season and a discount meet on it. A recorded 0% with no floor carries
   // nothing (decision 1). No record, or one that can't be read: as before.
-  const recorded = laterDayRatioOf(last.snapshot);
-  if (recorded)
+  const recorded = laterDayRatioOf(last.snapshot, { inPeriod });
+  if (recorded && !(recordedFloorAsLine && recorded.floor))
     return recorded.last
       ? { ...recorded.last, chargeId: last.charge_id, recordedFloor: recorded.floor }
       : null;
@@ -955,11 +962,14 @@ async function laterRatiosFor(
   rentalId: string,
   later: Awaited<ReturnType<typeof laterProductFor>>,
   bookedTo?: string,
+  /** For a swap inside the booked period (Fable's fault 2): a recorded 0% is 0%. */
+  inPeriod = false,
 ): Promise<{ last: (PeriodAmounts & { chargeId: string }) | null; floor: LaterDayRatios["floor"] }> {
   const last = await lastPeriodOf(ctx, rentalId, {
     bookedTo,
     skip: later.skip,
     zeroRatio: new Set(later.manual.keys()),
+    inPeriod,
   });
   // A recorded line (issue 205) gives its floor as recorded, or none.
   if (last?.recordedFloor !== undefined) return { last, floor: last.recordedFloor };
@@ -969,9 +979,18 @@ async function laterRatiosFor(
   // carries nothing for the floor, so the floor's day is the full price it
   // was swapped from, never ฿0 (A ฿300, −฿300 typed to B ฿500, ฿0 typed to C
   // ฿200: an added day is ฿200, not ฿0).
+  // A line found here that recorded a floor (Fable's fault 1 on PR 213, Mark,
+  // 14 Dec 2026: a floored Extend, then a second manual swap) is read as
+  // before, charged ÷ (list + season), never its bare recorded ratio, which
+  // would drop its floor (฿300 → ฿500 manual, Extend ฿300 a day at the ฿300
+  // bike's floor, then manual to ฿200: an added day ฿200, not ฿0). No nested
+  // floor is built. Where a season and a discount meet on that line its
+  // ratio can still drift a little (accepted, Mark, 14 Dec 2026).
   const floorLast = await lastPeriodOf(ctx, rentalId, {
     bookedTo,
     skip: new Set([...later.skip, last.chargeId]),
+    inPeriod,
+    recordedFloorAsLine: true,
   });
   return { last, floor: { productId: before, last: floorLast } };
 }
@@ -1878,11 +1897,13 @@ export async function swapFor(
   const steps = current ? await laterProductFor(ctx, main) : null;
   const swapRatios =
     current && steps && (steps.skip.has(current.charge_id) || steps.manual.has(current.charge_id))
-      ? await laterRatiosFor(ctx, rentalId, steps, periodEnd.toISOString())
+      ? await laterRatiosFor(ctx, rentalId, steps, periodEnd.toISOString(), true)
       : null;
   // The period's line priced through laterDayOff() (issue 205): its recorded
   // ratio and floor, the same again, never its charged ÷ (list + season).
-  const currentRecord = current && !swapRatios ? laterDayRatioOf(await lineSnapshot(ctx, current.id)) : null;
+  // Read inside the booked period (Fable's fault 2): a recorded 0% is 0% again.
+  const currentRecord =
+    current && !swapRatios ? laterDayRatioOf(await lineSnapshot(ctx, current.id), { inPeriod: true }) : null;
   const floorProduct = swapRatios?.floor?.productId ?? currentRecord?.floor?.productId ?? null;
   const pricing = await readPricing(ctx, [
     out.reservation.product_id,
@@ -2204,7 +2225,9 @@ export async function swapFor(
   // (issue 205): the ratio and floor it was priced with, recorded on its
   // line; on the last charged day its day-earlier twin's. Nothing to record
   // when nothing was carried.
-  const keptRatio = lastDay ? (earlier ? earlierRatio : null) : ratioCarried;
+  // No period (the old bike can't be priced: the swap targets ฿0): nothing
+  // was carried, so nothing is recorded (Fable's note on PR 213).
+  const keptRatio = !period ? null : lastDay ? (earlier ? earlierRatio : null) : ratioCarried;
   const keptRecord = keepDiscount && keptRatio ? laterDayRecord(keptRatio, floor) : null;
 
   const off = discountTo(plain.lines[0].amount, target);
