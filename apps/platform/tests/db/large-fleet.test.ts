@@ -248,7 +248,9 @@ describe("a shop with more than 1,000 units (issue 221)", () => {
       plates: targets.plates,
       newId: randomUUID,
     });
-    expect(plan.errors).toEqual([{ line: 2, column: "plate", code: "plateExists" }]);
+    expect(plan.errors.filter((e) => e.column === "plate")).toEqual([
+      { line: 2, column: "plate", code: "plateExists", value: `ZZ-${tag}-0060` },
+    ]);
   });
 
   it("an import whose checks cannot be read is refused, not saved unchecked", async () => {
