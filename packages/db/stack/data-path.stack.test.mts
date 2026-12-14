@@ -62,9 +62,10 @@ beforeAll(async () => {
     );
   });
   await waitForRestReady({ adminUrl: restAdminUrl(), expected });
-  // The proxy on a free port, never the fixed default (55534): that port is
-  // inside Linux's range for outgoing connections, and an earlier file's
-  // connection held it once in CI (EADDRINUSE). As testing/stack-keys.test.mts.
+  // The proxy on a free port, not the fixed default, as
+  // testing/stack-keys.test.mts. The default was once inside Linux's range for
+  // outgoing connections, and an earlier file's connection held it in CI
+  // (EADDRINUSE).
   // Set before dataPathEnv(), which reads it for MW_DATA_API_URL.
   const free = createServer();
   await new Promise<void>((r) => free.listen(0, "127.0.0.1", r));

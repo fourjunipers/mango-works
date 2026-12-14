@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forgeToken, forgeUnsigned } from "./forge.mts";
 import {
   memberToken,
+  newStack,
   newStackEnv,
   platformServerToken,
   readStackKeys,
@@ -167,6 +168,28 @@ describe("CI", () => {
       expect(make, job.split("\n")[0]).toBeGreaterThan(-1);
       expect(make).toBeLessThan(job.indexOf("docker compose up"));
     }
+  });
+});
+
+// Issue 226: Linux hands 32768-60999 to outgoing connections, so a port the
+// proxy listens on in that range can already be a connection's own.
+describe("the proxy's port", () => {
+  const LINUX_EPHEMERAL_FROM = 32768;
+
+  it("is below Linux's range for outgoing connections by default", () => {
+    expect(newStack({}).proxyPort).toBeLessThan(LINUX_EPHEMERAL_FROM);
+  });
+
+  it("is below it wherever CI sets it", () => {
+    const ci = readFileSync(
+      join(REPO, ".github", "workflows", "ci.yml"),
+      "utf8",
+    );
+    const set = [...ci.matchAll(/MW_STACK_PROXY_PORT\s*[:=]\s*(\S+)/g)].map(
+      (m) => Number(m[1].replace(/["']/g, "")),
+    );
+    expect(set.length).toBeGreaterThan(0);
+    for (const port of set) expect(port).toBeLessThan(LINUX_EPHEMERAL_FROM);
   });
 });
 
