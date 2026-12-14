@@ -5,14 +5,22 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BaseSequencer, type TestSpecification, type Vitest } from "vitest/node";
+import {
+  BaseSequencer,
+  type TestSpecification,
+  type Vitest,
+} from "vitest/node";
 import dbConfig from "../vitest.db.config.mts";
+import { shardKey, splitByDuration } from "./db/shard-sequencer";
 
 const APP = fileURLToPath(new URL("..", import.meta.url))
   .replaceAll("\\", "/")
   .replace(/\/$/, "");
 
-const FILES = readdirSync(`${APP}/tests/db`, { recursive: true, encoding: "utf8" })
+const FILES = readdirSync(`${APP}/tests/db`, {
+  recursive: true,
+  encoding: "utf8",
+})
   .filter((name) => name.endsWith(".test.ts"))
   .map((name) => `tests/db/${name.replaceAll("\\", "/")}`)
   .sort();
@@ -79,4 +87,39 @@ describe("the database suite's shards", () => {
       expect(shards.flat().sort()).toEqual([...FILES, added].sort());
     },
   );
+});
+
+describe("the split by duration", () => {
+  const split2 = (files: string[], weights: Record<string, number>) =>
+    splitByDuration(files, (file) => file, 2, weights);
+
+  it("takes the longest first, each into the lightest shard", () => {
+    expect(split2(["a", "b", "c", "d"], { a: 1, b: 9, c: 5, d: 4 })).toEqual([
+      ["b", "a"],
+      ["c", "d"],
+    ]);
+  });
+
+  it("breaks a tie by the path", () => {
+    expect(split2(["b", "a"], { a: 7, b: 7 })).toEqual([["a"], ["b"]]);
+  });
+
+  it("counts an unlisted file as 30 seconds", () => {
+    expect(split2(["new", "x", "y"], { x: 31, y: 29 })).toEqual([
+      ["x"],
+      ["new", "y"],
+    ]);
+  });
+
+  it("names a file the same on Windows and on Linux", () => {
+    expect(
+      shardKey(
+        "C:\\repo\\apps\\platform",
+        "C:/repo/apps/platform/tests/db/A.test.ts",
+      ),
+    ).toBe("tests/db/a.test.ts");
+    expect(
+      shardKey("/r/apps/platform/", "/r/apps/platform/tests/db/a.test.ts"),
+    ).toBe("tests/db/a.test.ts");
+  });
 });

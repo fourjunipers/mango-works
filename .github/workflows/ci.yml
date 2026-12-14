@@ -221,8 +221,9 @@ jobs:
   # each app's closed list (tests/db/stack-skips.ts), each with its reason.
   # The test setup (packages/db/testing/test-setup) runs before each suite.
   #
-  # Sharded by file (vitest --shard, which splits by a hash of each file's
-  # path, not by time): 4 shards, each with its own stack, 13 Dec 2026. The
+  # Sharded by file (vitest --shard, split by recorded duration:
+  # apps/platform/tests/db/shard-sequencer.ts): 4 shards, each with its own
+  # stack, 13 Dec 2026. The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
@@ -349,7 +350,7 @@ jobs:
   # migration applied. Nothing here touches staging or live.
   #
   # Sharded, 13 Dec 2026: the RLS and team tests by file (vitest --shard,
-  # 3 shards) and Playwright by test (playwright --shard, 2 shards), each
+  # 3 shards, split by recorded duration as above) and Playwright by test (playwright --shard, 2 shards), each
   # entry with its own Supabase. Playwright needs only the demo seed, not
   # what the RLS tests leave behind, so its shards skip the RLS tests. The
   # required check "@mango/platform: RLS + Playwright" is the summary job
