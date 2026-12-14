@@ -336,6 +336,30 @@ describe("change_rental_dates against the status machine, the sweep and a paymen
   });
 });
 
+/** An order's charges (ids, amounts, status) and coupon state, as one comparable text. */
+function keptRows(orderId: string): string {
+  return sql(`select json_build_object(
+    'charges', (select coalesce(json_agg(json_build_object('id', c.id, 'status', c.status, 'total', c.total, 'tax_total', c.tax_total) order by c.id), '[]')
+      from platform.order_charges c where c.order_id = '${orderId}'),
+    'uses', (select coalesce(json_agg(json_build_object('id', x.id, 'coupon_id', x.coupon_id, 'amount', x.amount, 'released', x.released_at) order by x.id), '[]')
+      from platform.coupon_redemptions x where x.booking_id = '${orderId}'),
+    'order', (select json_build_object('coupon_id', o.coupon_id, 'coupon_amount', o.coupon_amount)
+      from platform.orders o where o.id = '${orderId}')
+  )::text;`).out;
+}
+
+/** The order's History as the order page reads it (order_history()). */
+async function historyEvents(shop: TestTenant, orderId: string): Promise<{ event: string }[]> {
+  const { data, error } = await shop.members.staff.db.rpc("order_history", {
+    p_tenant_id: shop.id,
+    p_order_id: orderId,
+  } as never);
+  if (error) throw new Error(error.message);
+  const answer = data as unknown as { ok: boolean; events: { event: string }[] };
+  if (!answer.ok) throw new Error(JSON.stringify(answer));
+  return answer.events;
+}
+
 describe("cancel_rental against the status machine, the sweep and a payment", () => {
   it("against pick_up: the rental is cancelled or out, never both; the other bike goes out either way", async () => {
     for (const shop of shops) {
@@ -408,6 +432,9 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
           { action: "hold" },
         );
         runOut(b.orderId);
+        // What the refused cancel must leave as it was (Mark, issue 133).
+        const kept = keptRows(b.orderId);
+        const events = await historyEvents(shop, b.orderId);
         const raced = await race([
           { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}', ${json({ priced_as: "booked" })})` },
           { as: "none", call: `(select platform.release_expired_holds())` },
@@ -421,6 +448,13 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
         expect(rentalStatus(b.rentalIds[1])).toBe("draft");
         expect(rentalStatus(b.rentalIds[0])).toBe("draft");
         expect(sql(`select count(*) from platform.audit_events where entity = 'bookings' and entity_id = '${b.orderId}' and action = 'hold_expired';`).out).toBe("1");
+        // Nothing else written: the charges (ids, amounts, status) and the
+        // coupon state as they were, and History has the settlement's own
+        // entry and nothing more.
+        expect(keptRows(b.orderId)).toBe(kept);
+        const after = await historyEvents(shop, b.orderId);
+        expect(after.slice(0, events.length)).toEqual(events);
+        expect(after.slice(events.length).map((e) => e.event)).toEqual(["hold_expired"]);
       }
     }
   });
