@@ -6,9 +6,11 @@
  *
  * Bikes no other browser test books, one per width so the two widths never
  * meet: Yamaha Aerox 155 (DEMO-011, DEMO-012) for the board, Honda NX500
- * (DEMO-017, DEMO-018) for the permissions, Honda Giorno (DEMO-016) and
- * Honda CB500X (DEMO-019) for the search. The demo gives them no price; the
- * tests give them one, as the shop's owner would.
+ * (DEMO-017, DEMO-018) for the permissions, Honda Giorno (DEMO-016) for the
+ * phone's search, Honda CB500X (DEMO-019) for the swaps. The demo gives them
+ * no price; the tests give them one, as the shop's owner would. The desktop's
+ * search books a vehicle of its own, so that only the swaps, under their
+ * lock, price the CB500X (issue 215).
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -32,6 +34,7 @@ import {
   signInAs,
   status,
 } from "./orders";
+import { ownVehicle, retireOwned } from "./own-fleet";
 import { ownerClient } from "./shop-settings";
 
 const isPhone = (name: string) => name === "phone";
@@ -59,7 +62,11 @@ test.afterEach(async ({ page }, info) => {
       })
       .catch(() => {});
   }
-  await releaseMade();
+  try {
+    await releaseMade();
+  } finally {
+    await retireOwned();
+  }
 });
 
 const who = (prefix: string) =>
@@ -559,12 +566,18 @@ test("the order list: search by plate, phone and number, filters and paging link
   page,
 }, info) => {
   test.setTimeout(3 * 60_000);
-  // The full name to price it; its start to find it on New order.
-  const [product, full] = isPhone(info.project.name)
-    ? ["Honda Giorno", "Honda Giorno"]
-    : ["Honda CB500X", "Honda CB500X (2022-2023)"];
-  const plate = isPhone(info.project.name) ? "DEMO-016" : "DEMO-019";
-  await price(full, 500);
+  // The desktop's vehicle is its own (issue 215): the swap tests price the
+  // CB500X under their lock and read that price, so no one else may set it.
+  // The phone's Giorno is priced at 500 by every test that prices it.
+  let product = "Honda Giorno";
+  let plate = "DEMO-016";
+  if (isPhone(info.project.name)) {
+    await price(product, 500);
+  } else {
+    const own = await ownVehicle("search", { perDay: 500, prefix: "BRD" });
+    product = own.name;
+    plate = own.plates[0];
+  }
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
   const day = farDay();
   const customer = who("Search");
