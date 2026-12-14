@@ -93,6 +93,9 @@ const ORDER = "00000000-0000-4000-8000-0000000000a1";
 const RENTAL = "00000000-0000-4000-8000-0000000000b1";
 // 10:30 Bangkok on the 7th: on the old 30-minute step, off the hour.
 const HALF_PAST = "2026-12-07T03:30:00.000Z";
+// What the dialogs showed (issue 230): the default re-price's figures.
+const SHOWN = { total: 100, was: 90 };
+const SHOWN_COUPON = { total: 100, was: 90, applied: false };
 
 const actions = await import("./change-actions");
 
@@ -130,7 +133,7 @@ describe("the order page's changes after the shop changed its step (30 to 60 min
   it("change dates: previewed and sent to half past", async () => {
     const asked = [{ rentalId: RENTAL, startsAt: "2026-12-05T02:30:00.000Z", endsAt: HALF_PAST }];
     expect(await actions.previewChangeDates("bsr", ORDER, asked)).toMatchObject({ ok: true });
-    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft")).toEqual({ ok: true });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toEqual({ ok: true });
     expect(state.call).toHaveBeenCalledWith(expect.anything(), "change_rental_dates", expect.anything());
   });
 
@@ -335,7 +338,7 @@ describe("issue 133: the status an edit was priced under", () => {
   });
 
   it("change dates, cancel a rental and the coupon send priced_as as the action priced it", async () => {
-    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft")).toEqual({ ok: true });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("change_rental_dates");
     expect(sent().p_request).toMatchObject({ priced_as: "draft" });
 
@@ -347,7 +350,7 @@ describe("issue 133: the status an edit was priced under", () => {
     expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
     expect(sent().p_request).toMatchObject({ priced_as: "booked" });
 
-    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "booked")).toEqual({ ok: true });
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "booked", SHOWN_COUPON)).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("swap_order_coupon");
     expect(sent().p_request).toMatchObject({ priced_as: "booked" });
   });
@@ -358,11 +361,11 @@ describe("issue 133: the status an edit was priced under", () => {
       ok: true,
       repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked" },
     });
-    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft")).toMatchObject({
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toMatchObject({
       ok: false,
       refusal: { reason: "status_changed" },
     });
-    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft")).toMatchObject({
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject({
       ok: false,
       refusal: { reason: "status_changed" },
     });
@@ -371,7 +374,7 @@ describe("issue 133: the status an edit was priced under", () => {
       ok: true,
       repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft" },
     });
-    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked")).toMatchObject({
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked", SHOWN)).toMatchObject({
       ok: false,
       refusal: { reason: "status_changed" },
     });
@@ -384,5 +387,145 @@ describe("issue 133: the status an edit was priced under", () => {
       ok: false,
       refusal: { reason: "status_changed" },
     });
+  });
+});
+
+// Issue 230: Confirm compares the figures the dialog showed with what it
+// prices again, to the satang, and refuses total_changed with nothing sent
+// when they differ (prices, season rules, coupons or settings changed
+// between the preview and Confirm). Change dates: total and was. The
+// coupon: total, was and whether the coupon applied. Checked after the
+// status (issue 133).
+describe("issue 230: the figures an edit was shown with", () => {
+  const asked = [{ rentalId: RENTAL, startsAt: "2026-12-05T02:30:00.000Z", endsAt: HALF_PAST }];
+  const sent = () => state.call.mock.lastCall?.[2] as { p_request: Record<string, unknown> };
+  const repriced = (over: Record<string, unknown>) =>
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft", ...over },
+    });
+  const refusedWith = (reason: string) => ({ ok: false, refusal: { reason } });
+
+  it("change dates shown as priced: sent, the request as before", async () => {
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("change_rental_dates");
+    expect(Object.keys(sent().p_request).sort()).toEqual(["charges", "priced_as", "rentals", "replace"]);
+  });
+
+  it("change dates: the total one satang off what Confirm prices: total_changed, nothing sent", async () => {
+    repriced({ total: 101 });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toMatchObject(
+      refusedWith("total_changed"),
+    );
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("change dates: the same total, the charges it replaces came to another figure (was): total_changed, nothing sent", async () => {
+    repriced({ was: 89 });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toMatchObject(
+      refusedWith("total_changed"),
+    );
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the coupon: the total off: total_changed, nothing sent", async () => {
+    repriced({ total: 99, pricedAs: "booked" });
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "booked", SHOWN_COUPON)).toMatchObject(
+      refusedWith("total_changed"),
+    );
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the coupon: the same total, shown applied and not applied at Confirm (C2): total_changed, nothing sent", async () => {
+    repriced({ pricedAs: "booked", coupon: null });
+    expect(
+      await actions.swapCoupon("bsr", ORDER, "TEN", "booked", { ...SHOWN_COUPON, applied: true }),
+    ).toMatchObject(refusedWith("total_changed"));
+    // And the mirror: shown not applied, applied at Confirm.
+    repriced({ pricedAs: "booked", coupon: { coupon_id: "c1", amount: "1000" } });
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "booked", SHOWN_COUPON)).toMatchObject(
+      refusedWith("total_changed"),
+    );
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the coupon shown as priced: sent", async () => {
+    repriced({ pricedAs: "booked", coupon: { coupon_id: "c1", amount: "1000" } });
+    expect(
+      await actions.swapCoupon("bsr", ORDER, "TEN", "booked", { ...SHOWN_COUPON, applied: true }),
+    ).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("swap_order_coupon");
+    expect(sent().p_request).toMatchObject({ coupon: { coupon_id: "c1", amount: "1000" } });
+  });
+
+  it("a ฿0 total is a figure: shown ฿0, priced ฿0, sent", async () => {
+    repriced({ total: 0, was: 0 });
+    expect(
+      await actions.changeDates("bsr", ORDER, asked, undefined, "draft", { total: 0, was: 0 }),
+    ).toEqual({ ok: true });
+    repriced({ total: 0, was: 0, pricedAs: "booked" });
+    expect(
+      await actions.swapCoupon("bsr", ORDER, "", "booked", { total: 0, was: 0, applied: false }),
+    ).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledTimes(2);
+  });
+
+  it("the status and the total both changed: status_changed (checked first)", async () => {
+    repriced({ total: 150, pricedAs: "booked" });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toMatchObject(
+      refusedWith("status_changed"),
+    );
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
+      refusedWith("status_changed"),
+    );
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the shown figures are required: left out, not whole numbers or below 0, invalid_request before anything is priced or sent", async () => {
+    const changeDates = actions.changeDates as (...args: unknown[]) => ReturnType<typeof actions.changeDates>;
+    const swapCoupon = actions.swapCoupon as (...args: unknown[]) => ReturnType<typeof actions.swapCoupon>;
+    const bad = refusedWith("invalid_request");
+    expect(await changeDates("bsr", ORDER, asked, undefined, "draft")).toMatchObject(bad);
+    expect(await swapCoupon("bsr", ORDER, "TEN", "draft")).toMatchObject(bad);
+    for (const shown of [
+      null,
+      {},
+      { total: 100 },
+      { was: 90 },
+      { total: "100", was: 90 },
+      { total: 100.5, was: 90 },
+      { total: -1, was: 90 },
+      { total: 100, was: -1 },
+      { total: Number.NaN, was: 90 },
+      { total: Number.POSITIVE_INFINITY, was: 90 },
+    ]) {
+      expect(await changeDates("bsr", ORDER, asked, undefined, "draft", shown), JSON.stringify(shown)).toMatchObject(bad);
+      expect(
+        await swapCoupon("bsr", ORDER, "TEN", "draft", shown && { ...shown, applied: false }),
+        JSON.stringify(shown),
+      ).toMatchObject(bad);
+    }
+    // The coupon's applied is part of what it showed.
+    expect(await swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN)).toMatchObject(bad);
+    expect(await swapCoupon("bsr", ORDER, "TEN", "draft", { ...SHOWN, applied: "yes" })).toMatchObject(bad);
+    expect(state.reprice).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the database's own answers come back as given (try_again, coupon_not_valid)", async () => {
+    state.call.mockResolvedValueOnce({ ok: false, reason: "try_again" });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN)).toMatchObject(
+      refusedWith("try_again"),
+    );
+    state.call.mockResolvedValueOnce({ ok: false, reason: "coupon_not_valid" });
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
+      refusedWith("coupon_not_valid"),
+    );
+  });
+
+  it("cancel a rental shows nothing first: sent as before, whatever it prices", async () => {
+    repriced({ total: 12345, pricedAs: "booked" });
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
   });
 });
