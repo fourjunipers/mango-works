@@ -181,6 +181,41 @@ export function refusalWords(
   return { key: reason, values };
 }
 
+// ------------------------------------------------------------ which words
+
+/** Where a refusal is shown, when the reason alone doesn't say what happened. */
+export type RefusalContext = {
+  /** The action refused, where it has words of its own (issue 233). */
+  action?: "cancel_rental" | "swap_coupon";
+  /** The order was booked online: a run-out hold cancels it, not drafts it. */
+  online?: boolean;
+};
+
+/** The channels whose orders `settle_order_hold()` cancels when the hold runs out. */
+export function isOnlineChannel(channel: string): boolean {
+  return ["booking_page", "marketplace", "api"].includes(channel);
+}
+
+/**
+ * The message key a refusal is shown under: its reason's own, or the one for
+ * what really happened to this order after this action (issue 233). Display
+ * only: the reason stays what the database said.
+ */
+export function refusalMessageKey(
+  reason: RefusalReason,
+  { action, online }: RefusalContext = {},
+) {
+  if (reason === "hold_expired") {
+    if (action === "cancel_rental")
+      return online ? "hold_expired_cancel_online" : "hold_expired_cancel";
+    if (online) return "hold_expired_online";
+    return action === "swap_coupon" ? "hold_expired_coupon" : reason;
+  }
+  if (reason === "status_changed" && action === "cancel_rental")
+    return "status_changed_cancel";
+  return reason;
+}
+
 // ------------------------------------------------------------ the overlap
 
 /** One of the product's orders over the line's dates (product_orders). */

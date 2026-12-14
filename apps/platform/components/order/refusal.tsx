@@ -3,9 +3,11 @@
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import {
+  refusalMessageKey,
   refusalWords,
   type Overlap,
   type RefusalAnswer,
+  type RefusalContext,
 } from "@/lib/order-refusals";
 import { useOrderFormat } from "./format";
 
@@ -22,6 +24,8 @@ export function RefusalMessage({
   timeZone,
   className,
   quiet = false,
+  action,
+  online,
 }: {
   refusal: RefusalAnswer;
   overlap?: Overlap | null;
@@ -30,7 +34,7 @@ export function RefusalMessage({
   className?: string;
   /** A note while typing (the live price): neither scrolled to nor focused. */
   quiet?: boolean;
-}) {
+} & RefusalContext) {
   const t = useTranslations("OrderActions.refusal");
   // Where the member is looking: on a phone the form above can be taller
   // than the screen, so the refusal is brought into view and takes the
@@ -59,7 +63,7 @@ export function RefusalMessage({
           })
       : words.key === "unknown"
         ? t("unknown", words.values)
-        : t(words.key, words.values);
+        : t(refusalMessageKey(words.key, { action, online }), words.values);
   return (
     <p
       ref={box}

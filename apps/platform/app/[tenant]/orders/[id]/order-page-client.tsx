@@ -24,6 +24,7 @@ import {
   revertChoices,
   type DepositSource,
 } from "@/lib/order-page";
+import { isOnlineChannel, type RefusalContext } from "@/lib/order-refusals";
 import { depositStatus, type OrderView, type OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
@@ -48,7 +49,9 @@ import {
 } from "./actions";
 import { cancelRental } from "./change-actions";
 
-type Failed = Extract<ActionResult, { ok: false }>;
+type Failed = Extract<ActionResult, { ok: false }> & {
+  action?: RefusalContext["action"];
+};
 
 type Dialog =
   | { kind: "pick_up"; rentalId: string | null }
@@ -114,7 +117,11 @@ export function OrderPageClient({
   }, []);
   const ranOut = holdRanOut(order, now);
 
-  const send = (call: () => Promise<ActionResult>, after?: () => void) => {
+  const send = (
+    call: () => Promise<ActionResult>,
+    after?: () => void,
+    action?: RefusalContext["action"],
+  ) => {
     setFailed(null);
     start(async () => {
       const answer = await answered(call, NO_ANSWER);
@@ -122,7 +129,7 @@ export function OrderPageClient({
         setDialog(null);
         after?.();
       } else {
-        setFailed(answer);
+        setFailed({ ...answer, action });
         setDialog(null);
       }
       router.refresh();
@@ -147,6 +154,8 @@ export function OrderPageClient({
                   overlap={failed.overlap}
                   currency={order.currency}
                   timeZone={order.timeZone}
+                  action={failed.action}
+                  online={isOnlineChannel(order.channel)}
                 />
               </div>
             )}
@@ -221,10 +230,13 @@ export function OrderPageClient({
             if (kind) setChange({ kind, rentalId });
           },
           onCancel: (target, choice) =>
-            send(() =>
-              target.rentalId
-                ? cancelRental(slug, order.id, target.rentalId)
-                : cancelOrder(base, { by: choice.by, reason: choice.reason }),
+            send(
+              () =>
+                target.rentalId
+                  ? cancelRental(slug, order.id, target.rentalId)
+                  : cancelOrder(base, { by: choice.by, reason: choice.reason }),
+              undefined,
+              target.rentalId ? "cancel_rental" : undefined,
             ),
           onTakePayment:
             order.status === "canceled" || order.status === "archived"

@@ -2474,3 +2474,17 @@ One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), 
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.status_changed` | This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again. | คำสั่งซื้อนี้ถูกจอง กันรถ หรือกลับเป็นแบบร่างหลังจากคำนวณราคา จึงคิดราคาต่างไปจากเดิม ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |
+
+## Issue 233: run-out hold and changed-status words (14 Dec 2026)
+
+Lines in `apps/platform/messages/en.json` and `th.json`, shown on the order page and its dialogs when an action is refused. `not_booked` and `hold_expired` are changed; the other five are new: which one shows depends on the action (Cancel on a rental, Coupon) and on whether the order was booked online (the booking page, Moto Mangos or the API), where a run-out hold cancels the order instead of making it a draft. Words kept: กันรถ (hold), จอง (reserve), แบบร่าง (draft), คูปอง (coupon), as elsewhere under `OrderActions`. Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.not_booked` | The order isn't booked (its hold may have run out), so this wasn't done. | คำสั่งซื้อนี้ไม่ได้อยู่ในสถานะจองแล้ว (การกันรถอาจหมดเวลา) จึงไม่ได้ดำเนินการ |
+| `OrderActions.refusal.hold_expired` | The hold ran out, so this wasn't done. The order is a draft now: hold or reserve it again. | การกันรถหมดเวลาแล้ว จึงไม่ได้ดำเนินการ คำสั่งซื้อกลับเป็นแบบร่าง โปรดกันรถหรือจองอีกครั้ง |
+| `OrderActions.refusal.hold_expired_online` | The hold ran out, so this wasn't done. The order was canceled as expired. | การกันรถหมดเวลาแล้ว จึงไม่ได้ดำเนินการ คำสั่งซื้อถูกยกเลิกเพราะหมดเวลา |
+| `OrderActions.refusal.hold_expired_cancel` | The hold ran out, so nothing was canceled. The order is a draft now: cancel again if you still want to. | การกันรถหมดเวลาแล้ว จึงไม่ได้ยกเลิกรายการใด คำสั่งซื้อกลับเป็นแบบร่าง หากยังต้องการยกเลิก โปรดกดยกเลิกอีกครั้ง |
+| `OrderActions.refusal.hold_expired_cancel_online` | The hold ran out, and the whole order was canceled as expired. There is nothing left to cancel. | การกันรถหมดเวลาแล้ว คำสั่งซื้อทั้งหมดถูกยกเลิกเพราะหมดเวลา ไม่มีรายการเหลือให้ยกเลิก |
+| `OrderActions.refusal.hold_expired_coupon` | The hold ran out, so the coupon wasn't changed. The order is a draft now. | การกันรถหมดเวลาแล้ว จึงไม่ได้เปลี่ยนคูปอง คำสั่งซื้อกลับเป็นแบบร่าง |
+| `OrderActions.refusal.status_changed_cancel` | The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again. | สถานะของคำสั่งซื้อเปลี่ยนไป (การกันรถอาจหมดเวลา) จึงไม่ได้ยกเลิกรายการใด โปรดตรวจสอบคำสั่งซื้อแล้วกดยกเลิกอีกครั้ง |
