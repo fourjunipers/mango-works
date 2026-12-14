@@ -42,6 +42,20 @@ describe("refusals in words", () => {
       expect(th.OrderActions.refusal).toHaveProperty(key);
   });
 
+  it("issue 133: status_changed, the order priced under another status, is known and has its English and Thai words", () => {
+    expect(isKnownRefusal("status_changed")).toBe(true);
+    expect(refusalWords({ ok: false, reason: "status_changed" }, fmt)).toEqual({
+      key: "status_changed",
+      values: {},
+    });
+    expect((en.OrderActions.refusal as Record<string, string>).status_changed).toBe(
+      "This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again.",
+    );
+    expect((th.OrderActions.refusal as Record<string, string>).status_changed).toBe(
+      "คำสั่งซื้อนี้ถูกจอง กันรถ หรือกลับเป็นแบบร่างหลังจากคำนวณราคา จึงคิดราคาต่างไปจากเดิม ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง",
+    );
+  });
+
   it("shows an unknown reason by its code, never silently", () => {
     expect(isKnownRefusal("something_new")).toBe(false);
     expect(refusalWords({ ok: false, reason: "something_new" }, fmt)).toEqual({

@@ -522,6 +522,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     const ends = day(33);
     const changed = await answer(
       changeDates(shop.members.staff.db, shop, b.orderId, {
+        priced_as: "booked",
         rentals: [
           { rental_id: b.rentalIds[0], starts_at: day(30).toISOString(), ends_at: ends.toISOString() },
         ],
@@ -542,6 +543,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, b.orderId, {
+          priced_as: "booked",
           rentals: [
             { rental_id: b.rentalIds[0], starts_at: day(42).toISOString(), ends_at: day(43).toISOString() },
           ],
@@ -554,6 +556,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, b.orderId, {
+          priced_as: "booked",
           rentals: [
             { rental_id: b.rentalIds[0], starts_at: day(44).toISOString(), ends_at: day(46).toISOString() },
           ],
@@ -571,6 +574,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, b.orderId, {
+          priced_as: "booked",
           rentals: [{ rental_id: b.rentalIds[0], starts_at: minutes(-10).toISOString(), ends_at: day(2).toISOString() }],
         }),
       ),
@@ -584,6 +588,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, unpaid.orderId, {
+          priced_as: "booked",
           rentals: [{ rental_id: unpaid.rentalIds[0], starts_at: day(50).toISOString(), ends_at: day(52).toISOString() }],
           replace: [asSeen(booking)],
           charges: [plainCharge("booking", [periodLine(0, bike.id, day(50), day(52), 1800)])],
@@ -602,6 +607,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, paid.orderId, {
+          priced_as: "booked",
           rentals: [{ rental_id: paid.rentalIds[0], starts_at: day(53).toISOString(), ends_at: day(54).toISOString() }],
           replace: [asSeen(kept)],
           charges: [
@@ -626,6 +632,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, paid.orderId, {
+          priced_as: "booked",
           rentals: [{ rental_id: paid.rentalIds[0], starts_at: day(53).toISOString(), ends_at: day(56).toISOString() }],
           replace: now.map(asSeen),
           charges: [
@@ -651,6 +658,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, b.orderId, {
+          priced_as: "booked",
           rentals: [{ rental_id: b.rentalIds[0], starts_at: day(60).toISOString(), ends_at: day(62).toISOString() }],
           replace: [asSeen(seen)],
           charges: [plainCharge("booking", [periodLine(0, bike.id, day(60), day(62), 1800)])],
@@ -670,6 +678,7 @@ describe("change_rental_dates (§8 row 5: keeps units when free)", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, b.orderId, {
+          priced_as: "draft",
           rentals: [{ rental_id: b.rentalIds[0], starts_at: day(65).toISOString(), ends_at: day(66).toISOString() }],
         }),
       ),
@@ -707,6 +716,7 @@ describe("cancel_rental (§2.3, §5.3, §6.4)", () => {
     const [booking] = chargesOf(b.orderId);
     const done = await answer(
       cancelRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[1], {
+        priced_as: "booked",
         replace: [asSeen(booking)],
         charges: [plainCharge("difference", [creditLine(1, bike.id, 500)])],
       }),
@@ -727,7 +737,7 @@ describe("cancel_rental (§2.3, §5.3, §6.4)", () => {
     const bike = await vehicle(shop);
     const b = await order(shop, [{ product: bike.id, from: day(74), to: day(75) }]);
     expect(
-      await answer(cancelRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0])),
+      await answer(cancelRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], { priced_as: "booked" })),
     ).toMatchObject({ ok: false, reason: "last_rental" });
   });
 
@@ -756,6 +766,7 @@ describe("cancel_rental (§2.3, §5.3, §6.4)", () => {
     expect(
       await answer(
         cancelRental(shop.members.staff.db, shop, made.order_id, made.lines[2].rental_id, {
+          priced_as: "booked",
           coupon_amount: 20,
         }),
       ),
@@ -767,6 +778,7 @@ describe("cancel_rental (§2.3, §5.3, §6.4)", () => {
     expect(
       await answer(
         cancelRental(shop.members.staff.db, shop, made.order_id, made.lines[1].rental_id, {
+          priced_as: "booked",
           coupon_amount: null,
         }),
       ),
@@ -785,7 +797,7 @@ describe("cancel_rental (§2.3, §5.3, §6.4)", () => {
     await answer(pickUp(shop.members.staff.db, shop, b.orderId));
     await answer(returnRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0]));
     expect(
-      await answer(cancelRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0])),
+      await answer(cancelRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[0], { priced_as: "booked" })),
     ).toMatchObject({ ok: false, reason: "not_cancellable" });
     expect(
       await answer(revertReturn(shop.members.staff.db, shop, b.orderId, b.rentalIds[0])),
@@ -848,7 +860,7 @@ describe("unreserve_order and restore_order (§2.3, §6.4: un-void)", () => {
       { charge: 400 },
     );
     // One rental cancelled first, on its own: it stays cancelled.
-    await answer(cancelRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[2]));
+    await answer(cancelRental(shop.members.staff.db, shop, b.orderId, b.rentalIds[2], { priced_as: "booked" }));
     await serverPays(shop, b.orderId, 1200);
     await answer(cancel(shop.members.staff.db, shop, b.orderId, "customer", "no_show"));
     expect((await money(shop, b.orderId)).credit).toBe(1200);
@@ -899,15 +911,15 @@ describe("swap_order_coupon (§5.2)", () => {
     const bCoupon = await coupon();
     const orderId = await heldWith(a);
     expect(
-      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: bCoupon, amount: 12 } })),
+      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: bCoupon, amount: 12 }, priced_as: "booked" })),
     ).toMatchObject({ ok: true });
     expect([liveUses(a), liveUses(bCoupon)]).toEqual(["0", "1"]);
     expect(
-      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: bCoupon, amount: 15 } })),
+      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: bCoupon, amount: 15 }, priced_as: "booked" })),
     ).toMatchObject({ ok: true });
     expect(liveUses(bCoupon)).toBe("1");
     expect(sql(`select amount from platform.coupon_redemptions where booking_id = '${orderId}' and released_at is null;`).out).toBe("15");
-    expect(await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: null }))).toMatchObject({ ok: true });
+    expect(await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: null, priced_as: "booked" }))).toMatchObject({ ok: true });
     expect(liveUses(bCoupon)).toBe("0");
   });
 
@@ -917,7 +929,7 @@ describe("swap_order_coupon (§5.2)", () => {
     await heldWith(full);
     const orderId = await heldWith(a);
     expect(
-      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: full, amount: 10 } })),
+      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: full, amount: 10 }, priced_as: "booked" })),
     ).toMatchObject({ ok: false, reason: "coupon_used_up" });
     expect(liveUses(a)).toBe("1");
     expect(sql(`select coupon_id from platform.orders where id = '${orderId}';`).out).toBe(a);
@@ -929,7 +941,7 @@ describe("swap_order_coupon (§5.2)", () => {
     const orderId = await heldWith(a);
     runOut(orderId);
     expect(
-      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: bCoupon, amount: 10 } })),
+      await answer(swapCoupon(shop.members.staff.db, shop, orderId, { coupon: { coupon_id: bCoupon, amount: 10 }, priced_as: "booked" })),
     ).toMatchObject({ ok: false, reason: "hold_expired" });
     expect(statusOf(orderId)).toBe("draft");
     expect([liveUses(a), liveUses(bCoupon)]).toEqual(["0", "0"]);
@@ -1106,6 +1118,7 @@ describe("review of PR 100", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, b.orderId, {
+          priced_as: "booked",
           rentals: [
             {
               rental_id: b.rentalIds[0],
@@ -1181,6 +1194,7 @@ describe("review of PR 100", () => {
     // there, but on the order at a touching time, so it takes the other.
     const changed = await answer(
       changeDates(shop.members.staff.db, shop, b.orderId, {
+        priced_as: "booked",
         rentals: [
           {
             rental_id: b.rentalIds[1],
@@ -1201,6 +1215,7 @@ describe("review of PR 100", () => {
     expect(
       await answer(
         changeDates(shop.members.staff.db, shop, c.orderId, {
+          priced_as: "booked",
           rentals: [
             {
               rental_id: c.rentalIds[1],
@@ -1286,13 +1301,13 @@ describe("review of PR 100", () => {
     expect(missing?.message).toBe("invalid_request");
     expect(
       await answer(
-        changeDates(shop.members.staff.db, shop, made.order_id, { ...longer, coupon_amount: null }),
+        changeDates(shop.members.staff.db, shop, made.order_id, { ...longer, coupon_amount: null, priced_as: "booked" }),
       ),
     ).toMatchObject({ ok: false, reason: "coupon_not_valid" });
     expect(chargesOf(made.order_id).map((x) => [x.status, x.total])).toEqual([["open", 900]]);
     expect(
       await answer(
-        changeDates(shop.members.staff.db, shop, made.order_id, { ...longer, coupon_amount: 200 }),
+        changeDates(shop.members.staff.db, shop, made.order_id, { ...longer, coupon_amount: 200, priced_as: "booked" }),
       ),
     ).toMatchObject({ ok: true });
     // 10% of the 2000 the two days cost before it.
@@ -1337,6 +1352,7 @@ describe("review of PR 100", () => {
     expect(
       await answer(
         cancelRental(shop.members.staff.db, shop, made.order_id, made.lines[1].rental_id, {
+          priced_as: "booked",
           coupon_amount: 60,
         }),
       ),
@@ -1345,6 +1361,7 @@ describe("review of PR 100", () => {
     expect(
       await answer(
         cancelRental(shop.members.staff.db, shop, made.order_id, made.lines[1].rental_id, {
+          priced_as: "booked",
           coupon_amount: 50,
         }),
       ),
@@ -1360,6 +1377,7 @@ describe("review of PR 100", () => {
     // Re-priced while unpaid: the first charge is voided by the edit.
     await answer(
       changeDates(shop.members.staff.db, shop, b.orderId, {
+        priced_as: "booked",
         rentals: [
           {
             rental_id: b.rentalIds[0],

@@ -126,6 +126,9 @@ export const refusalReasons = [
   // A late return whose late time comes to ฿0: Change late charge has
   // nothing to change (CR3b, 20261215000100)
   "no_late_charge_to_change",
+  // An edit priced under another status than the order has now (issue
+  // 133, 20261227000100): the dialog previews again
+  "status_changed",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",

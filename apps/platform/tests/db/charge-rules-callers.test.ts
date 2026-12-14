@@ -888,6 +888,7 @@ describe("the app's day counts take the order's rules (§2.2)", () => {
       p_request: {
         rentals: [{ rental_id: o.rentalIds[0], starts_at: start.toISOString(), ends_at: newEnd.toISOString() }],
         replace: built.repriced.replace,
+        priced_as: built.repriced.pricedAs,
         charges: built.repriced.charges,
       },
     });

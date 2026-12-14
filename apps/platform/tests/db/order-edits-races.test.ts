@@ -210,6 +210,7 @@ describe("change_rental_dates against the status machine, the sweep and a paymen
           {
             as: shop.members.staff.id,
             call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              priced_as: "booked",
               rentals: [{ rental_id: b.rentalIds[0], starts_at: minutes(-30).toISOString(), ends_at: minutes(900).toISOString() }],
             })})`,
           },
@@ -241,6 +242,7 @@ describe("change_rental_dates against the status machine, the sweep and a paymen
           {
             as: shop.members.staff.id,
             call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              priced_as: "booked",
               rentals: [{ rental_id: b.rentalIds[1], starts_at: minutes(400).toISOString(), ends_at: minutes(1000).toISOString() }],
             })})`,
           },
@@ -266,6 +268,7 @@ describe("change_rental_dates against the status machine, the sweep and a paymen
           {
             as: shop.members.staff.id,
             call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              priced_as: "booked",
               rentals: [{ rental_id: b.rentalIds[0], starts_at: minutes(2000).toISOString(), ends_at: minutes(3000).toISOString() }],
             })})`,
           },
@@ -291,6 +294,7 @@ describe("change_rental_dates against the status machine, the sweep and a paymen
           {
             as: shop.members.staff.id,
             call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+              priced_as: "booked",
               rentals: [{ rental_id: b.rentalIds[0], starts_at: from.toISOString(), ends_at: minutes(4200).toISOString() }],
               replace: [asSeen(seen)],
               charges: [
@@ -332,6 +336,30 @@ describe("change_rental_dates against the status machine, the sweep and a paymen
   });
 });
 
+/** An order's charges (ids, amounts, status) and coupon state, as one comparable text. */
+function keptRows(orderId: string): string {
+  return sql(`select json_build_object(
+    'charges', (select coalesce(json_agg(json_build_object('id', c.id, 'status', c.status, 'total', c.total, 'tax_total', c.tax_total) order by c.id), '[]')
+      from platform.order_charges c where c.order_id = '${orderId}'),
+    'uses', (select coalesce(json_agg(json_build_object('id', x.id, 'coupon_id', x.coupon_id, 'amount', x.amount, 'released', x.released_at) order by x.id), '[]')
+      from platform.coupon_redemptions x where x.booking_id = '${orderId}'),
+    'order', (select json_build_object('coupon_id', o.coupon_id, 'coupon_amount', o.coupon_amount)
+      from platform.orders o where o.id = '${orderId}')
+  )::text;`).out;
+}
+
+/** The order's History as the order page reads it (order_history()). */
+async function historyEvents(shop: TestTenant, orderId: string): Promise<{ event: string }[]> {
+  const { data, error } = await shop.members.staff.db.rpc("order_history", {
+    p_tenant_id: shop.id,
+    p_order_id: orderId,
+  } as never);
+  if (error) throw new Error(error.message);
+  const answer = data as unknown as { ok: boolean; events: { event: string }[] };
+  if (!answer.ok) throw new Error(JSON.stringify(answer));
+  return answer.events;
+}
+
 describe("cancel_rental against the status machine, the sweep and a payment", () => {
   it("against pick_up: the rental is cancelled or out, never both; the other bike goes out either way", async () => {
     for (const shop of shops) {
@@ -342,7 +370,7 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
           { product: bike.id, from: minutes(-30), to: minutes(600), unit: bike.units[1] },
         ]);
         const raced = await race([
-          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}')` },
+          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}', ${json({ priced_as: "booked" })})` },
           { as: shop.members.manager.id, call: `platform.pick_up('${shop.id}', '${b.orderId}')` },
         ]);
         settled(raced);
@@ -377,7 +405,7 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
         ]);
         await answer(pickUp(shop.members.staff.db, shop, b.orderId, { rental_ids: [b.rentalIds[0]] }));
         const raced = await race([
-          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}')` },
+          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}', ${json({ priced_as: "booked" })})` },
           { as: shop.members.manager.id, call: `platform.return_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[0]}')` },
         ]);
         settled(raced);
@@ -391,7 +419,7 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
     }
   });
 
-  it("against the hold sweep at the expiry instant: settled once, and the cancel carries on from the draft", async () => {
+  it("against the hold sweep at the expiry instant: settled once; the cancel answers hold_expired, the settlement kept (issue 133)", async () => {
     for (const shop of shops) {
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop, 2);
@@ -404,16 +432,31 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
           { action: "hold" },
         );
         runOut(b.orderId);
+        // What the refused cancel must leave as it was (Mark, issue 133).
+        const kept = keptRows(b.orderId);
+        const events = await historyEvents(shop, b.orderId);
         const raced = await race([
-          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}')` },
+          { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}', ${json({ priced_as: "booked" })})` },
           { as: "none", call: `(select platform.release_expired_holds())` },
         ]);
         expect(raced.map((r) => r.failed)).toEqual(["", ""]);
-        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({ ok: true });
+        // Issue 133 (Mark, decision 4): a hold that runs out inside the call
+        // is settled and kept, and the cancel answers hold_expired, as
+        // swap_order_coupon() does; it was priced for a held order.
+        expect(raced[0].answer, JSON.stringify(raced)).toMatchObject({ ok: false, reason: "hold_expired" });
         expect(statusOf(b.orderId)).toBe("draft");
-        expect(rentalStatus(b.rentalIds[1])).toBe("canceled");
+        expect(rentalStatus(b.rentalIds[1])).toBe("draft");
         expect(rentalStatus(b.rentalIds[0])).toBe("draft");
         expect(sql(`select count(*) from platform.audit_events where entity = 'bookings' and entity_id = '${b.orderId}' and action = 'hold_expired';`).out).toBe("1");
+        // Nothing else written: the charges (ids, amounts, status) and the
+        // coupon state as they were, and History has the settlement's own
+        // entries and nothing more: "expire" for the held reservations
+        // (written by the sweep or by settle_order_hold(), whichever came
+        // first) and "hold_expired" for the order, one of each.
+        expect(keptRows(b.orderId)).toBe(kept);
+        const after = await historyEvents(shop, b.orderId);
+        expect(after.slice(0, events.length)).toEqual(events);
+        expect(after.slice(events.length).map((e) => e.event).sort()).toEqual(["expire", "hold_expired"]);
       }
     }
   });
@@ -436,6 +479,7 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
           {
             as: shop.members.staff.id,
             call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}', ${json({
+              priced_as: "booked",
               replace: [asSeen(seen)],
               charges: [
                 {
@@ -515,8 +559,8 @@ describe("coupon swaps (§5.2)", () => {
         const first = await held(shop, a);
         const second = await held(shop, bc);
         const raced = await race([
-          { as: shop.members.staff.id, call: `platform.swap_order_coupon('${shop.id}', '${first}', ${json({ coupon: { coupon_id: bc, amount: 10 } })})` },
-          { as: shop.members.manager.id, call: `platform.swap_order_coupon('${shop.id}', '${second}', ${json({ coupon: { coupon_id: a, amount: 10 } })})` },
+          { as: shop.members.staff.id, call: `platform.swap_order_coupon('${shop.id}', '${first}', ${json({ coupon: { coupon_id: bc, amount: 10 }, priced_as: "booked" })})` },
+          { as: shop.members.manager.id, call: `platform.swap_order_coupon('${shop.id}', '${second}', ${json({ coupon: { coupon_id: a, amount: 10 }, priced_as: "booked" })})` },
         ]);
         settled(raced);
         expect(live(a)).toBe(1);
@@ -533,7 +577,7 @@ describe("coupon swaps (§5.2)", () => {
         const swapping = await held(shop, a);
         const bike = await vehicle(shop);
         const raced = await race([
-          { as: shop.members.staff.id, call: `platform.swap_order_coupon('${shop.id}', '${swapping}', ${json({ coupon: { coupon_id: bc, amount: 10 } })})` },
+          { as: shop.members.staff.id, call: `platform.swap_order_coupon('${shop.id}', '${swapping}', ${json({ coupon: { coupon_id: bc, amount: 10 }, priced_as: "booked" })})` },
           {
             as: shop.members.manager.id,
             call: orderSql(shop.id, {
@@ -579,6 +623,7 @@ describe("cancel_order's no-show against a date change (§14, stage 4)", () => {
           {
             as: "service_role",
             call: `platform.change_rental_dates('${shop.id}', '${made.orderId}', ${json({
+              priced_as: "booked",
               rentals: [{ rental_id: made.rentalId, starts_at: minutes(240).toISOString(), ends_at: minutes(900).toISOString() }],
             })})`,
           },
@@ -690,6 +735,7 @@ describe("the re-reads under the order's row, with the order changed while the c
         {
           as: "service_role",
           call: `platform.change_rental_dates('${shop.id}', '${made.orderId}', ${json({
+            priced_as: "booked",
             rentals: [{ rental_id: made.rentalId, starts_at: minutes(240).toISOString(), ends_at: minutes(900).toISOString() }],
           })})`,
         },
@@ -733,6 +779,7 @@ describe("review of PR 100: the under-lock re-checks, with the unit changed whil
         {
           as: shop.members.staff.id,
           call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+            priced_as: "booked",
             rentals: [
               {
                 rental_id: b.rentalIds[0],
@@ -791,6 +838,7 @@ describe("review of PR 100: the under-lock re-checks, with the unit changed whil
         {
           as: shop.members.staff.id,
           call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({
+            priced_as: "booked",
             rentals: [
               {
                 rental_id: b.rentalIds[0],

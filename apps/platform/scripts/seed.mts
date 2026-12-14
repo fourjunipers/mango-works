@@ -1428,6 +1428,7 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
       replace,
       charges,
       ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+      priced_as: built.repriced.pricedAs,
     },
   });
 

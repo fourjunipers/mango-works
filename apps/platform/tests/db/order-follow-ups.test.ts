@@ -689,6 +689,7 @@ async function bookDeposits(
 async function cancelOne(m: Made, index: number) {
   const [booking] = chargesOf(m.orderId);
   const done = await cancelRental(shop.members.staff.db, shop, m.orderId, m.rentalIds[index], {
+    priced_as: "booked",
     replace: [asSeen(booking)],
     charges: [plainCharge("difference", [creditLine(index, m.bikeId, 50_000)])],
   });
