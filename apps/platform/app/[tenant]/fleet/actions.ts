@@ -750,10 +750,17 @@ export async function importFleet(
     throw error;
   }
 
-  const [locations, targets] = await Promise.all([
-    getLocations(tenant.id),
-    getImportTargets(tenant.id),
-  ]);
+  // A plate or product that could not be read is not checked: refused
+  // rather than saved unchecked (issue 221).
+  let locations, targets;
+  try {
+    [locations, targets] = await Promise.all([
+      getLocations(tenant.id),
+      getImportTargets(tenant.id),
+    ]);
+  } catch {
+    return { fileError: "saveFailed" };
+  }
   const plan = planImport(table, {
     currency: tenant.currency,
     distanceUnit: tenant.distanceUnit,
