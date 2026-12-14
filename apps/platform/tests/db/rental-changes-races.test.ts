@@ -825,7 +825,7 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
           },
           {
             as: shop.members.manager.id,
-            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({ rentals: [{ rental_id: b.rentalIds[1], starts_at: t(day(7)), ends_at: t(day(8)) }] })})`,
+            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({ rentals: [{ rental_id: b.rentalIds[1], starts_at: t(day(7)), ends_at: t(day(8)) }], priced_as: "booked" })})`,
           },
         ]);
         settled(raced);

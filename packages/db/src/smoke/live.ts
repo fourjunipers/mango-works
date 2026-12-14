@@ -117,6 +117,7 @@ export const LIVE_CHECKS: readonly LiveCheck[] = Object.freeze([
             p_tenant_id: NIL_UUID,
             p_order_id: NIL_UUID,
             p_rental_id: NIL_UUID,
+            p_request: { priced_as: "booked" },
           }),
         ),
       ),

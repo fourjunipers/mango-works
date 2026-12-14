@@ -314,6 +314,7 @@ describe("add products: the deposit is asked once (review R1, Mark 3 Dec 2026)",
           { rental_id: added, starts_at: when.start.toISOString(), ends_at: end.toISOString() },
         ],
         replace: built.repriced.replace,
+        priced_as: built.repriced.pricedAs,
         charges: built.repriced.charges,
       },
     });
@@ -463,6 +464,7 @@ describe("return early", () => {
         p_request: {
           rentals: [{ rental_id: o.rentalIds[0], starts_at: start.toISOString(), ends_at: end.toISOString() }],
           replace: built.repriced.replace,
+          priced_as: built.repriced.pricedAs,
           charges: built.repriced.charges,
         },
       });
@@ -676,6 +678,7 @@ describe("re-pricing a booking (change dates)", () => {
           { rental_id: o.rentalIds[0], starts_at: start.toISOString(), ends_at: newEnd.toISOString() },
         ],
         replace: built.repriced.replace,
+        priced_as: built.repriced.pricedAs,
         charges: built.repriced.charges,
       },
     });
@@ -927,6 +930,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       p_request: {
         coupon: built.repriced.coupon ?? null,
         replace: built.repriced.replace,
+        priced_as: built.repriced.pricedAs,
         charges: built.repriced.charges,
       },
     });
@@ -1067,6 +1071,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
         p_request: {
           coupon: { coupon_id: couponId(code), amount: String(thb(100)) },
           replace: kept.repriced.replace,
+          priced_as: kept.repriced.pricedAs,
           charges: kept.repriced.charges,
         },
       });
@@ -1207,6 +1212,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       p_request: {
         coupon: built.repriced.coupon ?? null,
         replace: built.repriced.replace,
+        priced_as: built.repriced.pricedAs,
         charges: built.repriced.charges,
       },
     });
@@ -1314,6 +1320,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
         p_request: {
           rentals: [{ rental_id: rentalId, starts_at: start.toISOString(), ends_at: end.toISOString() }],
           replace: built.repriced.replace,
+          priced_as: built.repriced.pricedAs,
           charges: built.repriced.charges,
           ...(built.repriced.couponAmount !== undefined
             ? { coupon_amount: built.repriced.couponAmount }
@@ -1354,7 +1361,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
         await call("cancel_rental", {
           p_order_id: o.orderId,
           p_rental_id: o.rentalIds[0],
-          p_request: { replace: cancelled.repriced.replace, charges: cancelled.repriced.charges },
+          p_request: { replace: cancelled.repriced.replace, charges: cancelled.repriced.charges, priced_as: cancelled.repriced.pricedAs },
         }),
       ).toMatchObject({ ok: true });
       expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([["addition", thb(180)]]);
@@ -1375,6 +1382,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
         p_request: {
           rentals: [{ rental_id: addedRental.id, starts_at: start.toISOString(), ends_at: end.toISOString() }],
           replace: built.repriced.replace,
+          priced_as: built.repriced.pricedAs,
           charges: built.repriced.charges,
         },
       });
@@ -1415,6 +1423,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       p_request: {
         rentals: [{ rental_id: rentalId, starts_at: start.toISOString(), ends_at: end.toISOString() }],
         replace: built.repriced.replace,
+        priced_as: built.repriced.pricedAs,
         charges: built.repriced.charges,
         ...(built.repriced.couponAmount !== undefined
           ? { coupon_amount: built.repriced.couponAmount }
@@ -1537,6 +1546,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
         p_request: {
           rentals: [{ rental_id: rentalId, starts_at: o.when.start.toISOString(), ends_at: longer.toISOString() }],
           replace: built.repriced.replace,
+          priced_as: built.repriced.pricedAs,
           charges: built.repriced.charges,
           ...(built.repriced.couponAmount !== undefined ? { coupon_amount: built.repriced.couponAmount } : {}),
         },
@@ -1594,7 +1604,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
       expect(off.repriced.total).toBe(thb(540));
       const answer = await call("swap_order_coupon", {
         p_order_id: o.orderId,
-        p_request: { coupon: null, replace: off.repriced.replace, charges: off.repriced.charges },
+        p_request: { coupon: null, replace: off.repriced.replace, charges: off.repriced.charges, priced_as: off.repriced.pricedAs },
       });
       expect(answer, `swap_order_coupon ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
       expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
@@ -1663,6 +1673,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
           p_request: {
             coupon: { coupon_id: couponId(code), amount: String(thb(100)) },
             replace: [],
+            priced_as: "booked",
             charges: [],
           },
         });
@@ -1780,6 +1791,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
             },
           ],
           replace: d.built.replace,
+          priced_as: d.built.pricedAs,
           charges: d.built.charges,
           coupon_amount: d.built.couponAmount,
         },
@@ -1981,6 +1993,7 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
               { rental_id: d.rentalIds[0], starts_at: start.toISOString(), ends_at: end.toISOString() },
             ],
             replace: shorter.repriced.replace,
+            priced_as: shorter.repriced.pricedAs,
             charges: shorter.repriced.charges,
           },
         }),
@@ -2348,6 +2361,7 @@ describe("thin spots the re-check of PR 106 found", () => {
           { rental_id: o.rentalIds[0], starts_at: start.toISOString(), ends_at: newEnd.toISOString() },
         ],
         replace: built.repriced.replace,
+        priced_as: built.repriced.pricedAs,
         charges: built.repriced.charges,
         ...(built.repriced.couponAmount !== undefined
           ? { coupon_amount: built.repriced.couponAmount }
@@ -2440,6 +2454,7 @@ describe("thin spots the re-check of PR 106 found", () => {
         p_rental_id: cancelled,
         p_request: {
           replace: built.repriced.replace,
+          priced_as: built.repriced.pricedAs,
           charges: built.repriced.charges,
           ...(built.repriced.couponAmount !== undefined
             ? { coupon_amount: built.repriced.couponAmount }
@@ -2801,6 +2816,7 @@ describe("a price change kept through a re-price (S1)", () => {
     const request: Record<string, unknown> = {
       rentals: [{ rental_id: rentalId, starts_at: start.toISOString(), ends_at: end.toISOString() }],
       replace: built.repriced.replace,
+      priced_as: built.repriced.pricedAs,
       charges: built.repriced.charges,
       ...(built.repriced.couponAmount !== undefined ? { coupon_amount: built.repriced.couponAmount } : {}),
     };
@@ -2938,7 +2954,7 @@ describe("a price change kept through a re-price (S1)", () => {
     const answer = await call("cancel_rental", {
       p_order_id: o.orderId,
       p_rental_id: o.rentalIds[1],
-      p_request: { replace: built.repriced.replace, charges: built.repriced.charges },
+      p_request: { replace: built.repriced.replace, charges: built.repriced.charges, priced_as: built.repriced.pricedAs },
     });
     expect(answer).toMatchObject({ ok: true });
     expect(openLines(o.orderId)).toEqual([
@@ -4063,6 +4079,7 @@ describe("the billed period line (issues 138, 139)", () => {
         p_request: {
           rentals: [{ rental_id: rentalId, starts_at: start.toISOString(), ends_at: end.toISOString() }],
           replace: built.repriced.replace,
+          priced_as: built.repriced.pricedAs,
           charges: built.repriced.charges,
           ...(built.repriced.couponAmount !== undefined ? { coupon_amount: built.repriced.couponAmount } : {}),
         },
