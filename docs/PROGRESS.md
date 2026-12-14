@@ -18,9 +18,24 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
 
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
-- **[#225](https://github.com/fourjunipers/mango-works/issues/225): `order-changes.test.ts`, extend "keeps the last period's discount (unpaid)"**: `extend_rental` answered `ok: false` (line 406) on PR 224's CI, run 49258506103, attempt 1, "RLS [2/3]", head `a07f041bc6fd66ba3ef24b8e4a595fc58be10e71`, start instant **2034-08-25T09:52:29.994Z**; passed on the re-run. Second failure of this test (the first is recorded further down as unexplained). The reason code is not in the log. Probably the #214 pattern (the shared bike, a random day, an extension); not proven. Open.
 
-## #214: the later-months cases book their own vehicle on fixed days (branch `fix/214-own-days`, 14 Dec 2026)
+## #225: the cases that ask `bike` for later days book their own vehicle (branch `test/225-extend-days`, 14 Dec 2026)
+
+Test-only: `apps/platform/tests/db/order-changes.test.ts`. No app code, SQL or migration. Local new stack `mw-225` (ports 56330 to 56333).
+
+**Merged before this branch:** PR 223 at `cea2c022aca1fe614a6b7ecac2fc4b37f8a5d4ce` (#214 **DONE**, section below). Nothing else had merged when this was written.
+
+**Fixed (was under "Unexplained test failures"):** extend, "keeps the last period's discount (unpaid)": `extend_rental` answered `ok: false` on PR 224's CI, run 49258506103, attempt 1, "RLS [2/3]", head `a07f041bc6fd66ba3ef24b8e4a595fc58be10e71`, start instant 2034-08-25T09:52:29.994Z; passed on the re-run. It was that test's second failure (the first is recorded further down as unexplained; its answer was not printed either).
+
+**Cause.** #214's pattern: the case booked the shared `bike` on a random day and extended it a day. An extension keeps its own unit, so another random-day booking of the file on that unit could hold the extra day. The log left the reason out ("4 matching properties omitted"), but `extend_rental` has one refusal with four properties besides `ok`: `unit_taken` naming the booking in the way (`reason`, `downtime`, `order_id`, `order_number`). Read from the answer's shape; not reproduced.
+
+**Fix.** Every case that books `bike` and then asks for later days of that booking now books a vehicle of its own at ฿300 (`freshBike()`, or the returning-discount block's `ownBike()`), and none of them draws a random start: those that had one start on `OWN_DAY`, 10 March 2029, and those that start around now still do. 29 cases: both extend cases; the added rental's date change; the A→B→A Return early case; both change-dates cases; five returning-discount cases that move a rental a day later; and in the kept-price-change block the date moves, extensions and reverts followed by an extension. Extend, swap and lengthening date changes now print the whole answer on failure. Expected figures and the test count (119) are unchanged.
+
+**Left on `bike` with a random day**, none asking a unit for a day it did not book: the four "the deposit is asked once" cases that only add products for the same days; returning-discount cases 1, 2 and 5 (re-priced on the same days); the three reserved drafts (a draft holds no unit until Reserve); "a staff booking over 30 days" and the six New order price-change cases (book only); "cancelling one of two rentals" (both) and Proof 2 (cancel only); decision 1 (book only); the shortening date change (same start, earlier end); "'Shorter' is fewer rental days" (moves inside the booked days).
+
+**Runs, 14 Dec 2026.** A pin that can't be red: the failure needs two random days close together, and `TEST_START_DAY` gives every draw the same day. On the new stack, one after another: the unfixed file with `TEST_START_DAY=2034-08-25T09:52:29.994Z`, 119/119; the fixed file with it, 119/119; the fixed file without it, 119/119. `npm test -w @mango/db` 1449/1449, typecheck and lint clean. The full database suite was left to CI.
+
+## #214: the later-months cases book their own vehicle on fixed days (PR 223, `cea2c022aca1fe614a6b7ecac2fc4b37f8a5d4ce`, 14 Dec 2026): DONE
 
 Test-only, with a shard-weights refresh. No app code, SQL or migration. Local new stack `mw-214` (ports 56330 to 56332).
 
