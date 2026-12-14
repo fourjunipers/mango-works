@@ -11,7 +11,9 @@
  * place, one with 1,100. In each: one rental out now (from an hour ago to
  * three days ahead), one booked from day 10 to day 12, and one vehicle
  * (picked by the database, no fixed id) in repair from day 1 to day 13, so
- * busy over both. The answers are pinned exactly: with 1,100 units, a list
+ * busy over both. Beside it, a second product with one vehicle, booked from
+ * day 10 to day 12 and then put into repair: the booking count of the first
+ * product must leave it out (2, not 3). The answers are pinned exactly: with 1,100 units, a list
  * of 1,098 proves that the units past row 1,000 are there, whatever order
  * the database keeps them in.
  */
@@ -63,15 +65,22 @@ async function fixture(label: string, count: number): Promise<Fixture> {
        from generate_series(1, ${count - 1}) g;`,
     ).failed,
   ).toBe("");
-  const { error } = await shop.members.owner.db.rpc("save_product_pricing", {
-    p_product_id: bike.id,
-    p_settings: {
-      pricing_method: "per_period",
-      price_amount: 30_000,
-      price_period: "day",
-    } as never,
-  });
-  if (error) throw new Error(error.message);
+  // A second product in the same shop, with one vehicle and one booking
+  // ahead (below): the product's count must not take it in (PR 222's Fable
+  // note a). Its vehicle is then put into repair, so the swap and assign
+  // lists, which offer every active vehicle at the place, leave it out.
+  const otherBike = await vehicle(shop, 1);
+  for (const id of [bike.id, otherBike.id]) {
+    const { error } = await shop.members.owner.db.rpc("save_product_pricing", {
+      p_product_id: id,
+      p_settings: {
+        pricing_method: "per_period",
+        price_amount: 30_000,
+        price_period: "day",
+      } as never,
+    });
+    if (error) throw new Error(error.message);
+  }
   const set = await shop.members.owner.db.rpc("save_pricing_settings", {
     p_tenant_id: shop.id,
     p_settings: { deposit_mode: "none" } as never,
@@ -91,7 +100,7 @@ async function fixture(label: string, count: number): Promise<Fixture> {
     ).failed,
   ).toBe("");
 
-  const book = async (start: Date, end: Date) => {
+  const book = async (start: Date, end: Date, productId = bike.id) => {
     const answer = await bookAsStaff(
       shop.members.staff.db as unknown as StaffDb,
       shop.id,
@@ -99,7 +108,7 @@ async function fixture(label: string, count: number): Promise<Fixture> {
         channel: "walk_in",
         locationId: shop.locationId,
         customerId: await customer(shop),
-        lines: [{ productId: bike.id, start, end, quantity: 1 }],
+        lines: [{ productId, start, end, quantity: 1 }],
         idempotencyKey: randomUUID(),
       },
     );
@@ -126,6 +135,11 @@ async function fixture(label: string, count: number): Promise<Fixture> {
     new Date(now + 10 * DAY),
     new Date(now + 12 * DAY),
   );
+  await book(new Date(now + 10 * DAY), new Date(now + 12 * DAY), otherBike.id);
+  expect(
+    sql(`update platform.units set status = 'maintenance' where id = '${otherBike.units[0]}';`)
+      .failed,
+  ).toBe("");
   const unitIds = sqlValue(
     `select string_agg(id::text, ',' order by id) from platform.units where product_id = '${bike.id}';`,
   ).split(",");
@@ -212,7 +226,7 @@ describe.each([
     );
   });
 
-  it("the Moto Mangos tab counts the product's two bookings ahead", async () => {
+  it("the Moto Mangos tab counts the product's two bookings ahead, not the other product's", async () => {
     const f = of();
     state.client = f.shop.members.owner.db;
     expect(await countUpcomingBookings(f.shop.id, f.productId)).toBe(2);
