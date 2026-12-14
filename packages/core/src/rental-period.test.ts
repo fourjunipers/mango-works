@@ -625,17 +625,30 @@ describe("Swap bike: prorated difference in a season (issue 206)", () => {
     );
   });
 
-  it("a pin: leaves the unused part credited, newRemainder and Remainder as they are", () => {
-    for (const period of [january(), january({ charged: thb("2500") })]) {
+  // Issue 220 (Mark, 14 Dec 2026, option B) reverses PR 218's pin here on
+  // purpose: the old bike's season on the days left now reaches the unused
+  // part credited (each day's real price, list + season). The old bike's
+  // ฿200 season all on the days left, so ฿200 for the period too: ฿3,000 ×
+  // 1,700 ÷ 3,200 = ฿1,593.75; ฿2,500 × 1,700 ÷ 3,200 = ฿1,328.125, ฿1,328.13.
+  // newRemainder and Remainder's figures are as they were.
+  it("issue 220: the old bike's season on the days left reaches the unused part; newRemainder and Remainder's figures as they are", () => {
+    for (const [period, unused] of [
+      [january(), thb("1593.75")],
+      [january({ charged: thb("2500") }), thb("1328.13")],
+    ] as const) {
       const plain = swapAmounts(period, BIKE_B, NONE);
       const seasoned = swapAmounts(period, BIKE_B, {
         old: thb("200"),
         new: thb("150"),
+        oldPeriod: thb("200"),
       });
-      expect(seasoned.unusedCharged).toBe(plain.unusedCharged);
-      expect(seasoned.unusedCharged).toBe(unusedPart(period).unusedCharged);
+      expect(seasoned.unusedCharged).toBe(unused);
+      expect(seasoned.unusedCharged).toBe(
+        unusedPart(period, { period: thb("200"), left: thb("200") }).unusedCharged,
+      );
       expect(seasoned.newRemainder).toBe(plain.newRemainder);
-      expect(seasoned.remainder).toEqual(plain.remainder);
+      expect(seasoned.remainder.keepDiscount.newCharged).toBe(plain.remainder.keepDiscount.newCharged);
+      expect(seasoned.remainder.fullPrice.newCharged).toBe(plain.remainder.fullPrice.newCharged);
     }
   });
 
