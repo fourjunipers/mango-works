@@ -409,7 +409,9 @@ function recordedRatio(o: Record<string, unknown>): PeriodAmounts | null {
  *  - for a day after the booked period (Extend, the late charge, the
  *    dialog's later days: the default), a recorded 0% with no floor carries
  *    nothing (decision 1, Mark, 14 Dec 2026), as a ฿0 booking line does:
- *    `last` null, the day at its price;
+ *    `last` null, the day at its price; and a floor recorded at 0% carries
+ *    nothing either (Fable's fault 3 on PR 213): `floor.last` null, the
+ *    floor's product at full price;
  *  - inside the booked period (`inPeriod`: a swap's "keep the customer's
  *    discount", Fable's fault 2 on PR 213, Mark's rule of 14 Dec 2026) the
  *    same ratio again, 0% included, as #198 keeps the booking's discount for
@@ -432,7 +434,10 @@ export function laterDayRatioOf(
     const priced = f.price_before_discount !== undefined || f.charged !== undefined;
     const floorLast = priced ? recordedRatio(f) : null;
     if (priced && !floorLast) return null;
-    floor = { productId: f.product_id, last: floorLast };
+    floor = {
+      productId: f.product_id,
+      last: floorLast && floorLast.charged === ZERO && !options.inPeriod ? null : floorLast,
+    };
   }
   if (last.charged === ZERO && !floor && !options.inPeriod) return { last: null, floor: null };
   return { last, floor };
