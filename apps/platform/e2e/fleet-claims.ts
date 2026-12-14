@@ -47,8 +47,9 @@ export type Claim = { books?: readonly string[]; reads?: readonly string[] };
  * not listed claims nothing, and may name no seed bike.
  */
 export const CLAIMS: Record<string, Claim> = {
-  // Aerox for the board, NX500 for the permissions, Giorno and CB500X for
-  // the search. The Click only on New order's pickers and its Pricing tab.
+  // Aerox for the board, NX500 for the permissions, Giorno for the phone's
+  // search, CB500X for the swaps. The Click only on New order's pickers and
+  // its Pricing tab.
   "board.spec.ts": {
     books: ["Yamaha Aerox 155 (2nd Gen)", "Honda NX500", "Honda Giorno", "Honda CB500X (2022-2023)"],
     reads: ["Honda Click 160"],
