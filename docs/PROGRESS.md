@@ -38,6 +38,10 @@ Test-only, with a shard-weights refresh. No app code, SQL or migration. Local ne
 
 **No `unit_taken` risk left in the file.** The other far-ahead random-day bookings of `bike` never take days they did not book: the two "calendar days: Mon 18:00 → Tue 09:00" and "a settings change between the price and the save" cases only book, and "change dates on calendar days" shortens 25 h to 23 h. Every other booking of `bike` is at a fixed offset from now, far short of the random days (400 days or more ahead); none of them lengthens a `bike` unit's time (their swaps move to another product's unit, and Extend and the late charge after them are priced, not saved).
 
+**Also fixed here: a flake in PR 222's test.** `large-location.test.ts`, "swap, assign and the booking count", failed on `main`'s run 49270632437 (RLS [3/3]) and this PR's run 49273788668 (new stack [1/4]): `expected 411 to be 413`. The addresses carry timestamps as Postgres prints them, without trailing zeros, and the two fixtures' times come from their own `Date.now()`. The test now counts each timestamp as one placeholder before comparing; the code under test is unchanged. Forced locally (the 1,100-unit fixture's milliseconds ending in 0): red at 411 vs 413 before the fix, green after; then the file 3 times unforced on the `mw-214` stack, 10/10 each.
+
+**Open: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test runs** (PR 224's run 49258506103, and `main`'s run 49270632437, Moto Mangos new-stack job). Not fixed here.
+
 ## #220: the unused part split by each day's real price (PR 224, `a0a65878d10067b5234c4e954a97a16cf825daa8`, 14 Dec 2026): DONE
 
 Mark's rule, option B: the unused part credited for the old bike is split by list + season, each day's real price, as the Prorated difference takes the season, so the two agree. An early return whose seasons can't be priced still goes ahead at the list-only split and logs only `early_return_season_unpriced`. Fable: MERGE.
