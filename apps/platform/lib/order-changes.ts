@@ -26,6 +26,7 @@ import {
   settleSwap,
   swapAmounts,
   type LeftoverChoice,
+  type OldSeasons,
   type PeriodAmounts,
   type SwapAmounts,
   type SwapSeasons,
@@ -368,6 +369,46 @@ function priced(input: QuoteInput): Extract<Quote, { ok: true }> | BuildRefused 
     ? q
     : { ok: false, reason: "cant_be_priced", line: Number(q.unpriced[0].lineId) };
 }
+
+/** A priced line's season adjustment: its price after seasons less its list price (signed). */
+const seasonOfLine = (line: { listPrice: bigint; seasonPrice: bigint }) => line.seasonPrice - line.listPrice;
+
+/**
+ * The old bike's seasons over a billed period [start, end] and over its
+ * days left [at, end] (issue 220, Mark, 14 Dec 2026, option B): each its
+ * quote over that span on today's price rows and season rules, as a
+ * continuation from the pickup (from the pickup itself, a fresh quote), as
+ * swapFor() prices the Prorated difference's seasons. Null when either
+ * can't be priced.
+ */
+function oldSeasonsOver(
+  ctx: ChangeContext,
+  pricing: PricingInputs,
+  productId: string,
+  rentalStart: Date,
+  bounds: { start: Date; at: Date; end: Date },
+): OldSeasons | null {
+  const over = (from: Date) =>
+    priced({
+      ...quoteInputFor(pricing, [
+        {
+          id: "0",
+          productId,
+          quantity: 1,
+          span: span(ctx, from, bounds.end),
+          rentalStart: from.getTime() > rentalStart.getTime() ? rentalStart : null,
+        },
+      ]),
+      deposit: { shop: { mode: "none" as const } },
+    });
+  const whole = over(bounds.start);
+  const left = over(bounds.at);
+  if (!whole.ok || !left.ok) return null;
+  return { period: seasonOfLine(whole.lines[0]), left: seasonOfLine(left.lines[0]) };
+}
+
+/** No season (issue 220): the list-only split, an early return's fallback. */
+const NO_OLD_SEASONS: OldSeasons = { period: ZERO, left: ZERO };
 
 // ------------------------------------------------------------ return (late charge)
 
@@ -1236,7 +1277,8 @@ export type EarlyPreview = {
  * return_early()'s charge (§6.3): each billed period of the rental and its
  * extras that are out, left unused by a return at `at`, credited: a period
  * the return falls in for its unused part (earlyReturn(): charged × the
- * unused share of the list price), a period that starts after it whole.
+ * unused share of each day's real price, list + season: issue 220), a
+ * period that starts after it whole.
  */
 export async function earlyReturnFor(
   ctx: ChangeContext,
@@ -1284,6 +1326,11 @@ export async function earlyReturnFor(
     if (start.getTime() < at.getTime()) {
       const pricingRow = pricingOf(byProduct.get(l.product_id ?? ""));
       if (!pricingRow) continue;
+      // The old product's seasons on today's rules (issue 220). When they
+      // can't be priced the return still goes ahead, at today's list-only
+      // split (Mark, 14 Dec 2026, decision 3): only a code is logged.
+      const seasons = oldSeasonsOver(ctx, pricing, l.product_id!, new Date(rental.starts_at), { start, at, end });
+      if (!seasons) console.warn("early_return_season_unpriced");
       amount = earlyReturn(
         {
           rentalStart: new Date(rental.starts_at),
@@ -1297,6 +1344,7 @@ export async function earlyReturnFor(
           charged: BigInt(l.amount),
         },
         leftover,
+        seasons ?? NO_OLD_SEASONS,
       ).unusedCharged;
     }
     if (amount <= ZERO) continue;
@@ -2136,15 +2184,24 @@ export async function swapFor(
   // basis as the price it sits beside: the quote over [from, the period's
   // end], its price after seasons less its list price. The new bike's is
   // that line's own; the old bike's is priced here, from today's price rows
-  // and season rules, as unusedPart() reads its list prices (it can't fail
-  // where the period exists, which is priced from the same rows: if it ever
-  // does, the refusal, as the 1-day branch's oldPlain).
-  const seasonOf = (line: { listPrice: bigint; seasonPrice: bigint }) => line.seasonPrice - line.listPrice;
-  const seasonsOver = (newLine: { listPrice: bigint; seasonPrice: bigint }, from: Date): SwapSeasons | BuildRefused => {
+  // and season rules, as unusedPart() reads its list prices, and over the
+  // whole period from `periodStart` too (issue 220, Mark, 14 Dec 2026,
+  // option B: the unused part is split by each day's list + season, with
+  // the same days-left figure Prorated takes). It can't fail where the
+  // period exists, which is priced from the same rows: if it ever does, the
+  // refusal, as the 1-day branch's oldPlain.
+  const seasonsOver = (
+    newLine: { listPrice: bigint; seasonPrice: bigint },
+    from: Date,
+    periodStart: Date,
+  ): SwapSeasons | BuildRefused => {
     const oldOver = plainOver(out.reservation.product_id, from);
-    return oldOver.ok ? { old: seasonOf(oldOver.lines[0]), new: seasonOf(newLine) } : oldOver;
+    if (!oldOver.ok) return oldOver;
+    const oldWhole = plainOver(out.reservation.product_id, periodStart);
+    if (!oldWhole.ok) return oldWhole;
+    return { old: seasonOfLine(oldOver.lines[0]), new: seasonOfLine(newLine), oldPeriod: seasonOfLine(oldWhole.lines[0]) };
   };
-  const seasonsNow = period ? seasonsOver(plain.lines[0], at) : null;
+  const seasonsNow = period ? seasonsOver(plain.lines[0], at, period.start) : null;
   if (seasonsNow && "ok" in seasonsNow) return seasonsNow;
   const swapNow =
     period && seasonsNow ? withKept(swapAmounts(period, newPricing, seasonsNow), dayPrice(plain.lines[0]), at) : null;
@@ -2200,10 +2257,18 @@ export async function swapFor(
     if (!newPlain.ok) return newPlain;
     const newDay = newPlain.lines[0].amount;
     // Both bikes' seasons on the days the twin leaves, [from, the period's
-    // end] (issue 206), on both branches below.
+    // end] (issue 206), on both branches below, and the old bike's over the
+    // twin's whole period (issue 220: its unused part; on the 1-day branch
+    // the whole period is unused, so the share is 1 whatever the season).
     const oldPlain = plainOver(out.reservation.product_id, from);
     if (!oldPlain.ok) return oldPlain;
-    const seasons: SwapSeasons = { old: seasonOf(oldPlain.lines[0]), new: seasonOf(newPlain.lines[0]) };
+    const oldWhole = plainOver(out.reservation.product_id, twinPeriod.start);
+    if (!oldWhole.ok) return oldWhole;
+    const seasons: SwapSeasons = {
+      old: seasonOfLine(oldPlain.lines[0]),
+      new: seasonOfLine(newPlain.lines[0]),
+      oldPeriod: seasonOfLine(oldWhole.lines[0]),
+    };
     if (from === back) {
       earlier = {
         ...withKept(
