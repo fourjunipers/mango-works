@@ -450,11 +450,13 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
         expect(sql(`select count(*) from platform.audit_events where entity = 'bookings' and entity_id = '${b.orderId}' and action = 'hold_expired';`).out).toBe("1");
         // Nothing else written: the charges (ids, amounts, status) and the
         // coupon state as they were, and History has the settlement's own
-        // entry and nothing more.
+        // entries and nothing more: "expire" for the held reservations
+        // (written by the sweep or by settle_order_hold(), whichever came
+        // first) and "hold_expired" for the order, one of each.
         expect(keptRows(b.orderId)).toBe(kept);
         const after = await historyEvents(shop, b.orderId);
         expect(after.slice(0, events.length)).toEqual(events);
-        expect(after.slice(events.length).map((e) => e.event)).toEqual(["hold_expired"]);
+        expect(after.slice(events.length).map((e) => e.event).sort()).toEqual(["expire", "hold_expired"]);
       }
     }
   });
