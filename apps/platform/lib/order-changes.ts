@@ -2135,9 +2135,10 @@ export async function swapFor(
   // 14 Dec 2026: Prorated counts the season on every path), on the same
   // basis as the price it sits beside: the quote over [from, the period's
   // end], its price after seasons less its list price. The new bike's is
-  // that line's own; the old bike's is priced here, from the same price
-  // rows the period was (so it can't fail where the period exists: if it
-  // ever does, the refusal, as the 1-day branch's oldPlain).
+  // that line's own; the old bike's is priced here, from today's price rows
+  // and season rules, as unusedPart() reads its list prices (it can't fail
+  // where the period exists, which is priced from the same rows: if it ever
+  // does, the refusal, as the 1-day branch's oldPlain).
   const seasonOf = (line: { listPrice: bigint; seasonPrice: bigint }) => line.seasonPrice - line.listPrice;
   const seasonsOver = (newLine: { listPrice: bigint; seasonPrice: bigint }, from: Date): SwapSeasons | BuildRefused => {
     const oldOver = plainOver(out.reservation.product_id, from);
