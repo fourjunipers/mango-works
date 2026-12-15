@@ -12,7 +12,9 @@
  * of that month on charges that are not void: what the customer is charged
  * for it, whatever charge carries the lines.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   changeContext,
@@ -466,5 +468,247 @@ describe("a later month that prices the same: what store_charges() does with a �
     );
     expect(run.failed).toMatch(/invalid_charge/);
     expect(Number(sqlValue(`select count(*) from platform.order_charges where order_id = '${o.orderId}' and kind = 'difference';`))).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The reverse mix (Mark, 15 Dec 2026): until the next push to staging, main's
+// deploys run this app against staging's swap_rental_unit() of
+// 20261213000100. Each case sends the new app's request to that function's
+// body, loaded under a test-only name in a transaction that is rolled back:
+// it must bill right or be refused with nothing written, never be written
+// wrong.
+
+const PRIOR = fileURLToPath(
+  new URL("../../../../supabase/migrations/20261213000100_platform_billed_period_batch.sql", import.meta.url),
+);
+
+/**
+ * 20261213000100's swap_rental_unit(), as platform.swap_rental_unit_before_143.
+ * Its body is checked to be the one this PR's migration replaces (its md5).
+ * One word of one comment is changed (return_early() → "Return early"): the
+ * tests' SQL caller refuses a dollar-quoted body that reads as a call of one
+ * of the 14 price writers (packages/db/testing/sql-caller.mts).
+ */
+function priorFunction(): string {
+  const text = readFileSync(PRIOR, "utf8").replace(/\r\n/g, "\n");
+  const from = text.indexOf("create or replace function platform.swap_rental_unit(");
+  const to = text.indexOf("$function$;", from) + "$function$;".length;
+  const fn = text.slice(from, to);
+  const body = fn.slice(fn.indexOf("$function$") + "$function$".length, fn.lastIndexOf("$function$"));
+  expect(createHash("md5").update(body).digest("hex")).toBe("ee779bc21702d5631a7afe29bc92f6bd");
+  const comment = "    -- As return_early() answers it:";
+  expect(fn.split(comment)).toHaveLength(2);
+  return fn
+    .replace(comment, "    -- As Return early answers it:")
+    .replace("create or replace function platform.swap_rental_unit(", "create function platform.swap_rental_unit_before_143(");
+}
+
+type Window = { rental: string; from: string; to: string };
+
+/**
+ * The new app's request sent to the prior function as the staff member, in
+ * a transaction rolled back: its answer, how many charges it wrote, and what
+ * each window bills just before the rollback.
+ */
+function againstPrior(orderId: string, rentalId: string, request: unknown, windows: Record<string, Window>) {
+  const billedIn = (w: Window) =>
+    `(select coalesce(sum(l.amount), 0) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.rental_id = '${w.rental}' and c.status <> 'void' and l.period_start >= '${w.from}' and l.period_start < '${w.to}')`;
+  const counted = `(select count(*) from platform.order_charges where order_id = '${orderId}')`;
+  const claims = JSON.stringify({ sub: shop.members.staff.id, role: "authenticated" });
+  const run = sql(
+    [
+      "begin;",
+      priorFunction(),
+      `create temporary table before_143 on commit drop as select ${counted} as n;`,
+      `select set_config('request.jwt.claims', '${claims}', true);`,
+      `create temporary table answer_143 on commit drop as select platform.swap_rental_unit_before_143('${shop.id}', '${orderId}', '${rentalId}', $req$${JSON.stringify(request)}$req$::jsonb) as a;`,
+      `select json_build_object('answer', (select a from answer_143), 'written', ${counted} - (select n from before_143), 'swap', (select coalesce(sum(total), 0) from platform.order_charges where order_id = '${orderId}' and kind = 'swap' and status <> 'void'), 'billed', json_build_object(${Object.entries(
+        windows,
+      )
+        .map(([k, w]) => `'${k}', ${billedIn(w)}`)
+        .join(", ")}));`,
+      "rollback;",
+    ].join("\n"),
+  );
+  const last = run.out.split("\n").filter((l) => l.startsWith("{")).at(-1);
+  return {
+    failed: run.failed,
+    result: last
+      ? (JSON.parse(last) as { answer: { ok: boolean; reason?: string }; written: number; swap: number; billed: Record<string, number> })
+      : null,
+  };
+}
+
+/** The new app's swap request, built as the dialog builds it. */
+async function newRequest(orderId: string, rentalId: string, unitId: string) {
+  const built = await swapFor(await ctxOf(orderId), rentalId, nowSent(), {
+    unitId,
+    option: "remainder",
+    leftover: "credit",
+    repair: false,
+  });
+  if (!built.ok) throw new Error(`swapFor: ${JSON.stringify(built)}`);
+  return built.request;
+}
+
+/** Nothing of the call is left after the rollback. */
+function untouched(orderId: string, before: ReturnType<typeof live>) {
+  expect(live(orderId)).toEqual(before);
+}
+
+describe("the reverse mix: the new app's request against 20261213000100's swap_rental_unit()", () => {
+  for (const daysAgo of [10, 9])
+    it(`re-priced beside a paid month 2, the difference with no money (swap on day ${daysAgo + 1}): refused, charges_changed, nothing written`, async () => {
+      const { o, dear } = await repricedBesidePaidMonth(daysAgo);
+      const before = live(o.orderId);
+      const { failed, result } = againstPrior(o.orderId, o.rentalIds[0], await newRequest(o.orderId, o.rentalIds[0], dear.units[0]), {});
+      expect(failed).toBe("");
+      expect(result?.answer).toEqual({ ok: false, reason: "charges_changed" });
+      expect(result?.written).toBe(0);
+      untouched(o.orderId, before);
+    });
+
+  it("the difference with money (re-priced up, paid again): bills right, month 2 the new bike's once and month 1 the ฿330 less the swap's credit", async () => {
+    const { o, dear, months } = await repricedBesidePaidMonth(10, { raise: true });
+    const [m1, m2, end] = months;
+    const rental = o.rentalIds[0];
+    const before = live(o.orderId);
+    const { failed, result } = againstPrior(o.orderId, rental, await newRequest(o.orderId, rental, dear.units[0]), {
+      m1: { rental, from: m1, to: m2 },
+      m2: { rental, from: m2, to: end },
+    });
+    expect(failed).toBe("");
+    expect(result?.answer, JSON.stringify(result)).toMatchObject({ ok: true });
+    expect(result?.billed.m2).toBe(thb(500) * daysBetween(m2, end));
+    expect(result?.billed.m1).toBe(thb(330) * daysBetween(m1, m2) + (result?.swap ?? NaN));
+    untouched(o.orderId, before);
+  });
+
+  it("75 days, only the booking charge paid, re-priced (one difference with no money): refused, charges_changed, nothing written", async () => {
+    const old = await bikeAt(300);
+    const dear = await bikeAt(500);
+    const start = minutes(-60 - 10 * 24 * 60);
+    const o = await book([{ product: old.id, start, end: new Date(start.getTime() + 75 * DAY) }]);
+    await pay(o.orderId, live(o.orderId)[0].total);
+    await price(old.id, thb(270));
+    await reprice(o.orderId);
+    await pickUp(o.orderId);
+    const before = live(o.orderId);
+    const { failed, result } = againstPrior(o.orderId, o.rentalIds[0], await newRequest(o.orderId, o.rentalIds[0], dear.units[0]), {});
+    expect(failed).toBe("");
+    expect(result?.answer).toEqual({ ok: false, reason: "charges_changed" });
+    expect(result?.written).toBe(0);
+    untouched(o.orderId, before);
+  });
+
+  it("a second swap after a paid month 2: refused, charges_changed, nothing written", async () => {
+    const old = await bikeAt(300);
+    const dear = await bikeAt(500);
+    const mid = await bikeAt(400);
+    const start = minutes(-60 - 10 * 24 * 60);
+    const o = await book([{ product: old.id, start, end: new Date(start.getTime() + 45 * DAY) }]);
+    const rental = o.rentalIds[0];
+    await payAll(o.orderId);
+    await pickUp(o.orderId);
+    const first = await swap(o.orderId, rental, dear.units[0]);
+    expect(first.answer, JSON.stringify(first.answer)).toMatchObject({ ok: true });
+    const before = live(o.orderId);
+    const { failed, result } = againstPrior(o.orderId, rental, await newRequest(o.orderId, rental, mid.units[0]), {});
+    expect(failed).toBe("");
+    expect(result?.answer).toEqual({ ok: false, reason: "charges_changed" });
+    expect(result?.written).toBe(0);
+    untouched(o.orderId, before);
+  });
+
+  for (const withMoney of [false, true])
+    it(`two vehicles with a helmet each, re-priced together, the difference ${withMoney ? "with money (re-priced up, paid again): bills right, the second vehicle and its helmet untouched" : "with no money: refused, charges_changed, nothing written"}`, async () => {
+      const a = await bikeAt(300);
+      const b = await bikeAt(600);
+      const helmetA = await helmetAt(50);
+      const helmetB = await helmetAt(40);
+      const dear = await bikeAt(500);
+      const start = minutes(-60 - 10 * 24 * 60);
+      const end = new Date(start.getTime() + 45 * DAY);
+      const o = await book([
+        { product: a.id, start, end },
+        { product: helmetA, start, end, parent: 0 },
+        { product: b.id, start, end },
+        { product: helmetB, start, end, parent: 2 },
+      ]);
+      await payAll(o.orderId);
+      // 10% up (then paid again: money on the difference) or 10% down.
+      const [pa, pb, pha, phb] = withMoney ? [330, 660, 55, 44] : [270, 540, 45, 36];
+      await price(a.id, thb(pa));
+      await price(b.id, thb(pb));
+      await price(helmetA, thb(pha));
+      await price(helmetB, thb(phb));
+      await reprice(o.orderId);
+      if (withMoney) await payAll(o.orderId);
+      await pickUp(o.orderId);
+      const ctx = await ctxOf(o.orderId);
+      const rentalOf = (productId: string) => ctx.rentals.find((r) => r.product_id === productId)!.id;
+      const [rA, rHA, rB, rHB] = [rentalOf(a.id), rentalOf(helmetA), rentalOf(b.id), rentalOf(helmetB)];
+      const [m1, m2, last] = monthsOf(rA);
+      const before = live(o.orderId);
+      const { failed, result } = againstPrior(o.orderId, rA, await newRequest(o.orderId, rA, dear.units[0]), {
+        a2: { rental: rA, from: m2, to: last },
+        ha2: { rental: rHA, from: m2, to: last },
+        b: { rental: rB, from: m1, to: last },
+        hb: { rental: rHB, from: m1, to: last },
+      });
+      expect(failed).toBe("");
+      if (!withMoney) {
+        expect(result?.answer).toEqual({ ok: false, reason: "charges_changed" });
+        expect(result?.written).toBe(0);
+      } else {
+        expect(result?.answer, JSON.stringify(result)).toMatchObject({ ok: true });
+        expect(result?.billed.a2).toBe(thb(500) * daysBetween(m2, last));
+        expect(result?.billed.ha2).toBe(thb(55) * daysBetween(m2, last));
+        expect(result?.billed.b).toBe(thb(660) * 45);
+        expect(result?.billed.hb).toBe(thb(44) * 45);
+      }
+      untouched(o.orderId, before);
+    });
+
+  for (const paid of [false, true])
+    it(`an ordinary swap of a 45-day rental (month 2 ${paid ? "paid" : "unpaid"}): bills right, month 2 the new bike's once`, async () => {
+      const old = await bikeAt(300);
+      const dear = await bikeAt(500);
+      const start = minutes(-60 - 10 * 24 * 60);
+      const o = await book([{ product: old.id, start, end: new Date(start.getTime() + 45 * DAY) }]);
+      const rental = o.rentalIds[0];
+      if (paid) await payAll(o.orderId);
+      await pickUp(o.orderId);
+      const [m1, m2, end] = monthsOf(rental);
+      const before = live(o.orderId);
+      const { failed, result } = againstPrior(o.orderId, rental, await newRequest(o.orderId, rental, dear.units[0]), {
+        m1: { rental, from: m1, to: m2 },
+        m2: { rental, from: m2, to: end },
+      });
+      expect(failed).toBe("");
+      expect(result?.answer, JSON.stringify(result)).toMatchObject({ ok: true });
+      expect(result?.billed.m2).toBe(thb(500) * daysBetween(m2, end));
+      expect(result?.billed.m1).toBe(thb(300) * daysBetween(m1, m2) + (result?.swap ?? NaN));
+      untouched(o.orderId, before);
+    });
+
+  it("a vehicle priced by the month, re-priced beside a paid month 2 (the difference with no money): refused, charges_changed, nothing written", async () => {
+    const old = await vehicle(shop, 1);
+    const dear = await vehicle(shop, 1);
+    await price(old.id, thb(9_000), "month");
+    await price(dear.id, thb(15_000), "month");
+    const start = minutes(-60 - 10 * 24 * 60);
+    const o = await book([{ product: old.id, start, end: new Date(start.getTime() + 45 * DAY) }]);
+    await payAll(o.orderId);
+    await price(old.id, thb(8_100), "month");
+    await reprice(o.orderId);
+    await pickUp(o.orderId);
+    const before = live(o.orderId);
+    const { failed, result } = againstPrior(o.orderId, o.rentalIds[0], await newRequest(o.orderId, o.rentalIds[0], dear.units[0]), {});
+    expect(failed).toBe("");
+    expect(result?.answer).toEqual({ ok: false, reason: "charges_changed" });
+    expect(result?.written).toBe(0);
+    untouched(o.orderId, before);
   });
 });
