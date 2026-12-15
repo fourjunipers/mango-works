@@ -13,7 +13,7 @@ import {
 } from "./price-change-carry";
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { rentalDays, type FullChargeRules } from "@mango/core/rental-days";
-import { rulesFromStored } from "@mango/booking/charge-rules";
+import { rulesFromStored, storedRules } from "@mango/booking/charge-rules";
 import { spreadPriceChange } from "@mango/core/price-change";
 import { couponDiscountId, returningCustomerDiscount } from "@mango/core/discounts";
 import {
@@ -1435,6 +1435,8 @@ export async function earlyReturnFor(
     taxInclusive: pricing.settings?.tax_inclusive ?? true,
     leftover,
     credits,
+    // The order's own rules (orders.charge_rules), as store_charges() checks them (issue 252).
+    chargeRules: storedRules(ctx.rules),
     inputs: {
       returned_at: at.toISOString(),
       credits: credits.map((c) => ({

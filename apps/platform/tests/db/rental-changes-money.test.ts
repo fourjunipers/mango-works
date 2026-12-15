@@ -233,6 +233,8 @@ describe.each([
               taxRateBp: null,
             },
           ],
+          // The order's rules: this shop's, the default (issue 252).
+          chargeRules: { version: 1, day_counting: "periods_24h", grace_minutes: 0, late_hourly: false },
         });
         expect(stored(charge, "early_return"), JSON.stringify(charge)).toBe("");
       }

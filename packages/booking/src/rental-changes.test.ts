@@ -18,6 +18,13 @@ import {
 } from "./rental-changes";
 
 const BANGKOK = "Asia/Bangkok";
+/** The default rules in the stored form (an early return carries the order's: issue 252). */
+const DEFAULT_STORED = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
 const at = (date: string) => new Date(`${date}T10:00:00+07:00`);
 const thb = (baht: number) => BigInt(baht * 100);
 
@@ -288,6 +295,7 @@ describe.each([
       taxInclusive,
       leftover: "refund",
       credits,
+      chargeRules: DEFAULT_STORED,
     });
     linesAddUp(charge);
     expect(
@@ -303,6 +311,7 @@ describe.each([
       taxInclusive,
       leftover: "no_charge",
       credits,
+      chargeRules: DEFAULT_STORED,
     });
     expect([none.total, none.lines.length]).toEqual(["0", 0]);
   });
