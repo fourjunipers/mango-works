@@ -746,7 +746,10 @@ export function lateOverrideOf(change: LateChange, currency: string): LateOverri
 
 /**
  * The Return dialog's "Change the late charge", as its Confirm sends it:
- * null while the waiver is ticked or there is nothing to pay.
+ * null while the waiver is ticked or there is nothing to pay, and while the
+ * preview is not late (issue 253 c, Mark, 15 Dec 2026): a time picked
+ * before the booked end returns on time, as with the box off, and the
+ * amount typed stays in the form for a late time picked again.
  */
 export function returnLateOverride(input: {
   late: { late: boolean; amount: number | null } | undefined;
@@ -755,6 +758,6 @@ export function returnLateOverride(input: {
   change: LateChange;
   currency: string;
 }): LateOverride | null | "bad" {
-  if (input.waiving || input.nothingToPay) return null;
+  if (input.late?.late !== true || input.waiving || input.nothingToPay) return null;
   return lateOverrideOf(input.change, input.currency);
 }
