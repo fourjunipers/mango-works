@@ -49,6 +49,14 @@ import {
   swapUnit,
 } from "./rental-changes";
 
+/** The order's charge rules the differences carry: the default rules (issue 252). */
+const ORDER_RULES = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
+
 let shop: TestTenant;
 const day = (n: number) => minutes(n * 24 * 60);
 const staff = () => shop.members.staff.db;
@@ -654,6 +662,7 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
       })),
       rentalIndex: () => 0,
       pricedAt: new Date().toISOString(),
+      chargeRules: ORDER_RULES,
     });
   }
 

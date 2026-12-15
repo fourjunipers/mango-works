@@ -39,6 +39,14 @@ import { brokenInvariants } from "./ledger";
 import { minutes, vehicle } from "./order-status";
 import { orderViewFrom } from "@/lib/order-view-read";
 
+/** The order's charge rules the differences carry: the default rules (issue 252). */
+const ORDER_RULES = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
+
 let shop: TestTenant;
 beforeAll(async () => {
   shop = await createTenant("rental-money");
@@ -281,6 +289,7 @@ describe.each([
         lateChargeOf(snap(lateQuote(60)), () => 0),
         () => 0,
         new Date().toISOString(),
+        ORDER_RULES,
       );
       expect(up).not.toBeNull();
       expect(stored(up, "difference"), JSON.stringify(up)).toBe("");
@@ -289,6 +298,7 @@ describe.each([
         null,
         () => 0,
         new Date().toISOString(),
+        ORDER_RULES,
       );
       expect(BigInt(off!.total)).toBe(-BigInt(first.total));
       expect(stored(off, "difference"), JSON.stringify(off)).toBe("");

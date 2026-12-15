@@ -277,6 +277,8 @@ export function laterPeriodsOf(
   periods: Array<{ old: StoredCharge; next: RentalChargeRequest }>,
   rentalIndex: (rentalId: string) => number,
   pricedAt: string,
+  /** The order's charge rules (orders.charge_rules), for the differences. */
+  chargeRules: StoredChargeRules,
 ): {
   replace: { charge_id: string; allocated: string }[];
   charges: SentCharge[];
@@ -293,6 +295,7 @@ export function laterPeriodsOf(
       next as unknown as SentCharge,
       rentalIndex,
       pricedAt,
+      chargeRules,
     );
     replace.push(...edit.replace);
     charges.push(...edit.charges);
@@ -332,6 +335,8 @@ export function laterMonthsOf(input: {
   months: readonly { start: string; end: string; next: RentalChargeRequest }[];
   rentalIndex: (rentalId: string) => number;
   pricedAt: string;
+  /** The order's charge rules (orders.charge_rules), for the differences. */
+  chargeRules: StoredChargeRules;
 }): {
   replace: { charge_id: string; allocated: string }[];
   charges: SentCharge[];
@@ -382,6 +387,7 @@ export function laterMonthsOf(input: {
         [...new Set(taken[m].map((t) => t.id))],
         input.rentalIndex,
         input.pricedAt,
+        input.chargeRules,
       ),
     );
   });
@@ -432,6 +438,8 @@ export function lateDifferenceOf(
   next: RentalChargeRequest | null,
   rentalIndex: (rentalId: string) => number,
   pricedAt: string,
+  /** The order's charge rules (orders.charge_rules), for the difference. */
+  chargeRules: StoredChargeRules,
 ): SentCharge | null {
   // Every charge of the return counts, money on it or not: editCharges()
   // works a difference from the charges it keeps, so each is passed as kept.
@@ -441,6 +449,7 @@ export function lateDifferenceOf(
     next as unknown as SentCharge | null,
     rentalIndex,
     pricedAt,
+    chargeRules,
   );
   if (edit.charges.length > 1)
     throw new RangeError("A late charge's difference is one charge");

@@ -23,6 +23,14 @@ import {
   returnRequest,
 } from "./order-change-rules";
 
+/** The order's charge rules the differences carry: the default rules (issue 252). */
+const ORDER_RULES = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
+
 const BANGKOK = "Asia/Bangkok";
 const thb = (baht: number) => BigInt(Math.round(baht * 100));
 const start = new Date("2027-11-01T03:00:00Z");
@@ -190,14 +198,14 @@ describe("a paid re-price is compared against the charges as stored", () => {
           tax_amount: l.tax_amount,
         })),
       }));
-      const edit = editCharges(stored, mergedCharge(planned), (id) => Number(id.slice(1)), "2027-10-21T03:00:00Z");
+      const edit = editCharges(stored, mergedCharge(planned), (id) => Number(id.slice(1)), "2027-10-21T03:00:00Z", ORDER_RULES);
       expect(edit.charges).toEqual([]);
       // What the code did before: one quote of the whole booking.
       const whole = bookingChargeOf(
         snapshotQuote({ ...r.quote, discounts: p.decision.discounts }, ctx),
         (id) => Number(id),
       );
-      const before = editCharges(stored, whole as never, (id) => Number(id.slice(1)), "2027-10-21T03:00:00Z");
+      const before = editCharges(stored, whole as never, (id) => Number(id.slice(1)), "2027-10-21T03:00:00Z", ORDER_RULES);
       if (before.charges.length > 0) strays++;
     });
   it("one quote of the whole booking left a stray difference in at least one case (the review's 0.01)", () => {
