@@ -77,15 +77,20 @@ test("R-B: a swap whose new bike's price changed after the preview is refused to
   const sheet = await rentalAction(page, "Swap vehicle");
   await sheet.getByRole("radio", { name: new RegExp(to.plates[0]) }).check();
   const preview = sheet.getByTestId("swap-preview");
-  await expect(preview).toBeVisible();
+  // The swap charge's row: two days left at ฿500 less ฿600 unused is ฿400.
+  const charge = preview.locator("div").filter({ hasText: /^Swap charge/ });
+  await expect(charge).toContainText(/\b400\b/);
   const first = await pricedAtOf(preview);
   await reprice(to, 600);
   await sheet.getByTestId("swap-confirm").click();
   await expect(sheet.getByRole("alert")).toContainText(/The price changed after it was shown/);
   expect((await recorded(o.orderId)).swappedAt).toBeNull();
-  // The dialog prices again (a new P) and shows the new figures.
-  await expect(preview).not.toHaveAttribute("data-priced-at", first.toISOString());
+  // The dialog prices again and shows the new figures: two days at ฿600
+  // less ฿600 unused is ฿600. Its P may equal the first: within 30 s of the
+  // pickup, nowFor() places P just after the pickup on both previews.
+  await expect(charge).toContainText(/\b600\b/);
   const second = await pricedAtOf(preview);
+  expect(second.getTime()).toBeGreaterThanOrEqual(first.getTime());
   await sheet.getByTestId("swap-confirm").click();
   await expect(sheet).toBeHidden();
   const after = await recorded(o.orderId);
