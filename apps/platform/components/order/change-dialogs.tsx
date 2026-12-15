@@ -679,8 +679,16 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
                   {
                     pricedAs: preview.value!.pricedAs,
                     late: late.late,
+                    // The late charge computed (the "was" beside an amount typed).
                     amount: late.amount,
                     freeBooking: late.freeBooking === true,
+                    // Staff's own amount as shown: with VAT when VAT is added.
+                    typed:
+                      override === null || override === "bad"
+                        ? null
+                        : typed !== null && late.taxAdded
+                          ? (withTaxPreview.value?.preview.amount ?? null)
+                          : override.amount,
                   },
                 ),
               () => setRound((n) => n + 1),

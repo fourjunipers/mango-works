@@ -283,8 +283,20 @@ export async function confirmChangeLate(
  * still the preview's and the window still applies.
  */
 
-/** How the Return dialog's late charge looked: late or not, its amount (null: not late), and whether a free booking carried it. */
-export type ShownReturn = { pricedAs: PricedAs; late: boolean; amount: number | null; freeBooking: boolean };
+/**
+ * How the Return dialog's late charge looked: late or not, the late charge
+ * computed (null: not late), whether a free booking carried it, and with
+ * staff's own amount ("Change the late charge") what that came to as shown
+ * (with VAT when VAT is added; ฿0 is a waiver). `typed` is null or left out
+ * without one.
+ */
+export type ShownReturn = {
+  pricedAs: PricedAs;
+  late: boolean;
+  amount: number | null;
+  freeBooking: boolean;
+  typed?: number | null;
+};
 
 /** How Return early looked: the credit for the unused part, and the difference beside a staff price change (null: none). */
 export type ShownEarly = { pricedAs: PricedAs; credit: number; difference: number | null };
@@ -316,14 +328,24 @@ export async function confirmReturn(
 ): Promise<Confirmed> {
   const stale = priceTimeRefusal(pricedAt);
   if (stale) return notSent(stale);
+  // With staff's own amount, the figure it came to must have been shown.
+  const typed = shown.typed ?? null;
+  if (override ? typed === null : typed !== null) return notSent("invalid_request");
   const asNow = asked === "now";
   const at = asNow ? pricedAt : asked;
-  const built = await lateChargeFor({ ...ctx, now: pricedAt }, rentalId, at, override);
+  const priced = { ...ctx, now: pricedAt };
+  // The late charge as computed (the dialog's main preview, the "was" beside
+  // an amount typed), then with staff's own amount: each priced again at P
+  // and compared with what was shown (review of PR 249; PR 244's D1).
+  const computed = await lateChargeFor(priced, rentalId, at);
+  if (!computed.ok) return { sent: false, answer: computed };
+  const built = override ? await lateChargeFor(priced, rentalId, at, override) : computed;
   if (!built.ok) return { sent: false, answer: built };
   if (pricedAsOf(ctx) !== shown.pricedAs) return notSent("status_changed");
-  const p = built.preview;
+  const p = computed.preview;
   if (p.late !== shown.late || p.amount !== shown.amount || (p.freeBooking === true) !== shown.freeBooking)
     return notSent("total_changed");
+  if (override && built.preview.amount !== typed) return notSent("total_changed");
   const answer = await send("return_rental", {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,

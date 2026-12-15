@@ -196,7 +196,10 @@ function returnShownOf(shown: unknown): ShownReturn | null {
   const pricedAs = shownAsOf(f.pricedAs);
   if (!pricedAs || typeof f.late !== "boolean" || typeof f.freeBooking !== "boolean") return null;
   if (f.amount !== null && !isFigure(f.amount)) return null;
-  return { pricedAs, late: f.late, amount: f.amount, freeBooking: f.freeBooking };
+  // With staff's own late charge: what it came to as shown (absent: none).
+  const typed = f.typed ?? null;
+  if (typed !== null && !isFigure(typed)) return null;
+  return { pricedAs, late: f.late, amount: f.amount, freeBooking: f.freeBooking, typed };
 }
 
 function earlyShownOf(shown: unknown): ShownEarly | null {
