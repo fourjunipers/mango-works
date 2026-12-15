@@ -31,9 +31,20 @@ import {
   type PriceChoice,
   type Repriced,
 } from "@/lib/order-changes";
-import { confirmCoupon, confirmDates, type ConfirmSend } from "@/lib/order-edit-confirm";
+import {
+  confirmCoupon,
+  confirmDates,
+  type ConfirmSend,
+} from "@/lib/order-edit-confirm";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
-import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type TestTenant } from "./helpers";
+import {
+  createTenant,
+  deleteTenant,
+  GATE_TIMEOUTS,
+  sql,
+  sqlValue,
+  type TestTenant,
+} from "./helpers";
 import { customer, minutes, vehicle } from "./order-status";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
@@ -78,7 +89,8 @@ const week = (n = 1) => {
 /** Day `d` of week `n`, 10:00 Bangkok. */
 const day = (n: number, d: number) => new Date(W0 + (7 * n + d) * DAY);
 /** Bangkok's calendar date of a time. */
-const dateOf = (t: Date) => new Date(t.getTime() + BANGKOK).toISOString().slice(0, 10);
+const dateOf = (t: Date) =>
+  new Date(t.getTime() + BANGKOK).toISOString().slice(0, 10);
 /** The same wall time `months` calendar months on (Bangkok has no daylight saving). */
 const monthsOn = (t: Date, months: number) => {
   const x = new Date(t.getTime());
@@ -98,8 +110,15 @@ const owner = () => shop.members.owner.db;
 
 type Answer = { ok: boolean; reason?: string } & Record<string, unknown>;
 
-async function call(fn: string, args: Record<string, unknown>, db = staff()): Promise<Answer> {
-  const { data, error } = await db.rpc(fn as never, { p_tenant_id: shop.id, ...args } as never);
+async function call(
+  fn: string,
+  args: Record<string, unknown>,
+  db = staff(),
+): Promise<Answer> {
+  const { data, error } = await db.rpc(
+    fn as never,
+    { p_tenant_id: shop.id, ...args } as never,
+  );
   if (error) throw new Error(`${fn}: ${error.code} ${error.message}`);
   return data as unknown as Answer;
 }
@@ -129,9 +148,17 @@ async function priced(productId: string, settings: Record<string, unknown>) {
   if (error) throw new Error(error.message);
 }
 const perDay = (productId: string, baht: number) =>
-  priced(productId, { pricing_method: "per_period", price_amount: thb(baht), price_period: "day" });
+  priced(productId, {
+    pricing_method: "per_period",
+    price_amount: thb(baht),
+    price_period: "day",
+  });
 const perMonth = (productId: string, baht: number) =>
-  priced(productId, { pricing_method: "per_period", price_amount: thb(baht), price_period: "month" });
+  priced(productId, {
+    pricing_method: "per_period",
+    price_amount: thb(baht),
+    price_period: "month",
+  });
 
 /** A one-bike vehicle (or `units` bikes) of its own at ฿300 a day. */
 async function ownBike(units = 1) {
@@ -141,7 +168,12 @@ async function ownBike(units = 1) {
 }
 
 /** A season of `bp` on one product over Bangkok dates `from` to `to`. */
-async function seasonOn(productId: string, bp: number, from: string, to: string) {
+async function seasonOn(
+  productId: string,
+  bp: number,
+  from: string,
+  to: string,
+) {
   const { error } = await owner().rpc("save_price_rule", {
     p_tenant_id: shop.id,
     p_rule: {
@@ -177,7 +209,10 @@ async function fixedOff(shape: CouponShape) {
 }
 
 /** The coupon's amount changed by the owner (Settings › Coupons). */
-async function couponNowOff(coupon: { code: string; id: string }, amount: number) {
+async function couponNowOff(
+  coupon: { code: string; id: string },
+  amount: number,
+) {
   const { error } = await owner().rpc("save_coupon", {
     p_tenant_id: shop.id,
     p_coupon: {
@@ -201,13 +236,24 @@ async function returnedOnce(who: string) {
     channel: "walk_in",
     locationId: shop.locationId,
     customerId: who,
-    lines: [{ productId: own, quantity: 1, start: minutes(-24 * 60), end: minutes(120) }],
+    lines: [
+      {
+        productId: own,
+        quantity: 1,
+        start: minutes(-24 * 60),
+        end: minutes(120),
+      },
+    ],
     idempotencyKey: randomUUID(),
   });
   if (!past.ok) throw new Error(`past: ${JSON.stringify(past)}`);
   const picked = await call("pick_up", { p_order_id: past.booking_id });
-  expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({ ok: true });
-  sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${past.booking_id}';`);
+  expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({
+    ok: true,
+  });
+  sql(
+    `update platform.rentals set picked_up_at = starts_at where order_id = '${past.booking_id}';`,
+  );
   const back = await call("return_rental", {
     p_order_id: past.booking_id,
     p_rental_id: past.lines[0].rental_ids[0],
@@ -216,7 +262,14 @@ async function returnedOnce(who: string) {
   expect(back, `return ${JSON.stringify(back)}`).toMatchObject({ ok: true });
 }
 
-type Made = { orderId: string; rentalIds: string[]; start: Date; end: Date; who: string; product: string };
+type Made = {
+  orderId: string;
+  rentalIds: string[];
+  start: Date;
+  end: Date;
+  who: string;
+  product: string;
+};
 
 /**
  * An order for a new customer (no completed rental): `bikes` bikes from
@@ -231,9 +284,14 @@ async function made(options: {
   bikes?: number;
   product?: string;
   priceChange?: number;
+  /** A coupon on the order from the start (booked: reserved at once, with its use). */
+  couponCode?: string;
 }): Promise<Made> {
   const bikes = options.bikes ?? 1;
-  const [product, who] = await Promise.all([options.product ?? ownBike(bikes), customer(shop)]);
+  const [product, who] = await Promise.all([
+    options.product ?? ownBike(bikes),
+    customer(shop),
+  ]);
   const lines = Array.from({ length: bikes }, () => ({
     productId: product,
     quantity: 1,
@@ -241,37 +299,69 @@ async function made(options: {
     end: options.end,
   }));
   const saved =
-    options.priceChange !== undefined
-      ? await bookAsStaff(owner() as unknown as StaffDb, shop.id, {
+    options.couponCode !== undefined
+      ? await bookAsStaff(staff() as unknown as StaffDb, shop.id, {
           channel: "walk_in",
           locationId: shop.locationId,
           customerId: who,
+          couponCode: options.couponCode,
+          ...(options.status === "draft" ? { draft: true } : {}),
           lines,
-          priceChanges: [{ line: 0, amount: BigInt(options.priceChange), reason: "Regular" }],
           idempotencyKey: randomUUID(),
         })
-      : await bookAsStaff(staff() as unknown as StaffDb, shop.id, {
-          channel: "walk_in",
-          locationId: shop.locationId,
-          customerId: who,
-          draft: true,
-          lines,
-          idempotencyKey: randomUUID(),
-        });
+      : options.priceChange !== undefined
+        ? await bookAsStaff(owner() as unknown as StaffDb, shop.id, {
+            channel: "walk_in",
+            locationId: shop.locationId,
+            customerId: who,
+            lines,
+            priceChanges: [
+              {
+                line: 0,
+                amount: BigInt(options.priceChange),
+                reason: "Regular",
+              },
+            ],
+            idempotencyKey: randomUUID(),
+          })
+        : await bookAsStaff(staff() as unknown as StaffDb, shop.id, {
+            channel: "walk_in",
+            locationId: shop.locationId,
+            customerId: who,
+            draft: true,
+            lines,
+            idempotencyKey: randomUUID(),
+          });
   if (!saved.ok) throw new Error(`book: ${JSON.stringify(saved)}`);
   const orderId = saved.booking_id;
-  if (options.status === "booked" && options.priceChange === undefined) {
+  if (
+    options.status === "booked" &&
+    options.priceChange === undefined &&
+    options.couponCode === undefined
+  ) {
     const reserved = await call("reserve_order", { p_order_id: orderId });
-    expect(reserved, `reserve ${JSON.stringify(reserved)}`).toMatchObject({ ok: true });
+    expect(reserved, `reserve ${JSON.stringify(reserved)}`).toMatchObject({
+      ok: true,
+    });
   }
   const rentalIds = sqlValue(
     `select string_agg(id::text, ',' order by position) from platform.rentals where order_id = '${orderId}';`,
   ).split(",");
-  return { orderId, rentalIds, start: options.start, end: options.end, who, product };
+  return {
+    orderId,
+    rentalIds,
+    start: options.start,
+    end: options.end,
+    who,
+    product,
+  };
 }
 
 /** Two days from day `d` of week `n`. */
-const twoDays = (n: number, d: number) => ({ start: day(n, d), end: day(n, d + 2) });
+const twoDays = (n: number, d: number) => ({
+  start: day(n, d),
+  end: day(n, d + 2),
+});
 
 /** What the order's open charges come to. */
 const orderTotal = (orderId: string) =>
@@ -309,22 +399,47 @@ function written(orderId: string): string {
 type Dates = Map<string, { start: Date; end: Date }>;
 
 /** The first rental's new dates. */
-const datesOf = (o: Made, start: Date, end: Date): Dates => new Map([[o.rentalIds[0], { start, end }]]);
+const datesOf = (o: Made, start: Date, end: Date): Dates =>
+  new Map([[o.rentalIds[0], { start, end }]]);
 const choiceOf = (o: Made, choice?: PriceChoice) =>
   new Map<string, PriceChoice>(choice ? [[o.rentalIds[0], choice]] : []);
 
 /** What the Change dates dialog shows: previewChangeDates()'s re-price. */
-async function previewDates(o: Made, dates: Dates, choice?: PriceChoice, db = staff()) {
-  const b = await repriceBooking(await ctxOf(o.orderId, db), { dates, priceChoice: choiceOf(o, choice) });
+async function previewDates(
+  o: Made,
+  dates: Dates,
+  choice?: PriceChoice,
+  db = staff(),
+) {
+  const b = await repriceBooking(await ctxOf(o.orderId, db), {
+    dates,
+    priceChoice: choiceOf(o, choice),
+  });
   if (!b.ok) throw new Error(JSON.stringify(b));
   return b.repriced;
 }
 /** The figures the dates dialog shows and sends back on Confirm. */
-const shownDates = (r: Repriced) => ({ pricedAs: r.pricedAs, total: r.total, was: r.was });
+const shownDates = (r: Repriced) => ({
+  pricedAs: r.pricedAs,
+  total: r.total,
+  was: r.was,
+});
 
 /** Confirm on the Change dates dialog: changeDates() after its checks of what was sent. */
-async function confirmShownDates(o: Made, dates: Dates, shown: Repriced, choice?: PriceChoice, db = staff()) {
-  return confirmDates(await ctxOf(o.orderId, db), dates, choiceOf(o, choice), shownDates(shown), send(db));
+async function confirmShownDates(
+  o: Made,
+  dates: Dates,
+  shown: Repriced,
+  choice?: PriceChoice,
+  db = staff(),
+) {
+  return confirmDates(
+    await ctxOf(o.orderId, db),
+    dates,
+    choiceOf(o, choice),
+    shownDates(shown),
+    send(db),
+  );
 }
 
 /** What the coupon dialog shows: previewCoupon()'s re-price. */
@@ -342,7 +457,12 @@ const shownCoupon = (r: Repriced) => ({
   applied: Boolean(r.coupon),
 });
 
-async function confirmShownCoupon(o: Made, code: string, shown: Repriced, at?: Date) {
+async function confirmShownCoupon(
+  o: Made,
+  code: string,
+  shown: Repriced,
+  at?: Date,
+) {
   const ctx = await ctxOf(o.orderId);
   if (at) ctx.now = at;
   return confirmCoupon(ctx, code, shownCoupon(shown), send());
@@ -365,9 +485,16 @@ async function refusedUnwritten(
   });
   expect(written(o.orderId)).toBe(before.rows);
 }
-const seen = (o: Made) => ({ rows: written(o.orderId), total: orderTotal(o.orderId) });
+const seen = (o: Made) => ({
+  rows: written(o.orderId),
+  total: orderTotal(o.orderId),
+});
 
-function landed(o: Made, confirmed: Awaited<ReturnType<typeof confirmDates>>, total: number) {
+function landed(
+  o: Made,
+  confirmed: Awaited<ReturnType<typeof confirmDates>>,
+  total: number,
+) {
   expect({ confirmed, total: orderTotal(o.orderId) }).toEqual({
     confirmed: { sent: true, answer: expect.objectContaining({ ok: true }) },
     total,
@@ -388,7 +515,11 @@ describe("Change dates: Confirm commits only the total it showed", () => {
       const o = await made({ ...twoDays(n, t.d), status: "draft" });
       const dates = datesOf(o, o.start, day(n, t.d + 3));
       const shown = await previewDates(o, dates);
-      expect([shown.was, shown.total, shown.pricedAs]).toEqual([thb(600), thb(900), "draft"]);
+      expect([shown.was, shown.total, shown.pricedAs]).toEqual([
+        thb(600),
+        thb(900),
+        "draft",
+      ]);
       await returnedOnce(o.who);
       await refusedUnwritten(o, () => confirmShownDates(o, dates, shown));
 
@@ -425,7 +556,11 @@ describe("Change dates: Confirm commits only the total it showed", () => {
       const o = await made({ ...twoDays(n, t.d), status: "booked" });
       const dates = datesOf(o, o.start, day(n, t.d + 3));
       const shown = await previewDates(o, dates);
-      expect([shown.was, shown.total, shown.pricedAs]).toEqual([thb(600), thb(900), "booked"]);
+      expect([shown.was, shown.total, shown.pricedAs]).toEqual([
+        thb(600),
+        thb(900),
+        "booked",
+      ]);
       await perDay(o.product, 350);
       await refusedUnwritten(o, () => confirmShownDates(o, dates, shown));
       const again = await previewDates(o, dates);
@@ -479,7 +614,12 @@ describe("Change dates: Confirm commits only the total it showed", () => {
       const bike = (await vehicle(shop, 1)).id;
       await perMonth(bike, 6000);
       const start = day(n, t.d);
-      const o = await made({ start, end: monthsOn(start, 1), status: "booked", product: bike });
+      const o = await made({
+        start,
+        end: monthsOn(start, 1),
+        status: "booked",
+        product: bike,
+      });
       expect(orderTotal(o.orderId)).toBe(thb(6000));
       const dates = datesOf(o, start, monthsOn(start, 2));
       const shown = await previewDates(o, dates);
@@ -505,31 +645,60 @@ describe("Change dates: Confirm commits only the total it showed", () => {
   // commits when nothing else changed; each is refused when the list price
   // moves to ฿350 (keep ฿525, recalculate ฿700).
   for (const choice of ["keep", "recalculate"] as const) {
-    const figures = choice === "keep" ? { shown: 450, moved: 525 } : { shown: 600, moved: 700 };
+    const figures =
+      choice === "keep"
+        ? { shown: 450, moved: 525 }
+        : { shown: 600, moved: 700 };
     for (const t of twins) {
       const n = week();
       it(`special price, ${choice}: 3 days at ฿675 (the owner's 25% off) made 2 days, shown ฿${figures.shown} with "${choice}"; Confirm with that choice commits ฿${figures.shown}${t.label}`, async () => {
-        const o = await made({ start: day(n, t.d), end: day(n, t.d + 3), status: "booked", priceChange: thb(675) });
+        const o = await made({
+          start: day(n, t.d),
+          end: day(n, t.d + 3),
+          status: "booked",
+          priceChange: thb(675),
+        });
         expect(orderTotal(o.orderId)).toBe(thb(675));
         const dates = datesOf(o, o.start, day(n, t.d + 2));
         const shown = await previewDates(o, dates, choice);
-        expect(shown.special?.map((s) => [s.rentalId, s.amount, s.days, s.percentBp])).toEqual([
-          [o.rentalIds[0], thb(675), 3, 2500],
+        expect(
+          shown.special?.map((s) => [
+            s.rentalId,
+            s.amount,
+            s.days,
+            s.percentBp,
+          ]),
+        ).toEqual([[o.rentalIds[0], thb(675), 3, 2500]]);
+        expect([shown.was, shown.total]).toEqual([
+          thb(675),
+          thb(figures.shown),
         ]);
-        expect([shown.was, shown.total]).toEqual([thb(675), thb(figures.shown)]);
-        landed(o, await confirmShownDates(o, dates, shown, choice), thb(figures.shown));
+        landed(
+          o,
+          await confirmShownDates(o, dates, shown, choice),
+          thb(figures.shown),
+        );
       });
     }
     for (const t of twins) {
       const n = week();
       it(`special price, ${choice}: shown ฿${figures.shown}; the list price goes to ฿350 (฿${figures.moved}): total_changed, nothing written${t.label}`, async () => {
-        const o = await made({ start: day(n, t.d), end: day(n, t.d + 3), status: "booked", priceChange: thb(675) });
+        const o = await made({
+          start: day(n, t.d),
+          end: day(n, t.d + 3),
+          status: "booked",
+          priceChange: thb(675),
+        });
         const dates = datesOf(o, o.start, day(n, t.d + 2));
         const shown = await previewDates(o, dates, choice);
         expect(shown.total).toBe(thb(figures.shown));
         await perDay(o.product, 350);
-        await refusedUnwritten(o, () => confirmShownDates(o, dates, shown, choice));
-        expect((await previewDates(o, dates, choice)).total).toBe(thb(figures.moved));
+        await refusedUnwritten(o, () =>
+          confirmShownDates(o, dates, shown, choice),
+        );
+        expect((await previewDates(o, dates, choice)).total).toBe(
+          thb(figures.moved),
+        );
       });
     }
   }
@@ -539,13 +708,21 @@ describe("Change dates: Confirm commits only the total it showed", () => {
   for (const t of twins) {
     const n = week();
     it(`a 100%-off booking (฿600 made ฿0) made 3 days: shown ฿0 (was ฿0), ฿0 commits${t.label}`, async () => {
-      const o = await made({ ...twoDays(n, t.d), status: "booked", priceChange: 0 });
+      const o = await made({
+        ...twoDays(n, t.d),
+        status: "booked",
+        priceChange: 0,
+      });
       expect(orderTotal(o.orderId)).toBe(0);
       const dates = datesOf(o, o.start, day(n, t.d + 3));
       const shown = await previewDates(o, dates);
       expect([shown.was, shown.total]).toEqual([0, 0]);
       landed(o, await confirmShownDates(o, dates, shown), 0);
-      expect(sqlValue(`select ends_at = '${day(n, t.d + 3).toISOString()}'::timestamptz from platform.rentals where id = '${o.rentalIds[0]}';`)).toBe("t");
+      expect(
+        sqlValue(
+          `select ends_at = '${day(n, t.d + 3).toISOString()}'::timestamptz from platform.rentals where id = '${o.rentalIds[0]}';`,
+        ),
+      ).toBe("t");
     });
   }
 });
@@ -560,16 +737,30 @@ describe("the coupon: Confirm commits only the total, and the coupon, it showed"
   for (const t of twins) {
     const n = week();
     it(`C1: a draft of ฿900, shown ฿800 with ฿100 off; the coupon is changed to ฿150 off (฿750): total_changed, nothing written; previewed again, ฿750 commits${t.label}`, async () => {
-      const o = await made({ start: day(n, t.d), end: day(n, t.d + 3), status: "draft" });
+      const o = await made({
+        start: day(n, t.d),
+        end: day(n, t.d + 3),
+        status: "draft",
+      });
       const coupon = await fixedOff({ amount: thb(100) });
       const shown = await previewCoupon(o, coupon.code);
-      expect([shown.was, shown.total, Boolean(shown.coupon)]).toEqual([thb(900), thb(800), true]);
+      expect([shown.was, shown.total, Boolean(shown.coupon)]).toEqual([
+        thb(900),
+        thb(800),
+        true,
+      ]);
       await couponNowOff(coupon, thb(150));
-      await refusedUnwritten(o, () => confirmShownCoupon(o, coupon.code, shown));
+      await refusedUnwritten(o, () =>
+        confirmShownCoupon(o, coupon.code, shown),
+      );
       const again = await previewCoupon(o, coupon.code);
       expect(again.total).toBe(thb(750));
       landed(o, await confirmShownCoupon(o, coupon.code, again), thb(750));
-      expect(sqlValue(`select coupon_amount from platform.orders where id = '${o.orderId}';`)).toBe(String(thb(150)));
+      expect(
+        sqlValue(
+          `select coupon_amount from platform.orders where id = '${o.orderId}';`,
+        ),
+      ).toBe(String(thb(150)));
     });
   }
 
@@ -581,16 +772,26 @@ describe("the coupon: Confirm commits only the total, and the coupon, it showed"
   for (const t of twins) {
     const n = week();
     it(`C2: a draft shown ฿810 with a ฿90 coupon applied; the customer becomes returning (10%, ฿90, wins the tie): ฿810 without it: total_changed, nothing written; previewed again (not applied), ฿810 commits with no coupon${t.label}`, async () => {
-      const o = await made({ start: day(n, t.d), end: day(n, t.d + 3), status: "draft" });
+      const o = await made({
+        start: day(n, t.d),
+        end: day(n, t.d + 3),
+        status: "draft",
+      });
       const coupon = await fixedOff({ amount: thb(90) });
       const shown = await previewCoupon(o, coupon.code);
       expect([shown.total, Boolean(shown.coupon)]).toEqual([thb(810), true]);
       await returnedOnce(o.who);
-      await refusedUnwritten(o, () => confirmShownCoupon(o, coupon.code, shown));
+      await refusedUnwritten(o, () =>
+        confirmShownCoupon(o, coupon.code, shown),
+      );
       const again = await previewCoupon(o, coupon.code);
       expect([again.total, Boolean(again.coupon)]).toEqual([thb(810), false]);
       landed(o, await confirmShownCoupon(o, coupon.code, again), thb(810));
-      expect(sqlValue(`select coalesce(coupon_id::text, 'none') from platform.orders where id = '${o.orderId}';`)).toBe("none");
+      expect(
+        sqlValue(
+          `select coalesce(coupon_id::text, 'none') from platform.orders where id = '${o.orderId}';`,
+        ),
+      ).toBe("none");
     });
   }
 
@@ -601,14 +802,26 @@ describe("the coupon: Confirm commits only the total, and the coupon, it showed"
     const n = week();
     const validTo = t.d === 1 ? "2027-01-10" : "2027-01-09";
     it(`C3: a draft, a coupon valid to ${validTo}, shown at 23:59 Bangkok; Confirm at 00:01 the next day: coupon_not_valid, nothing sent${t.label}`, async () => {
-      const o = await made({ start: day(n, t.d), end: day(n, t.d + 3), status: "draft" });
+      const o = await made({
+        start: day(n, t.d),
+        end: day(n, t.d + 3),
+        status: "draft",
+      });
       const coupon = await fixedOff({ amount: thb(100), validTo });
       const lastMinute = new Date(`${validTo}T16:59:00Z`);
       const shown = await previewCoupon(o, coupon.code, lastMinute);
       expect([shown.total, Boolean(shown.coupon)]).toEqual([thb(800), true]);
       const before = seen(o);
-      const confirmed = await confirmShownCoupon(o, coupon.code, shown, new Date(lastMinute.getTime() + 2 * 60_000));
-      expect(confirmed).toMatchObject({ sent: false, answer: { ok: false, reason: "coupon_not_valid" } });
+      const confirmed = await confirmShownCoupon(
+        o,
+        coupon.code,
+        shown,
+        new Date(lastMinute.getTime() + 2 * 60_000),
+      );
+      expect(confirmed).toMatchObject({
+        sent: false,
+        answer: { ok: false, reason: "coupon_not_valid" },
+      });
       expect(written(o.orderId)).toBe(before.rows);
     });
   }
@@ -625,7 +838,9 @@ describe("cancel a rental shows nothing first, so nothing is compared", () => {
       expect(orderTotal(o.orderId)).toBe(thb(1200));
       await perDay(o.product, 350);
       const last = o.rentalIds[o.rentalIds.length - 1];
-      const b = await repriceBooking(await ctxOf(o.orderId), { cancel: [last] });
+      const b = await repriceBooking(await ctxOf(o.orderId), {
+        cancel: [last],
+      });
       if (!b.ok) throw new Error(JSON.stringify(b));
       const answer = await call("cancel_rental", {
         p_order_id: o.orderId,
@@ -633,12 +848,147 @@ describe("cancel a rental shows nothing first, so nothing is compared", () => {
         p_request: {
           replace: b.repriced.replace,
           charges: b.repriced.charges,
-          ...(b.repriced.couponAmount !== undefined ? { coupon_amount: b.repriced.couponAmount } : {}),
+          ...(b.repriced.couponAmount !== undefined
+            ? { coupon_amount: b.repriced.couponAmount }
+            : {}),
           priced_as: b.repriced.pricedAs,
         },
       });
       expect(answer).toMatchObject({ ok: true });
       expect(orderTotal(o.orderId)).toBe(thb(700));
+    });
+  }
+});
+
+// ------------------------------------------------------------------ issue 234's carried notes
+
+// Carried from PR 237's Fable review (issue 234), Mark, 15 Dec 2026.
+describe("issue 234: the carried notes of PR 237's review", () => {
+  // Note 1. C0: the coupon's Confirm straight after its first preview, with
+  // nothing changed: the figures equal, sent and stored (C1 and C2 prove it
+  // only after a second preview).
+  for (const t of twins) {
+    const n = week();
+    it(`C0: a draft of ฿900; a ฿100 coupon previewed once (฿800, applied) and confirmed with nothing changed: ฿800 and the coupon stored${t.label}`, async () => {
+      const o = await made({
+        start: day(n, t.d),
+        end: day(n, t.d + 3),
+        status: "draft",
+      });
+      const coupon = await fixedOff({ amount: thb(100) });
+      const shown = await previewCoupon(o, coupon.code);
+      expect([shown.was, shown.total, Boolean(shown.coupon)]).toEqual([
+        thb(900),
+        thb(800),
+        true,
+      ]);
+      landed(o, await confirmShownCoupon(o, coupon.code, shown), thb(800));
+      expect(
+        sqlValue(
+          `select coupon_id::text || ' ' || coupon_amount from platform.orders where id = '${o.orderId}';`,
+        ),
+      ).toBe(`${coupon.id} ${thb(100)}`);
+    });
+  }
+
+  // Note 2. M1: Change dates across the coupon's last valid day. A booked
+  // order, 2 days at ฿300 with a ฿100 coupon valid to "today" (฿500). The
+  // app's clock is faked (ctx.now, as C3 does); the database's own clock
+  // is real (December 2026), so to it the coupon is valid either way.
+  // Previewed at 23:59 Bangkok on its last day, 2 days made 3: Was ฿500,
+  // Now ฿800. Confirmed at 00:01 the next day, Confirm prices ฿900 (the
+  // coupon no longer applies): total_changed, nothing written. Confirmed
+  // at 23:59:30 the same day: ฿800 commits, the coupon kept.
+  const validTo = "2027-01-10";
+  const lastMinute = new Date(`${validTo}T16:59:00Z`);
+  const datesAt = async (o: Made, dates: Dates, at: Date) => {
+    const ctx = await ctxOf(o.orderId);
+    ctx.now = at;
+    const b = await repriceBooking(ctx, { dates, priceChoice: new Map() });
+    if (!b.ok) throw new Error(JSON.stringify(b));
+    return b.repriced;
+  };
+  const confirmAt = async (
+    o: Made,
+    dates: Dates,
+    shown: Repriced,
+    at: Date,
+  ) => {
+    const ctx = await ctxOf(o.orderId);
+    ctx.now = at;
+    return confirmDates(ctx, dates, new Map(), shownDates(shown), send());
+  };
+  for (const t of twins) {
+    for (const after of [true, false]) {
+      const n = week();
+      const at = new Date(lastMinute.getTime() + (after ? 2 * 60_000 : 30_000));
+      it(
+        after
+          ? `M1: booked ฿500 (฿100 coupon valid to ${validTo}), 2 days made 3 shown at 23:59 Bangkok as Was ฿500 Now ฿800; Confirm at 00:01 the next day prices ฿900: total_changed, nothing written${t.label}`
+          : `M1: the same, Confirmed at 23:59:30 on the coupon's last day: ฿800 commits with the coupon${t.label}`,
+        async () => {
+          const coupon = await fixedOff({ amount: thb(100), validTo });
+          const o = await made({
+            ...twoDays(n, t.d),
+            status: "booked",
+            couponCode: coupon.code,
+          });
+          expect(orderTotal(o.orderId)).toBe(thb(500));
+          const dates = datesOf(o, o.start, day(n, t.d + 3));
+          const shown = await datesAt(o, dates, lastMinute);
+          expect([shown.was, shown.total, shown.pricedAs]).toEqual([
+            thb(500),
+            thb(800),
+            "booked",
+          ]);
+          if (after) {
+            expect((await datesAt(o, dates, at)).total).toBe(thb(900));
+            await refusedUnwritten(o, () => confirmAt(o, dates, shown, at));
+          } else {
+            landed(o, await confirmAt(o, dates, shown, at), thb(800));
+            expect(
+              sqlValue(
+                `select coupon_amount from platform.orders where id = '${o.orderId}';`,
+              ),
+            ).toBe(String(thb(100)));
+          }
+        },
+      );
+    }
+  }
+
+  // Note 3 (DECIDED, Mark, 15 Dec 2026): a draft's coupon may drop off on
+  // a date change when the returning discount ties it, as long as the
+  // stored total is the one shown. Pinned as it is today: an unpaid draft
+  // of 3 days with a ฿90 coupon (฿810) moved a day later, previewed ฿810
+  // with the coupon; the customer becomes returning before Confirm and 10%
+  // (฿90) wins the tie. Confirm prices ฿810, equal, sends: ฿810 stored, the
+  // coupon off the order.
+  for (const t of twins) {
+    const n = week();
+    it(`P3: a draft of ฿810 with a ฿90 coupon moved a day later, shown ฿810; the customer becomes returning (a tie the returning discount wins): ฿810 commits and the coupon drops off${t.label}`, async () => {
+      const coupon = await fixedOff({ amount: thb(90) });
+      const o = await made({
+        start: day(n, t.d),
+        end: day(n, t.d + 3),
+        status: "draft",
+        couponCode: coupon.code,
+      });
+      expect(orderTotal(o.orderId)).toBe(thb(810));
+      const dates = datesOf(o, day(n, t.d + 1), day(n, t.d + 4));
+      const shown = await previewDates(o, dates);
+      expect([shown.was, shown.total, shown.couponAmount]).toEqual([
+        thb(810),
+        thb(810),
+        String(thb(90)),
+      ]);
+      await returnedOnce(o.who);
+      landed(o, await confirmShownDates(o, dates, shown), thb(810));
+      expect(
+        sqlValue(
+          `select coalesce(coupon_id::text, 'none') from platform.orders where id = '${o.orderId}';`,
+        ),
+      ).toBe("none");
     });
   }
 });
