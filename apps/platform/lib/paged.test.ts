@@ -17,7 +17,7 @@ describe("allPages: every call asks for the exact count (lint)", () => {
     const [result] = await eslint.lintText(code, { filePath });
     return result.messages.filter((m) => m.ruleId === "no-restricted-syntax");
   };
-  const call = (options: string) => `import { allPages } from "./paged";
+  const call = (options: string) => `import { allPages } from "@mango/db/paged";
 declare const db: any;
 export const read = () =>
   allPages((from, to) =>

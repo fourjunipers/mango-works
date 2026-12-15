@@ -1,8 +1,8 @@
 /**
  * A shop with more than 1,000 units (issue 221). The API answers at most
  * 1,000 rows (`max_rows`, on both stacks) and says nothing about the rest:
- * these reads used to stop there. Each now reads page by page (lib/paged.ts
- * allPages()), and the Fleet's "available" and the New order form's units
+ * these reads used to stop there. Each now reads page by page (allPages(),
+ * @mango/db/paged), and the Fleet's "available" and the New order form's units
  * are read for vehicles only, on the server.
  *
  * One shop, its own vehicles, built by SQL with fixed offsets from now:

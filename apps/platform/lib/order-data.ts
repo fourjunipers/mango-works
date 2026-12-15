@@ -5,6 +5,8 @@ import type { OtherOrderView, RentalStage } from "./order-view";
 import type { OrderViewRead } from "./order-view-read";
 import type { OverlapCandidate } from "./order-refusals";
 import type { LedgerRow } from "./order-page";
+import { keysetPages } from "@mango/db/paged";
+import { compareKey } from "./row-order";
 
 /**
  * The order page's reads (Phase 3 stage 9), as the signed-in member: stage
@@ -107,6 +109,11 @@ export function otherOrdersOf(rows: readonly ProductOrderRow[]): OtherOrderView[
  * The order's charges that are not void, each with its lines and what is
  * allocated to it (order_money()), in editCharges()' shape: what an edit
  * re-prices is chosen from these, by the server, never sent by the browser.
+ *
+ * Charges and lines are read by key, to the end (issue 229): an edit prices
+ * from them, so a read that stopped early throws rather than leaving a
+ * charge or a line out. Sorted afterwards as the database sorted them:
+ * charges by created_at, lines by position, each then by id.
  */
 export async function readStoredCharges(
   tenantId: string,
@@ -123,27 +130,37 @@ export async function readStoredCharges(
 > {
   const supabase = await clientOf(db);
   const [charges, lines, money] = await Promise.all([
-    supabase
-      .from("order_charges")
-      .select(
-        "id, kind, status, total, tax_total, deposit, rate_groups, due_at, created_at, snapshot",
-      )
-      .eq("tenant_id", tenantId)
-      .eq("order_id", orderId)
-      .eq("status", "open")
-      .order("created_at"),
-    supabase
-      .from("order_lines")
-      .select(
-        "charge_id, rental_id, kind, product_id, product_type, period_start, period_end, quantity, amount, tax_rate_bp, tax_profile_id, tax_profile_name, tax_inclusive, tax_amount",
-      )
-      .eq("tenant_id", tenantId)
-      .eq("order_id", orderId)
-      .order("position"),
+    keysetPages((after, size) => {
+      const page = supabase
+        .from("order_charges")
+        .select(
+          "id, kind, status, total, tax_total, deposit, rate_groups, due_at, created_at, snapshot",
+          { count: "exact" },
+        )
+        .eq("tenant_id", tenantId)
+        .eq("order_id", orderId)
+        .eq("status", "open")
+        .order("id")
+        .limit(size);
+      return after === null ? page : page.gt("id", after);
+    }).then((rows) =>
+      rows.sort((a, b) => compareKey(a.created_at, b.created_at) || compareKey(a.id, b.id)),
+    ),
+    keysetPages((after, size) => {
+      const page = supabase
+        .from("order_lines")
+        .select(
+          "id, position, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, quantity, amount, tax_rate_bp, tax_profile_id, tax_profile_name, tax_inclusive, tax_amount",
+          { count: "exact" },
+        )
+        .eq("tenant_id", tenantId)
+        .eq("order_id", orderId)
+        .order("id")
+        .limit(size);
+      return after === null ? page : page.gt("id", after);
+    }).then((rows) => rows.sort((a, b) => a.position - b.position || compareKey(a.id, b.id))),
     supabase.rpc("order_money", { p_tenant_id: tenantId, p_order_id: orderId }),
   ]);
-  if (charges.error) throw charges.error;
-  if (lines.error) throw lines.error;
   if (money.error) throw money.error;
   const allocated = new Map(
     (
@@ -151,7 +168,7 @@ export async function readStoredCharges(
         .charges ?? []
     ).map((c) => [c.charge_id, c.allocated]),
   );
-  return charges.data.map((c) => ({
+  return charges.map((c) => ({
     id: c.id,
     kind: c.kind,
     due_at: c.due_at,
@@ -162,11 +179,14 @@ export async function readStoredCharges(
     tax_total: c.tax_total,
     rate_groups: (c.rate_groups ?? []) as StoredCharge["rate_groups"],
     allocated: allocated.get(c.id) ?? 0,
-    lines: lines.data
+    lines: lines
       .filter((l) => l.charge_id === c.id)
       .map((l) => {
-        const { charge_id, ...line } = l;
+        // The key and the order are the read's, not the line's.
+        const { charge_id, id, position, ...line } = l;
         void charge_id;
+        void id;
+        void position;
         return line as StoredLine;
       }),
   }));
@@ -175,21 +195,30 @@ export async function readStoredCharges(
 /**
  * The order's payments and deposit rows the order page needs: payments for
  * its list, deposits in and what was given back or kept, for what is left of
- * each deposit (depositSourcesOf()).
+ * each deposit (depositSourcesOf()). By key, to the end (issue 229): what is
+ * left of a deposit is worked out from them, so a read that stopped early
+ * throws rather than showing money that isn't there. In the order they were
+ * received, then by id.
  */
 export async function readOrderLedger(
   tenantId: string,
   orderId: string,
 ): Promise<LedgerRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("payments")
-    .select("id, kind, amount, deposit_source_id, received_at")
-    .eq("tenant_id", tenantId)
-    .eq("order_id", orderId)
-    .in("kind", ["payment", "deposit_in", "deposit_out", "deposit_capture"]);
-  if (error) throw error;
-  return data as LedgerRow[];
+  const rows = await keysetPages((after, size) => {
+    const page = supabase
+      .from("payments")
+      .select("id, kind, amount, deposit_source_id, received_at", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .eq("order_id", orderId)
+      .in("kind", ["payment", "deposit_in", "deposit_out", "deposit_capture"])
+      .order("id")
+      .limit(size);
+    return after === null ? page : page.gt("id", after);
+  });
+  return (rows as LedgerRow[]).sort(
+    (a, b) => compareKey(a.received_at, b.received_at) || compareKey(a.id, b.id),
+  );
 }
 
 /** The shop's order settings a screen needs before any order exists. */

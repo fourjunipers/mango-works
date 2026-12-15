@@ -157,8 +157,8 @@ beforeAll(async () => {
     commit;
   `);
   const built = await changeContext(shop.members.owner.db as never, shop.id, order);
-  if (!built.ok && "reason" in built) throw new Error(`changeContext: ${built.reason}`);
-  ctx = built as ChangeContext;
+  if ("ok" in built) throw new Error(`changeContext: ${built.reason}`);
+  ctx = built;
 }, 300_000);
 
 afterAll(async () => {
