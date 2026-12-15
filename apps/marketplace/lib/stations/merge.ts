@@ -1,3 +1,4 @@
+import { allPages } from "@mango/db/paged";
 import type { Db } from "@mango/db/types";
 import { planStationMerge, type ExistingStation, type OsmStation } from "./osm";
 
@@ -19,13 +20,37 @@ const point = (s: { lat: number; lng: number }) =>
  * fields: what the merge plans against.
  */
 export async function readStations(db: Db) {
-  const [{ data: list, error: e1 }, { data: meta, error: e2 }] =
-    await Promise.all([
-      db.rpc("station_list", { p_include_inactive: true }),
-      db.from("stations").select("id, osm_id, osm_missing_since"),
+  // Every row of both, page by page (issue 229): read whole
+  // only up to the API's 1,000 rows, a station left out would look missing
+  // and the merge would plan it again.
+  try {
+    const [list, meta] = await Promise.all([
+      allPages(
+        (from, to) =>
+          db
+            .rpc("station_list", { p_include_inactive: true }, { count: "exact" })
+            // The function's own order (name_en), with the id last.
+            .order("name_en")
+            .order("id")
+            .range(from, to),
+        { key: (s) => s.id },
+      ),
+      allPages(
+        (from, to) =>
+          db
+            .from("stations")
+            .select("id, osm_id, osm_missing_since", { count: "exact" })
+            .order("id")
+            .range(from, to),
+        { key: (s) => s.id },
+      ),
     ]);
-  if (e1 || e2) throw new Error(`Reading stations: ${(e1 ?? e2)!.message}`);
-  return { list, meta };
+    return { list, meta };
+  } catch (e) {
+    throw new Error(
+      `Reading stations: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
 }
 
 /**
