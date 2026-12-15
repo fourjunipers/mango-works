@@ -1,6 +1,7 @@
 import "server-only";
 import { defaultOrderSettings } from "./order-settings";
 import { allPages, keysetPages } from "@mango/db/paged";
+import { compareKey } from "./row-order";
 import { freeForSwap, swapWindow } from "./swap-units";
 import {
   carryOnto,
@@ -1282,6 +1283,14 @@ export async function creditLines(ctx: ChangeContext, rentalIds: string[]) {
   );
 }
 
+/**
+ * These rentals' period and extra lines still billed (not closed, not on a
+ * void charge, not taken back by a later credit), in time order:
+ * period_start, then id (nulls last). Read by key, the lines come back in
+ * id order, and ids are random: Return early sets its "used_charged"
+ * credit against the first line's tax rate, the rental's first period
+ * (Fable's read of PR 257), and lists its credit lines in this order.
+ */
 export async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
   const voided = new Set(
     ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
@@ -1315,9 +1324,11 @@ export async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
   const live = credits
     .filter((c) => !voided.has(c.charge_id))
     .map((c) => ({ ...c, charge_batch: batchOf(c.charge_id) }));
-  return found.filter(
-    (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_batch: batchOf(l.charge_id) }, live),
-  );
+  return found
+    .filter(
+      (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_batch: batchOf(l.charge_id) }, live),
+    )
+    .sort((a, b) => compareKey(a.period_start, b.period_start) || compareKey(a.id, b.id));
 }
 
 // ------------------------------------------------------------ return early
