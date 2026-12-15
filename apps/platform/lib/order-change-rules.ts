@@ -761,3 +761,18 @@ export function returnLateOverride(input: {
   if (input.late?.late !== true || input.waiving || input.nothingToPay) return null;
   return lateOverrideOf(input.change, input.currency);
 }
+
+/**
+ * The Return dialog's "Waive the late charge", as its Confirm counts it:
+ * whether the waiver applies (nothing to pay: none to waive), the reason
+ * sent with it (null: none), and whether Confirm waits for that reason.
+ */
+export function returnWaiver(input: {
+  late: { late: boolean; amount: number | null } | undefined;
+  nothingToPay: boolean;
+  waive: boolean;
+  why: string;
+}): { waiving: boolean; reason: string | null; needsReason: boolean } {
+  const waiving = input.waive && !input.nothingToPay;
+  return { waiving, reason: waiving ? input.why : null, needsReason: waiving && input.why.trim() === "" };
+}

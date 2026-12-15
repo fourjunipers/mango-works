@@ -48,6 +48,7 @@ import {
   lateOverrideOf,
   noLateChange,
   returnLateOverride,
+  returnWaiver,
   swapChoicesFor,
   waitsForTax,
   type LateChange,
@@ -508,7 +509,8 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   // Late with the late time priced at 0 (a few hours booked are billed a
   // whole day): nothing to pay and nothing to waive (Mark, 3 Dec 2026).
   const nothingToPay = late?.late === true && late.amount === 0;
-  const waiving = waive && !nothingToPay;
+  const waiver = returnWaiver({ late, nothingToPay, waive, why });
+  const waiving = waiver.waiving;
   // A waiver from the waive or the change-price permission (decision E).
   const mayWaive = may.waive_late_charge || may.change_price;
   const [change, setChange] = useState<LateChange>(noLateChange);
@@ -633,7 +635,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         busy={p.busy}
         disabled={
           !late ||
-          (waiving && why.trim() === "") ||
+          waiver.needsReason ||
           (backDated && because.trim() === "") ||
           override === "bad" ||
           waitsForTax({
@@ -656,7 +658,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
                   p.order.id,
                   p.rental.id,
                   at,
-                  waiving ? why : null,
+                  waiver.reason,
                   backDated ? because : null,
                   override === "bad" ? null : override,
                   preview.value!.pricedAt,
