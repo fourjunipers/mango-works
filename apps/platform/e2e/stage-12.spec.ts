@@ -32,6 +32,7 @@ import {
   signInAs,
 } from "./orders";
 import { ownerClient, withShopSettings } from "./shop-settings";
+import { SHOP_SETTINGS } from "./shop-projects";
 
 const RESULTS_TH = "สินค้าที่เพิ่มได้";
 
@@ -272,7 +273,7 @@ async function customerWithReturnedRental(
   return customer.id;
 }
 
-test("Stage 12 accept: returning discount from real orders: on New order, from the customer's completed rentals; in Thai", async ({
+test("Stage 12 accept: returning discount from real orders: on New order, from the customer's completed rentals; in Thai", { tag: SHOP_SETTINGS }, async ({
   page,
 }, info) => {
   await withShopSettings(demo.bsrOwner, BSR, async () => {

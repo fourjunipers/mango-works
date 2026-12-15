@@ -25,6 +25,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { withBookingRules } from "./booking-rules";
 import { demo, signIn } from "./helpers";
 import { ownerClient, withShopSettings } from "./shop-settings";
+import { SHOP_SETTINGS } from "./shop-projects";
 import { exactlyOne } from "@mango/db/rows";
 
 type Channel = "The counter" | "Your booking page" | "Moto Mangos";
@@ -257,7 +258,7 @@ test("the search finds by name, kind or category, keeps recent ones as chips, an
   );
 });
 
-test("the channel decides: notice online only, and a coupon only where it can be used; nothing is counted", async ({
+test("the channel decides: notice online only, and a coupon only where it can be used; nothing is counted", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const stamp = Date.now().toString(36).toUpperCase();

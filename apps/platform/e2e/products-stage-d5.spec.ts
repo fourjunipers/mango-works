@@ -19,6 +19,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { demo, signIn } from "./helpers";
 import { chooseDeposit, withShopSettings } from "./shop-settings";
+import { deviceOf, SHOP_SETTINGS } from "./shop-projects";
 
 const stamp = () =>
   `${Date.now().toString(36)}${Math.floor(Math.random() * 1e3)}`;
@@ -101,10 +102,10 @@ const save = async (page: Page) => {
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 };
 
-test("own prices: quick entry, a falling total refused, saved, reloaded, in the History", async ({
+test("own prices: quick entry, a falling total refused, saved, reloaded, in the History", { tag: SHOP_SETTINGS }, async ({
   page,
 }, testInfo) => {
-  const isPhone = testInfo.project.name === "phone";
+  const isPhone = deviceOf(testInfo.project.name) === "phone";
   const name = `Priced Boat ${stamp()}`;
   await signIn(page, demo.bsrOwner);
   await withShopSettings(demo.bsrOwner, "bsr", async () => {
@@ -222,7 +223,7 @@ test("own prices: quick entry, a falling total refused, saved, reloaded, in the 
   });
 });
 
-test("a flat fee, and who sees prices: staff read, a mechanic and a driver see none", async ({
+test("a flat fee, and who sees prices: staff read, a mechanic and a driver see none", { tag: SHOP_SETTINGS }, async ({
   page,
   browser,
 }) => {

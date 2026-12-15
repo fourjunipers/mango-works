@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 import { writeFakeCamera } from "./e2e/fake-camera";
+import { SHOP_SETTINGS, shopSettingsProject } from "./e2e/shop-projects";
 
 // DEMO_PASSWORD and the Supabase keys come from .env.local locally, from the
 // workflow's environment in CI.
@@ -14,6 +15,20 @@ const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://localhost:${port}`;
 // its server functions start cold, so it gets longer waits and fewer workers.
 // Local runs and CI keep Playwright's defaults.
 const remote = !!process.env.PLAYWRIGHT_BASE_URL;
+
+const widths = {
+  phone: {
+    ...devices["Desktop Chrome"],
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+  },
+  desktop: {
+    ...devices["Desktop Chrome"],
+    viewport: { width: 1280, height: 800 },
+  },
+};
+const names = ["phone", "desktop"] as const;
+const tagged = new RegExp(SHOP_SETTINGS);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -43,28 +58,29 @@ export default defineConfig({
     ...(remote && { navigationTimeout: 15_000 }),
   },
   // Every staff screen works on a phone and fully on desktop (SPEC › Staff app).
+  // The tests that change the shop's settings have projects of their own,
+  // one at a time, run by CI after the others (e2e/shop-projects.ts).
   projects: [
-    {
-      name: "phone",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 375, height: 812 },
-        hasTouch: true,
-      },
-    },
-    {
-      name: "desktop",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 1280, height: 800 },
-      },
-    },
+    ...names.map((name) => ({
+      name: name as string,
+      use: widths[name],
+      grepInvert: tagged,
+    })),
+    ...names.map((name) => ({
+      name: shopSettingsProject(name),
+      use: widths[name],
+      grep: tagged,
+      workers: 1,
+    })),
   ],
   // Skip the local server when testing a deployed preview via PLAYWRIGHT_BASE_URL.
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
-        command: `npm run build && npx next start --port ${port}`,
+        // E2E_SKIP_BUILD: CI's second run, on the build the first one made.
+        command: process.env.E2E_SKIP_BUILD
+          ? `npx next start --port ${port}`
+          : `npm run build && npx next start --port ${port}`,
         url: `${baseURL}/login`,
         reuseExistingServer: !process.env.CI,
         timeout: 240_000,

@@ -104,19 +104,17 @@ export async function newCustomer(page: Page, name: string) {
 const ORDER_PAGE = /\/bsr\/orders\/[0-9a-f-]{36}$/;
 
 /**
- * New order's figures once the price for the draft as it stands has
- * arrived: the totals no longer busy (issue 153, D5) and the button on.
+ * New order's totals block (every figure it shows) once the price for the
+ * draft as it stands has arrived: no longer busy (issue 153, D5) and the
+ * button on.
  */
 async function settledFigures(page: Page, save: ReturnType<Page["getByRole"]>) {
-  await expect(page.getByTestId("new-totals")).toHaveAttribute("aria-busy", "false", {
+  const totals = page.getByTestId("new-totals");
+  await expect(totals).toHaveAttribute("aria-busy", "false", {
     timeout: 20_000,
   });
   await expect(save).toBeEnabled();
-  const deposit = page.getByTestId("new-deposit");
-  return {
-    total: await page.getByTestId("new-total").textContent(),
-    deposit: (await deposit.count()) > 0 ? await deposit.textContent() : null,
-  };
+  return totals.innerText();
 }
 
 /** After a Save: the order page, or New order refusing total_changed. */

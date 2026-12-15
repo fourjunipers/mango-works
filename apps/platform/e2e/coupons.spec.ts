@@ -19,6 +19,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
 import { demo, signIn } from "./helpers";
 import { ownerClient, withShopSettings } from "./shop-settings";
+import { SHOP_SETTINGS } from "./shop-projects";
 
 const stamp = () =>
   `${Date.now().toString(36)}${Math.floor(Math.random() * 1e3)}`.toUpperCase();
@@ -186,7 +187,7 @@ test("an owner creates, edits, switches off and on and archives a coupon; an arc
   }
 });
 
-test("Settings › Pricing and tax: the returning-customer card; the coupons note when coupons are off", async ({
+test("Settings › Pricing and tax: the returning-customer card; the coupons note when coupons are off", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   await signIn(page, demo.bsrOwner);
@@ -235,7 +236,7 @@ test("Settings › Pricing and tax: the returning-customer card; the coupons not
   });
 });
 
-test("Check a price: a good code, a refused code, and a coupon against the returning-customer discount; nothing is counted", async ({
+test("Check a price: a good code, a refused code, and a coupon against the returning-customer discount; nothing is counted", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const prefix = `E2EC${stamp()}`;
@@ -477,7 +478,7 @@ const checkValue = (page: Page, label: string | RegExp) =>
     })
     .locator("dd");
 
-test("Check a price with its scripts held back 4 seconds: Days and Pickup typed at once are what is priced", async ({
+test("Check a price with its scripts held back 4 seconds: Days and Pickup typed at once are what is priced", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const name = `Slow Boat ${stamp()}`;
@@ -538,7 +539,7 @@ test("Check a price with its scripts held back 4 seconds: Days and Pickup typed 
   });
 });
 
-test("Check a price with extras: two vehicles and five helmets, two included with each, is 4 included and 1 charged; the vehicle's own row wins over the shop's", async ({
+test("Check a price with extras: two vehicles and five helmets, two included with each, is 4 included and 1 charged; the vehicle's own row wins over the shop's", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const boatName = `Extras Boat ${stamp()}`;
