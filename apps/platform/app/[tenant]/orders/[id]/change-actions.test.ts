@@ -642,6 +642,32 @@ describe("issue 234: the figures the other edits were shown with", () => {
     expect(state.call).toHaveBeenCalledWith(expect.anything(), "extend_rental", expect.anything());
   });
 
+  it("issue 245 item 4: extend shown with one period more than priced (the same total, or one more period's money) is refused, nothing sent", async () => {
+    state.extension.mockResolvedValue({
+      ok: true,
+      preview: {
+        periods: [
+          { start: HALF_PAST, end: HALF_PAST, total: 600000 },
+          { start: HALF_PAST, end: HALF_PAST, total: 600000 },
+        ],
+        total: 1200000,
+      },
+      request: { ends_at: HALF_PAST, was_ends_at: HALF_PAST },
+    });
+    for (const shown of [
+      { periods: [600000, 600000, 0], total: 1200000 },
+      { periods: [600000, 600000, 600000], total: 1200000 },
+      { periods: [600000, 600000, 600000], total: 1800000 },
+    ]) {
+      const answer = await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, shown);
+      expect(answer, JSON.stringify(shown)).toMatchObject({ ok: false });
+      expect(["invalid_request", "total_changed"], JSON.stringify(shown)).toContain(
+        (answer as { refusal: { reason: string } }).refusal.reason,
+      );
+    }
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
   it("add products: the total and the deposit shown are sent; either other than shown is total_changed, nothing sent", async () => {
     for (const shown of [
       { total: 70000, deposit: 100000 },
