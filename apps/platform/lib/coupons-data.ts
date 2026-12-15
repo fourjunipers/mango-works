@@ -3,7 +3,7 @@ import { createClient } from "@mango/db/platform-server";
 import type { CouponRecord } from "./coupon-form";
 import { readCouponsById, type CouponListDb } from "./coupons";
 import { exactAuditRows, type AuditRow } from "./history";
-import { allPages } from "./paged";
+import { allPages } from "@mango/db/paged";
 import { atMostOne } from "@mango/db/rows";
 
 /**

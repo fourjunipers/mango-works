@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
-import { allPages } from "./paged";
+import { allPages } from "@mango/db/paged";
 import type { AvailabilityRow, BookingInputs } from "./booking-inputs";
 
 /**

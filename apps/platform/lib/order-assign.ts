@@ -18,7 +18,7 @@
  * under its locks.
  */
 import type { ChangeContext } from "./order-changes";
-import { allPages } from "./paged";
+import { allPages } from "@mango/db/paged";
 
 export type AssignUnit = { unitId: string; plate: string | null };
 

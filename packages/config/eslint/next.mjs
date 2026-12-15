@@ -4,6 +4,7 @@ import prettier from "eslint-config-prettier/flat";
 import { globalIgnores } from "eslint/config";
 import {
   appImportPatterns,
+  pagedReads,
   restrictedPropertiesRule,
   singleRowRule,
 } from "./boundaries.mjs";
@@ -42,6 +43,8 @@ export function nextApp(
           { patterns: appImportPatterns(app) },
         ],
         "no-restricted-properties": restrictedPropertiesRule,
+        // allPages() and keysetPages() ask for the exact count (boundaries.mjs).
+        "no-restricted-syntax": ["error", ...pagedReads],
       },
     },
     // The signing key and signing stay in packages/db's signer (signer.mjs),

@@ -1,5 +1,6 @@
 import { defineConfig } from "eslint/config";
 import { nextApp } from "@mango/config/eslint/next";
+import { pagedReads } from "@mango/config/eslint/boundaries";
 
 /**
  * One pricer (docs/products-redesign.md §9.9): every price is worked out by
@@ -13,20 +14,6 @@ const moneyName =
 const arithmetic = "/^(\\*|\\/|%|\\*\\*)$/";
 const message =
   "Money is priced in @mango/core (quote) only: no multiplying, dividing or remainders of amounts in the app.";
-/**
- * Every allPages() call asks for the exact count on its select (lib/paged.ts,
- * issue 221): it is how a page cut below 1,000 rows is told from the last
- * one. The client's types cannot see the option, so this checks it.
- */
-const pagedReads = [
-  {
-    selector:
-      'CallExpression[callee.name="allPages"]:not(:has(Property[key.name="count"][value.value="exact"]))',
-    message:
-      'allPages(): its read must ask for the total, select(columns, { count: "exact" }) (lib/paged.ts).',
-  },
-];
-
 const onePricer = {
   files: ["app/**", "components/**", "lib/**"],
   // Tests may work an expected figure out by hand.
@@ -47,7 +34,8 @@ const onePricer = {
         message,
       },
       // Not pricing, but the same rule (a second entry for it would replace
-      // this one): see pagedReads below.
+      // this one): every allPages() and keysetPages() call asks for the
+      // exact count (@mango/config/eslint/boundaries, issue 221).
       ...pagedReads,
     ],
   },

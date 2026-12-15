@@ -5,7 +5,7 @@ import type { RenewalKind } from "./fleet";
 import { catalogName } from "./fleet-import";
 import { exactAuditRows, type AuditRow } from "./history";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
-import { allPages } from "./paged";
+import { allPages } from "@mango/db/paged";
 
 export { catalogName };
 
