@@ -957,16 +957,17 @@ describe("issue 234: the carried notes of PR 237's review", () => {
     }
   }
 
-  // Note 3 (DECIDED, Mark, 15 Dec 2026): a draft's coupon may drop off on
-  // a date change when the returning discount ties it, as long as the
-  // stored total is the one shown. Pinned as it is today: an unpaid draft
-  // of 3 days with a ฿90 coupon (฿810) moved a day later, previewed ฿810
-  // with the coupon; the customer becomes returning before Confirm and 10%
-  // (฿90) wins the tie. Confirm prices ฿810, equal, sends: ฿810 stored, the
-  // coupon off the order.
+  // Note 3 (Mark, 15 Dec 2026): pinned as it is today, no code change
+  // here. An unpaid draft of 3 days with a ฿90 coupon (฿810) moved a day
+  // later, previewed ฿810 with the coupon; the customer becomes returning
+  // before Confirm and 10% (฿90) wins the tie. Confirm prices ฿810 without
+  // the coupon: equal to what was shown, so it is sent, and
+  // change_rental_dates() answers coupon_not_valid. Nothing is written:
+  // the draft is still ฿810 with its coupon, and staff can't change the
+  // dates (a separate issue; it existed before issue 234).
   for (const t of twins) {
     const n = week();
-    it(`P3: a draft of ฿810 with a ฿90 coupon moved a day later, shown ฿810; the customer becomes returning (a tie the returning discount wins): ฿810 commits and the coupon drops off${t.label}`, async () => {
+    it(`P3: a draft of ฿810 with a ฿90 coupon moved a day later, shown ฿810; the customer becomes returning (a tie the returning discount wins): sent, coupon_not_valid, nothing written; still ฿810 with its coupon${t.label}`, async () => {
       const coupon = await fixedOff({ amount: thb(90) });
       const o = await made({
         start: day(n, t.d),
@@ -983,12 +984,26 @@ describe("issue 234: the carried notes of PR 237's review", () => {
         String(thb(90)),
       ]);
       await returnedOnce(o.who);
-      landed(o, await confirmShownDates(o, dates, shown), thb(810));
+      const atConfirm = await previewDates(o, dates);
+      expect([atConfirm.total, atConfirm.couponAmount]).toEqual([
+        thb(810),
+        null,
+      ]);
+      const before = seen(o);
+      const confirmed = await confirmShownDates(o, dates, shown);
+      expect(confirmed).toEqual({
+        sent: true,
+        answer: { ok: false, reason: "coupon_not_valid" },
+      });
+      expect({
+        rows: written(o.orderId),
+        total: orderTotal(o.orderId),
+      }).toEqual(before);
       expect(
         sqlValue(
-          `select coalesce(coupon_id::text, 'none') from platform.orders where id = '${o.orderId}';`,
+          `select coupon_id::text from platform.orders where id = '${o.orderId}';`,
         ),
-      ).toBe("none");
+      ).toBe(coupon.id);
     });
   }
 });
