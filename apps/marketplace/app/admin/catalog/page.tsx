@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/session";
+import { catalogEntries } from "@/lib/admin-lists";
 import { catalogLabel } from "@/lib/catalog";
 import { createAdminClient } from "@mango/db/admin";
 
@@ -10,15 +11,7 @@ export default async function AdminCatalogPage({
   const { status } = await searchParams;
   const filter =
     status === "requested" || status === "rejected" ? status : "approved";
-  const { data: entries } = await createAdminClient()
-    .from("bike_catalog")
-    .select(
-      "id, make, model, year_from, year_to, cc, type, stock_photo, abs, key_type, bike_models (id)",
-    )
-    .eq("status", filter)
-    .order("make")
-    .order("model")
-    .order("year_from");
+  const { data: entries } = await catalogEntries(createAdminClient(), filter);
 
   return (
     <div className="space-y-6">

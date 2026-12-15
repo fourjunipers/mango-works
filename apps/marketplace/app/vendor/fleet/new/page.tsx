@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { requireVendorShop } from "@/lib/auth/session";
 import { catalogLabel } from "@/lib/catalog";
 import { createClient } from "@mango/db/server";
+import { catalogChoices } from "@/lib/admin-lists";
 import { getVendorLocale } from "@/i18n/vendor";
 import { CatalogPicker, RequestModelForm } from "./picker";
 
@@ -18,14 +19,7 @@ export default async function NewModelPage({
   const { error } = await searchParams;
   const supabase = await createClient();
   // RLS returns approved entries plus this shop's own requests.
-  const { data: catalog } = await supabase
-    .from("bike_catalog")
-    .select(
-      "id, make, model, year_from, year_to, cc, type, transmission, status",
-    )
-    .neq("status", "rejected")
-    .order("make")
-    .order("model");
+  const { data: catalog } = await catalogChoices(supabase);
 
   const entries = (catalog ?? []).map((c) => ({
     ...c,

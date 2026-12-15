@@ -18,6 +18,7 @@ import {
   type ProductType,
 } from "@/lib/pricing-form";
 import { getProductPricingExtras, getSharedList } from "@/lib/pricing-data";
+import { sharedListKinds } from "@/lib/pricing-lookups";
 import { pricingErrorKey } from "@/lib/pricing-errors";
 import { canPricing } from "@/lib/pricing-permissions";
 import { requireMembership } from "@/lib/session";
@@ -109,11 +110,7 @@ export async function saveProductPricing(
         .select("rounding_step::text, deposit_mode")
         .eq("tenant_id", tenant.id),
     ),
-    supabase
-      .from("price_templates")
-      .select("id, kind")
-      .eq("tenant_id", tenant.id)
-      .is("product_id", null),
+    sharedListKinds(supabase, tenant.id, draft.sharedId),
     supabase
       .from("tax_profiles")
       .select("id")
@@ -131,9 +128,7 @@ export async function saveProductPricing(
     step: settings.data?.rounding_step
       ? BigInt(settings.data.rounding_step)
       : suggestedStep(tenant.currency),
-    sharedKinds: new Map(
-      (lists.data ?? []).map((l) => [l.id, l.kind as ListKind]),
-    ),
+    sharedKinds: lists,
     showDeposit,
     showTax: (profiles.data ?? []).length > 0,
     savedOwn: extras.ownList,

@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page";
 import { SignOutButton } from "@/components/sign-out-button";
 import { suggestCatalog } from "@/lib/catalog-match";
 import { catalogName, getCatalog, type CatalogEntry } from "@/lib/fleet-data";
+import { getCatalogRequests } from "@/lib/admin-catalog-data";
 import { getUser } from "@/lib/session";
 import { createClient } from "@mango/db/platform-server";
 import { ReviewForm } from "./review-form";
@@ -38,11 +39,8 @@ export default async function AdminCatalogPage({
     getTranslations("Admin"),
     getTranslations("Fleet"),
     getTranslations("Nav"),
-    // The shop's note and name are private: only this function returns
-    // them, and only to a platform admin.
-    supabase.rpc("catalog_requests"),
+    getCatalogRequests(supabase),
   ]);
-  if (requests.error) throw requests.error;
   const presets = await getCatalog();
 
   return (
@@ -61,13 +59,13 @@ export default async function AdminCatalogPage({
             {t("keptLinked", { count: kept })}
           </p>
         )}
-        {requests.data.length === 0 ? (
+        {requests.length === 0 ? (
           <p className="rounded-lg border bg-card p-5 text-muted-foreground">
             {t("none")}
           </p>
         ) : (
           <ul className="space-y-4">
-            {requests.data.map((entry) => (
+            {requests.map((entry) => (
               <li key={entry.id} className="rounded-lg border bg-card p-4">
                 <p className="font-semibold">
                   {catalogName(entry as CatalogEntry)}
