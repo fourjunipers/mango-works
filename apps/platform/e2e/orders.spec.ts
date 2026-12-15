@@ -409,10 +409,9 @@ test("Thai at phone width", async ({ page, context }, info) => {
   const thai = { date: "วันที่", time: "เวลา" };
   await setWhen(page, "รับรถ", day, "10:00", 0, thai);
   await setWhen(page, "คืนรถ", dayAfter(day, 2), "10:00", 0, thai);
-  await expect(page.getByTestId("new-total")).toBeVisible();
-  await page.getByRole("button", { name: "จอง", exact: true }).click();
-  await expect(page).toHaveURL(/\/bsr\/orders\/[0-9a-f-]{36}$/);
-  made.push(orderIdOf(page.url()));
+  // Through placeOrder(): it waits for the price to settle and presses once
+  // more after a total_changed whose figures changed (PR 244's merge run).
+  await placeOrder(page, /^จอง$/);
   await expect(status(page)).toHaveText("จองแล้ว");
   // Nothing wider than the phone.
   const wide = await page.evaluate(
