@@ -568,22 +568,45 @@ export const nowSent = (now: Date = new Date()): Date =>
   new Date(now.getTime() - NOW_MARGIN_MS);
 
 /**
- * return_rental()'s request (the Return dialog). `asNow`: staff kept the
- * dialog's "now", priced at `at` = now less the margin (nowSent()), which
- * the database never sees as its future nor as back-dated.
- *  - Now and on time even a margin from now: no time is sent and the
- *    database records its own now (never before a pickup made a minute ago).
- *  - Otherwise the time priced is sent, so both sides judge "late" on the
- *    same moment: "now" in the margin before the grace runs out is then
- *    on time at the time sent, never late_charge_needed for a charge the
- *    dialog did not price.
+ * Issue 234 part 2, rule R-B (Mark, 15 Dec 2026): how long the price a
+ * Swap, Return or Return early dialog showed may be confirmed, by the age
+ * of the time it was priced at (P), on this server's clock. 30:00 is
+ * accepted, 30:01 refused (staff get about 29:30 of it: P is the clock less
+ * the 30-second margin). The database refuses past 30 minutes too, by its
+ * own clock, and refuses any P in its future (in_the_future).
+ */
+export const PRICE_MAX_AGE_MS = 30 * 60_000;
+
+/**
+ * How far ahead of this server's clock a P may be (another server's clock
+ * running fast): 60 seconds. Checked here only (Mark, 15 Dec 2026, Q1);
+ * the database refuses any future time.
+ */
+export const PRICE_MAX_AHEAD_MS = 60_000;
+
+/** stale_price when P is more than 30 minutes old or more than 60 seconds ahead of `now`; null when it may be confirmed. */
+export function priceTimeRefusal(pricedAt: Date, now: Date = new Date()): "stale_price" | null {
+  const age = now.getTime() - pricedAt.getTime();
+  return age > PRICE_MAX_AGE_MS || -age > PRICE_MAX_AHEAD_MS ? "stale_price" : null;
+}
+
+/**
+ * return_rental()'s request (the Return dialog).
+ *  - `asNow` (staff kept the dialog's "now"): priced at `at`, the time the
+ *    preview priced at (P), and recorded at it: `returned_at` and
+ *    `priced_at` both P (R-B, Mark 15 Dec 2026). The database takes it as
+ *    now up to 30 minutes back (stale_price after), with no permission and
+ *    no reason, and never in its future.
  *  - A time staff picked carries their reason (a return dated before now
- *    needs one, and staff_can_edit_return_time).
+ *    needs one, and staff_can_edit_return_time); no priced_at.
  *  - Late: the charge priced, or waived with a reason. Late with the late
  *    time priced at 0 (`amount` 0: a few hours booked are billed a whole
  *    day): `no_late_charge`, never a 0 charge or a waiver, whoever returns
  *    it (Mark, 3 Dec 2026; migration 20261207000100); with `free_booking`
  *    when a 100% staff price change made it free (CR3, decision H).
+ *
+ * `now` and `lateFrom` are no longer read (before R-B an on-time "now" sent
+ * no time); they stay in the input for its callers.
  */
 export function returnRequest(input: {
   asNow: boolean;
@@ -602,10 +625,8 @@ export function returnRequest(input: {
    */
   freeBooking?: boolean;
 }): Record<string, unknown> {
-  const request: Record<string, unknown> = {};
-  const lateSoon = input.now.getTime() + NOW_MARGIN_MS > input.lateFrom.getTime();
-  if (!input.asNow || input.late || lateSoon)
-    request.returned_at = input.at.toISOString();
+  const request: Record<string, unknown> = { returned_at: input.at.toISOString() };
+  if (input.asNow) request.priced_at = input.at.toISOString();
   const reason = input.reason?.trim();
   if (!input.asNow && reason) request.reason = reason;
   if (input.late && input.amount === 0) {
@@ -617,6 +638,38 @@ export function returnRequest(input: {
     else if (input.charge) request.late_charge = input.charge;
   }
   return request;
+}
+
+/**
+ * The Return request from a late charge priced at `at` (lateChargeFor()'s
+ * answer), as returnRequest() builds it: returnFor()'s and Confirm's
+ * (confirmReturn()), so the two send the same.
+ */
+export function lateReturnRequest(
+  built: {
+    preview: { late: boolean; lateFrom: string; amount: number | null; freeBooking?: boolean };
+    charge: unknown | null;
+    waive: string | null;
+  },
+  asNow: boolean,
+  at: Date,
+  now: Date,
+  waiveReason: string | null,
+  reason: string | null,
+): Record<string, unknown> {
+  return returnRequest({
+    asNow,
+    at,
+    now,
+    lateFrom: new Date(built.preview.lateFrom),
+    late: built.preview.late,
+    charge: built.charge,
+    // A waiver typed as ฿0 is a waiver, never "nothing to pay".
+    amount: built.waive ? null : built.preview.amount,
+    waiveReason: built.waive ?? waiveReason,
+    reason,
+    freeBooking: built.preview.freeBooking,
+  });
 }
 
 /**

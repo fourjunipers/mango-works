@@ -86,6 +86,26 @@ describe("refusals in words", () => {
     );
   });
 
+  it("issue 234, R-B: stale_price is known, has its English and Thai words (the button named as it is), and offers Price again rather than previewing by itself", () => {
+    expect(isKnownRefusal("stale_price")).toBe(true);
+    expect(refusalWords({ ok: false, reason: "stale_price" }, fmt)).toEqual({ key: "stale_price", values: {} });
+    expect((en.OrderActions.refusal as Record<string, string>).stale_price).toBe(
+      "This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm.",
+    );
+    expect((th.OrderActions.refusal as Record<string, string>).stale_price).toBe(
+      'ราคานี้คำนวณไว้นานกว่า 30 นาทีแล้ว จึงอาจไม่เป็นปัจจุบัน ยังไม่มีการบันทึก โปรดกด "คำนวณราคาอีกครั้ง" เพื่อคำนวณราคา ณ เวลานี้ แล้วยืนยันอีกครั้ง',
+    );
+    // The button is named with the words it has (NewOrderForm.priceAgain).
+    expect(en.NewOrderForm.priceAgain).toBe("Price again");
+    expect(th.NewOrderForm.priceAgain).toBe("คำนวณราคาอีกครั้ง");
+    expect((th.OrderActions.refusal as Record<string, string>).stale_price).toContain(`"${th.NewOrderForm.priceAgain}"`);
+    expect((en.OrderActions.refusal as Record<string, string>).stale_price).toContain(en.NewOrderForm.priceAgain);
+    expect(refusals.previewsAgain("stale_price")).toBe(false);
+    expect(refusals.offersPriceAgain("stale_price")).toBe(true);
+    for (const reason of ["total_changed", "status_changed", "invalid_request"])
+      expect(refusals.offersPriceAgain(reason), reason).toBe(false);
+  });
+
   it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {
     expect(refusalMessageKey("hold_expired")).toBe("hold_expired");
     expect(refusalMessageKey("hold_expired", { online: true })).toBe("hold_expired_online");

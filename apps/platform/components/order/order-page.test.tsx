@@ -592,6 +592,47 @@ describe("History: late returns (charge rules CR4)", () => {
   });
 });
 
+// Issue 234 part 2, R-B (Mark, 15 Dec 2026): a return or a swap is recorded
+// at the time it was priced (P), so a backdated one must still be seen:
+// History shows the time recorded beside the time Confirm reached the
+// database (the event's own time, audit_events.at), whenever the two are
+// not the same minute.
+describe("History: a return or a swap recorded at the time it was priced", () => {
+  const line = (event: string, detail: Record<string, unknown>, locale: "en" | "th" = "en") =>
+    text(
+      render(
+        <HistoryCard
+          events={[{ at: "2026-12-15T14:25:10Z", event, by: "Nok", detail }]}
+          currency="THB"
+          timeZone="UTC"
+        />,
+        locale,
+      ),
+    );
+  it("a return at 14:00 confirmed at 14:25 says both, in English and Thai", () => {
+    const en = line("return", { returned_at: "2026-12-15T14:00:00Z", late: false });
+    expect(en).toContain("Returned at Dec 15, 14:00, confirmed at Dec 15, 14:25");
+    expect(line("return_early", { returned_at: "2026-12-15T14:00:00Z" })).toContain(
+      "Returned at Dec 15, 14:00, confirmed at Dec 15, 14:25",
+    );
+    const th = line("return", { returned_at: "2026-12-15T14:00:00Z", late: false }, "th");
+    expect(th).toContain("คืนรถเวลา");
+    expect(th).toContain("ยืนยันเวลา");
+  });
+  it("a swap at 14:00 confirmed at 14:25 says both", () => {
+    expect(line("swap", { at: "2026-12-15T14:00:00Z" })).toContain(
+      "Swapped at Dec 15, 14:00, confirmed at Dec 15, 14:25",
+    );
+    expect(line("swap", { at: "2026-12-15T14:00:00Z" }, "th")).toContain("เปลี่ยนรถเวลา");
+  });
+  it("recorded in the same minute it was confirmed: nothing more is said", () => {
+    expect(line("return", { returned_at: "2026-12-15T14:25:00Z", late: false })).not.toContain("confirmed at");
+    expect(line("swap", { at: "2026-12-15T14:25:01Z" })).not.toContain("confirmed at");
+    // An event that records no such time is as before.
+    expect(line("extend", { ends_at: "2026-12-16T14:00:00Z" })).not.toContain("confirmed at");
+  });
+});
+
 /**
  * Issue 137 (Mark, 14 Dec 2026): the line that takes a credit back reads
  * "Credit reversed" (LineView.reversal), and the Credits row is "Credits

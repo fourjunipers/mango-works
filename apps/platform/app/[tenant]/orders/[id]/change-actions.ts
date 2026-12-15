@@ -21,7 +21,6 @@ import {
   nowFor,
   readChangeSettings,
   repriceBooking,
-  returnFor,
   type LateOverride,
   swapFor,
   swapUnitsFor,
@@ -43,9 +42,15 @@ import {
   confirmChangeLate,
   confirmCoupon,
   confirmDates,
+  confirmEarly,
   confirmEditReturn,
   confirmExtend,
+  confirmReturn,
+  confirmSwap,
   type ShownAdd,
+  type ShownEarly,
+  type ShownReturn,
+  type ShownSwap,
   type ShownEditReturn,
   type ShownExtend,
   type ShownLateChange,
@@ -78,9 +83,9 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
  * A time a dialog sent. "now" (Return, Return early, until staff pick a
  * time) is this server's clock less the 30-second margin (nowSent()): the
- * database refuses a time in its own future, and takes one up to two
- * minutes back as now (re-check of PR 106). A return on time sends no time
- * at all (returnRequest()), so the database records its own now.
+ * database refuses a time in its own future (re-check of PR 106). Swap,
+ * Return and Return early price "now" at the preview's time P and Confirm
+ * sends P back (issue 234 R-B, pricedAtOf()).
  */
 function instant(iso: string): Date | null {
   if (iso === "now") return nowSent();
@@ -89,17 +94,27 @@ function instant(iso: string): Date | null {
 }
 
 /**
- * A swap happens now, priced and sent at this server's clock less the
- * margin: swap_rental_unit() checks that the new period's charge starts at
- * the swap time it records, so the time can't be left to the database (as
- * an on-time return's is), and the database refuses a time in its own
- * future (review of PR 106) or before the pickup (nowFor(), re-check).
+ * The time a Swap, Return or Return early preview prices "now" at (P,
+ * issue 234 R-B): this server's clock less the margin, never before the
+ * pickup (nowFor()). A swap is always now: swap_rental_unit() checks that
+ * the new period's charge starts at the swap time it records. The preview
+ * says P (`pricedAt`), and Confirm sends it back: priced at P again and
+ * recorded at P (lib/order-edit-confirm.ts).
  */
-const swapNow = (o: Ctx, rentalId: string) => nowFor(o.ctx, rentalId);
+const pricedNow = (o: Ctx, rentalId: string) => nowFor(o.ctx, rentalId);
 
-/** A time a dialog sent for a rental that is out: "now" is nowFor() (never before its pickup). */
-const outAt = (o: Ctx, rentalId: string, iso: string, at: Date) =>
-  iso === "now" ? nowFor(o.ctx, rentalId) : at;
+/** What a Swap, Return or Return early preview adds: P, and how the order's prices were worked out. */
+const pricedOf = (o: Ctx, rentalId: string) => ({
+  pricedAt: pricedNow(o, rentalId).toISOString(),
+  pricedAs: (o.ctx.read.order.status === "draft" ? "draft" : "booked") as PricedAs,
+});
+
+/** P as a Confirm sent it back: an ISO time, or null (not a string, not a time). */
+function pricedAtOf(sent: unknown): Date | null {
+  if (typeof sent !== "string" || !/^\d{4}-\d\d-\d\dT/.test(sent)) return null;
+  const d = new Date(sent);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
 /*
  * No time-step check here (Mark, 3 Dec 2026, re-check of PR 106): the
@@ -167,6 +182,48 @@ function extendFiguresOf(shown: unknown): ShownExtend | null {
   if (!f || !Array.isArray(f.periods) || !f.periods.every(isFigure) || !isFigure(f.total))
     return null;
   return { periods: [...f.periods], total: f.total };
+}
+
+/**
+ * Issue 234 part 2 (R-B): what the Return, Return early and Swap dialogs
+ * showed, as they sent it back on Confirm, with how the order was priced
+ * (status_changed). Required: left out, or not that shape, is
+ * invalid_request and nothing is priced or sent.
+ */
+function returnShownOf(shown: unknown): ShownReturn | null {
+  const f = fieldsOf(shown);
+  if (!f) return null;
+  const pricedAs = shownAsOf(f.pricedAs);
+  if (!pricedAs || typeof f.late !== "boolean" || typeof f.freeBooking !== "boolean") return null;
+  if (f.amount !== null && !isFigure(f.amount)) return null;
+  // With staff's own late charge: what it came to as shown (absent: none).
+  const typed = f.typed ?? null;
+  if (typed !== null && !isFigure(typed)) return null;
+  return { pricedAs, late: f.late, amount: f.amount, freeBooking: f.freeBooking, typed };
+}
+
+function earlyShownOf(shown: unknown): ShownEarly | null {
+  const f = fieldsOf(shown);
+  if (!f) return null;
+  const pricedAs = shownAsOf(f.pricedAs);
+  if (!pricedAs || !isFigure(f.credit)) return null;
+  if (f.difference !== null && !isSigned(f.difference)) return null;
+  return { pricedAs, credit: f.credit, difference: f.difference };
+}
+
+function swapShownOf(shown: unknown): ShownSwap | null {
+  const f = fieldsOf(shown);
+  if (!f) return null;
+  const pricedAs = shownAsOf(f.pricedAs);
+  if (!pricedAs || !isFigure(f.newCharged) || !isFigure(f.unusedCredit)) return null;
+  if (!isSigned(f.total) || !isFigure(f.laterMonths)) return null;
+  return {
+    pricedAs,
+    newCharged: f.newCharged,
+    unusedCredit: f.unusedCredit,
+    total: f.total,
+    laterMonths: f.laterMonths,
+  };
 }
 
 function addFiguresOf(shown: unknown): ShownAdd | null {
@@ -282,15 +339,21 @@ export async function previewReturn(
   returnedAt: string,
   /** Staff's own amount, as typed (before VAT where the shop adds it): the preview says what it comes to. */
   amount: number | null = null,
-): Promise<ActionResult<{ preview: LatePreview }>> {
+): Promise<ActionResult<{ preview: LatePreview; pricedAt: string; pricedAs: PricedAs }>> {
   const at = instant(returnedAt);
   const own = overrideOf(amount === null ? null : { amount, reason: "preview" });
   if (!at || own === false) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await lateChargeFor(o.ctx, rentalId, outAt(o, rentalId, returnedAt, at), own);
+  const priced = pricedOf(o, rentalId);
+  const built = await lateChargeFor(
+    { ...o.ctx, now: new Date(priced.pricedAt) },
+    rentalId,
+    returnedAt === "now" ? new Date(priced.pricedAt) : at,
+    own,
+  );
   if (!built.ok) return refused(built);
-  return { ok: true, preview: built.preview };
+  return { ok: true, preview: built.preview, ...priced };
 }
 
 /**
@@ -311,9 +374,13 @@ function overrideOf(asked: LateOverride | null): LateOverride | null | false {
 }
 
 /**
- * return_rental(): back at `returnedAt` (not in the future), with the late
- * charge priced here when late, or waived with a reason (the database
- * checks staff_can_waive_late_charge).
+ * return_rental(): back at `returnedAt` ("now": at P, the time the preview
+ * priced at, issue 234 R-B), with the late charge priced again at that
+ * time and checked against what the preview showed (confirmReturn()),
+ * charged when late, or waived with a reason (the database checks
+ * staff_can_waive_late_charge). A time picked before now needs
+ * staff_can_edit_return_time and a reason: the database decides
+ * (back_dated_not_allowed, reason_needed).
  */
 export async function returnRental(
   slug: string,
@@ -321,35 +388,34 @@ export async function returnRental(
   rentalId: string,
   returnedAt: string,
   waiveReason: string | null,
-  reason: string | null = null,
-  override: LateOverride | null = null,
+  reason: string | null,
+  override: LateOverride | null,
+  /** The time the preview priced at (P), as it said it. */
+  pricedAt: string,
+  /** What the preview showed (R-B). */
+  shown: ShownReturn,
 ): Promise<ActionResult> {
   const at = instant(returnedAt);
   const own = overrideOf(override);
-  if (!at || own === false) return bad();
+  const P = pricedAtOf(pricedAt);
+  const figures = returnShownOf(shown);
+  if (!at || own === false || !P || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  // A time picked before now needs staff_can_edit_return_time and a reason:
-  // the database decides (back_dated_not_allowed, reason_needed).
-  const built = await returnFor(
+  const confirmed = await confirmReturn(
     o.ctx,
     rentalId,
     returnedAt === "now" ? "now" : at,
+    P,
     waiveReason,
     reason,
-    new Date(),
     own,
+    figures,
+    (fn, args) => orderCall(o.db, fn, args),
   );
-  if (!built.ok) return refused(built);
-  const request = built.request;
-  const answer = await orderCall(o.db, "return_rental", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: request,
-  });
-  done(slug, orderId, answer);
-  return answer.ok ? { ok: true } : refused(answer);
+  if (!confirmed.sent) return refused(confirmed.answer);
+  done(slug, orderId, confirmed.answer);
+  return confirmed.answer.ok ? { ok: true } : refused(confirmed.answer);
 }
 
 // ------------------------------------------------------------ extend
@@ -421,7 +487,7 @@ export async function swapOptions(
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const [units, settings] = await Promise.all([
-    swapUnitsFor(o.ctx, rentalId, swapNow(o, rentalId)),
+    swapUnitsFor(o.ctx, rentalId, pricedNow(o, rentalId)),
     readChangeSettings(o.ctx),
   ]);
   const swap = swapChoicesFor(
@@ -463,42 +529,52 @@ export async function previewSwap(
   orderId: string,
   rentalId: string,
   choice: SwapChoice,
-): Promise<ActionResult<{ preview: SwapPreview }>> {
+): Promise<ActionResult<{ preview: SwapPreview; pricedAt: string; pricedAs: PricedAs }>> {
   const clean = swapChoiceOf(choice);
   if (!clean) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await swapFor(o.ctx, rentalId, swapNow(o, rentalId), clean);
+  const priced = pricedOf(o, rentalId);
+  const P = new Date(priced.pricedAt);
+  const built = await swapFor({ ...o.ctx, now: P }, rentalId, P, clean);
   if (!built.ok) return refused(built);
-  return { ok: true, preview: built.preview };
+  return { ok: true, preview: built.preview, ...priced };
 }
 
 /**
- * swap_rental_unit() now. Answered charges_changed (a payment landed on a
- * later month between the read and the call): priced again and sent once
- * more.
+ * swap_rental_unit() at P, the time the preview priced at (issue 234 R-B),
+ * priced again at P and checked against what the preview showed
+ * (confirmSwap()). Answered charges_changed (a payment landed on a later
+ * month between the read and the call): read, priced at the same P,
+ * checked (the window and the figures) and sent once more.
  */
 export async function swapRental(
   slug: string,
   orderId: string,
   rentalId: string,
   choice: SwapChoice,
+  /** The time the preview priced at (P), as it said it. */
+  pricedAt: string,
+  /** What the preview showed (R-B). */
+  shown: ShownSwap,
 ): Promise<ActionResult<{ refundDue: number }>> {
   const clean = swapChoiceOf(choice);
-  if (!clean) return bad();
+  const P = pricedAtOf(pricedAt);
+  const figures = swapShownOf(shown);
+  if (!clean || !P || !figures) return bad();
   if (clean.option === "manual" && !clean.manualReason) return bad();
   let answer: Answer = { ok: false, reason: "try_again" };
   for (let attempt = 0; attempt < 2; attempt++) {
     const o = await open(slug, orderId);
     if (isRefusal(o)) return o;
-    const built = await swapFor(o.ctx, rentalId, swapNow(o, rentalId), clean);
-    if (!built.ok) return refused(built);
-    answer = await orderCall(o.db, "swap_rental_unit", {
-      p_tenant_id: o.tenantId,
-      p_order_id: orderId,
-      p_rental_id: rentalId,
-      p_request: built.request,
-    });
+    const confirmed = await confirmSwap(o.ctx, rentalId, P, clean, figures, (fn, args) =>
+      orderCall(o.db, fn, args),
+    );
+    if (!confirmed.sent) {
+      if (attempt > 0) done(slug, orderId, confirmed.answer);
+      return refused(confirmed.answer);
+    }
+    answer = confirmed.answer;
     if (answer.ok || answer.reason !== "charges_changed") break;
   }
   done(slug, orderId, answer);
@@ -578,7 +654,7 @@ export async function previewReturnEarly(
   returnedAt: string,
   leftover: LeftoverChoice | null,
   priceChoice?: SentPriceChoice | null,
-): Promise<ActionResult<{ preview: EarlyPreview }>> {
+): Promise<ActionResult<{ preview: EarlyPreview; pricedAt: string; pricedAs: PricedAs }>> {
   const at = instant(returnedAt);
   const price = priceChoiceOf(priceChoice);
   if (!at || !price) return bad();
@@ -589,10 +665,11 @@ export async function previewReturnEarly(
     leftover && settings.leftoverOptions.includes(leftover)
       ? leftover
       : settings.leftoverDefault;
+  const priced = pricedOf(o, rentalId);
   const built = await earlyReturnFor(
-    o.ctx,
+    { ...o.ctx, now: new Date(priced.pricedAt) },
     rentalId,
-    outAt(o, rentalId, returnedAt, at),
+    returnedAt === "now" ? new Date(priced.pricedAt) : at,
     choice,
     price,
   );
@@ -600,36 +677,47 @@ export async function previewReturnEarly(
   return {
     ok: true,
     preview: { ...built.preview, options: settings.leftoverOptions },
+    ...priced,
   };
 }
 
+/**
+ * return_early() at `returnedAt` ("now": at P, the time the preview priced
+ * at, issue 234 R-B), priced again at that time and checked against what
+ * the preview showed (confirmEarly()).
+ */
 export async function returnEarly(
   slug: string,
   orderId: string,
   rentalId: string,
   returnedAt: string,
   leftover: LeftoverChoice,
-  priceChoice?: SentPriceChoice | null,
+  priceChoice: SentPriceChoice | null | undefined,
+  /** The time the preview priced at (P), as it said it. */
+  pricedAt: string,
+  /** What the preview showed (R-B). */
+  shown: ShownEarly,
 ): Promise<ActionResult<{ refundDue: number }>> {
   const at = instant(returnedAt);
   const price = priceChoiceOf(priceChoice);
-  if (!at || !price || !["credit", "refund", "no_charge"].includes(leftover)) return bad();
+  const P = pricedAtOf(pricedAt);
+  const figures = earlyShownOf(shown);
+  if (!at || !price || !P || !figures || !["credit", "refund", "no_charge"].includes(leftover))
+    return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await earlyReturnFor(
+  const confirmed = await confirmEarly(
     o.ctx,
     rentalId,
-    outAt(o, rentalId, returnedAt, at),
+    returnedAt === "now" ? "now" : at,
+    P,
     leftover,
     price,
+    figures,
+    (fn, args) => orderCall(o.db, fn, args),
   );
-  if (!built.ok) return refused(built);
-  const answer = await orderCall(o.db, "return_early", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: built.request,
-  });
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
   done(slug, orderId, answer);
   return answer.ok
     ? { ok: true, refundDue: Number(answer.refund_due ?? 0) }

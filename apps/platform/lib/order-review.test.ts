@@ -241,15 +241,25 @@ describe("the Return dialog's request", () => {
     waiveReason: null,
     reason: null,
   };
+  // R-B (issue 234, Mark 15 Dec 2026): a "now" return is priced at the
+  // preview's time P and recorded at P, so the time is always sent, with
+  // priced_at naming it (approved by name, 15 Dec 2026).
   it("now and on time: no time sent, the database records its own", () => {
-    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 3_600_000) })).toEqual({});
+    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 3_600_000) })).toEqual({
+      returned_at: at.toISOString(),
+      priced_at: at.toISOString(),
+    });
   });
   it("now, in the margin before late: the time priced is sent, so both judge the same moment", () => {
     expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 20_000) })).toEqual({
       returned_at: at.toISOString(),
+      priced_at: at.toISOString(),
     });
-    // A minute before late is still now: the database records its own.
-    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 60_000) })).toEqual({});
+    // A minute before late: the same, recorded at P (R-B, approved by name).
+    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 60_000) })).toEqual({
+      returned_at: at.toISOString(),
+      priced_at: at.toISOString(),
+    });
   });
   it("'now' is sent 30 seconds back, well inside the database's two minutes (re-check of PR 106)", () => {
     expect(NOW_MARGIN_MS).toBe(30_000);
@@ -260,10 +270,12 @@ describe("the Return dialog's request", () => {
     const late = { ...base, late: true, lateFrom: new Date(now.getTime() - 3_600_000) };
     expect(returnRequest({ ...late, charge: { kind: "late_return" } })).toEqual({
       returned_at: at.toISOString(),
+      priced_at: at.toISOString(),
       late_charge: { kind: "late_return" },
     });
     expect(returnRequest({ ...late, charge: { kind: "late_return" }, waiveReason: " Regular " })).toEqual({
       returned_at: at.toISOString(),
+      priced_at: at.toISOString(),
       waive_reason: "Regular",
     });
   });
@@ -271,18 +283,22 @@ describe("the Return dialog's request", () => {
     const late = { ...base, late: true, lateFrom: new Date(now.getTime() - 3_600_000), amount: 0 };
     expect(returnRequest({ ...late, charge: { kind: "late_return", total: "0" } })).toEqual({
       returned_at: at.toISOString(),
+      priced_at: at.toISOString(),
       no_late_charge: true,
     });
     expect(
       returnRequest({ ...late, charge: { kind: "late_return", total: "0" }, waiveReason: "Regular" }),
-    ).toEqual({ returned_at: at.toISOString(), no_late_charge: true });
+    ).toEqual({ returned_at: at.toISOString(), priced_at: at.toISOString(), no_late_charge: true });
   });
   it("a time staff picked carries their reason; now never does", () => {
     const picked = new Date("2026-12-03T07:00:00Z");
     expect(
       returnRequest({ ...base, asNow: false, at: picked, lateFrom: new Date(now.getTime() + 3_600_000), reason: " Entered late " }),
     ).toEqual({ returned_at: picked.toISOString(), reason: "Entered late" });
-    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 3_600_000), reason: "x" })).toEqual({});
+    expect(returnRequest({ ...base, lateFrom: new Date(now.getTime() + 3_600_000), reason: "x" })).toEqual({
+      returned_at: at.toISOString(),
+      priced_at: at.toISOString(),
+    });
   });
 });
 

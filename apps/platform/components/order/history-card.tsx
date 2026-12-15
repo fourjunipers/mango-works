@@ -79,6 +79,29 @@ export function HistoryCard({
   const t = useTranslations("OrderActions.history");
   const f = useOrderFormat(currency, timeZone);
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+  /**
+   * Issue 234 R-B (Mark, 15 Dec 2026): a return or a swap is recorded at
+   * the time its preview priced it, which can be minutes before Confirm
+   * reached the database (the event's own time): both are said whenever
+   * they are not the same minute.
+   */
+  const recordedLine = (e: HistoryEntry) => {
+    const recorded =
+      e.event === "return" || e.event === "return_early"
+        ? text(e.detail.returned_at)
+        : e.event === "swap"
+          ? text(e.detail.at)
+          : null;
+    if (!recorded) return null;
+    const time = f.short(recorded);
+    const confirmed = f.short(e.at);
+    if (time === confirmed) return null;
+    return (
+      <span className="col-span-2 text-xs text-muted-foreground" data-testid="history-recorded">
+        {t(e.event === "swap" ? "recordedSwap" : "recordedReturn", { time, confirmed })}
+      </span>
+    );
+  };
   return (
     <OrderCard title={t("title")}>
       {events.length === 0 ? (
@@ -128,6 +151,7 @@ export function HistoryCard({
                 <span className="text-right text-xs text-muted-foreground tabular-nums">
                   {f.short(e.at)}
                 </span>
+                {recordedLine(e)}
                 <span className="col-span-2 text-xs text-muted-foreground">
                   {e.by ? t("by", { name: e.by }) : t("bySystem")}
                 </span>

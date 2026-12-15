@@ -16,7 +16,11 @@ const state = vi.hoisted(() => ({
   addition: vi.fn(),
   reprice: vi.fn(),
   swap: vi.fn(),
+  late: vi.fn(),
+  early: vi.fn(),
   call: vi.fn(),
+  /** The order's status as order_view() read it (R-B: how the three clock changes priced). */
+  orderStatus: "booked",
   /** The rental's pickup, as the database recorded it. */
   pickedUp: null as string | null,
   /** Its live reservation's state. */
@@ -57,7 +61,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
     orderId: ORDER,
     timeZone: "Asia/Bangkok",
     now: new Date(),
-    read: { settings: { time_step_minutes: 60 }, order: { status: "booked" } },
+    read: { settings: { time_step_minutes: 60 }, order: { status: state.orderStatus } },
     rentals: [
       {
         id: RENTAL,
@@ -84,6 +88,14 @@ vi.mock("@/lib/order-changes", async (original) => ({
     ],
   }),
   swapFor: state.swap,
+  lateChargeFor: state.late,
+  earlyReturnFor: state.early,
+  readChangeSettings: async () => ({
+    swapOptions: ["remainder"],
+    swapDefault: "remainder",
+    leftoverOptions: ["credit", "refund", "no_charge"],
+    leftoverDefault: "credit",
+  }),
   extensionFor: state.extension,
   editReturnFor: state.editReturn,
   changeLateFor: state.changeLate,
@@ -102,6 +114,22 @@ const SHOWN_COUPON = { total: 100, was: 90, applied: false };
 const SHOWN_EXTEND = { periods: [100], total: 100 };
 const SHOWN_RETURN = { amount: null, difference: null };
 const SHOWN_LATE = { current: 30000, amount: 15000, difference: null };
+// What Swap, Return and Return early showed (issue 234 part 2, R-B), as
+// the stand-in builders price, and the swap preview they price it from.
+const SWAP_PREVIEW = {
+  options: ["remainder"],
+  option: "remainder",
+  leftoverOptions: ["credit"],
+  leftover: "credit",
+  unusedCredit: 60000,
+  newCharged: 100000,
+  total: 40000,
+  laterMonths: 0,
+  depositDifference: 0,
+};
+const SHOWN_SWAP = { pricedAs: "booked", newCharged: 100000, unusedCredit: 60000, total: 40000, laterMonths: 0 } as const;
+const SHOWN_EARLY = { pricedAs: "booked", credit: 180000, difference: null } as const;
+const SHOWN_BACK = { pricedAs: "booked", late: false, amount: null, freeBooking: false } as const;
 
 const actions = await import("./change-actions");
 
@@ -132,6 +160,27 @@ beforeEach(() => {
     ok: true,
     repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft" },
   });
+  state.swap.mockReset().mockImplementation(async (_ctx, _rental, at: Date) => ({
+    ok: true,
+    preview: { ...SWAP_PREVIEW },
+    request: { at: at.toISOString() },
+  }));
+  state.early.mockReset().mockImplementation(async (_ctx, _rental, at: Date) => ({
+    ok: true,
+    preview: { credit: 180000, leftover: "credit" },
+    request: { returned_at: at.toISOString(), charge: { kind: "early_return" } },
+  }));
+  // On time until the rental's end (06:30Z on the 6th), a day's ฿300 late after it.
+  state.late.mockReset().mockImplementation(async (_ctx, _rental, at: Date) => {
+    const late = at.getTime() > Date.parse("2026-12-06T02:30:00.000Z");
+    return {
+      ok: true,
+      preview: { late, lateFrom: "2026-12-06T02:30:00.000Z", amount: late ? 30000 : null },
+      charge: late ? { kind: "late_return", total: "30000" } : null,
+      waive: null,
+    };
+  });
+  state.orderStatus = "booked";
   state.call.mockReset().mockResolvedValue({ ok: true });
 });
 
@@ -220,30 +269,38 @@ describe("a swap's time", () => {
     repair: false,
   };
 
+  // R-B (issue 234, Mark 15 Dec 2026; approved by name): the preview
+  // priced at P, this server's clock less the margin; Confirm prices at the
+  // P sent, not at its own clock, and the request carries priced_at.
   it("is this server's clock less the margin, and the same time reaches swap_rental_unit", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     try {
       state.pickedUp = "2026-12-05T02:30:00.000Z";
+      const shown = await actions.previewSwap("bsr", ORDER, RENTAL, choice);
+      expect(shown).toMatchObject({ ok: true, pricedAt: new Date(NOW - 30_000).toISOString() });
+      const P = (shown as { pricedAt: string }).pricedAt;
+      // Confirm five minutes later: still priced at P.
+      vi.setSystemTime(NOW + 5 * 60_000);
       state.swap.mockReset().mockResolvedValue({
         ok: true,
-        preview: {},
+        preview: { ...SWAP_PREVIEW },
         request: { at: "as built" },
       });
-      expect(await actions.swapRental("bsr", ORDER, RENTAL, choice)).toEqual({
+      expect(await actions.swapRental("bsr", ORDER, RENTAL, choice, P, SHOWN_SWAP)).toEqual({
         ok: true,
         refundDue: 0,
       });
       expect(state.swap).toHaveBeenCalledWith(
-        expect.anything(),
+        expect.objectContaining({ now: new Date(P) }),
         RENTAL,
-        new Date(NOW - 30_000),
+        new Date(P),
         expect.objectContaining({ unitId: UNIT }),
       );
       expect(state.call).toHaveBeenCalledWith(
         expect.anything(),
         "swap_rental_unit",
-        expect.objectContaining({ p_request: { at: "as built" } }),
+        expect.objectContaining({ p_request: { at: "as built", priced_at: P } }),
       );
     } finally {
       vi.useRealTimers();
@@ -251,14 +308,18 @@ describe("a swap's time", () => {
     }
   });
 
+  // R-B (approved by name): the preview's P is clamped; Confirm uses the P sent.
   it("is never before the pickup: picked up ten seconds ago, the next millisecond after it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     try {
       state.pickedUp = new Date(NOW - 10_000).toISOString();
-      state.swap.mockReset().mockResolvedValue({ ok: true, preview: {}, request: {} });
-      await actions.swapRental("bsr", ORDER, RENTAL, choice);
+      const shown = await actions.previewSwap("bsr", ORDER, RENTAL, choice);
       expect(state.swap.mock.calls[0][2]).toEqual(new Date(NOW - 10_000 + 1));
+      expect(shown).toMatchObject({ ok: true, pricedAt: new Date(NOW - 10_000 + 1).toISOString() });
+      vi.setSystemTime(NOW + 60_000);
+      await actions.swapRental("bsr", ORDER, RENTAL, choice, (shown as { pricedAt: string }).pricedAt, SHOWN_SWAP);
+      expect(state.swap.mock.calls[1][2]).toEqual(new Date(NOW - 10_000 + 1));
     } finally {
       vi.useRealTimers();
       state.pickedUp = null;
@@ -707,5 +768,362 @@ describe("issue 234: the figures the other edits were shown with", () => {
       refusal: { reason: "not_later" },
     });
     expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+// Issue 234 part 2, rule R-B (Mark, 15 Dec 2026): Swap, Return and Return
+// early are priced at the clock. The preview prices at a time P (this
+// server's clock less the margin, never before the pickup) and says it;
+// Confirm sends P with the figures shown, and the action prices again AT P
+// (never at its own clock), compares (status first, then the figures:
+// total_changed) and sends with priced_at = P, the time recorded. P more
+// than 30 minutes old or more than 60 seconds ahead of this server's clock
+// is stale_price, nothing priced or sent; the dialog offers Price again.
+describe("issue 234, R-B: Swap, Return and Return early confirm what they showed, priced at P", () => {
+  // 09:00 Bangkok on the 6th: the rental (to 09:30) is still out.
+  const NOW = Date.parse("2026-12-06T02:00:00.000Z");
+  const UNIT = "00000000-0000-4000-8000-0000000000c1";
+  const choice = { unitId: UNIT, option: "remainder" as const, leftover: "credit" as const, repair: false };
+  const MIN = 60_000;
+  const at = (ms: number) => new Date(ms).toISOString();
+  const sent = () => state.call.mock.lastCall?.[2] as { p_request: Record<string, unknown> };
+  const refusedWith = (reason: string) => ({ ok: false, refusal: { reason } });
+  const clock = (ms: number) => vi.setSystemTime(ms);
+  const withClock = async (run: () => Promise<void>) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    clock(NOW);
+    try {
+      await run();
+    } finally {
+      vi.useRealTimers();
+      state.pickedUp = null;
+    }
+  };
+  const confirmReturn = (P: string, shown: unknown = SHOWN_BACK, asked = "now", reason: string | null = null) =>
+    actions.returnRental("bsr", ORDER, RENTAL, asked, null, reason, null, P, shown as never);
+  const confirmEarly = (P: string, shown: unknown = SHOWN_EARLY, asked = "now") =>
+    actions.returnEarly("bsr", ORDER, RENTAL, asked, "credit", "recalculate", P, shown as never);
+  const confirmSwap = (P: string, shown: unknown = SHOWN_SWAP) =>
+    actions.swapRental("bsr", ORDER, RENTAL, choice, P, shown as never);
+
+  it("the previews say the time they priced at (P) and how (pricedAs)", () =>
+    withClock(async () => {
+      const P = at(NOW - 30_000);
+      expect(await actions.previewReturn("bsr", ORDER, RENTAL, "now")).toMatchObject({ ok: true, pricedAt: P, pricedAs: "booked" });
+      expect(state.late.mock.lastCall?.[2]).toEqual(new Date(P));
+      expect(
+        await actions.previewReturnEarly("bsr", ORDER, RENTAL, "now", null, "recalculate"),
+      ).toMatchObject({ ok: true, pricedAt: P, pricedAs: "booked" });
+      expect(state.early.mock.lastCall?.[2]).toEqual(new Date(P));
+      expect(await actions.previewSwap("bsr", ORDER, RENTAL, choice)).toMatchObject({ ok: true, pricedAt: P, pricedAs: "booked" });
+      // A time staff picked is priced at that time; P is still the preview's own.
+      const picked = at(NOW - 3 * 60 * MIN);
+      expect(await actions.previewReturn("bsr", ORDER, RENTAL, picked)).toMatchObject({ ok: true, pricedAt: P });
+      expect(state.late.mock.lastCall?.[2]).toEqual(new Date(picked));
+      expect(state.call).not.toHaveBeenCalled();
+    }));
+
+  it("Confirm ten minutes after the preview prices at P, not at its own clock, and every call sends priced_at = P (Q4)", () =>
+    withClock(async () => {
+      const P = at(NOW - 10 * MIN);
+      expect(await confirmReturn(P)).toEqual({ ok: true });
+      expect(state.late.mock.lastCall?.[0]).toMatchObject({ now: new Date(P) });
+      expect(state.late.mock.lastCall?.[2]).toEqual(new Date(P));
+      expect(state.call.mock.lastCall?.[1]).toBe("return_rental");
+      expect(sent().p_request).toEqual({ returned_at: P, priced_at: P });
+
+      expect(await confirmEarly(P)).toEqual({ ok: true, refundDue: 0 });
+      expect(state.early.mock.lastCall?.[0]).toMatchObject({ now: new Date(P) });
+      expect(state.early.mock.lastCall?.[2]).toEqual(new Date(P));
+      expect(state.call.mock.lastCall?.[1]).toBe("return_early");
+      expect(sent().p_request).toMatchObject({ returned_at: P, priced_at: P });
+
+      expect(await confirmSwap(P)).toEqual({ ok: true, refundDue: 0 });
+      expect(state.swap.mock.lastCall?.[0]).toMatchObject({ now: new Date(P) });
+      expect(state.swap.mock.lastCall?.[2]).toEqual(new Date(P));
+      expect(state.call.mock.lastCall?.[1]).toBe("swap_rental_unit");
+      expect(sent().p_request).toEqual({ at: P, priced_at: P });
+    }));
+
+  it("Return: shown on time at P (09:20), Confirm after the end (09:35): on time, nothing charged, recorded at P", () =>
+    withClock(async () => {
+      clock(Date.parse("2026-12-06T02:35:00.000Z"));
+      const P = "2026-12-06T02:20:00.000Z";
+      expect(await confirmReturn(P)).toEqual({ ok: true });
+      expect(sent().p_request).toEqual({ returned_at: P, priced_at: P });
+    }));
+
+  it("the swap's resend after charges_changed goes through the window and the compare again, and sends priced_at again", () =>
+    withClock(async () => {
+      const P = at(NOW - 10 * MIN);
+      state.call.mockResolvedValueOnce({ ok: false, reason: "charges_changed" }).mockResolvedValueOnce({ ok: true });
+      expect(await confirmSwap(P)).toEqual({ ok: true, refundDue: 0 });
+      expect(state.swap).toHaveBeenCalledTimes(2);
+      expect(state.swap.mock.calls.map((c) => c[2])).toEqual([new Date(P), new Date(P)]);
+      expect(state.call.mock.calls.map((c) => c[2].p_request)).toEqual([
+        { at: P, priced_at: P },
+        { at: P, priced_at: P },
+      ]);
+    }));
+
+  it("a resend whose figures moved (the payment changed them) is refused total_changed: nothing sent the second time", () =>
+    withClock(async () => {
+      const P = at(NOW - 10 * MIN);
+      state.call.mockResolvedValueOnce({ ok: false, reason: "charges_changed" });
+      state.swap
+        .mockImplementationOnce(async (_c, _r, t: Date) => ({ ok: true, preview: { ...SWAP_PREVIEW }, request: { at: t.toISOString() } }))
+        .mockImplementationOnce(async (_c, _r, t: Date) => ({
+          ok: true,
+          preview: { ...SWAP_PREVIEW, total: 40100 },
+          request: { at: t.toISOString() },
+        }));
+      expect(await confirmSwap(P)).toMatchObject(refusedWith("total_changed"));
+      expect(state.call).toHaveBeenCalledTimes(1);
+    }));
+
+  it("a resend after its P went stale is refused stale_price: nothing sent the second time", () =>
+    withClock(async () => {
+      const P = at(NOW - 30 * MIN);
+      state.call.mockImplementationOnce(async () => {
+        clock(NOW + 1);
+        return { ok: false, reason: "charges_changed" };
+      });
+      expect(await confirmSwap(P)).toMatchObject(refusedWith("stale_price"));
+      expect(state.call).toHaveBeenCalledTimes(1);
+    }));
+
+  it("the window, by this server's clock: P 29:59 and 30:00 old is sent, 30:01 is stale_price; 59 s and 60 s ahead are sent, 61 s ahead is stale_price; nothing priced or sent when stale", () =>
+    withClock(async () => {
+      for (const [age, ok] of [
+        [29 * MIN + 59_000, true],
+        [30 * MIN, true],
+        [30 * MIN + 1_000, false],
+        [-59_000, true],
+        [-60_000, true],
+        [-61_000, false],
+      ] as const) {
+        const P = at(NOW - age);
+        for (const [name, confirm, builder] of [
+          ["return", () => confirmReturn(P), state.late],
+          ["return early", () => confirmEarly(P), state.early],
+          ["swap", () => confirmSwap(P), state.swap],
+        ] as const) {
+          state.call.mockClear();
+          builder.mockClear();
+          const answer = await confirm();
+          if (ok) {
+            expect(answer, `${name} at ${age}`).toMatchObject({ ok: true });
+            expect(sent().p_request, `${name} at ${age}`).toMatchObject({ priced_at: P });
+          } else {
+            expect(answer, `${name} at ${age}`).toMatchObject(refusedWith("stale_price"));
+            expect(builder, `${name} at ${age}`).not.toHaveBeenCalled();
+            expect(state.call, `${name} at ${age}`).not.toHaveBeenCalled();
+          }
+        }
+      }
+    }));
+
+  it("P left out or not a time: invalid_request, nothing priced or sent", () =>
+    withClock(async () => {
+      for (const P of [undefined, null, "", "yesterday", 1765000000000]) {
+        for (const answer of [
+          await confirmReturn(P as never),
+          await confirmEarly(P as never),
+          await confirmSwap(P as never),
+        ])
+          expect(answer, JSON.stringify(P)).toMatchObject(refusedWith("invalid_request"));
+      }
+      expect(state.late).not.toHaveBeenCalled();
+      expect(state.early).not.toHaveBeenCalled();
+      expect(state.swap).not.toHaveBeenCalled();
+      expect(state.call).not.toHaveBeenCalled();
+    }));
+
+  it("figures left out or malformed: invalid_request, nothing priced or sent", () =>
+    withClock(async () => {
+      const P = at(NOW - MIN);
+      // Sent straight to the actions: the helpers' defaults would fill a figure left out.
+      for (const shown of [undefined, null, {}, { ...SHOWN_BACK, amount: -1 }, { ...SHOWN_BACK, late: "no" }, { ...SHOWN_BACK, pricedAs: "held" }])
+        expect(
+          await actions.returnRental("bsr", ORDER, RENTAL, "now", null, null, null, P, shown as never),
+          JSON.stringify(shown),
+        ).toMatchObject(refusedWith("invalid_request"));
+      for (const shown of [undefined, null, { ...SHOWN_EARLY, credit: 1.5 }, { ...SHOWN_EARLY, credit: -1 }, { pricedAs: "booked", credit: 0 }])
+        expect(
+          await actions.returnEarly("bsr", ORDER, RENTAL, "now", "credit", "recalculate", P, shown as never),
+          JSON.stringify(shown),
+        ).toMatchObject(refusedWith("invalid_request"));
+      for (const shown of [undefined, null, { ...SHOWN_SWAP, total: 1.5 }, { ...SHOWN_SWAP, laterMonths: -1 }, { ...SHOWN_SWAP, newCharged: undefined }])
+        expect(
+          await actions.swapRental("bsr", ORDER, RENTAL, choice, P, shown as never),
+          JSON.stringify(shown),
+        ).toMatchObject(refusedWith("invalid_request"));
+      expect(state.late).not.toHaveBeenCalled();
+      expect(state.early).not.toHaveBeenCalled();
+      expect(state.swap).not.toHaveBeenCalled();
+      expect(state.call).not.toHaveBeenCalled();
+    }));
+
+  it("status_changed is checked first (a stand-in: priced as a draft now, shown as booked, and the figures off too): nothing sent", () =>
+    withClock(async () => {
+      const P = at(NOW - MIN);
+      state.orderStatus = "draft";
+      expect(await confirmReturn(P, { ...SHOWN_BACK, amount: 100, late: true })).toMatchObject(refusedWith("status_changed"));
+      expect(await confirmEarly(P, { ...SHOWN_EARLY, credit: 1 })).toMatchObject(refusedWith("status_changed"));
+      expect(await confirmSwap(P, { ...SHOWN_SWAP, total: 1 })).toMatchObject(refusedWith("status_changed"));
+      expect(state.call).not.toHaveBeenCalled();
+    }));
+
+  it("a figure other than shown (another edit, a payment, a setting, a price between the preview and Confirm): total_changed, nothing sent", () =>
+    withClock(async () => {
+      const P = at(NOW - MIN);
+      for (const shown of [
+        { ...SHOWN_BACK, late: true },
+        { ...SHOWN_BACK, amount: 0 },
+        { ...SHOWN_BACK, freeBooking: true },
+      ])
+        expect(await confirmReturn(P, shown), JSON.stringify(shown)).toMatchObject(refusedWith("total_changed"));
+      for (const shown of [{ ...SHOWN_EARLY, credit: 150000 }, { ...SHOWN_EARLY, difference: 0 }])
+        expect(await confirmEarly(P, shown), JSON.stringify(shown)).toMatchObject(refusedWith("total_changed"));
+      for (const shown of [
+        { ...SHOWN_SWAP, total: 20000 },
+        { ...SHOWN_SWAP, newCharged: 50000 },
+        { ...SHOWN_SWAP, unusedCredit: 30000 },
+        { ...SHOWN_SWAP, laterMonths: 1 },
+      ])
+        expect(await confirmSwap(P, shown), JSON.stringify(shown)).toMatchObject(refusedWith("total_changed"));
+      expect(state.call).not.toHaveBeenCalled();
+    }));
+
+  it("a time staff picked: priced and recorded at that time, P only for the window; priced_at is not sent", () =>
+    withClock(async () => {
+      const P = at(NOW - MIN);
+      const picked = at(NOW - 3 * 60 * MIN);
+      expect(await confirmReturn(P, SHOWN_BACK, picked, "Came back then")).toEqual({ ok: true });
+      expect(state.late.mock.lastCall?.[2]).toEqual(new Date(picked));
+      expect(sent().p_request).toEqual({ returned_at: picked, reason: "Came back then" });
+      expect(await confirmEarly(P, SHOWN_EARLY, picked)).toEqual({ ok: true, refundDue: 0 });
+      expect(state.early.mock.lastCall?.[2]).toEqual(new Date(picked));
+      expect(sent().p_request).not.toHaveProperty("priced_at");
+      expect(sent().p_request).toMatchObject({ returned_at: picked });
+      // A picked time with a stale P: stale_price still.
+      state.call.mockClear();
+      expect(await confirmReturn(at(NOW - 31 * MIN), SHOWN_BACK, picked, "Came back then")).toMatchObject(refusedWith("stale_price"));
+      expect(await confirmEarly(at(NOW - 31 * MIN), SHOWN_EARLY, picked)).toMatchObject(refusedWith("stale_price"));
+      expect(state.call).not.toHaveBeenCalled();
+    }));
+
+  it("a calendar-day shop across midnight in Bangkok (Mark's example): shown ฿1,800 at 23:57:30, Confirm at 00:00:30 sends ฿1,800 priced at 23:57:30", () =>
+    withClock(async () => {
+      // A stand-in priced as the real one is for a ฿300 day, ten days
+      // booked on calendar days from the 1st to the 10th: the credit is
+      // the days after the return's date (day 4: six days, ฿1,800).
+      const credit = (t: Date) => {
+        const day = new Date(t.getTime() + 7 * 60 * MIN).getUTCDate();
+        return (10 - day) * 30000;
+      };
+      state.early.mockImplementation(async (_c, _r, t: Date) => ({
+        ok: true,
+        preview: { credit: credit(t), leftover: "credit" },
+        request: { returned_at: t.toISOString(), charge: { total: String(-credit(t)) } },
+      }));
+      const P = "2026-12-04T16:57:30.000Z"; // 23:57:30 on the 4th, Bangkok
+      clock(Date.parse("2026-12-04T17:00:30.000Z")); // 00:00:30 on the 5th
+      expect(credit(new Date(P))).toBe(180000);
+      expect(credit(new Date())).toBe(150000);
+      expect(await confirmEarly(P, { ...SHOWN_EARLY, credit: 180000 })).toEqual({ ok: true, refundDue: 0 });
+      expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, charge: { total: "-180000" } });
+    }));
+
+  // Review of PR 249 (Fable, 15 Dec 2026): Return with "Change the late
+  // charge". The dialog shows the late charge computed (the "was", ฿50)
+  // and the amount typed; Confirm sends both, and the action prices each
+  // again at P: without staff's amount and with it. Refused total_changed
+  // only when one of them moved (as PR 244's D1).
+  describe("Return with staff's own late charge", () => {
+    // 10:00 Bangkok on the 6th: half an hour after the rental's end (09:30).
+    const LATE_NOW = Date.parse("2026-12-06T03:00:00.000Z");
+    const P = at(LATE_NOW - 30_000);
+    /** The late charge computed at ฿50 (or `computed`), staff's amount when typed, ฿0 a waiver. */
+    const lateWith = (computed = 5000) =>
+      state.late.mockImplementation(
+        async (_ctx, _rental, _at: Date, override: { amount: number; reason: string } | null = null) => {
+          if (override?.amount === 0)
+            return { ok: true, preview: { late: true, lateFrom: "2026-12-06T02:30:00.000Z", amount: 0 }, charge: null, waive: override.reason };
+          const amount = override ? override.amount : computed;
+          return {
+            ok: true,
+            preview: { late: true, lateFrom: "2026-12-06T02:30:00.000Z", amount },
+            charge: { kind: "late_return", total: String(amount) },
+            waive: null,
+          };
+        },
+      );
+    const shownLate = (typed: number | null) =>
+      ({ pricedAs: "booked", late: true, amount: 5000, freeBooking: false, typed }) as const;
+    const confirmTyped = (amount: number, shown: unknown = shownLate(amount), waiveReason: string | null = null) =>
+      actions.returnRental("bsr", ORDER, RENTAL, "now", waiveReason, null, { amount, reason: "Regular" }, P, shown as never);
+    const lateClock = (run: () => Promise<void>) =>
+      withClock(async () => {
+        clock(LATE_NOW);
+        await run();
+      });
+
+    it("฿50 late, ฿30 typed with a reason: sent once with ฿30, priced and recorded at P", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(3000)).toEqual({ ok: true });
+        expect(state.call).toHaveBeenCalledTimes(1);
+        expect(sent().p_request).toEqual({
+          returned_at: P,
+          priced_at: P,
+          late_charge: { kind: "late_return", total: "3000" },
+        });
+        for (const c of state.late.mock.calls) expect(c[0]).toMatchObject({ now: new Date(P) });
+      }));
+
+    it("฿0 typed with a reason: sent once as a waiver with that reason", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(0)).toEqual({ ok: true });
+        expect(state.call).toHaveBeenCalledTimes(1);
+        expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
+      }));
+
+    it("the computed late charge moved between the preview and Confirm (฿50 shown, ฿100 now): total_changed, nothing sent", () =>
+      lateClock(async () => {
+        lateWith(10000);
+        expect(await confirmTyped(3000)).toMatchObject(refusedWith("total_changed"));
+        expect(state.call).not.toHaveBeenCalled();
+      }));
+
+    it("the amount typed is not the one shown: total_changed, nothing sent", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(3000, shownLate(2500))).toMatchObject(refusedWith("total_changed"));
+        expect(state.call).not.toHaveBeenCalled();
+      }));
+
+    it("staff's amount without the figure it came to: invalid_request, nothing priced or sent", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(3000, { ...shownLate(null), typed: undefined })).toMatchObject(refusedWith("invalid_request"));
+        expect(state.call).not.toHaveBeenCalled();
+      }));
+
+    it("the waive checkbox is as before: the computed ฿50 shown, the waiver sent with its reason", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(
+          await actions.returnRental("bsr", ORDER, RENTAL, "now", "Regular", null, null, P, {
+            pricedAs: "booked",
+            late: true,
+            amount: 5000,
+            freeBooking: false,
+          } as never),
+        ).toEqual({ ok: true });
+        expect(state.call).toHaveBeenCalledTimes(1);
+        expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
+      }));
   });
 });

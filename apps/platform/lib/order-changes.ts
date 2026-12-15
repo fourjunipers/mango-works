@@ -86,7 +86,7 @@ import {
   lastDayTwinOf,
   swapChoicesFor,
   swapKindOf,
-  returnRequest,
+  lateReturnRequest,
   swapNewCharged,
   type LaterDayPrice,
   type LaterDayRatios,
@@ -778,11 +778,12 @@ export async function lateChargeFor(
 
 /**
  * return_rental()'s request as the Return dialog sends it: "now" (staff
- * kept the dialog's now) priced at nowFor(), or the time staff picked
- * with their reason; the late charge priced at that time (returnRequest()
- * says what goes in), or staff's own amount for it (`override`). The action
- * and its database test both build it here, so the test sends what the
- * screen sends (re-check of PR 106).
+ * kept the dialog's now) priced and recorded at `now`, the time the
+ * preview priced at (P, from nowFor(); issue 234 R-B), or the time staff
+ * picked with their reason; the late charge priced at that time
+ * (returnRequest() says what goes in), or staff's own amount for it
+ * (`override`). The action's Confirm (confirmReturn() in
+ * lib/order-edit-confirm.ts) builds the same request from the same parts.
  */
 export async function returnFor(
   ctx: ChangeContext,
@@ -796,28 +797,16 @@ export async function returnFor(
   | Built<{ preview: LatePreview; request: Record<string, unknown> }>
   | BuildRefused
 > {
-  const at = asked === "now" ? nowFor(ctx, rentalId, now) : asked;
+  const at = asked === "now" ? now : asked;
   const built = await lateChargeFor(ctx, rentalId, at, override);
   if (!built.ok) return built;
-  const waive = built.waive ?? waiveReason;
   return {
     ok: true,
     preview: built.preview,
-    request: returnRequest({
-      asNow: asked === "now",
-      at,
-      now,
-      lateFrom: new Date(built.preview.lateFrom),
-      late: built.preview.late,
-      charge: built.charge,
-      // A waiver typed as ฿0 is a waiver, never "nothing to pay".
-      amount: built.waive ? null : built.preview.amount,
-      waiveReason: waive,
-      reason,
-      freeBooking: built.preview.freeBooking,
-    }),
+    request: lateReturnRequest(built, asked === "now", at, now, waiveReason, reason),
   };
 }
+
 
 // ------------------------------------------------------------ extend
 

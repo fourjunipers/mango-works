@@ -1,16 +1,22 @@
 import "server-only";
 import type { Answer } from "./order-calls";
+import type { LeftoverChoice } from "@mango/core/rental-period";
+import { lateReturnRequest, priceTimeRefusal } from "./order-change-rules";
 import {
   additionFor,
   changeLateFor,
+  earlyReturnFor,
   editReturnFor,
   extensionFor,
+  lateChargeFor,
   repriceBooking,
+  swapFor,
   type ChangeContext,
   type LateOverride,
   type NewLine,
   type PriceChoice,
   type PricedAs,
+  type SwapChoice,
 } from "./order-changes";
 import type { RefusalAnswer } from "./order-refusals";
 
@@ -53,7 +59,10 @@ export type ConfirmSend = (
     | "add_to_order"
     | "save_order"
     | "edit_return_time"
-    | "change_late_charge",
+    | "change_late_charge"
+    | "return_rental"
+    | "return_early"
+    | "swap_rental_unit",
   args: Record<string, unknown>,
 ) => Promise<Answer>;
 
@@ -247,6 +256,161 @@ export async function confirmChangeLate(
     p_order_id: ctx.orderId,
     p_rental_id: rentalId,
     p_request: built.request,
+  });
+  return { sent: true, answer };
+}
+
+// ------------------------------------------------------------ issue 234 part 2, R-B
+
+/*
+ * Swap, Return and Return early are priced at the clock (Mark, 15 Dec
+ * 2026, R-B): the preview priced at P (nowFor(): this server's clock less
+ * the margin, never before the pickup) and said so; Confirm sends P back
+ * with the figures shown. Each function here:
+ *  1. refuses stale_price when P is more than 30 minutes old or more than
+ *     60 seconds ahead of this server's clock (priceTimeRefusal()), before
+ *     anything is priced;
+ *  2. prices again AT P (the context's own `now`, which a charge records
+ *     as its priced_at, is P too), from what the database holds now;
+ *  3. refuses status_changed when that price was worked out under the
+ *     other status, then total_changed when a figure is not the one shown:
+ *     only a change other than the clock can move one now;
+ *  4. sends with `priced_at` = P beside the time recorded (returned_at, or
+ *     the swap's `at`), which is P: the database checks the window again by
+ *     its own clock, and judges the new bike of a swap free over [P, end).
+ * A time staff picked (Return, Return early) is priced and recorded at that
+ * time, sends no priced_at, and keeps the permission and reason rules; P is
+ * still the preview's and the window still applies.
+ */
+
+/**
+ * How the Return dialog's late charge looked: late or not, the late charge
+ * computed (null: not late), whether a free booking carried it, and with
+ * staff's own amount ("Change the late charge") what that came to as shown
+ * (with VAT when VAT is added; ฿0 is a waiver). `typed` is null or left out
+ * without one.
+ */
+export type ShownReturn = {
+  pricedAs: PricedAs;
+  late: boolean;
+  amount: number | null;
+  freeBooking: boolean;
+  typed?: number | null;
+};
+
+/** How Return early looked: the credit for the unused part, and the difference beside a staff price change (null: none). */
+export type ShownEarly = { pricedAs: PricedAs; credit: number; difference: number | null };
+
+/** How Swap looked: the new period's charge, the credit for the old one's unused part, the difference, and the later months moved. */
+export type ShownSwap = {
+  pricedAs: PricedAs;
+  newCharged: number;
+  unusedCredit: number;
+  total: number;
+  laterMonths: number;
+};
+
+/** How the order's prices were worked out: as a draft, or booked. */
+const pricedAsOf = (ctx: ChangeContext): PricedAs =>
+  ctx.read.order.status === "draft" ? "draft" : "booked";
+
+/** Return: return_rental() priced at P ("now") or at the time staff picked. */
+export async function confirmReturn(
+  ctx: ChangeContext,
+  rentalId: string,
+  asked: Date | "now",
+  pricedAt: Date,
+  waiveReason: string | null,
+  reason: string | null,
+  override: LateOverride | null,
+  shown: ShownReturn,
+  send: ConfirmSend,
+): Promise<Confirmed> {
+  const stale = priceTimeRefusal(pricedAt);
+  if (stale) return notSent(stale);
+  // With staff's own amount, the figure it came to must have been shown.
+  const typed = shown.typed ?? null;
+  if (override ? typed === null : typed !== null) return notSent("invalid_request");
+  const asNow = asked === "now";
+  const at = asNow ? pricedAt : asked;
+  const priced = { ...ctx, now: pricedAt };
+  // The late charge as computed (the dialog's main preview, the "was" beside
+  // an amount typed), then with staff's own amount: each priced again at P
+  // and compared with what was shown (review of PR 249; PR 244's D1).
+  const computed = await lateChargeFor(priced, rentalId, at);
+  if (!computed.ok) return { sent: false, answer: computed };
+  const built = override ? await lateChargeFor(priced, rentalId, at, override) : computed;
+  if (!built.ok) return { sent: false, answer: built };
+  if (pricedAsOf(ctx) !== shown.pricedAs) return notSent("status_changed");
+  const p = computed.preview;
+  if (p.late !== shown.late || p.amount !== shown.amount || (p.freeBooking === true) !== shown.freeBooking)
+    return notSent("total_changed");
+  if (override && built.preview.amount !== typed) return notSent("total_changed");
+  const answer = await send("return_rental", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_request: lateReturnRequest(built, asNow, at, pricedAt, waiveReason, reason),
+  });
+  return { sent: true, answer };
+}
+
+/** Return early: return_early() priced at P ("now") or at the time staff picked. */
+export async function confirmEarly(
+  ctx: ChangeContext,
+  rentalId: string,
+  asked: Date | "now",
+  pricedAt: Date,
+  leftover: LeftoverChoice,
+  price: PriceChoice,
+  shown: ShownEarly,
+  send: ConfirmSend,
+): Promise<Confirmed> {
+  const stale = priceTimeRefusal(pricedAt);
+  if (stale) return notSent(stale);
+  const asNow = asked === "now";
+  const at = asNow ? pricedAt : asked;
+  const built = await earlyReturnFor({ ...ctx, now: pricedAt }, rentalId, at, leftover, price);
+  if (!built.ok) return { sent: false, answer: built };
+  if (pricedAsOf(ctx) !== shown.pricedAs) return notSent("status_changed");
+  if (built.preview.credit !== shown.credit || (built.preview.difference ?? null) !== shown.difference)
+    return notSent("total_changed");
+  const answer = await send("return_early", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_request: asNow ? { ...built.request, priced_at: pricedAt.toISOString() } : built.request,
+  });
+  return { sent: true, answer };
+}
+
+/** Swap: swap_rental_unit() priced and recorded at P (a swap is always now). */
+export async function confirmSwap(
+  ctx: ChangeContext,
+  rentalId: string,
+  pricedAt: Date,
+  choice: SwapChoice,
+  shown: ShownSwap,
+  send: ConfirmSend,
+): Promise<Confirmed> {
+  const stale = priceTimeRefusal(pricedAt);
+  if (stale) return notSent(stale);
+  const built = await swapFor({ ...ctx, now: pricedAt }, rentalId, pricedAt, choice);
+  if (!built.ok) return { sent: false, answer: built };
+  if (pricedAsOf(ctx) !== shown.pricedAs) return notSent("status_changed");
+  const p = built.preview;
+  if (
+    p.newCharged !== shown.newCharged ||
+    p.unusedCredit !== shown.unusedCredit ||
+    p.total !== shown.total ||
+    p.laterMonths !== shown.laterMonths
+  )
+    return notSent("total_changed");
+  const answer = await send("swap_rental_unit", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_request: { ...built.request, priced_at: pricedAt.toISOString() },
   });
   return { sent: true, answer };
 }
