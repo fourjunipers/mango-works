@@ -7,7 +7,7 @@
  * another order is sorted afterwards: checked here against the database's
  * own order, ties included.
  *
- * One shop of its own, built by SQL with this file's tag:
+ * One shop of its own, built by SQL and removed at the end:
  *
  * - one vehicle unit with 1,001 bookings, one each, an hour long, on fixed
  *   days from 1 January 2040 (one a day), each its own order;
@@ -16,7 +16,6 @@
  *   to a position, so position ties: 2,010 lines), on fixed days from
  *   1 February 2041, and 1,005 payments (three to a second).
  */
-import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { countUnitUpcomingBookings } from "@/lib/fleet-data";
 import { readOrderLedger, readStoredCharges } from "@/lib/order-data";
@@ -43,7 +42,6 @@ vi.mock("@mango/db/platform-server", () => ({
 
 const N = 1005;
 const BOOKINGS = 1001;
-const tag = randomUUID().slice(0, 8);
 let shop: TestTenant;
 let booked: { id: string; units: string[] };
 let other: string;
