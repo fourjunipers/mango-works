@@ -13,6 +13,7 @@ import {
   draftProblem,
   mayChangePrice,
   pricedDraftOf,
+  pricedDraftShapeOf,
   stepProblem,
   type NewOrderDraft,
   type PricedDraft,
@@ -218,9 +219,18 @@ export async function placeOrder(
   draft: NewOrderDraft,
   how: "hold" | "draft" | "reserve",
   idempotencyKey: string,
+  /**
+   * The figures New order showed for this draft (issue 153): its
+   * PricedDraft. Required: left out, or not that shape, is invalid_request
+   * with nothing priced or booked; bookAsStaff() refuses total_changed
+   * when it prices the draft otherwise.
+   */
+  shownFigures: PricedDraft,
 ): Promise<ActionResult<{ orderId: string; number: number }>> {
   if (!["hold", "draft", "reserve"].includes(how))
     return refused({ ok: false, reason: "invalid_request" });
+  const shown = pricedDraftShapeOf(shownFigures, Array.isArray(draft?.lines) ? draft.lines.length : -1);
+  if (!shown) return refused({ ok: false, reason: "invalid_request" });
   if (how === "reserve" && !draft.customerId)
     return refused({ ok: false, reason: "customer_needed" });
   if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey))
@@ -240,6 +250,7 @@ export async function placeOrder(
       draft: how === "draft",
       idempotencyKey,
       now: new Date(),
+      shown,
     });
   } catch (error) {
     return refused(errorRefusal(error));

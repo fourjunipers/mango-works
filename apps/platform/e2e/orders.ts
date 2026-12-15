@@ -101,16 +101,71 @@ export async function newCustomer(page: Page, name: string) {
   });
 }
 
-/** Waits for New order's server price, then sends it. Returns the order page's URL. */
+const ORDER_PAGE = /\/bsr\/orders\/[0-9a-f-]{36}$/;
+
+/**
+ * New order's figures once the price for the draft as it stands has
+ * arrived: the totals no longer busy (issue 153, D5) and the button on.
+ */
+async function settledFigures(page: Page, save: ReturnType<Page["getByRole"]>) {
+  await expect(page.getByTestId("new-totals")).toHaveAttribute("aria-busy", "false", {
+    timeout: 20_000,
+  });
+  await expect(save).toBeEnabled();
+  const deposit = page.getByTestId("new-deposit");
+  return {
+    total: await page.getByTestId("new-total").textContent(),
+    deposit: (await deposit.count()) > 0 ? await deposit.textContent() : null,
+  };
+}
+
+/** After a Save: the order page, or New order refusing total_changed. */
+async function savedOrRefused(page: Page): Promise<"order" | "total_changed"> {
+  const refused = page.locator('[data-testid="refusal"][data-reason="total_changed"]');
+  let outcome: "order" | "total_changed" | null = null;
+  await expect
+    .poll(
+      async () =>
+        (outcome = ORDER_PAGE.test(page.url())
+          ? "order"
+          : (await refused.count()) > 0
+            ? "total_changed"
+            : null),
+      { timeout: 15_000, message: "New order neither opened the order nor refused total_changed" },
+    )
+    .not.toBeNull();
+  return outcome!;
+}
+
+/**
+ * Waits for New order's server price, then sends it. Returns the order page's URL.
+ *
+ * Other tests change BSR's shop-wide settings (the deposit, in orders.spec.ts)
+ * while this runs, so the price can move between the one shown and the Save,
+ * which bookAsStaff() then refuses total_changed, as it should (PR 244). The
+ * form prices again; if the new figures differ, this presses once more, as
+ * staff would, and records it ("total_changed-retry"). If they are the same,
+ * an honest Save was refused: the test fails. Never more than one extra press.
+ */
 export async function placeOrder(
   page: Page,
   button: "Reserve" | "Save as draft" | RegExp,
 ) {
-  await expect(page.getByTestId("new-total")).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: button }).click();
-  await expect(page).toHaveURL(/\/bsr\/orders\/[0-9a-f-]{36}$/, {
-    timeout: 15_000,
-  });
+  const save = page.getByRole("button", { name: button });
+  const before = await settledFigures(page, save);
+  await save.click();
+  if ((await savedOrRefused(page)) === "total_changed") {
+    // The refusal starts a new round: wait for its price to arrive.
+    const after = await settledFigures(page, save);
+    const figures = `before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`;
+    expect(
+      after,
+      `an honest Save was refused total_changed: the figures shown did not change (${figures})`,
+    ).not.toEqual(before);
+    test.info().annotations.push({ type: "total_changed-retry", description: figures });
+    await save.click();
+  }
+  await expect(page).toHaveURL(ORDER_PAGE, { timeout: 15_000 });
   made.push(orderIdOf(page.url()));
   return page.url();
 }
