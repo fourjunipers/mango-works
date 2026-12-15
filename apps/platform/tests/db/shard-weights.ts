@@ -22,6 +22,9 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/charge-rules.test.ts": 31,
   "tests/db/charge-writers.test.ts": 10,
   "tests/db/clock-change-days.test.ts": 6,
+  // By hand (issue 234): new, so in no CI report yet; about 60 s expected
+  // (about 30 rentals made, each booked and picked up).
+  "tests/db/clock-confirm.test.ts": 60,
   "tests/db/coupon-screens.test.ts": 1,
   "tests/db/coupons.test.ts": 67,
   "tests/db/currency-keys.test.ts": 2,

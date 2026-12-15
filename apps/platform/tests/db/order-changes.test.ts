@@ -16,6 +16,7 @@ import {
   extensionFor,
   lateChargeFor,
   repriceBooking,
+  nowFor,
   returnFor,
   tookReturningDiscountAtBooking,
   swapFor,
@@ -2171,7 +2172,9 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
   /** What returnRental() in change-actions.ts sends for "now", as `role`. */
   async function sendNow(role: "staff" | "owner", orderId: string, rentalId: string) {
     const db = shop.members[role].db;
-    const built = await returnFor(await ctxOf(orderId, db), rentalId, "now", null, null);
+    // Issue 234 R-B: "now" is the time priced (P), passed in as the dialog's preview had it.
+    const ctx = await ctxOf(orderId, db);
+    const built = await returnFor(ctx, rentalId, "now", null, null, nowFor(ctx, rentalId));
     if (!built.ok) throw new Error(JSON.stringify(built));
     const answer = await call(
       "return_rental",
@@ -2312,7 +2315,8 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
         { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
       ]);
       await pickUp(o.orderId);
-      const built = await returnFor(await ctxOf(o.orderId), o.rentalIds[0], "now", null, null);
+      const ctx = await ctxOf(o.orderId);
+      const built = await returnFor(ctx, o.rentalIds[0], "now", null, null, nowFor(ctx, o.rentalIds[0]));
       if (!built.ok) throw new Error(JSON.stringify(built));
       expect(built.preview.amount).toBeGreaterThan(0);
       expect(built.request).not.toHaveProperty("no_late_charge");
