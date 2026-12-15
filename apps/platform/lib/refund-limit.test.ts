@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refundOwedAgain } from "./refund-limit";
+import { refundOwedAgain, refundStep } from "./refund-limit";
 
 /**
  * Issue 130 (Mark, 15 Dec 2026: warn and allow). A refund above the
@@ -33,5 +33,29 @@ describe("refundOwedAgain", () => {
 
   it("a currency with no minor unit counts the same (JPY ×1)", () => {
     expect(refundOwedAgain(3000, 2000)).toBe(1000);
+  });
+});
+
+/**
+ * The dialog's two steps (issue 130): a refund that makes money owed again
+ * is warned of as it is typed; the first press asks again; only a second
+ * press of that same figure sends it.
+ */
+describe("refundStep", () => {
+  it("nothing owed: no warning, the first press sends", () => {
+    expect(refundStep(0, null)).toBe("send");
+    expect(refundStep(0, 10000)).toBe("send");
+  });
+
+  it("owed again and not yet asked: warn, and the press only asks", () => {
+    expect(refundStep(10000, null)).toBe("warn");
+  });
+
+  it("asked about this very figure: the second press sends it", () => {
+    expect(refundStep(10000, 10000)).toBe("confirm");
+  });
+
+  it("another figure since it asked (the amount or the credit changed): warn again", () => {
+    expect(refundStep(15000, 10000)).toBe("warn");
   });
 });

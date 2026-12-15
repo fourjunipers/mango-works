@@ -30,6 +30,7 @@ import { OrderLines } from "./order-lines";
 import { OrderPageView } from "./order-page-view";
 import { OtherOrdersList } from "./other-orders";
 import { ChargesCard, PaymentsCard } from "./payments-card";
+import { RefundOwedWarning } from "./refund-owed";
 import { TotalsCard } from "./totals-card";
 
 function render(node: ReactNode, locale: "en" | "th" = "en") {
@@ -642,5 +643,60 @@ describe("credits after chained re-prices (issue 137)", () => {
     for (const order of Object.values(orderFixtures))
       expect(text(render(<OrderLines order={order} />))).not.toContain("Credit reversed");
     expect(text(render(<OrderLines order={returnedOrder} />))).toContain("Scratched side panel");
+  });
+});
+
+// Issue 130: the refund dialog's warning, before and at its second step.
+describe("the refund that makes money owed again", () => {
+  const thbOrder = reservedOrder;
+
+  it("says how much becomes owed again, in English and Thai; the second step says it as a warning", () => {
+    const asked = render(
+      <RefundOwedWarning
+        owed={10000}
+        confirming={false}
+        currency={thbOrder.currency}
+        timeZone={thbOrder.timeZone}
+      />,
+    );
+    expect(text(asked)).toContain(
+      `This makes ${fmt(thbOrder).money(10000)} owed again.`,
+    );
+    expect(asked).toContain('role="status"');
+    expect(asked).not.toContain("text-destructive");
+    const confirming = render(
+      <RefundOwedWarning
+        owed={10000}
+        confirming
+        currency={thbOrder.currency}
+        timeZone={thbOrder.timeZone}
+      />,
+    );
+    expect(confirming).toContain("text-destructive");
+    const thai = render(
+      <RefundOwedWarning
+        owed={10000}
+        confirming={false}
+        currency={thbOrder.currency}
+        timeZone={thbOrder.timeZone}
+      />,
+      "th",
+    );
+    expect(text(thai)).toContain(
+      `การคืนเงินนี้ทำให้มียอดค้างชำระอีก ${orderFormat("th", thbOrder.currency, thbOrder.timeZone).money(10000)}`,
+    );
+  });
+
+  it("says nothing when nothing becomes owed", () => {
+    expect(
+      render(
+        <RefundOwedWarning
+          owed={0}
+          confirming={false}
+          currency={thbOrder.currency}
+          timeZone={thbOrder.timeZone}
+        />,
+      ),
+    ).toBe("");
   });
 });
