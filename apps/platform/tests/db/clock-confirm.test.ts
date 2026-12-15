@@ -433,6 +433,21 @@ describe("Return: Confirm saves the late charge shown at P and records the retur
     const shown = await shownReturn(o, P);
     await refusedUnwritten(o, "stale_price", () => confirmReturnAt(o, P, shown));
   });
+
+  // Review of PR 249: "Change the late charge" sends the computed late
+  // charge shown (the "was") and the amount typed, each compared again at P.
+  it("R4: staff's own late charge, 58 minutes late at P (the end at T − 61 minutes, one late day either side of Confirm): ฿300 computed, ฿30 typed with a reason, ฿30 saved, returned at P", async () => {
+    const T = dbNow();
+    const end = new Date(T.getTime() - 61 * MIN);
+    const o = await out((await bike(perDay(300))).id, new Date(end.getTime() - 2 * DAY), end);
+    const P = new Date(T.getTime() - 3 * MIN);
+    const shown: ShownReturn = { ...(await shownReturn(o, P)), typed: thb(30) };
+    expect(shown).toEqual({ pricedAs: "booked", late: true, amount: thb(300), freeBooking: false, typed: thb(30) });
+    const own = { amount: thb(30), reason: "Regular" };
+    landed(await confirmReturn(await ctxOf(o.orderId, "owner"), o.rentalId, "now", P, null, null, own, shown, send("owner")));
+    expect(kindTotal(o.orderId, "late_return")).toBe(thb(30));
+    expect(returnedAt(o.rentalId)).toEqual(P);
+  });
 });
 
 // ================================================================== Swap
@@ -520,47 +535,53 @@ describe("Swap: Confirm saves the swap charge shown at P and records the swap at
  * confirmReturn(), confirmEarly() and confirmSwap() send), for a rental out
  * since two hours and a day before T, to end three days after its start.
  */
+/** P itself, or how to read it once the rental is out (D1: after the setup, so a slow runner can't make it stale). */
+type PAt = Date | (() => Date);
 async function requests(T: Date) {
   const start = new Date(T.getTime() - 2 * 60 * MIN - DAY);
-  const make = async () => out((await bike(perDay(300))).id, start, new Date(start.getTime() + 3 * DAY));
+  const make = async (at: PAt) => {
+    const o = await out((await bike(perDay(300))).id, start, new Date(start.getTime() + 3 * DAY));
+    return { o, P: typeof at === "function" ? at() : at };
+  };
   return {
-    early: async (P: Date) => {
-      const o = await make();
+    early: async (at: PAt) => {
+      const { o, P } = await make(at);
       const built = await earlyReturnFor({ ...(await ctxOf(o.orderId)), now: P }, o.rentalId, P, "credit");
       if (!built.ok) throw new Error(JSON.stringify(built));
-      return { o, fn: "return_early", request: { ...built.request, priced_at: P.toISOString() } as Record<string, unknown> };
+      return { o, P, fn: "return_early", request: { ...built.request, priced_at: P.toISOString() } as Record<string, unknown> };
     },
-    back: async (P: Date) => {
-      const o = await make();
+    back: async (at: PAt) => {
+      const { o, P } = await make(at);
       return {
         o,
+        P,
         fn: "return_rental",
         request: { returned_at: P.toISOString(), priced_at: P.toISOString() } as Record<string, unknown>,
       };
     },
-    swap: async (P: Date) => {
-      const o = await make();
+    swap: async (at: PAt) => {
+      const { o, P } = await make(at);
       const to = await bike(perDay(500));
       const built = await swapFor({ ...(await ctxOf(o.orderId)), now: P }, o.rentalId, P, swapChoice(to.units[0]));
       if (!built.ok) throw new Error(JSON.stringify(built));
-      return { o, fn: "swap_rental_unit", request: { ...built.request, priced_at: P.toISOString() } as Record<string, unknown> };
+      return { o, P, fn: "swap_rental_unit", request: { ...built.request, priced_at: P.toISOString() } as Record<string, unknown> };
     },
   };
 }
-type Made = { o: Out; fn: string; request: Record<string, unknown> };
+type Made = { o: Out; P: Date; fn: string; request: Record<string, unknown> };
 const sendDirect = (m: Made) =>
   callRaw(m.fn, { p_order_id: m.o.orderId, p_rental_id: m.o.rentalId, p_request: m.request });
 
 describe("the database checks P itself (it records the time): 30 minutes back, never ahead", () => {
   it("D1: priced_at 29:30 old (30 seconds left for building and travel): taken by each function, recorded at P; return_rental needs no permission or reason for it", async () => {
     for (const kind of ["early", "back", "swap"] as const) {
-      const T = dbNow();
-      const P = new Date(T.getTime() - 29 * MIN - 30 * SEC);
-      const m = await (await requests(T))[kind](P);
+      // T is read once the rental is out (review of PR 249): only the
+      // pricing lies between it and the send.
+      const m = await (await requests(dbNow()))[kind](() => new Date(dbNow().getTime() - 29 * MIN - 30 * SEC));
       const answer = await sendDirect(m);
       expect(answer, `${m.fn} ${JSON.stringify(answer)}`).toMatchObject({ data: { ok: true } });
-      if (kind === "swap") expect(swappedAt(m.o.orderId)).toEqual(P);
-      else expect(returnedAt(m.o.rentalId)).toEqual(P);
+      if (kind === "swap") expect(swappedAt(m.o.orderId)).toEqual(m.P);
+      else expect(returnedAt(m.o.rentalId)).toEqual(m.P);
     }
   });
 

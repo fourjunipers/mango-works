@@ -1034,4 +1034,96 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
       expect(await confirmEarly(P, { ...SHOWN_EARLY, credit: 180000 })).toEqual({ ok: true, refundDue: 0 });
       expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, charge: { total: "-180000" } });
     }));
+
+  // Review of PR 249 (Fable, 15 Dec 2026): Return with "Change the late
+  // charge". The dialog shows the late charge computed (the "was", ฿50)
+  // and the amount typed; Confirm sends both, and the action prices each
+  // again at P: without staff's amount and with it. Refused total_changed
+  // only when one of them moved (as PR 244's D1).
+  describe("Return with staff's own late charge", () => {
+    // 10:00 Bangkok on the 6th: half an hour after the rental's end (09:30).
+    const LATE_NOW = Date.parse("2026-12-06T03:00:00.000Z");
+    const P = at(LATE_NOW - 30_000);
+    /** The late charge computed at ฿50 (or `computed`), staff's amount when typed, ฿0 a waiver. */
+    const lateWith = (computed = 5000) =>
+      state.late.mockImplementation(
+        async (_ctx, _rental, _at: Date, override: { amount: number; reason: string } | null = null) => {
+          if (override?.amount === 0)
+            return { ok: true, preview: { late: true, lateFrom: "2026-12-06T02:30:00.000Z", amount: 0 }, charge: null, waive: override.reason };
+          const amount = override ? override.amount : computed;
+          return {
+            ok: true,
+            preview: { late: true, lateFrom: "2026-12-06T02:30:00.000Z", amount },
+            charge: { kind: "late_return", total: String(amount) },
+            waive: null,
+          };
+        },
+      );
+    const shownLate = (typed: number | null) =>
+      ({ pricedAs: "booked", late: true, amount: 5000, freeBooking: false, typed }) as const;
+    const confirmTyped = (amount: number, shown: unknown = shownLate(amount), waiveReason: string | null = null) =>
+      actions.returnRental("bsr", ORDER, RENTAL, "now", waiveReason, null, { amount, reason: "Regular" }, P, shown as never);
+    const lateClock = (run: () => Promise<void>) =>
+      withClock(async () => {
+        clock(LATE_NOW);
+        await run();
+      });
+
+    it("฿50 late, ฿30 typed with a reason: sent once with ฿30, priced and recorded at P", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(3000)).toEqual({ ok: true });
+        expect(state.call).toHaveBeenCalledTimes(1);
+        expect(sent().p_request).toEqual({
+          returned_at: P,
+          priced_at: P,
+          late_charge: { kind: "late_return", total: "3000" },
+        });
+        for (const c of state.late.mock.calls) expect(c[0]).toMatchObject({ now: new Date(P) });
+      }));
+
+    it("฿0 typed with a reason: sent once as a waiver with that reason", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(0)).toEqual({ ok: true });
+        expect(state.call).toHaveBeenCalledTimes(1);
+        expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
+      }));
+
+    it("the computed late charge moved between the preview and Confirm (฿50 shown, ฿100 now): total_changed, nothing sent", () =>
+      lateClock(async () => {
+        lateWith(10000);
+        expect(await confirmTyped(3000)).toMatchObject(refusedWith("total_changed"));
+        expect(state.call).not.toHaveBeenCalled();
+      }));
+
+    it("the amount typed is not the one shown: total_changed, nothing sent", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(3000, shownLate(2500))).toMatchObject(refusedWith("total_changed"));
+        expect(state.call).not.toHaveBeenCalled();
+      }));
+
+    it("staff's amount without the figure it came to: invalid_request, nothing priced or sent", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(await confirmTyped(3000, { ...shownLate(null), typed: undefined })).toMatchObject(refusedWith("invalid_request"));
+        expect(state.call).not.toHaveBeenCalled();
+      }));
+
+    it("the waive checkbox is as before: the computed ฿50 shown, the waiver sent with its reason", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(
+          await actions.returnRental("bsr", ORDER, RENTAL, "now", "Regular", null, null, P, {
+            pricedAs: "booked",
+            late: true,
+            amount: 5000,
+            freeBooking: false,
+          } as never),
+        ).toEqual({ ok: true });
+        expect(state.call).toHaveBeenCalledTimes(1);
+        expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
+      }));
+  });
 });
