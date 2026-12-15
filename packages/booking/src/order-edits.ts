@@ -171,10 +171,7 @@ export function lineFigures(line: StoredLine): DifferenceCharge {
  * The difference charge(s) beside what is kept (`kept`: each with the
  * figures chargeDifference() reads and the lines it takes back, in the same
  * order), for `next` (null: nothing). `differenceOf` names the kept charges
- * in the snapshot. With `zeroToo`, a change that moves no money still sends
- * one charge of 0 that takes back the kept lines and bills `next`'s (a
- * swap's later month that prices the same: its old lines must still be
- * taken back for the new bike's; issue 143).
+ * in the snapshot.
  */
 export function differencesOf(
   kept: readonly { id: string; figures: DifferenceCharge; lines: readonly StoredLine[] }[],
@@ -182,7 +179,6 @@ export function differencesOf(
   differenceOf: readonly string[],
   rentalIndex: (rentalId: string) => number,
   pricedAt: string,
-  zeroToo = false,
 ): SentCharge[] {
   const empty: SentCharge = {
     kind: "difference",
@@ -194,25 +190,10 @@ export function differencesOf(
     lines: [],
   };
   const quote = next ?? empty;
-  let differences = chargeDifference(
+  const differences = chargeDifference(
     kept.map((c) => c.figures),
     figuresOfSent(quote),
   );
-  if (differences.length === 0 && zeroToo && kept.length > 0)
-    differences = [
-      {
-        total: ZERO,
-        taxTotal: ZERO,
-        groups: [],
-        nonTaxable: ZERO,
-        lines: [
-          ...quote.lines.map((_, index) => ({ from: "next" as const, index })),
-          ...kept.flatMap((c, charge) =>
-            c.lines.map((_, index) => ({ from: "old" as const, charge, index })),
-          ),
-        ],
-      },
-    ];
   return differences.map((d): SentCharge => ({
     kind: "difference",
     priced_at: pricedAt,

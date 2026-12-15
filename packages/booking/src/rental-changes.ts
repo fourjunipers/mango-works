@@ -305,9 +305,11 @@ export function laterPeriodsOf(
  * vehicle or another rental's extras (a re-price's merged difference) stays
  * out and keeps its own lines. Then, month by month, every line of `own` in
  * that month on a charge that is not voided is taken back and the new
- * quote's lines billed (one charge per rate direction, chargeDifference();
- * a charge of 0 when the month prices the same): each later month bills
- * the new quote exactly, whatever its history (a re-price, an earlier swap).
+ * quote's lines billed (one charge per rate direction, chargeDifference()):
+ * each later month bills the new quote exactly, whatever its history (a
+ * re-price, an earlier swap). A month that prices the same sends nothing,
+ * as before (store_charges() takes no difference of 0 with lines), and
+ * swap_rental_unit() answers later_periods_needed.
  * A month with nothing left to take back is issued as its quote. An
  * ordinary swap sends what laterPeriodsOf() sent.
  */
@@ -368,7 +370,6 @@ export function laterMonthsOf(input: {
         [...new Set(taken[m].map((t) => t.id))],
         input.rentalIndex,
         input.pricedAt,
-        true,
       ),
     );
   });

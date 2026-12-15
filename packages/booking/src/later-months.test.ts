@@ -278,15 +278,11 @@ describe("laterMonthsOf: a later month that prices the same", () => {
     ).toEqual([]);
   });
 
-  it("laterMonthsOf() sends a ฿0 difference that takes back the old line and bills the new bike's", () => {
+  it("laterMonthsOf() sends none either (store_charges() takes no ฿0 difference with lines): the same request as today", () => {
     const next = month([{ rental: "a", amount: thb(4_500) }]);
     const built = build([P2(thb(4_500))], [{ start: M2, end: END, next }]);
-    expect(built.charges).toHaveLength(1);
-    expect(built.charges[0]).toMatchObject({ kind: "difference", total: "0", tax_total: "0", rate_groups: [] });
-    expect(amounts(built.charges[0])).toEqual([
-      [0, "period", String(thb(4_500))],
-      [0, "credit", String(-thb(4_500))],
-    ]);
+    expect(built).toEqual(laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED));
+    expect(built.charges).toEqual([]);
   });
 });
 
