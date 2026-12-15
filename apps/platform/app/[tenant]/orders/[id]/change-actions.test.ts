@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { noLateChange, returnLateOverride } from "@/lib/order-change-rules";
+import { noLateChange, returnLateOverride, returnWaiver } from "@/lib/order-change-rules";
 
 /**
  * The order page's changes take a time staff picked as it is (Mark, 3 Dec
@@ -1213,6 +1213,65 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
         expect(returnLateOverride({ late, nothingToPay: false, waiving: true, change: typed30, currency: "THB" })).toBeNull();
         expect(returnLateOverride({ late, nothingToPay: true, waiving: false, change: typed30, currency: "THB" })).toBeNull();
       });
+
+      // The waive box (Mark, 15 Dec 2026): ticked with no reason while
+      // late, then a time before the end. The box is gone, so the waiver
+      // counts only while the preview is late with something to pay: the
+      // tick and reason stay in the form, and back at a late time apply again.
+      it("late, Waive ticked with no reason, then a time before the end: Confirm open, saved as with Waive never ticked", () =>
+        lateClock(async () => {
+          lateFromEnd();
+          const onTime = { late: false, amount: null };
+          const waiver = returnWaiver({ late: onTime, nothingToPay: false, waive: true, why: "" });
+          expect(waiver).toEqual({ waiving: false, reason: null, needsReason: false });
+          const never = returnWaiver({ late: onTime, nothingToPay: false, waive: false, why: "" });
+          expect(await confirmAs(picked, "Came back then", onTime, noLateChange)).toEqual({ ok: true });
+          const untouched = sent().p_request;
+          state.call.mockClear();
+          expect(
+            await actions.returnRental("bsr", ORDER, RENTAL, picked, waiver.reason, "Came back then", null, P, {
+              pricedAs: "booked",
+              late: false,
+              amount: null,
+              freeBooking: false,
+              typed: null,
+            } as never),
+          ).toEqual({ ok: true });
+          expect(waiver.reason).toBe(never.reason);
+          expect(state.call).toHaveBeenCalledTimes(1);
+          expect(sent().p_request).toEqual(untouched);
+          expect(sent().p_request).not.toHaveProperty("waive_reason");
+        }));
+
+      it("back to a late time with Waive still ticked: Confirm waits for the reason again; with one, the waiver is sent", () =>
+        lateClock(async () => {
+          lateFromEnd();
+          const late = { late: true, amount: 5000 };
+          expect(returnWaiver({ late, nothingToPay: false, waive: true, why: "" })).toEqual({
+            waiving: true,
+            reason: "",
+            needsReason: true,
+          });
+          const waiver = returnWaiver({ late, nothingToPay: false, waive: true, why: "Regular" });
+          expect(waiver).toEqual({ waiving: true, reason: "Regular", needsReason: false });
+          expect(
+            await actions.returnRental("bsr", ORDER, RENTAL, "now", waiver.reason, null, null, P, {
+              pricedAs: "booked",
+              late: true,
+              amount: 5000,
+              freeBooking: false,
+              typed: null,
+            } as never),
+          ).toEqual({ ok: true });
+          expect(state.call).toHaveBeenCalledTimes(1);
+          expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
+          // Nothing to pay: nothing to waive, so no reason is waited for.
+          expect(returnWaiver({ late: { late: true, amount: 0 }, nothingToPay: true, waive: true, why: "" })).toEqual({
+            waiving: false,
+            reason: null,
+            needsReason: false,
+          });
+        }));
     });
 
     // Issue 253 (d): the two pins PR 249 left out. Each is refused
