@@ -713,7 +713,7 @@ describe("issue 163: the Return dialog's preview carries the discount it include
     expect(built.preview).toMatchObject({ late: true, amount: thb(135), discountBp: 1000 });
     expect(built.preview.hours).toMatchObject({ hours: 3, hourly: thb(50), capped: false });
     // The charge is what it was before the words: ฿135.
-    expect(built.charge?.total).toBe(thb(135));
+    expect(Number(built.charge?.total)).toBe(thb(135));
   });
 
   it("a staff price change in force (฿600 → ฿450, 25%): ฿150 × 75%, the preview says 25%", async () => {
