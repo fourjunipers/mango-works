@@ -140,6 +140,46 @@ export function editCharges(
   const kept = current.filter((c) => big(c.allocated) !== BigInt(0));
   if (kept.length === 0) return { replace, charges: next ? [next] : [] };
 
+  const charges = differencesOf(
+    kept.map((c) => ({ id: c.id, figures: figuresOf(c), lines: c.lines })),
+    next,
+    kept.map((c) => c.id),
+    rentalIndex,
+    pricedAt,
+  );
+  return { replace, charges };
+}
+
+/** One stored line as a charge of its own: the per-month difference's input (issue 143). */
+export function lineFigures(line: StoredLine): DifferenceCharge {
+  const amount = big(line.amount);
+  const vat = big(line.tax_amount);
+  const inclusive = line.tax_inclusive !== false;
+  const gross = inclusive ? amount : amount + vat;
+  return {
+    total: gross,
+    taxTotal: vat,
+    groups:
+      line.tax_rate_bp === null
+        ? []
+        : [{ rateBp: line.tax_rate_bp, gross, net: gross - vat, vat }],
+    lines: [{ amount, taxAmount: vat, taxRateBp: line.tax_rate_bp, taxInclusive: inclusive }],
+  };
+}
+
+/**
+ * The difference charge(s) beside what is kept (`kept`: each with the
+ * figures chargeDifference() reads and the lines it takes back, in the same
+ * order), for `next` (null: nothing). `differenceOf` names the kept charges
+ * in the snapshot.
+ */
+export function differencesOf(
+  kept: readonly { id: string; figures: DifferenceCharge; lines: readonly StoredLine[] }[],
+  next: SentCharge | null,
+  differenceOf: readonly string[],
+  rentalIndex: (rentalId: string) => number,
+  pricedAt: string,
+): SentCharge[] {
   const empty: SentCharge = {
     kind: "difference",
     priced_at: pricedAt,
@@ -151,10 +191,10 @@ export function editCharges(
   };
   const quote = next ?? empty;
   const differences = chargeDifference(
-    kept.map(figuresOf),
+    kept.map((c) => c.figures),
     figuresOfSent(quote),
   );
-  const charges = differences.map((d): SentCharge => ({
+  return differences.map((d): SentCharge => ({
     kind: "difference",
     priced_at: pricedAt,
     total: d.total.toString(),
@@ -169,7 +209,7 @@ export function editCharges(
     snapshot: {
       non_taxable: d.nonTaxable.toString(),
       totals: { total: d.total.toString(), vat: d.taxTotal.toString() },
-      difference_of: kept.map((c) => c.id),
+      difference_of: [...differenceOf],
       quote: next ? next.snapshot : null,
     },
     lines: d.lines.map((pick) => {
@@ -206,5 +246,4 @@ export function editCharges(
       };
     }),
   }));
-  return { replace, charges };
 }

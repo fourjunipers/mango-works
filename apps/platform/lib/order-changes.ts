@@ -1,6 +1,7 @@
 import "server-only";
 import { defaultOrderSettings } from "./order-settings";
 import { allPages } from "./paged";
+import { freeForSwap, swapWindow } from "./swap-units";
 import {
   carryOnto,
   changesToCarry,
@@ -50,7 +51,7 @@ import {
   extensionChargesOf,
   lateChargeOf,
   lateDifferenceOf,
-  laterPeriodsOf,
+  laterMonthsOf,
   periodChargeOf,
   swapChargeOf,
   type RentalChargeRequest,
@@ -1241,6 +1242,7 @@ type BilledLine = {
   period_start: string | null;
   period_end: string | null;
   closed_at: string | null;
+  quantity: number;
   amount: number;
   season_total: number | null;
   list_price: number | null;
@@ -1256,7 +1258,7 @@ async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
     ctx.db
       .from("order_lines")
       .select(
-        "id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, closed_at, amount, season_total, list_price, tax_rate_bp, tax_inclusive",
+        "id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, closed_at, quantity, amount, season_total, list_price, tax_rate_bp, tax_inclusive",
       )
       .eq("tenant_id", ctx.tenantId)
       .eq("order_id", ctx.orderId)
@@ -1820,28 +1822,45 @@ export type SwapPreview = {
   laterDays?: { option: SwapOption; day: number }[];
 };
 
-/** The rental's one live reservation that is out, its unit and place. */
+/**
+ * The rental's one live reservation that is out, its unit and place, and
+ * its block_period (the rental's time with its buffers: the new bike's
+ * block after a swap runs to its end, issue 126).
+ */
 async function outBlock(ctx: ChangeContext, rentalId: string) {
   const reservation = ctx.reservations.find(
     (x) => x.rental_id === rentalId && x.state === "out",
   );
   if (!reservation) return null;
-  const blocks = await rows<{ unit_id: string }>(
-    ctx.db
-      .from("unit_blocks")
-      .select("unit_id")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("reservation_id", reservation.id),
-  );
-  return blocks[0]
-    ? { reservation, unitId: blocks[0].unit_id }
+  const [blocks, periods] = await Promise.all([
+    rows<{ unit_id: string }>(
+      ctx.db
+        .from("unit_blocks")
+        .select("unit_id")
+        .eq("tenant_id", ctx.tenantId)
+        .eq("reservation_id", reservation.id),
+    ),
+    // A tstzrange: PostgREST sends it as text, the types say unknown.
+    rows<{ block_period: unknown }>(
+      ctx.db
+        .from("reservations")
+        .select("block_period")
+        .eq("tenant_id", ctx.tenantId)
+        .eq("id", reservation.id),
+    ),
+  ]);
+  return blocks[0] && periods[0]
+    ? { reservation, unitId: blocks[0].unit_id, blockPeriod: String(periods[0].block_period) }
     : null;
 }
 
 /**
  * The vehicles a rental that is out could be swapped to: active, at the
- * same place, with no block over [at, the rental's end] (its buffer is the
- * database's to judge: unit_taken). Any vehicle product of the shop.
+ * same place, with no block over the new bike's block as swap_rental_unit()
+ * writes it ([at, the old reservation's block end): its own after-buffer
+ * included, half-open; swapWindow(), issue 126), and not still out on an
+ * overdue rental (freeForSwap(), as unit_free_except() refuses one). Any
+ * vehicle product of the shop.
  */
 export async function swapUnitsFor(
   ctx: ChangeContext,
@@ -1873,21 +1892,42 @@ export async function swapUnitsFor(
     // A bike listed twice would be offered twice.
     { key: (u) => u.id },
   );
-  const candidates = units.filter((u) => u.id !== out.unitId);
-  if (candidates.length === 0) return [];
-  const busy = await allPages<{ unit_id: string }>((from, to) =>
-    ctx.db
-      .from("unit_blocks")
-      .select("unit_id, unit:units!inner(location_id, status)", { count: "exact" })
-      .eq("tenant_id", ctx.tenantId)
-      .eq("unit.location_id", location)
-      .eq("unit.status", "active")
-      .overlaps("period", `[${at.toISOString()},${main.ends_at}]`)
-      .order("id")
-      .range(from, to),
-  );
-  const taken = new Set(busy.map((b) => b.unit_id));
-  const free = candidates.filter((u) => !taken.has(u.id));
+  if (units.every((u) => u.id === out.unitId)) return [];
+  const window = swapWindow(at, out.blockPeriod);
+  const [busy, overdue] = await Promise.all([
+    allPages<{ unit_id: string }>((from, to) =>
+      ctx.db
+        .from("unit_blocks")
+        .select("unit_id, unit:units!inner(location_id, status)", { count: "exact" })
+        .eq("tenant_id", ctx.tenantId)
+        .eq("unit.location_id", location)
+        .eq("unit.status", "active")
+        .overlaps("period", window.overlaps)
+        .order("id")
+        .range(from, to),
+    ),
+    // Still out on a rental that should have come back by now.
+    allPages<{ unit_id: string }>((from, to) =>
+      ctx.db
+        .from("unit_blocks")
+        .select(
+          "unit_id, unit:units!inner(location_id, status), reservation:reservations!inner(state, ends_at)",
+          { count: "exact" },
+        )
+        .eq("tenant_id", ctx.tenantId)
+        .eq("unit.location_id", location)
+        .eq("unit.status", "active")
+        .eq("reservation.state", "out")
+        .lt("reservation.ends_at", ctx.now.toISOString())
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const free = freeForSwap(units, {
+    out: out.unitId,
+    busy: busy.map((b) => b.unit_id),
+    overdue: overdue.map((b) => b.unit_id),
+  });
   // One id per product, not per unit.
   const pricing = await readPricing(ctx, [
     ...new Set([main.product_id, ...free.map((u) => u.product_id)]),
@@ -1928,8 +1968,9 @@ export type SwapChoice = {
  * option chosen (swapNewCharged), with the old period's unused part set
  * against it as a credit (settleSwap); what a cheaper bike leaves over is a
  * credit or a refund. A long rental's later months not started yet are
- * re-issued for the new bike (laterPeriodsOf: one without money voided,
- * one with money kept beside a difference).
+ * re-issued for the new bike by line (laterMonthsOf(), issue 143: each
+ * month's lines of the rental taken back on every charge that stays, the
+ * new bike's billed).
  */
 export async function swapFor(
   ctx: ChangeContext,
@@ -2460,18 +2501,27 @@ export async function swapFor(
           ...(twinLine ? { last_day_twin: twinLine } : {}),
         };
 
-  // A long rental's later months, not started yet, re-issued for the new bike.
+  // A long rental's later months, not started yet, re-issued for the new
+  // bike, by line (laterMonthsOf(), issue 143): the months are the rental's
+  // billed period lines from the billed period's end; each is quoted for the
+  // new bike with the extras of this rental that month bills. The charges
+  // are swap_rental_unit()'s own set: every charge holding a line of the
+  // rental from then on, closed or not, taken back or not.
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
-  const laterIds = new Set(
-    lines
-      .filter(
-        (l) =>
-          l.kind === "period" &&
-          new Date(l.period_start!).getTime() >= periodEnd.getTime(),
-      )
-      .map((l) => l.charge_id),
-  );
-  const later = stored.filter((c) => laterIds.has(c.id));
+  const fromLater = (l: { period_start: string | null }) =>
+    l.period_start !== null && new Date(l.period_start).getTime() >= periodEnd.getTime();
+  const later = stored.filter((c) => c.lines.some((l) => l.rental_id === rentalId && fromLater(l)));
+  const extraIds = ctx.rentals.filter((r) => r.parent_rental_id === rentalId).map((r) => r.id);
+  const extraLines = extraIds.length
+    ? (await billedLines(ctx, extraIds)).filter((l) => l.kind === "extra" && l.product_id !== null)
+    : [];
+  const months = [
+    ...new Map(
+      lines
+        .filter((l) => l.kind === "period" && fromLater(l))
+        .map((l) => [Date.parse(l.period_start!), { start: l.period_start!, end: l.period_end! }]),
+    ).values(),
+  ].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   // A staff price change on the rental carried onto the re-issued months
   // (S1): the same percentage off the new bike's price.
   const carry = changesToCarry(
@@ -2479,24 +2529,22 @@ export async function swapFor(
     later.map((c) => c.id),
     (id) => String(rentalIndexOf(ctx, id)),
   );
-  const periods: { old: StoredCharge; next: RentalChargeRequest }[] = [];
-  for (const old of later) {
-    const own = old.lines.find(
-      (l) => l.rental_id === rentalId && l.kind === "period",
-    );
-    if (!own?.period_start || !own.period_end) continue;
-    const extras = old.lines.filter(
-      (l) => l.kind === "extra" && l.rental_id !== null && l.product_id !== null,
-    );
+  const quoted: { start: string; end: string; next: ReturnType<typeof periodChargeOf> }[] = [];
+  for (const month of months) {
+    const inMonth = (l: { period_start: string | null }) =>
+      Date.parse(l.period_start!) >= Date.parse(month.start) &&
+      Date.parse(l.period_start!) < Date.parse(month.end);
     const laterLines: LineRequest[] = [
       {
         id: String(rentalIndexOf(ctx, rentalId)),
         productId: unit.product_id,
         quantity: 1,
-        span: span(ctx, own.period_start, own.period_end),
+        span: span(ctx, month.start, month.end),
         rentalStart: new Date(main.starts_at),
       },
-      ...extras.map((l) => ({
+      // This rental's extras only (issue 143: another rental's extra on a
+      // re-price's merged difference is not this month's).
+      ...extraLines.filter(inMonth).map((l) => ({
         id: String(rentalIndexOf(ctx, l.rental_id!)),
         productId: l.product_id!,
         quantity: l.quantity,
@@ -2524,16 +2572,19 @@ export async function swapFor(
         snapshotContextFor(laterPricing, laterLines, { pricedAt: ctx.now }),
       ),
       (id) => Number(id),
-      own.period_start,
+      month.start,
     );
     markCarried(next.lines as Record<string, unknown>[], kept.offs);
-    periods.push({ old, next });
+    quoted.push({ start: month.start, end: month.end, next });
   }
-  const reissued = laterPeriodsOf(
-    periods,
-    (id) => rentalIndexOf(ctx, id),
-    ctx.now.toISOString(),
-  );
+  const reissued = laterMonthsOf({
+    charges: later,
+    own: [rentalId, ...extraIds],
+    from: periodEnd.toISOString(),
+    months: quoted,
+    rentalIndex: (id) => rentalIndexOf(ctx, id),
+    pricedAt: ctx.now.toISOString(),
+  });
   const request: Record<string, unknown> = {
     unit_id: choice.unitId,
     was_unit_id: out.unitId,
@@ -2541,10 +2592,8 @@ export async function swapFor(
     repair: choice.repair,
     charge,
   };
-  if (later.length > 0) {
-    request.replace = reissued.replace;
-    request.charges = reissued.charges;
-  }
+  if (reissued.replace.length > 0) request.replace = reissued.replace;
+  if (reissued.charges.length > 0) request.charges = reissued.charges;
   const deposit = (id: string) => Number(byProduct.get(id)?.deposit ?? 0);
   let lastDayPreview: Pick<SwapPreview, "lastChargedDay" | "laterDays"> = {};
   if (lastDay) {
@@ -2587,7 +2636,7 @@ export async function swapFor(
       unusedCredit: Number(unusedCredit),
       newCharged: Number(newCharged),
       total: Number(charge.total),
-      laterMonths: later.length,
+      laterMonths: months.length,
       depositDifference:
         deposit(unit.product_id) - deposit(out.reservation.product_id),
       ...lastDayPreview,

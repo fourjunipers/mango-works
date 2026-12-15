@@ -2,7 +2,13 @@ import "server-only";
 import { splitProportionally, vatFor } from "@mango/core/quote";
 import type { Json, StoredSnapshot } from "@mango/core/quote-snapshot";
 import { bookingChargeOf, type ChargeLineRequest } from "./charges";
-import { editCharges, type SentCharge, type StoredCharge } from "./order-edits";
+import {
+  differencesOf,
+  editCharges,
+  lineFigures,
+  type SentCharge,
+  type StoredCharge,
+} from "./order-edits";
 
 /**
  * The charges the rental changes send (docs/phase-3-plan.md §6.1 to §6.3;
@@ -279,6 +285,94 @@ export function laterPeriodsOf(
     replace.push(...edit.replace);
     charges.push(...edit.charges);
   }
+  return { replace, charges };
+}
+
+/**
+ * A swap's later months, by line (issue 143; Mark, 15 Dec 2026, approach
+ * C). `charges`: every charge that is not void and holds a line of the
+ * rental starting at or after `from` (the end of the billed period the swap
+ * falls in), closed or not, taken back or not: swap_rental_unit()'s own
+ * set (20261231000200). `own`: the rental and its extras. `months`: each
+ * later month and the new bike's quote of it (periodChargeOf(): the vehicle
+ * and the extras the month bills).
+ *
+ * `replace` keeps the meaning it has for every edit: a charge there with no
+ * money is voided (replace_charges()), one with money stays with a
+ * difference beside it. A charge with no money goes there only when every
+ * line it has is a later line of `own` (it bills nothing else, so voiding it
+ * drops nothing else); one that also bills the current month, another
+ * vehicle or another rental's extras (a re-price's merged difference) stays
+ * out and keeps its own lines. Then, month by month, every line of `own` in
+ * that month on a charge that is not voided is taken back and the new
+ * quote's lines billed (one charge per rate direction, chargeDifference()):
+ * each later month bills the new quote exactly, whatever its history (a
+ * re-price, an earlier swap). A month that prices the same sends nothing,
+ * as before (store_charges() takes no difference of 0 with lines), and
+ * swap_rental_unit() answers later_periods_needed.
+ * A month with nothing left to take back is issued as its quote. An
+ * ordinary swap sends what laterPeriodsOf() sent.
+ */
+export function laterMonthsOf(input: {
+  charges: readonly StoredCharge[];
+  own: readonly string[];
+  from: string;
+  months: readonly { start: string; end: string; next: RentalChargeRequest }[];
+  rentalIndex: (rentalId: string) => number;
+  pricedAt: string;
+}): {
+  replace: { charge_id: string; allocated: string }[];
+  charges: SentCharge[];
+} {
+  const own = new Set(input.own);
+  const from = Date.parse(input.from);
+  const later = (l: StoredCharge["lines"][number]) =>
+    l.rental_id !== null &&
+    own.has(l.rental_id) &&
+    l.period_start !== null &&
+    Date.parse(l.period_start) >= from;
+  const money = (c: StoredCharge) => BigInt(c.allocated) !== BigInt(0);
+  const voided = (c: StoredCharge) => !money(c) && c.lines.every(later);
+  const replace = input.charges
+    .filter((c) => money(c) || voided(c))
+    .map((c) => ({ charge_id: c.id, allocated: BigInt(c.allocated).toString() }));
+  const staying = input.charges.filter((c) => !voided(c));
+
+  for (const { start, next } of input.months)
+    if (next.kind !== "period" || next.due_at === undefined || Date.parse(next.due_at) !== Date.parse(start))
+      throw new RangeError("A later month is a period charge due at its start");
+  const monthOf = (l: StoredCharge["lines"][number]) => {
+    const at = Date.parse(l.period_start!);
+    const found = input.months.findIndex(
+      (m) => Date.parse(m.start) <= at && at < Date.parse(m.end),
+    );
+    if (found < 0) throw new RangeError("A later line of the rental falls in no later month");
+    return found;
+  };
+  const taken = input.months.map(
+    () => [] as { id: string; figures: ReturnType<typeof lineFigures>; lines: StoredCharge["lines"] }[],
+  );
+  for (const c of staying)
+    for (const l of c.lines)
+      if (later(l)) taken[monthOf(l)].push({ id: c.id, figures: lineFigures(l), lines: [l] });
+
+  const charges: SentCharge[] = [];
+  input.months.forEach(({ next }, m) => {
+    const sent = next as unknown as SentCharge;
+    if (taken[m].length === 0) {
+      charges.push(sent);
+      return;
+    }
+    charges.push(
+      ...differencesOf(
+        taken[m],
+        sent,
+        [...new Set(taken[m].map((t) => t.id))],
+        input.rentalIndex,
+        input.pricedAt,
+      ),
+    );
+  });
   return { replace, charges };
 }
 
