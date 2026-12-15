@@ -36,6 +36,7 @@ import {
   payments,
   RECEIVED,
   serverPays,
+  setChargeStatus,
   taken,
 } from "./ledger";
 
@@ -718,4 +719,70 @@ describe("the statement triggers on order_charges", () => {
       "order_charges_credit_after_update 16 old_rows new_rows platform_private.order_charges_apply_credit",
     ]);
   });
+});
+
+// Issue 131 (migration 20261229000100): a refund with no payment named,
+// split over the payments that hold the credit, still takes only the
+// order's row.
+describe("a split refund, sent twice with one key, and a new charge on one order at once", () => {
+  it(
+    "one set of refund rows, both answers naming them (one a repeat), and the same exact end in every order of arrival (six rounds, on a gate)",
+    async () => {
+      for (let round = 0; round < 6; round++) {
+        const { shop, unit } = shops()[round % 3];
+        const order = await makeOrder(shop);
+        // Credit 2 units, held as 1 on A and 1 on B.
+        await addCharge(shop, order, { total: 9 * unit });
+        const voided = await addCharge(shop, order, { total: 2 * unit });
+        await serverPays(shop, order, 10 * unit, {
+          received_at: "2035-02-01T03:00:00Z",
+        });
+        await serverPays(shop, order, unit, {
+          received_at: "2035-02-02T03:00:00Z",
+        });
+        await setChargeStatus(voided, "void");
+        expect((await money(shop, order)).credit, `round ${round}`).toBe(2 * unit);
+        const refund = serverCall("record_refund", shop, {
+          order_id: order,
+          amount: 2 * unit,
+          method: "transfer",
+          source: "system",
+          received_at: RECEIVED,
+          idempotency_key: randomUUID(),
+        });
+        const raced = await atOnce([
+          {
+            raw: `insert into platform.order_charges
+              (tenant_id, order_id, kind, currency, priced_at, total, tax_total, snapshot)
+              values ('${shop.id}', '${order}', 'addition', '${shop.currency}', now(),
+                ${8 * unit}, 0, '{}');`,
+          },
+          refund,
+          refund,
+        ]);
+        for (const { failed } of raced)
+          expect(failed, `round ${round}`).toBe("");
+        allOk(raced.slice(1));
+        const [a, b] = raced.slice(1).map((r) => r.answer!);
+        expect(a.payment_ids, `round ${round}`).toEqual(b.payment_ids);
+        expect([a.repeat === true, b.repeat === true].sort()).toEqual([
+          false,
+          true,
+        ]);
+        const rows = (await payments(order)).filter((p) => p.kind === "refund");
+        expect(rows.map((r) => r.id).sort()).toEqual([...a.payment_ids!].sort());
+        expect(rows.reduce((sum, r) => sum + r.amount, 0)).toBe(2 * unit);
+        // 9 + 8 charged, 11 paid, 2 refunded: 8 owed, whichever came first.
+        expect(await money(shop, order), `round ${round}`).toMatchObject({
+          balance: 8 * unit,
+          open: 8 * unit,
+          credit: 0,
+          paid: 9 * unit,
+        });
+        expect(brokenInvariants(shop)).toEqual([]);
+      }
+      expect(deadlocks()).toBe(deadlocksBefore);
+    },
+    RACE_TIMEOUT,
+  );
 });

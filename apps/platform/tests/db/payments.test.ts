@@ -2746,3 +2746,362 @@ describe("after the review of PR 88 (30 Nov 2026)", () => {
     }
   });
 });
+
+// Issues 130 and 131 (Mark, 15 Dec 2026; migration 20261229000100).
+//   * 131: with no payment named ("Any payment with credit left"), a refund
+//     the old pick could not place is split over the payments that hold
+//     the credit, oldest first, one refund row each; anything beyond the
+//     credit comes off the old pick's payment, as before. A request with a
+//     provider reference is never split. A repeat with the same key finds
+//     every row (the others carry md5(key || ':' || n)::uuid).
+//   * 130: "owed_again", the amount staff agreed may become owed. A refund
+//     that would take more off paid charges answers credit_changed, with
+//     what it would take, on every path; without the key, as before.
+describe("refund with Any payment across payments, and what a refund makes owed again (issues 130, 131)", () => {
+  const FIRST = "2035-02-01T03:00:00Z";
+  const SECOND = "2035-02-02T03:00:00Z";
+
+  /**
+   * Credit ฿200 held as ฿120 on A and ฿80 on B. c1 ฿880 (not taxable) and
+   * c2 ฿200 (7%): A pays ฿1,000 (c1 ฿880, c2 ฿120), B ฿80 (c2). c2 voided:
+   * A's ฿120 and B's ฿80, both taxed at 7%, are unplaced.
+   */
+  const spread = async () => {
+    const order = await makeOrder(bangkok);
+    const c1 = await addCharge(bangkok, order, { total: thb(880) });
+    const c2 = await addCharge(bangkok, order, {
+      total: thb(200),
+      groups: [[VAT_7, thb(200)]],
+    });
+    const a = await serverPays(bangkok, order, thb(1000), { received_at: FIRST });
+    const b = await serverPays(bangkok, order, thb(80), { received_at: SECOND });
+    await setChargeStatus(c2, "void");
+    expect(await money(bangkok, order)).toMatchObject({
+      credit: thb(200),
+      balance: -thb(200),
+    });
+    return { order, c1, a: a.payment_id, b: b.payment_id };
+  };
+
+  /** Charged ฿1,000, paid ฿1,200 in one payment: credit ฿200 on it. */
+  const overpaid = async () => {
+    const order = await makeOrder(bangkok);
+    const charge = await addCharge(bangkok, order, { total: thb(1000) });
+    const a = await serverPays(bangkok, order, thb(1200), {
+      source: "provider",
+    });
+    expect((await money(bangkok, order)).credit).toBe(thb(200));
+    return { order, charge, a: a.payment_id };
+  };
+
+  /** The order's refund rows: by the payment each refunds, its amount. */
+  const refunded = async (order: string) =>
+    Object.fromEntries(
+      (await payments(order))
+        .filter((p) => p.kind === "refund")
+        .map((p) => [p.refunds_payment_id, p.amount]),
+    );
+
+  const refundRow = async (order: string, of: string) =>
+    (await payments(order)).find(
+      (p) => p.kind === "refund" && p.refunds_payment_id === of,
+    )!;
+
+  const groupsOf = (row: { rate_groups: PaymentRowGroups }) =>
+    (row.rate_groups ?? [])
+      .map((g) => [g.rate_bp, g.gross])
+      .sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+
+  it("฿200, the whole credit: ฿120 from A and ฿80 from B, each with its own payment's VAT and no allocation; nothing owed again", async () => {
+    const s = await spread();
+    const key = randomUUID();
+    const answer = taken(
+      await serverRefunds(bangkok, s.order, thb(200), { idempotency_key: key }),
+    );
+    expect(await refunded(s.order)).toEqual({
+      [s.a]: thb(120),
+      [s.b]: thb(80),
+    });
+    const fromA = await refundRow(s.order, s.a);
+    const fromB = await refundRow(s.order, s.b);
+    expect(answer).toMatchObject({
+      ok: true,
+      kind: "refund",
+      order_id: s.order,
+      amount: thb(200),
+      placed: 0,
+      balance: 0,
+      payment_id: fromA.id,
+      payment_ids: [fromA.id, fromB.id],
+    });
+    expect(fromA.rate_groups).toEqual([
+      { rate_bp: 700, gross: "12000", net: "11215", vat: "785" },
+    ]);
+    expect(fromB.rate_groups).toEqual([
+      { rate_bp: 700, gross: "8000", net: "7477", vat: "523" },
+    ]);
+    expect(
+      (await allocations(s.order)).filter((a) =>
+        [fromA.id, fromB.id].includes(a.payment_id),
+      ),
+    ).toEqual([]);
+    expect(await money(bangkok, s.order)).toMatchObject({
+      balance: 0,
+      open: 0,
+      credit: 0,
+    });
+    // The first row carries the key; the second md5(key || ':2').
+    expect(
+      sql(`select (select p.idempotency_key from platform.payments p where p.id = '${fromA.id}') = '${key}'::uuid
+        and (select p.idempotency_key from platform.payments p where p.id = '${fromB.id}') = md5('${key}' || ':2')::uuid;`).out,
+    ).toBe("t");
+  });
+
+  it("฿150: ฿120 from A, then ฿30 from B, oldest first; ฿50 of credit stays on B", async () => {
+    const s = await spread();
+    const answer = taken(await serverRefunds(bangkok, s.order, thb(150)));
+    expect(await refunded(s.order)).toEqual({
+      [s.a]: thb(120),
+      [s.b]: thb(30),
+    });
+    expect(answer).toMatchObject({ amount: thb(150), balance: -thb(50) });
+    expect(answer.payment_ids).toHaveLength(2);
+    expect(await money(bangkok, s.order)).toMatchObject({
+      credit: thb(50),
+      open: 0,
+    });
+  });
+
+  it("฿80: one payment's unplaced money covers it, so one row from the oldest such payment, as before", async () => {
+    const s = await spread();
+    const answer = taken(await serverRefunds(bangkok, s.order, thb(80)));
+    expect(await refunded(s.order)).toEqual({ [s.a]: thb(80) });
+    expect(answer.payment_ids).toEqual([answer.payment_id]);
+    expect((await money(bangkok, s.order)).credit).toBe(thb(120));
+  });
+
+  it("฿250, ฿50 over the credit: ฿170 from A (฿120 unplaced and ฿50 off c1) and ฿80 from B; ฿50 owed again", async () => {
+    const s = await spread();
+    const answer = taken(await serverRefunds(bangkok, s.order, thb(250)));
+    expect(await refunded(s.order)).toEqual({
+      [s.a]: thb(170),
+      [s.b]: thb(80),
+    });
+    const fromA = await refundRow(s.order, s.a);
+    expect(
+      (await allocations(s.order))
+        .filter((a) => a.payment_id === fromA.id)
+        .map((a) => [a.charge_id, a.amount, a.reason]),
+    ).toEqual([[s.c1, -thb(50), "refund"]]);
+    // ฿120 taxed at 7% on A's invoice; ฿50 of c1, not taxable.
+    expect(groupsOf(fromA)).toEqual([
+      [700, "12000"],
+      [null, "5000"],
+    ]);
+    expect(answer).toMatchObject({
+      amount: thb(250),
+      placed: -thb(50),
+      balance: thb(50),
+    });
+    expect(await money(bangkok, s.order)).toMatchObject({
+      balance: thb(50),
+      open: thb(50),
+      credit: 0,
+    });
+  });
+
+  it("credit held only as the unplaced money of two payments, none with the whole amount left: all of it in one refund", async () => {
+    const order = await makeOrder(bangkok);
+    const charge = await addCharge(bangkok, order, {
+      total: thb(200),
+      groups: [[VAT_7, thb(200)]],
+    });
+    const a = await serverPays(bangkok, order, thb(120), { received_at: FIRST });
+    const b = await serverPays(bangkok, order, thb(80), { received_at: SECOND });
+    await setChargeStatus(charge, "void");
+    taken(await serverRefunds(bangkok, order, thb(200)));
+    expect(await refunded(order)).toEqual({
+      [a.payment_id]: thb(120),
+      [b.payment_id]: thb(80),
+    });
+    expect(await money(bangkok, order)).toMatchObject({
+      balance: 0,
+      credit: 0,
+    });
+  });
+
+  it("a repeat with the same key answers the split refund's rows, once; a repeat with another amount answers the same, as a repeat of a one-row refund does", async () => {
+    const s = await spread();
+    const key = randomUUID();
+    const first = taken(
+      await serverRefunds(bangkok, s.order, thb(200), { idempotency_key: key }),
+    );
+    expect(first.payment_ids).toHaveLength(2);
+    const again = taken(
+      await serverRefunds(bangkok, s.order, thb(200), { idempotency_key: key }),
+    );
+    expect(again).toEqual({ ...first, repeat: true });
+    const other = taken(
+      await serverRefunds(bangkok, s.order, thb(150), { idempotency_key: key }),
+    );
+    expect(other).toEqual({ ...first, repeat: true });
+    expect(Object.keys(await refunded(s.order))).toHaveLength(2);
+    expect((await payments(s.order)).filter((p) => p.kind === "refund")).toHaveLength(2);
+
+    // A one-row refund: the same.
+    const order = await makeOrder(bangkok);
+    await addCharge(bangkok, order, { total: thb(900) });
+    await serverPays(bangkok, order, thb(900));
+    const oneKey = randomUUID();
+    const one = taken(
+      await serverRefunds(bangkok, order, thb(200), { idempotency_key: oneKey }),
+    );
+    const oneOther = taken(
+      await serverRefunds(bangkok, order, thb(150), { idempotency_key: oneKey }),
+    );
+    expect(oneOther).toEqual({ ...one, repeat: true });
+    expect((await payments(order)).filter((p) => p.kind === "refund")).toHaveLength(1);
+  });
+
+  it("with a provider reference a refund is never split: it answers refund_credit_first, as before", async () => {
+    const s = await spread();
+    const called = await serverRefunds(bangkok, s.order, thb(200), {
+      provider: "bank",
+      provider_ref: `rf_${randomUUID()}`,
+    });
+    expect(called.data).toEqual({ ok: false, reason: "refund_credit_first" });
+    expect(await refunded(s.order)).toEqual({});
+  });
+
+  it("credit left on a withholding, which no refund takes, still answers refund_credit_first", async () => {
+    const order = await makeOrder(bangkok);
+    await addCharge(bangkok, order, { total: thb(900) });
+    const c2 = await addCharge(bangkok, order, { total: thb(200) });
+    await serverPays(bangkok, order, thb(1000), { received_at: FIRST });
+    await serverPays(bangkok, order, thb(100), {
+      kind: "withholding",
+      method: null,
+      received_at: SECOND,
+    });
+    await setChargeStatus(c2, "void");
+    expect((await money(bangkok, order)).credit).toBe(thb(200));
+    const called = await serverRefunds(bangkok, order, thb(150));
+    expect(called.data).toEqual({ ok: false, reason: "refund_credit_first" });
+    expect(await refunded(order)).toEqual({});
+  });
+
+  it("owed_again: a refund that would take more off paid charges than staff agreed answers credit_changed, on a named payment, on Any payment and on a split refund; at or under it, the refund is taken", async () => {
+    // The issue's example, a named payment: ฿300 makes ฿100 owed again.
+    const named = await overpaid();
+    for (const agreed of [0, thb(50)]) {
+      expect(
+        (
+          await serverRefunds(bangkok, named.order, thb(300), {
+            payment_id: named.a,
+            owed_again: agreed,
+          })
+        ).data,
+      ).toEqual({ ok: false, reason: "credit_changed", owed: thb(100) });
+    }
+    expect(await refunded(named.order)).toEqual({});
+    taken(
+      await serverRefunds(bangkok, named.order, thb(300), {
+        payment_id: named.a,
+        owed_again: thb(100),
+      }),
+    );
+    expect(await money(bangkok, named.order)).toMatchObject({
+      balance: thb(100),
+      open: thb(100),
+      credit: 0,
+    });
+
+    // ฿200 with no warning (owed_again 0): nothing owed, taken.
+    const whole = await overpaid();
+    taken(
+      await serverRefunds(bangkok, whole.order, thb(200), {
+        payment_id: whole.a,
+        owed_again: 0,
+      }),
+    );
+    expect((await money(bangkok, whole.order)).balance).toBe(0);
+
+    // Any payment, one payment holds the credit (not split).
+    const any = await overpaid();
+    expect(
+      (await serverRefunds(bangkok, any.order, thb(300), { owed_again: 0 }))
+        .data,
+    ).toEqual({ ok: false, reason: "credit_changed", owed: thb(100) });
+    taken(
+      await serverRefunds(bangkok, any.order, thb(300), {
+        owed_again: thb(100),
+      }),
+    );
+    expect((await money(bangkok, any.order)).open).toBe(thb(100));
+
+    // Any payment, split: ฿250 takes ฿50 off c1.
+    const s = await spread();
+    expect(
+      (await serverRefunds(bangkok, s.order, thb(250), { owed_again: 0 })).data,
+    ).toEqual({ ok: false, reason: "credit_changed", owed: thb(50) });
+    expect(await refunded(s.order)).toEqual({});
+    taken(
+      await serverRefunds(bangkok, s.order, thb(250), { owed_again: thb(50) }),
+    );
+    expect((await money(bangkok, s.order)).open).toBe(thb(50));
+
+    // Through the staff wrapper, as the dialog sends it.
+    const byStaff = await overpaid();
+    expect(
+      (
+        await asStaff(owner(), "record_refund", bangkok, {
+          order_id: byStaff.order,
+          amount: thb(300),
+          method: "cash",
+          owed_again: 0,
+        })
+      ).data,
+    ).toEqual({ ok: false, reason: "credit_changed", owed: thb(100) });
+    taken(
+      await asStaff(owner(), "record_refund", bangkok, {
+        order_id: byStaff.order,
+        amount: thb(300),
+        method: "cash",
+        owed_again: thb(100),
+      }),
+    );
+  });
+
+  it("owed_again larger than the refund needs is taken; without it a refund is as before; anything but a whole number of minor units is invalid_request", async () => {
+    const more = await overpaid();
+    taken(
+      await serverRefunds(bangkok, more.order, thb(300), {
+        payment_id: more.a,
+        owed_again: thb(500),
+      }),
+    );
+    expect((await money(bangkok, more.order)).open).toBe(thb(100));
+
+    const without = await overpaid();
+    taken(
+      await serverRefunds(bangkok, without.order, thb(300), {
+        payment_id: without.a,
+      }),
+    );
+    expect((await money(bangkok, without.order)).open).toBe(thb(100));
+
+    const bad = await overpaid();
+    for (const owed_again of [-1, 1.5, "x", true]) {
+      const called = await serverRefunds(bangkok, bad.order, thb(300), {
+        payment_id: bad.a,
+        owed_again,
+      });
+      expect(called.error?.message, String(owed_again)).toBe("invalid_request");
+    }
+    expect(await refunded(bad.order)).toEqual({});
+  });
+});
+
+type PaymentRowGroups =
+  | { rate_bp: number | null; gross: string; net: string; vat: string }[]
+  | null;
