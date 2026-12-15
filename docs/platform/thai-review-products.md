@@ -2496,3 +2496,13 @@ One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), 
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.total_changed` | The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again. | ราคาเปลี่ยนไปหลังจากที่แสดง เนื่องจากมีการเปลี่ยนราคา ฤดูกาล คูปอง หรือการตั้งค่าในระหว่างนั้น ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |
+
+## Issues 130 and 131: a refund above the credit, and a credit changed meanwhile (15 Dec 2026)
+
+Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026). The first two are in the Refund credit dialog on the order page when the amount is above the order's credit (the rest is taken off what was paid, so it is owed again): the warning, then the button of the second, explicit confirm. The third is shown under the order's header when the credit went down after the dialog was opened, so the refund would make more owed again than the dialog said, and nothing was refunded. ยอดค้างชำระ follows the existing lines `OrderActions.refusal.open_balance` and `overpayment`.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.money.refundOwedWarning` | This makes {amount} owed again. | การคืนเงินนี้ทำให้มียอดค้างชำระอีก {amount} |
+| `OrderActions.money.refundOwedConfirm` | Refund and make {amount} owed again | คืนเงินและให้มียอดค้างชำระอีก {amount} |
+| `OrderActions.refusal.credit_changed` | The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount. | เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน |
