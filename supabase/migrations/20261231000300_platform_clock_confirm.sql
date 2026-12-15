@@ -1526,10 +1526,10 @@ begin
                case when to_regrole('platform_server') is null then 'authenticated'
                  else 'platform_server' end
              ]) r)
-        and p.prosrc like '%%''priced_at''%%'
-        and p.prosrc like '%%stale_price%%'
+        and p.prosrc like '%''priced_at''%'
+        and p.prosrc like '%stale_price%'
     ) then
-      raise exception '%%(): not a volatile definer, not pinned, its grantees changed, or no priced_at', v_fn;
+      raise exception '%(): not a volatile definer, not pinned, its grantees changed, or no priced_at', v_fn;
     end if;
   end loop;
 end
