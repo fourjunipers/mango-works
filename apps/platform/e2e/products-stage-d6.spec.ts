@@ -27,6 +27,7 @@ import {
   readSettings,
   withShopSettings,
 } from "./shop-settings";
+import { deviceOf, SHOP_SETTINGS } from "./shop-projects";
 import { exactlyOne } from "@mango/db/rows";
 
 const stamp = () =>
@@ -169,7 +170,7 @@ test("Settings has six sections for owners; staff, mechanics and drivers can't o
   }
 });
 
-test("the deposit choice: Check a price agrees with what is saved in every mode; a vehicle's own deposit is kept while the shop takes none", async ({
+test("the deposit choice: Check a price agrees with what is saved in every mode; a vehicle's own deposit is kept while the shop takes none", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const name = `Deposit Boat ${stamp()}`;
@@ -230,7 +231,7 @@ test("the deposit choice: Check a price agrees with what is saved in every mode;
   });
 });
 
-test("tax profiles: one in use can't be removed and the refusal names the product; the default, and tax added on top", async ({
+test("tax profiles: one in use can't be removed and the refusal names the product; the default, and tax added on top", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const profile = "E2E VAT";
@@ -349,10 +350,10 @@ test("tax profiles: one in use can't be removed and the refusal names the produc
   });
 });
 
-test("the rounding step changed in Settings: a saved list reads as stored, and a save of the long-stay rate alone leaves its days", async ({
+test("the rounding step changed in Settings: a saved list reads as stored, and a save of the long-stay rate alone leaves its days", { tag: SHOP_SETTINGS }, async ({
   page,
 }, testInfo) => {
-  const isPhone = testInfo.project.name === "phone";
+  const isPhone = deviceOf(testInfo.project.name) === "phone";
   const name = `Stored Boat ${stamp()}`;
   await signIn(page, demo.bsrOwner);
   await withShopSettings(demo.bsrOwner, "bsr", async () => {
@@ -437,7 +438,7 @@ test("the rounding step changed in Settings: a saved list reads as stored, and a
   });
 });
 
-test("a season: made for one product, on its Pricing tab, in Check a price and its History; switched off, then deleted", async ({
+test("a season: made for one product, on its Pricing tab, in Check a price and its History; switched off, then deleted", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const name = `Season Boat ${stamp()}`;
@@ -539,10 +540,10 @@ test("a season: made for one product, on its Pricing tab, in Check a price and i
   });
 });
 
-test("a shared price list reads as stored in its editor after the rounding step changes, and a new name alone leaves its days", async ({
+test("a shared price list reads as stored in its editor after the rounding step changes, and a new name alone leaves its days", { tag: SHOP_SETTINGS }, async ({
   page,
 }, testInfo) => {
-  const isPhone = testInfo.project.name === "phone";
+  const isPhone = deviceOf(testInfo.project.name) === "phone";
   const listName = `Stored list ${stamp()}`;
   await signIn(page, demo.bsrOwner);
   await withShopSettings(demo.bsrOwner, "bsr", async () => {

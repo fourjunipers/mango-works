@@ -35,8 +35,9 @@ import {
   status,
 } from "./orders";
 import { ownerClient, withShopSettings } from "./shop-settings";
+import { deviceOf, SHOP_SETTINGS } from "./shop-projects";
 
-const isPhone = (name: string) => name === "phone";
+const isPhone = (name: string) => deviceOf(name) === "phone";
 
 // Each step waits on the server (pricing, the order functions): more than
 // the 5-second default when the machine is busy.
@@ -276,7 +277,7 @@ test("a hold that runs out: the page says so and the order turns draft", async (
   await expect(page.getByTestId("main-action")).toHaveText("Reserve");
 });
 
-test("the deposit: asked once on a three-month rental, never owed once a hold ends", async ({
+test("the deposit: asked once on a three-month rental, never owed once a hold ends", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   const db = service();
@@ -822,7 +823,7 @@ async function draftOne(page: Page, day = farDay()) {
   await expect(page.getByTestId("new-total")).toBeVisible();
 }
 
-test("a fixed deposit per order is asked once, also after products are added (R1)", async ({
+test("a fixed deposit per order is asked once, also after products are added (R1)", { tag: SHOP_SETTINGS }, async ({
   page,
 }, info) => {
   test.skip(isPhone(info.project.name), "once is enough");

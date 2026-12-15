@@ -11,6 +11,7 @@ const platformClient = () =>
   );
 import { acquireFileLock } from "./file-lock";
 import { demoPassword } from "./helpers";
+import { isShopSettingsProject, SHOP_SETTINGS } from "./shop-projects";
 import { exactlyOne } from "@mango/db/rows";
 
 /**
@@ -119,12 +120,20 @@ const lock = (slug: string) =>
 /**
  * Runs `body` holding the shop's pricing settings, then puts every setting
  * back as it was. The test's timeout is raised to allow for waiting.
+ * Refuses a test that is not in a shop-settings project (e2e/shop-projects.ts):
+ * beside the other tests it would move their prices under them.
  */
 export async function withShopSettings<T>(
   email: string,
   slug: string,
   body: () => Promise<T>,
 ): Promise<T> {
+  const project = test.info().project.name;
+  if (!isShopSettingsProject(project))
+    throw new Error(
+      `withShopSettings() in project "${project}": a test that changes the shop's settings ` +
+        `must be tagged { tag: "${SHOP_SETTINGS}" } so it runs after the others (e2e/shop-projects.ts).`,
+    );
   test.setTimeout(6 * 60_000);
   const release = await lock(slug);
   try {

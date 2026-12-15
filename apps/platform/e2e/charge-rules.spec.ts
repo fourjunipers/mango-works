@@ -14,6 +14,7 @@ import {
 } from "./orders";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import { ownerClient, withShopSettings } from "./shop-settings";
+import { SHOP_SETTINGS } from "./shop-projects";
 
 /**
  * Charge rules CR4 (docs/platform/charge-rules-plan.md §3.3): the Charge
@@ -90,7 +91,7 @@ test.afterEach(async () => {
   }
 });
 
-test("Charge rules card: each setting saved and kept, a new order takes them, an existing order keeps its own (CR4)", async ({
+test("Charge rules card: each setting saved and kept, a new order takes them, an existing order keeps its own (CR4)", { tag: SHOP_SETTINGS }, async ({
   page,
   context,
 }, info) => {
@@ -187,7 +188,7 @@ test("Charge rules card: each setting saved and kept, a new order takes them, an
   });
 });
 
-test("Settings › Orders: the Moto Mangos no-show wait is its own setting, saved and kept (CR4)", async ({
+test("Settings › Orders: the Moto Mangos no-show wait is its own setting, saved and kept (CR4)", { tag: SHOP_SETTINGS }, async ({
   page,
   context,
 }) => {
