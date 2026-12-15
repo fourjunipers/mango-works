@@ -222,8 +222,9 @@ jobs:
   # The test setup (packages/db/testing/test-setup) runs before each suite.
   #
   # Sharded by file (vitest --shard, split by recorded duration:
-  # apps/platform/tests/db/shard-sequencer.ts): 4 shards, each with its own
-  # stack, 13 Dec 2026. The
+  # apps/platform/tests/db/shard-sequencer.ts): 5 shards, each with its own
+  # stack (4 until 15 Dec 2026, when the weights were refreshed and a fifth
+  # shard added: the slowest of 4 was predicted at about 11.7 min). The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
@@ -235,8 +236,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-        of: [4]
+        shard: [1, 2, 3, 4, 5]
+        of: [5]
     env:
       MW_DB_STACK: new
       MW_STACK_PROJECT: mw-stack-ci
@@ -307,7 +308,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:4
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:5
         run: node .github/scripts/ci-shards.mjs summary
 
   marketplace-db-new-stack:
@@ -350,11 +351,12 @@ jobs:
   # migration applied. Nothing here touches staging or live.
   #
   # Sharded, 13 Dec 2026: the RLS and team tests by file (vitest --shard,
-  # 3 shards, split by recorded duration as above) and Playwright by test (playwright --shard, 2 shards), each
+  # 4 shards since 15 Dec 2026, the slowest of 3 predicted at about 11 min;
+  # split by recorded duration as above) and Playwright by test (playwright --shard, 2 shards), each
   # entry with its own Supabase. Playwright needs only the demo seed, not
   # what the RLS tests leave behind, so its shards skip the RLS tests. The
   # required check "@mango/platform: RLS + Playwright" is the summary job
-  # below, which passes only if all five succeeded. The shard counts are in
+  # below, which passes only if all six succeeded. The shard counts are in
   # this matrix and in the summary's SHARDS_VITEST and SHARDS_PLAYWRIGHT.
   platform-db-shards:
     name: "@mango/platform: RLS + Playwright, ${{ matrix.part }} [${{ matrix.shard }}/${{ matrix.of }}]"
@@ -365,9 +367,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: RLS, shard: 1, of: 3 }
-          - { part: RLS, shard: 2, of: 3 }
-          - { part: RLS, shard: 3, of: 3 }
+          - { part: RLS, shard: 1, of: 4 }
+          - { part: RLS, shard: 2, of: 4 }
+          - { part: RLS, shard: 3, of: 4 }
+          - { part: RLS, shard: 4, of: 4 }
           - { part: Playwright, shard: 1, of: 2 }
           - { part: Playwright, shard: 2, of: 2 }
     env:
@@ -523,7 +526,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:3
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:4
           SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:2
         run: node .github/scripts/ci-shards.mjs summary
 
