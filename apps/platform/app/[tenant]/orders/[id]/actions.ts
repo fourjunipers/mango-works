@@ -161,18 +161,27 @@ export async function takePayment(base: Base, money: Money) {
   });
 }
 
+/**
+ * A refund of credit. `owedAgain` is what the dialog warned would become
+ * owed again (issue 130: the amount above the order's credit, 0 when it
+ * warned of nothing), always sent: record_refund() answers credit_changed,
+ * with nothing written, when the refund would take more off paid charges.
+ */
 export async function refundCredit(
   base: Base,
-  money: Money & { paymentId?: string | null },
+  money: Money & { paymentId?: string | null; owedAgain?: number },
 ) {
   const request = moneyRequest(base.orderId, money);
-  if (!request) return refused({ ok: false, reason: "invalid_request" });
+  const owedAgain = money.owedAgain ?? 0;
+  if (!request || !Number.isSafeInteger(owedAgain) || owedAgain < 0)
+    return refused({ ok: false, reason: "invalid_request" });
   return run(base, "record_refund", {
     p_refund: {
       ...request,
       ...(money.paymentId && UUID.test(money.paymentId)
         ? { payment_id: money.paymentId }
         : {}),
+      owed_again: owedAgain,
     },
   });
 }

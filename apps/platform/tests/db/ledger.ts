@@ -11,6 +11,10 @@ export type Answer = Record<string, unknown> & {
   ok: boolean;
   reason?: string;
   payment_id?: string;
+  /** A refund: every row it wrote, the first being payment_id (issue 131). */
+  payment_ids?: string[];
+  /** credit_changed: what the refund would take off paid charges (issue 130). */
+  owed?: number;
   capture_id?: string;
   amount?: number;
   placed?: number;

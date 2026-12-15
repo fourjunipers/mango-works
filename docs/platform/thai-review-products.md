@@ -2379,7 +2379,7 @@ Twelve strings in `en.json` and `th.json`, for the order page's "Change late cha
 
 ## Charge rules CR4: the screens (8 Dec 2026)
 
-The plan's proposed lines above are now in `th.json`, as written there, except two: `OrderChanges.return.discountKept` is not built yet (see `docs/PROGRESS.md`, CR4), and `OrderView.history.lateFreeBooking` became `OrderActions.history.returnedLateFreeBooking` below, without `{who}`, because the History card already shows who did it under each line. `OrderView.chargeRules` is built as `OrderPage.chargeRules.line`, with the same words. `Settings.orders.times.grace` and `graceHelp` are gone (the grace moved to the Charge rules card). Words kept: เวลาผ่อนผัน (grace), ค่าคืนรถช้า (late charge), เวลารอ (wait), ไม่มารับรถ (no-show), ออเดอร์ (order).
+The plan's proposed lines above are now in `th.json`, as written there (`OrderChanges.return.discountKept` since issue 163; its row above stays for Korn's check), except one: `OrderView.history.lateFreeBooking` became `OrderActions.history.returnedLateFreeBooking` below, without `{who}`, because the History card already shows who did it under each line. `OrderView.chargeRules` is built as `OrderPage.chargeRules.line`, with the same words. `Settings.orders.times.grace` and `graceHelp` are gone (the grace moved to the Charge rules card). Words kept: เวลาผ่อนผัน (grace), ค่าคืนรถช้า (late charge), เวลารอ (wait), ไม่มารับรถ (no-show), ออเดอร์ (order).
 
 **New or changed in CR4, not in the plan's lines:**
 
@@ -2496,3 +2496,13 @@ One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), 
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.total_changed` | The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again. | ราคาเปลี่ยนไปหลังจากที่แสดง เนื่องจากมีการเปลี่ยนราคา ฤดูกาล คูปอง หรือการตั้งค่าในระหว่างนั้น ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |
+
+## Issues 130 and 131: a refund above the credit, and a credit changed meanwhile (15 Dec 2026)
+
+Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026). The first two are in the Refund credit dialog on the order page when the amount is above the order's credit (the rest is taken off what was paid, so it is owed again): the warning, then the button of the second, explicit confirm. The third is shown under the order's header when the credit went down after the dialog was opened, so the refund would make more owed again than the dialog said, and nothing was refunded. ยอดค้างชำระ follows the existing lines `OrderActions.refusal.open_balance` and `overpayment`.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.money.refundOwedWarning` | This makes {amount} owed again. | การคืนเงินนี้ทำให้มียอดค้างชำระอีก {amount} |
+| `OrderActions.money.refundOwedConfirm` | Refund and make {amount} owed again | คืนเงินและให้มียอดค้างชำระอีก {amount} |
+| `OrderActions.refusal.credit_changed` | The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount. | เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน |

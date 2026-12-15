@@ -4,7 +4,7 @@ summary: Record money the customer paid, in cash, by transfer or another way, ag
 roles: [owner, manager, staff]
 keywords: [take payment, record payment, paid, cash, transfer, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, ยอดค้างชำระ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-05
+updated: 2026-12-15
 ---
 
 # Take a payment on an order
