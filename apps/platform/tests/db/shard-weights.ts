@@ -29,6 +29,9 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/default-grants.test.ts": 5,
   "tests/db/deposit-follow-ups.test.ts": 3,
   "tests/db/disabled-user-guard.test.ts": 8,
+  // By hand (issue 234): new, so in no CI report yet; 57 s locally, a quarter in CI
+  // (order-edits-shown-total: 124 s locally, 30 s in CI).
+  "tests/db/extend-add-shown-total.test.ts": 14,
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 8,
@@ -39,12 +42,16 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/late-charge-change.test.ts": 123,
   "tests/db/lock-strength.test.ts": 1,
   "tests/db/lock-takers.test.ts": 1,
+  // By hand (issue 234): new, so in no CI report yet; 36 s locally, a quarter in CI
+  // (order-edits-shown-total: 124 s locally, 30 s in CI).
+  "tests/db/new-order-shown-total.test.ts": 9,
   "tests/db/order-changes.test.ts": 115,
   "tests/db/order-core.test.ts": 51,
   "tests/db/order-edits-races.test.ts": 82,
   // Issue 230: an estimate (104 to 140 s locally, 30 tests; order-edits-status took 38 s in CI
   // for 185 s locally), until the next refresh.
-  "tests/db/order-edits-shown-total.test.ts": 30,
+  // By hand (issue 234): eight cases added (the carried notes); 30 + 6.
+  "tests/db/order-edits-shown-total.test.ts": 36,
   "tests/db/order-edits-status.test.ts": 38,
   "tests/db/order-edits.test.ts": 19,
   "tests/db/order-follow-ups.test.ts": 11,
@@ -83,6 +90,9 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/request-settings.test.ts": 1,
   "tests/db/reservations.test.ts": 68,
   "tests/db/retired-service.test.ts": 1,
+  // By hand (issue 234): new, so in no CI report yet; 72 s locally, a quarter in CI
+  // (order-edits-shown-total: 124 s locally, 30 s in CI).
+  "tests/db/return-edits-shown-total.test.ts": 18,
   "tests/db/return-time-rule.test.ts": 4,
   "tests/db/review-fixes.test.ts": 6,
   "tests/db/review-followups.test.ts": 6,

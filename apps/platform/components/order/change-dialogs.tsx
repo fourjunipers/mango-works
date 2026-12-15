@@ -654,9 +654,12 @@ function ExtendBody(p: Inner & { rental: RentalView }) {
       new Date(Date.parse(p.rental.returnAt) + 86_400_000).toISOString(),
   );
   const later = Date.parse(end) > Date.parse(p.rental.returnAt);
+  // Issue 234: a Confirm refused total_changed (a price, season or setting
+  // changed since the preview) previews again.
+  const [round, setRound] = useState(0);
   const preview = usePreview<{ preview: ExtensionPreview }>(
     later ? () => previewExtend(p.slug, p.order.id, p.rental.id, end) : null,
-    [end],
+    [end, round],
   );
   const ext = preview.value?.preview;
   return (
@@ -697,7 +700,21 @@ function ExtendBody(p: Inner & { rental: RentalView }) {
         disabled={!ext || !later}
         testId="extend-confirm"
         onBack={p.onClose}
-        onConfirm={() => p.submit(() => extendRental(p.slug, p.order.id, p.rental.id, end))}
+        onConfirm={() =>
+          ext &&
+          p.submit(() =>
+            // Issue 234: the figures shown go back with Confirm; refused
+            // total_changed, it previews again and waits for staff.
+            confirmOnce(
+              () =>
+                extendRental(p.slug, p.order.id, p.rental.id, end, {
+                  periods: ext.periods.map((x) => x.total),
+                  total: ext.total,
+                }),
+              () => setRound((n) => n + 1),
+            ),
+          )
+        }
       />
     </>
   );
@@ -1100,11 +1117,13 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
   const [why, setWhy] = useState("");
   const [waive, setWaive] = useState(false);
   const [waiveWhy, setWaiveWhy] = useState("");
+  // Issue 234: a Confirm refused total_changed previews again.
+  const [round, setRound] = useState(0);
   const preview = usePreview<{ preview: EditReturnPreview }>(
     may.edit_return_time
       ? () => previewEditReturn(p.slug, p.order.id, p.rental.id, at, waive)
       : null,
-    [at, waive],
+    [at, waive, round],
   );
   const x = preview.value?.preview;
   // Late with the late time priced at 0: no charge and no waiver to offer
@@ -1118,14 +1137,24 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
   const [change, setChange] = useState<LateChange>(noLateChange);
   const changing = change.on && !waiving && !nothingToPay;
   const override = changing ? lateOverrideOf(change, p.order.currency) : null;
-  // With VAT on top, the amount typed is before VAT (review of PR 150, B1).
-  const typed = override && override !== "bad" && override.amount > 0 ? override.amount : null;
-  const withTaxPreview = usePreview<{ preview: EditReturnPreview }>(
-    may.edit_return_time && x?.taxAdded && typed !== null
-      ? () => previewEditReturn(p.slug, p.order.id, p.rental.id, at, false, typed)
+  // An amount typed (฿0, a waiver, included): the dialog previews it and
+  // shows ITS late charge and difference, which go back with Confirm
+  // (Mark, 15 Dec 2026, issue 234, D1). With VAT on top the amount typed is
+  // before VAT (review of PR 150, B1), and this preview says what it comes to.
+  const typedAmount = override && override !== "bad" ? override.amount : null;
+  const typed = typedAmount !== null && typedAmount > 0 ? typedAmount : null;
+  const typedPreview = usePreview<{ preview: EditReturnPreview }>(
+    may.edit_return_time && typedAmount !== null
+      ? () => previewEditReturn(p.slug, p.order.id, p.rental.id, at, false, typedAmount)
       : null,
-    [at, typed, x?.taxAdded],
+    [at, typedAmount, round],
   );
+  /** The figures shown in the box: with an amount typed, its own preview's. */
+  const shown = changing
+    ? typedAmount !== null
+      ? typedPreview.value?.preview
+      : undefined
+    : x;
   if (!may.edit_return_time)
     return <p className="text-sm text-destructive">{t("editReturn.notAllowed")}</p>;
   return (
@@ -1155,10 +1184,10 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
           currency={p.order.currency}
           money={p.f.money}
           beforeTax={x.taxAdded ? (x.beforeTax ?? null) : null}
-          withTax={withTaxPreview.value?.preview.amount ?? null}
+          withTax={typedPreview.value?.preview.amount ?? null}
         />
       )}
-      {changing && <PreviewRefusal p={withTaxPreview} order={p.order} />}
+      {changing && <PreviewRefusal p={typedPreview} order={p.order} />}
       {x?.late && !nothingToPay && mayWaive && !changing && (
         <>
           <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -1199,16 +1228,22 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
               </p>
             ) : (
               x.late &&
-              x.amount !== null &&
-              !waive && (
-                <>
-                  <Row label={t("return.lateCharge")} value={p.f.money(x.amount)} />
-                  <LateHoursWords hours={x.hours} money={p.f.money} />
-                </>
-              )
+              !waive &&
+              (!shown ? (
+                changing && (
+                  <span className="text-sm text-muted-foreground">{t("pricing")}</span>
+                )
+              ) : (
+                shown.amount !== null && (
+                  <>
+                    <Row label={t("return.lateCharge")} value={p.f.money(shown.amount)} />
+                    <LateHoursWords hours={shown.hours} money={p.f.money} />
+                  </>
+                )
+              ))
             )}
-            {x.difference !== null && (
-              <Row label={t("editReturn.difference")} value={p.f.money(x.difference)} strong />
+            {shown && shown.difference !== null && (
+              <Row label={t("editReturn.difference")} value={p.f.money(shown.difference)} strong />
             )}
           </>
         )}
@@ -1219,27 +1254,36 @@ function EditReturnBody(p: Inner & { rental: RentalView }) {
         busy={p.busy}
         disabled={
           !x ||
+          !shown ||
           why.trim() === "" ||
           (waiving && waiveWhy.trim() === "") ||
           override === "bad" ||
           waitsForTax({
             taxAdded: x?.taxAdded,
             typed,
-            priced: withTaxPreview.value !== null,
+            priced: typedPreview.value !== null,
           })
         }
         testId="edit-return-confirm"
         onBack={p.onClose}
         onConfirm={() =>
+          shown &&
           p.submit(() =>
-            editReturnTime(
-              p.slug,
-              p.order.id,
-              p.rental.id,
-              at,
-              why,
-              waiving ? waiveWhy : null,
-              override === "bad" ? null : override,
+            // Issue 234: the figures shown go back with Confirm; refused
+            // total_changed, it previews again and waits for staff.
+            confirmOnce(
+              () =>
+                editReturnTime(
+                  p.slug,
+                  p.order.id,
+                  p.rental.id,
+                  at,
+                  why,
+                  waiving ? waiveWhy : null,
+                  { amount: shown.amount, difference: shown.difference },
+                  override === "bad" ? null : override,
+                ),
+              () => setRound((n) => n + 1),
             ),
           )
         }
@@ -1266,9 +1310,11 @@ function ChangeLateBody(p: Inner & { rental: RentalView }) {
   const waiveOnly = !may.change_price;
   const [amount, setAmount] = useState("");
   const [why, setWhy] = useState("");
+  // Issue 234: a Confirm refused total_changed previews both again.
+  const [round, setRound] = useState(0);
   const start = usePreview<{ preview: LateChangePreview }>(
     allowed ? () => previewChangeLate(p.slug, p.order.id, p.rental.id, null) : null,
-    [p.rental.id],
+    [p.rental.id, round],
   );
   const x = start.value?.preview;
   const parsed = waiveOnly ? 0 : parseMoney(amount, p.order.currency);
@@ -1278,7 +1324,7 @@ function ChangeLateBody(p: Inner & { rental: RentalView }) {
     allowed && x && minor !== null && (waiveOnly || amount.trim() !== "")
       ? () => previewChangeLate(p.slug, p.order.id, p.rental.id, minor)
       : null,
-    [p.rental.id, minor, x !== undefined],
+    [p.rental.id, minor, x !== undefined, round],
   );
   const y = typed.value?.preview;
   if (!allowed) return <p className="text-sm text-destructive">{t("changeLate.notAllowed")}</p>;
@@ -1372,9 +1418,24 @@ function ChangeLateBody(p: Inner & { rental: RentalView }) {
         }
         testId="change-late-confirm"
         onBack={p.onClose}
-        onConfirm={() =>
-          p.submit(() => changeLateCharge(p.slug, p.order.id, p.rental.id, minor ?? 0, why))
-        }
+        onConfirm={() => {
+          const amount = y?.amount;
+          if (!x || !y || amount === null || amount === undefined) return;
+          p.submit(() =>
+            // Issue 234: the figures shown go back with Confirm, the late
+            // charge now as the first box shows it (D2); refused
+            // total_changed, both preview again and wait for staff.
+            confirmOnce(
+              () =>
+                changeLateCharge(p.slug, p.order.id, p.rental.id, minor ?? 0, why, {
+                  current: x.current,
+                  amount,
+                  difference: y.difference,
+                }),
+              () => setRound((n) => n + 1),
+            ),
+          );
+        }}
       />
     </>
   );
@@ -1644,10 +1705,13 @@ function AddBody(p: Inner) {
     startsAt,
     endsAt,
   }));
+  // Issue 234: a Confirm refused total_changed previews again.
+  const [round, setRound] = useState(0);
   const preview = usePreview<{ total: number; deposit: number }>(
     asked.length > 0 && valid ? () => previewAdd(p.slug, p.order.id, asked) : null,
-    [JSON.stringify(asked)],
+    [JSON.stringify(asked), round],
   );
+  const added = preview.value;
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (options.value?.products ?? []).filter(
@@ -1769,7 +1833,19 @@ function AddBody(p: Inner) {
         disabled={!preview.value || !valid}
         testId="add-confirm"
         onBack={p.onClose}
-        onConfirm={() => p.submit(() => addProducts(p.slug, p.order.id, asked))}
+        onConfirm={() =>
+          added &&
+          p.submit(() =>
+            confirmOnce(
+              () =>
+                addProducts(p.slug, p.order.id, asked, {
+                  total: added.total,
+                  deposit: added.deposit,
+                }),
+              () => setRound((n) => n + 1),
+            ),
+          )
+        }
       />
     </>
   );

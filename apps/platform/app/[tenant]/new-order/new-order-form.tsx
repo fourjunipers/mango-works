@@ -23,6 +23,13 @@ import {
 import { searchKeys } from "@/lib/list-keys";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
+import {
+  priceKey,
+  saveWith,
+  shownForSave,
+  showsPriceAgain,
+  type PriceShown,
+} from "@/lib/new-order-price";
 import { cn } from "@/lib/utils";
 import {
   addCustomer,
@@ -100,7 +107,11 @@ export function NewOrderForm({
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [coupon, setCoupon] = useState("");
   const [notes, setNotes] = useState("");
-  const [priced, setPriced] = useState<PriceAnswer | null>(null);
+  // The price held, with the draft and round it priced (issue 153, D5).
+  const [price, setPrice] = useState<PriceShown>(null);
+  // A new round prices the same draft again: "Price again", or a Save
+  // refused total_changed.
+  const [round, setRound] = useState(0);
   const [failed, setFailed] = useState<Failed | null>(null);
   const [pending, start] = useTransition();
   // One idempotency key per draft as sent: the same draft sent again (a
@@ -121,26 +132,35 @@ export function NewOrderForm({
     [locationId, customer, notes, coupon, lines],
   );
 
-  // The server's price, asked again (debounced) whenever the draft changes.
+  const key = priceKey(draft, round);
+  // The server's price, asked again (debounced) whenever the draft or the
+  // round changes, and held with the key it priced.
   useEffect(() => {
     if (lines.length === 0) return;
     let live = true;
+    const asked = priceKey(draft, round);
     const id = setTimeout(() => {
       void answered(() => priceDraft(slug, draft), {
         ok: false,
         reason: "no_answer",
       } as PriceAnswer).then((answer) => {
-        if (live) setPriced(answer);
+        if (live) setPrice({ key: asked, answer });
       });
     }, 300);
     return () => {
       live = false;
       clearTimeout(id);
     };
-  }, [slug, draft, lines.length]);
+  }, [slug, draft, lines.length, round]);
 
-  const shownPrice = lines.length > 0 ? priced : null;
+  // While the draft as it stands is being priced, the last figures stay on
+  // screen, dimmed, and Save waits: Reserve, Hold and Save as draft send
+  // only the figures shown for THIS draft (Mark, 15 Dec 2026, D5).
+  const current = price?.key === key;
+  const shownPrice = lines.length > 0 && price ? price.answer : null;
   const prices: PricedDraft | null = shownPrice?.ok ? shownPrice.priced : null;
+  const saveable = lines.length > 0 && shownForSave(price, key) !== null;
+  const priceAgain = lines.length > 0 && showsPriceAgain(price, key);
 
   const addLine = (product: NewOrderProduct) => {
     setLines((now) => [
@@ -187,11 +207,25 @@ export function NewOrderForm({
     const asSent = JSON.stringify({ draft, how });
     if (sent.current?.draft !== asSent)
       sent.current = { draft: asSent, key: crypto.randomUUID() };
-    const key = sent.current.key;
+    const idempotency = sent.current.key;
+    const held = price;
+    const priced = key;
     start(async () => {
-      const answer = await answered(() => placeOrder(slug, draft, how, key), NO_ANSWER);
-      if (answer.ok) router.push(`/${slug}/orders/${answer.orderId}`);
-      else setFailed(answer);
+      // The figures shown go back with the order (issue 153); none for
+      // this draft, nothing is sent (the buttons are off then anyway).
+      await saveWith(held, priced, async (shown) => {
+        const answer = await answered(
+          () => placeOrder(slug, draft, how, idempotency, shown),
+          NO_ANSWER,
+        );
+        if (answer.ok) router.push(`/${slug}/orders/${answer.orderId}`);
+        else {
+          setFailed(answer);
+          // The price changed since it was shown: priced again, and the
+          // next Save (staff's) sends the new figures.
+          if (answer.refusal.reason === "total_changed") setRound((n) => n + 1);
+        }
+      });
     });
   };
 
@@ -422,6 +456,7 @@ export function NewOrderForm({
           </OrderCard>
 
           {prices && (
+            <div aria-busy={!current} className={cn(!current && "opacity-60")} data-testid="new-totals">
             <OrderCard title={tP("totals.title")}>
               <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
                 <dt className="font-semibold">{tP("totals.total")}</dt>
@@ -485,8 +520,9 @@ export function NewOrderForm({
                 </div>
               )}
             </OrderCard>
+            </div>
           )}
-          {shownPrice && !shownPrice.ok && (
+          {shownPrice && !shownPrice.ok && current && (
             <RefusalMessage
               refusal={{ ok: false, reason: shownPrice.reason }}
               currency={currency}
@@ -494,6 +530,16 @@ export function NewOrderForm({
               className="rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
               quiet
             />
+          )}
+          {priceAgain && (
+            <Button
+              variant="outline"
+              className="h-11 self-start"
+              data-testid="new-price-again"
+              onClick={() => setRound((n) => n + 1)}
+            >
+              {t("priceAgain")}
+            </Button>
           )}
         </div>
 
@@ -535,7 +581,7 @@ export function NewOrderForm({
           <div className="flex flex-col gap-2">
             <Button
               className="h-11"
-              disabled={pending || lines.length === 0 || !customer}
+              disabled={pending || !saveable || !customer}
               onClick={() => place("reserve")}
             >
               {t("reserve")}
@@ -546,7 +592,7 @@ export function NewOrderForm({
             <Button
               variant="outline"
               className="h-11"
-              disabled={pending || lines.length === 0}
+              disabled={pending || !saveable}
               onClick={() => place("hold")}
             >
               {t("hold", { minutes: holdMinutes })}
@@ -554,7 +600,7 @@ export function NewOrderForm({
             <Button
               variant="outline"
               className="h-11"
-              disabled={pending || lines.length === 0}
+              disabled={pending || !saveable}
               onClick={() => place("draft")}
             >
               {t("draft")}

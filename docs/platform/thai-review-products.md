@@ -2506,3 +2506,11 @@ Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026
 | `OrderActions.money.refundOwedWarning` | This makes {amount} owed again. | การคืนเงินนี้ทำให้มียอดค้างชำระอีก {amount} |
 | `OrderActions.money.refundOwedConfirm` | Refund and make {amount} owed again | คืนเงินและให้มียอดค้างชำระอีก {amount} |
 | `OrderActions.refusal.credit_changed` | The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount. | เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน |
+
+## Issue 153: New order's "Price again" (15 Dec 2026)
+
+One line in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026, D5), a button on New order shown when the price of the order being made got no answer (the connection dropped or something broke on the way). It prices the same order again; Reserve, Hold and Save as draft wait for that price. Words kept: คำนวณราคา (work out the price), as `OrderActions.refusal` uses it (`charges_changed`, `status_changed`). Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.priceAgain` | Price again | คำนวณราคาอีกครั้ง |

@@ -2597,6 +2597,7 @@
     "reserve": "จอง",
     "hold": "กันรถไว้ {minutes} นาที",
     "draft": "บันทึกเป็นแบบร่าง",
+    "priceAgain": "คำนวณราคาอีกครั้ง",
     "searchProducts": "ค้นหาเพื่อเพิ่มสินค้า",
     "free": "ว่าง {count}",
     "noCount": "บริการ",

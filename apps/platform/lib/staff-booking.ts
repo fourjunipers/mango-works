@@ -20,6 +20,7 @@ import {
   type SentLines,
 } from "@mango/booking/order-lines";
 import type { BookingInputs } from "./booking-inputs";
+import { pricedDraftOf, samePricedDraft, type PricedDraft } from "./new-order-draft";
 import {
   codeGiven,
   completedRentalsOf,
@@ -308,6 +309,13 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
   priceChanges?: readonly PriceChange[];
   /** The moment the booking is made. */
   now?: Date;
+  /**
+   * The figures New order showed (issue 153; Mark, 15 Dec 2026, D4): its
+   * PricedDraft as Save sent it. placeOrder() always gives it; the
+   * database tests' bookings leave it out (staff-booking-callers.test.ts
+   * pins placeOrder() as the one caller outside the tests).
+   */
+  shown?: PricedDraft;
 };
 
 export type PriceChange = { line: number; amount: bigint; reason: string };
@@ -358,6 +366,11 @@ async function read<T>(
  * - `charge_rules_changed`: the shop's charge rules changed after the
  *   price staff saw. Nothing was written and nothing is priced again here:
  *   staff see the new price before they save (review of PR 150, S2).
+ * - `total_changed` (issue 153): given the figures New order showed
+ *   (`shown`), it prices the booking otherwise now, any field of
+ *   PricedDraft (samePricedDraft()): a price, a season, a coupon, the
+ *   customer's returning discount or a setting changed after the preview.
+ *   Nothing was sent; the screen prices again and the next Save is staff's.
  */
 export async function bookAsStaff(
   db: StaffDb,
@@ -366,6 +379,8 @@ export async function bookAsStaff(
 ): Promise<StaffBooked> {
   const planned = await planStaffBooking(db, tenantId, booking);
   if (!planned.ok) return planned;
+  if (booking.shown && !samePricedDraft(pricedDraftOf(planned, booking), booking.shown))
+    return { ok: false, reason: "total_changed" };
   const answer = await call<Extract<OrderAnswer, { ok: true }>>(
     db,
     "create_order",

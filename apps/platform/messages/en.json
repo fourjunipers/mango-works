@@ -2597,6 +2597,7 @@
     "reserve": "Reserve",
     "hold": "Hold for {minutes} minutes",
     "draft": "Save as draft",
+    "priceAgain": "Price again",
     "searchProducts": "Search to add products",
     "free": "{count} free",
     "noCount": "Service",

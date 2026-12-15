@@ -21,7 +21,29 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, watching: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen (55534 is inside Linux's range for outgoing connections, 32768-60999). The issue stays open until a few clean days.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
-## #236: the sign-in route unit test's own timeout (PR 238, branch `platform/236-sign-in-timeout`, 15 Dec 2026)
+## #234 and #153: Confirm and Save send the figures they showed (branch `platform/234-shown-totals`, 15 Dec 2026)
+
+**Merged before and during this branch:** PR 237 (#230 **DONE**, `3e9c5fcc0225922d1586caf25cf796a2d9c6ae93`: Change dates and the coupon compare the shown total at Confirm); PR 238 (#236 **DONE**, `882db390e3d0f6119779c8abb30b71c8fd0f029d`, section below), the branch's base; PR 239 (#163 **DONE**, `dd52bca7c79a81994fb0b834aa13b4e3d4bc17b9`: the free-booking History line and the Return dialog's discount line); PR 240 (#130 and #131 **DONE**, `fe488002f00dd8ba7918395ae28eefe7a0613c01`: refund with Any payment across payments, a warning before a refund above the credit). PR 239 and PR 240 were merged in. **Migration `20261231000100_platform_refund_any_payment` is local only:** until Mark says "push to staging", a refund on a Netlify deploy answers `invalid_request`. Nothing later had merged at the last fetch.
+
+**#234: the four other order edits.** Extend, Add products, Edit return time and Change late charge send back the figures their preview showed, and Confirm (`apps/platform/lib/order-edit-confirm.ts`, `confirmExtend()`, `confirmAdd()`, `confirmEditReturn()`, `confirmChangeLate()`) builds the edit again and answers `total_changed`, with nothing sent, when it prices otherwise, to the satang:
+- Extend: each added period and the total.
+- Add products: the total and the deposit.
+- Edit return time: the late charge and the difference. With an amount typed (฿0 included), the dialog now asks the typed preview and shows and sends its figures (Mark, D1).
+- Change late charge: the late charge now, the amount typed and the difference (D2: `current` too, which a second change moves).
+The dialogs preview again after a refusal (`confirmOnce()`); the next Confirm is staff's. The late rules are the order's own, as booked (`orders.charge_rules`), so a shop setting changed after booking moves no return figure.
+
+**#153: New order.** `placeOrder()` requires the PricedDraft New order showed (`pricedDraftShapeOf()`; malformed: `invalid_request`) and hands it to `bookAsStaff()` as `shown` (optional there, D4: `apps/platform/lib/staff-booking-callers.test.ts` pins `placeOrder()` as the one caller outside the tests). `bookAsStaff()` compares every field of its own price with it (`samePricedDraft()` in `lib/new-order-draft.ts`: nine fields, seventeen values, none left out, D3) and answers `total_changed` before `create_order()`. The form (D5, `lib/new-order-price.ts`): Reserve, Hold and Save as draft wait for a price of the draft as it stands, and send exactly those figures; a price that got no answer offers **Price again** (`NewOrderForm.priceAgain`; Thai for Korn in `docs/platform/thai-review-products.md`); a Save refused `total_changed` prices again.
+
+**Tests.** Unit: `change-actions.test.ts` (+7), `new-order/actions.test.ts` (one new describe; every `placeOrder()` call gains the figures), `coupons.test.ts` (+4), `new-order-price.test.ts` and `staff-booking-callers.test.ts` (new). Database: `extend-add-shown-total`, `return-edits-shown-total` (fixed past days in October 2026) and `new-order-shown-total` (new, in `shard-weights.ts` by hand), and #234's carried notes in `order-edits-shown-total` (C0; M1 on both sides of midnight; P3). Red against the code without the compare; then each compare, or one field of it, cut out on the fix fails exactly its own cases. A6 (a service priced ฿0) is not there: `save_product_pricing()` refuses 0 (`price_zero`).
+
+**Decided (Mark, 15 Dec 2026):** P3 is pinned as it is today, no code change here: a draft's coupon tied by the returning discount drops from Confirm's price, the figures are equal, it is sent, and `change_rental_dates()` answers `coupon_not_valid` with nothing written.
+
+**Open:**
+- [#243](https://github.com/fourjunipers/mango-works/issues/243): Change dates refused `coupon_not_valid` when the returning discount ties the coupon (P3's case; found here, existed before).
+- [#241](https://github.com/fourjunipers/mango-works/issues/241): the late charge discount words, three loose cases and two test gaps (PR 239's Fable review).
+- Swap, Return and Return early show nothing they compare yet: the R-A/R-B/R-C proposal is in this branch's PR, R-A recommended, not built.
+
+## #236: the sign-in route unit test's own timeout (PR 238, `882db390e3d0f6119779c8abb30b71c8fd0f029d`, branch `platform/236-sign-in-timeout`, 15 Dec 2026): DONE
 
 Test and docs only. No app code, SQL or migration. No local stack.
 
