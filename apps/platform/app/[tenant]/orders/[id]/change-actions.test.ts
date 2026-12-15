@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { noLateChange, returnLateOverride, returnWaiver } from "@/lib/order-change-rules";
 
 /**
  * The order page's changes take a time staff picked as it is (Mark, 3 Dec
@@ -1124,6 +1125,177 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
         ).toEqual({ ok: true });
         expect(state.call).toHaveBeenCalledTimes(1);
         expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
+      }));
+
+    // Issue 253 (c), a regression from PR 249: late, "Change the late
+    // charge" ticked and ฿30 typed, then a return time picked before the
+    // booked end. The preview is no longer late, so the dialog sends no
+    // override (Mark, 15 Dec 2026): the on-time return is saved as it is
+    // without the box. The ฿30 stays in the form, and back at a late time
+    // it is sent again. What the dialog sends is returnLateOverride()'s.
+    describe("the return time moved off and back on late with ฿30 typed (issue 253 c)", () => {
+      const END = Date.parse("2026-12-06T02:30:00.000Z"); // 09:30 Bangkok, the booked end
+      const LATE_FROM = "2026-12-06T02:30:00.000Z";
+      // As lateChargeFor(): not late before the end (no amount, no
+      // charge, whatever is typed); late after it at ฿50, or staff's amount.
+      const lateFromEnd = () =>
+        state.late.mockImplementation(
+          async (_ctx, _rental, t: Date, override: { amount: number; reason: string } | null = null) => {
+            if (t.getTime() < END)
+              return { ok: true, preview: { late: false, lateFrom: LATE_FROM, amount: null }, charge: null, waive: null };
+            const amount = override ? override.amount : 5000;
+            return {
+              ok: true,
+              preview: { late: true, lateFrom: LATE_FROM, amount },
+              charge: { kind: "late_return", total: String(amount) },
+              waive: null,
+            };
+          },
+        );
+      const typed30 = { on: true, amount: "30", reason: "Regular" };
+      // 09:00 Bangkok: before the booked end, an hour back, so with a reason.
+      const picked = at(END - 30 * MIN);
+      /** The dialog's Confirm for a preview: the override it sends and the figures it shows. */
+      const confirmAs = (
+        asked: string,
+        reason: string | null,
+        preview: { late: boolean; amount: number | null },
+        change: { on: boolean; amount: string; reason: string },
+      ) => {
+        const override = returnLateOverride({ late: preview, nothingToPay: false, waiving: false, change, currency: "THB" });
+        return actions.returnRental("bsr", ORDER, RENTAL, asked, null, reason, override === "bad" ? null : override, P, {
+          pricedAs: "booked",
+          late: preview.late,
+          amount: preview.amount,
+          freeBooking: false,
+          typed: override === null || override === "bad" ? null : override.amount,
+        } as never);
+      };
+
+      it("late, ฿30 typed, then a time before the end: saved on time with no override, as with the box off; back to late: ฿30 saved", () =>
+        lateClock(async () => {
+          lateFromEnd();
+          const onTime = { late: false, amount: null };
+          // The same return with the box never ticked: what an on-time return saves.
+          expect(await confirmAs(picked, "Came back then", onTime, noLateChange)).toEqual({ ok: true });
+          const untouched = sent().p_request;
+          expect(untouched).toEqual({ returned_at: picked, reason: "Came back then" });
+          state.call.mockClear();
+          // Ticked, ฿30 typed while late, then the earlier time: no override, no total_changed.
+          expect(await confirmAs(picked, "Came back then", onTime, typed30)).toEqual({ ok: true });
+          expect(returnLateOverride({ late: onTime, nothingToPay: false, waiving: false, change: typed30, currency: "THB" })).toBeNull();
+          expect(state.call).toHaveBeenCalledTimes(1);
+          expect(sent().p_request).toEqual(untouched);
+          // Every pricing at the picked time was without staff's amount.
+          for (const c of state.late.mock.calls) expect(c[3] ?? null).toBeNull();
+          state.call.mockClear();
+          state.late.mockClear();
+          // Back to now (late, ฿50 computed) with ฿30 still typed: ฿30 saved (PR 249's example).
+          expect(await confirmAs("now", null, { late: true, amount: 5000 }, typed30)).toEqual({ ok: true });
+          expect(state.call).toHaveBeenCalledTimes(1);
+          expect(sent().p_request).toEqual({
+            returned_at: P,
+            priced_at: P,
+            late_charge: { kind: "late_return", total: "3000" },
+          });
+        }));
+
+      it("an amount that can't be read left in the box blocks Confirm only while the preview is late", () => {
+        const bad = { on: true, amount: "3x", reason: "Regular" };
+        const late = { late: true, amount: 5000 };
+        const onTime = { late: false, amount: null };
+        expect(returnLateOverride({ late, nothingToPay: false, waiving: false, change: bad, currency: "THB" })).toBe("bad");
+        expect(returnLateOverride({ late: onTime, nothingToPay: false, waiving: false, change: bad, currency: "THB" })).toBeNull();
+        // Not priced yet: nothing sent either.
+        expect(returnLateOverride({ late: undefined, nothingToPay: false, waiving: false, change: typed30, currency: "THB" })).toBeNull();
+        // Late: staff's amount is sent; waiving or nothing to pay sends none, as today.
+        expect(returnLateOverride({ late, nothingToPay: false, waiving: false, change: typed30, currency: "THB" })).toEqual({ amount: 3000, reason: "Regular" });
+        expect(returnLateOverride({ late, nothingToPay: false, waiving: true, change: typed30, currency: "THB" })).toBeNull();
+        expect(returnLateOverride({ late, nothingToPay: true, waiving: false, change: typed30, currency: "THB" })).toBeNull();
+      });
+
+      // The waive box (Mark, 15 Dec 2026): ticked with no reason while
+      // late, then a time before the end. The box is gone, so the waiver
+      // counts only while the preview is late with something to pay: the
+      // tick and reason stay in the form, and back at a late time apply again.
+      it("late, Waive ticked with no reason, then a time before the end: Confirm open, saved as with Waive never ticked", () =>
+        lateClock(async () => {
+          lateFromEnd();
+          const onTime = { late: false, amount: null };
+          const waiver = returnWaiver({ late: onTime, nothingToPay: false, waive: true, why: "" });
+          expect(waiver).toEqual({ waiving: false, reason: null, needsReason: false });
+          const never = returnWaiver({ late: onTime, nothingToPay: false, waive: false, why: "" });
+          expect(await confirmAs(picked, "Came back then", onTime, noLateChange)).toEqual({ ok: true });
+          const untouched = sent().p_request;
+          state.call.mockClear();
+          expect(
+            await actions.returnRental("bsr", ORDER, RENTAL, picked, waiver.reason, "Came back then", null, P, {
+              pricedAs: "booked",
+              late: false,
+              amount: null,
+              freeBooking: false,
+              typed: null,
+            } as never),
+          ).toEqual({ ok: true });
+          expect(waiver.reason).toBe(never.reason);
+          expect(state.call).toHaveBeenCalledTimes(1);
+          expect(sent().p_request).toEqual(untouched);
+          expect(sent().p_request).not.toHaveProperty("waive_reason");
+        }));
+
+      it("back to a late time with Waive still ticked: Confirm waits for the reason again; with one, the waiver is sent", () =>
+        lateClock(async () => {
+          lateFromEnd();
+          const late = { late: true, amount: 5000 };
+          expect(returnWaiver({ late, nothingToPay: false, waive: true, why: "" })).toEqual({
+            waiving: true,
+            reason: "",
+            needsReason: true,
+          });
+          const waiver = returnWaiver({ late, nothingToPay: false, waive: true, why: "Regular" });
+          expect(waiver).toEqual({ waiving: true, reason: "Regular", needsReason: false });
+          expect(
+            await actions.returnRental("bsr", ORDER, RENTAL, "now", waiver.reason, null, null, P, {
+              pricedAs: "booked",
+              late: true,
+              amount: 5000,
+              freeBooking: false,
+              typed: null,
+            } as never),
+          ).toEqual({ ok: true });
+          expect(state.call).toHaveBeenCalledTimes(1);
+          expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
+          // Nothing to pay: nothing to waive, so no reason is waited for.
+          expect(returnWaiver({ late: { late: true, amount: 0 }, nothingToPay: true, waive: true, why: "" })).toEqual({
+            waiving: false,
+            reason: null,
+            needsReason: false,
+          });
+        }));
+    });
+
+    // Issue 253 (d): the two pins PR 249 left out. Each is refused
+    // invalid_request with nothing priced or sent.
+    it("a typed figure sent without staff's amount: invalid_request, nothing priced or sent", () =>
+      lateClock(async () => {
+        lateWith();
+        expect(
+          await actions.returnRental("bsr", ORDER, RENTAL, "now", null, null, null, P, shownLate(3000) as never),
+        ).toMatchObject(refusedWith("invalid_request"));
+        expect(state.late).not.toHaveBeenCalled();
+        expect(state.call).not.toHaveBeenCalled();
+      }));
+
+    it("a typed figure that is not a whole number of minor units at or above 0: invalid_request, nothing priced or sent", () =>
+      lateClock(async () => {
+        lateWith();
+        for (const typed of ["3000", -3000, 30.5, Number.NaN, true]) {
+          expect(await confirmTyped(3000, { ...shownLate(null), typed }), String(typed)).toMatchObject(
+            refusedWith("invalid_request"),
+          );
+        }
+        expect(state.late).not.toHaveBeenCalled();
+        expect(state.call).not.toHaveBeenCalled();
       }));
   });
 });

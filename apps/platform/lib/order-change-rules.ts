@@ -14,6 +14,8 @@ import type { SentCharge } from "@mango/booking/order-edits";
 import { chargeRulesOf, rentalDays, type ChargeRules } from "@mango/core/rental-days";
 import { carryDiscount, type OldSeasons, type PeriodAmounts, type SwapAmounts } from "@mango/core/rental-period";
 import { addWallMonths, fromWallClock, toWallClock } from "@mango/core/zoned";
+import { parseMoney } from "./money";
+import type { LateOverride } from "./order-changes";
 
 const ZERO = BigInt(0);
 const DAY_MS = 86_400_000;
@@ -721,4 +723,60 @@ export function waitsForTax(input: {
   priced: boolean;
 }): boolean {
   return input.taxAdded === true && input.typed !== null && !input.priced;
+}
+
+/**
+ * Staff's own amount for the late charge (charge-rules-plan §4.5, decision
+ * E): a member with the change-price permission types a lower amount (a
+ * price change on the late lines) or 0 (recorded as a waiver, with the
+ * reason). The server prices and checks it (price_too_high,
+ * price_change_not_allowed, waive_reason_needed).
+ */
+export type LateChange = { on: boolean; amount: string; reason: string };
+export const noLateChange: LateChange = { on: false, amount: "", reason: "" };
+
+/** What is sent: null with the box off; "bad" while the amount can't be read or a 0 has no reason. */
+export function lateOverrideOf(change: LateChange, currency: string): LateOverride | null | "bad" {
+  if (!change.on) return null;
+  const minor = parseMoney(change.amount, currency);
+  if (minor === null || minor < 0) return "bad";
+  if (minor === 0 && change.reason.trim() === "") return "bad";
+  return { amount: minor, reason: change.reason };
+}
+
+/**
+ * The Return dialog's "Change the late charge", as its Confirm sends it:
+ * null while the waiver is ticked or there is nothing to pay, and while the
+ * preview is not late (issue 253 c, Mark, 15 Dec 2026): a time picked
+ * before the booked end returns on time, as with the box off, and the
+ * amount typed stays in the form for a late time picked again.
+ */
+export function returnLateOverride(input: {
+  late: { late: boolean; amount: number | null } | undefined;
+  nothingToPay: boolean;
+  waiving: boolean;
+  change: LateChange;
+  currency: string;
+}): LateOverride | null | "bad" {
+  if (input.late?.late !== true || input.waiving || input.nothingToPay) return null;
+  return lateOverrideOf(input.change, input.currency);
+}
+
+/**
+ * The Return dialog's "Waive the late charge", as its Confirm counts it:
+ * whether the waiver applies (nothing to pay: none to waive), the reason
+ * sent with it (null: none), and whether Confirm waits for that reason.
+ * It applies only while the preview is late with something to pay (Mark,
+ * 15 Dec 2026, issue 253): a time picked before the booked end hides the
+ * box, so its tick and reason stay in the form but neither hold Confirm
+ * nor are sent, and back at a late time they apply again.
+ */
+export function returnWaiver(input: {
+  late: { late: boolean; amount: number | null } | undefined;
+  nothingToPay: boolean;
+  waive: boolean;
+  why: string;
+}): { waiving: boolean; reason: string | null; needsReason: boolean } {
+  const waiving = input.late?.late === true && input.waive && !input.nothingToPay;
+  return { waiving, reason: waiving ? input.why : null, needsReason: waiving && input.why.trim() === "" };
 }

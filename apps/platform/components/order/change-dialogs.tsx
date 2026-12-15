@@ -37,7 +37,6 @@ import type {
   EditReturnPreview,
   LateChangePreview,
   ExtensionPreview,
-  LateOverride,
   LatePreview,
   PricedAs,
   SpecialPrice,
@@ -46,8 +45,13 @@ import type {
 } from "@/lib/order-changes";
 import {
   BACK_DATED_AFTER_MS,
+  lateOverrideOf,
+  noLateChange,
+  returnLateOverride,
+  returnWaiver,
   swapChoicesFor,
   waitsForTax,
+  type LateChange,
   type SwapOption,
 } from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
@@ -377,25 +381,6 @@ const mayOf = (read: OrderViewRead) =>
 // ------------------------------------------------------------ return
 
 /**
- * Staff's own amount for the late charge (charge-rules-plan §4.5, decision
- * E): a member with the change-price permission types a lower amount (a
- * price change on the late lines) or 0 (recorded as a waiver, with the
- * reason). The server prices and checks it (price_too_high,
- * price_change_not_allowed, waive_reason_needed).
- */
-type LateChange = { on: boolean; amount: string; reason: string };
-const noLateChange: LateChange = { on: false, amount: "", reason: "" };
-
-/** What is sent: null with the box off; "bad" while the amount can't be read or a 0 has no reason. */
-function lateOverrideOf(change: LateChange, currency: string): LateOverride | null | "bad" {
-  if (!change.on) return null;
-  const minor = parseMoney(change.amount, currency);
-  if (minor === null || minor < 0) return "bad";
-  if (minor === 0 && change.reason.trim() === "") return "bad";
-  return { amount: minor, reason: change.reason };
-}
-
-/**
  * How the vehicle's last part-day was charged, when the order's rules
  * charge late hours by the hour (charge rules CR4): "Late 3 hours at
  * ฿50/hour", or "Late 9 hours, charged as one day (฿300)".
@@ -524,12 +509,13 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   // Late with the late time priced at 0 (a few hours booked are billed a
   // whole day): nothing to pay and nothing to waive (Mark, 3 Dec 2026).
   const nothingToPay = late?.late === true && late.amount === 0;
-  const waiving = waive && !nothingToPay;
+  const waiver = returnWaiver({ late, nothingToPay, waive, why });
+  const waiving = waiver.waiving;
   // A waiver from the waive or the change-price permission (decision E).
   const mayWaive = may.waive_late_charge || may.change_price;
   const [change, setChange] = useState<LateChange>(noLateChange);
-  const changing = change.on && !waiving && !nothingToPay;
-  const override = changing ? lateOverrideOf(change, p.order.currency) : null;
+  const override = returnLateOverride({ late, nothingToPay, waiving, change, currency: p.order.currency });
+  const changing = override !== null;
   // With VAT on top, the amount typed is before VAT: priced to show what it
   // comes to with VAT before staff save (review of PR 150, B1).
   const typed = override && override !== "bad" && override.amount > 0 ? override.amount : null;
@@ -649,7 +635,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         busy={p.busy}
         disabled={
           !late ||
-          (waiving && why.trim() === "") ||
+          waiver.needsReason ||
           (backDated && because.trim() === "") ||
           override === "bad" ||
           waitsForTax({
@@ -672,7 +658,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
                   p.order.id,
                   p.rental.id,
                   at,
-                  waiving ? why : null,
+                  waiver.reason,
                   backDated ? because : null,
                   override === "bad" ? null : override,
                   preview.value!.pricedAt,
