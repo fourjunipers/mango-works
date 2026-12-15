@@ -20,6 +20,7 @@ import {
   type SentLines,
 } from "@mango/booking/order-lines";
 import type { BookingInputs } from "./booking-inputs";
+import type { PricedDraft } from "./new-order-draft";
 import {
   codeGiven,
   completedRentalsOf,
@@ -308,6 +309,13 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
   priceChanges?: readonly PriceChange[];
   /** The moment the booking is made. */
   now?: Date;
+  /**
+   * The figures New order showed (issue 153; Mark, 15 Dec 2026, D4): its
+   * PricedDraft as Save sent it. placeOrder() always gives it; the
+   * database tests' bookings leave it out (staff-booking-callers.test.ts
+   * pins placeOrder() as the one caller outside the tests).
+   */
+  shown?: PricedDraft;
 };
 
 export type PriceChange = { line: number; amount: bigint; reason: string };

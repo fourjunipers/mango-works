@@ -2496,3 +2496,11 @@ One line in `apps/platform/messages/en.json` and `th.json` (Mark, 14 Dec 2026), 
 | Key | English | Thai |
 | --- | --- | --- |
 | `OrderActions.refusal.total_changed` | The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again. | ราคาเปลี่ยนไปหลังจากที่แสดง เนื่องจากมีการเปลี่ยนราคา ฤดูกาล คูปอง หรือการตั้งค่าในระหว่างนั้น ยังไม่มีการบันทึก โปรดตรวจสอบราคาใหม่แล้วยืนยันอีกครั้ง |
+
+## Issue 153: New order's "Price again" (15 Dec 2026)
+
+One line in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026, D5), a button on New order shown when the price of the order being made got no answer (the connection dropped or something broke on the way). It prices the same order again; Reserve, Hold and Save as draft wait for that price. Words kept: คำนวณราคา (work out the price), as `OrderActions.refusal` uses it (`charges_changed`, `status_changed`). Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.priceAgain` | Price again | คำนวณราคาอีกครั้ง |

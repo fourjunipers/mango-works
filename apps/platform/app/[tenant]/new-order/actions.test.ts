@@ -267,7 +267,7 @@ describe("placeOrder(): the figures shown (issue 153)", () => {
           { kind: "period", dueAt: "2027-01-05T03:00:00.000Z", total: 600000, line: 0, month: 2 },
         ],
       },
-    ]) {
+    ] as PricedDraft[]) {
       expect(await placeOrder("bsr", draft(), "draft", KEY, shown), JSON.stringify(shown)).toMatchObject({ ok: true });
     }
   });

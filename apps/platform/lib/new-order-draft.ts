@@ -213,7 +213,8 @@ export function pricedDraftOf(
     couponUse: { amount: bigint } | null;
     taxInclusive: boolean;
   },
-  draft: Pick<NewOrderDraft, "lines">,
+  /** The draft (or the booking) priced: one figure line per line of it. */
+  draft: { lines: readonly unknown[] },
 ): PricedDraft {
   const pieces = planned.priced.flatMap((c) => c.quote.lines);
   const sum = (id: string, pick: (l: Priced["lines"][number]) => bigint) =>
@@ -266,6 +267,47 @@ export function pricedDraftOf(
       ),
     ),
   };
+}
+
+const isMinor = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
+const isIndex = (x: unknown): x is number | null => x === null || isMinor(x);
+const isRecord = (x: unknown): x is Record<string, unknown> =>
+  x !== null && typeof x === "object" && !Array.isArray(x);
+
+/**
+ * The figures New order showed, as Save sends them back (issue 153): a
+ * PricedDraft for a draft of `lineCount` lines, every money figure a whole
+ * number of minor units, 0 or more. Null: not that shape (placeOrder()
+ * answers invalid_request, with nothing priced or booked).
+ */
+export function pricedDraftShapeOf(shown: unknown, lineCount: number): PricedDraft | null {
+  if (!isRecord(shown)) return null;
+  const { lines, total, net, vat, taxInclusive, deposit, charges, coupon, returning } = shown;
+  if (!Array.isArray(lines) || lines.length !== lineCount) return null;
+  if (!lines.every((l) => isRecord(l) && isMinor(l.amount) && isMinor(l.listPrice) && isMinor(l.discount)))
+    return null;
+  if (!isMinor(total) || !isMinor(net) || !isMinor(deposit) || !isMinor(returning)) return null;
+  if (typeof taxInclusive !== "boolean") return null;
+  if (!Array.isArray(vat) || !vat.every((g) => isRecord(g) && isMinor(g.rateBp) && isMinor(g.amount)))
+    return null;
+  if (
+    !Array.isArray(charges) ||
+    charges.length === 0 ||
+    !charges.every(
+      (c) =>
+        isRecord(c) &&
+        (c.kind === "booking" || c.kind === "period") &&
+        typeof c.dueAt === "string" &&
+        Number.isFinite(Date.parse(c.dueAt)) &&
+        isMinor(c.total) &&
+        isIndex(c.line) &&
+        isIndex(c.month),
+    )
+  )
+    return null;
+  if (!(coupon === null || (isRecord(coupon) && typeof coupon.applied === "boolean" && isMinor(coupon.amount))))
+    return null;
+  return shown as PricedDraft;
 }
 
 /**
