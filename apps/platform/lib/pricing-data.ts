@@ -6,6 +6,7 @@ import type { PricingInputs } from "./pricing-inputs";
 import type { SharedList, TaxProfile } from "./pricing-preview";
 import type { DaySource } from "@mango/core/price-list";
 import { atMostOne } from "@mango/db/rows";
+import { allPages } from "@mango/db/paged";
 import { readShopChargeRules, type RulesDb } from "@mango/booking/charge-rules";
 import type { FullChargeRules } from "@mango/core/rental-days";
 
@@ -254,29 +255,42 @@ export async function getPricingAudit(
  * The shop's season audit rows (row by row, and price_rule_change), oldest
  * first: lib/season-history.ts replays each season's saves and words what
  * each did to one product. Owners and managers, by the audit log's RLS.
+ *
+ * Every row, page by page (issue 229; Mark, 15 Dec 2026: no cap): the
+ * replay starts from each season's first save, so the newest are never
+ * left out. It is the whole shop's season history, whatever product asks.
  */
 export async function getSeasonAudit(tenantId: string): Promise<AuditRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("audit_events")
-    .select(auditColumns)
-    .eq("tenant_id", tenantId)
-    .eq("entity", "price_rules")
-    .order("at")
-    .order("id")
-    .limit(1000);
-  if (error) throw error;
+  const data = await allPages(
+    (from, to) =>
+      supabase
+        .from("audit_events")
+        .select(auditColumns, { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .eq("entity", "price_rules")
+        .order("at")
+        .order("id")
+        .range(from, to),
+    { key: (row) => String(row.id) },
+  );
   return exactAuditRows(data);
 }
 
 /** Names and kinds of the shop's lists, shared and own, for History lines. */
 export async function getTemplateNames(tenantId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("price_templates")
-    .select("id, name, kind")
-    .eq("tenant_id", tenantId);
-  if (error) throw error;
+  // Page by page (issue 229): a shop's lists can pass 1,000.
+  const data = await allPages(
+    (from, to) =>
+      supabase
+        .from("price_templates")
+        .select("id, name, kind", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .order("id")
+        .range(from, to),
+    { key: (t) => t.id },
+  );
   return new Map(
     data.map((t) => [t.id, { name: t.name, kind: t.kind as ListKind }]),
   );
@@ -285,11 +299,18 @@ export async function getTemplateNames(tenantId: string) {
 /** Every tax profile's name, archived ones too, for History lines. */
 export async function getTaxProfileNames(tenantId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("tax_profiles")
-    .select("id, name")
-    .eq("tenant_id", tenantId);
-  if (error) throw error;
+  // Page by page (issue 229).
+  const data = await allPages(
+    (from, to) =>
+      supabase
+        .from("tax_profiles")
+        .select("id, name", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .order("name")
+        .order("id")
+        .range(from, to),
+    { key: (p) => p.id },
+  );
   return new Map(data.map((p) => [p.id, p.name]));
 }
 

@@ -1,5 +1,7 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
+import { keysetPages } from "@mango/db/paged";
+import { byNameThenId } from "./row-order";
 import type { SavedExtra } from "./extras";
 import { productNames, type ProductNames } from "./extras-names";
 import { exactAuditRows, type AuditRow } from "./history";
@@ -43,6 +45,11 @@ const columns =
  * One vehicle's lists, or (productId null) the shop's "every vehicle" list,
  * with the gear and services they can name. `withPrices`: the reader may
  * see prices (owners, managers and staff); "No price yet" is shown then.
+ *
+ * Each read is by key, to the end (issue 229): the editor is drawn from
+ * them and saves its lines back. The lines can't pass 1,000 (a list holds
+ * at most 100: save_product_extras()); the products and their prices can.
+ * The products are sorted by name afterwards, as the database sorted them.
  */
 export async function getExtrasScreen(
   tenantId: string,
@@ -50,42 +57,56 @@ export async function getExtrasScreen(
   withPrices: boolean,
 ): Promise<ExtrasScreen> {
   const supabase = await createClient();
-  const links = supabase
-    .from("product_extras")
-    .select(columns)
-    .eq("tenant_id", tenantId);
   const [rows, products, pricing] = await Promise.all([
-    productId
-      ? links.or(`product_id.eq.${productId},product_id.is.null`)
-      : links.is("product_id", null),
-    supabase
-      .from("products")
-      .select("id, name, type, retired_at")
-      .eq("tenant_id", tenantId)
-      .in("type", ["gear", "service"])
-      .order("name"),
+    keysetPages((after, size) => {
+      const links = supabase
+        .from("product_extras")
+        .select(`id, ${columns}`, { count: "exact" })
+        .eq("tenant_id", tenantId);
+      const page = (
+        productId
+          ? links.or(`product_id.eq.${productId},product_id.is.null`)
+          : links.is("product_id", null)
+      )
+        .order("id")
+        .limit(size);
+      return after === null ? page : page.gt("id", after);
+    }),
+    keysetPages((after, size) => {
+      const page = supabase
+        .from("products")
+        .select("id, name, type, retired_at", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .in("type", ["gear", "service"])
+        .order("id")
+        .limit(size);
+      return after === null ? page : page.gt("id", after);
+    }).then((all) => all.sort(byNameThenId)),
     withPrices
-      ? supabase
-          .from("product_pricing")
-          .select("product_id, pricing_method")
-          .eq("tenant_id", tenantId)
-          .in("product_type", ["gear", "service"])
-      : Promise.resolve({ data: null, error: null }),
+      ? keysetPages((after, size) => {
+          // One pricing row per product: its product's id is its key.
+          const page = supabase
+            .from("product_pricing")
+            .select("id:product_id, pricing_method", { count: "exact" })
+            .eq("tenant_id", tenantId)
+            .in("product_type", ["gear", "service"])
+            .order("product_id")
+            .limit(size);
+          return after === null ? page : page.gt("product_id", after);
+        })
+      : Promise.resolve(null),
   ]);
-  if (rows.error) throw rows.error;
-  if (products.error) throw products.error;
-  if (pricing.error) throw pricing.error;
-  const priced = pricing.data
+  const priced = pricing
     ? new Set(
-        pricing.data
+        pricing
           .filter((row) => row.pricing_method !== null)
-          .map((row) => row.product_id),
+          .map((row) => row.id),
       )
     : null;
   const byPosition = (a: SavedExtra, b: SavedExtra) =>
     a.sort_position - b.sort_position ||
     a.extra_product_id.localeCompare(b.extra_product_id);
-  const saved = rows.data.map((row) => ({
+  const saved = rows.map((row) => ({
     product_id: row.product_id,
     extra_product_id: row.extra_product_id,
     included_quantity: row.included_quantity,
@@ -110,7 +131,7 @@ export async function getExtrasScreen(
       .map(strip)
       .sort(byPosition),
     products: new Map(
-      products.data.map((p) => [
+      products.map((p) => [
         p.id,
         {
           id: p.id,

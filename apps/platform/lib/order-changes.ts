@@ -1,6 +1,7 @@
 import "server-only";
 import { defaultOrderSettings } from "./order-settings";
-import { allPages } from "./paged";
+import { allPages, keysetPages } from "@mango/db/paged";
+import { compareKey } from "./row-order";
 import { freeForSwap, swapWindow } from "./swap-units";
 import {
   carryOnto,
@@ -174,18 +175,34 @@ async function rows<T>(
 }
 
 /**
+ * The reads a change prices from (an order's charges and lines) go by key,
+ * to the end (keysetPages(), issue 229): an order can have more than the
+ * API's 1,000, and a read that stopped early throws rather than pricing
+ * from part of the order. In id order; each caller sorts what it needs.
+ */
+const byKey = <Q extends { gt(column: "id", value: string): Q }>(
+  page: Q,
+  after: string | null,
+): Q => (after === null ? page : page.gt("id", after));
+
+/**
  * Each charge's order_charges.batch (the call that wrote it; isTakenBack()
  * compares it: Fable's review of PR 136, issue 139), as a function of a
  * line's charge id. Read after the lines it is asked for: a charge is never
  * deleted, so every line read already has its charge here.
  */
-async function chargeBatches(ctx: ChangeContext): Promise<(chargeId: string) => number> {
-  const charges = await rows<{ id: string; batch: number }>(
-    ctx.db
-      .from("order_charges")
-      .select("id, batch")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("order_id", ctx.orderId),
+export async function chargeBatches(ctx: ChangeContext): Promise<(chargeId: string) => number> {
+  const charges = await keysetPages((after, size) =>
+    byKey(
+      ctx.db
+        .from("order_charges")
+        .select("id, batch", { count: "exact" })
+        .eq("tenant_id", ctx.tenantId)
+        .eq("order_id", ctx.orderId)
+        .order("id")
+        .limit(size),
+      after,
+    ),
   );
   const batchOf = new Map(charges.map((c) => [c.id, Number(c.batch)]));
   return (chargeId) => {
@@ -199,18 +216,24 @@ async function chargeBatches(ctx: ChangeContext): Promise<(chargeId: string) => 
  * The order's changed lines (a staff price change, new or carried), for
  * the changes a re-price carries (lib/price-change-carry.ts).
  */
-async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
+export async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
   const voided = new Set(ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id));
-  const found = await rows<Omit<ChangedLine, "live" | "charge_batch">>(
-    ctx.db
-      .from("order_lines")
-      .select(
-        "rental_id, charge_id, kind, period_start, period_end, amount, price_change_num, price_change_den, created_at, id",
-      )
-      .eq("tenant_id", ctx.tenantId)
-      .eq("order_id", ctx.orderId)
-      .in("kind", ["period", "extra", "credit"]),
-  );
+  const found = (await keysetPages((after, size) =>
+    byKey(
+      ctx.db
+        .from("order_lines")
+        .select(
+          "rental_id, charge_id, kind, period_start, period_end, amount, price_change_num, price_change_den, created_at, id",
+          { count: "exact" },
+        )
+        .eq("tenant_id", ctx.tenantId)
+        .eq("order_id", ctx.orderId)
+        .in("kind", ["period", "extra", "credit"])
+        .order("id")
+        .limit(size),
+      after,
+    ),
+  )) as Omit<ChangedLine, "live" | "charge_batch">[];
   const batchOf = await chargeBatches(ctx);
   return found.map((l) => ({ ...l, charge_batch: batchOf(l.charge_id), live: !voided.has(l.charge_id) }));
 }
@@ -815,6 +838,27 @@ export type ExtensionPreview = {
   total: number;
 };
 
+/** A rental's period lines, in id order (lastPeriodOf() sorts them). */
+export async function periodLines(ctx: ChangeContext, rentalId: string) {
+  return keysetPages((after, size) =>
+    byKey(
+      ctx.db
+        .from("order_lines")
+        .select(
+          "amount, season_total, list_price, period_start, period_end, charge_id, created_at, id, snapshot",
+          { count: "exact" },
+        )
+        .eq("tenant_id", ctx.tenantId)
+        .eq("order_id", ctx.orderId)
+        .eq("rental_id", rentalId)
+        .eq("kind", "period")
+        .order("id")
+        .limit(size),
+      after,
+    ),
+  );
+}
+
 /** The last billed period of a rental: what "keep the last period's discount" carries. */
 async function lastPeriodOf(
   ctx: ChangeContext,
@@ -856,25 +900,7 @@ async function lastPeriodOf(
   | null
 > {
   const { bookedTo, skip, zeroRatio, inPeriod, recordedFloorAsLine } = options;
-  const lines = await rows<{
-    amount: number;
-    season_total: number | null;
-    list_price: number | null;
-    period_start: string | null;
-    period_end: string | null;
-    charge_id: string;
-    created_at: string;
-    id: string;
-    snapshot: unknown;
-  }>(
-    ctx.db
-      .from("order_lines")
-      .select("amount, season_total, list_price, period_start, period_end, charge_id, created_at, id, snapshot")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("order_id", ctx.orderId)
-      .eq("rental_id", rentalId)
-      .eq("kind", "period"),
-  );
+  const lines = await periodLines(ctx, rentalId);
   // Latest first in a fixed order (lastBookedFirst(): after a swap, the
   // swap's line before the closed booked line it ends with).
   lines.sort(lastBookedFirst);
@@ -1239,50 +1265,70 @@ type BilledLine = {
   tax_inclusive: boolean | null;
 };
 
-async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
+/** These rentals' credit lines, void ones included (billedLines() leaves those out). */
+export async function creditLines(ctx: ChangeContext, rentalIds: string[]) {
+  return keysetPages((after, size) =>
+    byKey(
+      ctx.db
+        .from("order_lines")
+        .select("id, charge_id, rental_id, period_start, period_end, amount", { count: "exact" })
+        .eq("tenant_id", ctx.tenantId)
+        .eq("order_id", ctx.orderId)
+        .in("rental_id", rentalIds)
+        .eq("kind", "credit")
+        .order("id")
+        .limit(size),
+      after,
+    ),
+  );
+}
+
+/**
+ * These rentals' period and extra lines still billed (not closed, not on a
+ * void charge, not taken back by a later credit), in time order:
+ * period_start, then id (nulls last). Read by key, the lines come back in
+ * id order, and ids are random: Return early sets its "used_charged"
+ * credit against the first line's tax rate, the rental's first period
+ * (Fable's read of PR 257), and lists its credit lines in this order.
+ */
+export async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
   const voided = new Set(
     ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
   );
-  const found = await rows<BilledLine>(
-    ctx.db
-      .from("order_lines")
-      .select(
-        "id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, closed_at, quantity, amount, season_total, list_price, tax_rate_bp, tax_inclusive",
-      )
-      .eq("tenant_id", ctx.tenantId)
-      .eq("order_id", ctx.orderId)
-      .in("rental_id", rentalIds)
-      .in("kind", ["period", "extra"])
-      .is("closed_at", null),
-  );
+  const found = (await keysetPages((after, size) =>
+    byKey(
+      ctx.db
+        .from("order_lines")
+        .select(
+          "id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, closed_at, quantity, amount, season_total, list_price, tax_rate_bp, tax_inclusive",
+          { count: "exact" },
+        )
+        .eq("tenant_id", ctx.tenantId)
+        .eq("order_id", ctx.orderId)
+        .in("rental_id", rentalIds)
+        .in("kind", ["period", "extra"])
+        .is("closed_at", null)
+        .order("id")
+        .limit(size),
+      after,
+    ),
+  )) as BilledLine[];
   // A line a later credit line took back whole (on a charge written by a
   // later call than the line's: Fable's review of PR 136, issue 139; a
   // re-price beside a paid charge, a revert) is billed no more: the line
   // written in its place is (review of PR 110: Return early credited both).
   // swap_rental_unit() picks the billed period by the same rule
   // (platform_private.line_taken_back(), issue 138).
-  const credits = await rows<{
-    charge_id: string;
-    rental_id: string | null;
-    period_start: string | null;
-    period_end: string | null;
-    amount: number;
-  }>(
-    ctx.db
-      .from("order_lines")
-      .select("charge_id, rental_id, period_start, period_end, amount")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("order_id", ctx.orderId)
-      .in("rental_id", rentalIds)
-      .eq("kind", "credit"),
-  );
+  const credits = await creditLines(ctx, rentalIds);
   const batchOf = await chargeBatches(ctx);
   const live = credits
     .filter((c) => !voided.has(c.charge_id))
     .map((c) => ({ ...c, charge_batch: batchOf(c.charge_id) }));
-  return found.filter(
-    (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_batch: batchOf(l.charge_id) }, live),
-  );
+  return found
+    .filter(
+      (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_batch: batchOf(l.charge_id) }, live),
+    )
+    .sort((a, b) => compareKey(a.period_start, b.period_start) || compareKey(a.id, b.id));
 }
 
 // ------------------------------------------------------------ return early

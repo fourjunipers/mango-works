@@ -5,7 +5,7 @@ import { ActionForm, Panel } from "@/components/action-form";
 import { BackLink } from "@/components/back-link";
 import { PageHeader } from "@/components/page";
 import { requireArea } from "@/lib/access";
-import { getLocations } from "@/lib/fleet-data";
+import { getLocationClosures, getLocations } from "@/lib/fleet-data";
 import { createClient } from "@mango/db/platform-server";
 import { deleteLocation } from "../actions";
 import {
@@ -57,17 +57,11 @@ export default async function LocationPage({
       .select("weekday, open, close")
       .eq("tenant_id", tenant.id)
       .eq("location_id", id),
-    supabase
-      .from("location_closures")
-      .select("id, start_date, end_date, note, repeats_yearly")
-      .eq("tenant_id", tenant.id)
-      .eq("location_id", id)
-      .order("start_date"),
+    getLocationClosures(tenant.id, id),
   ]);
   const location = locations.find((l) => l.id === id);
   if (!location) notFound();
   if (hours.error) throw hours.error;
-  if (closures.error) throw closures.error;
 
   // The week starts where the viewer's locale starts it (Monday or Sunday).
   const firstDay =
@@ -133,11 +127,11 @@ export default async function LocationPage({
             <HoursForm slug={slug} id={location.id} days={days} />
           </Panel>
           <Panel title={t("closures")}>
-            {closures.data.length === 0 ? (
+            {closures.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("noClosures")}</p>
             ) : (
               <ul className="divide-y rounded-md border">
-                {closures.data.map((closure) => {
+                {closures.map((closure) => {
                   const withYear = !closure.repeats_yearly;
                   const from = formatDate(closure.start_date, locale, withYear);
                   const to = formatDate(closure.end_date, locale, withYear);

@@ -17,6 +17,7 @@ import {
 } from "@/lib/photos";
 import { supabaseUrl } from "@mango/db/env";
 import { createPublicClient } from "@mango/db/public";
+import { allPages } from "@mango/db/paged";
 import type {
   Availability,
   Booking,
@@ -242,9 +243,15 @@ type SearchRow = {
   walkin_max_days: number | null;
 };
 
-/** Shop offers matching a search, with availability and price for the dates. */
+/**
+ * Shop offers matching a search, with availability and price for the dates.
+ * Page by page to the end (issue 229): search_offers() returns one row per
+ * bike model and the API answers at most 1,000 of them. Paged by bike model,
+ * its rows' one key; each page runs the search again (ranking is done here,
+ * lib/search.ts, so the function's own order is never relied on).
+ */
 export async function searchOffers(q: SearchQuery): Promise<Offer[]> {
-  const { data, error } = await createPublicClient().rpc("search_offers", {
+  const args = {
     p_start: !q.now && q.start ? q.start.toISOString() : undefined,
     p_end: q.end ? q.end.toISOString() : undefined,
     p_now: q.now,
@@ -260,10 +267,23 @@ export async function searchOffers(q: SearchQuery): Promise<Offer[]> {
     p_passport_not_held: q.passportNotHeld,
     p_catalog_id: q.catalogId,
     p_shop_id: q.shopId,
-  });
-  if (error) throw new Error(`Search failed: ${error.message}`);
+  };
+  const client = createPublicClient();
+  let data: unknown[];
+  try {
+    data = await allPages(
+      (from, to) =>
+        client
+          .rpc("search_offers", args, { count: "exact" })
+          .order("bike_model_id")
+          .range(from, to),
+      { key: (row) => row.bike_model_id },
+    );
+  } catch (error) {
+    throw new Error(`Search failed: ${(error as Error).message}`);
+  }
   const types = q.types?.length ? new Set(q.types) : null;
-  const rows = ((data ?? []) as unknown as SearchRow[]).filter(
+  const rows = (data as unknown as SearchRow[]).filter(
     (r) => !types || types.has(r.type),
   );
   return rows.map((r) => {
