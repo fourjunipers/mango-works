@@ -38,7 +38,18 @@ import {
   type PricedAs,
   type SpecialPrice,
 } from "@/lib/order-changes";
-import { confirmCoupon, confirmDates } from "@/lib/order-edit-confirm";
+import {
+  confirmAdd,
+  confirmChangeLate,
+  confirmCoupon,
+  confirmDates,
+  confirmEditReturn,
+  confirmExtend,
+  type ShownAdd,
+  type ShownEditReturn,
+  type ShownExtend,
+  type ShownLateChange,
+} from "@/lib/order-edit-confirm";
 import { readProductOrders } from "@/lib/order-data";
 import { assignable, assignOptionsFor, type AssignOptions } from "@/lib/order-assign";
 import {
@@ -133,6 +144,54 @@ function couponFiguresOf(shown: unknown): ShownCouponFigures | null {
   const figures = figuresOf(shown);
   const applied = (shown as { applied?: unknown } | null)?.applied;
   return figures && typeof applied === "boolean" ? { ...figures, applied } : null;
+}
+
+/** A difference a dialog showed: a whole number of minor units, below 0 a credit. */
+const isSigned = (x: unknown): x is number => Number.isSafeInteger(x);
+
+/** The figures sent back, as an object (never null or a list). */
+const fieldsOf = (shown: unknown): Record<string, unknown> | null =>
+  shown !== null && typeof shown === "object" && !Array.isArray(shown)
+    ? (shown as Record<string, unknown>)
+    : null;
+
+/**
+ * Issue 234: the figures the Extend, Add products, Edit return time and
+ * Change late charge dialogs showed, as they sent them back on Confirm.
+ * Required, as for Change dates: left out, or not that shape, is
+ * invalid_request and nothing is priced or sent. Confirm refuses
+ * total_changed when its own re-price differs (lib/order-edit-confirm.ts).
+ */
+function extendFiguresOf(shown: unknown): ShownExtend | null {
+  const f = fieldsOf(shown);
+  if (!f || !Array.isArray(f.periods) || !f.periods.every(isFigure) || !isFigure(f.total))
+    return null;
+  return { periods: [...f.periods], total: f.total };
+}
+
+function addFiguresOf(shown: unknown): ShownAdd | null {
+  const f = fieldsOf(shown);
+  return f && isFigure(f.total) && isFigure(f.deposit)
+    ? { total: f.total, deposit: f.deposit }
+    : null;
+}
+
+function editReturnFiguresOf(shown: unknown): ShownEditReturn | null {
+  const f = fieldsOf(shown);
+  if (!f) return null;
+  const { amount, difference } = f;
+  if (!(amount === null || isFigure(amount))) return null;
+  if (!(difference === null || isSigned(difference))) return null;
+  return { amount, difference };
+}
+
+function lateFiguresOf(shown: unknown): ShownLateChange | null {
+  const f = fieldsOf(shown);
+  if (!f) return null;
+  const { current, amount, difference } = f;
+  if (!isFigure(current) || !isFigure(amount)) return null;
+  if (!(difference === null || isSigned(difference))) return null;
+  return { current, amount, difference };
 }
 
 /**
@@ -315,27 +374,31 @@ export async function extendRental(
   orderId: string,
   rentalId: string,
   endsAt: string,
+  /** The figures the preview showed (issue 234). */
+  shownFigures: ShownExtend,
 ): Promise<ActionResult> {
   const end = instant(endsAt);
-  if (!end) return bad();
+  const figures = extendFiguresOf(shownFigures);
+  if (!end || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await extensionFor(o.ctx, rentalId, end);
-  if (!built.ok) return refused(built);
-  const answer = await orderCall(o.db, "extend_rental", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: built.request,
-  });
+  const confirmed = await confirmExtend(o.ctx, rentalId, end, figures, (fn, args) =>
+    orderCall(o.db, fn, args),
+  );
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
   done(slug, orderId, answer);
   if (answer.ok) return { ok: true };
-  if (answer.reason === "unit_taken" && typeof answer.order_number === "number")
+  if (
+    answer.reason === "unit_taken" &&
+    typeof answer.order_number === "number" &&
+    confirmed.request
+  )
     return refused(answer, {
       orderId: String(answer.order_id ?? ""),
       number: answer.order_number,
-      startsAt: built.request.was_ends_at,
-      endsAt: built.request.ends_at,
+      startsAt: confirmed.request.was_ends_at,
+      endsAt: confirmed.request.ends_at,
     });
   return refused(answer);
 }
@@ -609,29 +672,29 @@ export async function editReturnTime(
   returnedAt: string,
   reason: string,
   waiveReason: string | null,
+  /** The figures the preview showed (issue 234): with an amount typed, its own preview's. */
+  shownFigures: ShownEditReturn,
   override: LateOverride | null = null,
 ): Promise<ActionResult> {
   const at = instant(returnedAt);
   const why = reason.trim().slice(0, 500);
   const own = overrideOf(override);
-  if (!at || !why || own === false) return bad();
+  const figures = editReturnFiguresOf(shownFigures);
+  if (!at || !why || own === false || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await editReturnFor(
+  const confirmed = await confirmEditReturn(
     o.ctx,
     rentalId,
     at,
     why,
     waiveReason?.trim().slice(0, 500) || null,
     own,
+    figures,
+    (fn, args) => orderCall(o.db, fn, args),
   );
-  if (!built.ok) return refused(built);
-  const answer = await orderCall(o.db, "edit_return_time", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: built.request,
-  });
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
   done(slug, orderId, answer);
   return answer.ok ? { ok: true } : refused(answer);
 }
@@ -670,20 +733,19 @@ export async function changeLateCharge(
   rentalId: string,
   amount: number,
   reason: string,
+  /** The figures the preview showed (issue 234). */
+  shownFigures: ShownLateChange,
 ): Promise<ActionResult> {
   const own = overrideOf({ amount, reason: typeof reason === "string" ? reason : "" });
-  if (!own) return bad();
+  const figures = lateFiguresOf(shownFigures);
+  if (!own || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const built = await changeLateFor(o.ctx, rentalId, own);
-  if (!built.ok) return refused(built);
-  if (!built.request) return bad();
-  const answer = await orderCall(o.db, "change_late_charge", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: built.request,
-  });
+  const confirmed = await confirmChangeLate(o.ctx, rentalId, own, figures, (fn, args) =>
+    orderCall(o.db, fn, args),
+  );
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
   done(slug, orderId, answer);
   return answer.ok ? { ok: true } : refused(answer);
 }
@@ -965,25 +1027,25 @@ export async function addProducts(
   slug: string,
   orderId: string,
   asked: AddAsked[],
+  /** The figures the preview showed (issue 234). */
+  shownFigures: ShownAdd,
 ): Promise<ActionResult> {
   const added = addedOf(asked);
-  if (!added) return bad();
+  const figures = addFiguresOf(shownFigures);
+  if (!added || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const place = placeOf(o.ctx);
   if (!place) return bad("location_needed");
-  const built = await additionFor(o.ctx, place, added);
-  if (!built.ok) return refused(built);
-  const booked = o.ctx.read.order.status === "booked";
-  const answer = await orderCall(o.db, booked ? "add_to_order" : "save_order", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_request: { lines: built.lines, charges: [built.charge] },
-  });
+  const confirmed = await confirmAdd(o.ctx, place, added, figures, (fn, args) =>
+    orderCall(o.db, fn, args),
+  );
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
   done(slug, orderId, answer);
   if (answer.ok) return { ok: true };
-  if (answer.reason === "unit_taken" || answer.reason === "unavailable") {
-    const sent = built.lines[typeof answer.line === "number" ? answer.line : 0];
+  if ((answer.reason === "unit_taken" || answer.reason === "unavailable") && confirmed.lines) {
+    const sent = confirmed.lines[typeof answer.line === "number" ? answer.line : 0];
     if (sent)
       return refused(
         answer,

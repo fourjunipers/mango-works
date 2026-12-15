@@ -1,16 +1,25 @@
 import "server-only";
 import type { Answer } from "./order-calls";
 import {
+  additionFor,
+  changeLateFor,
+  editReturnFor,
+  extensionFor,
   repriceBooking,
   type ChangeContext,
+  type LateOverride,
+  type NewLine,
   type PriceChoice,
   type PricedAs,
 } from "./order-changes";
 import type { RefusalAnswer } from "./order-refusals";
 
 /**
- * The Confirm of the two booking edits that show a preview first: Change
- * dates (change_rental_dates) and the coupon (swap_order_coupon). Each
+ * The Confirm of the order edits that show a preview first: Change dates
+ * (change_rental_dates) and the coupon (swap_order_coupon), issue 230;
+ * Extend, Add products, Edit return time and Change late charge, issue
+ * 234 (extend_rental, add_to_order or save_order, edit_return_time,
+ * change_late_charge). Each
  * prices the edit again from what the database holds now, checks it
  * against what the dialog showed, and only then sends it.
  *
@@ -34,7 +43,14 @@ export type Confirmed =
   | { sent: true; answer: Answer };
 
 export type ConfirmSend = (
-  fn: "change_rental_dates" | "swap_order_coupon",
+  fn:
+    | "change_rental_dates"
+    | "swap_order_coupon"
+    | "extend_rental"
+    | "add_to_order"
+    | "save_order"
+    | "edit_return_time"
+    | "change_late_charge",
   args: Record<string, unknown>,
 ) => Promise<Answer>;
 
@@ -104,6 +120,118 @@ export async function confirmCoupon(
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
     p_request: { coupon: coupon ?? null, replace, charges, priced_as: pricedAs },
+  });
+  return { sent: true, answer };
+}
+
+// ------------------------------------------------------------ issue 234
+
+/** What the Extend dialog showed: each added period's total, then the total (minor units). */
+export type ShownExtend = { periods: number[]; total: number };
+
+/** What Add products showed: the addition's total and its deposit (minor units). */
+export type ShownAdd = { total: number; deposit: number };
+
+/**
+ * What Edit return time showed: the late charge (null: not late; 0: none
+ * to pay, waived) and the difference beside a late charge with money on
+ * it (null: none; below 0: a credit). With an amount typed, the figures of
+ * the preview priced with it (Mark, 15 Dec 2026, D1).
+ */
+export type ShownEditReturn = { amount: number | null; difference: number | null };
+
+/**
+ * What Change late charge showed: the late charge now, what the amount
+ * typed comes to, and the difference (null: none; below 0: a credit).
+ * `current` too (Mark, 15 Dec 2026, D2): a second change made meanwhile
+ * moves it even where the amount and the difference stay.
+ */
+export type ShownLateChange = { current: number; amount: number; difference: number | null };
+
+/** Extend: extend_rental() with the periods priced again. */
+export async function confirmExtend(
+  ctx: ChangeContext,
+  rentalId: string,
+  end: Date,
+  shown: ShownExtend,
+  send: ConfirmSend,
+): Promise<Confirmed & { request?: { ends_at: string; was_ends_at: string } }> {
+  void shown;
+  const built = await extensionFor(ctx, rentalId, end);
+  if (!built.ok) return { sent: false, answer: built };
+  const answer = await send("extend_rental", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_request: built.request,
+  });
+  return { sent: true, answer, request: built.request };
+}
+
+/**
+ * Add products: to a booked order through add_to_order() (reserved at
+ * once), to a draft or a held order through save_order(), each with its
+ * addition charge priced again.
+ */
+export async function confirmAdd(
+  ctx: ChangeContext,
+  place: string,
+  added: readonly NewLine[],
+  shown: ShownAdd,
+  send: ConfirmSend,
+): Promise<Confirmed & { lines?: Record<string, unknown>[] }> {
+  void shown;
+  const built = await additionFor(ctx, place, added);
+  if (!built.ok) return { sent: false, answer: built };
+  const booked = ctx.read.order.status === "booked";
+  const answer = await send(booked ? "add_to_order" : "save_order", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_request: { lines: built.lines, charges: [built.charge] },
+  });
+  return { sent: true, answer, lines: built.lines };
+}
+
+/** Edit return time: edit_return_time() with the late charge priced again at the new time. */
+export async function confirmEditReturn(
+  ctx: ChangeContext,
+  rentalId: string,
+  at: Date,
+  reason: string,
+  waiveReason: string | null,
+  override: LateOverride | null,
+  shown: ShownEditReturn,
+  send: ConfirmSend,
+): Promise<Confirmed> {
+  void shown;
+  const built = await editReturnFor(ctx, rentalId, at, reason, waiveReason, override);
+  if (!built.ok) return { sent: false, answer: built };
+  const answer = await send("edit_return_time", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_request: built.request,
+  });
+  return { sent: true, answer };
+}
+
+/** Change late charge: change_late_charge() at the same return time, priced again. */
+export async function confirmChangeLate(
+  ctx: ChangeContext,
+  rentalId: string,
+  change: LateOverride,
+  shown: ShownLateChange,
+  send: ConfirmSend,
+): Promise<Confirmed> {
+  void shown;
+  const built = await changeLateFor(ctx, rentalId, change);
+  if (!built.ok) return { sent: false, answer: built };
+  if (!built.request) return notSent("invalid_request");
+  const answer = await send("change_late_charge", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_request: built.request,
   });
   return { sent: true, answer };
 }
