@@ -47,6 +47,7 @@ import {
   BACK_DATED_AFTER_MS,
   lateOverrideOf,
   noLateChange,
+  lateDiscountWordsShown,
   returnLateOverride,
   returnWaiver,
   swapChoicesFor,
@@ -578,7 +579,17 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
                 <>
                   <Row label={t("return.lateCharge")} value={p.f.money(late.amount)} strong />
                   <LateHoursWords hours={late.hours} money={p.f.money} />
-                  <LateDiscountWords percentBp={late.discountBp} />
+                  <LateDiscountWords
+                    percentBp={
+                      lateDiscountWordsShown({
+                        change,
+                        currency: p.order.currency,
+                        computed: (late.taxAdded ? late.beforeTax : late.amount) ?? late.amount,
+                      })
+                        ? late.discountBp
+                        : undefined
+                    }
+                  />
                 </>
               )
             )}

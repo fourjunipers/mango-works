@@ -369,6 +369,42 @@ export function laterDayOff(
   return day.seasonPrice - target;
 }
 
+/** num ÷ den in basis points, rounded half up (as the early return's percentBp). */
+export const basisPoints = (num: bigint, den: bigint) =>
+  Number((num * BigInt(10_000) + den / BigInt(2)) / den);
+
+/**
+ * The percent the Return dialog's words say the late charge includes
+ * (issue 163; issue 241). Words only: never an amount. Null, no words, when
+ *  - a season applies on the late day (Mark, 15 Dec 2026): neither the
+ *    list-price ratio nor the seasoned one is what came off;
+ *  - the vehicle's line has nothing off, a ratio that rounds to nothing
+ *    (`lineOff`, the minor units that really came off the line);
+ *  - the ratio is the last period's and a manual swap's floor moved the
+ *    day's price, so the percent would not be what came off.
+ * `inForce` is the change carried on the line, else `last` its last booked
+ * period's ratio.
+ */
+export function lateDiscountBp(p: {
+  inForce: { num: bigint; den: bigint } | null;
+  last: PeriodAmounts | null;
+  day: LaterDayPrice;
+  floor: { price: LaterDayPrice; last: PeriodAmounts | null } | null;
+  lineOff: bigint;
+}): number | null {
+  if (p.day.seasonPrice !== p.day.list) return null;
+  if (p.lineOff <= ZERO) return null;
+  let bp: number | null = null;
+  if (p.inForce) {
+    bp = basisPoints(p.inForce.num, p.inForce.den);
+  } else if (p.last && p.last.priceBeforeDiscount > ZERO && p.last.charged < p.last.priceBeforeDiscount) {
+    const carriedOff = laterDayOff(p.day, p.last);
+    if (carriedOff > ZERO && carriedOff === laterDayOff(p.day, p.last, p.floor))
+      bp = basisPoints(p.last.priceBeforeDiscount - p.last.charged, p.last.priceBeforeDiscount);
+  }
+  return bp === 0 ? null : bp;
+}
+
 /**
  * What a line priced through laterDayOff() carried (issue 205, Mark, 13 and
  * 14 Dec 2026): the ratio it took off the list price, and after a manual
@@ -760,6 +796,23 @@ export function returnLateOverride(input: {
 }): LateOverride | null | "bad" {
   if (input.late?.late !== true || input.waiving || input.nothingToPay) return null;
   return lateOverrideOf(input.change, input.currency);
+}
+
+/**
+ * Whether the Return dialog shows its "Includes the booking's discount" line
+ * (issue 241, Mark, 15 Dec 2026): not while the amount staff typed differs
+ * from `computed`, the late charge as the preview computed it (before VAT
+ * where the shop adds VAT on top: what the amount is typed against). Empty,
+ * unreadable or equal to the computed amount: shown. Words only.
+ */
+export function lateDiscountWordsShown(input: {
+  change: LateChange;
+  currency: string;
+  computed: number;
+}): boolean {
+  if (!input.change.on) return true;
+  const minor = parseMoney(input.change.amount, input.currency);
+  return minor === null || minor === input.computed;
 }
 
 /**
