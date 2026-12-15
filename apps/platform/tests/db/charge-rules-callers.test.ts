@@ -60,6 +60,8 @@ let bike: { id: string; units: string[] };
 let extendBike: { id: string; units: string[] };
 let marchBike: { id: string; units: string[] };
 let januaryBike: { id: string; units: string[] };
+/** Issue 163's fixed days (April 2025), booked by nothing else. */
+let discountBike: { id: string; units: string[] };
 /** ฿20 a day, no hourly price. */
 let helmet: string;
 
@@ -77,6 +79,7 @@ beforeAll(async () => {
   extendBike = await tieredBike();
   marchBike = await tieredBike();
   januaryBike = await tieredBike();
+  discountBike = await tieredBike();
   const made = await db("owner").rpc("create_general_product", {
     p_tenant_id: shop.id,
     p_type: "gear",
@@ -686,6 +689,66 @@ describe("decision B: the late charge carries the booking's discount as Extend d
       ["late_return", thb(240)],
       ["difference", thb(240)],
     ]);
+  });
+});
+
+describe("issue 163: the Return dialog's preview carries the discount it includes (display only)", () => {
+  // Fixed days in the past on a vehicle of its own: a two-day booking
+  // picked up at 10:00 Bangkok, due back two days later at 10:00, returned
+  // at 13:00 (three hours late, ฿50 an hour). One booking per pair of days.
+  const days = (firstDay: number) => {
+    const start = new Date(Date.UTC(2025, 3, firstDay, 10) - BANGKOK);
+    const end = new Date(start.getTime() + 2 * DAY);
+    return { start, end, back: new Date(end.getTime() + 3 * HOUR) };
+  };
+
+  it("10% off the booking (฿600 → ฿540): ฿150 × 90% = ฿135, the preview says 10% (1,000 bp)", async () => {
+    setShop({ lateHourly: true });
+    const t = days(7);
+    const o = await book([{ product: discountBike.id, start: t.start, end: t.end }], { discountBp: 1000 });
+    expect(charges(o.orderId)[0].total).toBe(thb(540));
+    await pickUp(o.orderId);
+    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ late: true, amount: thb(135), discountBp: 1000 });
+    expect(built.preview.hours).toMatchObject({ hours: 3, hourly: thb(50), capped: false });
+    // The charge is what it was before the words: ฿135.
+    expect(built.charge?.total).toBe(thb(135));
+  });
+
+  it("a staff price change in force (฿600 → ฿450, 25%): ฿150 × 75%, the preview says 25%", async () => {
+    setShop({ lateHourly: true });
+    const t = days(14);
+    const o = await book([{ product: discountBike.id, start: t.start, end: t.end }], { priceChange: thb(450) });
+    await pickUp(o.orderId);
+    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ late: true, amount: Math.round(thb(150) * 0.75), discountBp: 2500 });
+  });
+
+  it("no discount: no percent", async () => {
+    setShop({ lateHourly: true });
+    const t = days(21);
+    const o = await book([{ product: discountBike.id, start: t.start, end: t.end }]);
+    await pickUp(o.orderId);
+    const built = await lateChargeFor(await ctxOf(o.orderId), o.rentalIds[0], t.back);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ late: true, amount: thb(150) });
+    expect(built.preview).not.toHaveProperty("discountBp");
+  });
+
+  it("staff's own amount typed: no percent (the amount is theirs, not the booking's discount)", async () => {
+    setShop({ lateHourly: true });
+    const t = days(28);
+    const o = await book([{ product: discountBike.id, start: t.start, end: t.end }], { discountBp: 1000 });
+    await pickUp(o.orderId);
+    const built = await lateChargeFor(await ctxOf(o.orderId, "owner"), o.rentalIds[0], t.back, {
+      amount: thb(100),
+      reason: "Agreed at the counter",
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview).toMatchObject({ late: true, amount: thb(100) });
+    expect(built.preview).not.toHaveProperty("discountBp");
   });
 });
 
