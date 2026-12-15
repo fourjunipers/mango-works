@@ -38,16 +38,21 @@ const catalogColumns =
  */
 export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .schema("public")
-    .from("bike_catalog")
-    .select(catalogColumns)
-    .eq("status", "approved")
-    .order("make")
-    .order("model")
-    .order("year_from");
-  if (error) throw error;
-  return data;
+  // Platform-wide, so page by page (issue 229).
+  return allPages(
+    (from, to) =>
+      supabase
+        .schema("public")
+        .from("bike_catalog")
+        .select(catalogColumns, { count: "exact" })
+        .eq("status", "approved")
+        .order("make")
+        .order("model")
+        .order("year_from")
+        .order("id")
+        .range(from, to),
+    { key: (entry) => entry.id },
+  );
 });
 
 export const getLocations = cache(async (tenantId: string) => {
@@ -193,13 +198,18 @@ export type FleetUnit = FleetModel["units"][number];
 /** The shop's model-year bands, for every model. */
 export const getYearBands = cache(async (tenantId: string) => {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("product_year_bands")
-    .select("id, product_id, year_from, year_to")
-    .eq("tenant_id", tenantId)
-    .order("year_from", { ascending: false });
-  if (error) throw error;
-  return data;
+  // Bands grow with products: page by page (issue 229).
+  return allPages(
+    (from, to) =>
+      supabase
+        .from("product_year_bands")
+        .select("id, product_id, year_from, year_to", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .order("year_from", { ascending: false })
+        .order("id")
+        .range(from, to),
+    { key: (band) => band.id },
+  );
 });
 
 /**
@@ -462,30 +472,44 @@ export async function getMemberNames(tenantId: string) {
 
 // General products (stage B) -----------------------------------------------------------
 
-/** Every product's name and place, for the one order Fleet and Products share. */
+/**
+ * Every product's name and place, for the one order Fleet and Products share
+ * (and the list "Move up" and "Move down" send with a shop's first move).
+ * Every product, page by page, in id order (issue 229).
+ */
 export const getProductOrder = cache(async (tenantId: string) => {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("products")
-    .select("id, name, sort_position")
-    .eq("tenant_id", tenantId);
-  if (error) throw error;
-  return data;
+  return allPages(
+    (from, to) =>
+      supabase
+        .from("products")
+        .select("id, name, sort_position", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .order("id")
+        .range(from, to),
+    { key: (product) => product.id },
+  );
 });
 
 /** Rental gear, items for sale and services. */
 export const getGeneralProducts = cache(async (tenantId: string) => {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("products")
-    .select(
-      "id, name, type, tracking, description, photos, retired_at, sort_position",
-    )
-    .eq("tenant_id", tenantId)
-    .neq("type", "vehicle")
-    .order("name");
-  if (error) throw error;
-  return data;
+  // Page by page (issue 229).
+  return allPages(
+    (from, to) =>
+      supabase
+        .from("products")
+        .select(
+          "id, name, type, tracking, description, photos, retired_at, sort_position",
+          { count: "exact" },
+        )
+        .eq("tenant_id", tenantId)
+        .neq("type", "vehicle")
+        .order("name")
+        .order("id")
+        .range(from, to),
+    { key: (product) => product.id },
+  );
 });
 
 /** One product of any type, with what every type has. */
@@ -702,11 +726,19 @@ export async function getGearUnitAudit(
 export async function getImportTargets(tenantId: string) {
   const supabase = await createClient();
   const [products, units] = await Promise.all([
-    supabase
-      .from("products")
-      .select("id, name")
-      .eq("tenant_id", tenantId)
-      .eq("type", "vehicle"),
+    // Every vehicle model, page by page (issue 229): a model past the first
+    // 1,000 would be planned again under its own name.
+    allPages(
+      (from, to) =>
+        supabase
+          .from("products")
+          .select("id, name", { count: "exact" })
+          .eq("tenant_id", tenantId)
+          .eq("type", "vehicle")
+          .order("id")
+          .range(from, to),
+      { key: (product) => product.id },
+    ),
     allPages((from, to) =>
       supabase
         .from("units")
@@ -717,9 +749,8 @@ export async function getImportTargets(tenantId: string) {
         .range(from, to),
     ),
   ]);
-  if (products.error) throw new Error(products.error.message);
   return {
-    products: products.data,
+    products,
     plates: units.flatMap((u) => (u.plate ? [u.plate] : [])),
   };
 }

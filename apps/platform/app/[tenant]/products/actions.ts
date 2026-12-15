@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/action-form";
 import { dbErrorKey, fieldErrors } from "@/lib/fleet";
-import { getLocations } from "@/lib/fleet-data";
+import { getLocations, getProductOrder } from "@/lib/fleet-data";
 import {
   generalSchema,
   maxGearQuantity,
@@ -380,15 +380,20 @@ export async function moveProduct(formData: FormData): Promise<void> {
     !["before", "after"].includes(place)
   )
     return;
-  const { data: products } = await supabase
-    .from("products")
-    .select("id, name, sort_position")
-    .eq("tenant_id", tenant.id);
+  // Every product, in one stable order (getProductOrder() reads them all,
+  // page by page, by id: issue 229): the order sent is the one both lists
+  // show. A read that fails moves nothing, rather than send part of the list.
+  let products;
+  try {
+    products = await getProductOrder(tenant.id);
+  } catch {
+    return;
+  }
   await supabase.rpc("move_product", {
     p_product_id: id,
     p_target_id: target,
     p_place: place,
-    p_current_order: orderProducts(products ?? []).map((p) => p.id),
+    p_current_order: orderProducts(products).map((p) => p.id),
   });
   refresh(slug);
 }
