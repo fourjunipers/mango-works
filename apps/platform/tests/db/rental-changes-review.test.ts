@@ -15,6 +15,8 @@
  *            order's money
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { laterMonthsOf } from "@mango/booking/rental-changes";
+import { readStoredCharges } from "@/lib/order-data";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { brokenInvariants, money, serverPays } from "./ledger";
 import { chargesOf, creditLine, plainCharge, saveOrder } from "./order-edits";
@@ -626,21 +628,45 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
     ).toHaveLength(1);
   });
 
+  /**
+   * The later months as the app sends them (laterMonthsOf(), issue 143):
+   * each month's difference bills the new bike's line and takes back the
+   * old line exactly.
+   */
+  async function laterMonths(s: Awaited<ReturnType<typeof threeMonths>>, amount: number) {
+    const stored = await readStoredCharges(shop.id, s.orderId, staff() as never);
+    const from = s.bounds[1];
+    return laterMonthsOf({
+      charges: stored.filter((c) =>
+        c.lines.some(
+          (l) =>
+            l.rental_id === s.rentalId &&
+            l.period_start !== null &&
+            Date.parse(l.period_start) >= from.getTime(),
+        ),
+      ),
+      own: [s.rentalId],
+      from: t(from),
+      months: [1, 2].map((i) => ({
+        start: t(s.bounds[i]),
+        end: t(s.bounds[i + 1]),
+        next: newPeriod(s.dear.id, s.bounds[i], s.bounds[i + 1], amount) as never,
+      })),
+      rentalIndex: () => 0,
+      pricedAt: new Date().toISOString(),
+    });
+  }
+
   it("with money paid on month 3: the paid charge is kept (its line closed) and a difference stands beside it", async () => {
     const s = await threeMonths(10);
     const [, m2, m3] = s.chargeIds;
     await serverPays(shop, s.orderId, 9000);
+    const later = await laterMonths(s, 6000);
+    expect(later.replace.map((r) => r.charge_id).sort()).toEqual([m2, m3].sort());
     const done = await answer(
       swap(s, s.bounds[1], {
         replace: seen(s.orderId, [m2, m3]),
-        charges: [
-          charge("difference", [
-            periodOf(0, s.dear.id, s.bounds[1], s.bounds[2], 3000),
-          ]),
-          charge("difference", [
-            periodOf(0, s.dear.id, s.bounds[2], s.bounds[3], 3000),
-          ]),
-        ],
+        charges: later.charges,
       }),
     );
     expect(done, JSON.stringify(done)).toMatchObject({ ok: true });
@@ -661,6 +687,29 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
         `select count(*) from platform.order_lines l where l.charge_id in ('${m2}', '${m3}') and l.closed_at is not null;`,
       ).out,
     ).toBe("2");
+    expect(brokenInvariants(shop)).toEqual([]);
+  });
+
+  it("a pin (issue 143): the old hand-built shape, each month's difference one ฿3,000 period line with nothing taken back, is refused charges_changed with nothing written", async () => {
+    const s = await threeMonths(10);
+    const [, m2, m3] = s.chargeIds;
+    await serverPays(shop, s.orderId, 9000);
+    const before = { charges: chargesOf(s.orderId), lines: linesOf(s.orderId) };
+    const refused = await answer(
+      swap(s, s.bounds[1], {
+        replace: seen(s.orderId, [m2, m3]),
+        charges: [
+          charge("difference", [
+            periodOf(0, s.dear.id, s.bounds[1], s.bounds[2], 3000),
+          ]),
+          charge("difference", [
+            periodOf(0, s.dear.id, s.bounds[2], s.bounds[3], 3000),
+          ]),
+        ],
+      }),
+    );
+    expect(refused).toMatchObject({ reason: "charges_changed" });
+    expect({ charges: chargesOf(s.orderId), lines: linesOf(s.orderId) }).toEqual(before);
     expect(brokenInvariants(shop)).toEqual([]);
   });
 });
