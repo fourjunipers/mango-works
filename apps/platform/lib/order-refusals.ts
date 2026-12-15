@@ -108,7 +108,7 @@ export const refusalReasons = [
   "credit_refunded",
   // A refund that would take more off paid charges than the dialog warned
   // of: the credit went down since the page was read (issue 130,
-  // 20261229000100)
+  // 20261231000100)
   "credit_changed",
   // An error the database raised, and an answer lost on the way
   "server_error",

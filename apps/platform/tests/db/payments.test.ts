@@ -2747,7 +2747,7 @@ describe("after the review of PR 88 (30 Nov 2026)", () => {
   });
 });
 
-// Issues 130 and 131 (Mark, 15 Dec 2026; migration 20261229000100).
+// Issues 130 and 131 (Mark, 15 Dec 2026; migration 20261231000100).
 //   * 131: with no payment named ("Any payment with credit left"), a refund
 //     the old pick could not place is split over the payments that hold
 //     the credit, oldest first, one refund row each; anything beyond the

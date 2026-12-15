@@ -12,7 +12,7 @@
  * The figure is the page's: the credit can change before the refund lands.
  * The dialog sends it as `owed_again`, and record_refund() answers
  * `credit_changed` when the refund would take more off paid charges
- * (migration 20261229000100).
+ * (migration 20261231000100).
  */
 export function refundOwedAgain(amount: number, credit: number): number {
   if (!Number.isSafeInteger(amount) || amount <= 0) return 0;

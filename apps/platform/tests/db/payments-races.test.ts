@@ -721,7 +721,7 @@ describe("the statement triggers on order_charges", () => {
   });
 });
 
-// Issue 131 (migration 20261229000100): a refund with no payment named,
+// Issue 131 (migration 20261231000100): a refund with no payment named,
 // split over the payments that hold the credit, still takes only the
 // order's row.
 describe("a split refund, sent twice with one key, and a new charge on one order at once", () => {
