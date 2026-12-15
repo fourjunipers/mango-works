@@ -179,7 +179,7 @@ async function rows<T>(
  * line's charge id. Read after the lines it is asked for: a charge is never
  * deleted, so every line read already has its charge here.
  */
-async function chargeBatches(ctx: ChangeContext): Promise<(chargeId: string) => number> {
+export async function chargeBatches(ctx: ChangeContext): Promise<(chargeId: string) => number> {
   const charges = await rows<{ id: string; batch: number }>(
     ctx.db
       .from("order_charges")
@@ -199,7 +199,7 @@ async function chargeBatches(ctx: ChangeContext): Promise<(chargeId: string) => 
  * The order's changed lines (a staff price change, new or carried), for
  * the changes a re-price carries (lib/price-change-carry.ts).
  */
-async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
+export async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
   const voided = new Set(ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id));
   const found = await rows<Omit<ChangedLine, "live" | "charge_batch">>(
     ctx.db
@@ -815,6 +815,29 @@ export type ExtensionPreview = {
   total: number;
 };
 
+/** A rental's period lines, in no order (lastPeriodOf() sorts them). */
+export async function periodLines(ctx: ChangeContext, rentalId: string) {
+  return rows<{
+    amount: number;
+    season_total: number | null;
+    list_price: number | null;
+    period_start: string | null;
+    period_end: string | null;
+    charge_id: string;
+    created_at: string;
+    id: string;
+    snapshot: unknown;
+  }>(
+    ctx.db
+      .from("order_lines")
+      .select("amount, season_total, list_price, period_start, period_end, charge_id, created_at, id, snapshot")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .eq("rental_id", rentalId)
+      .eq("kind", "period"),
+  );
+}
+
 /** The last billed period of a rental: what "keep the last period's discount" carries. */
 async function lastPeriodOf(
   ctx: ChangeContext,
@@ -856,25 +879,7 @@ async function lastPeriodOf(
   | null
 > {
   const { bookedTo, skip, zeroRatio, inPeriod, recordedFloorAsLine } = options;
-  const lines = await rows<{
-    amount: number;
-    season_total: number | null;
-    list_price: number | null;
-    period_start: string | null;
-    period_end: string | null;
-    charge_id: string;
-    created_at: string;
-    id: string;
-    snapshot: unknown;
-  }>(
-    ctx.db
-      .from("order_lines")
-      .select("amount, season_total, list_price, period_start, period_end, charge_id, created_at, id, snapshot")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("order_id", ctx.orderId)
-      .eq("rental_id", rentalId)
-      .eq("kind", "period"),
-  );
+  const lines = await periodLines(ctx, rentalId);
   // Latest first in a fixed order (lastBookedFirst(): after a swap, the
   // swap's line before the closed booked line it ends with).
   lines.sort(lastBookedFirst);
@@ -1239,7 +1244,26 @@ type BilledLine = {
   tax_inclusive: boolean | null;
 };
 
-async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
+/** These rentals' credit lines, void ones included (billedLines() leaves those out). */
+export async function creditLines(ctx: ChangeContext, rentalIds: string[]) {
+  return rows<{
+    charge_id: string;
+    rental_id: string | null;
+    period_start: string | null;
+    period_end: string | null;
+    amount: number;
+  }>(
+    ctx.db
+      .from("order_lines")
+      .select("charge_id, rental_id, period_start, period_end, amount")
+      .eq("tenant_id", ctx.tenantId)
+      .eq("order_id", ctx.orderId)
+      .in("rental_id", rentalIds)
+      .eq("kind", "credit"),
+  );
+}
+
+export async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
   const voided = new Set(
     ctx.read.charges.filter((c) => c.status === "void").map((c) => c.id),
   );
@@ -1261,21 +1285,7 @@ async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
   // written in its place is (review of PR 110: Return early credited both).
   // swap_rental_unit() picks the billed period by the same rule
   // (platform_private.line_taken_back(), issue 138).
-  const credits = await rows<{
-    charge_id: string;
-    rental_id: string | null;
-    period_start: string | null;
-    period_end: string | null;
-    amount: number;
-  }>(
-    ctx.db
-      .from("order_lines")
-      .select("charge_id, rental_id, period_start, period_end, amount")
-      .eq("tenant_id", ctx.tenantId)
-      .eq("order_id", ctx.orderId)
-      .in("rental_id", rentalIds)
-      .eq("kind", "credit"),
-  );
+  const credits = await creditLines(ctx, rentalIds);
   const batchOf = await chargeBatches(ctx);
   const live = credits
     .filter((c) => !voided.has(c.charge_id))

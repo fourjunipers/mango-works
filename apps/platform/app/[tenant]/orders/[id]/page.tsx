@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { createClient } from "@mango/db/platform-server";
 import { BackLink } from "@/components/back-link";
 import { requireTab } from "@/lib/access";
-import { readOrderHistory, readOrderView } from "@/lib/order-data";
+import { readOrderHistory, readOrderLedger, readOrderView } from "@/lib/order-data";
 import { withLateHours } from "@/lib/late-hours-data";
 import { orderViewFrom } from "@/lib/order-view-read";
-import { depositSourcesOf, type LedgerRow } from "@/lib/order-page";
+import { depositSourcesOf } from "@/lib/order-page";
 import { OrderPageClient } from "./order-page-client";
 
 export async function generateMetadata({
@@ -53,18 +52,10 @@ export default async function OrderPage({
     );
   }
   const now = new Date();
-  const supabase = await createClient();
-  const [history, ledger] = await Promise.all([
+  const [history, rows] = await Promise.all([
     readOrderHistory(tenantId, id),
-    supabase
-      .from("payments")
-      .select("id, kind, amount, deposit_source_id, received_at")
-      .eq("tenant_id", tenantId)
-      .eq("order_id", id)
-      .in("kind", ["payment", "deposit_in", "deposit_out", "deposit_capture"]),
+    readOrderLedger(tenantId, id),
   ]);
-  if (ledger.error) throw ledger.error;
-  const rows = ledger.data as LedgerRow[];
   return (
     <OrderPageClient
       slug={slug}

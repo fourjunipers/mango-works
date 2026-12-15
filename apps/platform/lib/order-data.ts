@@ -4,6 +4,7 @@ import type { StoredCharge, StoredLine } from "@mango/booking/order-edits";
 import type { OtherOrderView, RentalStage } from "./order-view";
 import type { OrderViewRead } from "./order-view-read";
 import type { OverlapCandidate } from "./order-refusals";
+import type { LedgerRow } from "./order-page";
 
 /**
  * The order page's reads (Phase 3 stage 9), as the signed-in member: stage
@@ -169,6 +170,26 @@ export async function readStoredCharges(
         return line as StoredLine;
       }),
   }));
+}
+
+/**
+ * The order's payments and deposit rows the order page needs: payments for
+ * its list, deposits in and what was given back or kept, for what is left of
+ * each deposit (depositSourcesOf()).
+ */
+export async function readOrderLedger(
+  tenantId: string,
+  orderId: string,
+): Promise<LedgerRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("payments")
+    .select("id, kind, amount, deposit_source_id, received_at")
+    .eq("tenant_id", tenantId)
+    .eq("order_id", orderId)
+    .in("kind", ["payment", "deposit_in", "deposit_out", "deposit_capture"]);
+  if (error) throw error;
+  return data as LedgerRow[];
 }
 
 /** The shop's order settings a screen needs before any order exists. */

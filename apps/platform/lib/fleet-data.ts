@@ -69,6 +69,19 @@ export const getLocations = cache(async (tenantId: string) => {
   return data;
 });
 
+/** One location's closures, by first day (its page's Closures panel). */
+export async function getLocationClosures(tenantId: string, locationId: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("location_closures")
+    .select("id, start_date, end_date, note, repeats_yearly")
+    .eq("tenant_id", tenantId)
+    .eq("location_id", locationId)
+    .order("start_date");
+  if (error) throw error;
+  return data;
+}
+
 const unitColumns =
   "id, product_id, location_id, plate, plate_pending, frame_number, engine_number, colour, model_year, current_odometer_km, status, qr_token, notes, created_at, updated_at";
 
