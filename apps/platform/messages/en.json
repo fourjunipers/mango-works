@@ -2656,7 +2656,8 @@
       "withTax": "{amount} before VAT comes to {total} with VAT.",
       "lateHours": "Late {hours, plural, one {# hour} other {# hours}} at {hourly}/hour",
       "lateHoursCapped": "Late {hours, plural, one {# hour} other {# hours}}, charged as one day ({amount})",
-      "withinGrace": "Within the grace time: no late charge."
+      "withinGrace": "Within the grace time: no late charge.",
+      "discountKept": "Includes the booking’s discount ({percent}% off), as on an extension"
     },
     "extend": {
       "title": "Extend {name}",

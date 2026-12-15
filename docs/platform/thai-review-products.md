@@ -2379,7 +2379,7 @@ Twelve strings in `en.json` and `th.json`, for the order page's "Change late cha
 
 ## Charge rules CR4: the screens (8 Dec 2026)
 
-The plan's proposed lines above are now in `th.json`, as written there, except two: `OrderChanges.return.discountKept` is not built yet (see `docs/PROGRESS.md`, CR4), and `OrderView.history.lateFreeBooking` became `OrderActions.history.returnedLateFreeBooking` below, without `{who}`, because the History card already shows who did it under each line. `OrderView.chargeRules` is built as `OrderPage.chargeRules.line`, with the same words. `Settings.orders.times.grace` and `graceHelp` are gone (the grace moved to the Charge rules card). Words kept: เวลาผ่อนผัน (grace), ค่าคืนรถช้า (late charge), เวลารอ (wait), ไม่มารับรถ (no-show), ออเดอร์ (order).
+The plan's proposed lines above are now in `th.json`, as written there (`OrderChanges.return.discountKept` since issue 163; its row above stays for Korn's check), except one: `OrderView.history.lateFreeBooking` became `OrderActions.history.returnedLateFreeBooking` below, without `{who}`, because the History card already shows who did it under each line. `OrderView.chargeRules` is built as `OrderPage.chargeRules.line`, with the same words. `Settings.orders.times.grace` and `graceHelp` are gone (the grace moved to the Charge rules card). Words kept: เวลาผ่อนผัน (grace), ค่าคืนรถช้า (late charge), เวลารอ (wait), ไม่มารับรถ (no-show), ออเดอร์ (order).
 
 **New or changed in CR4, not in the plan's lines:**
 
