@@ -293,7 +293,7 @@ export function laterPeriodsOf(
  * C). `charges`: every charge that is not void and holds a line of the
  * rental starting at or after `from` (the end of the billed period the swap
  * falls in), closed or not, taken back or not: swap_rental_unit()'s own
- * set (20261228000100). `own`: the rental and its extras. `months`: each
+ * set (20261231000200). `own`: the rental and its extras. `months`: each
  * later month and the new bike's quote of it (periodChargeOf(): the vehicle
  * and the extras the month bills).
  *
