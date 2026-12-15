@@ -91,6 +91,11 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/security-audit.test.ts": 8,
   "tests/db/smoke-cancel-rental.test.ts": 1,
   "tests/db/sql-helpers.test.ts": 1,
+  // By hand (issue 126): new, so in no CI report yet; about 20 s locally.
+  "tests/db/swap-buffer.test.ts": 20,
+  // By hand (issue 143): new, so in no CI report yet; about 90 s locally
+  // with the old-function cases.
+  "tests/db/swap-later-months.test.ts": 90,
   "tests/db/swap-manual-price.test.ts": 3,
   "tests/db/tax-profile-in-use.test.ts": 3,
   "tests/db/team.test.ts": 2,
