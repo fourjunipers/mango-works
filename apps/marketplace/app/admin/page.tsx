@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SignOutButton } from "@/components/sign-out-button";
+import * as lists from "@/lib/admin-lists";
 import { catalogRequestQueue } from "@/lib/admin-queue";
 import { requireAdmin } from "@/lib/auth/session";
 import { catalogLabel } from "@/lib/catalog";
@@ -34,23 +35,9 @@ export default async function AdminPage() {
     { data: flaggedModels },
     { data: requests },
   ] = await Promise.all([
-    db
-      .from("shops")
-      .select("id, name, submitted_at")
-      .eq("status", "pending")
-      .order("submitted_at"),
-    db
-      .from("shops")
-      .select("id, name")
-      .eq("status", "live")
-      .eq("flagged_for_review", true),
-    db
-      .from("bike_models")
-      .select(
-        "id, shop:shops!inner (id, name, status), catalog:bike_catalog (make, model, year_from, year_to)",
-      )
-      .eq("flagged_for_review", true)
-      .eq("shop.status", "live"),
+    lists.pendingShops(db),
+    lists.flaggedShops(db),
+    lists.flaggedModels(db),
     catalogRequestQueue(db),
   ]);
 

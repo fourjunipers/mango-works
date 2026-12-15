@@ -89,3 +89,17 @@ export const packagePatterns = [
     message: "Packages can't use an app's @/ alias. Import from packages only.",
   },
 ];
+
+/**
+ * Every allPages() and keysetPages() call (`@mango/db/paged`) asks for the
+ * exact count on its select (issue 221, issue 229): it is how a page cut
+ * below 1,000 rows is told from the last one. The client's types cannot see
+ * the option, so this checks it. `no-restricted-syntax` entries: nextApp()
+ * sets them for every file of both apps, and an app block that sets
+ * `no-restricted-syntax` itself must spread them back in (flat config
+ * replaces a rule's options, it doesn't merge them).
+ */
+export const pagedReads = ["allPages", "keysetPages"].map((name) => ({
+  selector: `CallExpression[callee.name="${name}"]:not(:has(Property[key.name="count"][value.value="exact"]))`,
+  message: `${name}(): its read must ask for the total, select(columns, { count: "exact" }) (@mango/db/paged).`,
+}));

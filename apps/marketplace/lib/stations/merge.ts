@@ -1,3 +1,4 @@
+import { allPages } from "@mango/db/paged";
 import type { Db } from "@mango/db/types";
 import { planStationMerge, type ExistingStation, type OsmStation } from "./osm";
 
@@ -15,6 +16,44 @@ const point = (s: { lat: number; lng: number }) =>
   `SRID=4326;POINT(${s.lng} ${s.lat})`;
 
 /**
+ * Every station, switched off ones included, and each one's OpenStreetMap
+ * fields: what the merge plans against.
+ */
+export async function readStations(db: Db) {
+  // Every row of both, page by page (issue 229): read whole
+  // only up to the API's 1,000 rows, a station left out would look missing
+  // and the merge would plan it again.
+  try {
+    const [list, meta] = await Promise.all([
+      allPages(
+        (from, to) =>
+          db
+            .rpc("station_list", { p_include_inactive: true }, { count: "exact" })
+            // The function's own order (name_en), with the id last.
+            .order("name_en")
+            .order("id")
+            .range(from, to),
+        { key: (s) => s.id },
+      ),
+      allPages(
+        (from, to) =>
+          db
+            .from("stations")
+            .select("id, osm_id, osm_missing_since", { count: "exact" })
+            .order("id")
+            .range(from, to),
+        { key: (s) => s.id },
+      ),
+    ]);
+    return { list, meta };
+  } catch (e) {
+    throw new Error(
+      `Reading stations: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
  * Merge stations from OpenStreetMap into public.stations with a service-role
  * client (rules in lib/stations/osm.ts). Separate from the fetching so
  * tests/db/stations-refresh.test.ts can run it against the local database.
@@ -25,12 +64,7 @@ export async function mergeStations(
   now: Date,
 ): Promise<RefreshResult> {
   if (osm.length === 0) throw new Error("Overpass returned no stations");
-  const [{ data: list, error: e1 }, { data: meta, error: e2 }] =
-    await Promise.all([
-      db.rpc("station_list", { p_include_inactive: true }),
-      db.from("stations").select("id, osm_id, osm_missing_since"),
-    ]);
-  if (e1 || e2) throw new Error(`Reading stations: ${(e1 ?? e2)!.message}`);
+  const { list, meta } = await readStations(db);
   const byId = new Map((meta ?? []).map((m) => [m.id, m]));
   const existing: ExistingStation[] = (list ?? []).map((s) => ({
     id: s.id,

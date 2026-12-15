@@ -2,6 +2,7 @@ import Link from "next/link";
 import { setBoost, setShopSuspended } from "@/app/admin/actions";
 import { Button } from "@/components/ui/button";
 import { inputBase } from "@/components/form-kit";
+import { adminShops } from "@/lib/admin-lists";
 import { requireAdmin } from "@/lib/auth/session";
 import { createAdminClient } from "@mango/db/admin";
 import { formatBangkok } from "@mango/core/time";
@@ -10,12 +11,7 @@ const STATUS_ORDER = { pending: 0, live: 1, draft: 2, suspended: 3 } as const;
 
 export default async function AdminShopsPage() {
   await requireAdmin();
-  const { data: shops } = await createAdminClient()
-    .from("shops")
-    .select(
-      "id, name, status, boost_level, flagged_for_review, created_at, approved_at, bike_models (id)",
-    )
-    .order("name");
+  const { data: shops } = await adminShops(createAdminClient());
   const sorted = [...(shops ?? [])].sort(
     (a, b) =>
       STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||

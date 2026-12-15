@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/action-form";
+import { activeTaxProfileIds } from "@/lib/pricing-lookups";
 import { canPricing } from "@/lib/pricing-permissions";
 import {
   depositModes,
@@ -54,17 +55,14 @@ export async function savePricingSettings(
   const { slug, tenant, allowed, supabase } = await context(formData);
   if (!allowed) return notAllowed;
   const mode = field(formData, "depositMode") as DepositMode;
-  const { data: profiles, error: readError } = await supabase
-    .from("tax_profiles")
-    .select("id")
-    .eq("tenant_id", tenant.id)
-    .is("archived_at", null);
-  if (readError) return { errors: { form: "saveFailed" } };
+  const defaultTaxId = field(formData, "defaultTaxId");
+  const profiles = await activeTaxProfileIds(supabase, tenant.id, defaultTaxId);
+  if (!profiles) return { errors: { form: "saveFailed" } };
   const result = settingsPayload(
     {
       roundingStep: field(formData, "roundingStep"),
       taxInclusive: field(formData, "taxInclusive") !== "exclusive",
-      defaultTaxId: field(formData, "defaultTaxId"),
+      defaultTaxId,
       depositMode: depositModes.includes(mode) ? mode : "none",
       depositPercent: field(formData, "depositPercent"),
       depositAmount: field(formData, "depositAmount"),
@@ -74,7 +72,7 @@ export async function savePricingSettings(
       returningRentals: field(formData, "returningRentals"),
     },
     tenant.currency,
-    profiles.map((p) => p.id),
+    profiles,
   );
   if (!result.ok) return { errors: result.errors };
   const { error } = await supabase.rpc("save_pricing_settings", {
