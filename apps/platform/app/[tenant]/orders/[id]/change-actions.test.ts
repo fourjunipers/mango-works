@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   extension: vi.fn(),
   editReturn: vi.fn(),
   changeLate: vi.fn(),
+  addition: vi.fn(),
   reprice: vi.fn(),
   swap: vi.fn(),
   call: vi.fn(),
@@ -56,7 +57,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
     orderId: ORDER,
     timeZone: "Asia/Bangkok",
     now: new Date(),
-    read: { settings: { time_step_minutes: 60 } },
+    read: { settings: { time_step_minutes: 60 }, order: { status: "booked" } },
     rentals: [
       {
         id: RENTAL,
@@ -86,6 +87,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
   extensionFor: state.extension,
   editReturnFor: state.editReturn,
   changeLateFor: state.changeLate,
+  additionFor: state.addition,
   repriceBooking: state.reprice,
 }));
 
@@ -96,18 +98,22 @@ const HALF_PAST = "2026-12-07T03:30:00.000Z";
 // What the dialogs showed (issue 230): the default re-price's figures.
 const SHOWN = { total: 100, was: 90 };
 const SHOWN_COUPON = { total: 100, was: 90, applied: false };
+// What the other dialogs showed (issue 234), as the stand-in builders price.
+const SHOWN_EXTEND = { periods: [100], total: 100 };
+const SHOWN_RETURN = { amount: null, difference: null };
+const SHOWN_LATE = { current: 30000, amount: 15000, difference: null };
 
 const actions = await import("./change-actions");
 
 beforeEach(() => {
   state.extension.mockReset().mockResolvedValue({
     ok: true,
-    preview: { total: 100 },
+    preview: { periods: [{ start: HALF_PAST, end: HALF_PAST, total: 100 }], total: 100 },
     request: { ends_at: HALF_PAST },
   });
   state.editReturn.mockReset().mockResolvedValue({
     ok: true,
-    preview: { late: false },
+    preview: { late: false, amount: null, difference: null },
     request: { returned_at: HALF_PAST },
   });
   state.changeLate.mockReset().mockImplementation(async (_ctx, _rental, change) => ({
@@ -115,6 +121,13 @@ beforeEach(() => {
     preview: { current: 30000, max: 30000, amount: change ? change.amount : null, difference: null },
     request: change ? { was_amount: 30000, late_charge: {} } : null,
   }));
+  state.addition.mockReset().mockResolvedValue({
+    ok: true,
+    lines: [],
+    charge: { kind: "addition" },
+    total: 60000,
+    deposit: 100000,
+  });
   state.reprice.mockReset().mockResolvedValue({
     ok: true,
     repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft" },
@@ -125,7 +138,7 @@ beforeEach(() => {
 describe("the order page's changes after the shop changed its step (30 to 60 minutes)", () => {
   it("extend: previewed and sent to half past", async () => {
     expect(await actions.previewExtend("bsr", ORDER, RENTAL, HALF_PAST)).toMatchObject({ ok: true });
-    expect(await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST)).toEqual({ ok: true });
+    expect(await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, SHOWN_EXTEND)).toEqual({ ok: true });
     expect(state.extension).toHaveBeenLastCalledWith(expect.anything(), RENTAL, new Date(HALF_PAST));
     expect(state.call).toHaveBeenCalledWith(expect.anything(), "extend_rental", expect.anything());
   });
@@ -142,7 +155,7 @@ describe("the order page's changes after the shop changed its step (30 to 60 min
       await actions.previewEditReturn("bsr", ORDER, RENTAL, HALF_PAST, false),
     ).toMatchObject({ ok: true });
     expect(
-      await actions.editReturnTime("bsr", ORDER, RENTAL, HALF_PAST, "Came back then", null),
+      await actions.editReturnTime("bsr", ORDER, RENTAL, HALF_PAST, "Came back then", null, SHOWN_RETURN),
     ).toEqual({ ok: true });
     expect(state.call).toHaveBeenCalledWith(expect.anything(), "edit_return_time", expect.anything());
   });
@@ -161,7 +174,7 @@ describe("Change late charge", () => {
       preview: { amount: 15000 },
     });
     expect(state.call).not.toHaveBeenCalled();
-    expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, 15000, "  Agreed  ")).toEqual({ ok: true });
+    expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, 15000, "  Agreed  ", SHOWN_LATE)).toEqual({ ok: true });
     expect(state.changeLate).toHaveBeenLastCalledWith(expect.anything(), RENTAL, {
       amount: 15000,
       reason: "Agreed",
@@ -175,7 +188,7 @@ describe("Change late charge", () => {
 
   it("an amount that is no whole number of minor units, or below 0, is refused before anything is read", async () => {
     for (const amount of [-1, 1.5, Number.NaN])
-      expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, amount, "")).toMatchObject({ ok: false });
+      expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, amount, "", SHOWN_LATE)).toMatchObject({ ok: false });
     expect(await actions.previewChangeLate("bsr", ORDER, RENTAL, -1)).toMatchObject({ ok: false });
     expect(state.changeLate).not.toHaveBeenCalled();
     expect(state.call).not.toHaveBeenCalled();
@@ -183,7 +196,7 @@ describe("Change late charge", () => {
 
   it("the builder's refusal is answered in words and nothing is sent", async () => {
     state.changeLate.mockResolvedValue({ ok: false, reason: "price_too_high" });
-    expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, 99900, "")).toMatchObject({
+    expect(await actions.changeLateCharge("bsr", ORDER, RENTAL, 99900, "", SHOWN_LATE)).toMatchObject({
       ok: false,
       refusal: { reason: "price_too_high" },
     });
@@ -527,5 +540,172 @@ describe("issue 230: the figures an edit was shown with", () => {
     repriced({ total: 12345, pricedAs: "booked" });
     expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
+  });
+});
+
+// Issue 234: Extend, Add products, Edit return time and Change late charge
+// send back the figures their preview showed, as Change dates and the
+// coupon do (issue 230). Confirm prices again and refuses total_changed,
+// with nothing sent, when any of them differs to the minor unit; left out
+// or not that shape, invalid_request with nothing priced or sent.
+describe("issue 234: the figures the other edits were shown with", () => {
+  const ADDED = [{ productId: "00000000-0000-4000-8000-0000000000d1", quantity: 1, startsAt: "2026-12-07T03:00:00.000Z", endsAt: "2026-12-08T03:00:00.000Z" }];
+  const notSent = { ok: false, refusal: { reason: "total_changed" } };
+
+  it("extend: the figures shown are sent; a total or any period other than shown is total_changed, nothing sent", async () => {
+    state.extension.mockResolvedValue({
+      ok: true,
+      preview: {
+        periods: [
+          { start: HALF_PAST, end: HALF_PAST, total: 600000 },
+          { start: HALF_PAST, end: HALF_PAST, total: 600000 },
+        ],
+        total: 1200000,
+      },
+      request: { ends_at: HALF_PAST, was_ends_at: HALF_PAST },
+    });
+    for (const shown of [
+      { periods: [600000, 600000], total: 1320000 },
+      // The same total split another way.
+      { periods: [500000, 700000], total: 1200000 },
+      // One period shown, two priced.
+      { periods: [1200000], total: 1200000 },
+    ]) {
+      expect(await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, shown), JSON.stringify(shown)).toMatchObject(notSent);
+    }
+    expect(state.call).not.toHaveBeenCalled();
+    expect(
+      await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, { periods: [600000, 600000], total: 1200000 }),
+    ).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledWith(expect.anything(), "extend_rental", expect.anything());
+  });
+
+  it("add products: the total and the deposit shown are sent; either other than shown is total_changed, nothing sent", async () => {
+    for (const shown of [
+      { total: 70000, deposit: 100000 },
+      { total: 60000, deposit: 150000 },
+    ]) {
+      expect(await actions.addProducts("bsr", ORDER, ADDED, shown), JSON.stringify(shown)).toMatchObject(notSent);
+    }
+    expect(state.call).not.toHaveBeenCalled();
+    expect(await actions.addProducts("bsr", ORDER, ADDED, { total: 60000, deposit: 100000 })).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledWith(expect.anything(), "add_to_order", expect.anything());
+  });
+
+  it("edit the return time: the late charge and the difference shown (a credit below 0, none as null) are sent; either other is total_changed, nothing sent", async () => {
+    state.editReturn.mockResolvedValue({
+      ok: true,
+      preview: { late: true, amount: 20000, difference: -10000 },
+      request: { returned_at: HALF_PAST },
+    });
+    for (const shown of [
+      { amount: 30000, difference: -10000 },
+      { amount: 20000, difference: 0 },
+      { amount: 20000, difference: null },
+      { amount: null, difference: -10000 },
+    ]) {
+      expect(
+        await actions.editReturnTime("bsr", ORDER, RENTAL, HALF_PAST, "Came back then", null, shown),
+        JSON.stringify(shown),
+      ).toMatchObject(notSent);
+    }
+    expect(state.call).not.toHaveBeenCalled();
+    expect(
+      await actions.editReturnTime("bsr", ORDER, RENTAL, HALF_PAST, "Came back then", null, {
+        amount: 20000,
+        difference: -10000,
+      }),
+    ).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledWith(expect.anything(), "edit_return_time", expect.anything());
+  });
+
+  it("change the late charge: the current amount, the new amount and the difference shown are sent; any other is total_changed, nothing sent", async () => {
+    state.changeLate.mockResolvedValue({
+      ok: true,
+      preview: { current: 30000, max: 30000, amount: 20000, difference: -10000 },
+      request: { was_amount: 30000, late_charge: {} },
+    });
+    for (const shown of [
+      // Another member changed it meanwhile: it is no longer ฿300.
+      { current: 25000, amount: 20000, difference: -10000 },
+      { current: 30000, amount: 21400, difference: -10000 },
+      { current: 30000, amount: 20000, difference: -5000 },
+      { current: 30000, amount: 20000, difference: null },
+    ]) {
+      expect(
+        await actions.changeLateCharge("bsr", ORDER, RENTAL, 20000, "", shown),
+        JSON.stringify(shown),
+      ).toMatchObject(notSent);
+    }
+    expect(state.call).not.toHaveBeenCalled();
+    expect(
+      await actions.changeLateCharge("bsr", ORDER, RENTAL, 20000, "", {
+        current: 30000,
+        amount: 20000,
+        difference: -10000,
+      }),
+    ).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledWith(expect.anything(), "change_late_charge", expect.anything());
+  });
+
+  it("฿0 shown is a figure: an extension, an addition and a waiver at ฿0 are sent", async () => {
+    state.extension.mockResolvedValue({
+      ok: true,
+      preview: { periods: [{ start: HALF_PAST, end: HALF_PAST, total: 0 }], total: 0 },
+      request: { ends_at: HALF_PAST },
+    });
+    state.addition.mockResolvedValue({ ok: true, lines: [], charge: {}, total: 0, deposit: 0 });
+    state.changeLate.mockResolvedValue({
+      ok: true,
+      preview: { current: 30000, max: 30000, amount: 0, difference: null },
+      request: { was_amount: 30000, waive_reason: "Regular" },
+    });
+    expect(await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, { periods: [0], total: 0 })).toEqual({ ok: true });
+    expect(await actions.addProducts("bsr", ORDER, ADDED, { total: 0, deposit: 0 })).toEqual({ ok: true });
+    expect(
+      await actions.changeLateCharge("bsr", ORDER, RENTAL, 0, "Regular", { current: 30000, amount: 0, difference: null }),
+    ).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledTimes(3);
+  });
+
+  it("figures left out, not whole numbers, or below 0 where they can't be: invalid_request, nothing priced or sent", async () => {
+    for (const shown of [undefined, null, {}, { periods: [100] }, { periods: [100.5], total: 100 }, { periods: [-1], total: 100 }, { periods: 100, total: 100 }]) {
+      expect(await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, shown as never), JSON.stringify(shown)).toMatchObject({
+        ok: false,
+        refusal: { reason: "invalid_request" },
+      });
+    }
+    for (const shown of [undefined, { total: 60000 }, { total: 60000, deposit: -1 }, { total: "600", deposit: 0 }]) {
+      expect(await actions.addProducts("bsr", ORDER, ADDED, shown as never), JSON.stringify(shown)).toMatchObject({
+        ok: false,
+        refusal: { reason: "invalid_request" },
+      });
+    }
+    for (const shown of [undefined, {}, { amount: -1, difference: null }, { amount: 100, difference: 1.5 }, { amount: null }]) {
+      expect(
+        await actions.editReturnTime("bsr", ORDER, RENTAL, HALF_PAST, "Came back then", null, shown as never),
+        JSON.stringify(shown),
+      ).toMatchObject({ ok: false, refusal: { reason: "invalid_request" } });
+    }
+    for (const shown of [undefined, { current: 30000, amount: 15000 }, { current: -1, amount: 15000, difference: null }, { current: 30000, amount: null, difference: null }]) {
+      expect(
+        await actions.changeLateCharge("bsr", ORDER, RENTAL, 15000, "", shown as never),
+        JSON.stringify(shown),
+      ).toMatchObject({ ok: false, refusal: { reason: "invalid_request" } });
+    }
+    expect(state.extension).not.toHaveBeenCalled();
+    expect(state.addition).not.toHaveBeenCalled();
+    expect(state.editReturn).not.toHaveBeenCalled();
+    expect(state.changeLate).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("a builder's refusal comes first, as before: nothing compared or sent", async () => {
+    state.extension.mockResolvedValue({ ok: false, reason: "not_later" });
+    expect(await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, SHOWN_EXTEND)).toMatchObject({
+      ok: false,
+      refusal: { reason: "not_later" },
+    });
+    expect(state.call).not.toHaveBeenCalled();
   });
 });

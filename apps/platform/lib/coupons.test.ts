@@ -24,7 +24,8 @@ import {
   type CouponSaveDb,
 } from "./coupon-save";
 import { quoteInputFor, type PricingInputs } from "./pricing-inputs";
-import { bookAsStaff, reserveAsStaff, type StaffDb } from "./staff-booking";
+import { bookAsStaff, planStaffBooking, reserveAsStaff, type StaffDb } from "./staff-booking";
+import { pricedDraftOf, type PricedDraft } from "./new-order-draft";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const PLACE = "22222222-2222-4222-8222-222222222222";
@@ -841,5 +842,80 @@ describe("bookAsStaff(): the shop's charge rules changed before the save (review
     const answer = await bookAsStaff(s.db, TENANT, counter());
     expect(answer).toMatchObject({ ok: false, reason: "charge_rules_changed" });
     expect(s.called().filter((fn) => fn === "create_order")).toHaveLength(1);
+  });
+});
+
+// Issue 153: New order sends back the figures it showed (its PricedDraft),
+// and bookAsStaff() compares them with what it prices now, every field,
+// before create_order(): any difference is total_changed with nothing
+// sent. Without them (the database tests' bookings) it books as before.
+describe("bookAsStaff(): the figures New order showed (issue 153)", () => {
+  /** What New order showed for `booking`: its PricedDraft, priced as the screen prices it. */
+  async function shownFor(
+    booking: ReturnType<typeof counter>,
+    scene: Parameters<typeof staffDb>[0] = {},
+  ): Promise<PricedDraft> {
+    const planned = await planStaffBooking(staffDb(scene).db, TENANT, booking);
+    if (!planned.ok) throw new Error(planned.reason);
+    return pricedDraftOf(planned, booking);
+  }
+
+  it("the figures it prices now: create_order() is sent, once", async () => {
+    const booking = counter({ couponCode: "save200", customerId: CUSTOMER });
+    const shown = await shownFor(booking, { coupon: row() });
+    const s = staffDb({ coupon: row() });
+    expect(shown.total).toBe(40000);
+    const answer = await bookAsStaff(s.db, TENANT, { ...booking, shown });
+    expect(answer).toMatchObject({ ok: true });
+    expect(s.called().filter((fn) => fn === "create_order")).toHaveLength(1);
+  });
+
+  it("any figure other than shown, one at a time: total_changed, create_order() never called", async () => {
+    const booking = counter();
+    const shown = await shownFor(booking);
+    const changed: [string, PricedDraft][] = [
+      ["total", { ...shown, total: shown.total + 1 }],
+      ["net", { ...shown, net: shown.net + 1 }],
+      ["vat", { ...shown, vat: [{ rateBp: 700, amount: 1 }] }],
+      ["taxInclusive", { ...shown, taxInclusive: !shown.taxInclusive }],
+      ["deposit", { ...shown, deposit: shown.deposit + 1 }],
+      ["returning", { ...shown, returning: 1 }],
+      ["coupon", { ...shown, coupon: { applied: false, amount: 0 } }],
+      ["a line's amount", { ...shown, lines: [{ ...shown.lines[0], amount: shown.lines[0].amount + 1 }] }],
+      ["a line's list price", { ...shown, lines: [{ ...shown.lines[0], listPrice: shown.lines[0].listPrice + 1 }] }],
+      ["a line's discount", { ...shown, lines: [{ ...shown.lines[0], discount: 1 }] }],
+      ["a charge's total", { ...shown, charges: [{ ...shown.charges[0], total: shown.charges[0].total + 1 }] }],
+      ["a charge's kind", { ...shown, charges: [{ ...shown.charges[0], kind: "period" }] }],
+      ["a charge's due date", { ...shown, charges: [{ ...shown.charges[0], dueAt: now.toISOString() }] }],
+      ["a charge's line", { ...shown, charges: [{ ...shown.charges[0], line: 0 }] }],
+      ["a charge's month", { ...shown, charges: [{ ...shown.charges[0], month: 2 }] }],
+      ["a charge more", { ...shown, charges: [...shown.charges, shown.charges[0]] }],
+    ];
+    for (const [what, figures] of changed) {
+      const s = staffDb({});
+      expect(await bookAsStaff(s.db, TENANT, { ...booking, shown: figures }), what).toEqual({
+        ok: false,
+        reason: "total_changed",
+      });
+      expect(s.called(), what).not.toContain("create_order");
+    }
+  });
+
+  it("a price changed after the preview (the scooter ฿300 a day to ฿350): total_changed, nothing sent", async () => {
+    const booking = counter();
+    const shown = await shownFor(booking);
+    expect(shown.total).toBe(60000);
+    const s = staffDb({ pricing: pricing({}, "35000") });
+    expect(await bookAsStaff(s.db, TENANT, { ...booking, shown })).toEqual({
+      ok: false,
+      reason: "total_changed",
+    });
+    expect(s.called()).not.toContain("create_order");
+  });
+
+  it("without figures (the database tests' bookings): booked as before", async () => {
+    const s = staffDb({});
+    expect(await bookAsStaff(s.db, TENANT, counter())).toMatchObject({ ok: true });
+    expect(s.called().at(-1)).toBe("create_order");
   });
 });
