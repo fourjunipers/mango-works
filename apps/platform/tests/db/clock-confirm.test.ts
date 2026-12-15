@@ -34,7 +34,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { LeftoverChoice } from "@mango/core/rental-period";
 import {
   changeContext,
@@ -74,8 +74,16 @@ const DAY = 86_400_000;
 const thb = (baht: number) => baht * 100;
 
 let shop: TestTenant;
+/**
+ * A second shop, charging late hours by the hour, for R2 only: its rules
+ * are not the default, and on main a Return early or a Swap on such an
+ * order is refused charge_rules_changed (their snapshots carry no
+ * charge_rules), so the first shop keeps the default rules.
+ */
+let hourlyShop: TestTenant;
 type Member = "owner" | "staff";
-const db = (who: Member) => shop.members[who].db;
+let current: () => TestTenant = () => shop;
+const db = (who: Member) => current().members[who].db;
 
 function run(statement: string) {
   const done = sql(statement);
@@ -90,17 +98,31 @@ beforeAll(async () => {
     locale: "th-TH",
     timezone: "Asia/Bangkok",
   });
-  // No grace; staff may NOT edit a return time, so a return recorded at a
-  // P minutes back is shown to need no permission (the back-dating rule
-  // stays for a time staff pick).
-  run(`update platform.tenants set late_return_grace_minutes = 0, staff_can_edit_return_time = false,
-       staff_can_waive_late_charge = false where id = '${shop.id}';`);
-  run(`
-    insert into platform.pricing_settings (tenant_id, currency, deposit_mode, day_counting, late_hourly)
-    values ('${shop.id}', 'THB', 'none', 'periods_24h', true)
-    on conflict (tenant_id) do update set deposit_mode = 'none', day_counting = 'periods_24h', late_hourly = true;`);
-}, 120_000);
-afterAll(async () => deleteTenant(shop));
+  hourlyShop = await createTenant("clock-confirm-hourly", {
+    country: "TH",
+    currency: "THB",
+    locale: "th-TH",
+    timezone: "Asia/Bangkok",
+  });
+  for (const [tenant, hourly] of [
+    [shop, false],
+    [hourlyShop, true],
+  ] as const) {
+    // No grace; staff may NOT edit a return time, so a return recorded at a
+    // P minutes back is shown to need no permission (the back-dating rule
+    // stays for a time staff pick). The first shop's rules are the default.
+    run(`update platform.tenants set late_return_grace_minutes = 0, staff_can_edit_return_time = false,
+         staff_can_waive_late_charge = false where id = '${tenant.id}';`);
+    run(`
+      insert into platform.pricing_settings (tenant_id, currency, deposit_mode, day_counting, late_hourly)
+      values ('${tenant.id}', 'THB', 'none', 'periods_24h', ${hourly})
+      on conflict (tenant_id) do update set deposit_mode = 'none', day_counting = 'periods_24h', late_hourly = ${hourly};`);
+  }
+}, 180_000);
+afterAll(async () => {
+  await deleteTenant(shop);
+  await deleteTenant(hourlyShop);
+});
 
 // ------------------------------------------------------------------ the clock
 
@@ -138,7 +160,7 @@ const HOURLY: PriceSettings = {
 
 /** A vehicle of its own (one unit, no buffers), priced as asked. */
 async function bike(settings: PriceSettings) {
-  const own = await vehicle(shop, 1, { before: 0, after: 0 });
+  const own = await vehicle(current(), 1, { before: 0, after: 0 });
   const priced = await db("owner").rpc("save_product_pricing", {
     p_product_id: own.id,
     p_settings: settings as never,
@@ -148,10 +170,10 @@ async function bike(settings: PriceSettings) {
 }
 
 async function book(productId: string, start: Date, end: Date) {
-  const saved = await bookAsStaff(db("owner") as unknown as StaffDb, shop.id, {
+  const saved = await bookAsStaff(db("owner") as unknown as StaffDb, current().id, {
     channel: "walk_in",
-    locationId: shop.locationId,
-    customerId: await customer(shop),
+    locationId: current().locationId,
+    customerId: await customer(current()),
     lines: [{ productId, quantity: 1, start, end }],
     idempotencyKey: randomUUID(),
   });
@@ -175,14 +197,14 @@ async function out(productId: string, start: Date, end: Date): Promise<Out> {
 type Answer = { ok: boolean; reason?: string } & Record<string, unknown>;
 
 async function call(fn: string, args: Record<string, unknown>, who: Member = "staff"): Promise<Answer> {
-  const { data, error } = await db(who).rpc(fn as never, { p_tenant_id: shop.id, ...args } as never);
+  const { data, error } = await db(who).rpc(fn as never, { p_tenant_id: current().id, ...args } as never);
   if (error) throw new Error(`${fn}: ${error.code} ${error.message}`);
   return data as unknown as Answer;
 }
 
 /** The same call, answering a raised error by its code and message. */
 async function callRaw(fn: string, args: Record<string, unknown>, who: Member = "staff") {
-  const { data, error } = await db(who).rpc(fn as never, { p_tenant_id: shop.id, ...args } as never);
+  const { data, error } = await db(who).rpc(fn as never, { p_tenant_id: current().id, ...args } as never);
   return error ? { error: `${error.code} ${error.message}` } : { data: data as unknown as Answer };
 }
 
@@ -195,7 +217,7 @@ const send =
   };
 
 async function ctxOf(orderId: string, who: Member = "staff"): Promise<ChangeContext> {
-  const ctx = await changeContext(db(who) as never, shop.id, orderId);
+  const ctx = await changeContext(db(who) as never, current().id, orderId);
   if (!("db" in ctx)) throw new Error(`context: ${JSON.stringify(ctx)}`);
   return ctx;
 }
@@ -387,7 +409,11 @@ describe("Return: Confirm saves the late charge shown at P and records the retur
     expect(returnedAt(o.rentalId)).toEqual(P);
   });
 
-  it("R2: ฿50 an hour late, an hour boundary (60 minutes late, at T − 1 minute) between P and Confirm: shown ฿50, ฿50 saved, returned at P (Confirm's own time: ฿100)", async () => {
+  it("R2: ฿50 an hour late (a shop charging late hours by the hour), an hour boundary (60 minutes late, at T − 1 minute) between P and Confirm: shown ฿50, ฿50 saved, returned at P (Confirm's own time: ฿100)", async () => {
+    current = () => hourlyShop;
+    onTestFinished(() => {
+      current = () => shop;
+    });
     const T = dbNow();
     const end = new Date(T.getTime() - 61 * MIN);
     const o = await out((await bike(HOURLY)).id, new Date(end.getTime() - 2 * DAY), end);
