@@ -11,10 +11,13 @@ import type { PricedDraft } from "./new-order-draft";
  * refused. Today's refusals are the same at Save (both run serverProblem()
  * and planStaffBooking()), so a refused price costs staff nothing.
  *
- * A price that got no answer (no_answer: none came back; server_error:
- * something broke on the way) says nothing about the draft, and the screen
- * prices again only when the draft changes: "Price again" asks for the same
- * draft once more (the next round). Save waits for that price.
+ * The screen prices again only when the draft changes, so every refused
+ * price offers "Price again" (Mark, 15 Dec 2026, issue 245 item 1): a
+ * price that got no answer (no_answer, server_error) or was refused for
+ * now (try_again: a pricing read timed out) says nothing about the draft,
+ * and a refusal such as cant_be_priced can go once the owner adds a price.
+ * It asks for the same draft once more (the next round) and never saves;
+ * Save waits for that price.
  */
 export type PriceAnswer =
   | { ok: true; priced: PricedDraft }
@@ -36,17 +39,9 @@ export function shownForSave(state: PriceShown, key: string): PricedDraft | null
   return state && state.key === key && state.answer.ok ? state.answer.priced : null;
 }
 
-/** The answers that say nothing about the draft: pricing again may answer. */
-const NO_ANSWER_REASONS = new Set(["no_answer", "server_error"]);
-
-/** The price for `key` got no answer: "Price again" is offered. */
+/** The price for `key` was refused, or got no answer: "Price again" is offered. */
 export function showsPriceAgain(state: PriceShown, key: string): boolean {
-  return (
-    state !== null &&
-    state.key === key &&
-    !state.answer.ok &&
-    NO_ANSWER_REASONS.has(state.answer.reason)
-  );
+  return state !== null && state.key === key && !state.answer.ok;
 }
 
 /**
