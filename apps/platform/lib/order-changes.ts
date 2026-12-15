@@ -116,6 +116,10 @@ import {
 
 const ZERO = BigInt(0);
 
+/** num ÷ den in basis points, rounded half up (as the early return's percentBp). */
+const basisPoints = (num: bigint, den: bigint) =>
+  Number((num * BigInt(10_000) + den / BigInt(2)) / den);
+
 export type RentalRow = {
   id: string;
   parent_rental_id: string | null;
@@ -436,6 +440,14 @@ export type LatePreview = {
    * hours at ฿50/hour", or capped at the day). Minor units, one unit.
    */
   hours?: { hours: number; hourly: number; capped: boolean; dayPrice: number };
+  /**
+   * The booking's discount the late charge includes on the vehicle's late
+   * line, in basis points (decision B; issue 163: the Return dialog says
+   * "Includes the booking's discount (10% off)"). Words only: the amount is
+   * `amount`, priced as before. Absent when nothing is carried, when staff
+   * typed their own amount, or when a manual swap's floor set the day's price.
+   */
+  discountBp?: number;
 };
 
 /**
@@ -467,6 +479,8 @@ type LatePriced =
       max: number;
       /** The vehicle line's hourly part-day, if it has one (LatePreview.hours). */
       hours: LatePreview["hours"] | null;
+      /** The discount carried onto the vehicle's late line (LatePreview.discountBp), or null. */
+      discountBp: number | null;
     }
   | BuildRefused;
 
@@ -631,6 +645,25 @@ async function priceLate(
       : null,
   };
 
+  // The discount the vehicle's late line carries, for the dialog's words
+  // (issue 163): the change in force (carry), else the last booked period's
+  // ratio, as carriedBy() took it. Not when a manual swap's floor moved the
+  // day's price (the percent would not be what came off). Words only.
+  let discountBp: number | null = null;
+  if (plain.lines[0]?.id === "0") {
+    const inForce = carry.get("0");
+    const last = ratios?.last ?? null;
+    if (inForce) {
+      discountBp = basisPoints(inForce.num, inForce.den);
+    } else if (last && last.priceBeforeDiscount > ZERO && last.charged < last.priceBeforeDiscount) {
+      const day = dayPrice(plain.lines[0]);
+      const carriedOff = laterDayOff(day, last);
+      if (carriedOff > ZERO && carriedOff === laterDayOff(day, last, floor))
+        discountBp = basisPoints(last.priceBeforeDiscount - last.charged, last.priceBeforeDiscount);
+    }
+    if (discountBp === 0) discountBp = null;
+  }
+
   // Nothing to pay already (a few hours billed nothing, a carried ratio
   // that rounds to 0, a free booking): no_late_charge whatever staff typed.
   if (computed === ZERO) {
@@ -641,13 +674,14 @@ async function priceLate(
       amount: 0,
       freeBooking: ratio !== undefined && ratio.num === ratio.den,
       waive: null,
+      discountBp: null,
       ...shown,
     };
   }
   if (override?.amount === 0) {
     const waive = override.reason.trim();
     if (!waive) return { ok: false, reason: "waive_reason_needed" };
-    return { ok: true, charge: null, amount: 0, freeBooking: false, waive, ...shown };
+    return { ok: true, charge: null, amount: 0, freeBooking: false, waive, discountBp: null, ...shown };
   }
   if (override && BigInt(override.amount) !== computed) {
     const asked = BigInt(override.amount);
@@ -665,7 +699,7 @@ async function priceLate(
         snapshotQuote(bare, snapshotContextFor(pricing, lines, { pricedAt: ctx.now })),
         (id) => Number(id),
       );
-      return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, ...shown };
+      return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, discountBp: null, ...shown };
     }
     const offs = spreadPriceChange(bases, base - asked);
     const changed: QuoteInput = {
@@ -692,7 +726,7 @@ async function priceLate(
       line.price_change_den = base.toString();
       if (reason) line.override_reason = reason;
     }
-    return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, ...shown };
+    return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, discountBp: null, ...shown };
   }
 
   const charge = lateChargeOf(
@@ -700,7 +734,7 @@ async function priceLate(
     (id) => Number(id),
   );
   markCarried(charge.lines as Record<string, unknown>[], kept.offs);
-  return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, ...shown };
+  return { ok: true, charge, amount: Number(charge.total), freeBooking: false, waive: null, discountBp, ...shown };
 }
 
 /**
@@ -733,6 +767,7 @@ export async function lateChargeFor(
   preview.amount = built.waive ? 0 : built.amount;
   if (built.freeBooking) preview.freeBooking = true;
   if (built.hours && !built.waive) preview.hours = built.hours;
+  if (built.discountBp !== null) preview.discountBp = built.discountBp;
   if (built.taxAdded) {
     preview.taxAdded = true;
     preview.beforeTax = built.beforeTax;

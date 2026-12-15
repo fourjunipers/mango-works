@@ -16,6 +16,7 @@ import {
   type HistoryEntry,
 } from "@/components/order/history-card";
 import { OrderPageView } from "@/components/order/order-page-view";
+import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
 import { OrderSheet } from "@/components/order/sheet";
 import type { ActionResult } from "@/lib/order-calls";
@@ -28,6 +29,7 @@ import { isOnlineChannel, type RefusalContext } from "@/lib/order-refusals";
 import { depositStatus, type OrderView, type OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
+import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import {
@@ -376,11 +378,14 @@ function Footer({
   onClose,
   confirm,
   disabled,
+  destructive,
 }: {
   pending: boolean;
   onClose: () => void;
   confirm: string;
   disabled?: boolean;
+  /** A confirm that has consequences said above it (issue 130). */
+  destructive?: boolean;
 }) {
   const t = useTranslations("OrderActions");
   return (
@@ -388,7 +393,12 @@ function Footer({
       <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose}>
         {t("back")}
       </Button>
-      <Button type="submit" className="h-11 sm:h-9" disabled={pending || disabled}>
+      <Button
+        type="submit"
+        variant={destructive ? "destructive" : "default"}
+        className="h-11 sm:h-9"
+        disabled={pending || disabled}
+      >
         {confirm}
       </Button>
     </div>
@@ -599,7 +609,7 @@ function MoneyDialog({
   payments: { id: string; amount: number; receivedAt: string }[];
   pending: boolean;
   onClose: () => void;
-  onConfirm: (money: Money & { paymentId?: string | null }) => void;
+  onConfirm: (money: Money & { paymentId?: string | null; owedAgain?: number }) => void;
 }) {
   const t = useTranslations("OrderActions.money");
   const title =
@@ -630,7 +640,7 @@ function MoneyForm({
   payments: { id: string; amount: number; receivedAt: string }[];
   pending: boolean;
   onClose: () => void;
-  onConfirm: (money: Money & { paymentId?: string | null }) => void;
+  onConfirm: (money: Money & { paymentId?: string | null; owedAgain?: number }) => void;
 }) {
   const t = useTranslations("OrderActions.money");
   const f = useOrderFormat(order.currency, order.timeZone);
@@ -643,17 +653,33 @@ function MoneyForm({
   const [key] = useState(() => crypto.randomUUID());
   const minor = parseMoney(amount, order.currency);
   const invalid = amount !== "" && (minor === null || minor <= 0);
+  // Issue 130: a refund above the credit makes the rest owed again. Said as
+  // the amount is typed; the first press then asks again, and only a second
+  // press of that figure sends it. Another amount (or a credit the page
+  // read again) is another figure, so it asks again.
+  const owed =
+    kind === "refund" && minor ? refundOwedAgain(minor, order.payments.credit) : 0;
+  const [askedOwed, setAskedOwed] = useState<number | null>(null);
+  const step = refundStep(owed, askedOwed);
+  const confirming = step === "confirm";
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         if (!minor || minor <= 0) return;
+        if (step === "warn") {
+          setAskedOwed(owed);
+          return;
+        }
         onConfirm({
           amount: minor,
           method,
           note: note.trim() || null,
           idempotencyKey: key,
           paymentId: paymentId || null,
+          // The server refuses (credit_changed) a refund that would take
+          // more off paid charges than this: 0 when nothing was warned of.
+          ...(kind === "refund" ? { owedAgain: owed } : {}),
         });
       }}
     >
@@ -673,6 +699,12 @@ function MoneyForm({
         value={amount}
         onChange={setAmount}
         invalid={invalid}
+      />
+      <RefundOwedWarning
+        owed={owed}
+        confirming={confirming}
+        currency={order.currency}
+        timeZone={order.timeZone}
       />
       <MethodField value={method} onChange={setMethod} />
       {kind === "refund" && payments.length > 0 && (
@@ -710,7 +742,14 @@ function MoneyForm({
       <Footer
         pending={pending}
         onClose={onClose}
-        confirm={kind === "refund" ? t("refundConfirm") : t("record")}
+        confirm={
+          confirming
+            ? t("refundOwedConfirm", { amount: f.money(owed) })
+            : kind === "refund"
+              ? t("refundConfirm")
+              : t("record")
+        }
+        destructive={confirming}
         disabled={!minor || minor <= 0}
       />
     </form>

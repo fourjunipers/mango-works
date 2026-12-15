@@ -66,6 +66,7 @@ import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
 import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
+import { LateDiscountWords } from "./late-discount-words";
 import { RefusalMessage } from "./refusal";
 import { OrderSheet } from "./sheet";
 
@@ -557,6 +558,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
                 <>
                   <Row label={t("return.lateCharge")} value={p.f.money(late.amount)} strong />
                   <LateHoursWords hours={late.hours} money={p.f.money} />
+                  <LateDiscountWords percentBp={late.discountBp} />
                 </>
               )
             )}
