@@ -77,6 +77,7 @@ import {
   nowSent,
   repricedSet,
   lastBookedFirst,
+  lateDiscountBp,
   laterDayOff,
   laterDayRatioOf,
   laterDayRecord,
@@ -117,10 +118,6 @@ import {
  */
 
 const ZERO = BigInt(0);
-
-/** num ÷ den in basis points, rounded half up (as the early return's percentBp). */
-const basisPoints = (num: bigint, den: bigint) =>
-  Number((num * BigInt(10_000) + den / BigInt(2)) / den);
 
 export type RentalRow = {
   id: string;
@@ -637,7 +634,12 @@ async function priceLate(
     const kept = carryOnto(input, changes);
     const quoted = priced(kept.input);
     if (!quoted.ok) return quoted;
-    return { ok: true as const, kept, total: quoted.lines.reduce((sum, l) => sum + l.amount, ZERO) };
+    return {
+      ok: true as const,
+      kept,
+      total: quoted.lines.reduce((sum, l) => sum + l.amount, ZERO),
+      vehicle: quoted.lines.find((l) => l.id === "0")?.amount ?? null,
+    };
   };
   const carried = await carriedBy(carry);
   if (!carried.ok) return carried;
@@ -674,18 +676,14 @@ async function priceLate(
   // ratio, as carriedBy() took it. Not when a manual swap's floor moved the
   // day's price (the percent would not be what came off). Words only.
   let discountBp: number | null = null;
-  if (plain.lines[0]?.id === "0") {
-    const inForce = carry.get("0");
-    const last = ratios?.last ?? null;
-    if (inForce) {
-      discountBp = basisPoints(inForce.num, inForce.den);
-    } else if (last && last.priceBeforeDiscount > ZERO && last.charged < last.priceBeforeDiscount) {
-      const day = dayPrice(plain.lines[0]);
-      const carriedOff = laterDayOff(day, last);
-      if (carriedOff > ZERO && carriedOff === laterDayOff(day, last, floor))
-        discountBp = basisPoints(last.priceBeforeDiscount - last.charged, last.priceBeforeDiscount);
-    }
-    if (discountBp === 0) discountBp = null;
+  if (plain.lines[0]?.id === "0" && carried.vehicle !== null) {
+    discountBp = lateDiscountBp({
+      inForce: carry.get("0") ?? null,
+      last: ratios?.last ?? null,
+      day: dayPrice(plain.lines[0]),
+      floor,
+      lineOff: plain.lines[0].amount - carried.vehicle,
+    });
   }
 
   // Nothing to pay already (a few hours billed nothing, a carried ratio
