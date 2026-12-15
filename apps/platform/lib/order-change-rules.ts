@@ -766,6 +766,10 @@ export function returnLateOverride(input: {
  * The Return dialog's "Waive the late charge", as its Confirm counts it:
  * whether the waiver applies (nothing to pay: none to waive), the reason
  * sent with it (null: none), and whether Confirm waits for that reason.
+ * It applies only while the preview is late with something to pay (Mark,
+ * 15 Dec 2026, issue 253): a time picked before the booked end hides the
+ * box, so its tick and reason stay in the form but neither hold Confirm
+ * nor are sent, and back at a late time they apply again.
  */
 export function returnWaiver(input: {
   late: { late: boolean; amount: number | null } | undefined;
@@ -773,6 +777,6 @@ export function returnWaiver(input: {
   waive: boolean;
   why: string;
 }): { waiving: boolean; reason: string | null; needsReason: boolean } {
-  const waiving = input.waive && !input.nothingToPay;
+  const waiving = input.late?.late === true && input.waive && !input.nothingToPay;
   return { waiving, reason: waiving ? input.why : null, needsReason: waiving && input.why.trim() === "" };
 }
