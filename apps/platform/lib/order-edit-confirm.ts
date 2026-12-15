@@ -30,9 +30,12 @@ import type { RefusalAnswer } from "./order-refusals";
  * `sent: false`: refused here, nothing sent: a builder's refusal; the
  * status it was shown under has changed (status_changed, issue 133); or,
  * checked after that, the figures shown are not what Confirm prices now
- * (total_changed, issue 230), to the minor unit: a price, a season rule, a
- * coupon or a setting changed between the preview and Confirm. The dialog
- * previews again and shows the new figures; the next Confirm is staff's.
+ * (total_changed, issues 230 and 234), to the minor unit: a price, a season
+ * rule, a coupon, a setting, or a second change to the same charge, between
+ * the preview and Confirm. The dialog previews again and shows the new
+ * figures; the next Confirm is staff's. These edits price fixed inputs (a
+ * time staff picked, an end, products, an amount typed): only such a change
+ * moves a figure, never the clock.
  *
  * The database prices nothing (it stores what is sent), so a price changed
  * after this re-price leaves the stored total the one shown, priced on
@@ -156,9 +159,17 @@ export async function confirmExtend(
   shown: ShownExtend,
   send: ConfirmSend,
 ): Promise<Confirmed & { request?: { ends_at: string; was_ends_at: string } }> {
-  void shown;
   const built = await extensionFor(ctx, rentalId, end);
   if (!built.ok) return { sent: false, answer: built };
+  // Each added period and the total, as shown (a period's split moves
+  // even where the total stays).
+  const { periods, total } = built.preview;
+  if (
+    total !== shown.total ||
+    periods.length !== shown.periods.length ||
+    periods.some((p, i) => p.total !== shown.periods[i])
+  )
+    return notSent("total_changed");
   const answer = await send("extend_rental", {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
@@ -180,9 +191,10 @@ export async function confirmAdd(
   shown: ShownAdd,
   send: ConfirmSend,
 ): Promise<Confirmed & { lines?: Record<string, unknown>[] }> {
-  void shown;
   const built = await additionFor(ctx, place, added);
   if (!built.ok) return { sent: false, answer: built };
+  if (built.total !== shown.total || built.deposit !== shown.deposit)
+    return notSent("total_changed");
   const booked = ctx.read.order.status === "booked";
   const answer = await send(booked ? "add_to_order" : "save_order", {
     p_tenant_id: ctx.tenantId,
@@ -203,9 +215,10 @@ export async function confirmEditReturn(
   shown: ShownEditReturn,
   send: ConfirmSend,
 ): Promise<Confirmed> {
-  void shown;
   const built = await editReturnFor(ctx, rentalId, at, reason, waiveReason, override);
   if (!built.ok) return { sent: false, answer: built };
+  if (built.preview.amount !== shown.amount || built.preview.difference !== shown.difference)
+    return notSent("total_changed");
   const answer = await send("edit_return_time", {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
@@ -223,10 +236,12 @@ export async function confirmChangeLate(
   shown: ShownLateChange,
   send: ConfirmSend,
 ): Promise<Confirmed> {
-  void shown;
   const built = await changeLateFor(ctx, rentalId, change);
   if (!built.ok) return { sent: false, answer: built };
   if (!built.request) return notSent("invalid_request");
+  const { current, amount, difference } = built.preview;
+  if (current !== shown.current || amount !== shown.amount || difference !== shown.difference)
+    return notSent("total_changed");
   const answer = await send("change_late_charge", {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
