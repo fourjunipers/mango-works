@@ -137,6 +137,10 @@ export const refusalReasons = [
   // (issue 230: a price, season rule, coupon or setting changed meanwhile;
   // checked by the app, nothing sent): the dialog previews again
   "total_changed",
+  // Swap, Return or Return early confirmed more than 30 minutes after its
+  // preview priced it (issue 234 R-B; the app checks by its clock, the
+  // database by its own): the dialog offers Price again
+  "stale_price",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",
@@ -155,6 +159,15 @@ export function isKnownRefusal(reason: string): reason is RefusalReason {
  */
 export function previewsAgain(reason: string): boolean {
   return reason === "status_changed" || reason === "total_changed";
+}
+
+/**
+ * A Confirm refused because its price was worked out too long ago
+ * (stale_price, issue 234 R-B): the dialog shows Price again beside the
+ * refusal's words, and prices for now only when staff press it.
+ */
+export function offersPriceAgain(reason: string): boolean {
+  return reason === "stale_price";
 }
 
 /**

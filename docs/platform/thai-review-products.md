@@ -2514,3 +2514,13 @@ One line in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026, D
 | Key | English | Thai |
 | --- | --- | --- |
 | `NewOrderForm.priceAgain` | Price again | คำนวณราคาอีกครั้ง |
+
+## Issue 234 part 2, rule R-B: Swap, Return and Return early priced at the clock (15 Dec 2026)
+
+Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026). The first is shown in the Return, Return early and Swap dialogs on the order page when Confirm comes more than 30 minutes after the dialog worked out its price: nothing is saved, and a "Price again" button (the existing `NewOrderForm.priceAgain`, คำนวณราคาอีกครั้ง) works it out for now. The Thai line names that button with exactly its own words. The other two are in the order's History under a return or a swap, when the time it was recorded at (the time the dialog priced it) is not the same minute as when Confirm was pressed. Words kept: คืนรถ (return) and เปลี่ยนรถ (swap), as in History's own event names. Claude's translation: for Korn's check. Doesn't block merge.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.stale_price` | This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm. | ราคานี้คำนวณไว้นานกว่า 30 นาทีแล้ว จึงอาจไม่เป็นปัจจุบัน ยังไม่มีการบันทึก โปรดกด "คำนวณราคาอีกครั้ง" เพื่อคำนวณราคา ณ เวลานี้ แล้วยืนยันอีกครั้ง |
+| `OrderActions.history.recordedReturn` | Returned at {time}, confirmed at {confirmed} | คืนรถเวลา {time} ยืนยันเวลา {confirmed} |
+| `OrderActions.history.recordedSwap` | Swapped at {time}, confirmed at {confirmed} | เปลี่ยนรถเวลา {time} ยืนยันเวลา {confirmed} |

@@ -942,12 +942,22 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
   it("figures left out or malformed: invalid_request, nothing priced or sent", () =>
     withClock(async () => {
       const P = at(NOW - MIN);
-      for (const shown of [undefined, {}, { ...SHOWN_BACK, amount: -1 }, { ...SHOWN_BACK, late: "no" }, { ...SHOWN_BACK, pricedAs: "held" }])
-        expect(await confirmReturn(P, shown), JSON.stringify(shown)).toMatchObject(refusedWith("invalid_request"));
-      for (const shown of [undefined, { ...SHOWN_EARLY, credit: 1.5 }, { ...SHOWN_EARLY, credit: -1 }, { pricedAs: "booked", credit: 0 }])
-        expect(await confirmEarly(P, shown), JSON.stringify(shown)).toMatchObject(refusedWith("invalid_request"));
-      for (const shown of [undefined, { ...SHOWN_SWAP, total: 1.5 }, { ...SHOWN_SWAP, laterMonths: -1 }, { ...SHOWN_SWAP, newCharged: undefined }])
-        expect(await confirmSwap(P, shown), JSON.stringify(shown)).toMatchObject(refusedWith("invalid_request"));
+      // Sent straight to the actions: the helpers' defaults would fill a figure left out.
+      for (const shown of [undefined, null, {}, { ...SHOWN_BACK, amount: -1 }, { ...SHOWN_BACK, late: "no" }, { ...SHOWN_BACK, pricedAs: "held" }])
+        expect(
+          await actions.returnRental("bsr", ORDER, RENTAL, "now", null, null, null, P, shown as never),
+          JSON.stringify(shown),
+        ).toMatchObject(refusedWith("invalid_request"));
+      for (const shown of [undefined, null, { ...SHOWN_EARLY, credit: 1.5 }, { ...SHOWN_EARLY, credit: -1 }, { pricedAs: "booked", credit: 0 }])
+        expect(
+          await actions.returnEarly("bsr", ORDER, RENTAL, "now", "credit", "recalculate", P, shown as never),
+          JSON.stringify(shown),
+        ).toMatchObject(refusedWith("invalid_request"));
+      for (const shown of [undefined, null, { ...SHOWN_SWAP, total: 1.5 }, { ...SHOWN_SWAP, laterMonths: -1 }, { ...SHOWN_SWAP, newCharged: undefined }])
+        expect(
+          await actions.swapRental("bsr", ORDER, RENTAL, choice, P, shown as never),
+          JSON.stringify(shown),
+        ).toMatchObject(refusedWith("invalid_request"));
       expect(state.late).not.toHaveBeenCalled();
       expect(state.early).not.toHaveBeenCalled();
       expect(state.swap).not.toHaveBeenCalled();

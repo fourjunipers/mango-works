@@ -611,17 +611,17 @@ describe("History: a return or a swap recorded at the time it was priced", () =>
     );
   it("a return at 14:00 confirmed at 14:25 says both, in English and Thai", () => {
     const en = line("return", { returned_at: "2026-12-15T14:00:00Z", late: false });
-    expect(en).toContain("Returned at 15 Dec 14:00, confirmed at 15 Dec 14:25");
+    expect(en).toContain("Returned at Dec 15, 14:00, confirmed at Dec 15, 14:25");
     expect(line("return_early", { returned_at: "2026-12-15T14:00:00Z" })).toContain(
-      "Returned at 15 Dec 14:00, confirmed at 15 Dec 14:25",
+      "Returned at Dec 15, 14:00, confirmed at Dec 15, 14:25",
     );
     const th = line("return", { returned_at: "2026-12-15T14:00:00Z", late: false }, "th");
     expect(th).toContain("คืนรถเวลา");
-    expect(th).toContain("ยืนยันเมื่อ");
+    expect(th).toContain("ยืนยันเวลา");
   });
   it("a swap at 14:00 confirmed at 14:25 says both", () => {
     expect(line("swap", { at: "2026-12-15T14:00:00Z" })).toContain(
-      "Swapped at 15 Dec 14:00, confirmed at 15 Dec 14:25",
+      "Swapped at Dec 15, 14:00, confirmed at Dec 15, 14:25",
     );
     expect(line("swap", { at: "2026-12-15T14:00:00Z" }, "th")).toContain("เปลี่ยนรถเวลา");
   });

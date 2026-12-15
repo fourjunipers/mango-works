@@ -40,6 +40,12 @@ describe("who sends return_rental, return_early and swap_rental_unit outside the
       .flatMap((top) => sources(join(ROOT, top)))
       .filter((file) => SENDS.test(withoutComments(readFileSync(file, "utf8"))))
       .map((file) => relative(ROOT, file).split(sep).join("/"));
-    expect(senders).toEqual(["apps/platform/lib/order-edit-confirm.ts"]);
+    expect(senders).toEqual([
+      "apps/platform/lib/order-edit-confirm.ts",
+      // Reviewed: the demo seed gives its rentals back with an empty request
+      // (return_rental, `{}`): nothing priced, the database records its own
+      // time. Not a staff screen; it never sends a price.
+      "apps/platform/scripts/seed.mts",
+    ]);
   });
 });

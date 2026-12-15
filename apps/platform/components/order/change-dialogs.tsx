@@ -56,6 +56,7 @@ import type { AssignOptions } from "@/lib/order-assign";
 import {
   confirmOnce,
   isOnlineChannel,
+  offersPriceAgain,
   type Overlap,
   type RefusalAnswer,
 } from "@/lib/order-refusals";
@@ -317,6 +318,31 @@ function usePreview<T>(
     : { value: null, refusal: null };
 }
 
+/**
+ * Issue 234 R-B: a Swap, Return or Return early confirmed more than 30
+ * minutes after its preview was priced is refused stale_price, nothing
+ * saved; this button prices it again for now (a new preview, a new P), and
+ * staff confirm the new figures themselves.
+ */
+function PriceAgain({ p, onPriceAgain }: { p: Inner; onPriceAgain: () => void }) {
+  const t = useTranslations("NewOrderForm");
+  if (!p.refusal || !offersPriceAgain(p.refusal.refusal.reason)) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="h-11 self-start sm:h-9"
+      data-testid="price-again"
+      onClick={() => {
+        p.setRefusal(null);
+        onPriceAgain();
+      }}
+    >
+      {t("priceAgain")}
+    </Button>
+  );
+}
+
 function PreviewRefusal({ p, order }: { p: { refusal: Refusal | null }; order: OrderView }) {
   return p.refusal ? (
     <RefusalMessage
@@ -474,23 +500,27 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   const t = useTranslations("OrderChanges");
   const ids = useId();
   const may = mayOf(p.read);
-  // Shown as now; sent as "now" until staff pick a time, so the server
-  // takes its own clock (never before a pickup made minutes ago, never
-  // ahead of the database's clock).
+  // Shown as now; sent as "now" until staff pick a time: the server prices
+  // it at its own clock less the margin (P, never before a pickup made
+  // minutes ago) and says P; Confirm sends P back and the return is
+  // recorded at P (issue 234 R-B).
   const [picked, setAt] = useState<string | null>(null);
   const at = picked ?? "now";
   const shownAt = picked ?? p.now.toISOString();
+  // A Confirm refused total_changed, status_changed or stale_price prices again.
+  const [round, setRound] = useState(0);
   const [waive, setWaive] = useState(false);
   const [why, setWhy] = useState("");
   // A time before now is a correction (migration 20261207000100): only a
   // member who may edit a return time picks one, with a reason.
   const [because, setBecause] = useState("");
   const backDated = picked !== null && Date.parse(picked) < p.now.getTime() - BACK_DATED_AFTER_MS;
-  const preview = usePreview<{ preview: LatePreview }>(
+  const preview = usePreview<{ preview: LatePreview; pricedAt: string; pricedAs: PricedAs }>(
     () => previewReturn(p.slug, p.order.id, p.rental.id, at),
-    [at],
+    [at, round],
   );
   const late = preview.value?.preview;
+  const pricedAt = preview.value?.pricedAt;
   // Late with the late time priced at 0 (a few hours booked are billed a
   // whole day): nothing to pay and nothing to waive (Mark, 3 Dec 2026).
   const nothingToPay = late?.late === true && late.amount === 0;
@@ -535,10 +565,14 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         </>
       ) : (
         <p className="text-sm" data-testid="return-now">
-          {t("return.now", { time: p.f.when(p.now.toISOString()) })}
+          {t("return.now", { time: p.f.when(pricedAt ?? p.now.toISOString()) })}
         </p>
       )}
-      <div data-testid="late-preview" className="rounded-lg border p-3 text-sm">
+      <div
+        data-testid="late-preview"
+        data-priced-at={pricedAt}
+        className="rounded-lg border p-3 text-sm"
+      >
         {!late ? (
           <span className="text-muted-foreground">{t("pricing")}</span>
         ) : late.late ? (
@@ -609,6 +643,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         </>
       )}
       <PreviewRefusal p={preview} order={p.order} />
+      <PriceAgain p={p} onPriceAgain={() => setRound((n) => n + 1)} />
       <Footer
         label={t("return.confirm")}
         busy={p.busy}
@@ -626,15 +661,29 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         testId="return-confirm"
         onBack={p.onClose}
         onConfirm={() =>
+          late &&
+          preview.value &&
           p.submit(() =>
-            returnRental(
-              p.slug,
-              p.order.id,
-              p.rental.id,
-              at,
-              waiving ? why : null,
-              backDated ? because : null,
-              override === "bad" ? null : override,
+            // Issue 234 R-B: P and the figures shown go back with Confirm.
+            confirmOnce(
+              () =>
+                returnRental(
+                  p.slug,
+                  p.order.id,
+                  p.rental.id,
+                  at,
+                  waiving ? why : null,
+                  backDated ? because : null,
+                  override === "bad" ? null : override,
+                  preview.value!.pricedAt,
+                  {
+                    pricedAs: preview.value!.pricedAs,
+                    late: late.late,
+                    amount: late.amount,
+                    freeBooking: late.freeBooking === true,
+                  },
+                ),
+              () => setRound((n) => n + 1),
             ),
           )
         }
@@ -762,9 +811,13 @@ function SwapBody(p: Inner & { rental: RentalView }) {
         repair,
       }
     : null;
-  const preview = usePreview<{ preview: SwapPreview }>(
+  // Issue 234 R-B: priced at P (the preview says it), confirmed with P and
+  // the figures shown; a Confirm refused total_changed, status_changed or
+  // stale_price prices again.
+  const [round, setRound] = useState(0);
+  const preview = usePreview<{ preview: SwapPreview; pricedAt: string; pricedAs: PricedAs }>(
     choice ? () => previewSwap(p.slug, p.order.id, p.rental.id, choice) : null,
-    [unitId, chosenOption, manual, chosenLeftover, repair],
+    [unitId, chosenOption, manual, chosenLeftover, repair, round],
   );
   const x = preview.value?.preview;
   // The last charged day (issue 174): the server's options (no "manual")
@@ -864,7 +917,11 @@ function SwapBody(p: Inner & { rental: RentalView }) {
         {t("swap.repair")}
       </label>
       {x && (
-        <div data-testid="swap-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+        <div
+          data-testid="swap-preview"
+          data-priced-at={preview.value?.pricedAt}
+          className="flex flex-col gap-1 rounded-lg border p-3"
+        >
           {x.samePrice && (
             // Decision 3: a bike of the same price only changes the vehicle.
             <p className="text-sm" data-testid="swap-same-price">
@@ -909,6 +966,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
         </div>
       )}
       <PreviewRefusal p={preview} order={p.order} />
+      <PriceAgain p={p} onPriceAgain={() => setRound((n) => n + 1)} />
       <Footer
         label={t("swap.confirm")}
         busy={p.busy}
@@ -919,7 +977,22 @@ function SwapBody(p: Inner & { rental: RentalView }) {
         testId="swap-confirm"
         onBack={p.onClose}
         onConfirm={() =>
-          sent && p.submit(() => swapRental(p.slug, p.order.id, p.rental.id, sent))
+          sent &&
+          x &&
+          preview.value &&
+          p.submit(() =>
+            confirmOnce(
+              () =>
+                swapRental(p.slug, p.order.id, p.rental.id, sent, preview.value!.pricedAt, {
+                  pricedAs: preview.value!.pricedAs,
+                  newCharged: x.newCharged,
+                  unusedCredit: x.unusedCredit,
+                  total: x.total,
+                  laterMonths: x.laterMonths,
+                }),
+              () => setRound((n) => n + 1),
+            ),
+          )
         }
       />
     </>
@@ -941,11 +1014,15 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
   const [leftover, setLeftover] = useState<LeftoverChoice | null>(null);
   const [special, setSpecial] = useState<SpecialChoice>({ kind: "recalculate" });
   const sentSpecial = sentChoiceOf(special, p.order.currency);
-  const preview = usePreview<{ preview: EarlyPreview }>(
+  // Issue 234 R-B: priced at P (the preview says it), confirmed with P and
+  // the figures shown; a Confirm refused total_changed, status_changed or
+  // stale_price prices again.
+  const [round, setRound] = useState(0);
+  const preview = usePreview<{ preview: EarlyPreview; pricedAt: string; pricedAs: PricedAs }>(
     sentSpecial === null
       ? null
       : () => previewReturnEarly(p.slug, p.order.id, p.rental.id, at, leftover, sentSpecial),
-    [at, leftover, JSON.stringify(sentSpecial)],
+    [at, leftover, JSON.stringify(sentSpecial), round],
   );
   const x = preview.value?.preview;
   const allowed = x ? leftoverChoices(x.options, may) : [];
@@ -986,7 +1063,11 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
           currency={p.order.currency}
         />
       )}
-      <div data-testid="early-preview" className="rounded-lg border p-3">
+      <div
+        data-testid="early-preview"
+        data-priced-at={preview.value?.pricedAt}
+        className="rounded-lg border p-3"
+      >
         {!x ? (
           <span className="text-sm text-muted-foreground">{t("pricing")}</span>
         ) : (
@@ -1002,6 +1083,7 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
         )}
       </div>
       <PreviewRefusal p={preview} order={p.order} />
+      <PriceAgain p={p} onPriceAgain={() => setRound((n) => n + 1)} />
       <Footer
         label={t("early.confirm")}
         busy={p.busy}
@@ -1011,8 +1093,27 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
         onConfirm={() =>
           chosen &&
           sentSpecial !== null &&
+          x &&
+          preview.value &&
           p.submit(() =>
-            returnEarly(p.slug, p.order.id, p.rental.id, at, chosen, sentSpecial),
+            confirmOnce(
+              () =>
+                returnEarly(
+                  p.slug,
+                  p.order.id,
+                  p.rental.id,
+                  at,
+                  chosen,
+                  sentSpecial,
+                  preview.value!.pricedAt,
+                  {
+                    pricedAs: preview.value!.pricedAs,
+                    credit: x.credit,
+                    difference: x.difference ?? null,
+                  },
+                ),
+              () => setRound((n) => n + 1),
+            ),
           )
         }
       />

@@ -2401,6 +2401,7 @@
       "status_changed": "This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again.",
       "status_changed_cancel": "The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again.",
       "total_changed": "The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again.",
+      "stale_price": "This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm.",
       "later_periods_needed": "The later months must be priced again. Reload and try again.",
       "no_later_periods": "There are no later months to price again.",
       "difference_needed": "Money was paid on the old charge: a difference is needed. Reload and try again.",
@@ -2570,7 +2571,9 @@
       "returnedLateNothingToPay": "Returned late, nothing to pay",
       "priceChangeKept": "Price change kept ({percent} off)",
       "returnedLateFreeBooking": "Returned late, no late charge: carried from the free booking",
-      "returnedLateWaived": "Returned late, late charge waived"
+      "returnedLateWaived": "Returned late, late charge waived",
+      "recordedReturn": "Returned at {time}, confirmed at {confirmed}",
+      "recordedSwap": "Swapped at {time}, confirmed at {confirmed}"
     }
   },
   "NewOrderForm": {

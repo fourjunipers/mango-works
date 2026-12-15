@@ -582,7 +582,8 @@ describe("the database checks P itself (it records the time): 30 minutes back, n
     const T = dbNow();
     const m = await (await requests(T)).back(new Date(T.getTime() - 29 * MIN - 30 * SEC));
     const before = written(m.o.orderId);
-    const { priced_at: _, ...picked } = m.request;
+    const picked = { ...m.request };
+    delete picked.priced_at;
     expect(await sendDirect({ ...m, request: picked })).toEqual({ data: { ok: false, reason: "back_dated_not_allowed" } });
     expect(written(m.o.orderId)).toBe(before);
   });
@@ -605,9 +606,17 @@ const MAIN: Record<string, { file: string; md5: string }> = {
   swap_rental_unit: { file: "20261231000200_platform_swap_later_months.sql", md5: "d19f0db4c7d4686085b0c2671637008f" },
 };
 
-/** Main's `create or replace function platform.<fn>(…)` statement, its comments left out. */
+/**
+ * Main's `create or replace function platform.<fn>(…)`, made
+ * `create function platform.<fn>_before_234(…)` (a test-only name, as
+ * swap-later-months.test.ts loads its prior function), its comments left
+ * out: the tests' SQL caller refuses a dollar-quoted body that reads as a
+ * call of one of the 14 price writers (packages/db/testing/sql-caller.mts),
+ * and two of these name one in a comment. Its body is checked to be the one
+ * this PR's migration replaces (its md5).
+ */
 function mainDefinition(fn: string): string {
-  const text = readFileSync(join(MIGRATIONS, MAIN[fn].file), "utf8");
+  const text = readFileSync(join(MIGRATIONS, MAIN[fn].file), "utf8").replace(/\r\n/g, "\n");
   const start = text.indexOf(`create or replace function platform.${fn}(`);
   const end = text.indexOf("\n$function$;", start) + "\n$function$;".length;
   const statement = text.slice(start, end);
@@ -616,8 +625,9 @@ function mainDefinition(fn: string): string {
     statement.lastIndexOf("$function$"),
   );
   expect(createHash("md5").update(body).digest("hex"), `${fn}: main's body`).toBe(MAIN[fn].md5);
-  // Comments mean nothing to the function; left out, no name in one reads as a call.
-  return statement.replace(/--[^\n]*/g, "");
+  return statement
+    .replace(/--[^\n]*/g, "")
+    .replace(`create or replace function platform.${fn}(`, `create function platform.${fn}_before_234(`);
 }
 
 describe("the reverse mix: this app against main's functions", () => {
@@ -628,22 +638,22 @@ describe("the reverse mix: this app against main's functions", () => {
     for (const m of [await made.back(P), await made.early(P), await made.swap(P)]) {
       const before = written(m.o.orderId);
       const claims = JSON.stringify({ sub: shop.members.staff.id, role: "authenticated" });
-      const json = JSON.stringify(m.request).replaceAll("'", "''");
       const done = sql(
         [
           "begin;",
-          `${mainDefinition(m.fn)}`,
+          mainDefinition(m.fn),
           `select set_config('request.jwt.claims', '${claims}', true);`,
-          "set local role authenticated;",
-          `select platform.${m.fn}('${shop.id}'::uuid, '${m.o.orderId}'::uuid, '${m.o.rentalId}'::uuid, '${json}'::jsonb);`,
+          `select platform.${m.fn}_before_234('${shop.id}', '${m.o.orderId}', '${m.o.rentalId}', $req$${JSON.stringify(m.request)}$req$::jsonb);`,
           "rollback;",
         ].join("\n"),
       );
       expect(done.failed, m.fn).toMatch(/ERROR:\s+invalid_request/);
       expect(written(m.o.orderId), m.fn).toBe(before);
-      // And the function as this migration leaves it is the one in force again.
+      // The function in force is no longer main's: this PR's migration replaced it.
       expect(
-        sqlValue(`select md5(prosrc) <> '${MAIN[m.fn].md5}' from pg_proc where oid = 'platform.${m.fn}(uuid,uuid,uuid,jsonb)'::regprocedure;`),
+        sqlValue(
+          `select md5(prosrc) <> '${MAIN[m.fn].md5}' from pg_proc where oid = 'platform.${m.fn}(uuid,uuid,uuid,jsonb)'::regprocedure;`,
+        ),
       ).toBe("t");
     }
   });
