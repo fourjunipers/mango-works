@@ -12,9 +12,10 @@ import {
  * New order's Save (Mark, 15 Dec 2026, issue 153, D5): Reserve, Hold and
  * Save as draft send the figures shown for THIS draft, and nothing when
  * there are none: while its price has not arrived, or when it was refused
- * or got no answer. A price that got no answer (no_answer, server_error)
- * offers "Price again", which prices the same draft again; Save waits for
- * that price and then sends its figures.
+ * or got no answer. Every refused price, no answer included, offers
+ * "Price again" (Mark, 15 Dec 2026, issue 245 item 1), which prices the
+ * same draft again and never saves; Save waits for that price and then
+ * sends its figures.
  */
 const priced = (total: number): PricedDraft => ({
   lines: [{ amount: total, listPrice: total, discount: 0 }],
@@ -56,14 +57,28 @@ describe("New order's Save waits for the price of the draft as it stands", () =>
     expect(send).toHaveBeenCalledExactlyOnceWith(priced(60000));
   });
 
-  it("a refused price (coupon_refused, cant_be_priced): no figures, no Price again (pricing again would refuse the same)", async () => {
+  it("a refused price (coupon_refused, cant_be_priced, off_step): no figures, and Price again is offered (issue 245 item 1: after every refusal; it only prices again)", async () => {
     const send = vi.fn();
     for (const reason of ["coupon_refused", "cant_be_priced", "off_step"]) {
       const state: PriceShown = { key: KEY, answer: { ok: false, reason } };
       expect(shownForSave(state, KEY), reason).toBeNull();
-      expect(showsPriceAgain(state, KEY), reason).toBe(false);
+      expect(showsPriceAgain(state, KEY), reason).toBe(true);
       expect(await saveWith(state, KEY, send), reason).toBe(false);
     }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("issue 245 item 1: a price refused try_again (a pricing read that timed out) offers Price again; a price shown, or one for another draft or round, does not", async () => {
+    const send = vi.fn();
+    const busy: PriceShown = { key: KEY, answer: { ok: false, reason: "try_again" } };
+    expect(shownForSave(busy, KEY)).toBeNull();
+    expect(showsPriceAgain(busy, KEY)).toBe(true);
+    expect(await saveWith(busy, KEY, send)).toBe(false);
+    // Price again is the next round: the refusal held is the old round's.
+    expect(showsPriceAgain(busy, priceKey(draft, 1))).toBe(false);
+    expect(showsPriceAgain(busy, priceKey({ ...draft, couponCode: "SAVE" }, 0))).toBe(false);
+    expect(showsPriceAgain({ key: KEY, answer: { ok: true, priced: priced(60000) } }, KEY)).toBe(false);
+    expect(showsPriceAgain(null, KEY)).toBe(false);
     expect(send).not.toHaveBeenCalled();
   });
 
