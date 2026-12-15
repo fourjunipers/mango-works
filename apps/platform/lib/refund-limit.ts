@@ -18,3 +18,19 @@ export function refundOwedAgain(amount: number, credit: number): number {
   if (!Number.isSafeInteger(amount) || amount <= 0) return 0;
   return Math.max(0, amount - Math.max(0, credit));
 }
+
+/**
+ * The refund dialog's step (issue 130). `owed` is what the amount typed
+ * makes owed again (refundOwedAgain()); `asked` is the figure the first
+ * press asked about, or null. Nothing owed: the press sends. Owed and not
+ * asked about this very figure: warn, and the press only asks. Asked about
+ * it: the second press sends. A changed amount, or a credit the page read
+ * again, is another figure, so it warns again.
+ */
+export function refundStep(
+  owed: number,
+  asked: number | null,
+): "send" | "warn" | "confirm" {
+  if (owed <= 0) return "send";
+  return asked === owed ? "confirm" : "warn";
+}

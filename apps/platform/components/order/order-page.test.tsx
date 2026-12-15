@@ -659,8 +659,9 @@ describe("the refund that makes money owed again", () => {
         timeZone={thbOrder.timeZone}
       />,
     );
+    // text() writes every space as " ", the money's no-break space too.
     expect(text(asked)).toContain(
-      `This makes ${fmt(thbOrder).money(10000)} owed again.`,
+      text(`This makes ${fmt(thbOrder).money(10000)} owed again.`),
     );
     expect(asked).toContain('role="status"');
     expect(asked).not.toContain("text-destructive");
@@ -683,7 +684,9 @@ describe("the refund that makes money owed again", () => {
       "th",
     );
     expect(text(thai)).toContain(
-      `การคืนเงินนี้ทำให้มียอดค้างชำระอีก ${orderFormat("th", thbOrder.currency, thbOrder.timeZone).money(10000)}`,
+      text(
+        `การคืนเงินนี้ทำให้มียอดค้างชำระอีก ${orderFormat("th", thbOrder.currency, thbOrder.timeZone).money(10000)}`,
+      ),
     );
   });
 

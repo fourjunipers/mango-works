@@ -106,6 +106,10 @@ export const refusalReasons = [
   "chargeback_exceeds_payment",
   "write_off_not_kept",
   "credit_refunded",
+  // A refund that would take more off paid charges than the dialog warned
+  // of: the credit went down since the page was read (issue 130,
+  // 20261229000100)
+  "credit_changed",
   // An error the database raised, and an answer lost on the way
   "server_error",
   "no_answer",
@@ -198,7 +202,7 @@ export function refusalWords(
   const values: Record<string, string | number> = {};
   if (typeof answer.late_from === "string")
     values.time = format.time(answer.late_from);
-  for (const key of ["open", "left", "amount"] as const) {
+  for (const key of ["open", "left", "amount", "owed"] as const) {
     const v = answer[key];
     if (typeof v === "number" || (typeof v === "string" && /^-?\d+$/.test(v)))
       values[key] = format.money(Number(v));
