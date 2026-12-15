@@ -444,13 +444,34 @@ jobs:
         # from the runners), carry on with what the runner image already has.
         run: npx playwright install --with-deps chromium || npx playwright install chromium
         working-directory: apps/platform
+      # Two runs, so the tests that change a shop's settings never run beside
+      # the ones that book it (apps/platform/e2e/shop-projects.ts). Their
+      # reports are merged into the shard's one report below.
       - name: Playwright (phone and desktop, this shard's tests)
+        id: playwright
         if: matrix.part == 'Playwright'
         env:
-          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
+          PLAYWRIGHT_BLOB_OUTPUT_FILE: ${{ runner.temp }}/blob-report/main.zip
         run: >-
           npm run test:e2e -w @mango/platform --
-          --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,json
+          --project=phone --project=desktop
+          --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,blob
+      - name: Playwright, the shop-settings tests (one at a time, after the rest)
+        if: ${{ !cancelled() && matrix.part == 'Playwright' && steps.playwright.outcome != 'skipped' }}
+        env:
+          E2E_SKIP_BUILD: "1"
+          PLAYWRIGHT_BLOB_OUTPUT_FILE: ${{ runner.temp }}/blob-report/shop-settings.zip
+        run: >-
+          npm run test:e2e -w @mango/platform --
+          --project=phone-shop-settings --project=desktop-shop-settings --workers=1
+          --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,blob
+          --output=test-results/shop-settings
+      - name: One report from the two Playwright runs
+        if: ${{ !cancelled() && matrix.part == 'Playwright' && steps.playwright.outcome != 'skipped' }}
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
+        run: npx playwright merge-reports --reporter=json "${{ runner.temp }}/blob-report"
+        working-directory: apps/platform
       - name: This shard's counts (fails if it ran no test)
         if: ${{ !cancelled() }}
         run: >-
