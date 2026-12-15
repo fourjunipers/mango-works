@@ -14,8 +14,12 @@
  * - one order with one rental, 1,005 open charges (three to a second, so
  *   created_at ties), each with a period line and a credit line (two lines
  *   to a position, so position ties: 2,010 lines), on fixed days from
- *   1 February 2041, and 1,005 payments (three to a second).
+ *   1 February 2041, and 1,005 payments (three to a second);
+ * - two rentals of a vehicle each, booked through the API on fixed days in
+ *   2042, whose two period lines carry two tax rates (Fable's read of
+ *   PR 257).
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { countUnitUpcomingBookings } from "@/lib/fleet-data";
 import { readOrderLedger, readStoredCharges } from "@/lib/order-data";
@@ -25,11 +29,14 @@ import {
   changedLines,
   chargeBatches,
   creditLines,
+  earlyReturnFor,
+  extensionFor,
   periodLines,
   type ChangeContext,
 } from "@/lib/order-changes";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
-import { vehicle } from "./order-status";
+import { customer, vehicle } from "./order-status";
+import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -243,5 +250,155 @@ describe("an order with 1,005 charges and 2,010 lines (issue 229)", () => {
   it("billedLines and creditLines: all 1,005 of each", async () => {
     expect(await creditLines(ctx, [rental])).toHaveLength(N);
     expect(await billedLines(ctx, [rental])).toHaveLength(N);
+  });
+});
+
+// Fable's read of PR 257: billedLines() came back in id order, and ids are
+// random, so Return early took the "used_charged" credit's tax rate from
+// whichever of the rental's period lines had the lower id. Prices include
+// VAT; a bike at ฿300 a day is booked for 2 days with no VAT at a special
+// ฿400, the shop's tax profile becomes 7%, the rental is extended 2 days
+// (฿400 at 7%), and it comes back early with one extension day unused,
+// recalculated: the ฿600 credit set against "no VAT" (the booking's line,
+// the first in time) is more than that rate's base, and quote() refuses.
+// Set against 7% (the extension's line first) it was stored, with VAT on
+// the whole credit: wrong. Each rental is built twice, its booking line's id
+// the lower and then the higher.
+describe("Return early's credit: a rental's lines in time order, whatever their ids (Fable's read of PR 257)", () => {
+  const DAY = 86_400_000;
+  const thb = (baht: number) => baht * 100;
+  const owner = () => shop.members.owner.db;
+  /** 10:00 in Bangkok on fixed days in 2042, a week apart: no two overlap. */
+  const startOf = (k: number) => new Date(Date.parse("2042-03-10T03:00:00.000Z") + 7 * k * DAY);
+  let profile: string;
+  const rentals: { bookingFirst: boolean; orderId: string; rentalId: string; start: Date }[] = [];
+
+  async function rpc(fn: string, args: Record<string, unknown>) {
+    const { data, error } = await owner().rpc(fn as never, args as never);
+    if (error) throw new Error(`${fn}: ${error.message}`);
+    return data as unknown as { ok?: boolean } & Record<string, unknown>;
+  }
+  const settings = (values: Record<string, unknown>) =>
+    rpc("save_pricing_settings", { p_tenant_id: shop.id, p_settings: values });
+  async function ownCtx(orderId: string) {
+    const built = await changeContext(owner() as never, shop.id, orderId);
+    if ("ok" in built) throw new Error(`context: ${JSON.stringify(built)}`);
+    return built;
+  }
+
+  /**
+   * Booked for 2 days with no VAT at ฿400 (the owner's price), extended 2
+   * days at 7% while still booked, then out. Its booking line's id is then made the lower of
+   * the two (bookingFirst) or the higher.
+   */
+  async function rentalWithTwoRates(k: number, bookingFirst: boolean) {
+    const bike = await vehicle(shop, 1);
+    await rpc("save_product_pricing", {
+      p_product_id: bike.id,
+      p_settings: { pricing_method: "per_period", price_amount: thb(300), price_period: "day" },
+    });
+    await settings({ tax_inclusive: true, default_tax_profile_id: null });
+    const start = startOf(k);
+    const booked = await bookAsStaff(owner() as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: await customer(shop),
+      lines: [{ productId: bike.id, start, end: new Date(start.getTime() + 2 * DAY), quantity: 1 }],
+      priceChanges: [{ line: 0, amount: BigInt(thb(400)), reason: "" }],
+      idempotencyKey: randomUUID(),
+    });
+    if (!booked.ok) throw new Error(`book: ${JSON.stringify(booked)}`);
+    const orderId = booked.booking_id;
+    const rentalId = booked.lines[0].rental_ids[0];
+    await settings({ tax_inclusive: true, default_tax_profile_id: profile });
+    const ext = await extensionFor(await ownCtx(orderId), rentalId, new Date(start.getTime() + 4 * DAY));
+    if (!ext.ok) throw new Error(`extension: ${JSON.stringify(ext)}`);
+    expect(
+      await rpc("extend_rental", {
+        p_tenant_id: shop.id,
+        p_order_id: orderId,
+        p_rental_id: rentalId,
+        p_request: ext.request,
+      }),
+      "extend",
+    ).toMatchObject({ ok: true });
+    // Out, as pick_up() leaves it (its two updates): pick_up() refuses
+    // before the booked time (before_pickup_time), and these days are fixed.
+    run(`update platform.reservations set state = 'out' where rental_id = '${rentalId}';
+         update platform.rentals set picked_up_at = starts_at, picked_up_by = '${shop.members.owner.id}'
+          where id = '${rentalId}';`);
+    // The two period lines, in time order: ฿400 with no VAT, then ฿400 at 7%.
+    const lines = column(
+      `select id || ' ' || amount || ' ' || coalesce(tax_rate_bp, 0) from platform.order_lines
+        where rental_id = '${rentalId}' and kind = 'period' order by period_start`,
+    ).map((row) => row.split(" "));
+    expect(lines.map(([, amount, rate]) => [Number(amount), Number(rate)])).toEqual([
+      [thb(400), 0],
+      [thb(400), 700],
+    ]);
+    const tail = () => randomUUID().slice(8);
+    const [low, high] = [`00000000${tail()}`, `ffffffff${tail()}`];
+    const [booking, extension] = bookingFirst ? [low, high] : [high, low];
+    run(`update platform.order_lines set id = '${booking}' where id = '${lines[0][0]}';
+         update platform.order_lines set id = '${extension}' where id = '${lines[1][0]}';`);
+    return { bookingFirst, orderId, rentalId, start };
+  }
+
+  beforeAll(async () => {
+    profile = String(
+      await rpc("save_tax_profile", {
+        p_tenant_id: shop.id,
+        p_profile: { name: `VAT 7% ${randomUUID().slice(0, 6)}`, rate_bp: 700 },
+      }),
+    );
+    await settings({ deposit_mode: "none", coupons_enabled: false });
+    // The orders above were written by SQL with their own numbers: the
+    // shop's counter goes past them, as it would have.
+    run(`insert into platform.order_counters (tenant_id, next_number)
+           select '${shop.id}', max(number) + 1 from platform.orders where tenant_id = '${shop.id}'
+         on conflict (tenant_id) do update set next_number = excluded.next_number;`);
+    rentals.push(await rentalWithTwoRates(0, true), await rentalWithTwoRates(1, false));
+  }, 120_000);
+  afterAll(async () => {
+    await settings({ tax_inclusive: true, default_tax_profile_id: null });
+  });
+
+  it("billedLines(): the rental's period lines by period_start, whichever id is lower", async () => {
+    for (const r of rentals) {
+      const lines = (await billedLines(await ownCtx(r.orderId), [r.rentalId])).filter(
+        (l) => l.kind === "period",
+      );
+      expect(
+        lines.map((l) => [Date.parse(l.period_start!), l.tax_rate_bp ?? 0]),
+        `booking line's id ${r.bookingFirst ? "lower" : "higher"}`,
+      ).toEqual([
+        [r.start.getTime(), 0],
+        [r.start.getTime() + 2 * DAY, 700],
+      ]);
+    }
+  });
+
+  it("Return early, recalculated, one extension day unused: credit_exceeds_base, nothing stored, whichever id is lower", async () => {
+    for (const r of rentals) {
+      const before = column(
+        `select id || ' ' || status from platform.order_charges where order_id = '${r.orderId}' order by id`,
+      );
+      await expect(
+        earlyReturnFor(
+          await ownCtx(r.orderId),
+          r.rentalId,
+          new Date(r.start.getTime() + 3 * DAY),
+          "credit",
+          "recalculate",
+        ),
+        `booking line's id ${r.bookingFirst ? "lower" : "higher"}`,
+      ).rejects.toMatchObject({ code: "credit_exceeds_base" });
+      expect(
+        column(
+          `select id || ' ' || status from platform.order_charges where order_id = '${r.orderId}' order by id`,
+        ),
+      ).toEqual(before);
+      expect(one(`select state from platform.reservations where rental_id = '${r.rentalId}'`)).toBe("out");
+    }
   });
 });
