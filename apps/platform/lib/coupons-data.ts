@@ -3,7 +3,8 @@ import { createClient } from "@mango/db/platform-server";
 import type { CouponRecord } from "./coupon-form";
 import { readCouponsById, type CouponListDb } from "./coupons";
 import { exactAuditRows, type AuditRow } from "./history";
-import { allPages } from "@mango/db/paged";
+import { allPages, keysetPages } from "@mango/db/paged";
+import { byNameThenId } from "./row-order";
 import { atMostOne } from "@mango/db/rows";
 
 /**
@@ -15,32 +16,53 @@ import { atMostOne } from "@mango/db/rows";
  * Amounts are cast to text in the query, as coupon_inputs() sends them.
  */
 
+// A coupon's products are read on their own, never embedded: the API cuts
+// an embedded list at 1,000 too, with no error (issue 229).
 const couponColumns =
-  "id, code, name, currency, kind, percent_bp, amount::text, all_products, valid_from, valid_to, pickup_from, pickup_to, min_days, min_spend::text, max_uses, max_uses_per_customer, channels, with_returning_discount, with_season_discount, active, archived_at, coupon_products(product_id)";
+  "id, code, name, currency, kind, percent_bp, amount::text, all_products, valid_from, valid_to, pickup_from, pickup_to, min_days, min_spend::text, max_uses, max_uses_per_customer, channels, with_returning_discount, with_season_discount, active, archived_at";
 
-type Read = Omit<CouponRecord, "product_ids"> & {
-  coupon_products: { product_id: string }[];
-};
+type Read = Omit<CouponRecord, "product_ids">;
 
-const record = (row: Read): CouponRecord => {
-  const { coupon_products, ...rest } = row;
-  return {
-    ...rest,
-    product_ids: coupon_products.map((l) => l.product_id).sort(),
-  };
-};
+const record = (row: Read, productIds: string[]): CouponRecord => ({
+  ...row,
+  product_ids: [...productIds].sort(),
+});
 
-/** The shop's coupons: live ones by code, then the archived, newest first. */
+/**
+ * The shop's coupons: live ones by code, then the archived, newest first.
+ * Page by page, coupons and their products both (issue 229): a list to read,
+ * not to save from (each coupon's form reads it again, getCoupon()).
+ */
 export async function getCoupons(tenantId: string): Promise<CouponRecord[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("coupons")
-    .select(couponColumns)
-    .eq("tenant_id", tenantId)
-    .order("code")
-    .limit(1000);
-  if (error) throw error;
-  const rows = (data as unknown as Read[]).map(record);
+  const [coupons, links] = await Promise.all([
+    allPages(
+      (from, to) =>
+        supabase
+          .from("coupons")
+          .select(couponColumns, { count: "exact" })
+          .eq("tenant_id", tenantId)
+          .order("code")
+          .order("id")
+          .range(from, to),
+      { key: (c) => (c as unknown as Read).id },
+    ),
+    allPages(
+      (from, to) =>
+        supabase
+          .from("coupon_products")
+          .select("coupon_id, product_id", { count: "exact" })
+          .eq("tenant_id", tenantId)
+          .order("coupon_id")
+          .order("product_id")
+          .range(from, to),
+      { key: (l) => `${l.coupon_id}:${l.product_id}` },
+    ),
+  ]);
+  const productsOf = new Map<string, string[]>();
+  for (const link of links)
+    productsOf.set(link.coupon_id, [...(productsOf.get(link.coupon_id) ?? []), link.product_id]);
+  const rows = (coupons as unknown as Read[]).map((c) => record(c, productsOf.get(c.id) ?? []));
   const live = rows.filter((r) => r.archived_at === null);
   const archived = rows
     .filter((r) => r.archived_at !== null)
@@ -48,20 +70,42 @@ export async function getCoupons(tenantId: string): Promise<CouponRecord[]> {
   return [...live, ...archived];
 }
 
+/**
+ * One coupon with its products, for its form. The products are read by key,
+ * to the end (issue 229): the form saves them back, so a read that stopped
+ * early throws rather than saving fewer.
+ */
 export async function getCoupon(
   tenantId: string,
   id: string,
 ): Promise<CouponRecord | null> {
   const supabase = await createClient();
-  const { data, error } = await atMostOne(
-    supabase
-      .from("coupons")
-      .select(couponColumns)
-      .eq("tenant_id", tenantId)
-      .eq("id", id),
-  );
+  const [{ data, error }, links] = await Promise.all([
+    atMostOne(
+      supabase
+        .from("coupons")
+        .select(couponColumns)
+        .eq("tenant_id", tenantId)
+        .eq("id", id),
+    ),
+    keysetPages((after, size) => {
+      const page = supabase
+        .from("coupon_products")
+        .select("id:product_id", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .eq("coupon_id", id)
+        .order("product_id")
+        .limit(size);
+      return after === null ? page : page.gt("product_id", after);
+    }),
+  ]);
   if (error) throw error;
-  return data ? record(data as unknown as Read) : null;
+  return data
+    ? record(
+        data as unknown as Read,
+        links.map((l) => l.id),
+      )
+    : null;
 }
 
 /**
@@ -101,18 +145,24 @@ export async function getLiveCouponByCode(
   return data;
 }
 
-/** Products a coupon can be for, with their type, for the form and History. */
+/**
+ * Products a coupon can be for, with their type, for the form and History,
+ * by name. By key, to the end (issue 229): the form is drawn from it.
+ */
 export async function getCouponProducts(
   tenantId: string,
 ): Promise<{ id: string; name: string; type: string; retired: boolean }[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("products")
-    .select("id, name, type, retired_at")
-    .eq("tenant_id", tenantId)
-    .order("name");
-  if (error) throw error;
-  return data.map((p) => ({
+  const rows = await keysetPages((after, size) => {
+    const page = supabase
+      .from("products")
+      .select("id, name, type, retired_at", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .order("id")
+      .limit(size);
+    return after === null ? page : page.gt("id", after);
+  });
+  return rows.sort(byNameThenId).map((p) => ({
     id: p.id,
     name: p.name,
     type: p.type,

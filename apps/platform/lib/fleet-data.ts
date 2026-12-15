@@ -5,7 +5,8 @@ import type { RenewalKind } from "./fleet";
 import { catalogName } from "./fleet-import";
 import { exactAuditRows, type AuditRow } from "./history";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
-import { allPages } from "@mango/db/paged";
+import { allPages, keysetPages } from "@mango/db/paged";
+import { byNameThenId } from "./row-order";
 
 export { catalogName };
 
@@ -69,35 +70,54 @@ export const getLocations = cache(async (tenantId: string) => {
   return data;
 });
 
-/** One location's closures, by first day (its page's Closures panel). */
+/**
+ * One location's closures, by first day (its page's Closures panel), page by
+ * page: a place can have more than the API's 1,000 (issue 229).
+ */
 export async function getLocationClosures(tenantId: string, locationId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("location_closures")
-    .select("id, start_date, end_date, note, repeats_yearly")
-    .eq("tenant_id", tenantId)
-    .eq("location_id", locationId)
-    .order("start_date");
-  if (error) throw error;
-  return data;
+  return allPages(
+    (from, to) =>
+      supabase
+        .from("location_closures")
+        .select("id, start_date, end_date, note, repeats_yearly", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .eq("location_id", locationId)
+        .order("start_date")
+        .order("id")
+        .range(from, to),
+    { key: (c) => c.id },
+  );
 }
 
 const unitColumns =
   "id, product_id, location_id, plate, plate_pending, frame_number, engine_number, colour, model_year, current_odometer_km, status, qr_token, notes, created_at, updated_at";
 
-/** Every model with its catalog entry and its units, by model name then plate. */
+/**
+ * Every model with its catalog entry and its units, by model name then plate.
+ *
+ * The models are read by key (issue 229): the new-unit form's model choices
+ * and a unit's move form, whose choice is sent to move_unit(), are drawn
+ * from this list, so a read that stopped early throws rather than offering
+ * part of the fleet. Sorted by name then id afterwards, as the database did.
+ */
 export const getFleet = cache(async (tenantId: string) => {
   const supabase = await createClient();
   const [models, units, catalog] = await Promise.all([
-    supabase
-      .from("products")
-      .select(
-        "id, name, type, catalog_id, make, model, vehicle_type, categories, cc, transmission, bookable_online, catalog_rejected_at, catalog_approved_at, photos, retired_at, sort_position, product_listings(enabled)",
-      )
-      .eq("tenant_id", tenantId)
-      // Vehicles: general products are read by getGeneralProducts.
-      .eq("type", "vehicle")
-      .order("name"),
+    keysetPages((after, size) => {
+      const page = supabase
+        .from("products")
+        .select(
+          "id, name, type, catalog_id, make, model, vehicle_type, categories, cc, transmission, bookable_online, catalog_rejected_at, catalog_approved_at, photos, retired_at, sort_position, product_listings(enabled)",
+          { count: "exact" },
+        )
+        .eq("tenant_id", tenantId)
+        // Vehicles: general products are read by getGeneralProducts.
+        .eq("type", "vehicle")
+        .order("id")
+        .limit(size);
+      return after === null ? page : page.gt("id", after);
+    }).then((rows) => rows.sort(byNameThenId)),
     // Page by page: a shop can have more than the API's 1,000 rows of
     // units, and they would be cut without an error (issue 221).
     allPages(
@@ -115,8 +135,7 @@ export const getFleet = cache(async (tenantId: string) => {
     ),
     getCatalog(),
   ]);
-  if (models.error) throw models.error;
-  const vehicles = models.data.map(
+  const vehicles = models.map(
     ({ product_listings: listing, ...model }) => ({
       ...asVehicle(model),
       marketplace_listed: listingOf(listing).enabled,
@@ -134,12 +153,14 @@ export const getFleet = cache(async (tenantId: string) => {
         .filter((id): id is string => id !== null && !status.has(id)),
     ),
   ];
-  if (others.length > 0) {
+  // In slices of 200 ids, so a long list never makes an address too long
+  // (1,000 of them did: issue 229). One row per id, so never past 1,000.
+  for (let i = 0; i < others.length; i += 200) {
     const entries = await supabase
       .schema("public")
       .from("bike_catalog")
       .select("id, status")
-      .in("id", others);
+      .in("id", others.slice(i, i + 200));
     if (entries.error) throw entries.error;
     for (const entry of entries.data) status.set(entry.id, entry.status);
   }
@@ -545,11 +566,18 @@ export async function getProduct(tenantId: string, id: string) {
  */
 export const getProductStock = cache(async (tenantId: string) => {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("product_stock", {
-    p_tenant_id: tenantId,
-  });
-  if (error) throw error;
-  return data;
+  // Page by page (issue 229): one row per product and place, and a shop can
+  // have more than the API's 1,000. A product and place is one row (gear
+  // from its units, an item for sale from its movements), so it is the key.
+  return allPages(
+    (from, to) =>
+      supabase
+        .rpc("product_stock", { p_tenant_id: tenantId }, { count: "exact" })
+        .order("product_id")
+        .order("location_id")
+        .range(from, to),
+    { key: (line) => `${line.product_id}:${line.location_id}` },
+  );
 });
 
 const runningNow = () => {
@@ -636,16 +664,28 @@ export async function countUnitUpcomingBookings(
   unitId: string,
 ) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("unit_blocks")
-    .select("reservation:reservations!inner(booking_id, state)")
-    .eq("tenant_id", tenantId)
-    .eq("unit_id", unitId)
-    .in("kind", ["allocation", "hold"])
-    .in("reservation.state", ["held", "reserved", "out"])
-    .overlaps("period", `[${new Date().toISOString()},)`);
-  if (error) throw error;
-  return new Set(data.map((row) => row.reservation.booking_id)).size;
+  const now = `[${new Date().toISOString()},)`;
+  // By key, to the end (issue 229): the count is sent to move_unit() as the
+  // bookings the person was warned of, so a read that stopped early throws
+  // rather than giving a smaller number. Blocks, not bookings, are read (a
+  // booking can hold the unit twice): counted as distinct bookings here, as
+  // move_unit() counts them.
+  const blocks = await keysetPages((after, size) => {
+    const page = supabase
+      .from("unit_blocks")
+      .select("id, reservation:reservations!inner(booking_id, state)", {
+        count: "exact",
+      })
+      .eq("tenant_id", tenantId)
+      .eq("unit_id", unitId)
+      .in("kind", ["allocation", "hold"])
+      .in("reservation.state", ["held", "reserved", "out"])
+      .overlaps("period", now)
+      .order("id")
+      .limit(size);
+    return after === null ? page : page.gt("id", after);
+  });
+  return new Set(blocks.map((row) => row.reservation.booking_id)).size;
 }
 
 /**

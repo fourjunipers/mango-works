@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
-import { allPages } from "@mango/db/paged";
+import { allPages, keysetPages } from "@mango/db/paged";
+import { byNameThenId, compareKey, compareText } from "./row-order";
 import type { BookingRulesRead } from "./booking-rules";
 import { exactlyOne } from "@mango/db/rows";
 
@@ -15,6 +16,11 @@ import { exactlyOne } from "@mango/db/rows";
  * These are the stored values, blank where there is no rule of its own;
  * platform.booking_inputs() answers the rules in force for a booking, which
  * is a different question.
+ *
+ * The locations and vehicles are read by key, to the end (issue 229): Save
+ * builds the payload from this read (actions.ts), so a read that stopped
+ * early throws rather than saving part of the shop. Sorted afterwards as the
+ * database sorted them: the default location first, then by name.
  */
 export async function getBookingRules(
   tenantId: string,
@@ -29,28 +35,41 @@ export async function getBookingRules(
         )
         .eq("id", tenantId),
     ),
-    supabase
-      .from("locations")
-      .select(
-        "id, name, is_default, min_notice_hours, booking_cutoff_minutes, min_days_advance, min_days_walkin",
-      )
-      .eq("tenant_id", tenantId)
-      .order("is_default", { ascending: false })
-      .order("name"),
-    supabase
-      .from("products")
-      .select("id, name, min_days_advance, min_days_walkin")
-      .eq("tenant_id", tenantId)
-      .eq("type", "vehicle")
-      .is("retired_at", null)
-      .order("name"),
+    keysetPages((after, size) => {
+      const page = supabase
+        .from("locations")
+        .select(
+          "id, name, is_default, min_notice_hours, booking_cutoff_minutes, min_days_advance, min_days_walkin",
+          { count: "exact" },
+        )
+        .eq("tenant_id", tenantId)
+        .order("id")
+        .limit(size);
+      return after === null ? page : page.gt("id", after);
+    }).then((rows) =>
+      rows.sort(
+        (a, b) =>
+          Number(b.is_default) - Number(a.is_default) ||
+          compareText(a.name, b.name) ||
+          compareKey(a.id, b.id),
+      ),
+    ),
+    keysetPages((after, size) => {
+      const page = supabase
+        .from("products")
+        .select("id, name, min_days_advance, min_days_walkin", { count: "exact" })
+        .eq("tenant_id", tenantId)
+        .eq("type", "vehicle")
+        .is("retired_at", null)
+        .order("id")
+        .limit(size);
+      return after === null ? page : page.gt("id", after);
+    }).then((rows) => rows.sort(byNameThenId)),
   ]);
   if (shop.error) throw shop.error;
-  if (locations.error) throw locations.error;
-  if (vehicles.error) throw vehicles.error;
   return {
     shop: shop.data,
-    locations: locations.data.map((l) => ({
+    locations: locations.map((l) => ({
       id: l.id,
       name: l.name,
       min_notice_hours: l.min_notice_hours,
@@ -58,7 +77,7 @@ export async function getBookingRules(
       min_days_advance: l.min_days_advance,
       min_days_walkin: l.min_days_walkin,
     })),
-    vehicles: vehicles.data,
+    vehicles,
   };
 }
 

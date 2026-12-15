@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
-import { allPages } from "@mango/db/paged";
+import { allPages, keysetPages } from "@mango/db/paged";
+import { compareKey, compareText } from "./row-order";
 import type { AvailabilityRow, BookingInputs } from "./booking-inputs";
 
 /**
@@ -36,21 +37,35 @@ export async function getPriceCheckLocations(
   return data.map((l) => ({ id: l.id, name: l.name, timezone: l.timezone }));
 }
 
-/** Live vehicles, rental gear and services, A to Z (items for sale are sold, not rented). */
+/**
+ * Live vehicles, rental gear and services, A to Z (items for sale are sold,
+ * not rented). By key, to the end (issue 229): New order and an order's
+ * changes price from this list, so a read that stopped early throws rather
+ * than leaving products out. Sorted afterwards as the database sorted it:
+ * by type (vehicles, services, gear), then name.
+ */
 export async function getPriceCheckProducts(
   tenantId: string,
 ): Promise<PriceCheckProduct[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("products")
-    .select("id, name, type, vehicle_type, categories")
-    .eq("tenant_id", tenantId)
-    .in("type", ["vehicle", "gear", "service"])
-    .is("retired_at", null)
-    .order("type", { ascending: false })
-    .order("name");
-  if (error) throw error;
-  return data.map((p) => ({
+  const rows = await keysetPages((after, size) => {
+    const page = supabase
+      .from("products")
+      .select("id, name, type, vehicle_type, categories", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .in("type", ["vehicle", "gear", "service"])
+      .is("retired_at", null)
+      .order("id")
+      .limit(size);
+    return after === null ? page : page.gt("id", after);
+  });
+  rows.sort(
+    (a, b) =>
+      compareText(b.type, a.type) ||
+      compareText(a.name, b.name) ||
+      compareKey(a.id, b.id),
+  );
+  return rows.map((p) => ({
     id: p.id,
     name: p.name,
     type: p.type as PriceCheckProduct["type"],

@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
+import { allPages } from "@mango/db/paged";
 import { exactAuditRows, type AuditRowText } from "./history";
 import {
   chargeRulesHistory,
@@ -14,8 +15,6 @@ import {
  * managers). Nothing here writes.
  */
 
-const PAGE = 1000;
-
 /**
  * How many of the shop's products a late return charges the full day even
  * with hourly late charging on (countWithoutHourly()): every product's
@@ -24,27 +23,31 @@ const PAGE = 1000;
  */
 export async function getProductsWithoutHourly(tenantId: string): Promise<number> {
   const supabase = await createClient();
-  const rows: PricingRowForCount[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from("product_pricing")
-      .select("product_id, pricing_method, price_period, price_templates(hourly::text)")
-      .eq("tenant_id", tenantId)
-      .order("product_id")
-      .range(from, from + PAGE - 1);
-    if (error) throw error;
-    for (const row of data as unknown as {
+  // With the count on every page (issue 229): a page cut short is refused,
+  // not taken for the last one.
+  const data = await allPages(
+    (from, to) =>
+      supabase
+        .from("product_pricing")
+        .select("product_id, pricing_method, price_period, price_templates(hourly::text)", {
+          count: "exact",
+        })
+        .eq("tenant_id", tenantId)
+        .order("product_id")
+        .range(from, to),
+    { key: (row) => row.product_id },
+  );
+  const rows: PricingRowForCount[] = (
+    data as unknown as {
       pricing_method: string | null;
       price_period: string | null;
       price_templates: { hourly: string | null } | null;
-    }[])
-      rows.push({
-        pricing_method: row.pricing_method,
-        price_period: row.price_period,
-        hourly: row.price_templates?.hourly ?? null,
-      });
-    if (data.length < PAGE) break;
-  }
+    }[]
+  ).map((row) => ({
+    pricing_method: row.pricing_method,
+    price_period: row.price_period,
+    hourly: row.price_templates?.hourly ?? null,
+  }));
   return countWithoutHourly(rows);
 }
 
