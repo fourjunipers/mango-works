@@ -70,6 +70,13 @@ jobs:
       MW_STACK_REST_URL: http://127.0.0.1:55533
       MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
     steps:
+      - name: Move outgoing connections' ports above every port this job listens on
+        # Linux's default range (32768-60999) holds the Supabase ports, so one
+        # of the runner's own connections can already hold one (issues 269,
+        # 226). A connection opened before this step keeps its port.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
+          sysctl net.ipv4.ip_local_port_range
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -139,6 +146,13 @@ jobs:
       MW_STACK_PROXY_PORT: "3300"
       MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
     steps:
+      - name: Move outgoing connections' ports above every port this job listens on
+        # Linux's default range (32768-60999) holds the Supabase ports, so one
+        # of the runner's own connections can already hold one (issues 269,
+        # 226). A connection opened before this step keeps its port.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
+          sysctl net.ipv4.ip_local_port_range
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -180,6 +194,13 @@ jobs:
       MW_STACK_PROXY_PORT: "3300"
       MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
     steps:
+      - name: Move outgoing connections' ports above every port this job listens on
+        # Linux's default range (32768-60999) holds the Supabase ports, so one
+        # of the runner's own connections can already hold one (issues 269,
+        # 226). A connection opened before this step keeps its port.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
+          sysctl net.ipv4.ip_local_port_range
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -248,6 +269,13 @@ jobs:
       MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
       MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
     steps:
+      - name: Move outgoing connections' ports above every port this job listens on
+        # Linux's default range (32768-60999) holds the Supabase ports, so one
+        # of the runner's own connections can already hold one (issues 269,
+        # 226). A connection opened before this step keeps its port.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
+          sysctl net.ipv4.ip_local_port_range
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -326,6 +354,13 @@ jobs:
       MW_STACK_REST_ADMIN_URL: http://127.0.0.1:55535
       MIGRATE_LOCAL_DATABASE_URL: postgresql://postgres:stack-ci-${{ github.run_id }}@127.0.0.1:55532/postgres
     steps:
+      - name: Move outgoing connections' ports above every port this job listens on
+        # Linux's default range (32768-60999) holds the Supabase ports, so one
+        # of the runner's own connections can already hold one (issues 269,
+        # 226). A connection opened before this step keeps its port.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
+          sysctl net.ipv4.ip_local_port_range
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -377,12 +412,20 @@ jobs:
       # Throwaway password for this run's demo users.
       DEMO_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: Move outgoing connections' ports above every port this job listens on
+        # Linux's default range (32768-60999) holds the Supabase ports, so one
+        # of the runner's own connections can already hold one (issues 269,
+        # 226). A connection opened before this step keeps its port.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
+          sysctl net.ipv4.ip_local_port_range
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Reserve the local Supabase ports (supabase/config.toml)
-        # These ports sit inside the range Linux hands out to outgoing
+        # These ports sit inside Linux's default range for outgoing
         # connections, so another connection on the runner could already hold
         # one when Supabase binds it (7 Dec 2026: 54322 on PRs 147 and 154).
-        # Reserving keeps them out of that range; any value already set stays.
+        # The step above moves the range; reserving them too is a second
+        # guard. Any value already set stays.
         run: |
           current="$(sysctl -n net.ipv4.ip_local_reserved_ports)"
           sudo sysctl -w net.ipv4.ip_local_reserved_ports="${current:+$current,}54320-54324,54327,54329,8083"
@@ -539,12 +582,20 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Move outgoing connections' ports above every port this job listens on
+        # Linux's default range (32768-60999) holds the Supabase ports, so one
+        # of the runner's own connections can already hold one (issues 269,
+        # 226). A connection opened before this step keeps its port.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
+          sysctl net.ipv4.ip_local_port_range
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Reserve the local Supabase ports (supabase/config.toml)
-        # These ports sit inside the range Linux hands out to outgoing
+        # These ports sit inside Linux's default range for outgoing
         # connections, so another connection on the runner could already hold
         # one when Supabase binds it (7 Dec 2026: 54322 on PRs 147 and 154).
-        # Reserving keeps them out of that range; any value already set stays.
+        # The step above moves the range; reserving them too is a second
+        # guard. Any value already set stays.
         run: |
           current="$(sysctl -n net.ipv4.ip_local_reserved_ports)"
           sudo sysctl -w net.ipv4.ip_local_reserved_ports="${current:+$current,}54320-54324,54327,54329,8083"
