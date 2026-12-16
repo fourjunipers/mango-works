@@ -348,7 +348,7 @@ describe("Return early's credit: a rental's lines in time order, whatever their 
     profile = String(
       await rpc("save_tax_profile", {
         p_tenant_id: shop.id,
-        p_profile: { name: `VAT 7% ${randomUUID().slice(0, 6)}`, rate_bp: 700 },
+        p_profile: { name: `VAT 7% ${randomUUID()}`, rate_bp: 700 },
       }),
     );
     await settings({ deposit_mode: "none", coupons_enabled: false });

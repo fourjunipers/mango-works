@@ -118,7 +118,7 @@ async function giveHistory(user: TestUser) {
   const { error } = await user.db.rpc("create_general_product", {
     p_tenant_id: shop.id,
     p_type: "gear",
-    p_name: `Helmet ${tag} ${randomUUID().slice(0, 4)}`,
+    p_name: `Helmet ${tag} ${randomUUID()}`,
     p_track_units: false,
     p_quantities: [{ location_id: shop.locationId, quantity: 1 }],
   });
@@ -143,7 +143,7 @@ async function wipedUser(label: string): Promise<TestUser> {
 function shopWithInvite(label: string): { shopId: string; token: string } {
   const shopId = returned(`
     insert into public.shops (name, slug)
-    values ('${label} ${tag}', '${label}-${tag}-${randomUUID().slice(0, 4)}') returning id;
+    values ('${label} ${tag}', '${label}-${tag}-${randomUUID()}') returning id;
   `);
   const token = `invite-${randomUUID()}`;
   sqlValue(`
