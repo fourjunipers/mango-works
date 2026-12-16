@@ -15,7 +15,11 @@ import { planBookedCharges } from "@mango/core/booked-charges";
 import { rentalDays, type FullChargeRules } from "@mango/core/rental-days";
 import { rulesFromStored, storedRules, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { spreadPriceChange } from "@mango/core/price-change";
-import { couponDiscountId, returningCustomerDiscount } from "@mango/core/discounts";
+import {
+  couponDiscountId,
+  normalizeCouponCode,
+  returningCustomerDiscount,
+} from "@mango/core/discounts";
 import {
   quote,
   type Discount,
@@ -3010,17 +3014,19 @@ export async function repriceBooking(
   const was = current.reduce((s, c) => s + Number(c.total), 0);
   const returning = tookReturningDiscountAtBooking(stored);
 
-  // The order's coupon, its code, and its uses less this order's own.
-  let code: string | null = null;
-  if (change.couponCode !== undefined) code = change.couponCode;
-  else if (order?.coupon_id) {
+  // The order's coupon, its code, and its uses less this order's own. The
+  // order's own code is read on a swap too: entered again, it keeps the
+  // coupon on a tie (issue 278).
+  let ownCode: string | null = null;
+  if (order?.coupon_id) {
     const found = await readCouponsById(
       ctx.db as unknown as CouponListDb,
       ctx.tenantId,
       [order.coupon_id],
     );
-    code = found.get(order.coupon_id)?.coupon?.code ?? null;
+    ownCode = found.get(order.coupon_id)?.coupon?.code ?? null;
   }
+  const code = change.couponCode !== undefined ? change.couponCode : ownCode;
   const hadCoupon = Boolean(order?.coupon_id);
 
   if (priceable.length === 0) {
@@ -3150,52 +3156,6 @@ export async function repriceBooking(
       : planBookedCharges({ ...request, coupon: null });
   if (normal.outcome !== "planned")
     return { ok: false, reason: "cant_be_priced" };
-  // A tie on a draft: the returning discount won only because a coupon
-  // worth exactly the same loses a tie at booking. The order keeps its
-  // coupon (issue 243, Mark, 16 Dec 2026: on a change of dates or a
-  // cancel, nothing changes silently; the returning discount takes the
-  // coupon off only when it is strictly bigger). The totals compared are
-  // those the charges would be stored at.
-  // Also on a draft holding a payment, whatever the edit (Mark, 5 Dec 2026,
-  // issue 122, option b): the decision paid was the coupon's (the paid
-  // charges took no returning discount). The paid charge keeps its
-  // snapshot and an unchanged total writes no difference, so the other
-  // decision would have nowhere to be kept.
-  const paidDraft = draft && current.some((c) => BigInt(c.allocated) !== ZERO);
-  const couponOnly =
-    ((draft && ownCoupon) || (paidDraft && !returning)) &&
-    normal.decision.returningCustomer &&
-    !couponOutcomeOf(normal.decision)?.applied &&
-    coupon?.coupon
-      ? planBookedCharges({ ...request, returningCustomer: null })
-      : null;
-  const decided =
-    couponOnly?.outcome === "planned" &&
-    couponOutcomeOf(couponOnly.decision)?.applied &&
-    planTotal(couponOnly) <= planTotal(normal)
-      ? couponOnly
-      : normal;
-  const outcome = couponOutcomeOf(decided.decision);
-  const couponAmount =
-    outcome?.applied && decided.couponAmount > ZERO
-      ? decided.couponAmount.toString()
-      : null;
-  // Issue 243: the draft's own coupon lost to the returning discount (not
-  // refused by its own rules): a date change takes it off.
-  const couponOff =
-    change.dates !== undefined &&
-    draft &&
-    ownCoupon &&
-    outcome?.applied === false &&
-    outcome.because === "returning_discount_is_better";
-  // Carried forward unchanged: the next re-price and addition read it.
-  // A draft's is this re-price's own decision (finding 1).
-  const took = draft ? tookReturningDiscount(decided.decision) : returning;
-  const context = snapshotContextFor(pricing, lines, {
-    pricedAt: ctx.now,
-    returningDiscountAtBooking: took,
-    coupons: decided.decision.coupons,
-  });
   // A staff price change on a rental these charges hold (Mark, 4 Dec 2026;
   // S1, decision 2). Same length or longer: carried, the same percentage
   // off each new line, without asking. Shorter (fewer days): as staff
@@ -3237,50 +3197,200 @@ export async function repriceBooking(
     if (choice === "recalculate") dropped.add(id);
     else renewed.set(id, { amount: BigInt(choice.amount), reason: choice.reason.trim() });
   }
-  // A new price: its total off spread over the charges (each line's price
-  // there before it), as planStaffBooking() spreads one.
-  const renewedOffs = new Map<string, bigint[]>();
-  const renewedRatios = new Map<string, { num: bigint; den: bigint }>();
-  for (const [id, asked] of renewed) {
-    const bases = decided.charges.map((c) => {
-      const q = priced(c.quote);
-      return q.ok ? q.lines.filter((l) => l.id === id).reduce((sum, l) => sum + l.amount, ZERO) : ZERO;
+
+  /**
+   * The charges a decided plan would be stored as: the staff price changes
+   * on them (carried, kept, or a new price), each line's snapshot, and
+   * their total. price_too_high: a new price above what the line comes to
+   * under this plan.
+   */
+  const storedOf = (plan: Extract<typeof normal, { outcome: "planned" }>) => {
+    // Carried forward unchanged: the next re-price and addition read it.
+    // A draft's is this re-price's own decision (finding 1).
+    const took = draft ? tookReturningDiscount(plan.decision) : returning;
+    const context = snapshotContextFor(pricing, lines, {
+      pricedAt: ctx.now,
+      returningDiscountAtBooking: took,
+      coupons: plan.decision.coupons,
     });
-    const now = bases.reduce((sum, b) => sum + b, ZERO);
-    if (asked.amount < ZERO || asked.amount > now) return { ok: false, reason: "price_too_high" };
-    if (asked.amount === now) {
-      dropped.add(id);
-      continue;
+    // A new price: its total off spread over the charges (each line's price
+    // there before it), as planStaffBooking() spreads one.
+    const droppedHere = new Set(dropped);
+    const renewedOffs = new Map<string, bigint[]>();
+    const renewedRatios = new Map<string, { num: bigint; den: bigint }>();
+    for (const [id, asked] of renewed) {
+      const bases = plan.charges.map((c) => {
+        const q = priced(c.quote);
+        return q.ok ? q.lines.filter((l) => l.id === id).reduce((sum, l) => sum + l.amount, ZERO) : ZERO;
+      });
+      const now = bases.reduce((sum, b) => sum + b, ZERO);
+      if (asked.amount < ZERO || asked.amount > now)
+        return { ok: false as const, reason: "price_too_high" as const };
+      if (asked.amount === now) {
+        droppedHere.add(id);
+        continue;
+      }
+      renewedRatios.set(id, { num: now - asked.amount, den: now });
+      renewedOffs.set(id, spreadPriceChange(bases, now - asked.amount));
     }
-    renewedRatios.set(id, { num: now - asked.amount, den: now });
-    renewedOffs.set(id, spreadPriceChange(bases, now - asked.amount));
+    const planned = plan.charges.map((c, index) => {
+      const renewedDiscounts: Discount[] = [...renewedOffs]
+        .filter(([, offs]) => offs[index] > ZERO)
+        .map(([id, offs]) => ({
+          id: `price_change_${id}`,
+          source: "staff" as const,
+          lines: [id],
+          amount: offs[index],
+        }));
+      const kept = carryOnto(
+        renewedDiscounts.length
+          ? { ...c.quote, discounts: [...(c.quote.discounts ?? []), ...renewedDiscounts] }
+          : c.quote,
+        carry,
+      );
+      const snapshot = snapshotQuote(kept.input, context);
+      const built =
+        c.kind === "booking"
+          ? bookingChargeOf(snapshot, (id) => Number(id))
+          : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
+      const builtLines = built.lines as Record<string, unknown>[];
+      markCarried(builtLines, kept.offs);
+      markChoice(builtLines, droppedHere, renewedRatios, renewed);
+      return built;
+    });
+    return {
+      ok: true as const,
+      planned,
+      total: planned.reduce((s, c) => s + Number(c.total), 0),
+      took,
+      /** A new price that differs from what the line comes to here. */
+      renewed: renewedRatios.size > 0,
+    };
+  };
+
+  // Issue 278 (Mark, 16 Dec 2026): on a draft holding a staff price change
+  // that survives this re-price (carried, kept, or a new price), a coupon
+  // that can't be combined with the returning-customer discount and that
+  // discount are compared on the prices as the charges would be stored,
+  // after the change, never on list prices. A
+  // staff price change comes off after every other discount, so the two
+  // can come out the other way round: a ฿170 coupon on bike B beside bike A
+  // changed from ฿900 to ฿450 is ฿1,180 against ฿1,215. Both ways are
+  // priced and stored here; the one that leaves less to pay is kept.
+  //
+  // A tie keeps the coupon when it is the order's own (issue 243, on a
+  // change of dates or a cancel nothing changes silently: the returning
+  // discount takes the coupon off only when it is strictly bigger), when a
+  // swap enters the order's own code again, and on a draft holding a
+  // payment (Mark, 5 Dec 2026, issue 122, option b: the decision paid was
+  // the coupon's; the paid charge keeps its snapshot and an unchanged total
+  // writes no difference, so the other decision would have nowhere to be
+  // kept). A new code on a swap ties as at any booking: the returning
+  // discount wins and the coupon is not used.
+  //
+  // A way where a new price is above what the line comes to there is not
+  // on offer (Mark, 16 Dec 2026, decision 2); both: price_too_high.
+  //
+  // With no staff change surviving, the decision is main's exactly (Fable's
+  // review of PR 286, items 1 and 2): a booking billed in more than one
+  // charge rounds a percentage and VAT per charge, so stored totals can tie
+  // or cross where the whole quote does not (2 months at ฿3,005 with VAT
+  // added and a ฿601 code: ฿5,787.63 both ways as one quote, ฿5,787.63
+  // against ฿5,787.64 stored). The order's own code entered again then
+  // ties as any new code does. A new price equal to what the line comes
+  // to is no change (the coordinator's read of d75ca9a); a line's price is
+  // what it comes to in that way, after the coupon or the returning
+  // discount, so a price can be the line's in one way and not the other:
+  // the comparison runs when a change survives in either.
+  const paidDraft = draft && current.some((c) => BigInt(c.allocated) !== ZERO);
+  const sameCode =
+    change.couponCode !== undefined &&
+    ownCode !== null &&
+    codeGiven(change.couponCode) &&
+    normalizeCouponCode(change.couponCode) === normalizeCouponCode(ownCode);
+  const couponOnTie = ownCoupon || sameCode || (paidDraft && !returning);
+  // Carried, or a new price that may survive (decided below, per way).
+  let staffChange = carry.size > 0 || renewed.size > 0;
+  const separate =
+    staffChange &&
+    draft &&
+    plan.outcome === "planned" &&
+    coupon?.coupon !== undefined &&
+    coupon?.coupon !== null &&
+    coupon.coupon.with_returning_discount === false;
+  const byCoupon = separate ? planBookedCharges({ ...request, returningCustomer: null }) : null;
+  const plainReturning = separate ? planBookedCharges({ ...request, coupon: null }) : null;
+  const couponWay = byCoupon?.outcome === "planned" ? couponOutcomeOf(byCoupon.decision) : null;
+  let decided = normal;
+  let chosen = null as ReturnType<typeof storedOf> | null;
+  if (
+    byCoupon?.outcome === "planned" &&
+    couponWay?.applied === true &&
+    byCoupon.couponAmount > ZERO &&
+    plainReturning?.outcome === "planned" &&
+    plainReturning.decision.returningCustomer
+  ) {
+    // The returning way, with the coupon as it lost (as decideDiscounts()
+    // says it when the returning discount is better).
+    const byReturning = {
+      ...plainReturning,
+      decision: {
+        ...plainReturning.decision,
+        coupon: {
+          applied: false as const,
+          because: "returning_discount_is_better" as const,
+          couponId: couponWay.couponId,
+          code: couponWay.code,
+        },
+      },
+    };
+    const withCoupon = storedOf(byCoupon);
+    const withReturning = storedOf(byReturning);
+    staffChange = carry.size > 0 || [withCoupon, withReturning].some((way) => way.ok && way.renewed);
+    if (staffChange) {
+      if (!withCoupon.ok && !withReturning.ok) return withCoupon;
+      const keepsCoupon =
+        withCoupon.ok &&
+        (!withReturning.ok ||
+          (couponOnTie ? withCoupon.total <= withReturning.total : withCoupon.total < withReturning.total));
+      decided = keepsCoupon ? byCoupon : byReturning;
+      chosen = keepsCoupon ? withCoupon : withReturning;
+    }
   }
-  const planned = decided.charges.map((c, index) => {
-    const renewedDiscounts: Discount[] = [...renewedOffs]
-      .filter(([, offs]) => offs[index] > ZERO)
-      .map(([id, offs]) => ({
-        id: `price_change_${id}`,
-        source: "staff" as const,
-        lines: [id],
-        amount: offs[index],
-      }));
-    const kept = carryOnto(
-      renewedDiscounts.length
-        ? { ...c.quote, discounts: [...(c.quote.discounts ?? []), ...renewedDiscounts] }
-        : c.quote,
-      carry,
-    );
-    const snapshot = snapshotQuote(kept.input, context);
-    const built =
-      c.kind === "booking"
-        ? bookingChargeOf(snapshot, (id) => Number(id))
-        : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
-    const lines = built.lines as Record<string, unknown>[];
-    markCarried(lines, kept.offs);
-    markChoice(lines, dropped, renewedRatios, renewed);
-    return built;
-  });
-  const total = planned.reduce((s, c) => s + Number(c.total), 0);
+  if (!chosen) {
+    // Main's decision (issue 243; issue 122, option b): a tie on a draft
+    // keeps its own coupon, and a paid draft's, compared on the totals the
+    // charges would be stored at; otherwise as decideDiscounts() decided.
+    const couponOnly =
+      ((draft && ownCoupon) || (paidDraft && !returning)) &&
+      normal.decision.returningCustomer &&
+      !couponOutcomeOf(normal.decision)?.applied &&
+      coupon?.coupon
+        ? planBookedCharges({ ...request, returningCustomer: null })
+        : null;
+    if (
+      couponOnly?.outcome === "planned" &&
+      couponOutcomeOf(couponOnly.decision)?.applied &&
+      planTotal(couponOnly) <= planTotal(normal)
+    )
+      decided = couponOnly;
+  }
+  if (!chosen) chosen = storedOf(decided);
+  if (!chosen.ok) return chosen;
+  const { planned, took, total } = chosen;
+  const outcome = couponOutcomeOf(decided.decision);
+  const couponAmount =
+    outcome?.applied && decided.couponAmount > ZERO
+      ? decided.couponAmount.toString()
+      : null;
+  // Issue 243: the draft's own coupon lost to the returning discount (not
+  // refused by its own rules): a date change takes it off.
+  const couponOff =
+    change.dates !== undefined &&
+    draft &&
+    ownCoupon &&
+    outcome?.applied === false &&
+    outcome.because === "returning_discount_is_better";
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
   let charges: Repriced["charges"];
   let replace: Repriced["replace"];
