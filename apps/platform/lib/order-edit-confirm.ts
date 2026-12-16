@@ -1,6 +1,7 @@
 import "server-only";
 import type { Answer } from "./order-calls";
 import type { LeftoverChoice } from "@mango/core/rental-period";
+import { QuoteError } from "@mango/core/quote";
 import { lateReturnRequest, priceTimeRefusal } from "./order-change-rules";
 import {
   additionFor,
@@ -364,6 +365,41 @@ export async function confirmReturn(
   return { sent: true, answer };
 }
 
+/**
+ * earlyReturnFor(), with the one throw it can't avoid yet answered as a
+ * refusal (issue 259 item 2): "recalculate" (or a new price) on a rental
+ * whose period lines carry two tax rates sets the days used against the
+ * wrong rate, and quote() throws credit_exceeds_base. Mark's rule for that
+ * price is decided (item 1) but not built: until it is, the return is
+ * refused credit_exceeds_base, with nothing priced or written. Matched by
+ * the error's code, never its words; any other throw is thrown as before.
+ *
+ * "Keep the special price" prices such a rental (it never reaches that
+ * quote), so the refusal carries the rental's special price as "keep"
+ * reads it, and the dialog can still offer the choice.
+ */
+export async function earlyReturnPriced(
+  ...args: Parameters<typeof earlyReturnFor>
+): Promise<Awaited<ReturnType<typeof earlyReturnFor>> | RefusalAnswer> {
+  const [ctx, rentalId, at, leftover, choice] = args;
+  try {
+    return await earlyReturnFor(...args);
+  } catch (error) {
+    if (!exceedsBase(error) || choice === "keep") throw error;
+  }
+  const refusal: RefusalAnswer = { ok: false, reason: "credit_exceeds_base" };
+  try {
+    const kept = await earlyReturnFor(ctx, rentalId, at, leftover, "keep");
+    if (kept.ok && kept.preview.special) refusal.special = kept.preview.special;
+  } catch (error) {
+    if (!exceedsBase(error)) throw error;
+  }
+  return refusal;
+}
+
+const exceedsBase = (error: unknown) =>
+  error instanceof QuoteError && error.code === "credit_exceeds_base";
+
 /** Return early: return_early() priced at P ("now") or at the time staff picked. */
 export async function confirmEarly(
   ctx: ChangeContext,
@@ -379,7 +415,7 @@ export async function confirmEarly(
   if (stale) return notSent(stale);
   const asNow = asked === "now";
   const at = asNow ? pricedAt : asked;
-  const built = await earlyReturnFor({ ...ctx, now: pricedAt }, rentalId, at, leftover, price);
+  const built = await earlyReturnPriced({ ...ctx, now: pricedAt }, rentalId, at, leftover, price);
   if (!built.ok) return { sent: false, answer: built };
   if (pricedAsOf(ctx) !== shown.pricedAs) return notSent("status_changed");
   if (built.preview.credit !== shown.credit || (built.preview.difference ?? null) !== shown.difference)

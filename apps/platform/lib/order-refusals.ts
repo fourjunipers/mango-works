@@ -122,6 +122,10 @@ export const refusalReasons = [
   "price_change_not_allowed",
   // A staff price change on New order (20261208000100)
   "price_too_high",
+  // Return early recalculated on a rental billed at two VAT rates: its
+  // price isn't built yet (issue 259 items 1 and 2; the app refuses it,
+  // nothing sent): staff can keep the special price
+  "credit_exceeds_base",
   // The shop's charge rules changed between the price and the save (CR2,
   // 20261214000100): priced again once by the caller, then this
   "charge_rules_changed",

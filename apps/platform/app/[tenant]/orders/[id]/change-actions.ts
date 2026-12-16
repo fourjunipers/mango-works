@@ -14,7 +14,6 @@ import {
   additionFor,
   changeContext,
   changeLateFor,
-  earlyReturnFor,
   editReturnFor,
   extensionFor,
   lateChargeFor,
@@ -47,6 +46,7 @@ import {
   confirmExtend,
   confirmReturn,
   confirmSwap,
+  earlyReturnPriced,
   type ShownAdd,
   type ShownEarly,
   type ShownReturn,
@@ -674,7 +674,9 @@ export async function previewReturnEarly(
       ? leftover
       : settings.leftoverDefault;
   const priced = pricedOf(o, rentalId);
-  const built = await earlyReturnFor(
+  // A rental it can't price yet is refused credit_exceeds_base, with the
+  // special price to keep (issue 259 item 2, earlyReturnPriced()).
+  const built = await earlyReturnPriced(
     { ...o.ctx, now: new Date(priced.pricedAt) },
     rentalId,
     returnedAt === "now" ? new Date(priced.pricedAt) : at,
