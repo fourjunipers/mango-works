@@ -1188,7 +1188,7 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
         preview: { late: boolean; amount: number | null },
         change: { on: boolean; amount: string; reason: string },
       ) => {
-        const override = returnLateOverride({ late: preview, nothingToPay: false, waiving: false, change, currency: "THB" });
+        const override = returnLateOverride({ late: preview, waiving: false, change, currency: "THB" });
         return actions.returnRental("bsr", ORDER, RENTAL, asked, null, reason, override === "bad" ? null : override, P, {
           pricedAs: "booked",
           late: preview.late,
@@ -1209,7 +1209,7 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
           state.call.mockClear();
           // Ticked, ฿30 typed while late, then the earlier time: no override, no total_changed.
           expect(await confirmAs(picked, "Came back then", onTime, typed30)).toEqual({ ok: true });
-          expect(returnLateOverride({ late: onTime, nothingToPay: false, waiving: false, change: typed30, currency: "THB" })).toBeNull();
+          expect(returnLateOverride({ late: onTime, waiving: false, change: typed30, currency: "THB" })).toBeNull();
           expect(state.call).toHaveBeenCalledTimes(1);
           expect(sent().p_request).toEqual(untouched);
           // Every pricing at the picked time was without staff's amount.
@@ -1230,14 +1230,14 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
         const bad = { on: true, amount: "3x", reason: "Regular" };
         const late = { late: true, amount: 5000 };
         const onTime = { late: false, amount: null };
-        expect(returnLateOverride({ late, nothingToPay: false, waiving: false, change: bad, currency: "THB" })).toBe("bad");
-        expect(returnLateOverride({ late: onTime, nothingToPay: false, waiving: false, change: bad, currency: "THB" })).toBeNull();
+        expect(returnLateOverride({ late, waiving: false, change: bad, currency: "THB" })).toBe("bad");
+        expect(returnLateOverride({ late: onTime, waiving: false, change: bad, currency: "THB" })).toBeNull();
         // Not priced yet: nothing sent either.
-        expect(returnLateOverride({ late: undefined, nothingToPay: false, waiving: false, change: typed30, currency: "THB" })).toBeNull();
+        expect(returnLateOverride({ late: undefined, waiving: false, change: typed30, currency: "THB" })).toBeNull();
         // Late: staff's amount is sent; waiving or nothing to pay sends none, as today.
-        expect(returnLateOverride({ late, nothingToPay: false, waiving: false, change: typed30, currency: "THB" })).toEqual({ amount: 3000, reason: "Regular" });
-        expect(returnLateOverride({ late, nothingToPay: false, waiving: true, change: typed30, currency: "THB" })).toBeNull();
-        expect(returnLateOverride({ late, nothingToPay: true, waiving: false, change: typed30, currency: "THB" })).toBeNull();
+        expect(returnLateOverride({ late, waiving: false, change: typed30, currency: "THB" })).toEqual({ amount: 3000, reason: "Regular" });
+        expect(returnLateOverride({ late, waiving: true, change: typed30, currency: "THB" })).toBeNull();
+        expect(returnLateOverride({ late: { late: true, amount: 0 }, waiving: false, change: typed30, currency: "THB" })).toBeNull();
       });
 
       // The waive box (Mark, 15 Dec 2026): ticked with no reason while
@@ -1248,9 +1248,9 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
         lateClock(async () => {
           lateFromEnd();
           const onTime = { late: false, amount: null };
-          const waiver = returnWaiver({ late: onTime, nothingToPay: false, waive: true, why: "" });
+          const waiver = returnWaiver({ late: onTime, waive: true, why: "" });
           expect(waiver).toEqual({ waiving: false, reason: null, needsReason: false });
-          const never = returnWaiver({ late: onTime, nothingToPay: false, waive: false, why: "" });
+          const never = returnWaiver({ late: onTime, waive: false, why: "" });
           expect(await confirmAs(picked, "Came back then", onTime, noLateChange)).toEqual({ ok: true });
           const untouched = sent().p_request;
           state.call.mockClear();
@@ -1273,12 +1273,12 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
         lateClock(async () => {
           lateFromEnd();
           const late = { late: true, amount: 5000 };
-          expect(returnWaiver({ late, nothingToPay: false, waive: true, why: "" })).toEqual({
+          expect(returnWaiver({ late, waive: true, why: "" })).toEqual({
             waiving: true,
             reason: "",
             needsReason: true,
           });
-          const waiver = returnWaiver({ late, nothingToPay: false, waive: true, why: "Regular" });
+          const waiver = returnWaiver({ late, waive: true, why: "Regular" });
           expect(waiver).toEqual({ waiving: true, reason: "Regular", needsReason: false });
           expect(
             await actions.returnRental("bsr", ORDER, RENTAL, "now", waiver.reason, null, null, P, {
@@ -1292,7 +1292,7 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
           expect(state.call).toHaveBeenCalledTimes(1);
           expect(sent().p_request).toEqual({ returned_at: P, priced_at: P, waive_reason: "Regular" });
           // Nothing to pay: nothing to waive, so no reason is waited for.
-          expect(returnWaiver({ late: { late: true, amount: 0 }, nothingToPay: true, waive: true, why: "" })).toEqual({
+          expect(returnWaiver({ late: { late: true, amount: 0 }, waive: true, why: "" })).toEqual({
             waiving: false,
             reason: null,
             needsReason: false,
