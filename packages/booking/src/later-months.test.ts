@@ -287,11 +287,16 @@ describe("laterMonthsOf: a later month that prices the same", () => {
     ).toEqual([]);
   });
 
-  it("laterMonthsOf() sends none either (store_charges() takes no ฿0 difference with lines): the same request as today", () => {
+  it("laterMonthsOf() sends the new bike's month as its period charge, due at its start, and a difference taking back the old line (issue 265)", () => {
     const next = month([{ rental: "a", amount: thb(4_500) }]);
     const built = build([P2(thb(4_500))], [{ start: M2, end: END, next }]);
-    expect(built).toEqual(laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES));
-    expect(built.charges).toEqual([]);
+    expect(built.replace).toEqual([{ charge_id: "P2", allocated: String(thb(4_500)) }]);
+    expect(built.charges.map((c) => [c.kind, c.total, (c as { due_at?: string }).due_at ?? null])).toEqual([
+      ["period", String(thb(4_500)), M2],
+      ["difference", String(-thb(4_500)), null],
+    ]);
+    expect(built.charges[0]).toEqual(next);
+    expect(amounts(built.charges[1])).toEqual([[0, "credit", String(-thb(4_500))]]);
   });
 });
 
@@ -417,5 +422,166 @@ describe("laterMonthsOf: issue 247, the rental's extras", () => {
     const built = build([P2(thb(4_500)), A2], [{ start: M2, end: END, next }]);
     expect(built.replace.map((r) => r.charge_id)).toEqual(["P2", "A2"]);
     expect(built.charges.map((c) => c.total)).toEqual([String(thb(3_000))]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue 265 (Mark, 16 Dec 2026, option iii). A later month that prices the
+// same on the new bike as on the old is sent as two charges: the new bike's
+// month (its quote, a period charge due at its start) and a difference
+// taking back the old lines (no quote beside it). Each such pair goes first,
+// the period charge straight before its take-back, and every other charge
+// after, in month order: store_charges() stores them in that order and the
+// ledger applies credit after each one, oldest due first, so the take-back's
+// credit pays its own month and a money difference of an earlier month stays
+// owed at once (the swap), never moved onto the same-priced month.
+
+describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
+  const M3 = END;
+  const P2m = (allocated: number) => charge("P2", allocated, [line("a", "period", thb(9_000), M2, M3)]);
+  const P3m = (allocated: number) => charge("P3", allocated, [line("a", "period", thb(4_500), M3, M3END)]);
+  const m2 = (baht: number) => ({ start: M2, end: M3, next: month([{ rental: "a", amount: thb(baht) }], M2, M3) });
+  const m3 = (baht: number) => ({ start: M3, end: M3END, next: month([{ rental: "a", amount: thb(baht) }], M3, M3END) });
+  const shape = (c: { kind: string; total: string }) => [c.kind, c.total, (c as { due_at?: string }).due_at ?? null];
+  const differenceOf = (c: { snapshot: unknown }) => (c.snapshot as { difference_of: string[] }).difference_of;
+
+  it("the example: month 2 dearer (+฿1,800), month 3 the same: [month 3's period, its take-back, month 2's difference]", () => {
+    const months = [m2(10_800), m3(4_500)];
+    const built = build([P2m(thb(9_000)), P3m(thb(4_500))], months);
+    expect(built.replace).toEqual([
+      { charge_id: "P2", allocated: String(thb(9_000)) },
+      { charge_id: "P3", allocated: String(thb(4_500)) },
+    ]);
+    expect(built.charges.map(shape)).toEqual([
+      ["period", String(thb(4_500)), M3],
+      ["difference", String(-thb(4_500)), null],
+      ["difference", String(thb(1_800)), null],
+    ]);
+    expect(built.charges[0]).toEqual(months[1].next);
+    const back = built.charges[1];
+    expect(amounts(back)).toEqual([[0, "credit", String(-thb(4_500))]]);
+    expect(back.lines[0]).toMatchObject({ product_id: "bike", period_start: M3, note: "Taken back from charge P3" });
+    expect(differenceOf(back)).toEqual(["P3"]);
+    expect((back.snapshot as { quote: unknown }).quote).toBeNull();
+    expect(amounts(built.charges[2])).toEqual([
+      [0, "period", String(thb(10_800))],
+      [0, "credit", String(-thb(9_000))],
+    ]);
+  });
+
+  it("every later month the same: a pair for each, in month order", () => {
+    const months = [m2(9_000), m3(4_500)];
+    const built = build([P2m(thb(9_000)), P3m(thb(4_500))], months);
+    expect(built.charges.map(shape)).toEqual([
+      ["period", String(thb(9_000)), M2],
+      ["difference", String(-thb(9_000)), null],
+      ["period", String(thb(4_500)), M3],
+      ["difference", String(-thb(4_500)), null],
+    ]);
+    expect(built.charges.map((c) => (c.kind === "difference" ? differenceOf(c) : null))).toEqual([
+      null,
+      ["P2"],
+      null,
+      ["P3"],
+    ]);
+  });
+
+  it("a cheaper month 2 (−฿1,800) beside a same-priced month 3: the pair first, then month 2's credit", () => {
+    const built = build([P2m(thb(9_000)), P3m(thb(4_500))], [m2(7_200), m3(4_500)]);
+    expect(built.charges.map(shape)).toEqual([
+      ["period", String(thb(4_500)), M3],
+      ["difference", String(-thb(4_500)), null],
+      ["difference", String(-thb(1_800)), null],
+    ]);
+  });
+
+  it("a month re-issued plain (month 2 unpaid, voided) goes after the pair", () => {
+    const months = [m2(10_800), m3(4_500)];
+    const built = build([P2m(0), P3m(thb(4_500))], months);
+    expect(built.replace).toEqual([
+      { charge_id: "P2", allocated: "0" },
+      { charge_id: "P3", allocated: String(thb(4_500)) },
+    ]);
+    expect(built.charges.map(shape)).toEqual([
+      ["period", String(thb(4_500)), M3],
+      ["difference", String(-thb(4_500)), null],
+      ["period", String(thb(10_800)), M2],
+    ]);
+    expect(built.charges[2]).toEqual(months[0].next);
+  });
+
+  it("a ฿0 month on a charge that stays: the new bike's ฿0 month alone (a take-back of ฿0 is nothing)", () => {
+    // D (no money) bills month 1 too, so it stays; its month-3 line is ฿0.
+    const D = charge("D", 0, [line("a", "period", thb(9_000), M1, M2), line("a", "period", 0, M3, M3END)]);
+    const months = [m3(0)];
+    const built = build([D], months);
+    expect(built.replace).toEqual([]);
+    expect(built.charges).toEqual([months[0].next]);
+  });
+
+  it("taken back from two charges (P3 paid, a re-price's D): one take-back naming both, D's credit charged again", () => {
+    const D = charge("D", 0, [
+      line("a", "credit", -thb(9_000), M1, M2),
+      line("a", "period", thb(8_100), M1, M2),
+      line("a", "credit", -thb(4_500), M3, M3END),
+      line("a", "period", thb(4_050), M3, M3END),
+    ]);
+    // 4,500 − 4,500 + 4,050: month 3 bills ฿4,050, and so does the new bike.
+    const built = build([P3m(thb(4_500)), D], [m3(4_050)]);
+    expect(built.replace).toEqual([{ charge_id: "P3", allocated: String(thb(4_500)) }]);
+    expect(built.charges.map(shape)).toEqual([
+      ["period", String(thb(4_050)), M3],
+      ["difference", String(-thb(4_050)), null],
+    ]);
+    expect(amounts(built.charges[1])).toEqual([
+      [0, "credit", String(-thb(4_500))],
+      [0, "manual", String(thb(4_500))],
+      [0, "credit", String(-thb(4_050))],
+    ]);
+    expect(differenceOf(built.charges[1])).toEqual(["P3", "D"]);
+  });
+
+  it("with VAT (7%, included): the take-back carries the old line's VAT and a negative rate group", () => {
+    const vat = 29_439; // 450,000 × 7 / 107, rounded
+    const taxed: StoredLine = { ...line("a", "period", thb(4_500), M3, M3END), tax_rate_bp: 700, tax_amount: vat };
+    const P3t = { ...charge("P3", thb(4_500), [taxed]), tax_total: vat, rate_groups: [{ rate_bp: 700, gross: thb(4_500), net: thb(4_500) - vat, vat }] };
+    const base = m3(4_500).next;
+    const next = {
+      ...base,
+      tax_total: String(vat),
+      rate_groups: [{ rate_bp: 700, gross: String(thb(4_500)), net: String(thb(4_500) - vat), vat: String(vat) }],
+      lines: base.lines.map((l) => ({ ...l, tax_rate_bp: 700, tax_amount: String(vat) })),
+    } as unknown as RentalChargeRequest;
+    const built = build([P3t], [{ start: M3, end: M3END, next }]);
+    expect(built.charges.map(shape)).toEqual([
+      ["period", String(thb(4_500)), M3],
+      ["difference", String(-thb(4_500)), null],
+    ]);
+    const back = built.charges[1];
+    expect(back.tax_total).toBe(String(-vat));
+    expect(back.rate_groups).toEqual([
+      { rate_bp: 700, gross: String(-thb(4_500)), net: String(-(thb(4_500) - vat)), vat: String(-vat) },
+    ]);
+    expect(back.lines[0]).toMatchObject({ kind: "credit", amount: String(-thb(4_500)), tax_amount: String(-vat), tax_rate_bp: 700 });
+  });
+
+  it("control (a pin): every later month dearer sends its differences in month order, exactly as laterPeriodsOf()", () => {
+    const months = [m2(10_800), m3(5_000)];
+    const built = build([P2m(thb(9_000)), P3m(thb(4_500))], months);
+    expect(built.charges.map(shape)).toEqual([
+      ["difference", String(thb(1_800)), null],
+      ["difference", String(thb(500)), null],
+    ]);
+    expect(built).toEqual(
+      laterPeriodsOf(
+        [
+          { old: P2m(thb(9_000)), next: months[0].next },
+          { old: P3m(thb(4_500)), next: months[1].next },
+        ],
+        rentalIndex,
+        PRICED,
+        ORDER_RULES,
+      ),
+    );
   });
 });
