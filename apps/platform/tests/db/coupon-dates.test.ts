@@ -696,7 +696,7 @@ describe("issue 278: the coupon and the returning discount compared on the price
     status: Status;
     products: string[];
     coupon?: Coupon;
-    typed?: { line: number; baht: number };
+    typed?: { line: number; baht: number } | { line: number; minor: number };
     who?: string;
   }): Promise<Made> {
     const who = o.who ?? (await customer(shop));
@@ -708,7 +708,17 @@ describe("issue 278: the coupon and the returning discount compared on the price
       ...(o.status === "draft" ? { draft: true } : {}),
       ...(o.status === "held" ? { hold: true } : {}),
       lines: o.products.map((productId) => ({ productId, quantity: 1, start: o.start, end: o.end })),
-      ...(o.typed ? { priceChanges: [{ line: o.typed.line, amount: BigInt(thb(o.typed.baht)), reason: "" }] } : {}),
+      ...(o.typed
+        ? {
+            priceChanges: [
+              {
+                line: o.typed.line,
+                amount: BigInt("minor" in o.typed ? o.typed.minor : thb(o.typed.baht)),
+                reason: "",
+              },
+            ],
+          }
+        : {}),
       idempotencyKey: randomUUID(),
     });
     if (!saved.ok) throw new Error(`book: ${JSON.stringify(saved)}`);
@@ -1068,6 +1078,72 @@ describe("issue 278: the coupon and the returning discount compared on the price
           applied: false,
           total: thb(1620),
           coupon: "none",
+        });
+      });
+    // A price typed equal to the line's own price is no staff price change
+    // (Mark, 16 Dec 2026, the coordinator's read of d75ca9a): the decision
+    // is main's, as above. A line's own price is what it comes to in that
+    // way, after the coupon or the returning discount; in these two shapes
+    // the two ways come to the same (฿601 is 10% of ฿6,010; ฿600.08 is 10%
+    // of ฿6,000.72, month by month), so the price is the line's in both.
+    for (const t of twins)
+      it(`New order, 2 months at ฿3,005 with VAT added, returning 10%, a new ฿601 code, the bike's price typed as its own ฿5,409 (either way): as without it, not applied, ฿5,787.64${t.label}`, async () => {
+        await returningAt(10);
+        await withVatAdded(async () => {
+          const bike = await monthlyBike(300500);
+          const coupon = await couponOn278([bike], { baht: 601 });
+          const who = await customer(shop);
+          await returnedOnce(who);
+          const booked = await bookAsStaff(owner() as unknown as StaffDb, shop.id, {
+            channel: "walk_in",
+            locationId: shop.locationId,
+            customerId: who,
+            couponCode: coupon.code,
+            draft: true,
+            lines: [{ productId: bike, quantity: 1, start: day(t.d), end: monthsOn(day(t.d), 2) }],
+            priceChanges: [{ line: 0, amount: BigInt(540900), reason: "" }],
+            idempotencyKey: randomUUID(),
+          });
+          if (!booked.ok) throw new Error(`book: ${JSON.stringify(booked)}`);
+          expect([orderTotal(booked.booking_id), couponOn(booked.booking_id)]).toEqual([578764, "none"]);
+        });
+      });
+
+    for (const t of twins)
+      it(`Change dates, 3 months to 2 at ฿3,000.36 with VAT added, a staff price change, the draft's own ฿600.08 coupon, returning 10%, a new price of ฿5,400.64 (the line's own, either way): as main, the coupon stays, ฿5,778.69${t.label}`, async () => {
+        await returningAt(10);
+        await withVatAdded(async () => {
+          const bike = await monthlyBike(300036);
+          const coupon = await couponOn278([bike], { minor: 60008 });
+          const start = day(t.d);
+          const order = await staffOrder({
+            start,
+            end: monthsOn(start, 3),
+            status: "draft",
+            products: [bike],
+            coupon,
+            typed: { line: 0, minor: 800000 },
+          });
+          expect(orderTotal(order.orderId)).toBe(856000);
+          await returnedOnce(order.who);
+          const ctx = await changeContext(owner() as never, shop.id, order.orderId);
+          if (!("db" in ctx)) throw new Error("context");
+          const dates = datesOf(order, start, monthsOn(start, 2));
+          const choices = new Map<string, PriceChoice>([[order.rentalIds[0], { amount: 540064, reason: "" }]]);
+          const b = await repriceBooking(ctx, { dates, priceChoice: choices });
+          if (!b.ok) throw new Error(JSON.stringify(b));
+          const confirmed = await confirmDates(ctx, dates, choices, shownOf(b.repriced), async (fn, args) => {
+            const { data, error } = await owner().rpc(fn as never, args as never);
+            if (error) throw new Error(`${fn}: ${error.code} ${error.message}`);
+            return data as never;
+          });
+          expect({
+            answer: confirmed.sent && confirmed.answer.ok ? "saved" : JSON.stringify(confirmed),
+            shown: b.repriced.total,
+            couponOff: b.repriced.couponOff ?? false,
+            total: orderTotal(order.orderId),
+            coupon: couponOn(order.orderId),
+          }).toEqual(saved(577869, `${coupon.id} 60008`, false));
         });
       });
   });
