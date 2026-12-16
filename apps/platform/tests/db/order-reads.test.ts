@@ -547,6 +547,10 @@ const numberOf = (orderId: string) =>
 // ------------------------------------------------------------------ order list
 
 describe("order_list: filters, search, paging, per role", () => {
+  // The listed customer's phone, as stored (issue 282: the whole number is
+  // what the row must not carry; its last four digits can turn up inside a
+  // timestamp's microseconds).
+  const PHONE = "+66 81 234 5678";
   let shop: TestTenant;
   const ids: Record<string, string> = {};
   let plate = "";
@@ -560,7 +564,7 @@ describe("order_list: filters, search, paging, per role", () => {
     // reserved, unpaid; a customer with a phone
     const phoned = await customer(shop);
     sql(
-      `update platform.customers set full_name = 'Somchai Listtest', phone = '+66 81 234 5678' where id = '${phoned}';`,
+      `update platform.customers set full_name = 'Somchai Listtest', phone = '${PHONE}' where id = '${phoned}';`,
     );
     ids.reserved = (
       await order(
@@ -839,9 +843,14 @@ describe("order_list: filters, search, paging, per role", () => {
     const keys = keysIn(first);
     for (const key of ["customer_phone", "phone", "email", "line_id"])
       expect(keys.has(key)).toBe(false);
-    expect(
-      JSON.stringify(await orderList(staff(shop), shop, { q: "Somchai" })),
-    ).not.toContain("5678");
+    const row = JSON.stringify(
+      await orderList(staff(shop), shop, { q: "Somchai" }),
+    );
+    expect(row).toContain("Somchai Listtest");
+    // The full number, as stored and as digits only: never a part of it
+    // that a time or an id could hold by chance.
+    expect(row).not.toContain(PHONE);
+    expect(row).not.toContain(PHONE.replace(/\D/g, ""));
   });
 
   it("refuses a filter it does not know, or of the wrong shape", async () => {
