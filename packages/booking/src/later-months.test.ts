@@ -15,6 +15,7 @@
 import { describe, expect, it } from "vitest";
 import type { StoredCharge, StoredLine } from "./order-edits";
 import {
+  LaterMonthsRefused,
   laterMonthsOf,
   laterPeriodsOf,
   type RentalChargeRequest,
@@ -302,5 +303,119 @@ describe("laterMonthsOf: refusals", () => {
   it("a month's quote that is not a period charge due at its start is refused", () => {
     const next = { ...month([{ rental: "a", amount: thb(7_500) }]), due_at: M1 };
     expect(() => build([P2(0)], [{ start: M2, end: END, next }])).toThrow(RangeError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue 247 (Mark, 16 Dec 2026). A later month is a live one: a period line of
+// the rental from `from` on, open, on a charge that is not void, not taken
+// back (the months swapFor() reads from billedLines()). A later line of the
+// rental or its extras in no such month is dead: left alone, and it must
+// already come to ฿0 for each rental and period start.
+
+const D20 = "2031-01-21T03:00:00.000Z"; // M1 + 20 days
+const D40 = "2031-02-10T03:00:00.000Z"; // M2 + 10 days
+const M3B = "2031-03-02T03:00:00.000Z"; // M2 + 30 days
+const END75 = "2031-03-17T03:00:00.000Z"; // M3B + 15 days
+
+const buildFrom = (
+  from: string,
+  charges: StoredCharge[],
+  months: { start: string; end: string; next: RentalChargeRequest }[],
+  own: string[] = ["a", "helmet"],
+) => laterMonthsOf({ charges, own, from, months, rentalIndex, pricedAt: PRICED, chargeRules: ORDER_RULES });
+
+describe("laterMonthsOf: issue 247, dates shortened or moved earlier before pickup", () => {
+  // 45 days at ฿300, paid (B ฿9,000, P2 ฿4,500), shortened to 20 days before
+  // pickup: the re-price keeps both (money) and writes D, no money: −฿9,000,
+  // −฿4,500 and ฿6,000 for days 0–20. The swap's billed period is D's line,
+  // so the later months start at day 20, and there are none.
+  const B = charge("B", thb(9_000), [line("a", "period", thb(9_000), M1, M2)]);
+  const shortened = charge("D", 0, [
+    line("a", "credit", -thb(9_000), M1, M2),
+    line("a", "credit", -thb(4_500)),
+    line("a", "period", thb(6_000), M1, D20),
+  ]);
+
+  it("shortened 45 to 20 days, paid: month 2 is taken back already, so nothing is replaced and nothing re-issued (was a RangeError)", () => {
+    expect(buildFrom(D20, [P2(thb(4_500)), shortened], [])).toEqual({ replace: [], charges: [] });
+  });
+
+  it("the same with B passed too (it holds no later line): still nothing", () => {
+    expect(buildFrom(D20, [B, P2(thb(4_500)), shortened], [])).toEqual({ replace: [], charges: [] });
+  });
+
+  it("75 days paid, shortened to 40: D keeps month 3's take-back (dead), so it is not voided; P3 (money, only month 3) is not replaced; month 2 bills the new ฿5,000 once (difference ฿2,000)", () => {
+    const P2b = charge("P2b", thb(9_000), [line("a", "period", thb(9_000), M2, M3B)]);
+    const P3 = charge("P3", thb(4_500), [line("a", "period", thb(4_500), M3B, END75)]);
+    const D = charge("D", 0, [
+      line("a", "credit", -thb(9_000), M2, M3B),
+      line("a", "period", thb(3_000), M2, D40),
+      line("a", "credit", -thb(4_500), M3B, END75),
+    ]);
+    const next = month([{ rental: "a", amount: thb(5_000) }], M2, D40);
+    const built = buildFrom(M2, [P2b, P3, D], [{ start: M2, end: D40, next }]);
+    expect(built.replace).toEqual([{ charge_id: "P2b", allocated: String(thb(9_000)) }]);
+    expect(built.charges.map((c) => c.total)).toEqual([String(thb(2_000))]);
+    // Month 3's lines are left as they are: 4,500 − 4,500.
+    expect(built.charges.flatMap((c) => c.lines).some((l) => l.period_start === M3B)).toBe(false);
+  });
+
+  it("moved earlier: an old month-2 line that starts inside the new month 2 is taken back with it (a pin)", () => {
+    const M2late = "2031-02-02T03:00:00.000Z";
+    const old = charge("P2", thb(4_500), [line("a", "period", thb(4_500), M2late, "2031-02-17T03:00:00.000Z")]);
+    // D moved month 1 too (its lines start before M2: D bills more than the later months).
+    const D = charge("D", 0, [
+      line("a", "credit", -thb(9_000), "2031-01-03T03:00:00.000Z", M2late),
+      line("a", "period", thb(9_000), M1, M2),
+      line("a", "credit", -thb(4_500), M2late, "2031-02-17T03:00:00.000Z"),
+      line("a", "period", thb(4_500), M2, END),
+    ]);
+    const built = buildFrom(M2, [old, D], month2());
+    expect(built.replace).toEqual([{ charge_id: "P2", allocated: String(thb(4_500)) }]);
+    expect(built.charges.map((c) => c.total)).toEqual([String(thb(3_000))]);
+  });
+
+  it("dead lines that do not come to ฿0 are refused by name (charges_changed), not thrown as a bare RangeError", () => {
+    let caught: unknown;
+    try {
+      buildFrom(D20, [P2(thb(4_500))], []);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(LaterMonthsRefused);
+    expect((caught as LaterMonthsRefused).reason).toBe("charges_changed");
+  });
+
+  it("no charge with money is ever voided: a charge with money and only dead lines is not even replaced", () => {
+    const built = buildFrom(D20, [P2(thb(4_500)), shortened], []);
+    expect(built.replace).toEqual([]);
+  });
+});
+
+describe("laterMonthsOf: issue 247, the rental's extras", () => {
+  it("a helmet returned early (E, its −฿750 for month 2): E stays, its month-2 credit is taken back with the helmet's line, so the helmet's month 2 comes to ฿0", () => {
+    const P2h = charge("P2", thb(5_250), [line("a", "period", thb(4_500)), line("helmet", "period", thb(750))]);
+    const E = charge("E", 0, [
+      line("helmet", "credit", -thb(500), M1, M2),
+      line("helmet", "credit", -thb(750)),
+    ]);
+    const built = build([P2h, E], month2());
+    expect(built.replace).toEqual([{ charge_id: "P2", allocated: String(thb(5_250)) }]);
+    const helmet = built.charges.flatMap((c) => c.lines).filter((l) => l.rental === rentalIndex("helmet"));
+    expect(helmet.reduce((s, l) => s + Number(l.amount), 0)).toBe(0);
+    // 7,500 − 4,500 − 750 + 750.
+    expect(built.charges.map((c) => c.total)).toEqual([String(thb(3_000))]);
+  });
+
+  it("a helmet added after booking, its month 2 on a charge of its own with money: replaced (kept) and taken back, billed once at ฿750", () => {
+    const A2 = charge("A2", thb(750), [line("helmet", "period", thb(750))]);
+    const next = month([
+      { rental: "a", amount: thb(7_500) },
+      { rental: "helmet", amount: thb(750) },
+    ]);
+    const built = build([P2(thb(4_500)), A2], [{ start: M2, end: END, next }]);
+    expect(built.replace.map((r) => r.charge_id)).toEqual(["P2", "A2"]);
+    expect(built.charges.map((c) => c.total)).toEqual([String(thb(3_000))]);
   });
 });
