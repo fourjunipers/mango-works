@@ -310,8 +310,11 @@ export function laterPeriodsOf(
  * charges_changed, as swap_rental_unit() refuses them.
  */
 export class LaterMonthsRefused extends RangeError {
-  constructor(readonly reason: "charges_changed") {
+  readonly reason: "charges_changed";
+
+  constructor(reason: "charges_changed") {
     super(`A swap's later months are refused: ${reason}`);
+    this.reason = reason;
   }
 }
 
