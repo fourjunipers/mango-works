@@ -14,7 +14,10 @@ export const photoDeleteFailed: ActionState = {
 };
 
 /** The stored files on `before` that `after` dropped (never a /public placeholder). */
-export function storedPhotosRemoved(before: string[], after: string[]): string[] {
+export function storedPhotosRemoved(
+  before: string[],
+  after: string[],
+): string[] {
   return before.filter((p) => !after.includes(p) && !p.startsWith("/"));
 }
 

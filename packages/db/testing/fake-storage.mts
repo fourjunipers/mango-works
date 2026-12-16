@@ -101,7 +101,11 @@ export function fakeStorage(opts: {
       const removeMatch = url.startsWith(`${base}/`)
         ? decodeURIComponent(url.slice(`${base}/`.length))
         : null;
-      if (method === "DELETE" && removeMatch !== null && !removeMatch.includes("/")) {
+      if (
+        method === "DELETE" &&
+        removeMatch !== null &&
+        !removeMatch.includes("/")
+      ) {
         if (store.fail.remove) return outage();
         const { prefixes } = body as { prefixes: string[] };
         if (!service || store.refuseRemove) return json([]);

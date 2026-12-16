@@ -164,10 +164,18 @@ describe("deletePhotos()", () => {
       shopId: SHOP,
       modelId: MODEL,
     } as const;
-    const refused: [string, Parameters<typeof import("./storage").deletePhotos>[0], string][] = [
+    const refused: [
+      string,
+      Parameters<typeof import("./storage").deletePhotos>[0],
+      string,
+    ][] = [
       ["another shop's photo", shop, `${OTHER_SHOP}/${FILE}`],
       ["another shop's model photo", model, `${OTHER_SHOP}/${MODEL}/${FILE}`],
-      ["another model's photo in the same shop", model, `${SHOP}/${OTHER_MODEL}/${FILE}`],
+      [
+        "another model's photo in the same shop",
+        model,
+        `${SHOP}/${OTHER_MODEL}/${FILE}`,
+      ],
       ["a model photo given as a shop photo", shop, `${SHOP}/${MODEL}/${FILE}`],
       ["a shop photo given as a model photo", model, `${SHOP}/${FILE}`],
       ["a climb out of the folder", shop, `${SHOP}/../${OTHER_SHOP}/${FILE}`],
@@ -185,7 +193,11 @@ describe("deletePhotos()", () => {
       ["an upper-case file name", shop, `${SHOP}/${FILE.toUpperCase()}`],
       ["an upper-case shop id", shop, `${SHOP.toUpperCase()}/${FILE}`],
       ["a placeholder in /public", shop, "/images/placeholder-shop.svg"],
-      ["another entry's stock photo", { bucket: "catalog-photos", entryId: ENTRY }, `${OTHER_SHOP}/${FILE}`],
+      [
+        "another entry's stock photo",
+        { bucket: "catalog-photos", entryId: ENTRY },
+        `${OTHER_SHOP}/${FILE}`,
+      ],
     ];
     it.each(refused)("%s", async (_, scope, path) => {
       storage.add("shop-photos", path);
@@ -197,11 +209,26 @@ describe("deletePhotos()", () => {
     });
 
     it.each([
-      ["a shop id that is not a UUID", { bucket: "shop-photos", shopId: "shop" }],
-      ["an upper-case shop id", { bucket: "shop-photos", shopId: SHOP.toUpperCase() }],
-      ["a shop id with a climb", { bucket: "shop-photos", shopId: `${SHOP}/..` }],
-      ["an empty model id", { bucket: "model-photos", shopId: SHOP, modelId: "" }],
-      ["a bucket that is not a photo bucket", { bucket: "avatars", shopId: SHOP }],
+      [
+        "a shop id that is not a UUID",
+        { bucket: "shop-photos", shopId: "shop" },
+      ],
+      [
+        "an upper-case shop id",
+        { bucket: "shop-photos", shopId: SHOP.toUpperCase() },
+      ],
+      [
+        "a shop id with a climb",
+        { bucket: "shop-photos", shopId: `${SHOP}/..` },
+      ],
+      [
+        "an empty model id",
+        { bucket: "model-photos", shopId: SHOP, modelId: "" },
+      ],
+      [
+        "a bucket that is not a photo bucket",
+        { bucket: "avatars", shopId: SHOP },
+      ],
     ])("%s", async (_, scope) => {
       const { deletePhotos } = await load();
       const result = await deletePhotos(
@@ -229,9 +256,7 @@ describe("deletePhotos()", () => {
 
     it("a path that is not a string refuses the call", async () => {
       const { deletePhotos } = await load();
-      const result = await deletePhotos(shop, [
-        42 as unknown as string,
-      ]);
+      const result = await deletePhotos(shop, [42 as unknown as string]);
       expect(result.ok).toBe(false);
       expect(storage.requests).toHaveLength(0);
     });
@@ -305,7 +330,10 @@ describe("deletePhotoFolder()", () => {
 
   it.each([
     ["a shop id that is not a UUID", { bucket: "shop-photos", shopId: "" }],
-    ["an upper-case shop id", { bucket: "shop-photos", shopId: SHOP.toUpperCase() }],
+    [
+      "an upper-case shop id",
+      { bucket: "shop-photos", shopId: SHOP.toUpperCase() },
+    ],
     ["the catalog bucket", { bucket: "catalog-photos", shopId: SHOP }],
   ])("refuses %s, with nothing sent", async (_, scope) => {
     const { deletePhotoFolder } = await load();

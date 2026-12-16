@@ -33,7 +33,11 @@ describe("findOrphans", () => {
           { bucket: "shop-photos", path: "s/a.webp", createdAt: "2026-12-02" },
           { bucket: "shop-photos", path: "s/b.webp", createdAt: "2026-12-01" },
           { bucket: "model-photos", path: "s/m/c.webp", createdAt: null },
-          { bucket: "catalog-photos", path: "e/d.webp", createdAt: "2026-11-01" },
+          {
+            bucket: "catalog-photos",
+            path: "e/d.webp",
+            createdAt: "2026-11-01",
+          },
         ],
         {
           "shop-photos": new Set(["s/a.webp"]),
@@ -61,7 +65,9 @@ describe("findOrphans", () => {
   });
 });
 
-function deps(over: Partial<RunDeps> = {}): RunDeps & { out: string[]; err: string[] } {
+function deps(
+  over: Partial<RunDeps> = {},
+): RunDeps & { out: string[]; err: string[] } {
   const out: string[] = [];
   const err: string[] = [];
   return {

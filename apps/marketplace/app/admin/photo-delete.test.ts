@@ -5,10 +5,7 @@
  * refused while any file remains.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  fakeStorage,
-  type FakeStorage,
-} from "@mango/db/testing/fake-storage";
+import { fakeStorage, type FakeStorage } from "@mango/db/testing/fake-storage";
 import { fakeDb, type FakeDb } from "@/tests/fake-db";
 
 const SUPABASE_URL = "http://127.0.0.1:59999";

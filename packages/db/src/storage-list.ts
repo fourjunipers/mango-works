@@ -16,7 +16,9 @@ export type Lister = {
         sortBy?: { column?: string; order?: string };
       },
     ): PromiseLike<{
-      data: { name: string; id: string | null; created_at?: string | null }[] | null;
+      data:
+        | { name: string; id: string | null; created_at?: string | null }[]
+        | null;
       error: unknown;
     }>;
   };
@@ -42,7 +44,11 @@ export async function listFiles(
   while (folders.length > 0) {
     const folder = folders.pop()!;
     for (let offset = 0; ; offset += LIST_PAGE) {
-      let page: { name: string; id: string | null; created_at?: string | null }[];
+      let page: {
+        name: string;
+        id: string | null;
+        created_at?: string | null;
+      }[];
       try {
         const { data, error } = await storage.from(bucket).list(folder.prefix, {
           limit: LIST_PAGE,
@@ -56,7 +62,8 @@ export async function listFiles(
       }
       for (const e of page) {
         if (typeof e?.name !== "string" || e.name === "") return null;
-        const path = folder.prefix === "" ? e.name : `${folder.prefix}/${e.name}`;
+        const path =
+          folder.prefix === "" ? e.name : `${folder.prefix}/${e.name}`;
         if (e.id === null) {
           if (folder.depth >= limits.maxDepth) return null;
           folders.push({ prefix: path, depth: folder.depth + 1 });
