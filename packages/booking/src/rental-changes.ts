@@ -304,29 +304,52 @@ export function laterPeriodsOf(
 }
 
 /**
+ * A swap's later months that cannot be re-issued as they stand: a refusal
+ * the dialog shows by its reason (OrderActions.refusal), never thrown past
+ * swapFor(). Dead lines that do not come to ฿0 (issue 247) are refused
+ * charges_changed, as swap_rental_unit() refuses them.
+ */
+export class LaterMonthsRefused extends RangeError {
+  readonly reason: "charges_changed";
+
+  constructor(reason: "charges_changed") {
+    super(`A swap's later months are refused: ${reason}`);
+    this.reason = reason;
+  }
+}
+
+/**
  * A swap's later months, by line (issue 143; Mark, 15 Dec 2026, approach
- * C). `charges`: every charge that is not void and holds a line of the
- * rental starting at or after `from` (the end of the billed period the swap
- * falls in), closed or not, taken back or not: swap_rental_unit()'s own
- * set (20261231000200). `own`: the rental and its extras. `months`: each
- * later month and the new bike's quote of it (periodChargeOf(): the vehicle
- * and the extras the month bills).
+ * C). `months`: each live later month and the new bike's quote of it
+ * (periodChargeOf(): the vehicle and the extras the month bills). A month
+ * is live when a period line of the rental from `from` on is still billed
+ * (open, on a charge that is not void, not taken back: billedLines()), as
+ * swap_rental_unit() counts them (20270101000300, issue 247). `charges`:
+ * every charge that is not void and holds a line of the rental or its
+ * extras (`own`) from `from` (the end of the billed period the swap falls
+ * in) on, closed or not, taken back or not.
+ *
+ * A later line of `own` in a live month is re-issued. One in no live month
+ * is dead (dates shortened or moved earlier before pickup, issue 247): it
+ * is left as it is, and it must already come to ฿0 for each rental and
+ * period start, or the swap is refused (LaterMonthsRefused).
  *
  * `replace` keeps the meaning it has for every edit: a charge there with no
  * money is voided (replace_charges()), one with money stays with a
- * difference beside it. A charge with no money goes there only when every
- * line it has is a later line of `own` (it bills nothing else, so voiding it
- * drops nothing else); one that also bills the current month, another
- * vehicle or another rental's extras (a re-price's merged difference) stays
- * out and keeps its own lines. Then, month by month, every line of `own` in
- * that month on a charge that is not voided is taken back and the new
- * quote's lines billed (one charge per rate direction, chargeDifference()):
- * each later month bills the new quote exactly, whatever its history (a
- * re-price, an earlier swap). A month that prices the same sends nothing,
- * as before (store_charges() takes no difference of 0 with lines), and
- * swap_rental_unit() answers later_periods_needed.
- * A month with nothing left to take back is issued as its quote. An
- * ordinary swap sends what laterPeriodsOf() sent.
+ * difference beside it. Only a charge with a line in a live month goes
+ * there: with money; or with no money when every line it has is a line of
+ * `own` in a live month (it bills nothing else, so voiding it drops nothing
+ * else). One that also bills the current month, another vehicle, another
+ * rental's extras or a dead month stays out and keeps its own lines. Then,
+ * month by month, every line of `own` in that month on a charge that is
+ * not voided is taken back and the new quote's lines billed (one charge per
+ * rate direction, chargeDifference()): each later month bills the new quote
+ * exactly, whatever its history (a re-price, an earlier swap, an extra
+ * returned early). A month that prices the same sends nothing, as before
+ * (store_charges() takes no difference of 0 with lines), and
+ * swap_rental_unit() answers later_periods_needed (issue 265 would let it
+ * through). A month with nothing left to take back is issued as its quote.
+ * An ordinary swap sends what laterPeriodsOf() sent.
  */
 export function laterMonthsOf(input: {
   charges: readonly StoredCharge[];
@@ -341,37 +364,44 @@ export function laterMonthsOf(input: {
   replace: { charge_id: string; allocated: string }[];
   charges: SentCharge[];
 } {
-  const own = new Set(input.own);
-  const from = Date.parse(input.from);
-  const later = (l: StoredCharge["lines"][number]) =>
-    l.rental_id !== null &&
-    own.has(l.rental_id) &&
-    l.period_start !== null &&
-    Date.parse(l.period_start) >= from;
-  const money = (c: StoredCharge) => BigInt(c.allocated) !== BigInt(0);
-  const voided = (c: StoredCharge) => !money(c) && c.lines.every(later);
-  const replace = input.charges
-    .filter((c) => money(c) || voided(c))
-    .map((c) => ({ charge_id: c.id, allocated: BigInt(c.allocated).toString() }));
-  const staying = input.charges.filter((c) => !voided(c));
-
   for (const { start, next } of input.months)
     if (next.kind !== "period" || next.due_at === undefined || Date.parse(next.due_at) !== Date.parse(start))
       throw new RangeError("A later month is a period charge due at its start");
-  const monthOf = (l: StoredCharge["lines"][number]) => {
+  const own = new Set(input.own);
+  const from = Date.parse(input.from);
+  type Stored = StoredCharge["lines"][number];
+  const ownLater = (l: Stored) =>
+    l.rental_id !== null && own.has(l.rental_id) && l.period_start !== null && Date.parse(l.period_start) >= from;
+  const monthOf = (l: Stored) => {
     const at = Date.parse(l.period_start!);
-    const found = input.months.findIndex(
-      (m) => Date.parse(m.start) <= at && at < Date.parse(m.end),
-    );
-    if (found < 0) throw new RangeError("A later line of the rental falls in no later month");
-    return found;
+    return input.months.findIndex((m) => Date.parse(m.start) <= at && at < Date.parse(m.end));
   };
+  const live = (l: Stored) => ownLater(l) && monthOf(l) >= 0;
+  const dead = (l: Stored) => ownLater(l) && monthOf(l) < 0;
+
+  // Dead lines come to ฿0 for each rental and period start.
+  const deadSums = new Map<string, bigint>();
+  for (const c of input.charges)
+    for (const l of c.lines.filter(dead)) {
+      const key = `${l.rental_id} ${Date.parse(l.period_start!)}`;
+      deadSums.set(key, (deadSums.get(key) ?? BigInt(0)) + BigInt(l.amount));
+    }
+  if ([...deadSums.values()].some((sum) => sum !== BigInt(0))) throw new LaterMonthsRefused("charges_changed");
+
+  const taking = input.charges.filter((c) => c.lines.some(live));
+  const money = (c: StoredCharge) => BigInt(c.allocated) !== BigInt(0);
+  const voided = (c: StoredCharge) => !money(c) && c.lines.every(live);
+  const replace = taking
+    .filter((c) => money(c) || voided(c))
+    .map((c) => ({ charge_id: c.id, allocated: BigInt(c.allocated).toString() }));
+  const staying = taking.filter((c) => !voided(c));
+
   const taken = input.months.map(
     () => [] as { id: string; figures: ReturnType<typeof lineFigures>; lines: StoredCharge["lines"] }[],
   );
   for (const c of staying)
     for (const l of c.lines)
-      if (later(l)) taken[monthOf(l)].push({ id: c.id, figures: lineFigures(l), lines: [l] });
+      if (live(l)) taken[monthOf(l)].push({ id: c.id, figures: lineFigures(l), lines: [l] });
 
   const charges: SentCharge[] = [];
   input.months.forEach(({ next }, m) => {
