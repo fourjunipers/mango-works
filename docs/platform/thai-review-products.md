@@ -2515,6 +2515,8 @@ One line in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026, D
 | --- | --- | --- |
 | `NewOrderForm.priceAgain` | Price again | คำนวณราคาอีกครั้ง |
 
+Issue 245 item 1 (Mark, 15 Dec 2026): the button now also shows after every refusal of the price (a pricing read that timed out, a vehicle with no price yet, …), not only when no answer came. It still only works out the price again and never saves. No words change.
+
 ## Issue 234 part 2, rule R-B: Swap, Return and Return early priced at the clock (15 Dec 2026)
 
 Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026). The first is shown in the Return, Return early and Swap dialogs on the order page when Confirm comes more than 30 minutes after the dialog worked out its price: nothing is saved, and a "Price again" button (the existing `NewOrderForm.priceAgain`, คำนวณราคาอีกครั้ง) works it out for now. The Thai line names that button with exactly its own words. The other two are in the order's History under a return or a swap, when the time it was recorded at (the time the dialog priced it) is not the same minute as when Confirm was pressed. Words kept: คืนรถ (return) and เปลี่ยนรถ (swap), as in History's own event names. Claude's translation: for Korn's check. Doesn't block merge.

@@ -901,6 +901,27 @@ describe("bookAsStaff(): the figures New order showed (issue 153)", () => {
     }
   });
 
+  it("issue 245 item 4: one entry more in lines, vat or charges than it prices (a copy, or a ฿0 one): total_changed, create_order() never called", async () => {
+    const booking = counter();
+    const shown = await shownFor(booking);
+    const longer: [string, PricedDraft][] = [
+      ["a line more (a copy)", { ...shown, lines: [...shown.lines, shown.lines[0]] }],
+      ["a line more (฿0)", { ...shown, lines: [...shown.lines, { amount: 0, listPrice: 0, discount: 0 }] }],
+      ["a VAT rate more (฿0)", { ...shown, vat: [...shown.vat, { rateBp: 700, amount: 0 }] }],
+      ["a VAT rate more (a copy)", { ...shown, vat: [...shown.vat, ...(shown.vat.length ? [shown.vat[0]] : [{ rateBp: 0, amount: 0 }])] }],
+      ["a charge more (a copy)", { ...shown, charges: [...shown.charges, shown.charges[0]] }],
+      ["a charge more (฿0)", { ...shown, charges: [...shown.charges, { ...shown.charges[0], total: 0 }] }],
+    ];
+    for (const [what, figures] of longer) {
+      const s = staffDb({});
+      expect(await bookAsStaff(s.db, TENANT, { ...booking, shown: figures }), what).toEqual({
+        ok: false,
+        reason: "total_changed",
+      });
+      expect(s.called(), what).not.toContain("create_order");
+    }
+  });
+
   it("a price changed after the preview (the scooter ฿300 a day to ฿350): total_changed, nothing sent", async () => {
     const booking = counter();
     const shown = await shownFor(booking);
