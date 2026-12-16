@@ -15,7 +15,8 @@
  *   saves the typed amount with the new VAT.
  *
  * Vehicles of each test's own (own-fleet.ts), booked two days ending three
- * hours ago. Item 3 changes the shop's tax setting, so it carries the
+ * hours ago. Item 3 changes the shop's tax setting, and items 1 and 2 read
+ * figures priced by it (issue 270 item 4), so every test here carries the
  * SHOP_SETTINGS tag and runs inside withShopSettings(). Waits are on figures,
  * never on P changing (P is clamped, PR 249). Database reads use the service
  * key, so these are skipped against a deploy preview.
@@ -138,92 +139,98 @@ async function openReturnLate(page: Page) {
 for (const back of ["on time", "late again"] as const) {
   test(`Return: late ฿50, ฿30 typed, an on-time time picked${back === "late again" ? ", then a late time" : ""}: ${
     back === "on time" ? "saved as if never ticked" : "฿30 saved"
-  } (issue 253 c, 258 item 1)`, async ({ page }) => {
-    test.setTimeout(150_000);
-    service();
-    await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
-    const o = await outLate(page, await ownVehicle("late typed", { perDay: 50, prefix: "LTD" }));
-    const sent = returnCalls(page);
-    const { sheet, preview } = await openReturnLate(page);
+  } (issue 253 c, 258 item 1)`, { tag: SHOP_SETTINGS }, async ({ page }) => {
+    // BSR's price settings decide the late charge's figures and labels
+    // (VAT in the price or on top): held for the test (issue 270 item 4).
+    await withShopSettings(demo.bsrOwner, BSR, async () => {
+      service();
+      await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
+      const o = await outLate(page, await ownVehicle("late typed", { perDay: 50, prefix: "LTD" }));
+      const sent = returnCalls(page);
+      const { sheet, preview } = await openReturnLate(page);
 
-    await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
-    await sheet.getByLabel("New late charge", { exact: true }).fill("30");
-    await sheet.getByLabel("Why it is changed", { exact: true }).fill("Regular");
+      await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
+      await sheet.getByLabel("New late charge", { exact: true }).fill("30");
+      await sheet.getByLabel("Why it is changed", { exact: true }).fill("Regular");
 
-    // An hour before the booked end: on time, the amount fields gone.
-    const onTime = wall(-240);
-    await pickReturn(page, onTime);
-    await expect(preview).toContainText(/On time/);
-    await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveCount(0);
-    await sheet.getByLabel("Why it is dated before now").fill("Came back then");
+      // An hour before the booked end: on time, the amount fields gone.
+      const onTime = wall(-240);
+      await pickReturn(page, onTime);
+      await expect(preview).toContainText(/On time/);
+      await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveCount(0);
+      await sheet.getByLabel("Why it is dated before now").fill("Came back then");
 
-    let at = onTime;
-    if (back === "late again") {
-      // Now (floored to the half hour): late again, ฿50 computed, ฿30 still typed.
-      at = wall(0);
-      await pickReturn(page, at);
-      await expect(preview).toContainText(/\b50\.00\b/);
-      await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveValue("30");
-    }
-    await sheet.getByTestId("return-confirm").click();
-    await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
-    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
-    await expect(status(page)).toHaveText("Returned");
+      let at = onTime;
+      if (back === "late again") {
+        // Now (floored to the half hour): late again, ฿50 computed, ฿30 still typed.
+        at = wall(0);
+        await pickReturn(page, at);
+        await expect(preview).toContainText(/\b50\.00\b/);
+        await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveValue("30");
+      }
+      await sheet.getByTestId("return-confirm").click();
+      await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
+      expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+      await expect(status(page)).toHaveText("Returned");
 
-    expect(sent).toHaveLength(1);
-    const after = await saved(o.orderId);
-    expect(after.returnedAt).toEqual(instantOf(at));
-    if (back === "on time") {
-      expect(sent[0][OVERRIDE]).toBeNull();
-      expect((sent[0][SHOWN] as { typed: unknown }).typed).toBeNull();
-      expect(after.late).toEqual([]);
-    } else {
-      expect(sent[0][OVERRIDE]).toMatchObject({ amount: 3000 });
-      expect(after.late).toEqual([{ total: 3000, status: "open" }]);
-    }
+      expect(sent).toHaveLength(1);
+      const after = await saved(o.orderId);
+      expect(after.returnedAt).toEqual(instantOf(at));
+      if (back === "on time") {
+        expect(sent[0][OVERRIDE]).toBeNull();
+        expect((sent[0][SHOWN] as { typed: unknown }).typed).toBeNull();
+        expect(after.late).toEqual([]);
+      } else {
+        expect(sent[0][OVERRIDE]).toMatchObject({ amount: 3000 });
+        expect(after.late).toEqual([{ total: 3000, status: "open" }]);
+      }
+    });
   });
 }
 
 for (const back of ["on time", "late again"] as const) {
   test(`Return: late ฿50, Waive ticked with a reason, an on-time time picked${back === "late again" ? ", then a late time" : ""}: ${
     back === "on time" ? "no waiver sent" : "waived"
-  } (issue 253, 258 item 2)`, async ({ page }) => {
-    test.setTimeout(150_000);
-    service();
-    await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
-    const o = await outLate(page, await ownVehicle("late waive", { perDay: 50, prefix: "LTW" }));
-    const sent = returnCalls(page);
-    const { sheet, preview } = await openReturnLate(page);
+  } (issue 253, 258 item 2)`, { tag: SHOP_SETTINGS }, async ({ page }) => {
+    // BSR's price settings decide the late charge's figures and labels
+    // (VAT in the price or on top): held for the test (issue 270 item 4).
+    await withShopSettings(demo.bsrOwner, BSR, async () => {
+      service();
+      await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
+      const o = await outLate(page, await ownVehicle("late waive", { perDay: 50, prefix: "LTW" }));
+      const sent = returnCalls(page);
+      const { sheet, preview } = await openReturnLate(page);
 
-    await sheet.getByRole("checkbox", { name: "Waive the late charge" }).check();
-    await sheet.getByLabel("Why it is waived").fill("Regular");
+      await sheet.getByRole("checkbox", { name: "Waive the late charge" }).check();
+      await sheet.getByLabel("Why it is waived").fill("Regular");
 
-    const onTime = wall(-240);
-    await pickReturn(page, onTime);
-    await expect(preview).toContainText(/On time/);
-    await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toHaveCount(0);
-    await sheet.getByLabel("Why it is dated before now").fill("Came back then");
+      const onTime = wall(-240);
+      await pickReturn(page, onTime);
+      await expect(preview).toContainText(/On time/);
+      await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toHaveCount(0);
+      await sheet.getByLabel("Why it is dated before now").fill("Came back then");
 
-    let at = onTime;
-    if (back === "late again") {
-      at = wall(0);
-      await pickReturn(page, at);
-      await expect(preview).toContainText(/Late: the grace ran out/);
-      await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toBeChecked();
-      await expect(sheet.getByLabel("Why it is waived")).toHaveValue("Regular");
-    }
-    await sheet.getByTestId("return-confirm").click();
-    await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
-    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
-    await expect(status(page)).toHaveText("Returned");
+      let at = onTime;
+      if (back === "late again") {
+        at = wall(0);
+        await pickReturn(page, at);
+        await expect(preview).toContainText(/Late: the grace ran out/);
+        await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toBeChecked();
+        await expect(sheet.getByLabel("Why it is waived")).toHaveValue("Regular");
+      }
+      await sheet.getByTestId("return-confirm").click();
+      await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
+      expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+      await expect(status(page)).toHaveText("Returned");
 
-    expect(sent).toHaveLength(1);
-    const after = await saved(o.orderId);
-    expect(after.returnedAt).toEqual(instantOf(at));
-    // On time: no late charge. Waived: the late charge kept at ฿0.
-    expect(after.late).toEqual(back === "on time" ? [] : [{ total: 0, status: "open" }]);
-    // What tells: the waive reason the dialog sent (the server drops one on an on-time return).
-    expect(sent[0][WAIVE_REASON]).toBe(back === "on time" ? null : "Regular");
+      expect(sent).toHaveLength(1);
+      const after = await saved(o.orderId);
+      expect(after.returnedAt).toEqual(instantOf(at));
+      // On time: no late charge. Waived: the late charge kept at ฿0.
+      expect(after.late).toEqual(back === "on time" ? [] : [{ total: 0, status: "open" }]);
+      // What tells: the waive reason the dialog sent (the server drops one on an on-time return).
+      expect(sent[0][WAIVE_REASON]).toBe(back === "on time" ? null : "Regular");
+    });
   });
 }
 
