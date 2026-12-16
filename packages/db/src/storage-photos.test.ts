@@ -276,8 +276,27 @@ describe("deletePhotos()", () => {
         { status: 400, body: notFound("NoSuchBucket") },
       ],
       [
-        "an HTTP 404 with code NoSuchKey (Storage answers not-found with 400)",
-        { status: 404, body: notFound("NoSuchKey") },
+        "an HTTP 404 with code NoSuchBucket",
+        { status: 404, body: notFound("NoSuchBucket") },
+      ],
+      [
+        "an HTTP 404 with another code",
+        { status: 404, body: notFound("InvalidKey") },
+      ],
+      [
+        "an HTTP 404 with no code",
+        {
+          status: 404,
+          body: { statusCode: "404", error: "not_found", message: "Not Found" },
+        },
+      ],
+      [
+        "an HTTP 410 with code NoSuchKey",
+        { status: 410, body: notFound("NoSuchKey", "410") },
+      ],
+      [
+        "an HTTP 500 with code NoSuchKey",
+        { status: 500, body: notFound("NoSuchKey", "500") },
       ],
       [
         "an HTTP 400 with no code",
@@ -289,10 +308,6 @@ describe("deletePhotos()", () => {
             message: "Bad Request",
           },
         },
-      ],
-      [
-        "an HTTP 400 with code NoSuchKey but statusCode 400",
-        { status: 400, body: notFound("NoSuchKey", "400") },
       ],
       ["an answer that isn't JSON", { status: 200, body: "<html></html>" }],
       ["an empty answer (null)", { status: 200, body: "null" }],
@@ -314,6 +329,29 @@ describe("deletePhotos()", () => {
         });
       },
     );
+
+    // "Gone" is exactly HTTP 400 or 404, each with code NoSuchKey (Mark,
+    // 16 Dec 2026): local Storage v1.82.1 answers 400; hosted Storage's
+    // answer hasn't been observed. The body's statusCode doesn't count.
+    it.each<[string, FakeStorage["infoAnswer"]]>([
+      [
+        "an HTTP 400 with code NoSuchKey (local Storage v1.82.1)",
+        { status: 400, body: notFound("NoSuchKey") },
+      ],
+      [
+        "an HTTP 404 with code NoSuchKey",
+        { status: 404, body: notFound("NoSuchKey") },
+      ],
+      [
+        "an HTTP 400 with code NoSuchKey and statusCode 400",
+        { status: 400, body: notFound("NoSuchKey", "400") },
+      ],
+    ])("%s: the file is gone, so it counts as deleted", async (_, answer) => {
+      storage.refuseRemove = true;
+      storage.infoAnswer = answer;
+      const { deletePhotos } = await load();
+      expect(await deletePhotos(shop, [path])).toEqual({ ok: true });
+    });
   });
 
   describe("refused, with nothing sent to Storage", () => {
