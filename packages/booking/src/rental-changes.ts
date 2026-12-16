@@ -321,7 +321,7 @@ export class LaterMonthsRefused extends RangeError {
  * (periodChargeOf(): the vehicle and the extras the month bills). A month
  * is live when a period line of the rental from `from` on is still billed
  * (open, on a charge that is not void, not taken back: billedLines()), as
- * swap_rental_unit() counts them (20270101000100, issue 247). `charges`:
+ * swap_rental_unit() counts them (20270101000300, issue 247). `charges`:
  * every charge that is not void and holds a line of the rental or its
  * extras (`own`) from `from` (the end of the billed period the swap falls
  * in) on, closed or not, taken back or not.

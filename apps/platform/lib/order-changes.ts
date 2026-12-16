@@ -2578,7 +2578,7 @@ export async function swapFor(
   // the rental or its extras from then on, closed or not, taken back or not
   // (issue 247 item 4: an extra's own charge, an extra returned early);
   // laterMonthsOf() takes those with a line in a live month, as
-  // swap_rental_unit() does (20270101000100).
+  // swap_rental_unit() does (20270101000300).
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
   const fromLater = (l: { period_start: string | null }) =>
     l.period_start !== null && new Date(l.period_start).getTime() >= periodEnd.getTime();
