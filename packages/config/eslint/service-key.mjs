@@ -71,8 +71,7 @@ export const serviceRoleKeyOnly = {
   },
 };
 
-/** Runtime roots of a Next.js app: nothing under them may name the key. */
-const RUNTIME = /^(app|lib|components|netlify|i18n|messages|public)\//;
+/** Where an app keeps its test helpers, e2e helpers and scripts. */
 const HELPER = /^(tests|e2e|scripts)\//;
 const TEST_FILE = /\.test\.(m|c)?[jt]sx?$/;
 
@@ -91,7 +90,7 @@ export function checkServiceKeyAllowed(list) {
       /[*?{}[\]!\\]/.test(entry) ||
       entry.split("/").some((s) => s === "" || s === "." || s === "..") ||
       !/\.(m|c)?[jt]sx?$/.test(entry) ||
-      !(HELPER.test(entry) || (TEST_FILE.test(entry) && RUNTIME.test(entry)));
+      !(HELPER.test(entry) || TEST_FILE.test(entry));
     if (bad)
       throw new Error(
         `serviceKeyAllowed: ${JSON.stringify(entry)} is not one test file, test helper or script (issue #277: never a folder, a glob or a runtime file).`,
