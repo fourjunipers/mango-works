@@ -519,13 +519,16 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   const override = returnLateOverride({ late, waiving, change, currency: p.order.currency });
   const changing = override !== null;
   // With VAT on top, the amount typed is before VAT: priced to show what it
-  // comes to with VAT before staff save (review of PR 150, B1).
+  // comes to with VAT before staff save (review of PR 150, B1). Priced
+  // again with every round (issue 258 item 3): after a refused Confirm or
+  // Price again its old figure is neither shown nor sent, and Confirm waits
+  // for the new one (waitsForTax()).
   const typed = override && override !== "bad" && override.amount > 0 ? override.amount : null;
   const withTaxPreview = usePreview<{ preview: LatePreview }>(
     late?.taxAdded && typed !== null
       ? () => previewReturn(p.slug, p.order.id, p.rental.id, at, typed)
       : null,
-    [at, typed, late?.taxAdded],
+    [at, typed, late?.taxAdded, round],
   );
   return (
     <>
