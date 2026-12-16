@@ -57,6 +57,8 @@ Every file names its owner: an **owner kind** and an **owner id** on the `files`
 
 These are shown to anyone on the public sites, need a fast CDN, and carry no personal data. Keeping them in a shop's Drive would make the public site depend on every shop's Google token. They stay platform-hosted, as Mark's decision says.
 
+**Deleting a public photo (issue #157, 16 Dec 2026).** A vendor can't delete through Storage with their own token: `storage.objects` has insert and delete policies but no select policy, so Storage's `remove()` finds nothing and answers `[]` with no error. The server deletes instead, with the service-role key, through `deletePhotos()` and `deletePhotoFolder()` in `@mango/db/storage` (server-only), after the action's own check (the shop from the session and the database, the model read under that shop) and the module's (every path exactly `<folder><uuid>.(webp|jpg)` in the folder the caller names, `packages/db/src/storage-paths.ts`). Every answer is checked: a file that stays is reported as failed and stays listed on its row, never dropped from it. Stage 6 keeps these two functions and their checks and points them at R2. **The CDN may serve a deleted photo for up to an hour** on hosted Supabase: the picker uploads with Storage's default cache time (one hour), and nothing purges the cache after a delete (Supabase's purge is service-role only and has no R2 equivalent). Accepted by Mark (D4, 16 Dec 2026).
+
 **A rule for the boundary:** a file is public only if the public site shows it to someone who is not signed in. Anything else is private and goes to the shop's Drive. A photo of a damaged bike is private even though it shows only a bike: it belongs to a rental and a customer.
 
 ### 1.3 The Neon plan's stage 6
