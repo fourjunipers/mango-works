@@ -1,29 +1,46 @@
 -- Issue 265 (https://github.com/fourjunipers/mango-works/issues/265; Mark,
--- 16 Dec 2026, option iii and "way 4"): swap_rental_unit(), as
--- 20270101000300 left it (md5-checked below), re-created with one change:
--- the later months' charges are stored BEFORE the swap charge.
+-- 16 Dec 2026, option iii and "way 4"; round 2 after Fable's review of PR
+-- 287): swap_rental_unit(), as 20270101000300 left it (md5-checked below),
+-- re-created with one change: the same-priced months' pairs are stored
+-- BEFORE the swap charge, and every other later-month charge after it, as
+-- before.
 --
 -- Why. Since issue 265 the app sends a later month that prices the same on
 -- the new bike as the new bike's period charge (due at the month's start)
 -- and a difference taking back the old bike's lines (a credit, due at
--- once), each such pair first (laterMonthsOf()). Credit is applied after
--- every charge insert (apply_order_credit(), oldest due first). With the
--- swap charge stored first and still open, the take-back's credit paid the
--- swap charge (due at once) and left the same amount owed on the month's
--- period charge, at the month's start: the total right, but money owed now
--- moved to later. Stored first, the later months' credit pays its own
--- month's period charge, and the swap charge is owed at once, as before.
+-- once), each such pair first in "charges" (laterMonthsOf()), and says how
+-- many leading entries those are: "pairs_first". Credit is applied after
+-- every charge insert (apply_order_credit(), to the oldest open charge).
+-- With the swap charge stored first and still open, a take-back's credit
+-- paid the swap charge (due at once) and left the same amount owed on the
+-- month's period charge, at the month's start: the total right, but money
+-- owed now moved to later. Stored before it, the take-back pays its own
+-- month's period charge, and the swap charge is owed at once. Every other
+-- later-month charge (a money difference, a month re-issued) is stored
+-- after the swap charge, as before: a cheaper month's credit pays the swap
+-- charge first, as on main (Fable: stored before it, that credit paid a
+-- later month instead and left the swap charge owed now).
 -- Example: 75 days at 300 baht, paid, swapped on day 11 to a 375 baht bike
--- with -20% over month 3: the swap charge (1,500) owed now; month 3's period
--- charge (3,900) and its take-back owe 0; month 2's difference (75 baht a
--- day) owed now.
+-- with -20% over month 3: month 3's period charge (3,900) and its take-back
+-- owe 0; the swap charge (1,500) and month 2's difference (75 baht a day)
+-- owed now.
 --
--- Nothing else changes: the request keys, the checks, the refusals and
--- their order, the end check, the answer. The current period's line is
--- still closed straight after the swap charge is stored, and the old bike's
--- later lines after that; store_charges() reads neither. The swap charge's
--- seq is now after the later months' charges. Its own credit (a cheaper
--- bike) is applied last too, oldest due first, as any credit is.
+-- "pairs_first": absent or JSON null means 0; otherwise a JSON number, a
+-- whole number from 0 to the length of "charges", or the call is refused
+-- invalid_request, read before any cast and before any write. The store:
+-- "charges"[0 .. n-1] (period and difference), then the swap charge, then
+-- "charges"[n ..] (period and difference), with store_charges()'s arguments
+-- as before. With n = 0 (release's app sends no key) the function stores
+-- exactly as 20270101000300's did: the swap charge, then "charges" as sent.
+--
+-- Nothing else changes: the checks and the dry run over all of "charges",
+-- the refusals and their order (the new refusal comes straight after the
+-- keys are read), the end check, the answer and its figures. The swap
+-- charge is still found as the one charge new since v_before, read straight
+-- before it is stored and looked up straight after, before the rest; the
+-- current period's line is still closed straight after it, and the old
+-- bike's later lines after the rest; store_charges() reads neither. With
+-- pairs, the pairs' seq comes before the swap charge's.
 --
 -- Locks: unchanged, all taken before the first store_charges() (the dry run
 -- under every lock), the clock read again after them, as before. This
@@ -43,9 +60,12 @@
 -- app_uid() and app_role(), as before (no auth.*).
 --
 -- The new app against the old function (tests/db/swap-follow-ups.test.ts and
--- swap-later-months.test.ts, the reverse mixes): 20270101000300's bills the
--- right total, with the swap charge's money moved as above; 20261213000100's
--- refuses Confirm's priced_at (invalid_request), nothing written.
+-- swap-later-months.test.ts, the reverse mixes): neither 20270101000300 nor
+-- 20261213000100 lists "pairs_first", and both refuse a key they do not
+-- list, so the new app's swap is refused invalid_request, nothing written.
+-- Without the key, 20270101000300 bills the right total, with the swap
+-- charge's money moved as above for a pair; 20261213000100 refuses
+-- Confirm's priced_at (invalid_request), nothing written.
 
 do $$
 begin
@@ -114,6 +134,11 @@ declare
   v_end timestamptz;
   v_before uuid[];
   v_charge_id uuid;
+  -- Issue 265: how many leading entries of "charges" are the pairs stored
+  -- before the swap charge, and the two parts.
+  v_pairs_first integer := 0;
+  v_pairs jsonb;
+  v_rest jsonb;
   v_closed uuid[];
   v_extras uuid[];
   v_periods integer := 0;
@@ -144,10 +169,31 @@ begin
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   for v_key in select jsonb_object_keys(p_request) loop
-    if v_key not in ('unit_id', 'was_unit_id', 'at', 'repair', 'charge', 'charges', 'replace', 'same_price', 'priced_at') then
+    if v_key not in ('unit_id', 'was_unit_id', 'at', 'repair', 'charge', 'charges', 'replace', 'same_price', 'priced_at',
+        'pairs_first') then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
   end loop;
+  -- Issue 265: "pairs_first", how many leading entries of "charges" are the
+  -- same-priced months' pairs, stored before the swap charge. Absent or
+  -- null: 0. Otherwise a JSON number that is a whole number from 0 to the
+  -- length of "charges" (0 when "charges" is no array), read as text before
+  -- it is cast; anything else is refused here, nothing written.
+  if p_request ? 'pairs_first' and jsonb_typeof(p_request -> 'pairs_first') <> 'null' then
+    if jsonb_typeof(p_request -> 'pairs_first') <> 'number'
+      or (p_request ->> 'pairs_first') !~ '^[0-9]{1,6}$'
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+    v_pairs_first := (p_request ->> 'pairs_first')::integer;
+    if jsonb_typeof(p_request -> 'charges') is distinct from 'array' then
+      if v_pairs_first > 0 then
+        raise exception 'invalid_request' using errcode = '22023';
+      end if;
+    elsif v_pairs_first > jsonb_array_length(p_request -> 'charges') then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end if;
   v_new_unit := platform_private.json_uuid(p_request, 'unit_id', 'invalid_request');
   v_was_unit := platform_private.json_uuid(p_request, 'was_unit_id', 'invalid_request');
   v_sent_at := platform_private.json_time(p_request, 'at', 'invalid_request');
@@ -575,10 +621,12 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'no_later_periods');
   end if;
   -- Every live month is billed for the new bike: a period line of the
-  -- rental starting at its start (issue 247 item 3: a month that prices the
-  -- same sends none, so the call answers later_periods_needed, nothing
-  -- written; issue 265 would let it through). A line that does not read as
-  -- a time or a whole number is refused invalid_charge here.
+  -- rental starting at its start (issue 247 item 3). Since issue 265 a month
+  -- that prices the same sends one too, the new bike's period charge beside
+  -- a difference taking back the old lines; a request that sends none for a
+  -- month is answered later_periods_needed, nothing written. A line that
+  -- does not read as a time or a whole number is refused invalid_charge
+  -- here.
   v_index := array_position(platform_private.order_rental_ids(p_tenant_id, p_order_id), p_rental_id) - 1;
   if exists (
     select 1 from unnest(v_months) m(r)
@@ -729,23 +777,33 @@ begin
     if v_reason is not null then
       raise exception '%', v_reason using errcode = 'P0001';
     end if;
-    -- The later months: the new bike's charges (and the differences beside
-    -- what stays) stored, before the swap charge (issue 265): a month that
-    -- prices the same is the new bike's period charge and a difference
-    -- taking back the old lines, whose credit is applied as it is stored,
-    -- oldest due first. Stored after the swap charge, that credit paid the
-    -- swap charge (due at once) and left the month's period charge owed at
-    -- the month's start; stored first, it pays its own month, and the swap
-    -- charge is owed at once, as before. The old bike's later lines on the
-    -- charges that stay are closed at the swap, below (issue 143: a later
-    -- line only, on any charge live before the call, so a line of an earlier
-    -- month is left as it was).
-    perform platform_private.store_charges(
-      p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
-      platform_private.order_rental_ids(p_tenant_id, p_order_id),
-      cardinality(platform_private.order_rental_ids(p_tenant_id, p_order_id)), true,
-      array['period', 'difference']);
-    -- The swap charge, last of the charges (issue 265).
+    -- The later months, in two parts (issue 265): the same-priced months'
+    -- pairs ("pairs_first" of them, first in "charges") before the swap
+    -- charge, every other charge after it. A pair's take-back is a credit,
+    -- applied as it is stored to the oldest open charge: stored after the
+    -- swap charge, it paid the swap charge (due at once) and left the
+    -- month's period charge owed at the month's start; stored first, it
+    -- pays its own month. Every other charge is stored after the swap
+    -- charge, as before, so a cheaper month's credit pays the swap charge.
+    -- With no pairs, "charges" is stored whole after the swap charge, as
+    -- before.
+    if v_pairs_first > 0 then
+      select coalesce(jsonb_agg(c.value order by c.i), '[]'::jsonb) into v_pairs
+      from jsonb_array_elements(p_request -> 'charges') with ordinality c(value, i)
+      where c.i <= v_pairs_first;
+      select coalesce(jsonb_agg(c.value order by c.i), '[]'::jsonb) into v_rest
+      from jsonb_array_elements(p_request -> 'charges') with ordinality c(value, i)
+      where c.i > v_pairs_first;
+      perform platform_private.store_charges(
+        p_tenant_id, p_order_id, v_currency, v_pairs,
+        platform_private.order_rental_ids(p_tenant_id, p_order_id),
+        cardinality(platform_private.order_rental_ids(p_tenant_id, p_order_id)), true,
+        array['period', 'difference']);
+    else
+      v_rest := p_request -> 'charges';
+    end if;
+    -- The swap charge: the one charge new since v_before, looked up before
+    -- the rest are stored.
     select coalesce(array_agg(c.id), '{}') into v_before
     from platform.order_charges c where c.tenant_id = p_tenant_id and c.order_id = p_order_id;
     perform platform_private.store_charges(
@@ -757,6 +815,16 @@ begin
     update platform.order_lines l set closed_at = v_at
     where l.id = v_period.id
     returning array[l.id] into v_closed;
+    -- The rest of the later months: the new bike's charges (and the
+    -- differences beside what stays) stored after the swap charge, as
+    -- before; the old bike's later lines on the charges that stay are closed
+    -- at the swap (issue 143: a later line only, on any charge live before
+    -- the call, so a line of an earlier month is left as it was).
+    perform platform_private.store_charges(
+      p_tenant_id, p_order_id, v_currency, v_rest,
+      platform_private.order_rental_ids(p_tenant_id, p_order_id),
+      cardinality(platform_private.order_rental_ids(p_tenant_id, p_order_id)), true,
+      array['period', 'difference']);
     update platform.order_lines l set closed_at = v_at
     from platform.order_charges c
     where c.id = l.charge_id and c.status <> 'void' and c.id = any (v_live)
@@ -836,8 +904,9 @@ alter function platform.swap_rental_unit(uuid, uuid, uuid, jsonb) set lock_timeo
 -- lock_timeout 6s, an ACL, EXECUTE only, and exactly today's grantees: its
 -- owner and service_role, with authenticated on Supabase or platform_server
 -- where that role exists (the new stack). No PUBLIC, no anon, nobody else.
--- And the body takes priced_at and is this migration's: the later months'
--- charges stored before the swap charge.
+-- And the body takes priced_at and "pairs_first" and is this migration's,
+-- by its code: the pairs' store_charges() call before the swap charge's,
+-- and that before the rest's, each once.
 do $check$
 declare
   v_oid oid := to_regprocedure('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)');
@@ -869,12 +938,14 @@ begin
       and p.prosrc like '%stale_price%'
       and p.prosrc like '%v_months%'
       and p.prosrc not like '%edit_charges(%'
-      and strpos(p.prosrc, 'before the swap charge (issue 265)') > 0
-      and strpos(p.prosrc, 'The swap charge, last of the charges (issue 265)')
-        > strpos(p.prosrc, 'before the swap charge (issue 265)')
-      and strpos(p.prosrc, 'The swap charge, last of the charges (issue 265).' || chr(10)
-        || '    select coalesce(array_agg(c.id), ''{}'') into v_before') > 0
-      and p.prosrc not like '%stored; the old bike''s later lines%'
+      and p.prosrc like '%''pairs_first''%'
+      and strpos(p.prosrc, 'v_currency, v_pairs,') > 0
+      and strpos(p.prosrc, 'array[p_rental_id], 1, true,') > strpos(p.prosrc, 'v_currency, v_pairs,')
+      and strpos(p.prosrc, 'v_currency, v_rest,') > strpos(p.prosrc, 'array[p_rental_id], 1, true,')
+      and p.prosrc not like '%v_currency, v_pairs,%v_currency, v_pairs,%'
+      and p.prosrc not like '%array[p_rental_id], 1, true,%array[p_rental_id], 1, true,%'
+      and p.prosrc not like '%v_currency, v_rest,%v_currency, v_rest,%'
+      and p.prosrc not like '%v_currency, p_request -> ''charges'',%v_currency, p_request -> ''charges'',%'
   ) then
     raise exception 'swap_rental_unit(): not a volatile definer, not pinned, its grantees changed, or not this body';
   end if;
