@@ -290,6 +290,11 @@ describe("deletePhotos()", () => {
       ["an answer that isn't JSON", { status: 200, body: "<html></html>" }],
       ["an empty answer (null)", { status: 200, body: "null" }],
       ["a network error", "network"],
+      [
+        // storage-js's key conversion recurses, and rethrows what it throws.
+        "an answer storage-js throws on (JSON nested 50,000 deep)",
+        { status: 200, body: "[".repeat(50_000) + "]".repeat(50_000) },
+      ],
     ])(
       "%s: Storage can't say the file is gone, so it is kept",
       async (_, answer) => {
