@@ -940,3 +940,140 @@ describe("bookAsStaff(): the figures New order showed (issue 153)", () => {
     expect(s.called().at(-1)).toBe("create_order");
   });
 });
+
+// ------------------------------------------------------------- issue 278
+
+/**
+ * Issue 278, item 1 (Mark, 16 Dec 2026): New order compares the coupon and
+ * the returning-customer discount (which can't be combined with it) on the
+ * prices as they would be stored, after the staff price change, never on
+ * list prices. A staff price on New order is the line's final price. On a
+ * tie the returning discount wins, as at any booking (Mark, decision 1); a
+ * branch where a typed price is above what the line comes to is not on
+ * offer (decision 2); above list it is price_too_high. Scooter (A) and
+ * helmet (B) at ฿300 a day each, 3 days (฿900 each), returning 10%.
+ */
+describe("issue 278: New order compares the coupon and the returning discount on the prices as stored", () => {
+  const A = SCOOTER;
+  const B = HELMET;
+  const DAY_MS = 86_400_000;
+  const threeDays = new Date(start.getTime() + 3 * DAY_MS);
+  const twoMonths = new Date("2026-08-15T03:00:00Z");
+
+  const priced = (period: "day" | "month", amount: string): PricingInputs => ({
+    ...pricing({ returning_enabled: true, returning_percent_bp: 1000, returning_rentals_needed: 1 }),
+    products: [
+      { ...product(A, "vehicle", amount), price_period: period },
+      { ...product(B, "gear", amount), price_period: period },
+    ],
+  });
+  /** A coupon that can't be combined with the returning discount, on `on`'s product only. */
+  const separate = (on: string, kind: { amount: string } | { percentBp: number }) =>
+    row({
+      ...("amount" in kind
+        ? { kind: "fixed", amount: kind.amount, percent_bp: null }
+        : { kind: "percent", amount: null, percent_bp: kind.percentBp }),
+      product_ids: [on],
+      min_spend: null,
+      max_uses: null,
+      max_uses_per_customer: null,
+      with_returning_discount: false,
+    });
+
+  /** New order for a returning customer: A and B, A's price typed when `typedA` is given. */
+  async function newOrder(o: {
+    coupon?: CouponInputs;
+    typedA?: number;
+    period?: "day" | "month";
+    amount?: string;
+    end?: Date;
+  }) {
+    const s = staffDb({
+      pricing: priced(o.period ?? "day", o.amount ?? "30000"),
+      ...(o.coupon ? { coupon: o.coupon } : {}),
+      completed: 1,
+    });
+    const until = o.end ?? threeDays;
+    const planned = await planStaffBooking(s.db, TENANT, {
+      ...counter({
+        customerId: CUSTOMER,
+        ...(o.coupon ? { couponCode: "SAVE200" } : {}),
+        lines: [
+          { productId: A, start, end: until, quantity: 1 },
+          { productId: B, start, end: until, quantity: 1 },
+        ],
+      }),
+      ...(o.typedA !== undefined ? { priceChanges: [{ line: 0, amount: BigInt(o.typedA), reason: "" }] } : {}),
+    });
+    if (!planned.ok) return planned.reason;
+    return {
+      total: planned.charges.reduce((sum, c) => sum + Number(c.total), 0),
+      coupon: planned.couponUse ? Number(planned.couponUse.amount) : null,
+    };
+  }
+
+  it("฿170 on B, A typed ฿450: ฿1,180 with the coupon (1,180 vs 1,260), not ฿1,260 decided on list prices", async () => {
+    expect(await newOrder({ coupon: separate(B, { amount: "17000" }), typedA: 45000 })).toEqual({
+      total: 118000,
+      coupon: 17000,
+    });
+  });
+
+  it("฿90 on B, A typed ฿450: a tie (1,260 vs 1,260), the returning discount wins: ฿1,260, the coupon not used (a pin that can't be red)", async () => {
+    expect(await newOrder({ coupon: separate(B, { amount: "9000" }), typedA: 45000 })).toEqual({
+      total: 126000,
+      coupon: null,
+    });
+  });
+
+  it("฿200 on A itself, A typed ฿450: the returning discount, ฿1,260 (1,350 vs 1,260), not ฿1,350 with the coupon", async () => {
+    expect(await newOrder({ coupon: separate(A, { amount: "20000" }), typedA: 45000 })).toEqual({
+      total: 126000,
+      coupon: null,
+    });
+  });
+
+  it("A typed ฿0, ฿170 on B: ฿730 with the coupon (730 vs 810), not ฿810", async () => {
+    expect(await newOrder({ coupon: separate(B, { amount: "17000" }), typedA: 0 })).toEqual({
+      total: 73000,
+      coupon: 17000,
+    });
+  });
+
+  it("A typed ฿880 (above A with the returning discount, ฿810), ฿170 on B: that branch is not on offer; ฿1,610 with the coupon, not price_too_high", async () => {
+    expect(await newOrder({ coupon: separate(B, { amount: "17000" }), typedA: 88000 })).toEqual({
+      total: 161000,
+      coupon: 17000,
+    });
+  });
+
+  it("A typed ฿950, above its list price: price_too_high (a pin that can't be red)", async () => {
+    expect(await newOrder({ coupon: separate(B, { amount: "17000" }), typedA: 95000 })).toBe("price_too_high");
+  });
+
+  it("a 16% coupon on B, A typed ฿450: ฿1,206 with the coupon (1,206 vs 1,260), not ฿1,260", async () => {
+    expect(await newOrder({ coupon: separate(B, { percentBp: 1600 }), typedA: 45000 })).toEqual({
+      total: 120600,
+      coupon: 14400,
+    });
+  });
+
+  it("a monthly rate, 2 months at ฿6,000 each, A typed ฿6,000, ฿2,000 on B: ฿16,000 with the coupon, not ฿16,800", async () => {
+    expect(
+      await newOrder({
+        coupon: separate(B, { amount: "200000" }),
+        typedA: 600000,
+        period: "month",
+        amount: "600000",
+        end: twoMonths,
+      }),
+    ).toEqual({ total: 1600000, coupon: 200000 });
+  });
+
+  it("no staff price change, ฿170 on B: decided as before, the returning discount, ฿1,620 (a pin that can't be red)", async () => {
+    expect(await newOrder({ coupon: separate(B, { amount: "17000" }) })).toEqual({
+      total: 162000,
+      coupon: null,
+    });
+  });
+});

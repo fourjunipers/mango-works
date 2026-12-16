@@ -441,8 +441,88 @@ export async function planStaffBooking(
     })
 > {
   const changes = booking.priceChanges ?? [];
-  const plain = await planOnce(db, tenantId, { ...booking, priceChanges: [] });
+  // Read once, at one moment, for every way priced below.
+  const asked: StaffBooking = { ...booking, priceChanges: [], now: booking.now ?? new Date() };
+  const read = await readPlanInputs(db, tenantId, asked);
+  const first = planOnce(read, asked);
+  const plain = first.plan;
   if (!plain.ok || changes.length === 0) return plain;
+  for (const change of changes)
+    if (
+      !Number.isInteger(change.line) ||
+      change.line < 0 ||
+      change.line >= booking.lines.length ||
+      change.amount < BigInt(0)
+    )
+      return { ok: false, reason: "invalid_request" };
+  if (!first.ways) return withPriceChanges(read, asked, plain, changes);
+  // Issue 278 (Mark, 16 Dec 2026): a coupon that can't be combined with the
+  // returning-customer discount, and that discount, compared on the prices
+  // as they would be stored, after the staff price changes, never on list
+  // prices. A price typed is the line's final price, so the coupon can come
+  // out better (฿170 on bike B beside bike A typed ฿450: ฿1,180 against
+  // ฿1,260) or worse (on A itself it takes nothing in the end). Both ways
+  // are priced with the changes; the one that leaves less to pay is
+  // booked. The same: the returning discount, as at any booking (decision
+  // 1), so the coupon is not used. A way where a price typed is above what
+  // the line comes to there is not on offer (decision 2); both, as the
+  // list-price decision would have answered it.
+  //
+  // A price typed equal to what the line comes to is no change (the
+  // coordinator's read of PR 286 at d75ca9a). What a line comes to is its
+  // price after that way's coupon or returning discount, so the price can
+  // be the line's in one way and not the other: the ways are compared when
+  // a change survives (below that way's price) in either. Otherwise the
+  // booking is as with no price typed, as on main.
+  const couponWay = planOnce(read, asked, undefined, "coupon").plan;
+  const returningWay = planOnce(read, asked, undefined, { lost: first.ways }).plan;
+  if (!(couponWay.ok && survives(couponWay, changes)) && !(returningWay.ok && survives(returningWay, changes)))
+    return withPriceChanges(read, asked, plain, changes);
+  const byCoupon = couponWay.ok ? withPriceChanges(read, asked, couponWay, changes, "coupon") : couponWay;
+  const byReturning = returningWay.ok
+    ? withPriceChanges(read, asked, returningWay, changes, { lost: first.ways })
+    : returningWay;
+  for (const way of [byCoupon, byReturning])
+    if (!way.ok && way.reason !== "price_too_high") return way;
+  if (byCoupon.ok && byReturning.ok)
+    return planTotalOf(byCoupon) < planTotalOf(byReturning) ? byCoupon : byReturning;
+  if (byCoupon.ok) return byCoupon;
+  if (byReturning.ok) return byReturning;
+  return plain.coupon?.applied ? byCoupon : byReturning;
+}
+
+/** What a plan's charges come to, as they would be stored (minor units). */
+function planTotalOf(plan: StaffPlan): number {
+  return plan.charges.reduce((sum, c) => sum + Number(c.total), 0);
+}
+
+/** Line `line`'s price on each charge of `plan`, after its discounts. */
+function lineBases(plan: StaffPlan, line: number): bigint[] {
+  return plan.priced.map((c) =>
+    c.quote.lines.filter((l) => l.id === String(line)).reduce((sum, l) => sum + l.amount, BigInt(0)),
+  );
+}
+
+/** Whether a change takes something off its line in `plan` (a price below the line's). */
+function survives(plan: StaffPlan, changes: readonly PriceChange[]): boolean {
+  return changes.some((change) => change.amount < lineBases(plan, change.line).reduce((sum, b) => sum + b, BigInt(0)));
+}
+
+/**
+ * A plan with the staff price changes on it. `base` is the plan the same
+ * way (`way`) without them.
+ */
+function withPriceChanges(
+  read: PlanInputs,
+  asked: StaffBooking,
+  base: StaffPlan,
+  changes: readonly PriceChange[],
+  way?: PlanWay,
+):
+  | StaffPlan
+  | (Refused & {
+      coupon?: CouponRefusal;
+    }) {
   // A staff price change (§9.2 answer 8), shown as one line for the whole
   // rental and billed month by month at the SAME percentage off every
   // month (Mark, 4 Dec 2026, decision 1: ฿22,500 changed to ฿5,000 is
@@ -457,18 +537,7 @@ export async function planStaffBooking(
   /** Each change's ratio: what it takes off the line's price before it. */
   const ratios = new Map<string, { num: bigint; den: bigint }>();
   for (const change of changes) {
-    if (
-      !Number.isInteger(change.line) ||
-      change.line < 0 ||
-      change.line >= booking.lines.length ||
-      change.amount < BigInt(0)
-    )
-      return { ok: false, reason: "invalid_request" };
-    const bases = plain.priced.map((c) =>
-      c.quote.lines
-        .filter((l) => l.id === String(change.line))
-        .reduce((sum, l) => sum + l.amount, BigInt(0)),
-    );
+    const bases = lineBases(base, change.line);
     const now = bases.reduce((sum, b) => sum + b, BigInt(0));
     if (change.amount > now)
       return { ok: false, reason: "price_too_high", line: change.line };
@@ -484,13 +553,8 @@ export async function planStaffBooking(
     });
   }
   // The same price typed again changes nothing and is not a price change.
-  if (ratios.size === 0) return plain;
-  const changed = await planOnce(
-    db,
-    tenantId,
-    { ...booking, priceChanges: [] },
-    (index) => extra.get(index) ?? [],
-  );
+  if (ratios.size === 0) return base;
+  const changed = planOnce(read, asked, (index) => extra.get(index) ?? [], way).plan;
   if (!changed.ok) return changed;
   for (const change of changes)
     if (ratios.has(priceChangeId(change.line)) && lineAmount(changed, change.line) !== change.amount)
@@ -533,19 +597,20 @@ function lineAmount(plan: StaffPlan, line: number): bigint {
     .reduce((sum, l) => sum + l.amount, BigInt(0));
 }
 
-/** planStaffBooking() with no price change. */
-async function planOnce(
+/** What a staff booking is priced from, read once (planStaffBooking()). */
+type PlanInputs = {
+  inputs: BookingInputs;
+  pricing: PricingInputs;
+  coupon: CouponInputs | null;
+  completedRentals: number;
+  rules: Awaited<ReturnType<typeof readShopChargeRules>>;
+};
+
+async function readPlanInputs(
   db: StaffDb,
   tenantId: string,
   booking: StaffBooking,
-  /** Staff discounts for the charge at this index of the plan (a price change spread over months). */
-  extraFor?: (index: number) => readonly Discount[],
-): Promise<
-  | StaffPlan
-  | (Refused & {
-      coupon?: CouponRefusal;
-    })
-> {
+): Promise<PlanInputs> {
   if (booking.lines.length === 0) throw new RangeError("No lines to book");
   const productIds = [...new Set(booking.lines.map((line) => line.productId))];
   const [inputs, pricing, coupon, completedRentals, rules] = await Promise.all([
@@ -571,7 +636,37 @@ async function planOnce(
     // rules onto it and checks the charges against them, §7.3).
     readShopChargeRules(db, tenantId),
   ]);
+  return { inputs, pricing, coupon, completedRentals, rules };
+}
 
+/**
+ * Which way a plan is priced (issue 278): as decideDiscounts() decides
+ * (undefined), with the coupon and no returning discount ("coupon"), or
+ * with the returning discount and the coupon as it lost to it (`lost`).
+ */
+type PlanWay = "coupon" | { lost: { couponId: string; code: string } };
+
+/**
+ * planStaffBooking() with no price change, priced from `read`. `ways`:
+ * the coupon (one that can't be combined with the returning discount) and
+ * the returning discount are both on offer, so the two ways can be
+ * compared with the staff price changes on them (issue 278).
+ */
+function planOnce(
+  read: PlanInputs,
+  booking: StaffBooking,
+  /** Staff discounts for the charge at this index of the plan (a price change spread over months). */
+  extraFor?: (index: number) => readonly Discount[],
+  way?: PlanWay,
+): {
+  plan:
+    | StaffPlan
+    | (Refused & {
+        coupon?: CouponRefusal;
+      });
+  ways: { couponId: string; code: string } | null;
+} {
+  const { inputs, pricing, coupon, completedRentals, rules } = read;
   const now = booking.now ?? new Date();
   const lines = booking.lines.map((line, index) => ({
     id: String(index),
@@ -599,29 +694,36 @@ async function planOnce(
   const unpriced = quote(request.quote);
   if (!unpriced.ok) {
     return {
-      ok: false,
-      reason: "cant_be_priced",
-      line: Number(unpriced.unpriced[0].lineId),
+      plan: { ok: false, reason: "cant_be_priced", line: Number(unpriced.unpriced[0].lineId) },
+      ways: null,
     };
   }
-  const plan = planBookedCharges(request);
+  const decided = planBookedCharges(request);
+  const plan =
+    way === undefined || decided.outcome !== "planned"
+      ? decided
+      : way === "coupon"
+        ? planBookedCharges({ ...request, returningCustomer: null })
+        : lostTo(planBookedCharges({ ...request, coupon: null }), way.lost);
   if (plan.outcome === "refused") {
-    return { ok: false, reason: "coupon_refused", coupon: plan.reason };
+    return { plan: { ok: false, reason: "coupon_refused", coupon: plan.reason }, ways: null };
   }
   if (plan.outcome === "cant_price") {
     return {
-      ok: false,
-      reason: "cant_be_priced",
-      line: Number(plan.unpriced[0].lineId),
+      plan: {
+        ok: false,
+        reason: "cant_be_priced",
+        line: Number(plan.unpriced[0].lineId),
+      },
+      ways: null,
     };
   }
   // The whole booking at once, as the screen lists it.
   const whole = quote({ ...request.quote, discounts: plan.decision.discounts });
   if (!whole.ok) {
     return {
-      ok: false,
-      reason: "cant_be_priced",
-      line: Number(whole.unpriced[0].lineId),
+      plan: { ok: false, reason: "cant_be_priced", line: Number(whole.unpriced[0].lineId) },
+      ways: null,
     };
   }
 
@@ -656,9 +758,8 @@ async function planOnce(
     const one = quote(planned.quote);
     if (!one.ok) {
       return {
-        ok: false,
-        reason: "cant_be_priced",
-        line: Number(one.unpriced[0].lineId),
+        plan: { ok: false, reason: "cant_be_priced", line: Number(one.unpriced[0].lineId) },
+        ways: null,
       };
     }
     priced.push({
@@ -676,7 +777,22 @@ async function planOnce(
     );
   }
   const couponOutcome = couponOutcomeOf(plan.decision);
-  return {
+  // Both ways on offer (issue 278): asked only of the plan as decided.
+  let ways: { couponId: string; code: string } | null = null;
+  if (way === undefined && coupon?.coupon && coupon.coupon.with_returning_discount === false) {
+    const byCoupon = planBookedCharges({ ...request, returningCustomer: null });
+    const byReturning = planBookedCharges({ ...request, coupon: null });
+    const outcome = byCoupon.outcome === "planned" ? couponOutcomeOf(byCoupon.decision) : null;
+    if (
+      byCoupon.outcome === "planned" &&
+      outcome?.applied &&
+      byCoupon.couponAmount > BigInt(0) &&
+      byReturning.outcome === "planned" &&
+      byReturning.decision.returningCustomer
+    )
+      ways = { couponId: outcome.couponId, code: outcome.code };
+  }
+  const staffPlan: StaffPlan = {
     ok: true,
     quote: whole,
     priced,
@@ -688,6 +804,26 @@ async function planOnce(
         : null,
     sent,
     taxInclusive: request.quote.taxInclusive,
+  };
+  return { plan: staffPlan, ways };
+}
+
+/**
+ * The plan with the returning discount alone, with the coupon as it lost to
+ * it (as decideDiscounts() says it when the returning discount is better):
+ * not applied, no use written (issue 278).
+ */
+function lostTo(
+  plan: ReturnType<typeof planBookedCharges>,
+  lost: { couponId: string; code: string },
+): ReturnType<typeof planBookedCharges> {
+  if (plan.outcome !== "planned") return plan;
+  return {
+    ...plan,
+    decision: {
+      ...plan.decision,
+      coupon: { applied: false, because: "returning_discount_is_better", ...lost },
+    },
   };
 }
 
