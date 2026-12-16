@@ -42,6 +42,12 @@
 --      the rental has ended. The checks before the locks stay, so the
 --      refusals' order is as before. Nothing else of R-B changes:
 --      priced_at stays optional, the window stays 30 minutes.
+--   7. With that dry run after the locks, "charges" is read as charges
+--      before the first check that reads into it (each period charge due
+--      at its first line's period_start): an array of objects, each period
+--      charge's lines an array of objects, each period_start a time
+--      (json_time()). Anything else answers invalid_charge (22023), nothing
+--      written, never a cast's own error (Fable review of PR 275).
 --
 -- The request keys are unchanged. What the function accepts as "replace"
 -- changes (items 1 and 2), so the new app against the old function was
@@ -234,12 +240,39 @@ begin
   -- charge due at its period's start. The charges themselves are checked by
   -- store_charges() with every lock held (below, beside the clock).
   perform platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', false);
+  -- The later months' charges read as charges before anything reads into
+  -- them (Fable review of PR 275): absent, null or an array of objects, and
+  -- each period charge's lines an array of objects. Anything else is
+  -- refused invalid_charge, nothing written; store_charges() checks the
+  -- rest with every lock held. Each step is guarded by CASE, so nothing is
+  -- extracted from a value of the wrong type, whatever order the planner
+  -- takes; a line's period_start is read by json_time() below, which
+  -- refuses one that is not a time invalid_charge.
+  if (p_request ? 'charges'
+      and jsonb_typeof(p_request -> 'charges') not in ('array', 'null'))
+    or exists (
+      select 1
+      from jsonb_array_elements(case when jsonb_typeof(p_request -> 'charges') = 'array'
+        then p_request -> 'charges' else '[]'::jsonb end) c
+      where case
+        when jsonb_typeof(c.value) <> 'object' then true
+        when c.value ->> 'kind' is distinct from 'period' then false
+        when jsonb_typeof(c.value -> 'lines') is distinct from 'array' then true
+        else exists (
+          select 1
+          from jsonb_array_elements(case when jsonb_typeof(c.value -> 'lines') = 'array'
+            then c.value -> 'lines' else '[]'::jsonb end) e
+          where jsonb_typeof(e.value) <> 'object')
+      end)
+  then
+    raise exception 'invalid_charge' using errcode = '22023';
+  end if;
   if exists (
     select 1 from jsonb_array_elements(coalesce(p_request -> 'charges', '[]'::jsonb)) c
     where c.value ->> 'kind' = 'period' and (
       platform_private.json_time(c.value, 'due_at', 'invalid_charge') is null
       or platform_private.json_time(c.value, 'due_at', 'invalid_charge') is distinct from (
-        select min((e.value ->> 'period_start')::timestamptz)
+        select min(platform_private.json_time(e.value, 'period_start', 'invalid_charge'))
         from jsonb_array_elements(c.value -> 'lines') e))
   ) then
     raise exception 'invalid_charge' using errcode = '22023';
