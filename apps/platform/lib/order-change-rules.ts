@@ -772,6 +772,28 @@ export function waitsForTax(input: {
   return input.taxAdded === true && input.typed !== null && !input.priced;
 }
 
+/** A preview's refusals that say nothing about what was asked: it got no answer, or none for now. */
+const SAYS_NOTHING = ["no_answer", "server_error", "try_again"];
+
+/**
+ * Whether the Return dialog offers Price again for its "with VAT" line
+ * (issue 270 item 2): Confirm waits for that line (waitsForTax()) and its
+ * answer was lost or said nothing, so nothing would ask it again until
+ * staff change the amount or the time. Price again starts the next round,
+ * which asks the line again; its lost answer counts as none, so Confirm
+ * goes on waiting. A refusal about the amount (price_too_high) is staff's
+ * to answer by changing it.
+ */
+export function offersTaxPriceAgain(input: {
+  taxAdded: boolean | undefined;
+  typed: number | null;
+  priced: boolean;
+  /** The with-VAT line's refusal, or null when it has none. */
+  refusal: string | null;
+}): boolean {
+  return waitsForTax(input) && input.refusal !== null && SAYS_NOTHING.includes(input.refusal);
+}
+
 /**
  * Staff's own amount for the late charge (charge-rules-plan §4.5, decision
  * E): a member with the change-price permission types a lower amount (a
