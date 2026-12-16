@@ -4,7 +4,7 @@ summary: Give customers who have rented before an automatic percentage off their
 roles: [owner, manager]
 keywords: [returning customer, repeat customer, loyalty discount, regular customer, automatic discount, ส่วนลดลูกค้าเก่า, ลูกค้าประจำ, ส่วนลดอัตโนมัติ]
 screens: [/[tenant]/settings/pricing, /[tenant]/products/[id], /[tenant]/new-order, /[tenant]/orders/[id]]
-updated: 2026-12-05
+updated: 2026-12-16
 ---
 
 # Set up the returning-customer discount
@@ -34,7 +34,7 @@ A customer counts as returning once they have the **Completed rentals needed** a
 - On **New order**, when the customer is returning, the totals say **"Includes the returning-customer discount"**. It is already in the total, not taken off again.
 - Online bookings get it the same way, from the customer's own past rentals.
 - **The discount is decided when the order is booked, and stays as it was.** If the order's dates change or a rental is cancelled later, the order keeps the discount it was booked with. A customer who becomes returning after booking doesn't get it added to that order, only to their next one.
-- While an order is still a draft, it is decided again each time the draft's price is worked out.
+- While an order is still a draft, it is decided again each time the draft's price is worked out. A coupon already on the draft that can't be combined with this discount comes off when you change the dates or cancel a rental only if the discount now takes more off; if the two take the same, the coupon stays.
 - Products added to a booked order later are charged without it.
 
 ## With seasons and coupons
