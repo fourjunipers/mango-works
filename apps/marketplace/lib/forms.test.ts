@@ -21,4 +21,17 @@ describe("mergeStates", () => {
       failed,
     );
   });
+
+  it("keeps a failure's notice, so the vendor reads why (issue #157)", () => {
+    const photoDeleteFailed = {
+      status: "error",
+      notice: "photoDeleteFailed",
+    } as const;
+    expect(
+      mergeStates([photoDeleteFailed, savedState, invalid({ x: "invalid" })]),
+    ).toEqual(photoDeleteFailed);
+    expect(mergeStates([savedState, failed, photoDeleteFailed])).toEqual(
+      photoDeleteFailed,
+    );
+  });
 });
