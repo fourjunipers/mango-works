@@ -915,16 +915,26 @@ function buildSnapshot(
  * The charge rules are stored once, at the top (charge-rules-plan.md §7.2):
  * every line must carry the same rules once their defaults are filled in
  * (an order has one set), and a line with none carries the default rules.
+ * The rules come only from the lines (the order's, through `span()`), so an
+ * invoice with no lines is refused (issue 264, Mark 16 Dec 2026): it has no
+ * rules to store, and the default would be refused on any order whose rules
+ * are not the default.
  *
- * Throws `SnapshotError` for an invoice with a line that can't be priced (a
- * snapshot is of a priced invoice), for lines with different charge rules,
- * and for a line with a charge rule the snapshot can't store (one that is
- * not built). Bad input throws `QuoteError`, as `quote()` does.
+ * Throws `SnapshotError` for an invoice with no lines, for an invoice with a
+ * line that can't be priced (a snapshot is of a priced invoice), for lines
+ * with different charge rules, and for a line with a charge rule the
+ * snapshot can't store (one that is not built). Bad input throws
+ * `QuoteError`, as `quote()` does.
  */
 export function snapshotQuote(
   input: QuoteInput,
   context: SnapshotContext,
 ): StoredSnapshot {
+  if (input.lines.length === 0) {
+    return fail(
+      "Can't snapshot an invoice with no lines: it has no charge rules",
+    );
+  }
   let rules: FullChargeRules | null = null;
   for (const line of input.lines) {
     let these: FullChargeRules;
@@ -950,9 +960,10 @@ export function snapshotQuote(
         .join(", ")}`,
     );
   }
+  if (rules === null) return fail("Can't snapshot an invoice with no lines");
   return encode(
     snapshotShape,
-    buildSnapshot(input, quote, context, rules ?? chargeRulesOf(undefined)),
+    buildSnapshot(input, quote, context, rules),
     "the quote",
   ) as StoredSnapshot;
 }
