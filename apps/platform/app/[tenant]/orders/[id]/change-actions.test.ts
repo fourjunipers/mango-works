@@ -1345,3 +1345,89 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
       }));
   });
 });
+
+// Issue 259 item 2: Return early, recalculated, on a rental whose period
+// lines carry two tax rates can't be priced yet (item 1, decided, not
+// built): earlyReturnFor() throws credit_exceeds_base. The actions answer
+// it as a refusal, matched by the error's code, never its words; the
+// preview carries the rental's special price, as "keep" previews it, so
+// the dialog still offers that choice. Any other throw is not theirs to
+// answer.
+describe("issue 259 item 2: Return early's credit_exceeds_base is a refusal", () => {
+  const SPECIAL = { rentalId: RENTAL, amount: 80000, days: 4, percentBp: 3333 };
+  const exceeds = async () => {
+    const { QuoteError } = await import("@mango/core/quote");
+    return new QuoteError("credit_exceeds_base", "words that may change");
+  };
+  /** Recalculated or a new price throws `error`; kept, it prices with the special price. */
+  const throwsUnlessKept = (error: Error) =>
+    state.early.mockImplementation(async (_ctx, _rental, at: Date, leftover, choice) => {
+      if (choice !== "keep") throw error;
+      return {
+        ok: true,
+        preview: { credit: 20000, leftover, special: SPECIAL, difference: 0 },
+        request: { returned_at: at.toISOString(), charge: { kind: "early_return" }, price_change: "keep" },
+      };
+    });
+
+  it("the preview, recalculated or at a new price: refused credit_exceeds_base with the special price", async () => {
+    throwsUnlessKept(await exceeds());
+    for (const choice of [undefined, "recalculate", { amount: 50000, reason: "Regular" }] as const) {
+      expect(
+        await actions.previewReturnEarly("bsr", ORDER, RENTAL, HALF_PAST, "credit", choice),
+        JSON.stringify(choice),
+      ).toEqual({ ok: false, refusal: { ok: false, reason: "credit_exceeds_base", special: SPECIAL } });
+      expect(state.early.mock.lastCall?.[4]).toBe("keep");
+    }
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the preview, kept: priced as usual", async () => {
+    throwsUnlessKept(await exceeds());
+    expect(await actions.previewReturnEarly("bsr", ORDER, RENTAL, HALF_PAST, "credit", "keep")).toMatchObject({
+      ok: true,
+      preview: { credit: 20000, difference: 0, special: SPECIAL },
+    });
+  });
+
+  it("Confirm, recalculated: refused credit_exceeds_base, nothing sent; kept: sent", async () => {
+    throwsUnlessKept(await exceeds());
+    const P = new Date().toISOString();
+    expect(
+      await actions.returnEarly("bsr", ORDER, RENTAL, HALF_PAST, "credit", "recalculate", P, SHOWN_EARLY),
+    ).toMatchObject({ ok: false, refusal: { ok: false, reason: "credit_exceeds_base" } });
+    expect(state.call).not.toHaveBeenCalled();
+    expect(
+      await actions.returnEarly("bsr", ORDER, RENTAL, HALF_PAST, "credit", "keep", P, {
+        pricedAs: "booked",
+        credit: 20000,
+        difference: 0,
+      }),
+    ).toEqual({ ok: true, refundDue: 0 });
+    expect(state.call).toHaveBeenCalledWith(expect.anything(), "return_early", expect.anything());
+  });
+
+  it("kept throws too: refused credit_exceeds_base without a special price", async () => {
+    state.early.mockImplementation(async () => {
+      throw await exceeds();
+    });
+    expect(await actions.previewReturnEarly("bsr", ORDER, RENTAL, HALF_PAST, "credit", "recalculate")).toEqual({
+      ok: false,
+      refusal: { ok: false, reason: "credit_exceeds_base" },
+    });
+  });
+
+  it("another code, or an error whose words say credit_exceeds_base: thrown as before", async () => {
+    const { QuoteError } = await import("@mango/core/quote");
+    for (const error of [new QuoteError("bad_input", "credit_exceeds_base"), new Error("credit_exceeds_base")]) {
+      throwsUnlessKept(error);
+      await expect(
+        actions.previewReturnEarly("bsr", ORDER, RENTAL, HALF_PAST, "credit", "recalculate"),
+      ).rejects.toBe(error);
+      await expect(
+        actions.returnEarly("bsr", ORDER, RENTAL, HALF_PAST, "credit", "recalculate", new Date().toISOString(), SHOWN_EARLY),
+      ).rejects.toBe(error);
+    }
+    expect(state.call).not.toHaveBeenCalled();
+  });
+});
