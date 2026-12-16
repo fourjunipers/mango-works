@@ -44,6 +44,32 @@ export function photosToSave(
   return before.filter((p) => !gone.includes(p));
 }
 
+/**
+ * Whether every path `after` adds to `before` is one a delete can reach
+ * later (issue #280 point 3): a /public placeholder (`placeholders`, the
+ * vendor's saves) or a file the photo picker wrote in the folder the save
+ * names (`inScope`: @mango/db/storage's isPhotoInScope with that folder).
+ * A path already on the row is left alone, in whatever form.
+ */
+export function addedPhotosInScope(
+  before: string[],
+  after: string[],
+  inScope: (path: string) => boolean,
+  { placeholders }: { placeholders: boolean },
+): boolean {
+  return after
+    .filter((p) => !before.includes(p))
+    .every((p) => (p.startsWith("/") ? placeholders : inScope(p)));
+}
+
+/**
+ * A row's photos once its stored files are gone, except those `kept`:
+ * every /public placeholder stays (issue #280 point 4).
+ */
+export function photosLeft(photos: string[], kept: string[]): string[] {
+  return photos.filter((p) => p.startsWith("/") || kept.includes(p));
+}
+
 /** The paths of a failed delete to keep: those it names, or all asked if it names none. */
 export function keptOf(asked: string[], kept: string[]): string[] {
   const named = asked.filter((p) => kept.includes(p));

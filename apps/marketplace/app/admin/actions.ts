@@ -6,7 +6,11 @@ import { requireAdmin } from "@/lib/auth/session";
 import { failed, invalid, savedState, type ActionState } from "@/lib/forms";
 import { photoDeleteFailed } from "@/lib/photo-delete";
 import { createAdminClient } from "@mango/db/admin";
-import { deletePhotoFolder, deletePhotos } from "@mango/db/storage";
+import {
+  deletePhotoFolder,
+  deletePhotos,
+  isPhotoInScope,
+} from "@mango/db/storage";
 import { now } from "@mango/core/time";
 import {
   catalogEntrySchema,
@@ -154,26 +158,30 @@ export async function saveCatalogEntry(
     if (!Array.isArray(paths) || paths.length > 1)
       return invalid({ stock_photo: "invalid" });
     const next = typeof paths[0] === "string" ? paths[0] : null;
-    if (next && !next.startsWith(`${entryId}/`))
+    // The row's own id (issue #280 point 5's reason): the stock photo's
+    // folder is the entry's id as stored, lower case.
+    const scope = { bucket: "catalog-photos", entryId: data.id } as const;
+    if (next && !next.startsWith(`${data.id}/`))
       return invalid({ stock_photo: "invalid" });
     const { data: old, error: readError } = await exactlyOne(
-      db.from("bike_catalog").select("stock_photo").eq("id", entryId),
+      db.from("bike_catalog").select("stock_photo").eq("id", data.id),
     );
     if (readError || !old) return failed;
+    // A new stock photo must be one a later delete can reach: a file the
+    // photo picker wrote in the entry's folder (issue #280 point 3).
+    if (next && next !== old.stock_photo && !isPhotoInScope(scope, next))
+      return invalid({ stock_photo: "invalid" });
     if ((old.stock_photo ?? null) !== next) {
       // Issue #157 (D1, D3): the old file goes first; while it stays, the
       // row keeps it.
       if (old.stock_photo) {
-        const result = await deletePhotos(
-          { bucket: "catalog-photos", entryId },
-          [old.stock_photo],
-        );
+        const result = await deletePhotos(scope, [old.stock_photo]);
         if (!result.ok) return photoDeleteFailed;
       }
       const { error: photoError } = await db
         .from("bike_catalog")
         .update({ stock_photo: next })
-        .eq("id", entryId);
+        .eq("id", data.id);
       if (photoError) return failed;
     }
   }
