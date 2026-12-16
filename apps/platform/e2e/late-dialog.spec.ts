@@ -13,9 +13,12 @@
  * - Item 3: with VAT added on top, a Confirm refused because the VAT rate
  *   changed prices the "with VAT" line again too, and the second Confirm
  *   saves the typed amount with the new VAT.
+ * - Issue 270 item 2: a "with VAT" line whose answer is lost offers Price
+ *   again; Confirm waits until it is priced and sends that figure.
  *
  * Vehicles of each test's own (own-fleet.ts), booked two days ending three
- * hours ago. Item 3 changes the shop's tax setting, so it carries the
+ * hours ago. Item 3 changes the shop's tax setting, and items 1 and 2 read
+ * figures priced by it (issue 270 item 4), so every test here carries the
  * SHOP_SETTINGS tag and runs inside withShopSettings(). Waits are on figures,
  * never on P changing (P is clamped, PR 249). Database reads use the service
  * key, so these are skipped against a deploy preview.
@@ -138,92 +141,98 @@ async function openReturnLate(page: Page) {
 for (const back of ["on time", "late again"] as const) {
   test(`Return: late ฿50, ฿30 typed, an on-time time picked${back === "late again" ? ", then a late time" : ""}: ${
     back === "on time" ? "saved as if never ticked" : "฿30 saved"
-  } (issue 253 c, 258 item 1)`, async ({ page }) => {
-    test.setTimeout(150_000);
-    service();
-    await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
-    const o = await outLate(page, await ownVehicle("late typed", { perDay: 50, prefix: "LTD" }));
-    const sent = returnCalls(page);
-    const { sheet, preview } = await openReturnLate(page);
+  } (issue 253 c, 258 item 1)`, { tag: SHOP_SETTINGS }, async ({ page }) => {
+    // BSR's price settings decide the late charge's figures and labels
+    // (VAT in the price or on top): held for the test (issue 270 item 4).
+    await withShopSettings(demo.bsrOwner, BSR, async () => {
+      service();
+      await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
+      const o = await outLate(page, await ownVehicle("late typed", { perDay: 50, prefix: "LTD" }));
+      const sent = returnCalls(page);
+      const { sheet, preview } = await openReturnLate(page);
 
-    await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
-    await sheet.getByLabel("New late charge", { exact: true }).fill("30");
-    await sheet.getByLabel("Why it is changed", { exact: true }).fill("Regular");
+      await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
+      await sheet.getByLabel("New late charge", { exact: true }).fill("30");
+      await sheet.getByLabel("Why it is changed", { exact: true }).fill("Regular");
 
-    // An hour before the booked end: on time, the amount fields gone.
-    const onTime = wall(-240);
-    await pickReturn(page, onTime);
-    await expect(preview).toContainText(/On time/);
-    await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveCount(0);
-    await sheet.getByLabel("Why it is dated before now").fill("Came back then");
+      // An hour before the booked end: on time, the amount fields gone.
+      const onTime = wall(-240);
+      await pickReturn(page, onTime);
+      await expect(preview).toContainText(/On time/);
+      await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveCount(0);
+      await sheet.getByLabel("Why it is dated before now").fill("Came back then");
 
-    let at = onTime;
-    if (back === "late again") {
-      // Now (floored to the half hour): late again, ฿50 computed, ฿30 still typed.
-      at = wall(0);
-      await pickReturn(page, at);
-      await expect(preview).toContainText(/\b50\.00\b/);
-      await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveValue("30");
-    }
-    await sheet.getByTestId("return-confirm").click();
-    await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
-    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
-    await expect(status(page)).toHaveText("Returned");
+      let at = onTime;
+      if (back === "late again") {
+        // Now (floored to the half hour): late again, ฿50 computed, ฿30 still typed.
+        at = wall(0);
+        await pickReturn(page, at);
+        await expect(preview).toContainText(/\b50\.00\b/);
+        await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveValue("30");
+      }
+      await sheet.getByTestId("return-confirm").click();
+      await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
+      expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+      await expect(status(page)).toHaveText("Returned");
 
-    expect(sent).toHaveLength(1);
-    const after = await saved(o.orderId);
-    expect(after.returnedAt).toEqual(instantOf(at));
-    if (back === "on time") {
-      expect(sent[0][OVERRIDE]).toBeNull();
-      expect((sent[0][SHOWN] as { typed: unknown }).typed).toBeNull();
-      expect(after.late).toEqual([]);
-    } else {
-      expect(sent[0][OVERRIDE]).toMatchObject({ amount: 3000 });
-      expect(after.late).toEqual([{ total: 3000, status: "open" }]);
-    }
+      expect(sent).toHaveLength(1);
+      const after = await saved(o.orderId);
+      expect(after.returnedAt).toEqual(instantOf(at));
+      if (back === "on time") {
+        expect(sent[0][OVERRIDE]).toBeNull();
+        expect((sent[0][SHOWN] as { typed: unknown }).typed).toBeNull();
+        expect(after.late).toEqual([]);
+      } else {
+        expect(sent[0][OVERRIDE]).toMatchObject({ amount: 3000 });
+        expect(after.late).toEqual([{ total: 3000, status: "open" }]);
+      }
+    });
   });
 }
 
 for (const back of ["on time", "late again"] as const) {
   test(`Return: late ฿50, Waive ticked with a reason, an on-time time picked${back === "late again" ? ", then a late time" : ""}: ${
     back === "on time" ? "no waiver sent" : "waived"
-  } (issue 253, 258 item 2)`, async ({ page }) => {
-    test.setTimeout(150_000);
-    service();
-    await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
-    const o = await outLate(page, await ownVehicle("late waive", { perDay: 50, prefix: "LTW" }));
-    const sent = returnCalls(page);
-    const { sheet, preview } = await openReturnLate(page);
+  } (issue 253, 258 item 2)`, { tag: SHOP_SETTINGS }, async ({ page }) => {
+    // BSR's price settings decide the late charge's figures and labels
+    // (VAT in the price or on top): held for the test (issue 270 item 4).
+    await withShopSettings(demo.bsrOwner, BSR, async () => {
+      service();
+      await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
+      const o = await outLate(page, await ownVehicle("late waive", { perDay: 50, prefix: "LTW" }));
+      const sent = returnCalls(page);
+      const { sheet, preview } = await openReturnLate(page);
 
-    await sheet.getByRole("checkbox", { name: "Waive the late charge" }).check();
-    await sheet.getByLabel("Why it is waived").fill("Regular");
+      await sheet.getByRole("checkbox", { name: "Waive the late charge" }).check();
+      await sheet.getByLabel("Why it is waived").fill("Regular");
 
-    const onTime = wall(-240);
-    await pickReturn(page, onTime);
-    await expect(preview).toContainText(/On time/);
-    await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toHaveCount(0);
-    await sheet.getByLabel("Why it is dated before now").fill("Came back then");
+      const onTime = wall(-240);
+      await pickReturn(page, onTime);
+      await expect(preview).toContainText(/On time/);
+      await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toHaveCount(0);
+      await sheet.getByLabel("Why it is dated before now").fill("Came back then");
 
-    let at = onTime;
-    if (back === "late again") {
-      at = wall(0);
-      await pickReturn(page, at);
-      await expect(preview).toContainText(/Late: the grace ran out/);
-      await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toBeChecked();
-      await expect(sheet.getByLabel("Why it is waived")).toHaveValue("Regular");
-    }
-    await sheet.getByTestId("return-confirm").click();
-    await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
-    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
-    await expect(status(page)).toHaveText("Returned");
+      let at = onTime;
+      if (back === "late again") {
+        at = wall(0);
+        await pickReturn(page, at);
+        await expect(preview).toContainText(/Late: the grace ran out/);
+        await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toBeChecked();
+        await expect(sheet.getByLabel("Why it is waived")).toHaveValue("Regular");
+      }
+      await sheet.getByTestId("return-confirm").click();
+      await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
+      expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+      await expect(status(page)).toHaveText("Returned");
 
-    expect(sent).toHaveLength(1);
-    const after = await saved(o.orderId);
-    expect(after.returnedAt).toEqual(instantOf(at));
-    // On time: no late charge. Waived: the late charge kept at ฿0.
-    expect(after.late).toEqual(back === "on time" ? [] : [{ total: 0, status: "open" }]);
-    // What tells: the waive reason the dialog sent (the server drops one on an on-time return).
-    expect(sent[0][WAIVE_REASON]).toBe(back === "on time" ? null : "Regular");
+      expect(sent).toHaveLength(1);
+      const after = await saved(o.orderId);
+      expect(after.returnedAt).toEqual(instantOf(at));
+      // On time: no late charge. Waived: the late charge kept at ฿0.
+      expect(after.late).toEqual(back === "on time" ? [] : [{ total: 0, status: "open" }]);
+      // What tells: the waive reason the dialog sent (the server drops one on an on-time return).
+      expect(sent[0][WAIVE_REASON]).toBe(back === "on time" ? null : "Regular");
+    });
   });
 }
 
@@ -264,6 +273,28 @@ async function taxedAt(vehicle: OwnVehicle, perDay: number, profileId: string) {
   if (saved.error) throw saved.error;
 }
 
+/** BSR adds VAT on top, its other settings as they are (inside withShopSettings(), which puts them back). */
+async function vatOnTop() {
+  const { db, tenantId } = await ownerClient(demo.bsrOwner, BSR);
+  const before = await readSettings(db, tenantId);
+  const onTop = await db.rpc("save_pricing_settings", {
+    p_tenant_id: tenantId,
+    p_settings: {
+      rounding_step: before?.rounding_step ?? null,
+      tax_inclusive: false,
+      coupons_enabled: before?.coupons_enabled ?? false,
+      default_tax_profile_id: before?.default_tax_profile_id ?? null,
+      deposit_mode: before?.deposit_mode ?? "none",
+      deposit_percent_bp: before?.deposit_percent_bp ?? null,
+      deposit_amount: before?.deposit_amount ?? null,
+      returning_enabled: before?.returning_enabled ?? false,
+      returning_percent_bp: before?.returning_percent_bp ?? null,
+      returning_rentals_needed: before?.returning_rentals_needed ?? 1,
+    },
+  });
+  if (onTop.error) throw onTop.error;
+}
+
 /** A server action's arguments, when its body is plain JSON. */
 function actionArgs(r: Request): unknown[] | null {
   if (r.method() !== "POST" || !r.headers()["next-action"]) return null;
@@ -286,24 +317,7 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
 }) => {
   service();
   await withShopSettings(demo.bsrOwner, BSR, async () => {
-    const { db, tenantId } = await ownerClient(demo.bsrOwner, BSR);
-    const before = await readSettings(db, tenantId);
-    const onTop = await db.rpc("save_pricing_settings", {
-      p_tenant_id: tenantId,
-      p_settings: {
-        rounding_step: before?.rounding_step ?? null,
-        tax_inclusive: false,
-        coupons_enabled: before?.coupons_enabled ?? false,
-        default_tax_profile_id: before?.default_tax_profile_id ?? null,
-        deposit_mode: before?.deposit_mode ?? "none",
-        deposit_percent_bp: before?.deposit_percent_bp ?? null,
-        deposit_amount: before?.deposit_amount ?? null,
-        returning_enabled: before?.returning_enabled ?? false,
-        returning_percent_bp: before?.returning_percent_bp ?? null,
-        returning_rentals_needed: before?.returning_rentals_needed ?? 1,
-      },
-    });
-    if (onTop.error) throw onTop.error;
+    await vatOnTop();
     const seven = await taxProfile("E2E late VAT 7", 700);
     const ten = await taxProfile("E2E late VAT 10", 1000);
     const vehicle = await ownVehicle("late vat", { perDay: 50, prefix: "LTV" });
@@ -311,11 +325,14 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
 
     await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
     const o = await outLate(page, vehicle);
-    // The "with VAT" line's pricing, held back for a few seconds while
-    // `hold` is set: the window in which the old figure could be shown.
-    let hold = false;
+    // The "with VAT" line's pricing, held back while `held` is set, until
+    // the test has made its reads (issue 270 item 1: released by the test,
+    // never by a timer a slow runner could outlast).
+    let held: Promise<void> | null = null;
+    let release = () => {};
     await page.route("**/*", async (route) => {
-      if (hold && isWithTaxPreview(route.request())) await new Promise((r) => setTimeout(r, 6_000));
+      const wait = held;
+      if (wait && isWithTaxPreview(route.request())) await wait;
       await route.fallback();
     });
     const sent = returnCalls(page);
@@ -332,7 +349,7 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
 
     // The VAT rate changes under the open dialog: 10% now.
     await taxedAt(vehicle, 50, ten);
-    hold = true;
+    held = new Promise<void>((r) => (release = r));
     const repriced = page.waitForResponse((r) => isPreview(r.request()));
     await sheet.getByTestId("return-confirm").click();
     await expect(sheet.getByRole("alert")).toContainText(/The price changed after it was shown/);
@@ -341,10 +358,14 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
     // the "with VAT" line is still being priced: the old figure must not be
     // shown, and Confirm must wait for the new one (read once, not retried).
     await repriced;
-    await expect(beforeVat).toBeVisible();
-    expect(await withTax.allInnerTexts()).toEqual([]);
-    expect(await sheet.getByTestId("return-confirm").isDisabled()).toBe(true);
-    hold = false;
+    try {
+      await expect(beforeVat).toBeVisible();
+      expect(await withTax.allInnerTexts()).toEqual([]);
+      expect(await sheet.getByTestId("return-confirm").isDisabled()).toBe(true);
+    } finally {
+      held = null;
+      release();
+    }
 
     await expect(withTax).toContainText(/33\.00/);
     await sheet.getByTestId("return-confirm").click();
@@ -355,5 +376,59 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
     expect((sent[1][SHOWN] as { typed: unknown }).typed).toBe(3300);
     const after = await saved(o.orderId);
     expect(after.late).toEqual([{ total: 3300, status: "open" }]);
+  });
+});
+
+test("Return with VAT on top: a 'with VAT' line whose answer is lost offers Price again; Confirm waits for it and sends the figure then shown (issue 270 item 2)", { tag: SHOP_SETTINGS }, async ({
+  page,
+}) => {
+  service();
+  await withShopSettings(demo.bsrOwner, BSR, async () => {
+    await vatOnTop();
+    const seven = await taxProfile("E2E late VAT 7", 700);
+    const vehicle = await ownVehicle("late vat lost", { perDay: 50, prefix: "LTL" });
+    await taxedAt(vehicle, 50, seven);
+
+    await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
+    const o = await outLate(page, vehicle);
+    // The first "with VAT" pricing is dropped on its way (no answer comes
+    // back); every one after it goes through.
+    let lose = true;
+    await page.route("**/*", async (route) => {
+      if (lose && isWithTaxPreview(route.request())) {
+        lose = false;
+        await route.abort("failed");
+        return;
+      }
+      await route.fallback();
+    });
+    const sent = returnCalls(page);
+    await page.getByRole("button", { name: "Return", exact: true }).first().click();
+    const sheet = page.getByTestId("change-return");
+    await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
+    await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
+    await sheet.getByLabel("New late charge, before VAT", { exact: true }).fill("30");
+
+    // The lost answer counts as none: said in words, no "with VAT" figure,
+    // Confirm off, and Price again offered.
+    await expect(sheet.locator('[data-testid="refusal"][data-reason="no_answer"]')).toBeVisible();
+    const withTax = sheet.getByTestId("late-with-tax");
+    expect(await withTax.allInnerTexts()).toEqual([]);
+    await expect(sheet.getByTestId("return-confirm")).toBeDisabled();
+    expect(lose).toBe(false);
+
+    await sheet.getByTestId("price-again").click();
+    await expect(withTax).toContainText(/32\.10/);
+    await expect(sheet.locator('[data-testid="refusal"][data-reason="no_answer"]')).toHaveCount(0);
+    await expect(sheet.getByTestId("return-confirm")).toBeEnabled();
+    await sheet.getByTestId("return-confirm").click();
+    await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
+    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+    await expect(status(page)).toHaveText("Returned");
+    // One Confirm, with the figure Price again brought.
+    expect(sent).toHaveLength(1);
+    expect(sent[0][OVERRIDE]).toMatchObject({ amount: 3000 });
+    expect((sent[0][SHOWN] as { typed: unknown }).typed).toBe(3210);
+    expect((await saved(o.orderId)).late).toEqual([{ total: 3210, status: "open" }]);
   });
 });
