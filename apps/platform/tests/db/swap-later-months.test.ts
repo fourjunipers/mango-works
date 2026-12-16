@@ -806,14 +806,16 @@ async function sameMonth3() {
 }
 
 describe("the reverse mix, issue 265: month 2 dearer, month 3 the same, against 20261213000100's swap_rental_unit()", () => {
-  it("without priced_at (the shape alone): bills right, month 3 the new bike's own line", async () => {
+  it("without priced_at and \"pairs_first\" (the shape alone): bills right, month 3 the new bike's own line", async () => {
     const { o, rental, fresh, months } = await sameMonth3();
     const [, m2, m3, end] = months;
     const before = live(o.orderId);
+    const shape = { ...((await newRequest(o.orderId, rental, fresh.units[0])) as Record<string, unknown>) };
+    delete shape.pairs_first;
     const { failed, result } = againstPrior(
       o.orderId,
       rental,
-      await newRequest(o.orderId, rental, fresh.units[0]),
+      shape,
       { m2: { rental, from: m2, to: m3 }, m3: { rental, from: m3, to: end } },
       m3,
     );
@@ -821,6 +823,16 @@ describe("the reverse mix, issue 265: month 2 dearer, month 3 the same, against 
     expect(result?.answer, JSON.stringify(result)).toMatchObject({ ok: true });
     expect(result?.billed).toEqual({ m2: thb(375) * daysBetween(m2, m3), m3: thb(300) * daysBetween(m3, end) });
     expect(result?.lines).toEqual([{ product_id: fresh.id, amount: thb(300) * daysBetween(m3, end) }]);
+    untouched(o.orderId, before);
+  });
+
+  it("as the app builds it, with \"pairs_first\" (a key 20261213000100 does not know): refused (invalid_request, raised), nothing written", async () => {
+    const { o, rental, fresh } = await sameMonth3();
+    const before = live(o.orderId);
+    const request = (await newRequest(o.orderId, rental, fresh.units[0])) as Record<string, unknown>;
+    const { failed } = againstPrior(o.orderId, rental, request, {});
+    if ("pairs_first" in request) expect(failed).toMatch(/invalid_request/);
+    else expect(failed).toBe("");
     untouched(o.orderId, before);
   });
 
