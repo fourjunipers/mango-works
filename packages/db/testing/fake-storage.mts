@@ -1,13 +1,23 @@
 /**
  * A fake Supabase Storage for unit tests of photo deletes (issue #157):
- * a global fetch that keeps files in memory and answers the three calls
- * the storage module makes (`remove()`, `list()`, and nothing else).
+ * a global fetch that keeps files in memory and answers the calls the
+ * storage module makes (`remove()`, `list()`, `info()`, and nothing else).
  *
  * It behaves as Supabase does with today's policies on `storage.objects`
  * (insert and delete, no select): with the anon key and a user's token a
  * bulk `remove()` answers `200 []` and deletes nothing, and `list()` answers
  * `[]`. With the service-role key both work. `fail` makes every call of one
  * kind answer 500, as a Storage outage would.
+ *
+ * As real Storage answers (storage-api v1.82.1, the Supabase CLI stack, 16
+ * Dec 2026; issue #280 point 6):
+ * - `list()`'s search ignores case and matches by prefix, and names sort with
+ *   case folded, upper case first among names that differ only in case
+ *   (`X.WEBP`, `x.webp`, the folder `x.webp/`, `X.WEBPx`);
+ * - `info(path)` (GET /object/info/<bucket>/<path>) looks the exact name up,
+ *   case included, with any key (the photo buckets are public): 200 with the
+ *   object, or HTTP 400 with `{ statusCode: "404", code: "NoSuchKey" }` for
+ *   no such object and `code: "NoSuchBucket"` for no such bucket.
  *
  * Test code only (ESLint keeps `@mango/db/testing*` out of app code).
  */
@@ -26,7 +36,13 @@ export type FakeStorage = {
   /** Every request that reached Storage, in order. */
   requests: FakeStorageRequest[];
   /** Calls of this kind answer 500. */
-  fail: { remove: boolean; list: boolean };
+  fail: { remove: boolean; list: boolean; info: boolean };
+  /**
+   * `info()` answers this instead, whatever is stored: a status and a body
+   * (a string is sent as it is, anything else as JSON), or "network" (the
+   * fetch itself fails).
+   */
+  infoAnswer: null | "network" | { status: number; body: unknown };
   /** `remove()` deletes nothing and answers `[]`, whatever the key. */
   refuseRemove: boolean;
   has(bucket: string, path: string): boolean;
@@ -48,7 +64,8 @@ export function fakeStorage(opts: {
   const store: FakeStorage = {
     files: new Set(),
     requests: [],
-    fail: { remove: false, list: false },
+    fail: { remove: false, list: false, info: false },
+    infoAnswer: null,
     refuseRemove: false,
     has: (bucket, path) => store.files.has(`${bucket}/${path}`),
     add: (bucket, ...paths) => {
@@ -82,6 +99,51 @@ export function fakeStorage(opts: {
         `storage ${method === "DELETE" ? "remove" : method === "POST" ? "list" : method}`,
       );
       const service = apikey === opts.serviceKey;
+
+      const infoMatch = url.startsWith(`${base}/info/`)
+        ? decodeURIComponent(url.slice(`${base}/info/`.length))
+        : null;
+      if (method === "GET" && infoMatch !== null) {
+        if (store.fail.info) return outage();
+        const answer = store.infoAnswer;
+        if (answer === "network") throw new TypeError("fetch failed");
+        if (answer !== null)
+          return typeof answer.body === "string"
+            ? new Response(answer.body, { status: answer.status })
+            : json(answer.body, answer.status);
+        const cut = infoMatch.indexOf("/");
+        const bucket = infoMatch.slice(0, cut);
+        const path = infoMatch.slice(cut + 1);
+        if (!BUCKETS.has(bucket))
+          return json(
+            {
+              statusCode: "404",
+              error: "Bucket not found",
+              message: "Bucket not found",
+              code: "NoSuchBucket",
+            },
+            400,
+          );
+        if (!store.files.has(`${bucket}/${path}`))
+          return json(
+            {
+              statusCode: "404",
+              error: "not_found",
+              message: "Object not found",
+              code: "NoSuchKey",
+            },
+            400,
+          );
+        return json({
+          id: `id-${path}`,
+          name: path,
+          bucket_id: bucket,
+          version: "v1",
+          size: 1,
+          content_type: "image/webp",
+          is_delete_marker: false,
+        });
+      }
 
       const listMatch = url.startsWith(`${base}/list/`)
         ? decodeURIComponent(url.slice(`${base}/list/`.length))
@@ -123,6 +185,20 @@ export function fakeStorage(opts: {
   return store;
 }
 
+const BUCKETS = new Set(["shop-photos", "model-photos", "catalog-photos"]);
+
+/** Storage's name order: case folded, then upper case first; a file before a folder of the same name. */
+function byName(
+  x: { name: string; id: string | null },
+  y: { name: string; id: string | null },
+) {
+  const fold = (n: string) => n.toLowerCase();
+  if (fold(x.name) !== fold(y.name))
+    return fold(x.name) < fold(y.name) ? -1 : 1;
+  if (x.name !== y.name) return x.name < y.name ? -1 : 1;
+  return (x.id === null ? 1 : 0) - (y.id === null ? 1 : 0);
+}
+
 /** What Storage's list answers: the folder's direct children, files and folders. */
 function listing(
   store: FakeStorage,
@@ -131,17 +207,19 @@ function listing(
 ) {
   const folder = b.prefix === "" ? "" : `${b.prefix.replace(/\/+$/, "")}/`;
   const entries = new Map<string, { name: string; id: string | null }>();
+  const folders = new Map<string, { name: string; id: string | null }>();
   for (const key of store.files) {
     if (!key.startsWith(`${bucket}/${folder}`)) continue;
     const rest = key.slice(`${bucket}/${folder}`.length);
     const [first, ...more] = rest.split("/");
     if (!first) continue;
-    if (more.length > 0) entries.set(first, { name: first, id: null });
+    if (more.length > 0) folders.set(first, { name: first, id: null });
     else entries.set(first, { name: first, id: `id-${rest}` });
   }
-  const names = [...entries.values()]
-    .filter((e) => !b.search || e.name.startsWith(b.search))
-    .sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+  const search = (b.search ?? "").toLowerCase();
+  const names = [...entries.values(), ...folders.values()]
+    .filter((e) => e.name.toLowerCase().startsWith(search))
+    .sort(byName);
   const offset = b.offset ?? 0;
   return names.slice(offset, offset + (b.limit ?? 100));
 }
