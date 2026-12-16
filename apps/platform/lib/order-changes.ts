@@ -386,6 +386,14 @@ const span = (ctx: ChangeContext, start: Date | string, end: Date | string) => (
   rules: ctx.rules,
 });
 
+/** What a plan's charges come to, each priced as it will be stored. */
+function planTotal(plan: { charges: readonly { quote: QuoteInput }[] }): bigint {
+  return plan.charges.reduce((sum, c) => {
+    const q = quote(c.quote);
+    return q.ok ? sum + q.totals.total : sum;
+  }, ZERO);
+}
+
 /** A quote, or the line it can't price. */
 function priced(input: QuoteInput): Extract<Quote, { ok: true }> | BuildRefused {
   const q = quote(input);
@@ -3255,14 +3263,14 @@ export async function repriceBooking(
       planned,
       total: planned.reduce((s, c) => s + Number(c.total), 0),
       took,
-      dropped: droppedHere,
     };
   };
 
-  // Issue 278 (Mark, 16 Dec 2026): on a draft, a coupon that can't be
-  // combined with the returning-customer discount and that discount are
-  // compared on the prices as the charges would be stored, after any staff
-  // price change (carried, kept, or a new price), never on list prices. A
+  // Issue 278 (Mark, 16 Dec 2026): on a draft holding a staff price change
+  // that survives this re-price (carried, kept, or a new price), a coupon
+  // that can't be combined with the returning-customer discount and that
+  // discount are compared on the prices as the charges would be stored,
+  // after the change, never on list prices. A
   // staff price change comes off after every other discount, so the two
   // can come out the other way round: a ฿170 coupon on bike B beside bike A
   // changed from ฿900 to ฿450 is ฿1,180 against ฿1,215. Both ways are
@@ -3280,6 +3288,14 @@ export async function repriceBooking(
   //
   // A way where a new price is above what the line comes to there is not
   // on offer (Mark, 16 Dec 2026, decision 2); both: price_too_high.
+  //
+  // With no staff change surviving, the decision is main's exactly (Fable's
+  // review of PR 286, items 1 and 2): a booking billed in more than one
+  // charge rounds a percentage and VAT per charge, so stored totals can tie
+  // or cross where the whole quote does not (2 months at ฿3,005 with VAT
+  // added and a ฿601 code: ฿5,787.63 both ways as one quote, ฿5,787.63
+  // against ฿5,787.64 stored). The order's own code entered again then
+  // ties as any new code does.
   const paidDraft = draft && current.some((c) => BigInt(c.allocated) !== ZERO);
   const sameCode =
     change.couponCode !== undefined &&
@@ -3287,7 +3303,9 @@ export async function repriceBooking(
     codeGiven(change.couponCode) &&
     normalizeCouponCode(change.couponCode) === normalizeCouponCode(ownCode);
   const couponOnTie = ownCoupon || sameCode || (paidDraft && !returning);
+  const staffChange = carry.size > 0 || renewed.size > 0;
   const separate =
+    staffChange &&
     draft &&
     plan.outcome === "planned" &&
     coupon?.coupon !== undefined &&
@@ -3329,7 +3347,25 @@ export async function repriceBooking(
     decided = keepsCoupon ? byCoupon : byReturning;
     chosen = keepsCoupon ? withCoupon : withReturning;
   }
-  if (!chosen) chosen = storedOf(normal);
+  if (!chosen && !staffChange) {
+    // Main's decision (issue 243; issue 122, option b): a tie on a draft
+    // keeps its own coupon, and a paid draft's, compared on the totals the
+    // charges would be stored at; otherwise as decideDiscounts() decided.
+    const couponOnly =
+      ((draft && ownCoupon) || (paidDraft && !returning)) &&
+      normal.decision.returningCustomer &&
+      !couponOutcomeOf(normal.decision)?.applied &&
+      coupon?.coupon
+        ? planBookedCharges({ ...request, returningCustomer: null })
+        : null;
+    if (
+      couponOnly?.outcome === "planned" &&
+      couponOutcomeOf(couponOnly.decision)?.applied &&
+      planTotal(couponOnly) <= planTotal(normal)
+    )
+      decided = couponOnly;
+  }
+  if (!chosen) chosen = storedOf(decided);
   if (!chosen.ok) return chosen;
   const { planned, took, total } = chosen;
   const outcome = couponOutcomeOf(decided.decision);
