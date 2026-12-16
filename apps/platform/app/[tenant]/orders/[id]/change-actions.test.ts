@@ -1269,6 +1269,26 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
           expect(sent().p_request).not.toHaveProperty("waive_reason");
         }));
 
+      // Issue 258 item 2: the request above can't tell, because the server
+      // drops a waive reason on a return that isn't late. What tells is the
+      // reason the dialog gives returnRental(), with a real one typed: a
+      // waiver that applied on an on-time time would send "Regular" here
+      // (and e2e/late-dialog.spec.ts reads it from the dialog's own request).
+      it("late, Waive ticked with a reason typed, then a time before the end: no waive reason given to returnRental; back late, it is", () => {
+        const onTime = { late: false, amount: null };
+        const late = { late: true, amount: 5000 };
+        expect(returnWaiver({ late: onTime, waive: true, why: "Regular" })).toEqual({
+          waiving: false,
+          reason: null,
+          needsReason: false,
+        });
+        expect(returnWaiver({ late, waive: true, why: "Regular" })).toEqual({
+          waiving: true,
+          reason: "Regular",
+          needsReason: false,
+        });
+      });
+
       it("back to a late time with Waive still ticked: Confirm waits for the reason again; with one, the waiver is sent", () =>
         lateClock(async () => {
           lateFromEnd();
