@@ -668,6 +668,7 @@ describe("issue 278: the coupon and the returning discount compared on the price
   async function couponOn278(
     products: string[],
     off: { baht: number } | { percent: number } | { minor: number },
+    combinable = false,
   ): Promise<Coupon> {
     const code = `C278${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
     const { data, error } = await owner().rpc("save_coupon", {
@@ -680,7 +681,7 @@ describe("issue 278: the coupon and the returning discount compared on the price
             ? { kind: "fixed", amount: String(off.minor) }
             : { kind: "percent", percent_bp: off.percent * 100 }),
         channels: ["staff"],
-        with_returning_discount: false,
+        with_returning_discount: combinable,
         all_products: false,
         product_ids: products,
       },
@@ -1148,6 +1149,87 @@ describe("issue 278: the coupon and the returning discount compared on the price
       });
   });
 
+  /**
+   * A combinable coupon that takes nothing, because the returning discount
+   * took its lines whole (Fable's re-check of PR 286 at 57c5cc4): the
+   * draft's own coupon then stays on a tie, as on main, whether a change
+   * was asked for or carried. Tax included; bike ฿300 a day for 3 days, a
+   * ฿100 helmet (fixed: the returning discount takes no fixed line) changed
+   * to ฿50, the draft's own ฿900 combinable coupon on the bike; the
+   * customer then returning at 100%; made 2 days. Main: the returning
+   * discount takes the bike's ฿600 whole, so the coupon takes nothing; with
+   * the coupon alone it takes the ฿600: ฿100 both ways (the helmet), a tie,
+   * so the coupon stays at ฿600.
+   */
+  describe("a combinable own coupon the returning discount leaves nothing to (returning 100%)", () => {
+    async function helmetDraft(t: { d: number }) {
+      await returningAt(10);
+      const bike = await ownBike();
+      const made = await owner().rpc("create_general_product", {
+        p_tenant_id: shop.id,
+        p_type: "gear",
+        p_name: `Helmet ${randomUUID().slice(0, 8)}`,
+        p_track_units: false,
+        p_quantities: [{ location_id: shop.locationId, quantity: 5 }],
+      } as never);
+      if (made.error) throw new Error(made.error.message);
+      const helmet = made.data as unknown as string;
+      const priced = await owner().rpc("save_product_pricing", {
+        p_product_id: helmet,
+        p_settings: { pricing_method: "fixed", price_amount: thb(100) } as never,
+      });
+      if (priced.error) throw new Error(priced.error.message);
+      const coupon = await couponOn278([bike], { baht: 900 }, true);
+      const start = day(t.d);
+      const order = await staffOrder({
+        start,
+        end: day(t.d + 3),
+        status: "draft",
+        products: [bike, helmet],
+        coupon,
+        typed: { line: 1, baht: 50 },
+      });
+      expect([orderTotal(order.orderId), couponOn(order.orderId)]).toEqual([thb(50), kept(coupon, 900)]);
+      await returnedOnce(order.who);
+      return { order, coupon, start };
+    }
+    async function madeShorter(order: Made, start: Date, end: Date, choice: PriceChoice) {
+      const ctx = await changeContext(owner() as never, shop.id, order.orderId);
+      if (!("db" in ctx)) throw new Error("context");
+      const dates = datesOf(order, start, end);
+      const choices = new Map<string, PriceChoice>([[order.rentalIds[1], choice]]);
+      const b = await repriceBooking(ctx, { dates, priceChoice: choices });
+      if (!b.ok) throw new Error(JSON.stringify(b));
+      const confirmed = await confirmDates(ctx, dates, choices, shownOf(b.repriced), async (fn, args) => {
+        const { data, error } = await owner().rpc(fn as never, args as never);
+        if (error) throw new Error(`${fn}: ${error.code} ${error.message}`);
+        return data as never;
+      });
+      return {
+        answer: confirmed.sent && confirmed.answer.ok ? "saved" : JSON.stringify(confirmed),
+        shown: b.repriced.total,
+        couponOff: b.repriced.couponOff ?? false,
+        total: orderTotal(order.orderId),
+        coupon: couponOn(order.orderId),
+      };
+    }
+    const cases: [string, PriceChoice, number][] = [
+      ["a new price of ฿100 for the helmet (its own): the coupon stays, ฿100", { amount: thb(100), reason: "" }, 100],
+      ["keep the helmet's ฿50: the coupon stays, ฿50", "keep", 50],
+    ];
+    for (const [label, choice, after] of cases)
+      for (const t of twins)
+        it(`${label}${t.label}`, async () => {
+          const { order, coupon, start } = await helmetDraft(t);
+          await returningAt(100);
+          try {
+            expect(await madeShorter(order, start, day(t.d + 2), choice)).toEqual(saved(thb(after), kept(coupon, 600), false));
+          } finally {
+            await returningAt(10);
+          }
+        });
+  });
+
   // The same code entered again WITH a staff price change keeps the coupon
   // on a tie: "a coupon swap on an unpaid draft" > "the ฿135 code already on
   // the draft, entered again" above.
@@ -1184,15 +1266,16 @@ describe("issue 278: the coupon and the returning discount compared on the price
     }
   });
 
-  it("the reverse mix: a case this PR keeps the coupon on (฿170 on B, A at ฿450), sent to main's function without coupon_off: ฿1,180 with coupon_amount ฿170", async () => {
-    const { order, coupon } = await draftAB({ d: 1 }, { on: "B", off: { baht: 170 }, typed: { line: 0, baht: 450 }, total: 1180 });
-    const r = await preview(order, datesOf(order, day(2), day(5)));
+  for (const t of twins)
+  it(`the reverse mix: a case this PR keeps the coupon on (฿170 on B, A at ฿450), sent to main's function without coupon_off: ฿1,180 with coupon_amount ฿170${t.label}`, async () => {
+    const { order, coupon } = await draftAB(t, { on: "B", off: { baht: 170 }, typed: { line: 0, baht: 450 }, total: 1180 });
+    const r = await preview(order, datesOf(order, day(t.d + 1), day(t.d + 4)));
     expect([r.couponAmount, r.couponOff ?? false]).toEqual([String(thb(170)), false]);
     const request = {
       rentals: order.rentalIds.map((rental_id) => ({
         rental_id,
-        starts_at: day(2).toISOString(),
-        ends_at: day(5).toISOString(),
+        starts_at: day(t.d + 1).toISOString(),
+        ends_at: day(t.d + 4).toISOString(),
       })),
       replace: r.replace,
       charges: r.charges,
