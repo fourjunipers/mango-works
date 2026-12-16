@@ -9,7 +9,7 @@
 export const DEFAULT_WEIGHT = 30;
 
 // --- table: written by .github/scripts/shard-weights.mjs ---
-// Slowest time per file in CI runs 49538334729, 49541487064, 49563713623, 49588768506, 49697544319, 49708266982, taken 2026-12-16.
+// Slowest time per file in CI runs 49538334729, 49541487064, 49563713623, 49588768506, 49697544319, 49708266982, 49710021732, taken 2026-12-16.
 export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/availability.test.ts": 98,
   "tests/db/better-auth-role-sync.test.ts": 13,
