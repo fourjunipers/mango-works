@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeStorage, type FakeStorage } from "@mango/db/testing/fake-storage";
 import { fakeDb, type FakeDb } from "@/tests/fake-db";
+import { requireAdmin } from "@/lib/auth/session";
 
 const SUPABASE_URL = "http://127.0.0.1:59999";
 const SERVICE_KEY = "test-service-key";
@@ -114,6 +115,32 @@ describe("saveCatalogEntry: a replaced stock photo", () => {
     expect(storage.requests.some((r) => r.method === "DELETE")).toBe(false);
     expect(storage.has("catalog-photos", old)).toBe(true);
   });
+
+  it("a new stock photo not in the picker's form is refused, and the old one stays (issue #280 point 3)", async () => {
+    const odd = `${ENTRY}/a.png`;
+    storage.add("catalog-photos", old, odd);
+    setUp(entry());
+    const { saveCatalogEntry } = await import("./actions");
+    expect(
+      await saveCatalogEntry(ENTRY, { status: "idle" }, catalogForm([odd])),
+    ).toEqual({ status: "invalid", errors: { stock_photo: "invalid" } });
+    expect(storage.requests).toHaveLength(0);
+    expect(storage.has("catalog-photos", old)).toBe(true);
+    expect(db.tables.bike_catalog[0].stock_photo).toBe(old);
+  });
+
+  it("a caller who isn't an admin is refused before Storage or the database (issue #280 point 8)", async () => {
+    storage.add("catalog-photos", old, next);
+    setUp(entry());
+    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("NEXT_NOT_FOUND"));
+    const { saveCatalogEntry } = await import("./actions");
+    await expect(
+      saveCatalogEntry(ENTRY, { status: "idle" }, catalogForm([next])),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(storage.requests).toHaveLength(0);
+    expect(db.log).toEqual([]);
+    expect(db.tables.bike_catalog[0].stock_photo).toBe(old);
+  });
 });
 
 describe("deleteShop", () => {
@@ -167,6 +194,17 @@ describe("deleteShop", () => {
     const { deleteShop } = await import("./actions");
     await deleteShop(form());
     expect(storage.requests).toHaveLength(0);
+    expect(db.tables.shops).toHaveLength(1);
+  });
+
+  it("a caller who isn't an admin is refused before Storage or the database (issue #280 point 8)", async () => {
+    storage.add("shop-photos", `${SHOP}/${F1}`);
+    setUp(tables("draft"));
+    vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("NEXT_NOT_FOUND"));
+    const { deleteShop } = await import("./actions");
+    await expect(deleteShop(form())).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(storage.requests).toHaveLength(0);
+    expect(db.log).toEqual([]);
     expect(db.tables.shops).toHaveLength(1);
   });
 });
