@@ -256,6 +256,9 @@ describe("an app's named list holds files only, and no runtime file", () => {
     ["a glob in a name", "tests/db/*.test.ts"],
     ["a test glob under app/", "app/**/*.test.ts"],
     ["a climb", "tests/../lib/x.ts"],
+    ["a folder with no extension", "tests/db"],
+    ["an absolute path", "/tests/db/helpers.ts"],
+    ["not a string", 42 as unknown as string],
   ])("refuses %s (%s)", (_, entry) => {
     expect(() =>
       nextApp("marketplace", { serviceKeyAllowed: [entry] }),

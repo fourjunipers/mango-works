@@ -84,12 +84,11 @@ const TEST_FILE = /\.test\.(m|c)?[jt]sx?$/;
  */
 export function checkServiceKeyAllowed(list) {
   for (const entry of list) {
+    // A folder ("tests/db/") has an empty last segment and no extension; a
+    // leading "/" an empty first one.
     const bad =
       typeof entry !== "string" ||
-      entry === "" ||
       /[*?{}[\]!\\]/.test(entry) ||
-      entry.endsWith("/") ||
-      entry.startsWith("/") ||
       entry.split("/").some((s) => s === "" || s === "." || s === "..") ||
       !/\.(m|c)?[jt]sx?$/.test(entry) ||
       !(HELPER.test(entry) || (TEST_FILE.test(entry) && RUNTIME.test(entry)));
