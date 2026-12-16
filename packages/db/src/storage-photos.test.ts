@@ -114,7 +114,7 @@ describe("deletePhotos()", () => {
     });
   });
 
-  it("list()'s search matches by prefix: a longer name with the same start doesn't keep a file that is gone", async () => {
+  it("a longer name with the same start doesn't keep a file that is gone", async () => {
     // remove() answers [] (so the module looks the file up), the exact name
     // is gone, and a longer name that starts with it is there.
     storage.add("shop-photos", `${SHOP}/${FILE}.bak`, `${SHOP}/${FILE}x`);
@@ -124,14 +124,21 @@ describe("deletePhotos()", () => {
       `${SHOP}/${FILE}`,
     ]);
     expect(result).toEqual({ ok: true });
-    const searched = storage.requests.find((r) => r.url.includes("/list/"));
-    expect(searched?.body).toMatchObject({ search: FILE });
+    const lookups = storage.requests.filter((r) => r.method !== "DELETE");
+    expect(lookups.map((r) => [r.method, r.url])).toEqual([
+      [
+        "GET",
+        `${SUPABASE_URL}/storage/v1/object/info/shop-photos/${SHOP}/${FILE}`,
+      ],
+    ]);
+    expect(storage.requests.some((r) => r.url.includes("/list/"))).toBe(false);
   });
 
   it("when Storage can't say whether the file is gone, it is kept", async () => {
     storage.add("shop-photos", `${SHOP}/${FILE}`);
     storage.refuseRemove = true;
     storage.fail.list = true;
+    storage.fail.info = true;
     const { deletePhotos } = await load();
     const result = await deletePhotos({ bucket: "shop-photos", shopId: SHOP }, [
       `${SHOP}/${FILE}`,
