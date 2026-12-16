@@ -13,6 +13,8 @@
  * - Item 3: with VAT added on top, a Confirm refused because the VAT rate
  *   changed prices the "with VAT" line again too, and the second Confirm
  *   saves the typed amount with the new VAT.
+ * - Issue 270 item 2: a "with VAT" line whose answer is lost offers Price
+ *   again; Confirm waits until it is priced and sends that figure.
  *
  * Vehicles of each test's own (own-fleet.ts), booked two days ending three
  * hours ago. Item 3 changes the shop's tax setting, and items 1 and 2 read
@@ -271,6 +273,28 @@ async function taxedAt(vehicle: OwnVehicle, perDay: number, profileId: string) {
   if (saved.error) throw saved.error;
 }
 
+/** BSR adds VAT on top, its other settings as they are (inside withShopSettings(), which puts them back). */
+async function vatOnTop() {
+  const { db, tenantId } = await ownerClient(demo.bsrOwner, BSR);
+  const before = await readSettings(db, tenantId);
+  const onTop = await db.rpc("save_pricing_settings", {
+    p_tenant_id: tenantId,
+    p_settings: {
+      rounding_step: before?.rounding_step ?? null,
+      tax_inclusive: false,
+      coupons_enabled: before?.coupons_enabled ?? false,
+      default_tax_profile_id: before?.default_tax_profile_id ?? null,
+      deposit_mode: before?.deposit_mode ?? "none",
+      deposit_percent_bp: before?.deposit_percent_bp ?? null,
+      deposit_amount: before?.deposit_amount ?? null,
+      returning_enabled: before?.returning_enabled ?? false,
+      returning_percent_bp: before?.returning_percent_bp ?? null,
+      returning_rentals_needed: before?.returning_rentals_needed ?? 1,
+    },
+  });
+  if (onTop.error) throw onTop.error;
+}
+
 /** A server action's arguments, when its body is plain JSON. */
 function actionArgs(r: Request): unknown[] | null {
   if (r.method() !== "POST" || !r.headers()["next-action"]) return null;
@@ -293,24 +317,7 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
 }) => {
   service();
   await withShopSettings(demo.bsrOwner, BSR, async () => {
-    const { db, tenantId } = await ownerClient(demo.bsrOwner, BSR);
-    const before = await readSettings(db, tenantId);
-    const onTop = await db.rpc("save_pricing_settings", {
-      p_tenant_id: tenantId,
-      p_settings: {
-        rounding_step: before?.rounding_step ?? null,
-        tax_inclusive: false,
-        coupons_enabled: before?.coupons_enabled ?? false,
-        default_tax_profile_id: before?.default_tax_profile_id ?? null,
-        deposit_mode: before?.deposit_mode ?? "none",
-        deposit_percent_bp: before?.deposit_percent_bp ?? null,
-        deposit_amount: before?.deposit_amount ?? null,
-        returning_enabled: before?.returning_enabled ?? false,
-        returning_percent_bp: before?.returning_percent_bp ?? null,
-        returning_rentals_needed: before?.returning_rentals_needed ?? 1,
-      },
-    });
-    if (onTop.error) throw onTop.error;
+    await vatOnTop();
     const seven = await taxProfile("E2E late VAT 7", 700);
     const ten = await taxProfile("E2E late VAT 10", 1000);
     const vehicle = await ownVehicle("late vat", { perDay: 50, prefix: "LTV" });
@@ -369,5 +376,59 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
     expect((sent[1][SHOWN] as { typed: unknown }).typed).toBe(3300);
     const after = await saved(o.orderId);
     expect(after.late).toEqual([{ total: 3300, status: "open" }]);
+  });
+});
+
+test("Return with VAT on top: a 'with VAT' line whose answer is lost offers Price again; Confirm waits for it and sends the figure then shown (issue 270 item 2)", { tag: SHOP_SETTINGS }, async ({
+  page,
+}) => {
+  service();
+  await withShopSettings(demo.bsrOwner, BSR, async () => {
+    await vatOnTop();
+    const seven = await taxProfile("E2E late VAT 7", 700);
+    const vehicle = await ownVehicle("late vat lost", { perDay: 50, prefix: "LTL" });
+    await taxedAt(vehicle, 50, seven);
+
+    await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
+    const o = await outLate(page, vehicle);
+    // The first "with VAT" pricing is dropped on its way (no answer comes
+    // back); every one after it goes through.
+    let lose = true;
+    await page.route("**/*", async (route) => {
+      if (lose && isWithTaxPreview(route.request())) {
+        lose = false;
+        await route.abort("failed");
+        return;
+      }
+      await route.fallback();
+    });
+    const sent = returnCalls(page);
+    await page.getByRole("button", { name: "Return", exact: true }).first().click();
+    const sheet = page.getByTestId("change-return");
+    await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
+    await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
+    await sheet.getByLabel("New late charge, before VAT", { exact: true }).fill("30");
+
+    // The lost answer counts as none: said in words, no "with VAT" figure,
+    // Confirm off, and Price again offered.
+    await expect(sheet.locator('[data-testid="refusal"][data-reason="no_answer"]')).toBeVisible();
+    const withTax = sheet.getByTestId("late-with-tax");
+    expect(await withTax.allInnerTexts()).toEqual([]);
+    await expect(sheet.getByTestId("return-confirm")).toBeDisabled();
+    expect(lose).toBe(false);
+
+    await sheet.getByTestId("price-again").click();
+    await expect(withTax).toContainText(/32\.10/);
+    await expect(sheet.locator('[data-testid="refusal"][data-reason="no_answer"]')).toHaveCount(0);
+    await expect(sheet.getByTestId("return-confirm")).toBeEnabled();
+    await sheet.getByTestId("return-confirm").click();
+    await expect(status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal"))).toBeVisible();
+    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+    await expect(status(page)).toHaveText("Returned");
+    // One Confirm, with the figure Price again brought.
+    expect(sent).toHaveLength(1);
+    expect(sent[0][OVERRIDE]).toMatchObject({ amount: 3000 });
+    expect((sent[0][SHOWN] as { typed: unknown }).typed).toBe(3210);
+    expect((await saved(o.orderId)).late).toEqual([{ total: 3210, status: "open" }]);
   });
 });
