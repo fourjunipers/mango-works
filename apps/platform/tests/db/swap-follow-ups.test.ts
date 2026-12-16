@@ -45,6 +45,7 @@ import {
   type SwapChoice,
 } from "@/lib/order-changes";
 import { nowSent } from "@/lib/order-change-rules";
+import { refusalOfError } from "@/lib/order-calls";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import {
   closedGate,
@@ -897,6 +898,129 @@ describe("issue 253 (f): the swap's clock checks read clock_timestamp() with eve
     expect(lockedAll).toBeGreaterThan(0);
     const after = body.slice(lockedAll);
     expect(after).toMatch(/v_now := clock_timestamp\(\);[\s\S]*v_now - v_priced > interval '30 minutes'[\s\S]*v_rental\.ends_at <= v_now/);
+  });
+});
+
+// ================================================================== the moved dry run
+
+/**
+ * Every row a swap writes, for the order, its two bikes and the shop's
+ * audit, as one text: the order's row, its rentals, charges, lines,
+ * allocations, reservations, the bikes' rows and blocks, and every audit
+ * event of the shop.
+ */
+function rowsOf(orderId: string, unitIds: string[]): string {
+  const units = unitIds.map((u) => `'${u}'`).join(", ");
+  const all = (from: string, where: string, by = "x.id") =>
+    `(select coalesce(jsonb_agg(to_jsonb(x) order by ${by}), '[]') from ${from} x where ${where})`;
+  return sqlValue(
+    `select jsonb_build_object(
+      'order', (select to_jsonb(o) from platform.orders o where o.id = '${orderId}'),
+      'rentals', ${all("platform.rentals", `x.order_id = '${orderId}'`)},
+      'charges', ${all("platform.order_charges", `x.order_id = '${orderId}'`)},
+      'lines', ${all("platform.order_lines", `x.order_id = '${orderId}'`)},
+      'allocations', ${all("platform.payment_allocations", `x.charge_id in (select c.id from platform.order_charges c where c.order_id = '${orderId}')`)},
+      'reservations', ${all("platform.reservations", `x.booking_id = '${orderId}'`)},
+      'units', ${all("platform.units", `x.id in (${units})`)},
+      'blocks', ${all("platform.unit_blocks", `x.unit_id in (${units}) or x.reservation_id in (select r.id from platform.reservations r where r.booking_id = '${orderId}')`)},
+      'audit', ${all("platform.audit_events", `x.tenant_id = '${shop.id}'`)}
+    )::text;`,
+  );
+}
+
+/**
+ * A swap as the app sends it and reads it: swap_rental_unit() goes through
+ * the price writer, and both of orderCall()'s paths answer a raised error
+ * with refusalOfError() and anything else with the data as it came.
+ */
+async function sendAsTheApp(orderId: string, rentalId: string, request: unknown) {
+  const { data, error } = await staff().rpc("swap_rental_unit" as never, {
+    p_tenant_id: shop.id,
+    p_order_id: orderId,
+    p_rental_id: rentalId,
+    p_request: request,
+  } as never);
+  return { error, answer: error ? refusalOfError(error) : data };
+}
+
+describe("the later months' dry run, with every lock held: each refusal it can give writes nothing", () => {
+  /**
+   * 45 days at ฿300, picked up 10 days ago, by staff: a booked order with no
+   * hold (so settle_order_hold(), straight after the order's row, has
+   * nothing to settle). Swapping to ฿500 re-issues month 2.
+   */
+  async function laterSwap() {
+    const old = await bikeAt(300);
+    const dear = await bikeAt(500);
+    const start = pickedUp(10);
+    const o = await book([{ product: old.id, start, end: new Date(start.getTime() + 45 * DAY) }]);
+    await pickUp(o.orderId);
+    expect(
+      sqlValue(
+        `select o.status || ' ' || (select count(*) from platform.reservations r where r.booking_id = o.id and r.state = 'held') from platform.orders o where o.id = '${o.orderId}';`,
+      ),
+    ).toBe("booked 0");
+    const built = await swapRequest(o.orderId, o.rentalIds[0], dear.units[0]);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const request = structuredClone(built.request) as { charges: Record<string, unknown>[] } & Record<string, unknown>;
+    const later = request.charges.find((c) => c.kind === "period");
+    if (!later) throw new Error(`no later period charge: ${JSON.stringify(request.charges)}`);
+    return { o, rental: o.rentalIds[0], units: [old.units[0], dear.units[0]], request, later };
+  }
+
+  it("invalid_charge (a later charge whose total is not its lines'): raised as 22023, the app reads invalid_charge, every row as before", async () => {
+    const { o, rental, units, request, later } = await laterSwap();
+    later.total = Number(later.total) + 1;
+    const before = rowsOf(o.orderId, units);
+    const { error, answer } = await sendAsTheApp(o.orderId, rental, request);
+    expect({ code: error?.code, message: error?.message }).toEqual({ code: "22023", message: "invalid_charge" });
+    expect(answer).toEqual({ ok: false, reason: "invalid_charge" });
+    expect(rowsOf(o.orderId, units)).toBe(before);
+  });
+
+  it("charge_rules_changed (a later charge priced with other charge rules): answered by the handler, as the app reads a raised P0001, every row as before", async () => {
+    const { o, rental, units, request, later } = await laterSwap();
+    const snapshot = later.snapshot as { charge_rules?: { grace_minutes?: number } & Record<string, unknown> };
+    expect(snapshot.charge_rules, "the later charge carries the order's charge rules").toBeDefined();
+    snapshot.charge_rules = { ...snapshot.charge_rules, grace_minutes: Number(snapshot.charge_rules?.grace_minutes ?? 0) + 15 };
+    const before = rowsOf(o.orderId, units);
+    const { error, answer } = await sendAsTheApp(o.orderId, rental, request);
+    expect(error).toBeNull();
+    expect(answer).toEqual({ ok: false, reason: "charge_rules_changed" });
+    expect(answer).toEqual(refusalOfError({ code: "P0001", message: "charge_rules_changed" }));
+    expect(rowsOf(o.orderId, units)).toBe(before);
+  });
+
+  it("price_change_not_allowed (a new price change on month 2, staff without staff_can_change_price): answered by the handler, as the app reads a raised P0001, every row as before", async () => {
+    const { o, rental, units, request, later } = await laterSwap();
+    const line = (later.lines as Record<string, unknown>[]).find((l) => l.kind === "period");
+    if (!line) throw new Error("no period line");
+    Object.assign(line, { price_changed: true, price_change_num: 1, price_change_den: 10 });
+    const switched = (on: boolean) =>
+      expect(sql(`update platform.tenants set staff_can_change_price = ${on} where id = '${shop.id}';`).failed).toBe("");
+    switched(false);
+    try {
+      const before = rowsOf(o.orderId, units);
+      const { error, answer } = await sendAsTheApp(o.orderId, rental, request);
+      expect(error).toBeNull();
+      expect(answer).toEqual({ ok: false, reason: "price_change_not_allowed" });
+      expect(answer).toEqual(refusalOfError({ code: "P0001", message: "price_change_not_allowed" }));
+      expect(rowsOf(o.orderId, units)).toBe(before);
+    } finally {
+      switched(true);
+    }
+  });
+
+  it("the function body: the later months' store_charges() dry run comes after the reservations' rows are locked, and after the clock", () => {
+    const body = sqlValue(
+      `select prosrc from pg_proc where oid = 'platform.swap_rental_unit(uuid,uuid,uuid,jsonb)'::regprocedure;`,
+    );
+    const dryRun = /platform_private\.store_charges\(\s*p_tenant_id, p_order_id, v_currency, p_request -> 'charges',\s*platform_private\.order_rental_ids\(p_tenant_id, p_order_id\), 200, false,/g;
+    const at = [...body.matchAll(dryRun)].map((m) => m.index ?? -1);
+    expect(at).toHaveLength(1);
+    expect(at[0]).toBeGreaterThan(body.indexOf("order by r.id\n    for update;"));
+    expect(at[0]).toBeGreaterThan(body.lastIndexOf("'reason', 'rental_overdue'"));
+    expect(at[0]).toBeLessThan(body.indexOf("perform platform_private.expire_holds("));
   });
 });
 
