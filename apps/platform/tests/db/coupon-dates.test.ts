@@ -308,9 +308,10 @@ describe("the grid: 3 days with a ฿90 coupon, moved a day later by a customer 
             expect(await move(o, day(t.d + 1), day(t.d + 4))).toEqual(
               saved(total, off ? "none" : kept(coupon, 90), off),
             );
-            // A paid ฿810 against ฿765 leaves ฿45 credit; unpaid, the total is due.
+            // A paid ฿810 against ฿765 leaves ฿45 credit (a balance of
+            // -฿45); unpaid, the total is due.
             const money = (await view(o.orderId)).money;
-            expect([money.balance, money.credit]).toEqual(paid ? [0, thb(810) - total] : [total, 0]);
+            expect([money.balance, money.credit]).toEqual(paid ? [total - thb(810), thb(810) - total] : [total, 0]);
           });
         }
 });
