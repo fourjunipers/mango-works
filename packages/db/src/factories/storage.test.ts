@@ -46,20 +46,6 @@ describe.each([
   ["off", undefined],
   ["on", "better-auth"],
 ])("the switch %s", (_, value) => {
-  it("createStorageClient(): Supabase Storage, as the signed-in user (anon key and the session's cookies)", async () => {
-    vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", value);
-    const { createStorageClient } = await import("../storage");
-    await (
-      await createStorageClient()
-    )
-      .from("model-photos")
-      .remove(["a/b.jpg"]);
-    expect(sent).toHaveLength(1);
-    expect(sent[0].url.startsWith(`${SUPABASE_URL}/storage/v1/`)).toBe(true);
-    expect(sent[0].headers.get("apikey")).toBe(ANON_KEY);
-    expect(loaded.signer).toBe(false);
-  });
-
   it("createAdminStorageClient(): Supabase Storage with the service-role key", async () => {
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", value);
     const { createAdminStorageClient } = await import("../storage");

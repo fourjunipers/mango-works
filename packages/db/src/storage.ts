@@ -1,9 +1,7 @@
 import "server-only";
-import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
 import type { Database } from "./database.types";
-import { supabaseAnonKey, supabaseUrl } from "./env";
+import { supabaseUrl } from "./env";
 import {
   isListedInFolder,
   isPhotoInScope,
@@ -23,33 +21,13 @@ import { LIST_PAGE, listFiles } from "./storage-list";
  * until stage 6's file-storage module replaces it. No site turns the switch
  * on before stage 8, and stage 8 needs stage 6.
  *
- * The two clients are made as today's server.ts and admin.ts make theirs
- * with the switch off. Only `.storage` is handed out: the database goes
- * through the factories. The browser's uploads (components/photo-picker.tsx)
- * use @mango/db/client, which has no Neon side (K3).
+ * The client is made as admin.ts makes its own with the switch off. Only
+ * `.storage` is handed out: the database goes through the factories. The
+ * user's own Storage client is gone (issue #157, D5): its deletes were
+ * refused, so every delete is deletePhotos() or deletePhotoFolder() below.
+ * The browser's uploads (components/photo-picker.tsx) use @mango/db/client,
+ * which has no Neon side (K3).
  */
-
-/** Storage as the signed-in user (anon key and the session's cookies, RLS). */
-export async function createStorageClient() {
-  const cookieStore = await cookies();
-  return createServerClient<Database>(supabaseUrl(), supabaseAnonKey(), {
-    cookies: {
-      getAll() {
-        return cookieStore.getAll();
-      },
-      setAll(cookiesToSet) {
-        try {
-          for (const { name, value, options } of cookiesToSet) {
-            cookieStore.set(name, value, options);
-          }
-        } catch {
-          // Called from a Server Component, where cookies are read-only.
-          // Safe to ignore: proxy.ts refreshes the session on every request.
-        }
-      },
-    },
-  }).storage;
-}
 
 /** Storage with the service-role key: admin pages only, after the admin check. */
 export function createAdminStorageClient() {
