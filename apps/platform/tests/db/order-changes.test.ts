@@ -1777,7 +1777,8 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
   // coupon stays, the flag stays as booked). A paid charge keeps its old
   // snapshot and an unchanged total writes no difference, so the other
   // decision would have nowhere to be kept. An unpaid draft keeps the
-  // normal tie rule: the returning discount, so the coupon is not used up.
+  // coupon too on a change of dates (issue 243, Mark, 16 Dec 2026: on a tie
+  // nothing changes silently).
   async function bookedWithTiedCoupon(paid: boolean) {
     const [code, own, who] = await Promise.all([fixedOff(thb(60)), ownBike(), customer(shop)]);
     const when = twoDaysFrom(ahead(0));
@@ -1830,12 +1831,12 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     }
   });
 
-  it("issue 122 tie, unpaid draft: the same with nothing paid; the normal tie rule gives the returning discount (−฿60) and the coupon no longer applies", async () => {
+  it("issue 122 tie, unpaid draft: the same with nothing paid; the coupon stays (issue 243)", async () => {
     await settings(coupons);
     try {
       const d = await bookedWithTiedCoupon(false);
-      expect(returningIn(d.built)).toBe(thb(60));
-      expect(d.built.couponAmount).toBeNull();
+      expect(returningIn(d.built)).toBe(0);
+      expect(d.built.couponAmount).toBe(String(thb(60)));
       expect(d.built.total).toBe(thb(540));
     } finally {
       await settings({ returning_enabled: false, coupons_enabled: false });
