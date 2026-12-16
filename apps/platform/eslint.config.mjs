@@ -55,6 +55,18 @@ const authAllowed = [
 ];
 
 /**
+ * Files that may name SUPABASE_SERVICE_ROLE_KEY (issue #277): test and e2e
+ * helpers and scripts, by name. Every other file, every runtime file among
+ * them, is refused (`mango/service-role-key-only`).
+ */
+const serviceKeyAllowed = [
+  "tests/db/helpers.ts",
+  "tests/db/booking-rules.test.ts",
+  "e2e/shop-settings.ts",
+  "scripts/seed.mts",
+];
+
+/**
  * The two callers of the 14 price-writing functions (neon-move-plan.md,
  * row 5.3): only they import @mango/db/price-writer.
  */
@@ -64,6 +76,10 @@ const priceWriterAllowed = ["lib/staff-booking.ts", "lib/order-calls.ts"];
 // anywhere (entries.mjs), sign-in only through @mango/db/auth, the price writer's two callers, and
 // one pricer.
 export default defineConfig([
-  ...nextApp("platform", { authAllowed, priceWriterAllowed }),
+  ...nextApp("platform", {
+    authAllowed,
+    priceWriterAllowed,
+    serviceKeyAllowed,
+  }),
   onePricer,
 ]);

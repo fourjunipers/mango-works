@@ -9,11 +9,23 @@ import { appImportPatterns } from "@mango/config/eslint/boundaries";
  */
 const authAllowed = ["tests/db/helpers.ts"];
 
+/**
+ * Files that may name SUPABASE_SERVICE_ROLE_KEY (issue #277): the database
+ * tests' helper and the two photo-delete unit tests, by name. Every other
+ * file, every runtime file among them, is refused
+ * (`mango/service-role-key-only`).
+ */
+const serviceKeyAllowed = [
+  "tests/db/helpers.ts",
+  "app/admin/photo-delete.test.ts",
+  "app/vendor/actions/photo-delete.test.ts",
+];
+
 const eslintConfig = defineConfig([
   // Next.js rules, Prettier, "never import from another app", no
   // @supabase/* anywhere (entries.mjs), and sign-in only through
   // @mango/db/auth.
-  ...nextApp("marketplace", { authAllowed }),
+  ...nextApp("marketplace", { authAllowed, serviceKeyAllowed }),
   // Marketplace rule (docs/INTEGRATION.md): customer pages, components and
   // API routes reach shop data only through "@/lib/data", never a database
   // client, so the Mango Works API can replace it without UI changes.

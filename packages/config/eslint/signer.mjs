@@ -39,6 +39,7 @@
 
 import { dirname, isAbsolute, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { serviceRoleKeyOnly } from "./service-key.mjs";
 
 const KEY_NAMES = new Set(["MW_JWT_PRIVATE_KEY", "MW_JWKS"]);
 const SIGNING = new Set([
@@ -325,17 +326,24 @@ const dataApiUrlOnly = {
 
 export const signerPlugin = {
   meta: { name: "mango" },
-  rules: { "signer-only": signerOnly, "data-api-url-only": dataApiUrlOnly },
+  rules: {
+    "signer-only": signerOnly,
+    "data-api-url-only": dataApiUrlOnly,
+    // service-key.mjs (issue #277): one plugin may be named `mango`.
+    "service-role-key-only": serviceRoleKeyOnly,
+  },
 };
 
 /**
  * The flat-config block every workspace gets: `mango/signer-only` on, all
- * its parts, and `mango/data-api-url-only` on.
+ * its parts, `mango/data-api-url-only` on, and `mango/service-role-key-only`
+ * on, both its parts (service-key.mjs).
  */
 export const signerRuleBlock = {
   plugins: { mango: signerPlugin },
   rules: {
     "mango/signer-only": "error",
     "mango/data-api-url-only": "error",
+    "mango/service-role-key-only": "error",
   },
 };
