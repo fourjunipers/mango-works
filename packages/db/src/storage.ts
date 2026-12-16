@@ -167,8 +167,8 @@ async function removeAndConfirm(
 /**
  * Whether Storage holds an object at exactly `path`, case included: info()
  * reads the one object by its full name, with no listing and no paging.
- * false only for Storage's own not-found; anything else Storage answers,
- * or can't, is "unknown", and the caller keeps the file.
+ * false only for Storage's own not-found; any other error, or none
+ * (whatever came back), keeps the file: "unknown", or true.
  */
 async function isStored(
   storage: Storage,
@@ -176,9 +176,9 @@ async function isStored(
   path: string,
 ): Promise<boolean | "unknown"> {
   try {
-    const { data, error } = await storage.from(bucket).info(path);
+    const { error } = await storage.from(bucket).info(path);
     if (error) return isNoSuchKey(error) ? false : "unknown";
-    return data ? true : "unknown";
+    return true;
   } catch {
     return "unknown";
   }
@@ -193,18 +193,13 @@ async function isStored(
  * fetch a StorageUnknownError with no status: none of them is gone.
  */
 function isNoSuchKey(error: unknown): boolean {
+  // Only a StorageApiError carries a status and a code.
   const e = (error ?? {}) as {
-    name?: unknown;
     status?: unknown;
     statusCode?: unknown;
     code?: unknown;
   };
-  return (
-    e.name === "StorageApiError" &&
-    e.status === 400 &&
-    e.statusCode === "404" &&
-    e.code === "NoSuchKey"
-  );
+  return e.status === 400 && e.statusCode === "404" && e.code === "NoSuchKey";
 }
 
 /** Every file under `root`, or null if the folder can't be listed in full. */
