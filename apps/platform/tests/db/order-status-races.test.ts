@@ -401,7 +401,7 @@ describe("pick_up against move_unit on an order with items for sale (review of P
         .from("locations")
         .insert({
           tenant_id: shop.id,
-          name: `Branch ${randomUUID().slice(0, 6)}`,
+          name: `Branch ${randomUUID()}`,
           timezone: "Asia/Bangkok",
         })
         .select("id");
