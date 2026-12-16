@@ -10,7 +10,7 @@ import {
   type PhotoFolderScope,
   type PhotoScope,
 } from "./storage-paths";
-import { LIST_PAGE, listFiles } from "./storage-list";
+import { listFiles } from "./storage-list";
 
 /**
  * Supabase Storage for the server, whatever the switch says
@@ -29,8 +29,13 @@ import { LIST_PAGE, listFiles } from "./storage-list";
  * which has no Neon side (K3).
  */
 
-/** Storage with the service-role key: admin pages only, after the admin check. */
-export function createAdminStorageClient() {
+/**
+ * Storage with the service-role key. Not exported (issue #280 point 1): it
+ * is reached only through deletePhotos() and deletePhotoFolder(), after
+ * their checks. ESLint names it in this file alone
+ * (`mango/service-role-key-only`, issue #277).
+ */
+function createAdminStorageClient() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key)
     throw new Error("Missing environment variable SUPABASE_SERVICE_ROLE_KEY");
@@ -50,14 +55,19 @@ export function createAdminStorageClient() {
 // storage-paths.ts). Neon stage 6 keeps these two functions and their
 // checks, and moves what is behind them to R2.
 //
-// Every answer is checked. A file remove() does not answer for is looked
-// for by its exact name in its folder (list(), with the service role): gone
-// counts as deleted, so a save sent twice works; there, or Storage unable to
-// say, counts as kept. list() rather than exists(): exists() is a HEAD, with
-// no body, and reads any 400 as "not found", so an answer that is not "not
-// found" could pass as a delete; list() answers rows or a readable error.
+// Every answer is checked. A file remove() does not answer for is looked up
+// by its exact path (info(), with the service role; issue #280 point 6):
+// Storage's own not-found counts as deleted, so a save sent twice works;
+// the file there, or any other answer, counts as kept. Not list(): its
+// search ignores case and matches by prefix, and a vendor can upload names
+// that sort before the file (or delete one between two pages), so a page
+// can miss it. Not exists(): it is a HEAD, with no body, and answers a
+// missing file and a missing bucket alike (a bare 400). Neon stage 6 does
+// the same lookup as a HEAD of the exact key on R2.
 
 export type { PhotoFolderScope, PhotoScope } from "./storage-paths";
+/** The path check deletePhotos() makes, for a save to make before it writes a new path. */
+export { isPhotoInScope } from "./storage-paths";
 
 /** `kept`: the paths that may still be stored, every one asked about if unsure. */
 export type PhotoDeleteResult = { ok: true } | { ok: false; kept: string[] };
@@ -154,24 +164,47 @@ async function removeAndConfirm(
   return { ok: false, kept };
 }
 
-/** false only when Storage lists the folder and the exact name is not in it. */
+/**
+ * Whether Storage holds an object at exactly `path`, case included: info()
+ * reads the one object by its full name, with no listing and no paging.
+ * false only for Storage's own not-found; anything else Storage answers,
+ * or can't, is "unknown", and the caller keeps the file.
+ */
 async function isStored(
   storage: Storage,
   bucket: string,
   path: string,
 ): Promise<boolean | "unknown"> {
-  const cut = path.lastIndexOf("/");
-  const folder = path.slice(0, cut);
-  const name = path.slice(cut + 1);
   try {
-    const { data, error } = await storage
-      .from(bucket)
-      .list(folder, { limit: LIST_PAGE, search: name });
-    if (error || !Array.isArray(data)) return "unknown";
-    return data.some((e) => e?.name === name);
+    const { data, error } = await storage.from(bucket).info(path);
+    if (error) return isNoSuchKey(error) ? false : "unknown";
+    return data ? true : "unknown";
   } catch {
     return "unknown";
   }
+}
+
+/**
+ * Storage's answer for "no such object", matched by status and code
+ * together (storage-api v1.82.1, the Supabase CLI stack, 16 Dec 2026; the
+ * marketplace's tests/db/photo-delete.test.ts pins it): HTTP 400 with the
+ * body `{ statusCode: "404", code: "NoSuchKey" }`. A missing bucket is
+ * code NoSuchBucket, a refused key 401 or 403, an outage 5xx, a failed
+ * fetch a StorageUnknownError with no status: none of them is gone.
+ */
+function isNoSuchKey(error: unknown): boolean {
+  const e = (error ?? {}) as {
+    name?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+  };
+  return (
+    e.name === "StorageApiError" &&
+    e.status === 400 &&
+    e.statusCode === "404" &&
+    e.code === "NoSuchKey"
+  );
 }
 
 /** Every file under `root`, or null if the folder can't be listed in full. */
