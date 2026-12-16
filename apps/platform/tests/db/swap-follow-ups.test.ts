@@ -53,6 +53,7 @@ import {
   GATE_TIMEOUTS,
   holding,
   seenWaitingForLock,
+  serviceClient,
   sql,
   sqlBackground,
   sqlValue,
@@ -723,6 +724,43 @@ describe("item 4: the rental's extras", () => {
       expect(total(hr.id)).toBe(thb(50) * 45);
       expect(billed(bike, m2)).toBe(thb(500) * daysBetween(m2, end));
     });
+
+  it("4d the helmet's early-return credit refunded (money on a charge that holds only the helmet's lines), then the bike swapped: that charge is in the set, kept, and the helmet's month 2 stays ฿0", async () => {
+    const { o, dear, end, bike, hr } = await bikeWithHelmet(10);
+    await helmetReturnedEarly(o.orderId, hr);
+    const early = JSON.parse(
+      sqlValue(
+        `select json_build_object('id', id, 'total', total) from platform.order_charges where order_id = '${o.orderId}' and kind = 'early_return' and status <> 'void';`,
+      ),
+    ) as { id: string; total: number };
+    expect(early.total).toBeLessThan(0);
+    const payment = sqlValue(
+      `select id from platform.payments where order_id = '${o.orderId}' and kind = 'payment' order by created_at limit 1;`,
+    );
+    const refund = await serviceClient().rpc("record_refund", {
+      p_tenant_id: shop.id,
+      p_refund: {
+        order_id: o.orderId,
+        amount: -early.total,
+        method: "transfer",
+        source: "system",
+        payment_id: payment,
+        charge_id: early.id,
+        received_at: new Date().toISOString(),
+      },
+    } as never);
+    expect(refund.error).toBeNull();
+    expect(refund.data as unknown).toMatchObject({ ok: true });
+    const [, m2] = monthsOf(bike);
+    const before = charges(o.orderId);
+    expect(before.find((c) => c.id === early.id)?.allocated).not.toBe(0);
+    const { answer } = await swap(o.orderId, bike, dear.units[0]);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect((answer as { later_charge_ids?: string[] }).later_charge_ids).toContain(early.id);
+    expect(billed(hr, m2)).toBe(0);
+    expect(billed(bike, m2)).toBe(thb(500) * daysBetween(m2, end));
+    noMoneyVoided(before, o.orderId);
+  });
 
   it("4c the end check covers the extras: 4a's request without the take-back of the helmet's early-return credit (what PR 242's app sent) is refused charges_changed, nothing written", async () => {
     const { o, dear, bike, hr } = await bikeWithHelmet(10);
