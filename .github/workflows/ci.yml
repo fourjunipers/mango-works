@@ -634,7 +634,9 @@ jobs:
             exit 1
           fi
       - name: Start Supabase (applies all migrations and supabase/seed.sql)
-        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,postgres-meta,supavisor
+        # Storage runs here (issue #157): tests/db/photo-delete.test.ts uploads,
+        # lists and deletes files. It is reached through the API gateway (54321).
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,postgres-meta,supavisor
       - name: Write apps/marketplace/.env.local for the local stack
         run: |
           eval "$(supabase status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
