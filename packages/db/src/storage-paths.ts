@@ -84,7 +84,6 @@ export function isListedInFolder(root: string, path: unknown): boolean {
         s !== "" &&
         s !== "." &&
         s !== ".." &&
-        // eslint-disable-next-line no-control-regex -- refusing control characters is the point
         !/[\\\u0000-\u001f\u007f]/.test(s),
     )
   );
