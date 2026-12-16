@@ -1010,6 +1010,12 @@ function SwapBody(p: Inner & { rental: RentalView }) {
 
 // ------------------------------------------------------------ return early
 
+/** The rental's special price a Return early refusal carries (credit_exceeds_base, issue 259 item 2). */
+function specialOfRefusal(refused: Refusal | null): SpecialPrice | null {
+  const special = refused?.refusal.reason === "credit_exceeds_base" ? refused.refusal.special : null;
+  return special && typeof special === "object" ? (special as SpecialPrice) : null;
+}
+
 function EarlyBody(p: Inner & { rental: RentalView }) {
   const t = useTranslations("OrderChanges");
   const ids = useId();
@@ -1036,6 +1042,14 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
   const x = preview.value?.preview;
   const allowed = x ? leftoverChoices(x.options, may) : [];
   const chosen = leftover ?? (x && allowed.includes(x.leftover) ? x.leftover : allowed[0]);
+  // Issue 259 item 2: recalculated across two VAT rates, the preview is
+  // refused credit_exceeds_base with the rental's special price, so the
+  // choice still shows and staff can keep the special price. The last
+  // special price seen stays while the next preview is asked for.
+  const seen = x?.special ?? specialOfRefusal(preview.refusal);
+  const [lastSpecial, setLastSpecial] = useState<SpecialPrice | null>(null);
+  if (seen && JSON.stringify(seen) !== JSON.stringify(lastSpecial)) setLastSpecial(seen);
+  const shownSpecial = seen ?? lastSpecial;
   return (
     <>
       <DateTimePicker
@@ -1062,9 +1076,9 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
           </select>
         </Field>
       )}
-      {x?.special && (
+      {shownSpecial && (
         <SpecialPriceChoice
-          special={x.special}
+          special={shownSpecial}
           value={special}
           onChange={setSpecial}
           mayChangePrice={may.change_price}
@@ -1076,9 +1090,12 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
         data-testid="early-preview"
         data-priced-at={preview.value?.pricedAt}
         className="rounded-lg border p-3"
+        hidden={!x && preview.refusal !== null}
       >
         {!x ? (
-          <span className="text-sm text-muted-foreground">{t("pricing")}</span>
+          preview.refusal ? null : (
+            <span className="text-sm text-muted-foreground">{t("pricing")}</span>
+          )
         ) : (
           <>
             <Row label={t("early.unused")} value={p.f.money(x.credit)} strong />
