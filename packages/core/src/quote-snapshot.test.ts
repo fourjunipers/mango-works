@@ -1419,11 +1419,13 @@ describe("what is refused", () => {
     unreadable((s) => (s.tax_inclusive = "yes"));
   });
 
-  it("an invoice with no lines snapshots as an empty one", () => {
+  it("refuses an invoice with no lines (issue 264, Mark 16 Dec 2026)", () => {
+    // No line, no charge rules to store: refused, never the default rules.
     const empty = input({ lines: [] });
-    const { read } = roundTrip(empty, contextFor(empty));
-    expect(read.lines).toEqual([]);
-    expect(read.totals.total).toBe(0n);
+    expect(() => snapshotQuote(empty, contextFor(empty))).toThrow(
+      SnapshotError,
+    );
+    expect(() => snapshotQuote(empty, contextFor(empty))).toThrow(/no lines/);
   });
 });
 
