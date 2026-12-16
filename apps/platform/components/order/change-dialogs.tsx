@@ -52,6 +52,7 @@ import {
   returnLateOverride,
   returnWaiver,
   swapChoicesFor,
+  offersTaxPriceAgain,
   waitsForTax,
   type LateChange,
   type SwapOption,
@@ -328,11 +329,21 @@ function usePreview<T>(
  * Issue 234 R-B: a Swap, Return or Return early confirmed more than 30
  * minutes after its preview was priced is refused stale_price, nothing
  * saved; this button prices it again for now (a new preview, a new P), and
- * staff confirm the new figures themselves.
+ * staff confirm the new figures themselves. `lost`: offered for a preview
+ * of the dialog's own that got no answer (issue 270 item 2), the same
+ * next round.
  */
-function PriceAgain({ p, onPriceAgain }: { p: Inner; onPriceAgain: () => void }) {
+function PriceAgain({
+  p,
+  onPriceAgain,
+  lost = false,
+}: {
+  p: Inner;
+  onPriceAgain: () => void;
+  lost?: boolean;
+}) {
   const t = useTranslations("NewOrderForm");
-  if (!p.refusal || !offersPriceAgain(p.refusal.refusal.reason)) return null;
+  if (!lost && (!p.refusal || !offersPriceAgain(p.refusal.refusal.reason))) return null;
   return (
     <Button
       type="button"
@@ -530,6 +541,16 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
       : null,
     [at, typed, late?.taxAdded, round],
   );
+  // Its answer lost (issue 270 item 2): Price again asks it in the next
+  // round, as after a refused Confirm; Confirm waits meanwhile.
+  const taxPriceAgain =
+    changing &&
+    offersTaxPriceAgain({
+      taxAdded: late?.taxAdded,
+      typed,
+      priced: withTaxPreview.value !== null,
+      refusal: withTaxPreview.refusal?.refusal.reason ?? null,
+    });
   return (
     <>
       {may.edit_return_time ? (
@@ -644,7 +665,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         </>
       )}
       <PreviewRefusal p={preview} order={p.order} />
-      <PriceAgain p={p} onPriceAgain={() => setRound((n) => n + 1)} />
+      <PriceAgain p={p} lost={taxPriceAgain} onPriceAgain={() => setRound((n) => n + 1)} />
       <Footer
         label={t("return.confirm")}
         busy={p.busy}
