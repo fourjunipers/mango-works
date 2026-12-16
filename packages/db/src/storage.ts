@@ -185,21 +185,19 @@ async function isStored(
 }
 
 /**
- * Storage's answer for "no such object", matched by status and code
- * together (storage-api v1.82.1, the Supabase CLI stack, 16 Dec 2026; the
- * marketplace's tests/db/photo-delete.test.ts pins it): HTTP 400 with the
- * body `{ statusCode: "404", code: "NoSuchKey" }`. A missing bucket is
- * code NoSuchBucket, a refused key 401 or 403, an outage 5xx, a failed
- * fetch a StorageUnknownError with no status: none of them is gone.
+ * Storage's answer for "no such object", matched by HTTP status and code
+ * together: status 400 or 404, each with code NoSuchKey (Mark, 16 Dec
+ * 2026). Local Storage (storage-api v1.82.1, the Supabase CLI stack)
+ * answers 400 with `{ statusCode: "404", code: "NoSuchKey" }`, which the
+ * marketplace's tests/db/photo-delete.test.ts pins; hosted Storage's answer
+ * hasn't been observed, so a 404 is accepted too. A missing bucket is code
+ * NoSuchBucket, a refused key 401 or 403, an outage 5xx, a failed fetch a
+ * StorageUnknownError with no status: none of them is gone.
  */
 function isNoSuchKey(error: unknown): boolean {
   // Only a StorageApiError carries a status and a code.
-  const e = (error ?? {}) as {
-    status?: unknown;
-    statusCode?: unknown;
-    code?: unknown;
-  };
-  return e.status === 400 && e.statusCode === "404" && e.code === "NoSuchKey";
+  const e = (error ?? {}) as { status?: unknown; code?: unknown };
+  return (e.status === 400 || e.status === 404) && e.code === "NoSuchKey";
 }
 
 /** Every file under `root`, or null if the folder can't be listed in full. */
