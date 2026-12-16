@@ -561,7 +561,15 @@ function againstPrior(
   windows: Record<string, Window>,
   /** With it: the rental's period lines still billed from then (issue 265), as billedPeriodLines() reads them. */
   linesFrom?: string,
+  /**
+   * Send the request as the app built it. Without it, "pairs_first" (issue
+   * 265) is left out: 20261213000100 does not list the key and refuses it
+   * (invalid_request, raised) as it refuses any key it does not list; the
+   * rest of the request is what these cases test.
+   */
+  asSent = false,
 ) {
+  const sent = asSent ? request : { ...(request as Record<string, unknown>), pairs_first: undefined };
   const billedIn = (w: Window) =>
     `(select coalesce(sum(l.amount), 0) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.rental_id = '${w.rental}' and c.status <> 'void' and l.period_start >= '${w.from}' and l.period_start < '${w.to}')`;
   const counted = `(select count(*) from platform.order_charges where order_id = '${orderId}')`;
@@ -572,7 +580,7 @@ function againstPrior(
       priorFunction(),
       `create temporary table before_143 on commit drop as select ${counted} as n;`,
       `select set_config('request.jwt.claims', '${claims}', true);`,
-      `create temporary table answer_143 on commit drop as select platform.swap_rental_unit_before_143('${shop.id}', '${orderId}', '${rentalId}', $req$${JSON.stringify(request)}$req$::jsonb) as a;`,
+      `create temporary table answer_143 on commit drop as select platform.swap_rental_unit_before_143('${shop.id}', '${orderId}', '${rentalId}', $req$${JSON.stringify(sent)}$req$::jsonb) as a;`,
       `select json_build_object('answer', (select a from answer_143), 'written', ${counted} - (select n from before_143), 'swap', (select coalesce(sum(total), 0) from platform.order_charges where order_id = '${orderId}' and kind = 'swap' and status <> 'void'), 'billed', json_build_object(${Object.entries(
         windows,
       )
@@ -830,7 +838,7 @@ describe("the reverse mix, issue 265: month 2 dearer, month 3 the same, against 
     const { o, rental, fresh } = await sameMonth3();
     const before = live(o.orderId);
     const request = (await newRequest(o.orderId, rental, fresh.units[0])) as Record<string, unknown>;
-    const { failed } = againstPrior(o.orderId, rental, request, {});
+    const { failed } = againstPrior(o.orderId, rental, request, {}, undefined, true);
     if ("pairs_first" in request) expect(failed).toMatch(/invalid_request/);
     else expect(failed).toBe("");
     untouched(o.orderId, before);
