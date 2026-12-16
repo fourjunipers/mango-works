@@ -2738,7 +2738,8 @@
       "endAfterStart": "The return must be after the pickup.",
       "was": "Before",
       "now": "New total",
-      "confirm": "Save dates"
+      "confirm": "Save dates",
+      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger."
     },
     "add": {
       "title": "Add products",

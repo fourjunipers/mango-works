@@ -71,10 +71,14 @@ export type ConfirmSend = (
  * new total and what the charges it replaces came to (issue 230; minor
  * units, its "Was" and "Now").
  */
-export type ShownDates = { pricedAs: PricedAs; total: number; was: number };
+export type ShownDates = ShownTotals & {
+  /** The preview said the coupon comes off the order (issue 243). */
+  couponOff: boolean;
+};
+type ShownTotals = { pricedAs: PricedAs; total: number; was: number };
 
 /** What the coupon dialog showed: as the dates', and whether the coupon applied. */
-export type ShownCoupon = ShownDates & { applied: boolean };
+export type ShownCoupon = ShownTotals & { applied: boolean };
 
 const notSent = (reason: string): Confirmed => ({
   sent: false,
@@ -91,9 +95,13 @@ export async function confirmDates(
   const built = await repriceBooking(ctx, { dates, priceChoice });
   if (!built.ok) return { sent: false, answer: built };
   if (built.repriced.pricedAs !== shown.pricedAs) return notSent("status_changed");
-  if (built.repriced.total !== shown.total || built.repriced.was !== shown.was)
+  const { replace, charges, couponAmount, couponOff, pricedAs } = built.repriced;
+  if (
+    built.repriced.total !== shown.total ||
+    built.repriced.was !== shown.was ||
+    Boolean(couponOff) !== shown.couponOff
+  )
     return notSent("total_changed");
-  const { replace, charges, couponAmount, pricedAs } = built.repriced;
   const answer = await send("change_rental_dates", {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
@@ -106,6 +114,7 @@ export async function confirmDates(
       replace,
       charges,
       ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+      ...(couponOff ? { coupon_off: true } : {}),
       priced_as: pricedAs,
     },
   });

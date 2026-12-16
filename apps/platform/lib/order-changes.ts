@@ -2833,6 +2833,12 @@ export type Repriced = {
   charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
   /** The coupon's new amount (undefined: the order has no coupon). Null: it no longer applies. */
   couponAmount?: string | null;
+  /**
+   * A date change takes the draft's coupon off the order: the returning-
+   * customer discount is strictly bigger (issue 243). Sent to
+   * change_rental_dates() as coupon_off; a null amount alone is refused.
+   */
+  couponOff?: true;
   /** For swap_order_coupon: the coupon and what it took, or null for none. */
   coupon?: { coupon_id: string; amount: string } | null;
   /** The new total of what was re-priced. */
@@ -3009,12 +3015,20 @@ export async function repriceBooking(
     };
   });
   const pricing = await readPricing(ctx, priceable.map((r) => r.product_id));
-  const coupon = codeGiven(code)
+  const found = codeGiven(code)
     ? await readCoupon(ctx.db as unknown as CouponDb, ctx.tenantId, code, {
         bookingId: ctx.orderId,
         customerId: order?.customer_id ?? null,
       })
     : null;
+  // The coupon already on the order, not one a swap is putting on.
+  const ownCoupon = change.couponCode === undefined && hadCoupon;
+  // Booked with both discounts, the coupon since set to "can't be combined"
+  // (issue 243, Mark, 16 Dec 2026): a date change keeps both, as booked.
+  const coupon =
+    ownCoupon && change.dates && !draft && returning && found?.coupon
+      ? { ...found, coupon: { ...found.coupon, with_returning_discount: true } }
+      : found;
   const request = discountRequestOf({
     pricing,
     quote: quoteInputFor(pricing, lines),
@@ -3079,23 +3093,29 @@ export async function repriceBooking(
       : planBookedCharges({ ...request, coupon: null });
   if (normal.outcome !== "planned")
     return { ok: false, reason: "cant_be_priced" };
-  // A tie on a draft holding a payment (Mark, 5 Dec 2026, issue 122, option
-  // b): the returning discount won only because a coupon worth exactly the
-  // same loses a tie, and the decision paid was the coupon's (the paid
-  // charges took no returning discount). The decision paid stands: the
-  // coupon stays and the flag stays as booked. The paid charge keeps its
+  // A tie on a draft: the returning discount won only because a coupon
+  // worth exactly the same loses a tie at booking. The order keeps its
+  // coupon (issue 243, Mark, 16 Dec 2026: on a change of dates or a
+  // cancel, nothing changes silently; the returning discount takes the
+  // coupon off only when it is strictly bigger). The totals compared are
+  // those the charges would be stored at.
+  // Also on a draft holding a payment, whatever the edit (Mark, 5 Dec 2026,
+  // issue 122, option b): the decision paid was the coupon's (the paid
+  // charges took no returning discount). The paid charge keeps its
   // snapshot and an unchanged total writes no difference, so the other
-  // decision would have nowhere to be kept. An unpaid draft, and a coupon
-  // that is beaten rather than tied, keep the normal rule.
+  // decision would have nowhere to be kept.
   const paidDraft = draft && current.some((c) => BigInt(c.allocated) !== ZERO);
   const couponOnly =
-    paidDraft && !returning && normal.decision.returningCustomer && coupon?.coupon
+    ((draft && ownCoupon) || (paidDraft && !returning)) &&
+    normal.decision.returningCustomer &&
+    !couponOutcomeOf(normal.decision)?.applied &&
+    coupon?.coupon
       ? planBookedCharges({ ...request, returningCustomer: null })
       : null;
   const decided =
     couponOnly?.outcome === "planned" &&
     couponOutcomeOf(couponOnly.decision)?.applied &&
-    planTotal(couponOnly) === planTotal(normal)
+    planTotal(couponOnly) <= planTotal(normal)
       ? couponOnly
       : normal;
   const outcome = couponOutcomeOf(decided.decision);
@@ -3103,6 +3123,14 @@ export async function repriceBooking(
     outcome?.applied && decided.couponAmount > ZERO
       ? decided.couponAmount.toString()
       : null;
+  // Issue 243: the draft's own coupon lost to the returning discount (not
+  // refused by its own rules): a date change takes it off.
+  const couponOff =
+    change.dates !== undefined &&
+    draft &&
+    ownCoupon &&
+    outcome?.applied === false &&
+    outcome.because === "returning_discount_is_better";
   // Carried forward unchanged: the next re-price and addition read it.
   // A draft's is this re-price's own decision (finding 1).
   const took = draft ? tookReturningDiscount(decided.decision) : returning;
@@ -3243,6 +3271,7 @@ export async function repriceBooking(
         : hadCoupon
           ? { couponAmount }
           : {}),
+      ...(couponOff ? { couponOff } : {}),
       total,
       was,
       pricedAs,
