@@ -24,7 +24,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/charge-writers.test.ts": 10,
   "tests/db/clock-change-days.test.ts": 6,
   "tests/db/clock-confirm.test.ts": 31,
-  "tests/db/coupon-dates.test.ts": 205,
+  "tests/db/coupon-dates.test.ts": 180,
   "tests/db/coupon-screens.test.ts": 1,
   "tests/db/coupons.test.ts": 73,
   "tests/db/currency-keys.test.ts": 2,
