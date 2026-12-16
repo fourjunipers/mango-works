@@ -37,6 +37,20 @@ export function rulesFromStored(
   } as ChargeRules);
 }
 
+/**
+ * @mango/core's rules in the stored form, as orders.charge_rules and a
+ * snapshot keep them: rulesFromStored() the other way round. A charge that
+ * no quote() call made (an early return) carries the order's rules so.
+ */
+export function storedRules(rules: FullChargeRules): StoredChargeRules {
+  return {
+    version: 1,
+    day_counting: rules.dayCounting,
+    grace_minutes: rules.graceMinutes,
+    late_hourly: rules.lateHourly,
+  };
+}
+
 type Rows = PromiseLike<{
   data: Record<string, unknown>[] | null;
   error: { message: string } | null;

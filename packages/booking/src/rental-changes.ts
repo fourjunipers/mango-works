@@ -1,6 +1,7 @@
 import "server-only";
 import { splitProportionally, vatFor } from "@mango/core/quote";
 import type { Json, StoredSnapshot } from "@mango/core/quote-snapshot";
+import type { StoredChargeRules } from "./charge-rules";
 import { bookingChargeOf, type ChargeLineRequest } from "./charges";
 import {
   differencesOf,
@@ -28,8 +29,13 @@ import {
  *    the charge's own figures at the top (store_charges() checks them) and
  *    the quote inside, untouched. A cheaper bike's charge is below 0, which
  *    no quote snapshot can hold (review of PR 102);
- *  - `early_return`: `{ non_taxable, totals, rental_change }`: no quote()
- *    call made it.
+ *  - `early_return`: `{ non_taxable, totals, rental_change, charge_rules }`:
+ *    no quote() call made it.
+ * Every one carries the order's charge rules at its top (`charge_rules`,
+ * orders.charge_rules), which store_charges() compares with the order's and
+ * reads as the default rules when missing (issue 252): the quote's own for
+ * the kinds that are a quote, the quote's copied up for a swap, and the
+ * order's, given, for an early return.
  * `rental_change` is the staff's choice (the swap's pricing option, what
  * happens to an unused part left over) and the inputs it came from.
  */
@@ -200,6 +206,11 @@ export function swapChargeOf(
   },
 ): RentalChargeRequest {
   noDeposit(snapshot);
+  // The rules the quote was priced with (the order's), at the top too,
+  // where store_charges() reads them (issue 252).
+  const chargeRules = snapshot.charge_rules;
+  if (chargeRules === null || typeof chargeRules !== "object" || Array.isArray(chargeRules))
+    throw new RangeError("A swap's quote carries its charge rules");
   const charge = bookingChargeOf(snapshot, rentalOf);
   const taxInclusive = snapshot.tax_inclusive === true;
   const applied = (Array.isArray(snapshot.credits) ? snapshot.credits : []).map(
@@ -246,6 +257,7 @@ export function swapChargeOf(
       non_taxable: nonTaxable.toString(),
       totals: { total: total.toString(), vat: tax.toString() },
       rental_change: change,
+      charge_rules: chargeRules,
       quote: snapshot,
     },
     lines,
@@ -265,6 +277,8 @@ export function laterPeriodsOf(
   periods: Array<{ old: StoredCharge; next: RentalChargeRequest }>,
   rentalIndex: (rentalId: string) => number,
   pricedAt: string,
+  /** The order's charge rules (orders.charge_rules), for the differences. */
+  chargeRules: StoredChargeRules,
 ): {
   replace: { charge_id: string; allocated: string }[];
   charges: SentCharge[];
@@ -281,6 +295,7 @@ export function laterPeriodsOf(
       next as unknown as SentCharge,
       rentalIndex,
       pricedAt,
+      chargeRules,
     );
     replace.push(...edit.replace);
     charges.push(...edit.charges);
@@ -320,6 +335,8 @@ export function laterMonthsOf(input: {
   months: readonly { start: string; end: string; next: RentalChargeRequest }[];
   rentalIndex: (rentalId: string) => number;
   pricedAt: string;
+  /** The order's charge rules (orders.charge_rules), for the differences. */
+  chargeRules: StoredChargeRules;
 }): {
   replace: { charge_id: string; allocated: string }[];
   charges: SentCharge[];
@@ -370,6 +387,7 @@ export function laterMonthsOf(input: {
         [...new Set(taken[m].map((t) => t.id))],
         input.rentalIndex,
         input.pricedAt,
+        input.chargeRules,
       ),
     );
   });
@@ -420,6 +438,8 @@ export function lateDifferenceOf(
   next: RentalChargeRequest | null,
   rentalIndex: (rentalId: string) => number,
   pricedAt: string,
+  /** The order's charge rules (orders.charge_rules), for the difference. */
+  chargeRules: StoredChargeRules,
 ): SentCharge | null {
   // Every charge of the return counts, money on it or not: editCharges()
   // works a difference from the charges it keeps, so each is passed as kept.
@@ -429,6 +449,7 @@ export function lateDifferenceOf(
     next as unknown as SentCharge | null,
     rentalIndex,
     pricedAt,
+    chargeRules,
   );
   if (edit.charges.length > 1)
     throw new RangeError("A late charge's difference is one charge");
@@ -448,6 +469,8 @@ export function earlyReturnChargeOf(input: {
   leftover: NonNullable<RentalChange["leftover"]>;
   credits: Array<CreditSource & { amount: bigint; taxRateBp: number | null }>;
   inputs?: Json;
+  /** The order's charge rules (orders.charge_rules), never the shop's of today. */
+  chargeRules: StoredChargeRules;
 }): RentalChargeRequest {
   const change: RentalChange = {
     leftover: input.leftover,
@@ -465,6 +488,7 @@ export function earlyReturnChargeOf(input: {
         non_taxable: "0",
         totals: { total: "0", vat: "0" },
         rental_change: change,
+        charge_rules: input.chargeRules,
       },
       lines: [],
     };
@@ -488,6 +512,7 @@ export function earlyReturnChargeOf(input: {
           .toString(),
       },
       rental_change: change,
+      charge_rules: input.chargeRules,
     },
     lines: made.lines,
   };

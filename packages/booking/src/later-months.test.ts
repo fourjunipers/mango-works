@@ -20,6 +20,14 @@ import {
   type RentalChargeRequest,
 } from "./rental-changes";
 
+/** The order's charge rules the differences carry: the default rules (issue 252). */
+const ORDER_RULES = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
+
 const thb = (baht: number) => baht * 100;
 const M1 = "2031-01-01T03:00:00.000Z";
 const M2 = "2031-01-31T03:00:00.000Z";
@@ -98,7 +106,7 @@ const build = (
   months: { start: string; end: string; next: RentalChargeRequest }[],
   own: string[] = ["a", "helmet"],
 ) =>
-  laterMonthsOf({ charges, own, from: M2, months, rentalIndex, pricedAt: PRICED });
+  laterMonthsOf({ charges, own, from: M2, months, rentalIndex, pricedAt: PRICED, chargeRules: ORDER_RULES });
 
 const amounts = (c: { lines: Record<string, unknown>[] }) =>
   c.lines.map((l) => [l.rental, l.kind, l.amount]);
@@ -118,7 +126,7 @@ describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => 
   it("month 2 unpaid: P2 voided, the new month issued, exactly as laterPeriodsOf()", () => {
     const next = month([{ rental: "a", amount: thb(7_500) }]);
     const built = build([P2(0)], [{ start: M2, end: END, next }]);
-    expect(built).toEqual(laterPeriodsOf([{ old: P2(0), next }], rentalIndex, PRICED));
+    expect(built).toEqual(laterPeriodsOf([{ old: P2(0), next }], rentalIndex, PRICED, ORDER_RULES));
     expect(built.replace).toEqual([{ charge_id: "P2", allocated: "0" }]);
     expect(built.charges).toEqual([next]);
   });
@@ -127,7 +135,7 @@ describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => 
     const next = month([{ rental: "a", amount: thb(7_500) }]);
     const built = build([P2(thb(4_500))], [{ start: M2, end: END, next }]);
     expect(built).toEqual(
-      laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED),
+      laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES),
     );
     expect(built.charges.map((c) => c.total)).toEqual([String(thb(3_000))]);
   });
@@ -142,7 +150,7 @@ describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => 
       { rental: "helmet", amount: thb(300) },
     ]);
     expect(build([old], [{ start: M2, end: END, next }])).toEqual(
-      laterPeriodsOf([{ old, next }], rentalIndex, PRICED),
+      laterPeriodsOf([{ old, next }], rentalIndex, PRICED, ORDER_RULES),
     );
   });
 });
@@ -274,14 +282,14 @@ describe("laterMonthsOf: a later month that prices the same", () => {
   it("today laterPeriodsOf() sends no charge for it (the database then answers later_periods_needed)", () => {
     const next = month([{ rental: "a", amount: thb(4_500) }]);
     expect(
-      laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED).charges,
+      laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES).charges,
     ).toEqual([]);
   });
 
   it("laterMonthsOf() sends none either (store_charges() takes no ฿0 difference with lines): the same request as today", () => {
     const next = month([{ rental: "a", amount: thb(4_500) }]);
     const built = build([P2(thb(4_500))], [{ start: M2, end: END, next }]);
-    expect(built).toEqual(laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED));
+    expect(built).toEqual(laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES));
     expect(built.charges).toEqual([]);
   });
 });

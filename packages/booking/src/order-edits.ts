@@ -4,6 +4,7 @@ import {
   type DifferenceCharge,
 } from "@mango/core/charge-difference";
 import type { Json } from "@mango/core/quote-snapshot";
+import type { StoredChargeRules } from "./charge-rules";
 
 /**
  * The charges an order edit sends (docs/phase-3-plan.md §3.2, §6.3, S5;
@@ -19,6 +20,13 @@ import type { Json } from "@mango/core/quote-snapshot";
  *
  * Nothing is priced here, and nothing comes from the browser: `next` is the
  * server's own quote of the order as it now stands (bookingChargeOf()).
+ *
+ * Every difference carries the order's charge rules at the top of its
+ * snapshot (`charge_rules`, orders.charge_rules, given by the caller from
+ * the order, never the shop's of today): store_charges() compares them with
+ * the order's and reads a missing value as the default rules (issue 252).
+ * A difference may have no quote beside it (`next` null), so the rules are
+ * always given, never read from `next`.
  */
 
 /** A stored line, as platform.order_lines has it. */
@@ -132,6 +140,8 @@ export function editCharges(
   next: SentCharge | null,
   rentalIndex: (rentalId: string) => number,
   pricedAt: string,
+  /** The order's charge rules (orders.charge_rules), for the differences. */
+  chargeRules: StoredChargeRules,
 ): EditCharges {
   const replace = current.map((c) => ({
     charge_id: c.id,
@@ -146,8 +156,21 @@ export function editCharges(
     kept.map((c) => c.id),
     rentalIndex,
     pricedAt,
+    chargeRules,
   );
   return { replace, charges };
+}
+
+/** Whether a snapshot's stored rules are these (the four keys orders.charge_rules has). */
+function sameStoredRules(stored: Json | undefined, rules: StoredChargeRules): boolean {
+  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return false;
+  return (
+    stored.version === rules.version &&
+    stored.day_counting === rules.day_counting &&
+    stored.grace_minutes === rules.grace_minutes &&
+    stored.late_hourly === rules.late_hourly &&
+    Object.keys(stored).length === 4
+  );
 }
 
 /** One stored line as a charge of its own: the per-month difference's input (issue 143). */
@@ -179,7 +202,16 @@ export function differencesOf(
   differenceOf: readonly string[],
   rentalIndex: (rentalId: string) => number,
   pricedAt: string,
+  /** The order's charge rules (orders.charge_rules), at the top of each difference. */
+  chargeRules: StoredChargeRules,
 ): SentCharge[] {
+  // A quote priced by other rules than the order's is never sent beside it.
+  const quoted = next?.snapshot;
+  if (
+    quoted !== null && typeof quoted === "object" && !Array.isArray(quoted) &&
+    quoted.charge_rules !== undefined && !sameStoredRules(quoted.charge_rules, chargeRules)
+  )
+    throw new RangeError("The quote was priced by other charge rules than the order's");
   const empty: SentCharge = {
     kind: "difference",
     priced_at: pricedAt,
@@ -210,6 +242,7 @@ export function differencesOf(
       non_taxable: d.nonTaxable.toString(),
       totals: { total: d.total.toString(), vat: d.taxTotal.toString() },
       difference_of: [...differenceOf],
+      charge_rules: chargeRules,
       quote: next ? next.snapshot : null,
     },
     lines: d.lines.map((pick) => {

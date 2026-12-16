@@ -13,7 +13,7 @@ import {
 } from "./price-change-carry";
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { rentalDays, type FullChargeRules } from "@mango/core/rental-days";
-import { rulesFromStored } from "@mango/booking/charge-rules";
+import { rulesFromStored, storedRules, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { spreadPriceChange } from "@mango/core/price-change";
 import { couponDiscountId, returningCustomerDiscount } from "@mango/core/discounts";
 import {
@@ -1433,6 +1433,8 @@ export async function earlyReturnFor(
     taxInclusive: pricing.settings?.tax_inclusive ?? true,
     leftover,
     credits,
+    // The order's own rules (orders.charge_rules), as store_charges() checks them (issue 252).
+    chargeRules: storedRules(ctx.rules),
     inputs: {
       returned_at: at.toISOString(),
       credits: credits.map((c) => ({
@@ -1706,7 +1708,7 @@ function differenceBeside(
   };
   let sent: ReturnType<typeof lateDifferenceOf>;
   try {
-    sent = lateDifferenceOf(current, charge, indexOf, ctx.now.toISOString());
+    sent = lateDifferenceOf(current, charge, indexOf, ctx.now.toISOString(), storedRules(ctx.rules));
   } catch (e) {
     if (e instanceof OutsideReturn) return { ok: false, reason: "invalid_request" };
     throw e;
@@ -2617,6 +2619,7 @@ export async function swapFor(
     months: quoted,
     rentalIndex: (id) => rentalIndexOf(ctx, id),
     pricedAt: ctx.now.toISOString(),
+    chargeRules: storedRules(ctx.rules),
   });
   const request: Record<string, unknown> = {
     unit_id: choice.unitId,
@@ -2958,13 +2961,26 @@ export async function repriceBooking(
   const hadCoupon = Boolean(order?.coupon_id);
 
   if (priceable.length === 0) {
-    const edit = editCharges(current, null, (id) => rentalIndexOf(ctx, id), ctx.now.toISOString());
+    const edit = editCharges(
+      current,
+      null,
+      (id) => rentalIndexOf(ctx, id),
+      ctx.now.toISOString(),
+      storedRules(ctx.rules),
+    );
     return {
       ok: true,
       repriced: {
         ...edit,
         // Nothing was decided (no rental left to price): the flag as it was.
-        charges: withFlagKept(stored, edit.replace, flagged(edit.charges, returning), returning, ctx.now),
+        charges: withFlagKept(
+          stored,
+          edit.replace,
+          flagged(edit.charges, returning),
+          returning,
+          ctx.now,
+          storedRules(ctx.rules),
+        ),
         ...(hadCoupon ? { couponAmount: null } : {}),
         total: 0,
         was,
@@ -3201,6 +3217,7 @@ export async function repriceBooking(
       next,
       (id) => rentalIndexOf(ctx, id),
       ctx.now.toISOString(),
+      storedRules(ctx.rules),
     );
     replace = edit.replace;
     // The paid charges keep their old snapshots, so this re-price's
@@ -3209,7 +3226,7 @@ export async function repriceBooking(
   }
   // A decision with no difference to carry it (the same total; Fable's
   // review of PR 132): a ฿0 difference stores it (withFlagKept()).
-  charges = withFlagKept(stored, replace, charges, took, ctx.now);
+  charges = withFlagKept(stored, replace, charges, took, ctx.now, storedRules(ctx.rules));
   void couponDiscountId;
   return {
     ok: true,
@@ -3276,7 +3293,9 @@ function flagged<C extends { kind: string; snapshot: unknown }>(charges: C[], to
  * The ฿0 difference holds only the flag: no line, no VAT, nothing owed.
  * store_charges() takes a difference of ฿0 only so; the money and the
  * order view leave it out (platform_private.is_flag_only_charge()). It
- * bills no rental, so no later edit re-prices it.
+ * bills no rental, so no later edit re-prices it. It carries the order's
+ * charge rules like every difference (`chargeRules`, orders.charge_rules;
+ * issue 252): store_charges() reads none as the default rules.
  */
 function withFlagKept<C extends { kind: string; snapshot: unknown }>(
   stored: readonly { id: string; kind: string; snapshot: unknown; created_at: string }[],
@@ -3284,6 +3303,7 @@ function withFlagKept<C extends { kind: string; snapshot: unknown }>(
   charges: C[],
   took: boolean,
   now: Date,
+  chargeRules: StoredChargeRules,
 ): (C | SentCharge)[] {
   if (charges.some((c) => c.kind === "difference" && flagOf(c.snapshot) !== undefined))
     return charges;
@@ -3310,6 +3330,7 @@ function withFlagKept<C extends { kind: string; snapshot: unknown }>(
         non_taxable: "0",
         totals: { total: "0", vat: "0" },
         difference_of: kept,
+        charge_rules: chargeRules,
         quote: null,
         returning_discount_at_booking: took,
       },

@@ -17,7 +17,22 @@ import {
   type RentalChargeRequest,
 } from "./rental-changes";
 
+/** The order's charge rules the differences carry: the default rules (issue 252). */
+const ORDER_RULES = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
+
 const BANGKOK = "Asia/Bangkok";
+/** The default rules in the stored form (an early return carries the order's: issue 252). */
+const DEFAULT_STORED = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
 const at = (date: string) => new Date(`${date}T10:00:00+07:00`);
 const thb = (baht: number) => BigInt(baht * 100);
 
@@ -288,6 +303,7 @@ describe.each([
       taxInclusive,
       leftover: "refund",
       credits,
+      chargeRules: DEFAULT_STORED,
     });
     linesAddUp(charge);
     expect(
@@ -303,6 +319,7 @@ describe.each([
       taxInclusive,
       leftover: "no_charge",
       credits,
+      chargeRules: DEFAULT_STORED,
     });
     expect([none.total, none.lines.length]).toEqual(["0", 0]);
   });
@@ -379,7 +396,7 @@ describe("lateDifferenceOf: a late charge lowered, then changed again (issue 128
     }) as unknown as RentalChargeRequest;
 
   it("฿300 late, lowered to ฿200, then ฿250: one ฿50 difference", () => {
-    const d = lateDifferenceOf([late, lowered], lateOf(25000), () => 0, AT);
+    const d = lateDifferenceOf([late, lowered], lateOf(25000), () => 0, AT, ORDER_RULES);
     expect(d?.total).toBe("5000");
     expect(d?.lines.map((l) => [l.kind, l.amount])).toEqual([
       ["period", "25000"],
@@ -390,6 +407,6 @@ describe("lateDifferenceOf: a late charge lowered, then changed again (issue 128
   });
 
   it("then not late any more: a credit of what is left (−฿200)", () => {
-    expect(lateDifferenceOf([late, lowered], null, () => 0, AT)?.total).toBe("-20000");
+    expect(lateDifferenceOf([late, lowered], null, () => 0, AT, ORDER_RULES)?.total).toBe("-20000");
   });
 });

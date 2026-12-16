@@ -7,6 +7,14 @@ import { describe, expect, it } from "vitest";
 import { shareOf } from "./charges";
 import { editCharges, type SentCharge, type StoredCharge } from "./order-edits";
 
+/** The order's charge rules the differences carry: the default rules (issue 252). */
+const ORDER_RULES = {
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: 0,
+  late_hourly: false,
+} as const;
+
 const AT = "2031-01-01T03:00:00.000Z";
 
 const stored = (
@@ -82,6 +90,7 @@ describe("editCharges", () => {
       quote(150000),
       () => 0,
       AT,
+      ORDER_RULES,
     );
     expect(sent.replace).toEqual([{ charge_id: "c1", allocated: "0" }]);
     expect(sent.charges).toEqual([quote(150000)]);
@@ -93,6 +102,7 @@ describe("editCharges", () => {
       quote(150000),
       () => 0,
       AT,
+      ORDER_RULES,
     );
     expect(more.charges).toHaveLength(1);
     expect(more.charges[0]).toMatchObject({
@@ -109,6 +119,7 @@ describe("editCharges", () => {
       quote(60000),
       () => 0,
       AT,
+      ORDER_RULES,
     );
     expect(less.charges[0]).toMatchObject({
       kind: "difference",
@@ -118,13 +129,13 @@ describe("editCharges", () => {
   });
 
   it("nothing left to charge (every rental cancelled): a credit of the whole paid charge", () => {
-    const sent = editCharges([stored("c1", 100000, 100000)], null, () => 0, AT);
+    const sent = editCharges([stored("c1", 100000, 100000)], null, () => 0, AT, ORDER_RULES);
     expect(sent.charges.map((c) => c.total)).toEqual(["-100000"]);
   });
 
   it("nothing changed on a paid charge: no new charge", () => {
     expect(
-      editCharges([stored("c1", 100000, 5)], quote(100000), () => 0, AT)
+      editCharges([stored("c1", 100000, 5)], quote(100000), () => 0, AT, ORDER_RULES)
         .charges,
     ).toEqual([]);
   });
@@ -209,7 +220,7 @@ describe("editCharges: a kept credit difference re-priced again (issue 128)", ()
   };
 
   it("฿540 paid and a −฿40 difference kept; re-priced to ฿800: a ฿300 difference, the old credit re-charged as a manual line", () => {
-    const sent = editCharges([paid, credit], untaxedQuote(80000), () => 0, AT);
+    const sent = editCharges([paid, credit], untaxedQuote(80000), () => 0, AT, ORDER_RULES);
     expect(sent.replace.map((r) => r.charge_id)).toEqual(["booking-1", "difference-1"]);
     expect(sent.charges).toHaveLength(1);
     const [d] = sent.charges;
@@ -227,18 +238,18 @@ describe("editCharges: a kept credit difference re-priced again (issue 128)", ()
   });
 
   it("re-priced down again (฿450): a −฿50 credit, every part below 0 but the re-charged line", () => {
-    const sent = editCharges([paid, credit], untaxedQuote(45000), () => 0, AT);
+    const sent = editCharges([paid, credit], untaxedQuote(45000), () => 0, AT, ORDER_RULES);
     expect(sent.charges.map((c) => c.total)).toEqual(["-5000"]);
     storable(sent.charges[0]);
   });
 
   it("the same total (฿500): nothing to send", () => {
-    expect(editCharges([paid, credit], untaxedQuote(50000), () => 0, AT).charges).toEqual([]);
+    expect(editCharges([paid, credit], untaxedQuote(50000), () => 0, AT, ORDER_RULES).charges).toEqual([]);
   });
 
   it("with VAT (7% included): the kept credit's negative group is taken back too", () => {
     const booking = stored("booking-1", 53500, 53500);
-    const [creditSent] = editCharges([booking], quote(42800), () => 0, AT).charges;
+    const [creditSent] = editCharges([booking], quote(42800), () => 0, AT, ORDER_RULES).charges;
     expect(creditSent.total).toBe("-10700");
     const keptCredit: StoredCharge = {
       id: "difference-1",
@@ -252,7 +263,7 @@ describe("editCharges: a kept credit difference re-priced again (issue 128)", ()
         tax_amount: Number(l.tax_amount),
       })),
     };
-    const sent = editCharges([booking, keptCredit], quote(64200), () => 0, AT);
+    const sent = editCharges([booking, keptCredit], quote(64200), () => 0, AT, ORDER_RULES);
     expect(sent.charges.map((c) => [c.total, c.tax_total])).toEqual([["21400", "1400"]]);
     storable(sent.charges[0]);
   });
