@@ -12,6 +12,7 @@ import {
   type PhotoFolderScope,
   type PhotoScope,
 } from "./storage-paths";
+import { LIST_PAGE, listFiles } from "./storage-list";
 
 /**
  * Supabase Storage for the server, whatever the switch says
@@ -87,7 +88,6 @@ type Storage = ReturnType<typeof createAdminStorageClient>;
 
 /** Storage takes up to 1,000 paths a call; we send fewer. */
 const REMOVE_BATCH = 100;
-const LIST_PAGE = 100;
 /** A shop's folder with more files than this is not deleted (it fails). */
 const MAX_FOLDER_FILES = 10_000;
 
@@ -197,45 +197,12 @@ async function isStored(
 }
 
 /** Every file under `root`, or null if the folder can't be listed in full. */
-async function listFolder(
-  storage: Storage,
-  bucket: string,
-  root: string,
-): Promise<string[] | null> {
-  const files: string[] = [];
-  const folders: { prefix: string; depth: number }[] = [
-    { prefix: root.slice(0, -1), depth: 0 },
-  ];
-  while (folders.length > 0) {
-    const { prefix, depth } = folders.pop()!;
-    for (let offset = 0; ; offset += LIST_PAGE) {
-      let page: { name: string; id: string | null }[];
-      try {
-        const { data, error } = await storage.from(bucket).list(prefix, {
-          limit: LIST_PAGE,
-          offset,
-          sortBy: { column: "name", order: "asc" },
-        });
-        if (error || !Array.isArray(data)) return null;
-        page = data;
-      } catch {
-        return null;
-      }
-      for (const e of page) {
-        if (typeof e?.name !== "string") return null;
-        const path = `${prefix}/${e.name}`;
-        if (e.id === null) {
-          if (depth >= MAX_FOLDER_DEPTH) return null;
-          folders.push({ prefix: path, depth: depth + 1 });
-        } else {
-          files.push(path);
-          if (files.length > MAX_FOLDER_FILES) return null;
-        }
-      }
-      if (page.length < LIST_PAGE) break;
-    }
-  }
-  return files;
+async function listFolder(storage: Storage, bucket: string, root: string) {
+  const files = await listFiles(storage, bucket, root.slice(0, -1), {
+    maxDepth: MAX_FOLDER_DEPTH,
+    maxFiles: MAX_FOLDER_FILES,
+  });
+  return files === null ? null : files.map((f) => f.path);
 }
 
 function statusOf(e: unknown): number | undefined {
