@@ -311,11 +311,14 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
 
     await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
     const o = await outLate(page, vehicle);
-    // The "with VAT" line's pricing, held back for a few seconds while
-    // `hold` is set: the window in which the old figure could be shown.
-    let hold = false;
+    // The "with VAT" line's pricing, held back while `held` is set, until
+    // the test has made its reads (issue 270 item 1: released by the test,
+    // never by a timer a slow runner could outlast).
+    let held: Promise<void> | null = null;
+    let release = () => {};
     await page.route("**/*", async (route) => {
-      if (hold && isWithTaxPreview(route.request())) await new Promise((r) => setTimeout(r, 6_000));
+      const wait = held;
+      if (wait && isWithTaxPreview(route.request())) await wait;
       await route.fallback();
     });
     const sent = returnCalls(page);
@@ -332,7 +335,7 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
 
     // The VAT rate changes under the open dialog: 10% now.
     await taxedAt(vehicle, 50, ten);
-    hold = true;
+    held = new Promise<void>((r) => (release = r));
     const repriced = page.waitForResponse((r) => isPreview(r.request()));
     await sheet.getByTestId("return-confirm").click();
     await expect(sheet.getByRole("alert")).toContainText(/The price changed after it was shown/);
@@ -341,10 +344,14 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
     // the "with VAT" line is still being priced: the old figure must not be
     // shown, and Confirm must wait for the new one (read once, not retried).
     await repriced;
-    await expect(beforeVat).toBeVisible();
-    expect(await withTax.allInnerTexts()).toEqual([]);
-    expect(await sheet.getByTestId("return-confirm").isDisabled()).toBe(true);
-    hold = false;
+    try {
+      await expect(beforeVat).toBeVisible();
+      expect(await withTax.allInnerTexts()).toEqual([]);
+      expect(await sheet.getByTestId("return-confirm").isDisabled()).toBe(true);
+    } finally {
+      held = null;
+      release();
+    }
 
     await expect(withTax).toContainText(/33\.00/);
     await sheet.getByTestId("return-confirm").click();
