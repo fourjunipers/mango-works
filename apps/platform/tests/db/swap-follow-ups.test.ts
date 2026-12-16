@@ -904,28 +904,39 @@ describe("issue 253 (f): the swap's clock checks read clock_timestamp() with eve
 // ================================================================== the moved dry run
 
 /**
- * Every row a swap writes, for the order, its two bikes and the shop's
- * audit, as one text: the order's row, its rentals, charges, lines,
- * allocations, reservations, the bikes' rows and blocks, and every audit
- * event of the shop.
+ * Every row a swap writes, table by table, for the order, its two bikes and
+ * the shop's audit: one md5 per table, worked out in SQL over that table's
+ * rows (every column, ordered by id), with their count, so each table is
+ * compared in full and the answer stays small. The audit is the shop's
+ * events with an id after `since` (by default the last one now): `mark` is
+ * that last id, read in the same statement, so the rows after a call are
+ * read as rowsOf(order, units, before.mark).
  */
-function rowsOf(orderId: string, unitIds: string[]): string {
+function rowsOf(orderId: string, unitIds: string[], since?: string): { mark: string; tables: Record<string, string> } {
   const units = unitIds.map((u) => `'${u}'`).join(", ");
-  const all = (from: string, where: string, by = "x.id") =>
-    `(select coalesce(jsonb_agg(to_jsonb(x) order by ${by}), '[]') from ${from} x where ${where})`;
-  return sqlValue(
-    `select jsonb_build_object(
-      'order', (select to_jsonb(o) from platform.orders o where o.id = '${orderId}'),
-      'rentals', ${all("platform.rentals", `x.order_id = '${orderId}'`)},
-      'charges', ${all("platform.order_charges", `x.order_id = '${orderId}'`)},
-      'lines', ${all("platform.order_lines", `x.order_id = '${orderId}'`)},
-      'allocations', ${all("platform.payment_allocations", `x.charge_id in (select c.id from platform.order_charges c where c.order_id = '${orderId}')`)},
-      'reservations', ${all("platform.reservations", `x.booking_id = '${orderId}'`)},
-      'units', ${all("platform.units", `x.id in (${units})`)},
-      'blocks', ${all("platform.unit_blocks", `x.unit_id in (${units}) or x.reservation_id in (select r.id from platform.reservations r where r.booking_id = '${orderId}')`)},
-      'audit', ${all("platform.audit_events", `x.tenant_id = '${shop.id}'`)}
-    )::text;`,
-  );
+  const table = (from: string, where: string) =>
+    `(select md5(coalesce(string_agg(to_jsonb(x)::text, E'\\n' order by x.id), '')) || ' ' || count(*) from ${from} x where ${where})`;
+  const audit = `(select coalesce(max(a.id), 0) from platform.audit_events a where a.tenant_id = '${shop.id}')`;
+  const out = JSON.parse(
+    sqlValue(
+      `with m as (select ${audit} as mark)
+      select jsonb_build_object(
+        'mark', (select mark from m)::text,
+        'tables', jsonb_build_object(
+          'order', ${table("platform.orders", `x.id = '${orderId}'`)},
+          'rentals', ${table("platform.rentals", `x.order_id = '${orderId}'`)},
+          'charges', ${table("platform.order_charges", `x.order_id = '${orderId}'`)},
+          'lines', ${table("platform.order_lines", `x.order_id = '${orderId}'`)},
+          'allocations', ${table("platform.payment_allocations", `x.order_id = '${orderId}'`)},
+          'reservations', ${table("platform.reservations", `x.booking_id = '${orderId}'`)},
+          'units', ${table("platform.units", `x.id in (${units})`)},
+          'blocks', ${table("platform.unit_blocks", `x.unit_id in (${units}) or x.reservation_id in (select r.id from platform.reservations r where r.booking_id = '${orderId}')`)},
+          'audit', ${table("platform.audit_events", `x.tenant_id = '${shop.id}' and x.id > ${since === undefined ? "(select mark from m)" : Number(since)}`)}
+        )
+      )::text;`,
+    ),
+  ) as { mark: string; tables: Record<string, string> };
+  return out;
 }
 
 /**
@@ -975,7 +986,7 @@ describe("the later months' dry run, with every lock held: each refusal it can g
     const { error, answer } = await sendAsTheApp(o.orderId, rental, request);
     expect({ code: error?.code, message: error?.message }).toEqual({ code: "22023", message: "invalid_charge" });
     expect(answer).toEqual({ ok: false, reason: "invalid_charge" });
-    expect(rowsOf(o.orderId, units)).toBe(before);
+    expect(rowsOf(o.orderId, units, before.mark).tables).toEqual(before.tables);
   });
 
   it("charge_rules_changed (a later charge priced with other charge rules): answered by the handler, as the app reads a raised P0001, every row as before", async () => {
@@ -988,7 +999,7 @@ describe("the later months' dry run, with every lock held: each refusal it can g
     expect(error).toBeNull();
     expect(answer).toEqual({ ok: false, reason: "charge_rules_changed" });
     expect(answer).toEqual(refusalOfError({ code: "P0001", message: "charge_rules_changed" }));
-    expect(rowsOf(o.orderId, units)).toBe(before);
+    expect(rowsOf(o.orderId, units, before.mark).tables).toEqual(before.tables);
   });
 
   it("price_change_not_allowed (a new price change on month 2, staff without staff_can_change_price): answered by the handler, as the app reads a raised P0001, every row as before", async () => {
@@ -1005,7 +1016,7 @@ describe("the later months' dry run, with every lock held: each refusal it can g
       expect(error).toBeNull();
       expect(answer).toEqual({ ok: false, reason: "price_change_not_allowed" });
       expect(answer).toEqual(refusalOfError({ code: "P0001", message: "price_change_not_allowed" }));
-      expect(rowsOf(o.orderId, units)).toBe(before);
+      expect(rowsOf(o.orderId, units, before.mark).tables).toEqual(before.tables);
     } finally {
       switched(true);
     }
