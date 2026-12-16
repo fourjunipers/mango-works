@@ -16,7 +16,11 @@ export type StackSkip = {
   reason: string;
 };
 
-/** Mark, 16 Dec 2026: only photo-delete.test.ts's cases that call Storage skip. */
+/**
+ * Mark, 16 Dec 2026: only photo-delete.test.ts's cases that call Storage
+ * skip: the ten of issue #157, and the exact-name pin of issue #280 (point
+ * 6), approved by name the same day.
+ */
 const STORAGE_REASON =
   "Uploads, lists or deletes files in Supabase Storage, which the new stack does not have (issue #157; Neon stage 6 moves the photos to R2).";
 
@@ -49,6 +53,11 @@ export const STACK_SKIPS: readonly StackSkip[] = [
   {
     file: "photo-delete.test.ts",
     test: "Storage, deletePhotos() > list()'s prefix search: a longer name with the same start doesn't keep a file that is gone",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > the exact-name check: Storage's not-found for the exact name counts as deleted, and its upper-case twin stays",
     reason: STORAGE_REASON,
   },
   {

@@ -10,6 +10,7 @@ import {
 } from "./boundaries.mjs";
 import { entriesRuleBlocks } from "./entries.mjs";
 import { signerRuleBlock } from "./signer.mjs";
+import { checkServiceKeyAllowed } from "./service-key.mjs";
 
 /**
  * ESLint for a Next.js app in apps/<app>. Spread it into the app's
@@ -27,11 +28,17 @@ import { signerRuleBlock } from "./signer.mjs";
  * 14 price-writing functions. Every other file is refused. @mango/db/direct
  * and @mango/db/script are for scripts and tests, @mango/db/testing* for
  * tests, e2e helpers and test configs (entries.mjs).
+ *
+ * `serviceKeyAllowed`: the app's test helpers, e2e helpers and scripts that
+ * name SUPABASE_SERVICE_ROLE_KEY (`mango/service-role-key-only`, issue
+ * #277). One file per entry, never a folder or a glob, and never a runtime
+ * file (checkServiceKeyAllowed() throws). Every other file is refused.
  */
 export function nextApp(
   app,
-  { authAllowed = [], priceWriterAllowed = [] } = {},
+  { authAllowed = [], priceWriterAllowed = [], serviceKeyAllowed = [] } = {},
 ) {
+  checkServiceKeyAllowed(serviceKeyAllowed);
   return [
     ...nextVitals,
     ...nextTs,
@@ -56,6 +63,16 @@ export function nextApp(
           {
             files: authAllowed,
             rules: { "no-restricted-properties": singleRowRule },
+          },
+        ]
+      : []),
+    ...(serviceKeyAllowed.length
+      ? [
+          {
+            files: serviceKeyAllowed,
+            rules: {
+              "mango/service-role-key-only": ["error", { key: false }],
+            },
           },
         ]
       : []),

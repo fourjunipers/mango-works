@@ -59,6 +59,12 @@ These are shown to anyone on the public sites, need a fast CDN, and carry no per
 
 **Deleting a public photo (issue #157, 16 Dec 2026).** A vendor can't delete through Storage with their own token: `storage.objects` has insert and delete policies but no select policy, so Storage's `remove()` finds nothing and answers `[]` with no error. The server deletes instead, with the service-role key, through `deletePhotos()` and `deletePhotoFolder()` in `@mango/db/storage` (server-only), after the action's own check (the shop from the session and the database, the model read under that shop) and the module's (every path exactly `<folder><uuid>.(webp|jpg)` in the folder the caller names, `packages/db/src/storage-paths.ts`). Every answer is checked: a file that stays is reported as failed and stays listed on its row, never dropped from it. Stage 6 keeps these two functions and their checks and points them at R2. **The CDN may serve a deleted photo for up to an hour** on hosted Supabase: the picker uploads with Storage's default cache time (one hour), and nothing purges the cache after a delete (Supabase's purge is service-role only and has no R2 equivalent). Accepted by Mark (D4, 16 Dec 2026).
 
+**Is it gone? The exact-name check (issue #280 point 6, 16 Dec 2026).** A file `remove()` did not answer for is looked up by its exact path with `info()` (one read of one object by its full name, case included; no listing, no paging), with the service-role key. Only Storage's own not-found counts as gone: HTTP 400 or 404, each with code `NoSuchKey`, matched by status and code (Mark, 16 Dec 2026). storage-api v1.82.1 on the Supabase CLI stack answers 400 (the marketplace's `tests/db/photo-delete.test.ts` pins it on real Storage); hosted Storage's status hasn't been observed, so 404 is accepted too. Every other answer keeps the file and the vendor is told: a missing bucket (`NoSuchBucket`), 401 and 403, 5xx, a failed fetch, anything storage-js can't read. The listing it replaces could miss the file: `list()`'s search ignores case and matches by prefix, a vendor can upload names that sort before the file (its upper-case twins), and a vendor can delete in their own folder with their own token (the policies "Owners delete shop photos" and "Members delete model photos" in `20261104000600_storage.sql`, "Admins delete catalog photos" in `20261104000800_catalog_photo_uploads.sql`), shifting the pages between two reads. `exists()` was not used: it is a HEAD, with no body, and answers a missing file and a missing bucket alike (a bare 400). **On R2 at stage 6 this check becomes a HEAD of the exact key**, with "gone" only for R2's own not-found for that key.
+
+**Orphans are reported, not prevented (issue #280 point 7, Mark, 16 Dec 2026).** A file stored with no row naming it can still appear: the photo picker uploads when a photo is picked, before Save (`components/photo-picker.tsx`), so a form left unsaved leaves its uploads; and the insert policies let a vendor write any name in their own folder at any time, so a race between a save and a delete can leave one too. Closing the two races would not stop the first, and would add another service-role folder delete. Nothing a vendor took off stays public: an orphan is a file nobody listed. `packages/db/scripts/photo-orphans/` lists them (read-only, local stack only); **nothing is cleaned up without Mark's word**. Stage 6's uploads through the server can close the gap.
+
+**Saved paths are the picker's (issue #280 point 3).** A save takes a new path only if it is a file the picker wrote in the save's folder (`<folder><uuid>.(webp|jpg)`, `isPhotoInScope()`), or, for the vendor's saves, a `/images` placeholder, so every saved photo can be deleted later. **Open point:** rows on live or staging may already name paths from before this check that are not in the picker's form; such a photo can't be deleted once taken off (the delete answers "couldn't delete", and the photo stays listed). Listed in `docs/PROGRESS.md`.
+
 **A rule for the boundary:** a file is public only if the public site shows it to someone who is not signed in. Anything else is private and goes to the shop's Drive. A photo of a damaged bike is private even though it shows only a bike: it belongs to a rental and a customer.
 
 ### 1.3 The Neon plan's stage 6
@@ -69,6 +75,7 @@ The Neon plan on `main` already reflects decision 49: stage 6 is "Public listing
 - **The cost table in the Neon plan §5** still counts "50 GB of files with documents" for 50 shops, and its §2 storage row still mentions "private documents by presigned address". Only public photos remain, well under R2's free 10 GB at that size. §13.3 has the one note to add.
 - **Point-in-time recovery does not cover private files**, and neither does anything of ours: the shop's Drive is the only copy (§6.6).
 - **The "do not start using" list** forbids policies on `storage.objects` and Vault; this design uses neither.
+- **Deletes keep their checks** (§1.2): the folder check before anything is sent, every answer checked, and the exact-name check as a HEAD of the key on R2.
 
 ## 2. Connecting a Drive
 
@@ -107,7 +114,7 @@ Sign-in with Google (Better Auth, after the Neon move) asks only for name and em
 
 - **One active connection per tenant**, not per location. All of a shop's files go to one Drive account, whatever location they come from.
 - **Only the owner connects, reconnects or disconnects** (decision 2), as for a payment account (payments design §8.4). The screen says which Google account is connected (its email), when, by whom, and its state.
-- **Advice on the screen:** use a Google account that belongs to the business, not a staff member's personal one, with 2-step verification on; anyone who can sign in to that account sees every file, outside our access log (§7.2). A personal account must be signed in to now and then (§6.6).
+- **Advice on the screen:** use a Google account that belongs to the business, not a staff member's personal one, with 2-step verification on (advice only, never required to connect: decision 23); anyone who can sign in to that account sees every file, outside our access log (§7.2). A personal account must be signed in to now and then (§6.6).
 - **A Google Workspace account can be blocked by its admin.** An admin can mark an app Blocked or restrict Drive to trusted apps, and untrusted apps' tokens are then revoked [G10]; the refresh call fails with `admin_policy_enforced` [G8]. The connect screen shows a plain message ("Your Google Workspace admin has blocked this app") and the help article says what the admin must allow. **A Workspace domain with Drive access restricted to trusted apps may refuse the connection outright**, as may an account enrolled in Google's **Advanced Protection Program**, which limits third-party access to Drive (to confirm in the spike); both are in the help article list (stage 8).
 - **Time-limited grants.** Google can let a user grant access for a limited time; the token response then carries `refresh_token_expires_in` (to confirm in the spike, §11.2). The connection stores the expiry, and the owner gets a Dashboard item seven days before it, and on the day: "Google Drive access ends on …; reconnect and choose to keep access".
 - **Granular consent:** Google lets a user untick scopes on the consent screen; the app must read the granted scopes from the token response [G9]. An unticked `drive.file` means no connection: the screen says "Google Drive access was not granted" and saves nothing.
@@ -520,7 +527,7 @@ Run at the **start of the file storage build** (stage 1), not now. Each point en
 
 ## 12. Decisions
 
-**Decisions 1 to 14: Mark, 20 Nov 2026**, all as recommended in draft 1. **Decisions 6 and 12 were reworded on 21 Nov 2026** (decision 6 by Mark's answer 5; decision 12 after the critique showed Limited Use does not bind `drive.file`). **Decisions 15 to 22: Mark, 21 Nov 2026**, answering the Fable critique of draft 2. The options considered are kept for the record.
+**Decisions 1 to 14: Mark, 20 Nov 2026**, all as recommended in draft 1. **Decisions 6 and 12 were reworded on 21 Nov 2026** (decision 6 by Mark's answer 5; decision 12 after the critique showed Limited Use does not bind `drive.file`). **Decisions 15 to 22: Mark, 21 Nov 2026**, answering the Fable critique of draft 2. **Decisions 23 to 27: Mark's security decisions, 13 Dec 2026** (written in on 16 Dec 2026, PR for issue #280). The options considered are kept for the record.
 
 | # | Decision | Decided | Options considered |
 | --- | --- | --- | --- |
@@ -546,6 +553,11 @@ Run at the **start of the file storage build** (stage 1), not now. Each point en
 | 20 | **The live Google Cloud project** (21 Nov 2026) | **Created now under Mango Works** (Mark does it, separately). The brand may be renamed later, but **the project and the OAuth client id are never changed**, including under decision 10's "rebrand later" (§2.2) | (a) Now, under Mango Works, never changed; (b) wait for the product name |
 | 21 | **The customer's own upload entry** (21 Nov 2026) | **Designed in this doc now** (§3.5): a signed link, one record per link, size and count caps, expiry, rate limits. **Phase 4 builds it** | (a) Designed now, Phase 4 builds; (b) left to Phase 4's own design |
 | 22 | **When the lawyer sees the PDPA note** (21 Nov 2026) | **Before file storage stage 6 (deletion)**, not just before Phase 4 goes live (§7.5) | (a) Before stage 6; (b) before Phase 4 goes live |
+| 23 | **Two-step sign-in on the shop's Google account** (13 Dec 2026) | **Optional and advised, never blocking**: the connect screen recommends it (§2.3); a shop without it still connects | |
+| 24 | **Identity document numbers** (13 Dec 2026) | **Encrypted in Phase 4 with AES-256-GCM and authenticated data**, as the refresh tokens are (§2.5) | |
+| 25 | **Two-factor sign-in for shop staff** (13 Dec 2026) | **Phase 11** | |
+| 26 | **Testing the security** (13 Dec 2026) | **An attack test by Claude first, then a third-party penetration test** | |
+| 27 | **The PDPA notice** (13 Dec 2026) | **Drafted when Mark asks** | |
 
 ## 13. Doc edits for the consolidation pass
 

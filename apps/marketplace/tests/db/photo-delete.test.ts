@@ -253,6 +253,42 @@ describe("Storage, deletePhotos()", () => {
     expect(await stored(SHOP, `${gone}.bak`)).toBe(true);
   });
 
+  it("the exact-name check: Storage's not-found for the exact name counts as deleted, and its upper-case twin stays", async () => {
+    // Issue #280 point 6: a file remove() did not answer for is looked up by
+    // info(), and only Storage's own not-found (HTTP 400, statusCode "404",
+    // code NoSuchKey) counts as gone. This pins that answer on real Storage,
+    // and that the lookup is by the exact name, case included.
+    const gone = file(seed.bsrShop);
+    const cut = gone.lastIndexOf("/");
+    const twin = `${gone.slice(0, cut)}/${gone.slice(cut + 1).toUpperCase()}`;
+    await put(owner, SHOP, twin);
+    const missing = await service.storage.from(SHOP).info(gone);
+    expect(missing.data).toBeNull();
+    expect({
+      name: missing.error?.name,
+      status: (missing.error as { status?: unknown } | null)?.status,
+      statusCode: (missing.error as { statusCode?: unknown } | null)
+        ?.statusCode,
+      code: (missing.error as { code?: unknown } | null)?.code,
+    }).toEqual({
+      name: "StorageApiError",
+      status: 400,
+      statusCode: "404",
+      code: "NoSuchKey",
+    });
+    const noBucket = await service.storage.from("no-such-bucket").info(gone);
+    expect((noBucket.error as { code?: unknown } | null)?.code).toBe(
+      "NoSuchBucket",
+    );
+    const found = await service.storage.from(SHOP).info(twin);
+    expect(found.error).toBeNull();
+    const { deletePhotos } = await storage();
+    expect(
+      await deletePhotos({ bucket: SHOP, shopId: seed.bsrShop }, [gone]),
+    ).toEqual({ ok: true });
+    expect(await stored(SHOP, twin)).toBe(true);
+  });
+
   it("another shop's photo is refused, and stays", async () => {
     const path = file(seed.draftShop);
     await put(service, SHOP, path);

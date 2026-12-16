@@ -66,6 +66,25 @@ export default defineConfig([
     files: ["src/env.ts", "testing/**", ...tests],
     rules: { "mango/data-api-url-only": "off" },
   },
+  // `mango/service-role-key-only` (@mango/config/eslint/service-key.mjs,
+  // issue #277): SUPABASE_SERVICE_ROLE_KEY is named in the two server-only
+  // modules that make a service-role client (src/admin.ts, src/storage.ts),
+  // the scripts, the stack, the test harness and the tests; nowhere else in
+  // src/. createAdminStorageClient stays in src/storage.ts, its tests
+  // included.
+  {
+    files: ["src/admin.ts", "scripts/**", "stack/**", "testing/**", ...tests],
+    rules: { "mango/service-role-key-only": ["error", { key: false }] },
+  },
+  {
+    files: ["src/storage.ts"],
+    rules: {
+      "mango/service-role-key-only": [
+        "error",
+        { key: false, storageClient: false },
+      ],
+    },
+  },
   // packages/db owns the Supabase clients, the scripts' entries and the
   // test harness: entries.mjs's three placement rules are for the others.
   {

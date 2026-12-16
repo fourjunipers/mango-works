@@ -20,6 +20,20 @@ export type FakeDb = {
   client: unknown;
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `.eq()`'s match: uuids ignore case, as Postgres's uuid `=` does; anything else is exact. */
+function same(a: unknown, b: unknown): boolean {
+  if (
+    typeof a === "string" &&
+    typeof b === "string" &&
+    UUID.test(a) &&
+    UUID.test(b)
+  )
+    return a.toLowerCase() === b.toLowerCase();
+  return a === b;
+}
+
 export function fakeDb(
   tables: Record<string, Row[]>,
   onWrite?: (entry: string) => void,
@@ -45,7 +59,7 @@ export function fakeDb(
     const filters: [string, unknown][] = [];
     const rows = () =>
       (db.tables[table] ?? []).filter((r) =>
-        filters.every(([k, v]) => r[k] === v),
+        filters.every(([k, v]) => same(r[k], v)),
       );
     const builder = {
       select: () => {

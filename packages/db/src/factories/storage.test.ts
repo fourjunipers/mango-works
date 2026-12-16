@@ -27,6 +27,9 @@ vi.mock("../signer/index.ts", () => {
 
 let sent: Sent[];
 
+const ENTRY = "55555555-5555-4555-8555-555555555555";
+const FILE = "66666666-6666-4666-8666-666666666666.webp";
+
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON_KEY);
@@ -48,11 +51,17 @@ describe.each([
 ])("the switch %s", (_, value) => {
   it("createAdminStorageClient(): Supabase Storage with the service-role key", async () => {
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", value);
-    const { createAdminStorageClient } = await import("../storage");
-    await createAdminStorageClient().from("catalog-photos").list("x");
-    expect(sent).toHaveLength(1);
-    expect(sent[0].url.startsWith(`${SUPABASE_URL}/storage/v1/`)).toBe(true);
-    expect(sent[0].headers.get("apikey")).toBe(SERVICE_KEY);
+    // Issue #280 point 1: the client is the module's own; it is reached
+    // through deletePhotos(), whose remove() and info() both go to Storage.
+    const { deletePhotos } = await import("../storage");
+    await deletePhotos({ bucket: "catalog-photos", entryId: ENTRY }, [
+      `${ENTRY}/${FILE}`,
+    ]);
+    expect(sent.length).toBeGreaterThan(0);
+    for (const s of sent) {
+      expect(s.url.startsWith(`${SUPABASE_URL}/storage/v1/`)).toBe(true);
+      expect(s.headers.get("apikey")).toBe(SERVICE_KEY);
+    }
     expect(loaded.signer).toBe(false);
   });
 });

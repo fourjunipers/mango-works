@@ -114,7 +114,7 @@ describe("deletePhotos()", () => {
     });
   });
 
-  it("list()'s search matches by prefix: a longer name with the same start doesn't keep a file that is gone", async () => {
+  it("a longer name with the same start doesn't keep a file that is gone", async () => {
     // remove() answers [] (so the module looks the file up), the exact name
     // is gone, and a longer name that starts with it is there.
     storage.add("shop-photos", `${SHOP}/${FILE}.bak`, `${SHOP}/${FILE}x`);
@@ -124,14 +124,21 @@ describe("deletePhotos()", () => {
       `${SHOP}/${FILE}`,
     ]);
     expect(result).toEqual({ ok: true });
-    const searched = storage.requests.find((r) => r.url.includes("/list/"));
-    expect(searched?.body).toMatchObject({ search: FILE });
+    const lookups = storage.requests.filter((r) => r.method !== "DELETE");
+    expect(lookups.map((r) => [r.method, r.url])).toEqual([
+      [
+        "GET",
+        `${SUPABASE_URL}/storage/v1/object/info/shop-photos/${SHOP}/${FILE}`,
+      ],
+    ]);
+    expect(storage.requests.some((r) => r.url.includes("/list/"))).toBe(false);
   });
 
   it("when Storage can't say whether the file is gone, it is kept", async () => {
     storage.add("shop-photos", `${SHOP}/${FILE}`);
     storage.refuseRemove = true;
     storage.fail.list = true;
+    storage.fail.info = true;
     const { deletePhotos } = await load();
     const result = await deletePhotos({ bucket: "shop-photos", shopId: SHOP }, [
       `${SHOP}/${FILE}`,
@@ -148,6 +155,7 @@ describe("deletePhotos()", () => {
       vi.spyOn(console, level).mockImplementation((...args) => {
         logged.push(args);
       });
+    storage.fail.info = true;
     const { deletePhotos } = await load();
     const result = await deletePhotos({ bucket: "shop-photos", shopId: SHOP }, [
       `${SHOP}/${FILE}`,
@@ -155,6 +163,195 @@ describe("deletePhotos()", () => {
     const seen = JSON.stringify([result, logged]);
     expect(seen).not.toContain(SERVICE_KEY);
     expect(logged.length).toBeGreaterThan(0);
+    // Issue #280 point 2: JSON.stringify drops an Error's message, so every
+    // line logged is also checked whole: the one message and its four keys.
+    expect(logged).toEqual([
+      [
+        "[storage] photo delete failed",
+        {
+          bucket: "shop-photos",
+          count: 1,
+          reason: "still_stored",
+          status: 500,
+        },
+      ],
+    ]);
+  });
+
+  it("the module hands out no Storage client: its exports are the two deletes and the path check", async () => {
+    expect(Object.keys(await load()).sort()).toEqual([
+      "deletePhotoFolder",
+      "deletePhotos",
+      "isPhotoInScope",
+    ]);
+  });
+
+  describe("the exact-name check (issue #280 point 6): a file remove() did not answer for is looked up by info()", () => {
+    // Hex letters, so the name has many upper-case twins.
+    const HEX = "abcdefab-cdef-4abc-8def-abcdefabcdef.webp";
+    const path = `${SHOP}/${HEX}`;
+    const shop = { bucket: "shop-photos", shopId: SHOP } as const;
+    /** `n` names that differ from HEX only in case, each with an upper-case letter. */
+    const twins = (n: number) => {
+      const letters = [...HEX].flatMap((c, i) => (/[a-z]/.test(c) ? [i] : []));
+      return Array.from({ length: n }, (_, k) => {
+        const chars = [...HEX];
+        letters.forEach((at, bit) => {
+          if (((k + 1) >> bit) & 1) chars[at] = chars[at].toUpperCase();
+        });
+        return `${SHOP}/${chars.join("")}`;
+      });
+    };
+
+    it("looks the file up by its exact path, with the service role, and lists nothing", async () => {
+      storage.refuseRemove = true;
+      storage.add("shop-photos", path);
+      const { deletePhotos } = await load();
+      await deletePhotos(shop, [path]);
+      const lookups = storage.requests.filter((r) => r.method !== "DELETE");
+      expect(lookups).toEqual([
+        {
+          method: "GET",
+          url: `${SUPABASE_URL}/storage/v1/object/info/shop-photos/${path}`,
+          apikey: SERVICE_KEY,
+          body: null,
+        },
+      ]);
+    });
+
+    it("the file there behind 120 upper-case twins that sort before it is kept", async () => {
+      storage.refuseRemove = true;
+      storage.add("shop-photos", path, ...twins(120));
+      const { deletePhotos } = await load();
+      expect(await deletePhotos(shop, [path])).toEqual({
+        ok: false,
+        kept: [path],
+      });
+    });
+
+    it("an upper-case twin is not the file: the file gone counts as deleted, and the twin stays", async () => {
+      const [twin] = twins(1);
+      storage.add("shop-photos", twin);
+      const { deletePhotos } = await load();
+      expect(await deletePhotos(shop, [path])).toEqual({ ok: true });
+      expect(storage.has("shop-photos", twin)).toBe(true);
+    });
+
+    // The file is gone in each, so only the answer can keep it.
+    const notFound = (code: string, statusCode = "404") => ({
+      statusCode,
+      error: "not_found",
+      message: "Object not found",
+      code,
+    });
+    it.each<[string, FakeStorage["infoAnswer"] | "outage"]>([
+      ["Storage's 500", "outage"],
+      ["a 503 with no JSON body", { status: 503, body: "Service Unavailable" }],
+      [
+        "a 401",
+        {
+          status: 401,
+          body: {
+            statusCode: "401",
+            error: "Unauthorized",
+            message: "Invalid JWT",
+            code: "InvalidJWT",
+          },
+        },
+      ],
+      [
+        "a 403",
+        {
+          status: 403,
+          body: {
+            statusCode: "403",
+            error: "Forbidden",
+            message: "Access denied",
+            code: "AccessDenied",
+          },
+        },
+      ],
+      [
+        "no such bucket (HTTP 400, code NoSuchBucket)",
+        { status: 400, body: notFound("NoSuchBucket") },
+      ],
+      [
+        "an HTTP 404 with code NoSuchBucket",
+        { status: 404, body: notFound("NoSuchBucket") },
+      ],
+      [
+        "an HTTP 404 with another code",
+        { status: 404, body: notFound("InvalidKey") },
+      ],
+      [
+        "an HTTP 404 with no code",
+        {
+          status: 404,
+          body: { statusCode: "404", error: "not_found", message: "Not Found" },
+        },
+      ],
+      [
+        "an HTTP 410 with code NoSuchKey",
+        { status: 410, body: notFound("NoSuchKey", "410") },
+      ],
+      [
+        "an HTTP 500 with code NoSuchKey",
+        { status: 500, body: notFound("NoSuchKey", "500") },
+      ],
+      [
+        "an HTTP 400 with no code",
+        {
+          status: 400,
+          body: {
+            statusCode: "400",
+            error: "Bad Request",
+            message: "Bad Request",
+          },
+        },
+      ],
+      ["an answer that isn't JSON", { status: 200, body: "<html></html>" }],
+      ["an empty answer (null)", { status: 200, body: "null" }],
+      ["a network error", "network"],
+      [
+        // storage-js's key conversion recurses, and rethrows what it throws.
+        "an answer storage-js throws on (JSON nested 50,000 deep)",
+        { status: 200, body: "[".repeat(50_000) + "]".repeat(50_000) },
+      ],
+    ])(
+      "%s: Storage can't say the file is gone, so it is kept",
+      async (_, answer) => {
+        if (answer === "outage") storage.fail.info = true;
+        else storage.infoAnswer = answer;
+        const { deletePhotos } = await load();
+        expect(await deletePhotos(shop, [path])).toEqual({
+          ok: false,
+          kept: [path],
+        });
+      },
+    );
+
+    // "Gone" is exactly HTTP 400 or 404, each with code NoSuchKey (Mark,
+    // 16 Dec 2026): local Storage v1.82.1 answers 400; hosted Storage's
+    // answer hasn't been observed. The body's statusCode doesn't count.
+    it.each<[string, FakeStorage["infoAnswer"]]>([
+      [
+        "an HTTP 400 with code NoSuchKey (local Storage v1.82.1)",
+        { status: 400, body: notFound("NoSuchKey") },
+      ],
+      [
+        "an HTTP 404 with code NoSuchKey",
+        { status: 404, body: notFound("NoSuchKey") },
+      ],
+      [
+        "an HTTP 400 with code NoSuchKey and statusCode 400",
+        { status: 400, body: notFound("NoSuchKey", "400") },
+      ],
+    ])("%s: the file is gone, so it counts as deleted", async (_, answer) => {
+      storage.refuseRemove = true;
+      storage.infoAnswer = answer;
+      const { deletePhotos } = await load();
+      expect(await deletePhotos(shop, [path])).toEqual({ ok: true });
+    });
   });
 
   describe("refused, with nothing sent to Storage", () => {

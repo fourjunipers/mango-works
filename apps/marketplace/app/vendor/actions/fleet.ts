@@ -18,14 +18,16 @@ import {
 } from "@/lib/inclusions";
 import { isOwnPhotoPath, MAX_MODEL_PHOTOS } from "@/lib/photos";
 import {
+  addedPhotosInScope,
   keptOf,
   photoDeleteFailed,
+  photosLeft,
   photosToSave,
   storedPhotosRemoved,
 } from "@/lib/photo-delete";
 import { bikeAnchorErrors, fillDays } from "@mango/core/pricing";
 import { createClient } from "@mango/db/server";
-import { deletePhotos } from "@mango/db/storage";
+import { deletePhotos, isPhotoInScope } from "@mango/db/storage";
 import { bangkokDateString, now } from "@mango/core/time";
 import {
   catalogRequestSchema,
@@ -199,7 +201,25 @@ export async function saveModel(
   const parsed = modelSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(fieldErrors(parsed.error));
   const v = parsed.data;
-  if (!v.photos.every((p) => isOwnPhotoPath(p, shop.id, modelId))) {
+  // The row's own id, never the address's (issue #280 point 5): uuid `=`
+  // ignores case, so an upper-case id finds the row, but the photo paths
+  // and the storage module's checks are lower case.
+  const scope = {
+    bucket: "model-photos",
+    shopId: shop.id,
+    modelId: model.id,
+  } as const;
+  if (
+    !v.photos.every((p) => isOwnPhotoPath(p, shop.id, model.id)) ||
+    !addedPhotosInScope(
+      model.photos,
+      v.photos,
+      (p) => isPhotoInScope(scope, p),
+      {
+        placeholders: true,
+      },
+    )
+  ) {
     return invalid({ photos: "invalid" });
   }
   // Issue #157 (D1): the files go first, then the row. A photo whose file
@@ -207,15 +227,12 @@ export async function saveModel(
   const removed = storedPhotosRemoved(model.photos, v.photos);
   let kept: string[] = [];
   if (removed.length > 0) {
-    const result = await deletePhotos(
-      { bucket: "model-photos", shopId: shop.id, modelId },
-      removed,
-    );
+    const result = await deletePhotos(scope, removed);
     if (!result.ok) kept = keptOf(removed, result.kept);
   }
   const photos = photosToSave(model.photos, v.photos, kept, MAX_MODEL_PHOTOS);
 
-  const repair = await unitsInRepair(supabase, modelId);
+  const repair = await unitsInRepair(supabase, model.id);
   const { error } = await supabase
     .from("bike_models")
     .update({
@@ -235,7 +252,7 @@ export async function saveModel(
         0,
       ),
     })
-    .eq("id", modelId);
+    .eq("id", model.id);
   if (error) return failed;
   refresh();
   return kept.length > 0 ? photoDeleteFailed : savedState;
@@ -311,7 +328,7 @@ export async function deleteModel(modelId: string): Promise<ActionState> {
   const { data: booked, error: bookedError } = await supabase
     .from("bookings")
     .select("id")
-    .eq("bike_model_id", modelId)
+    .eq("bike_model_id", model.id)
     .limit(1);
   if (bookedError || !booked) return failed;
   if (booked.length > 0) return hasBookings;
@@ -321,19 +338,15 @@ export async function deleteModel(modelId: string): Promise<ActionState> {
   const stored = storedPhotosRemoved(model.photos, []);
   if (stored.length > 0) {
     const result = await deletePhotos(
-      { bucket: "model-photos", shopId: shop.id, modelId },
+      { bucket: "model-photos", shopId: shop.id, modelId: model.id },
       stored,
     );
     if (!result.ok) {
       const kept = keptOf(stored, result.kept);
       await supabase
         .from("bike_models")
-        .update({
-          photos: model.photos.filter(
-            (p) => p.startsWith("/") || kept.includes(p),
-          ),
-        })
-        .eq("id", modelId);
+        .update({ photos: photosLeft(model.photos, kept) })
+        .eq("id", model.id);
       return photoDeleteFailed;
     }
   }
@@ -341,14 +354,15 @@ export async function deleteModel(modelId: string): Promise<ActionState> {
   const { error } = await supabase
     .from("bike_models")
     .delete()
-    .eq("id", modelId);
+    .eq("id", model.id);
   if (error) {
-    // The files are gone: the row must not list them (D2).
+    // The files are gone: the row must not list them (D2); its /public
+    // placeholders stay (issue #280 point 4).
     if (stored.length > 0)
       await supabase
         .from("bike_models")
-        .update({ photos: [] })
-        .eq("id", modelId);
+        .update({ photos: photosLeft(model.photos, []) })
+        .eq("id", model.id);
     // A booking that came in after the check (the foreign key's restrict).
     return error.code === "23503" ? hasBookings : failed;
   }

@@ -15,13 +15,14 @@ import {
 } from "@/lib/forms";
 import { isOwnPhotoPath, MAX_SHOP_PHOTOS } from "@/lib/photos";
 import {
+  addedPhotosInScope,
   keptOf,
   photoDeleteFailed,
   photosToSave,
   storedPhotosRemoved,
 } from "@/lib/photo-delete";
 import { createClient } from "@mango/db/server";
-import { deletePhotos } from "@mango/db/storage";
+import { deletePhotos, isPhotoInScope } from "@mango/db/storage";
 import {
   bookingSettingsSchema,
   closureSchema,
@@ -93,13 +94,17 @@ export async function saveProfile(
   // Issue #157 (D1): the files go first, then the row. A photo whose file
   // stayed stays listed, and the owner is told.
   const before = current.photos ?? [];
+  const scope = { bucket: "shop-photos", shopId: shop.id } as const;
+  if (
+    !addedPhotosInScope(before, v.photos, (p) => isPhotoInScope(scope, p), {
+      placeholders: true,
+    })
+  )
+    return invalid({ photos: "invalid" });
   const removed = storedPhotosRemoved(before, v.photos);
   let kept: string[] = [];
   if (removed.length > 0) {
-    const result = await deletePhotos(
-      { bucket: "shop-photos", shopId: shop.id },
-      removed,
-    );
+    const result = await deletePhotos(scope, removed);
     if (!result.ok) kept = keptOf(removed, result.kept);
   }
   const photos = photosToSave(before, v.photos, kept, MAX_SHOP_PHOTOS);
