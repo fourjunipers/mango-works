@@ -360,6 +360,16 @@ describe("a coupon that came off stays off (accepted, Mark 16 Dec 2026)", () => 
     });
 });
 
+describe("issue 121: a ฿600 draft with a ฿50 coupon (฿550), the customer now returning at 10% (฿60)", () => {
+  for (const t of twins)
+    it(`moved a day later: ฿540, the coupon off${t.label}`, async () => {
+      await returningAt(10);
+      const coupon = await saveCoupon(50);
+      const o = await thenReturning({ status: "draft", paid: false, start: day(t.d), end: day(t.d + 2), coupon, total: thb(550) });
+      expect(await move(o, day(t.d + 1), day(t.d + 3))).toEqual(saved(thb(540), "none", true));
+    });
+});
+
 describe("cancelling a rental on an unpaid draft follows the same rule", () => {
   /** cancel_rental as the order page sends it. */
   async function cancel(o: Made, rentalId: string) {
