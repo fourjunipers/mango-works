@@ -15,8 +15,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { changeContext, repriceBooking, type ChangeContext, type Repriced } from "@/lib/order-changes";
-import { confirmDates, type ConfirmSend } from "@/lib/order-edit-confirm";
+import { changeContext, repriceBooking, type ChangeContext, type PriceChoice, type Repriced } from "@/lib/order-changes";
+import { confirmCoupon, confirmDates, type ConfirmSend } from "@/lib/order-edit-confirm";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type TestTenant } from "./helpers";
 import { customer, minutes, vehicle } from "./order-status";
@@ -643,4 +643,314 @@ describe("the reverse mix: this app against main's function", () => {
       ),
     ).toBe("t");
   });
+});
+
+// ------------------------------------------------------------------ issue 278
+
+/**
+ * Issue 278, item 1 (Mark, 16 Dec 2026): the coupon already on a draft and
+ * the returning-customer discount are compared on the prices as they would
+ * be stored, after a staff price change, never on list prices. On a change
+ * of dates and a cancel: strictly bigger, the returning discount takes the
+ * coupon off; a tie, the coupon stays. On a coupon swap the tie goes to the
+ * returning discount, as at any booking, unless the code is already on the
+ * order. New order compares the same way (its tie: returning).
+ *
+ * Bikes A and B at ฿300 a day (3 days: ฿900 each), the coupon on one
+ * product only, returning 10%. Each draft is saved for a customer not yet
+ * returning, so its coupon applied and A's price change is a ratio of ½
+ * (A's line came to twice the price typed); the customer then returns a
+ * rental. A staff price change is carried as the same ratio off A's line
+ * after every other discount (lib/price-change-carry.ts).
+ */
+describe("issue 278: the coupon and the returning discount compared on the prices as stored", () => {
+  /** A coupon that can't be combined with the returning discount, on `products` only. */
+  async function couponOn278(products: string[], off: { baht: number } | { percent: number }): Promise<Coupon> {
+    const code = `C278${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+    const { data, error } = await owner().rpc("save_coupon", {
+      p_tenant_id: shop.id,
+      p_coupon: {
+        code,
+        ...("baht" in off ? { kind: "fixed", amount: String(thb(off.baht)) } : { kind: "percent", percent_bp: off.percent * 100 }),
+        channels: ["staff"],
+        with_returning_discount: false,
+        all_products: false,
+        product_ids: products,
+      },
+    } as never);
+    if (error) throw new Error(error.message);
+    return { code, id: (data as unknown as { id: string }).id };
+  }
+
+  /** An order of one rental per product, saved by the owner, the price of line `typed.line` changed. */
+  async function staffOrder(o: {
+    start: Date;
+    end: Date;
+    status: Status;
+    products: string[];
+    coupon?: Coupon;
+    typed?: { line: number; baht: number };
+    who?: string;
+  }): Promise<Made> {
+    const who = o.who ?? (await customer(shop));
+    const saved = await bookAsStaff(owner() as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: who,
+      ...(o.coupon ? { couponCode: o.coupon.code } : {}),
+      ...(o.status === "draft" ? { draft: true } : {}),
+      ...(o.status === "held" ? { hold: true } : {}),
+      lines: o.products.map((productId) => ({ productId, quantity: 1, start: o.start, end: o.end })),
+      ...(o.typed ? { priceChanges: [{ line: o.typed.line, amount: BigInt(thb(o.typed.baht)), reason: "" }] } : {}),
+      idempotencyKey: randomUUID(),
+    });
+    if (!saved.ok) throw new Error(`book: ${JSON.stringify(saved)}`);
+    const rentalIds = sqlValue(
+      `select string_agg(id::text, ',' order by position) from platform.rentals where order_id = '${saved.booking_id}';`,
+    ).split(",");
+    return { orderId: saved.booking_id, rentalIds, start: o.start, end: o.end, who, coupon: o.coupon ?? { id: "", code: "" } };
+  }
+
+  /** A draft of A and B, saved at `total`, its customer then returning at 10%. */
+  async function draftAB(t: { d: number }, o: { on: "A" | "B"; off: { baht: number } | { percent: number }; typed: { line: number; baht: number }; total: number }) {
+    await returningAt(10);
+    const [a, b] = await Promise.all([ownBike(), ownBike()]);
+    const coupon = await couponOn278([o.on === "A" ? a : b], o.off);
+    const order = await staffOrder({ start: day(t.d), end: day(t.d + 3), status: "draft", products: [a, b], coupon, typed: o.typed });
+    expect(orderTotal(order.orderId), "saved").toBe(thb(o.total));
+    await returnedOnce(order.who);
+    return { order, coupon, a, b };
+  }
+
+  // [label, coupon on, off, A's (or B's) typed price, saved, after the move, coupon kept (its amount) or null]
+  const moves: [string, "A" | "B", { baht: number } | { percent: number }, { line: number; baht: number }, number, number, number | null][] = [
+    ["฿170 on B: ฿1,180 with the coupon (1,180 vs 1,215), not ฿1,215", "B", { baht: 170 }, { line: 0, baht: 450 }, 1180, 1180, 170],
+    ["฿135 on B: a tie (1,215 vs 1,215), the coupon stays at ฿1,215", "B", { baht: 135 }, { line: 0, baht: 450 }, 1215, 1215, 135],
+    ["฿100 on B: the coupon off (1,250 vs 1,215), ฿1,215 (a pin that can't be red)", "B", { baht: 100 }, { line: 0, baht: 450 }, 1250, 1215, null],
+    ["16% on B: ฿1,206 with the coupon (1,206 vs 1,215), not ฿1,215", "B", { percent: 16 }, { line: 0, baht: 450 }, 1206, 1206, 144],
+    ["฿200 on A itself: the coupon off (1,250 vs 1,215), ฿1,215, not ฿1,250 with it", "A", { baht: 200 }, { line: 0, baht: 350 }, 1250, 1215, null],
+    ["20% on A itself: the coupon off (1,260 vs 1,215), ฿1,215, not ฿1,260 with it", "A", { percent: 20 }, { line: 0, baht: 360 }, 1260, 1215, null],
+    ["฿170 on A itself: the coupon off (1,265 vs 1,215), ฿1,215 (a pin that can't be red)", "A", { baht: 170 }, { line: 0, baht: 365 }, 1265, 1215, null],
+    ["A at ฿0, ฿170 on B: ฿730 with the coupon (730 vs 810), not ฿810", "B", { baht: 170 }, { line: 0, baht: 0 }, 730, 730, 170],
+    ["B at ฿0, ฿170 on B: the coupon off (900 vs 810), ฿810 (a pin that can't be red)", "B", { baht: 170 }, { line: 1, baht: 0 }, 900, 810, null],
+  ];
+  for (const [label, on, off, typed, total, after, keptAt] of moves)
+    for (const t of twins)
+      it(`Change dates, ${label}${t.label}`, async () => {
+        const { order, coupon } = await draftAB(t, { on, off, typed, total });
+        expect(await move(order, day(t.d + 1), day(t.d + 4))).toEqual(
+          saved(thb(after), keptAt === null ? "none" : kept(coupon, keptAt), keptAt === null),
+        );
+      });
+
+  for (const t of twins)
+    it(`Change dates, a monthly rate: 2 months at ฿6,000 each, A's ฿12,000 at ฿6,000, ฿2,000 on B: ฿16,000 with the coupon (16,000 vs 16,200), not ฿16,200${t.label}`, async () => {
+      await returningAt(10);
+      const [a, b] = await Promise.all([
+        ownBike(1, { amount: 6000, period: "month" }),
+        ownBike(1, { amount: 6000, period: "month" }),
+      ]);
+      const coupon = await couponOn278([b], { baht: 2000 });
+      const order = await staffOrder({
+        start: day(t.d),
+        end: monthsOn(day(t.d), 2),
+        status: "draft",
+        products: [a, b],
+        coupon,
+        typed: { line: 0, baht: 6000 },
+      });
+      expect(orderTotal(order.orderId)).toBe(thb(16000));
+      await returnedOnce(order.who);
+      const next = day(t.d + 1);
+      expect(await move(order, next, monthsOn(next, 2))).toEqual(saved(thb(16000), kept(coupon, 2000), false));
+    });
+
+  for (const t of twins)
+    for (const [baht, savedAt] of [
+      [170, 2080],
+      [135, 2115],
+    ] as const)
+      it(`Cancel rental: A (฿450), B and C, ฿${baht} on B, C cancelled: ฿${baht === 170 ? "1,180" : "1,215"} with the coupon, not ฿1,215 without${t.label}`, async () => {
+        await returningAt(10);
+        const [a, b, c] = await Promise.all([ownBike(), ownBike(), ownBike()]);
+        const coupon = await couponOn278([b], { baht });
+        const order = await staffOrder({ start: day(t.d), end: day(t.d + 3), status: "draft", products: [a, b, c], coupon, typed: { line: 0, baht: 450 } });
+        expect(orderTotal(order.orderId)).toBe(thb(savedAt));
+        await returnedOnce(order.who);
+        const built = await repriceBooking(await ctxOf(order.orderId), { cancel: [order.rentalIds[2]] });
+        if (!built.ok) throw new Error(JSON.stringify(built));
+        const r = built.repriced;
+        expect(
+          await call("cancel_rental", {
+            p_order_id: order.orderId,
+            p_rental_id: order.rentalIds[2],
+            p_request: {
+              replace: r.replace,
+              charges: r.charges,
+              ...(r.couponAmount !== undefined ? { coupon_amount: r.couponAmount } : {}),
+              priced_as: r.pricedAs,
+            },
+          }),
+        ).toMatchObject({ ok: true });
+        expect([orderTotal(order.orderId), couponOn(order.orderId)]).toEqual([
+          thb(baht === 170 ? 1180 : 1215),
+          kept(coupon, baht),
+        ]);
+      });
+
+  describe("made shorter, 3 days to 2 (A ฿600, B ฿600), ฿100 on B", () => {
+    /** Preview and Confirm as the owner (a new price needs staff_can_change_price). */
+    async function shorten(o: Made, start: Date, end: Date, choice: PriceChoice) {
+      const ctx = await changeContext(owner() as never, shop.id, o.orderId);
+      if (!("db" in ctx)) throw new Error("context");
+      const dates = datesOf(o, start, end);
+      const choices = new Map([[o.rentalIds[0], choice]]);
+      const b = await repriceBooking(ctx, { dates, priceChoice: choices });
+      if (!b.ok) throw new Error(JSON.stringify(b));
+      const confirmed = await confirmDates(ctx, dates, choices, shownOf(b.repriced), async (fn, args) => {
+        const { data, error } = await owner().rpc(fn as never, args as never);
+        if (error) throw new Error(`${fn}: ${error.code} ${error.message}`);
+        return data as never;
+      });
+      return {
+        answer: confirmed.sent && confirmed.answer.ok ? "saved" : JSON.stringify(confirmed),
+        shown: b.repriced.total,
+        couponOff: b.repriced.couponOff ?? false,
+        total: orderTotal(o.orderId),
+        coupon: couponOn(o.orderId),
+      };
+    }
+    const cases: [string, PriceChoice, number, boolean][] = [
+      ["keep the special price: ฿800 with the coupon (300 + 500 vs 270 + 540), not ฿810", "keep", 800, true],
+      ["a new price of ฿200 for A: ฿700 with the coupon (200 + 500 vs 200 + 540), not ฿740", { amount: thb(200), reason: "" }, 700, true],
+      ["recalculate: ฿1,080, the coupon off (1,100 vs 1,080; a pin that can't be red)", "recalculate", 1080, false],
+    ];
+    for (const [label, choice, after, keeps] of cases)
+      for (const t of twins)
+        it(`${label}${t.label}`, async () => {
+          const { order, coupon } = await draftAB(t, { on: "B", off: { baht: 100 }, typed: { line: 0, baht: 450 }, total: 1250 });
+          expect(await shorten(order, day(t.d + 1), day(t.d + 3), choice)).toEqual(
+            saved(thb(after), keeps ? kept(coupon, 100) : "none", !keeps),
+          );
+        });
+  });
+
+  for (const t of twins)
+    it(`a paid draft (paid ฿1,180, unreserved), ฿170 on B, moved a day later: ฿1,180 with the coupon, nothing due, not ฿1,215${t.label}`, async () => {
+      await returningAt(10);
+      const [a, b] = await Promise.all([ownBike(), ownBike()]);
+      const coupon = await couponOn278([b], { baht: 170 });
+      const order = await staffOrder({ start: day(t.d), end: day(t.d + 3), status: "booked", products: [a, b], coupon, typed: { line: 0, baht: 450 } });
+      expect(orderTotal(order.orderId)).toBe(thb(1180));
+      await pay(order.orderId, thb(1180));
+      await returnedOnce(order.who);
+      expect(await call("unreserve_order", { p_order_id: order.orderId })).toMatchObject({ ok: true });
+      const moved = await move(order, day(t.d + 1), day(t.d + 4));
+      expect([moved.answer, moved.total, moved.coupon, (await view(order.orderId)).money.balance]).toEqual([
+        "saved",
+        thb(1180),
+        kept(coupon, 170),
+        0,
+      ]);
+    });
+
+  for (const t of twins)
+    it(`a booked order, ฿170 on B, moved a day later: as booked, ฿1,180 with the coupon (a pin that can't be red)${t.label}`, async () => {
+      await returningAt(10);
+      const [a, b] = await Promise.all([ownBike(), ownBike()]);
+      const coupon = await couponOn278([b], { baht: 170 });
+      const order = await staffOrder({ start: day(t.d), end: day(t.d + 3), status: "booked", products: [a, b], coupon, typed: { line: 0, baht: 450 } });
+      await returnedOnce(order.who);
+      expect(await move(order, day(t.d + 1), day(t.d + 4))).toEqual(saved(thb(1180), kept(coupon, 170), false));
+    });
+
+  for (const t of twins)
+    it(`a later reader: ฿170 on B moved twice, ฿1,180 with the coupon both times${t.label}`, async () => {
+      const { order, coupon } = await draftAB(t, { on: "B", off: { baht: 170 }, typed: { line: 0, baht: 450 }, total: 1180 });
+      expect(await move(order, day(t.d + 1), day(t.d + 4))).toEqual(saved(thb(1180), kept(coupon, 170), false));
+      expect(await move(order, day(t.d + 2), day(t.d + 5))).toEqual(saved(thb(1180), kept(coupon, 170), false));
+    });
+
+  for (const t of twins)
+    it(`Confirm compares it: shown ฿1,180 with the coupon; returning made 20% (stored 1,080 vs 1,180): total_changed, nothing written${t.label}`, async () => {
+      const { order } = await draftAB(t, { on: "B", off: { baht: 170 }, typed: { line: 0, baht: 450 }, total: 1180 });
+      const dates = datesOf(order, day(t.d + 1), day(t.d + 4));
+      const shown = await preview(order, dates);
+      expect([shown.total, shown.couponOff ?? false]).toEqual([thb(1180), false]);
+      await returningAt(20);
+      const before = written(order.orderId);
+      expect(await confirm(order, dates, shown)).toEqual({ sent: false, answer: { ok: false, reason: "total_changed" } });
+      expect(written(order.orderId)).toBe(before);
+    });
+
+  describe("a coupon swap on an unpaid draft", () => {
+    const shownCoupon = (r: Repriced) => ({ pricedAs: r.pricedAs, total: r.total, was: r.was, applied: Boolean(r.coupon) });
+    /** Preview and Confirm of `code`; what was shown and stored. */
+    async function swap(o: Made, code: string) {
+      const b = await repriceBooking(await ctxOf(o.orderId), { couponCode: code });
+      if (!b.ok) throw new Error(JSON.stringify(b));
+      const confirmed = await confirmCoupon(await ctxOf(o.orderId), code, shownCoupon(b.repriced), send);
+      return {
+        answer: confirmed.sent && confirmed.answer.ok ? "saved" : JSON.stringify(confirmed),
+        shown: b.repriced.total,
+        applied: Boolean(b.repriced.coupon),
+        total: orderTotal(o.orderId),
+        coupon: couponOn(o.orderId),
+      };
+    }
+    /** A draft of A (฿450, ratio ½) and B with no coupon, ฿1,350, its customer then returning. */
+    async function plainDraft(t: { d: number }) {
+      await returningAt(10);
+      const [a, b] = await Promise.all([ownBike(), ownBike()]);
+      const order = await staffOrder({ start: day(t.d), end: day(t.d + 3), status: "draft", products: [a, b], typed: { line: 0, baht: 450 } });
+      expect(orderTotal(order.orderId)).toBe(thb(1350));
+      await returnedOnce(order.who);
+      return { order, b };
+    }
+    for (const t of twins) {
+      it(`a ฿170 code on B: it applies, ฿1,180 (1,180 vs 1,215), not ฿1,215 without it${t.label}`, async () => {
+        const { order, b } = await plainDraft(t);
+        const coupon = await couponOn278([b], { baht: 170 });
+        expect(await swap(order, coupon.code)).toEqual({
+          answer: "saved",
+          shown: thb(1180),
+          applied: true,
+          total: thb(1180),
+          coupon: kept(coupon, 170),
+        });
+      });
+      it(`a ฿135 code on B: a tie (1,215 vs 1,215), the returning discount wins, the code not applied, ฿1,215 (a pin that can't be red)${t.label}`, async () => {
+        const { order, b } = await plainDraft(t);
+        const coupon = await couponOn278([b], { baht: 135 });
+        expect(await swap(order, coupon.code)).toEqual({
+          answer: "saved",
+          shown: thb(1215),
+          applied: false,
+          total: thb(1215),
+          coupon: "none",
+        });
+      });
+      it(`the ฿135 code already on the draft, entered again: a tie, the coupon stays, ฿1,215 with it${t.label}`, async () => {
+        const { order, coupon } = await draftAB(t, { on: "B", off: { baht: 135 }, typed: { line: 0, baht: 450 }, total: 1215 });
+        expect(await swap(order, coupon.code)).toEqual({
+          answer: "saved",
+          shown: thb(1215),
+          applied: true,
+          total: thb(1215),
+          coupon: kept(coupon, 135),
+        });
+      });
+    }
+  });
+
+  for (const t of twins)
+    it(`New order for a returning customer, A typed ฿450, ฿170 on B: ฿1,180 with the coupon (1,180 vs 1,260), not ฿1,260; moved a day later: ฿1,180 still${t.label}`, async () => {
+      await returningAt(10);
+      const [a, b, who] = await Promise.all([ownBike(), ownBike(), customer(shop)]);
+      await returnedOnce(who);
+      const coupon = await couponOn278([b], { baht: 170 });
+      const order = await staffOrder({ start: day(t.d), end: day(t.d + 3), status: "draft", products: [a, b], coupon, typed: { line: 0, baht: 450 }, who });
+      expect([orderTotal(order.orderId), couponOn(order.orderId)]).toEqual([thb(1180), kept(coupon, 170)]);
+      expect(await move(order, day(t.d + 1), day(t.d + 4))).toEqual(saved(thb(1180), kept(coupon, 170), false));
+    });
 });
