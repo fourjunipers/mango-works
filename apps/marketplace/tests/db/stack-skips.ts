@@ -16,4 +16,11 @@ export type StackSkip = {
   reason: string;
 };
 
-export const STACK_SKIPS: readonly StackSkip[] = [];
+export const STACK_SKIPS: readonly StackSkip[] = [
+  {
+    file: "photo-delete.test.ts",
+    test: "*",
+    reason:
+      "Uploads, lists and deletes files in Supabase Storage, which the new stack does not have (issue #157; Neon stage 6 moves the photos to R2).",
+  },
+];
