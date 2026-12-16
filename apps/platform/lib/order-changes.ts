@@ -2,7 +2,7 @@ import "server-only";
 import { defaultOrderSettings } from "./order-settings";
 import { allPages, keysetPages } from "@mango/db/paged";
 import { compareKey } from "./row-order";
-import { freeForSwap, swapWindow } from "./swap-units";
+import { blocksInTheWay, freeForSwap, onOrderTouching, swapWindow } from "./swap-units";
 import {
   carryOnto,
   changesToCarry,
@@ -52,6 +52,7 @@ import {
   extensionChargesOf,
   lateChargeOf,
   lateDifferenceOf,
+  LaterMonthsRefused,
   laterMonthsOf,
   periodChargeOf,
   swapChargeOf,
@@ -1893,9 +1894,11 @@ async function outBlock(ctx: ChangeContext, rentalId: string) {
  * The vehicles a rental that is out could be swapped to: active, at the
  * same place, with no block over the new bike's block as swap_rental_unit()
  * writes it ([at, the old reservation's block end): its own after-buffer
- * included, half-open; swapWindow(), issue 126), and not still out on an
- * overdue rental (freeForSwap(), as unit_free_except() refuses one). Any
- * vehicle product of the shop.
+ * included, half-open; swapWindow(), issue 126), a hold that has run out
+ * not in the way (blocksInTheWay(), issue 247), not still out on an overdue
+ * rental (freeForSwap(), as unit_free_except() refuses one), and not on this
+ * order at a time that overlaps or touches the new one (onOrderTouching(),
+ * unit_twice). Any vehicle product of the shop.
  */
 export async function swapUnitsFor(
   ctx: ChangeContext,
@@ -1929,11 +1932,18 @@ export async function swapUnitsFor(
   );
   if (units.every((u) => u.id === out.unitId)) return [];
   const window = swapWindow(at, out.blockPeriod);
-  const [busy, overdue] = await Promise.all([
-    allPages<{ unit_id: string }>((from, to) =>
+  const [busy, overdue, onOrder] = await Promise.all([
+    allPages<{
+      unit_id: string;
+      kind: string;
+      reservation: { state: string; hold_expires_at: string | null } | null;
+    }>((from, to) =>
       ctx.db
         .from("unit_blocks")
-        .select("unit_id, unit:units!inner(location_id, status)", { count: "exact" })
+        .select(
+          "unit_id, kind, unit:units!inner(location_id, status), reservation:reservations(state, hold_expires_at)",
+          { count: "exact" },
+        )
         .eq("tenant_id", ctx.tenantId)
         .eq("unit.location_id", location)
         .eq("unit.status", "active")
@@ -1957,11 +1967,34 @@ export async function swapUnitsFor(
         .order("id")
         .range(from, to),
     ),
+    // This order's own live reservations and their units (unit_twice).
+    allPages<{
+      unit_id: string;
+      reservation: { id: string; state: string; starts_at: string; ends_at: string; hold_expires_at: string | null };
+    }>((from, to) =>
+      ctx.db
+        .from("unit_blocks")
+        .select(
+          "unit_id, reservation:reservations!inner(id, booking_id, state, starts_at, ends_at, hold_expires_at)",
+          { count: "exact" },
+        )
+        .eq("tenant_id", ctx.tenantId)
+        .eq("reservation.booking_id", ctx.orderId)
+        .in("reservation.state", ["held", "reserved", "out"])
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   const free = freeForSwap(units, {
     out: out.unitId,
-    busy: busy.map((b) => b.unit_id),
+    busy: blocksInTheWay(busy, ctx.now),
     overdue: overdue.map((b) => b.unit_id),
+    twice: onOrderTouching(onOrder, {
+      at,
+      endsAt: new Date(main.ends_at),
+      except: out.reservation.id,
+      now: ctx.now,
+    }),
   });
   // One id per product, not per unit.
   const pricing = await readPricing(ctx, [
@@ -2538,15 +2571,22 @@ export async function swapFor(
 
   // A long rental's later months, not started yet, re-issued for the new
   // bike, by line (laterMonthsOf(), issue 143): the months are the rental's
-  // billed period lines from the billed period's end; each is quoted for the
-  // new bike with the extras of this rental that month bills. The charges
-  // are swap_rental_unit()'s own set: every charge holding a line of the
-  // rental from then on, closed or not, taken back or not.
+  // period lines still billed from the billed period's end (live months,
+  // issue 247: a month a date change took back before pickup is dead and
+  // left as it is); each is quoted for the new bike with the extras of this
+  // rental that month bills. The charges: every charge holding a line of
+  // the rental or its extras from then on, closed or not, taken back or not
+  // (issue 247 item 4: an extra's own charge, an extra returned early);
+  // laterMonthsOf() takes those with a line in a live month, as
+  // swap_rental_unit() does (20270101000100).
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
   const fromLater = (l: { period_start: string | null }) =>
     l.period_start !== null && new Date(l.period_start).getTime() >= periodEnd.getTime();
-  const later = stored.filter((c) => c.lines.some((l) => l.rental_id === rentalId && fromLater(l)));
   const extraIds = ctx.rentals.filter((r) => r.parent_rental_id === rentalId).map((r) => r.id);
+  const ownIds = new Set([rentalId, ...extraIds]);
+  const later = stored.filter((c) =>
+    c.lines.some((l) => l.rental_id !== null && ownIds.has(l.rental_id) && fromLater(l)),
+  );
   const extraLines = extraIds.length
     ? (await billedLines(ctx, extraIds)).filter((l) => l.kind === "extra" && l.product_id !== null)
     : [];
@@ -2559,9 +2599,18 @@ export async function swapFor(
   ].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   // A staff price change on the rental carried onto the re-issued months
   // (S1): the same percentage off the new bike's price.
+  // Read from the charges with a line in a live month (the ones re-issued).
+  const inLiveMonth = (l: { rental_id: string | null; period_start: string | null }) =>
+    l.rental_id !== null &&
+    ownIds.has(l.rental_id) &&
+    l.period_start !== null &&
+    months.some(
+      (m) => Date.parse(m.start) <= Date.parse(l.period_start!) && Date.parse(l.period_start!) < Date.parse(m.end),
+    );
+  const reissuing = later.filter((c) => c.lines.some(inLiveMonth));
   const carry = changesToCarry(
-    later.length ? await changedLines(ctx) : [],
-    later.map((c) => c.id),
+    reissuing.length ? await changedLines(ctx) : [],
+    reissuing.map((c) => c.id),
     (id) => String(rentalIndexOf(ctx, id)),
   );
   const quoted: { start: string; end: string; next: ReturnType<typeof periodChargeOf> }[] = [];
@@ -2612,15 +2661,23 @@ export async function swapFor(
     markCarried(next.lines as Record<string, unknown>[], kept.offs);
     quoted.push({ start: month.start, end: month.end, next });
   }
-  const reissued = laterMonthsOf({
-    charges: later,
-    own: [rentalId, ...extraIds],
-    from: periodEnd.toISOString(),
-    months: quoted,
-    rentalIndex: (id) => rentalIndexOf(ctx, id),
-    pricedAt: ctx.now.toISOString(),
-    chargeRules: storedRules(ctx.rules),
-  });
+  let reissued: ReturnType<typeof laterMonthsOf>;
+  try {
+    reissued = laterMonthsOf({
+      charges: later,
+      own: [rentalId, ...extraIds],
+      from: periodEnd.toISOString(),
+      months: quoted,
+      rentalIndex: (id) => rentalIndexOf(ctx, id),
+      pricedAt: ctx.now.toISOString(),
+      chargeRules: storedRules(ctx.rules),
+    });
+  } catch (e) {
+    // Dead lines that do not come to ฿0 (issue 247): a refusal the dialog
+    // names, as the database would answer it.
+    if (e instanceof LaterMonthsRefused) return { ok: false, reason: e.reason };
+    throw e;
+  }
   const request: Record<string, unknown> = {
     unit_id: choice.unitId,
     was_unit_id: out.unitId,

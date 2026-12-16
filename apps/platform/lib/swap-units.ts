@@ -36,11 +36,60 @@ export function swapWindow(at: Date, blockPeriod: string): { to: Date | null; ov
   return { to, overlaps: `[${at.toISOString()},${to ? to.toISOString() : ""})` };
 }
 
-/** The units the picker may offer: not the bike out now, none busy in the window, none out overdue. */
+/** A hold that has run out by `now` (`hold_expires_at <= now()`, as the database judges it). */
+const runOut = (r: { state: string; hold_expires_at: string | null } | null, now: Date) =>
+  r !== null && r.state === "held" && r.hold_expires_at !== null && Date.parse(r.hold_expires_at) <= now.getTime();
+
+/**
+ * The units with a block in the window that is in the way, as
+ * unit_free_except() counts one: every block but a hold whose hold has run
+ * out (issue 247 item 5b: such a unit is free, and the swap's own sweep
+ * releases the hold).
+ */
+export function blocksInTheWay(
+  blocks: readonly {
+    unit_id: string;
+    kind: string;
+    reservation: { state: string; hold_expires_at: string | null } | null;
+  }[],
+  now: Date,
+): string[] {
+  return blocks.filter((b) => !(b.kind === "hold" && runOut(b.reservation, now))).map((b) => b.unit_id);
+}
+
+/**
+ * The units already on this order at a time that overlaps or touches the
+ * new one, `[at, endsAt]` with both ends in, on a live reservation other
+ * than the one swapped (`except`), a hold that has run out aside: what
+ * unit_on_order() refuses as unit_twice (issue 247 item 5a).
+ */
+export function onOrderTouching(
+  rows: readonly {
+    unit_id: string;
+    reservation: { id: string; state: string; starts_at: string; ends_at: string; hold_expires_at: string | null };
+  }[],
+  time: { at: Date; endsAt: Date; except: string; now: Date },
+): string[] {
+  return rows
+    .filter(
+      ({ reservation: r }) =>
+        r.id !== time.except &&
+        ["held", "reserved", "out"].includes(r.state) &&
+        !runOut(r, time.now) &&
+        Date.parse(r.starts_at) <= time.endsAt.getTime() &&
+        Date.parse(r.ends_at) >= time.at.getTime(),
+    )
+    .map((r) => r.unit_id);
+}
+
+/**
+ * The units the picker may offer: not the bike out now, none busy in the
+ * window, none out overdue, none on this order at a touching time.
+ */
 export function freeForSwap<U extends { id: string }>(
   units: readonly U[],
-  not: { out: string; busy: readonly string[]; overdue: readonly string[] },
+  not: { out: string; busy: readonly string[]; overdue: readonly string[]; twice?: readonly string[] },
 ): U[] {
-  const taken = new Set([not.out, ...not.busy, ...not.overdue]);
+  const taken = new Set([not.out, ...not.busy, ...not.overdue, ...(not.twice ?? [])]);
   return units.filter((u) => !taken.has(u.id));
 }
