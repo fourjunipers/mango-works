@@ -1598,6 +1598,7 @@ function DatesBody(p: Inner) {
   const preview = usePreview<{
     total: number;
     was: number;
+    couponOff: boolean;
     special: SpecialPrice[];
     pricedAs: PricedAs;
   }>(
@@ -1666,6 +1667,9 @@ function DatesBody(p: Inner) {
         <div data-testid="dates-preview" className="flex flex-col gap-1 rounded-lg border p-3">
           <Row label={t("dates.was")} value={p.f.money(x.was)} />
           <Row label={t("dates.now")} value={p.f.money(x.total)} strong />
+          {x.couponOff && (
+            <p className="text-xs text-muted-foreground">{t("dates.couponOff")}</p>
+          )}
         </div>
       )}
       <PreviewRefusal p={preview} order={p.order} />
@@ -1686,6 +1690,7 @@ function DatesBody(p: Inner) {
                 changeDates(p.slug, p.order.id, asked, sentSpecials, x.pricedAs, {
                   total: x.total,
                   was: x.was,
+                  couponOff: x.couponOff,
                 }),
               () => setRound((n) => n + 1),
             ),

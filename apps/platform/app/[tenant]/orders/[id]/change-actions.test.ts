@@ -109,7 +109,7 @@ const RENTAL = "00000000-0000-4000-8000-0000000000b1";
 // 10:30 Bangkok on the 7th: on the old 30-minute step, off the hour.
 const HALF_PAST = "2026-12-07T03:30:00.000Z";
 // What the dialogs showed (issue 230): the default re-price's figures.
-const SHOWN = { total: 100, was: 90 };
+const SHOWN = { total: 100, was: 90, couponOff: false };
 const SHOWN_COUPON = { total: 100, was: 90, applied: false };
 // What the other dialogs showed (issue 234), as the stand-in builders price.
 const SHOWN_EXTEND = { periods: [100], total: 100 };
@@ -536,7 +536,7 @@ describe("issue 230: the figures an edit was shown with", () => {
   it("a ฿0 total is a figure: shown ฿0, priced ฿0, sent", async () => {
     repriced({ total: 0, was: 0 });
     expect(
-      await actions.changeDates("bsr", ORDER, asked, undefined, "draft", { total: 0, was: 0 }),
+      await actions.changeDates("bsr", ORDER, asked, undefined, "draft", { total: 0, was: 0, couponOff: false }),
     ).toEqual({ ok: true });
     repriced({ total: 0, was: 0, pricedAs: "booked" });
     expect(

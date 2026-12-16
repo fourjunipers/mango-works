@@ -148,6 +148,8 @@ const isFigure = (x: unknown): x is number => Number.isSafeInteger(x) && (x as n
  */
 export type ShownFigures = { total: number; was: number };
 export type ShownCouponFigures = ShownFigures & { applied: boolean };
+/** Change dates': whether the preview said the coupon comes off (issue 243). */
+export type ShownDatesFigures = ShownFigures & { couponOff: boolean };
 
 function figuresOf(shown: unknown): ShownFigures | null {
   if (shown === null || typeof shown !== "object") return null;
@@ -159,6 +161,12 @@ function couponFiguresOf(shown: unknown): ShownCouponFigures | null {
   const figures = figuresOf(shown);
   const applied = (shown as { applied?: unknown } | null)?.applied;
   return figures && typeof applied === "boolean" ? { ...figures, applied } : null;
+}
+
+function datesFiguresOf(shown: unknown): ShownDatesFigures | null {
+  const figures = figuresOf(shown);
+  const couponOff = (shown as { couponOff?: unknown } | null)?.couponOff;
+  return figures && typeof couponOff === "boolean" ? { ...figures, couponOff } : null;
 }
 
 /** A difference a dialog showed: a whole number of minor units, below 0 a credit. */
@@ -859,7 +867,13 @@ export async function previewChangeDates(
   asked: DatesAsked[],
   priceChoice?: Record<string, SentPriceChoice>,
 ): Promise<
-  ActionResult<{ total: number; was: number; special: SpecialPrice[]; pricedAs: PricedAs }>
+  ActionResult<{
+    total: number;
+    was: number;
+    couponOff: boolean;
+    special: SpecialPrice[];
+    pricedAs: PricedAs;
+  }>
 > {
   const dates = datesOf(asked);
   const choices = priceChoicesOf(priceChoice);
@@ -872,6 +886,7 @@ export async function previewChangeDates(
     ok: true,
     total: built.repriced.total,
     was: built.repriced.was,
+    couponOff: built.repriced.couponOff ?? false,
     special: built.repriced.special ?? [],
     pricedAs: built.repriced.pricedAs,
   };
@@ -890,12 +905,12 @@ export async function changeDates(
   /** How the preview shown was priced (issue 133). */
   shownAs: PricedAs,
   /** The figures the preview showed (issue 230). */
-  shownFigures: ShownFigures,
+  shownFigures: ShownDatesFigures,
 ): Promise<ActionResult> {
   const dates = datesOf(asked);
   const choices = priceChoicesOf(priceChoice);
   const shown = shownAsOf(shownAs);
-  const figures = figuresOf(shownFigures);
+  const figures = datesFiguresOf(shownFigures);
   if (!dates || !choices || !shown || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
