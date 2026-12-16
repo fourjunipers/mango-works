@@ -1,14 +1,28 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { seed, serviceClient, signedInClient, type Db } from "./helpers";
+import { exactlyOne } from "@mango/db/rows";
+import {
+  anonClient,
+  seed,
+  serviceClient,
+  signedInClient,
+  type Db,
+} from "./helpers";
 
 /**
- * Issue #157 against the local Supabase stack's real Storage: why a vendor's
- * deleted photo stayed (a delete with the user's token answers [] and keeps
- * the file: storage.objects has insert and delete policies but no select
- * one), and the storage module's service-role delete, which takes only
- * paths in the folder it is given. Storage is Supabase's, so this file is
- * on the new stack's skip list (stack-skips.ts).
+ * Issue #157. Two parts:
+ *
+ * - **Both stacks:** what keeps a delete inside the caller's own folder
+ *   without touching Storage: the database's photo CHECK (a row can only
+ *   name files in its own folder), who may change a row's photos, the
+ *   module refusing a path outside the folder with nothing sent, and the
+ *   booking that makes deleteModel answer hasBookings (23503).
+ * - **Supabase only** (the "Storage" describe, each test named in
+ *   stack-skips.ts, Mark 16 Dec 2026: the new stack has no Storage): why a
+ *   vendor's deleted photo stayed (a delete with the user's token answers
+ *   [] and keeps the file: storage.objects has insert and delete policies
+ *   but no select one), and the module's service-role delete against real
+ *   Storage.
  */
 
 vi.mock("server-only", () => ({}));
@@ -20,6 +34,7 @@ const bytes = () =>
 
 let service: Db;
 let owner: Db;
+let staff: Db;
 const made: { bucket: string; path: string }[] = [];
 
 const file = (folder: string) => `${folder}/${randomUUID()}.webp`;
@@ -47,6 +62,7 @@ const storage = () => import("@mango/db/storage");
 beforeAll(async () => {
   service = serviceClient();
   owner = await signedInClient(seed.users.bsrOwner);
+  staff = await signedInClient(seed.users.bsrStaff);
 });
 
 afterAll(async () => {
@@ -56,7 +72,126 @@ afterAll(async () => {
   }
 });
 
-describe("the cause: a delete with the owner's own token", () => {
+const CHECK = "23514";
+const FK = "23503";
+
+/** The seeded rows' photos, read with the service role. */
+async function photosOf(table: "shops" | "bike_models", id: string) {
+  const { data, error } = await exactlyOne(
+    service.from(table).select("photos").eq("id", id),
+  );
+  expect(error).toBeNull();
+  return data!.photos;
+}
+
+describe("both stacks: a delete can only reach the caller's own folder", () => {
+  it("a model row can't name a file in another model's folder of the same shop", async () => {
+    const before = await photosOf("bike_models", seed.bsrPcx);
+    const { error } = await owner
+      .from("bike_models")
+      .update({
+        photos: [`${seed.bsrShop}/${randomUUID()}/${randomUUID()}.webp`],
+      })
+      .eq("id", seed.bsrPcx)
+      .select("id");
+    expect(error?.code).toBe(CHECK);
+    expect(await photosOf("bike_models", seed.bsrPcx)).toEqual(before);
+  });
+
+  it.each([
+    ["another shop's folder", () => `${seed.draftShop}/${randomUUID()}.webp`],
+    [
+      "a climb out of the folder",
+      () => `${seed.bsrShop}/../${seed.draftShop}/x.webp`,
+    ],
+    [
+      "a model's folder",
+      () => `${seed.bsrShop}/${seed.bsrPcx}/${randomUUID()}.webp`,
+    ],
+  ])("a shop row can't name a file in %s", async (_, path) => {
+    const { error } = await owner
+      .from("shops")
+      .update({ photos: [path()] })
+      .eq("id", seed.bsrShop)
+      .select("id");
+    expect(error?.code).toBe(CHECK);
+  });
+
+  it("signed out, a shop's photos can't be changed", async () => {
+    const before = await photosOf("shops", seed.bsrShop);
+    const { data } = await anonClient()
+      .from("shops")
+      .update({ photos: [] })
+      .eq("id", seed.bsrShop)
+      .select("id");
+    expect(data ?? []).toEqual([]);
+    expect(await photosOf("shops", seed.bsrShop)).toEqual(before);
+  });
+
+  it("staff can't change the shop's photos (owners only)", async () => {
+    const before = await photosOf("shops", seed.bsrShop);
+    const { data } = await staff
+      .from("shops")
+      .update({ photos: [] })
+      .eq("id", seed.bsrShop)
+      .select("id");
+    expect(data ?? []).toEqual([]);
+    expect(await photosOf("shops", seed.bsrShop)).toEqual(before);
+  });
+
+  it("a model with a booking can't be deleted: 23503, the code deleteModel answers hasBookings for", async () => {
+    const { data: booked } = await service
+      .from("bookings")
+      .select("id")
+      .eq("bike_model_id", seed.bsrPcx)
+      .limit(1);
+    expect(booked).toHaveLength(1);
+    const { error } = await owner
+      .from("bike_models")
+      .delete()
+      .eq("id", seed.bsrPcx);
+    expect(error?.code).toBe(FK);
+    expect(await photosOf("bike_models", seed.bsrPcx)).toBeDefined();
+  });
+
+  it.each([
+    [
+      "another shop's photo",
+      () => ({ bucket: SHOP, shopId: seed.bsrShop }) as const,
+      () => `${seed.draftShop}/${randomUUID()}.webp`,
+    ],
+    [
+      "a climb out of the folder",
+      () => ({ bucket: SHOP, shopId: seed.bsrShop }) as const,
+      () => `${seed.bsrShop}/../${seed.draftShop}/${randomUUID()}.webp`,
+    ],
+    [
+      "another model's photo in the same shop",
+      () =>
+        ({
+          bucket: MODEL,
+          shopId: seed.bsrShop,
+          modelId: seed.bsrPcx,
+        }) as const,
+      () => `${seed.bsrShop}/${randomUUID()}/${randomUUID()}.webp`,
+    ],
+  ])("the module refuses %s, with nothing sent", async (_, scope, path) => {
+    const sent = vi.spyOn(globalThis, "fetch");
+    try {
+      const { deletePhotos } = await storage();
+      const p = path();
+      expect(await deletePhotos(scope(), [p])).toEqual({
+        ok: false,
+        kept: [p],
+      });
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      sent.mockRestore();
+    }
+  });
+});
+
+describe("Storage, the cause: a delete with the owner's own token", () => {
   it("answers [] with no error, and the file stays", async () => {
     const path = file(seed.bsrShop);
     await put(owner, SHOP, path);
@@ -75,7 +210,7 @@ describe("the cause: a delete with the owner's own token", () => {
   });
 });
 
-describe("deletePhotos()", () => {
+describe("Storage, deletePhotos()", () => {
   it("deletes the shop's own photo", async () => {
     const path = file(seed.bsrShop);
     await put(owner, SHOP, path);
@@ -106,6 +241,16 @@ describe("deletePhotos()", () => {
         file(seed.bsrShop),
       ]),
     ).toEqual({ ok: true });
+  });
+
+  it("list()'s prefix search: a longer name with the same start doesn't keep a file that is gone", async () => {
+    const gone = file(seed.bsrShop);
+    await put(owner, SHOP, `${gone}.bak`);
+    const { deletePhotos } = await storage();
+    expect(
+      await deletePhotos({ bucket: SHOP, shopId: seed.bsrShop }, [gone]),
+    ).toEqual({ ok: true });
+    expect(await stored(SHOP, `${gone}.bak`)).toBe(true);
   });
 
   it("another shop's photo is refused, and stays", async () => {
@@ -144,7 +289,7 @@ describe("deletePhotos()", () => {
   });
 });
 
-describe("deletePhotoFolder()", () => {
+describe("Storage, deletePhotoFolder()", () => {
   it("empties one shop's folder, subfolders included, and leaves another's", async () => {
     const shop = randomUUID();
     const inside = [

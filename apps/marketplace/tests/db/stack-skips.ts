@@ -16,11 +16,59 @@ export type StackSkip = {
   reason: string;
 };
 
+/** Mark, 16 Dec 2026: only photo-delete.test.ts's cases that call Storage skip. */
+const STORAGE_REASON =
+  "Uploads, lists or deletes files in Supabase Storage, which the new stack does not have (issue #157; Neon stage 6 moves the photos to R2).";
+
 export const STACK_SKIPS: readonly StackSkip[] = [
   {
     file: "photo-delete.test.ts",
-    test: "*",
-    reason:
-      "Uploads, lists and deletes files in Supabase Storage, which the new stack does not have (issue #157; Neon stage 6 moves the photos to R2).",
+    test: "Storage, the cause: a delete with the owner's own token > answers [] with no error, and the file stays",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, the cause: a delete with the owner's own token > a service-role remove() answers each deleted object by its full path",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > deletes the shop's own photo",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > deletes a model's photo in that model's folder",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > a file already gone counts as deleted",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > list()'s prefix search: a longer name with the same start doesn't keep a file that is gone",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > another shop's photo is refused, and stays",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > a path that climbs out of the shop's folder is refused, and the file stays",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotos() > another model's photo in the same shop is refused, and stays",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotoFolder() > empties one shop's folder, subfolders included, and leaves another's",
+    reason: STORAGE_REASON,
   },
 ];
