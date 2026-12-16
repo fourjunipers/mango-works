@@ -13,8 +13,9 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [], set: () => {} }),
 }));
 
-const SHOP = "11111111-1111-4111-8111-111111111111";
-const OTHER_SHOP = "22222222-2222-4222-8222-222222222222";
+// Hex letters in the ids, so an upper-case copy differs.
+const SHOP = "a1111111-1111-4111-8111-11111111111a";
+const OTHER_SHOP = "b2222222-2222-4222-8222-22222222222b";
 const MODEL = "33333333-3333-4333-8333-333333333333";
 const OTHER_MODEL = "44444444-4444-4444-8444-444444444444";
 const ENTRY = "55555555-5555-4555-8555-555555555555";
