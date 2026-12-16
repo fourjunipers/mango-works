@@ -20,7 +20,104 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained: [#236](https://github.com/fourjunipers/mango-works/issues/236), `apps/platform/tests/sign-in-route.test.ts` timed out at 5 s under load** ("the proxy, instrumentation and the route load, and pages answer"; twice on Mark's PC on 14 Dec, never in CI; see the #236 section below). The cost is the first cold import of `@sentry/nextjs`, through `../instrumentation`.
 - **Explained, watching: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen (55534 is inside Linux's range for outgoing connections, 32768-60999). The issue stays open until a few clean days.
 - **[#269](https://github.com/fourjunipers/mango-works/issues/269), RLS shard: "A Supabase port is still in use after 60 seconds" before Supabase started** (PR 268, 16 Dec): re-run once, then passed. The same best explanation as #226: the runner's own outgoing connection held the port. Open.
+- **Explained: [#282](https://github.com/fourjunipers/mango-works/issues/282), `apps/platform/tests/db/order-reads.test.ts:844`**: the test looks for '5678' in the answer, and a timestamp can hold it. Open.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+
+## #280 and #277: photo-delete follow-ups and the service-role key's lint rule (branch `fix/280-photo-follow-ups`, 16 Dec 2026)
+
+**Merged since the section below was written** (all on 16 Dec 2026):
+
+- **PR 274** at `eb3b471e07754722e1faa12dcad2a4f794328a01`: Change dates takes the better of the coupon and the returning discount. [#243](https://github.com/fourjunipers/mango-works/issues/243) and [#121](https://github.com/fourjunipers/mango-works/issues/121) closed. New: [#267](https://github.com/fourjunipers/mango-works/issues/267) (an expired or used-up coupon shows a total Confirm refuses) and [#278](https://github.com/fourjunipers/mango-works/issues/278) (PR 274's follow-ups). **Migration `20270101000200` is not on staging.**
+- **PR 276** at `aa1a0077e681a0bb978d87762b58817f38a9ca07`: Moto Mangos' deleted photos are deleted, or reported. [#157](https://github.com/fourjunipers/mango-works/issues/157) closed. Follow-ups: [#280](https://github.com/fourjunipers/mango-works/issues/280) and [#277](https://github.com/fourjunipers/mango-works/issues/277) (this section).
+- **PR 279** at `d2d70f4c43b2a8a10ca9417ed405beaf6aa8c6c3`: #259 item 2 (section below). [#259](https://github.com/fourjunipers/mango-works/issues/259) stays open.
+- **PR 275** at `90eac1e07e6dd66b13de4e25fd668c362ca086a2`: swap follow-ups (issues 247 and 253 f): live later months, extras, rules, and the clock read after the locks. **Migration `20270101000300` is not on staging.** New: [#281](https://github.com/fourjunipers/mango-works/issues/281) (PR 275's follow-ups) and [#282](https://github.com/fourjunipers/mango-works/issues/282) (the flaky `order-reads.test.ts:844`, below).
+
+**Twelve migrations are now local only**, waiting for Mark's "push to staging"; the last two are `20270101000200` (PR 274) and `20270101000300` (PR 275).
+
+**Open, Mark decides: [#273](https://github.com/fourjunipers/mango-works/issues/273).** `swap_rental_unit()` reads the shop's allowed swap and leftover options, and staff's `change_price` permission, only before the locks (from #247).
+
+**`main`'s counts after PR 275 (90eac1e):**
+
+| Job | Count |
+| --- | --- |
+| New stack | 100 files, 2413 passed / 12 skipped |
+| RLS | 100 files, 2407 / 18 |
+| Playwright | 300 passed / 26 skipped / 0 flaky |
+| Platform unit | 1607 |
+| booking | 104 |
+| @mango/db | 1560 |
+| core | 1081 |
+| marketplace | 501 |
+| Marketplace db | 11 files, 216 (Supabase); 11 files, 206 / 10 skipped (new stack) |
+| test:stack | 16 files, 267 |
+| Migration runner | 62 |
+
+**CI facts.**
+
+- PR 271: each job that starts Supabase first moves the runner's outgoing ports above the listened ones (`sysctl net.ipv4.ip_local_port_range="61000 65000"`, for #269 and #226).
+- PR 276: Storage runs in the marketplace-db job, for `tests/db/photo-delete.test.ts`.
+- The database skip list is closed, with one kind of exception: the Storage cases of the marketplace's `photo-delete.test.ts`, skipped on the new stack, which has no Storage. There were ten (PR 276); this branch adds an eleventh (Mark, below). `SKIPPED_WHOLE` (`.github/scripts/ci-shards.mjs`) is unchanged: none is a whole-file skip.
+
+### Mark's decisions (16 Dec 2026)
+
+- **[#278](https://github.com/fourjunipers/mango-works/issues/278) item 1, the staff price:** both Change dates and New order compare the coupon and the returning discount on the prices as stored (the example in #278: ฿1,180 saved, not ฿1,215). **Not built.** (#119's decision is in the #259 section below and is not repeated here.)
+- **#280 point 6:** a file `remove()` did not answer for is looked up by its exact name with `info()`, never by a listing. Only Storage's own not-found, matched by status and code, counts as gone; anything else keeps the file. Stop if `info()` and `exists()` can't tell not-found apart: `info()` can (below).
+- **#280 point 7:** orphans are reported, not prevented. Nothing is cleaned up without Mark's word.
+- **#277:** issue #277's named list (below). Never a folder in an app's list, and never an app runtime file.
+- **Skip list:** one new case, the exact-name check's pin on real Storage, skipped on the new stack as the eleventh Storage entry. Named in the PR.
+- **Expectations changed, approved by name:**
+  - `packages/db/src/factories/storage.test.ts`, "the switch off" and "the switch on" › "createAdminStorageClient(): Supabase Storage with the service-role key": reached through `deletePhotos()`;
+  - `storage-photos.test.ts` › "the service-role key appears in no answer and no log": gains the exact log line.
+
+### What this branch changes
+
+**#280, the eight follow-ups to PR 276:**
+
+1. **`createAdminStorageClient()` is not exported** (`packages/db/src/storage.ts`). `deletePhotos()` and `deletePhotoFolder()` are the only way to it. `isPhotoInScope()` is exported for the saves.
+2. **The key-leak test checks each logged line whole:** the one message and its four keys. `JSON.stringify` drops an Error's message, so the old check alone could miss a key logged inside one.
+3. **The saves take only paths a delete can reach.** `saveProfile`, `saveModel` and `saveCatalogEntry` refuse a new path (`invalid`, with nothing sent or written) unless it is one of:
+   - a file the photo picker wrote in the save's folder (`isPhotoInScope()`);
+   - for the vendor's saves, a `/images` placeholder.
+
+   A path already on the row is left alone.
+4. **`deleteModel`'s booking race keeps the row's placeholders**, as the failed delete does (`photosLeft()`, `apps/marketplace/lib/photo-delete.ts`).
+5. **The row's own id, not the address's.** Postgres's uuid `=` ignores case, so `/vendor/fleet/<UPPER-CASE id>` found the row, but its lower-case photo paths were refused. `saveModel` and `deleteModel` now use `model.id` for the folder, the path check and the writes, and `saveCatalogEntry` uses the entry's id.
+6. **The exact-name check:** `isStored()` asks `info()` for the exact path, with the service role: no listing, no paging, case included.
+   - Gone only for HTTP 400 with `statusCode` "404" and code `NoSuchKey`, as storage-api v1.82.1 answers on the Supabase CLI stack.
+   - Any other error, or none, keeps the file: a missing bucket is `NoSuchBucket`; 401, 403 and 5xx; a failed fetch; an answer storage-js can't read or throws on.
+   - Why not the listing: a vendor can delete in their own folder with their own token (the delete policies in `20261104000600_storage.sql` and `20261104000800_catalog_photo_uploads.sql`), which shifts the pages; and `list()`'s case-folded prefix search lets upper-case twins sort before the file.
+   - Why not `exists()`: it answers a missing file and a missing bucket alike (a bare 400).
+   - On R2 at stage 6 this becomes a HEAD of the exact key (`docs/platform/file-storage-design.md` §1.2).
+7. **Orphans: reported, not fixed** (§1.2 of the design). The picker uploads before Save, and the insert policy lets a vendor write in their own folder at any time, so no fix to the races could stop orphans. Nothing a vendor took off stays public. `packages/db/scripts/photo-orphans/` lists them (local stack only).
+8. **Non-admins are refused before Storage and the database.** Pins for `saveCatalogEntry` and `deleteShop`, with `requireAdmin` refusing.
+
+**#277, `mango/service-role-key-only`** (`packages/config/eslint/service-key.mjs`, registered in `signer.mjs`'s plugin; `signer-only` and `data-api-url-only` are unchanged). `SUPABASE_SERVICE_ROLE_KEY` may be named, by any spelling, in:
+
+- **packages/db:** `src/admin.ts`, `src/storage.ts`, `scripts/**`, `stack/**`, `testing/**` and the tests;
+- **platform:** `tests/db/helpers.ts`, `tests/db/booking-rules.test.ts`, `e2e/shop-settings.ts`, `scripts/seed.mts`;
+- **marketplace:** `tests/db/helpers.ts`, `app/admin/photo-delete.test.ts`, `app/vendor/actions/photo-delete.test.ts`.
+
+It is refused everywhere else: the rest of `packages/db/src`, every other app file, and everywhere in packages/booking and packages/core. `createAdminStorageClient` may be named only in `src/storage.ts`. `nextApp()`'s `serviceKeyAllowed` throws on a folder, a glob, a climb, a non-string, or a file that is neither a test file nor under `tests/`, `e2e/` or `scripts/`. `next.d.mts` gives `nextApp()` its types.
+
+**No migration and no `storage.objects` policy. No user-facing string added or changed.**
+
+**Tests.**
+
+- **Red first, separate commits:**
+  - `packages/db/src/storage-photos.test.ts` (16 new): the exports; the lookup by `info()`; a file behind 120 upper-case twins is kept; each error kind keeps the file;
+  - the marketplace's two `photo-delete.test.ts` (6 red);
+  - `packages/db/src/service-key-eslint.test.ts` (40, new): an allowed case shows the file was linted with the rule on (its other part still hits).
+- **Pins, each with a cut-out run:** an upper-case twin is not the file; the exact log line; an answer storage-js throws on; a path already on the row still saves; both non-admin cases; the lint's allowed cases; the stack pin.
+  - The stack pin is "Storage, deletePhotos() > the exact-name check: Storage's not-found for the exact name counts as deleted, and its upper-case twin stays", in `apps/marketplace/tests/db/photo-delete.test.ts`: 21/21 on the Supabase CLI stack. With 404 for 400 cut in, it fails, along with the two gone-file cases.
+  - Each part of the not-found match (status, statusCode, code), the catch, every visitor and part of the lint rule, every allow entry and every guard of the list check, when cut out, fails its own cases.
+- **The fakes:**
+  - `packages/db/testing/fake-storage.mts` answers `info()` as real Storage does, and its listing searches and sorts as real Storage does (case folded, upper case first among names that differ only in case, a file before a folder of its name; seen on the stack).
+  - `apps/marketplace/tests/fake-db.ts` matches uuids ignoring case.
+
+**Known, open:**
+
+- **Rows that already hold non-picker paths.** Rows on live or staging may name paths from before point 3 that are not in the picker's form. Once taken off, such a photo can't be deleted: the save answers "couldn't delete", and the photo stays listed.
+- **Hosted Supabase's not-found answer is unchecked.** The check runs only for a file `remove()` did not answer for, such as one already gone because a save was sent twice. If hosted Storage answered not-found with HTTP 404 rather than 400, such a file would read "unknown": the save would report "couldn't delete" and keep the photo listed. That fails closed. A delete that `remove()` answers is not affected.
 
 ## #259 item 2: Return early's refusal across two VAT rates (branch `fix/259-return-early-refusal`, 16 Dec 2026)
 
