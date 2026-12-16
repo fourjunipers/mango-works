@@ -15,6 +15,7 @@ import {
   contextFor,
   input,
   line,
+  perDay,
   pinnedQuotes,
   thb,
 } from "./quote-pinned.fixtures";
@@ -225,6 +226,78 @@ describe("snapshot version 3: the charge rules once per charge (§7.2)", () => {
         JSON.parse(JSON.stringify((stored.lines as StoredObject[])[0])),
       ).unitPrice,
     ).toEqual(priced.lines[0].unit);
+  });
+});
+
+// ------------------------------- issue 264 (3): a quote with no lines (Mark, 16 Dec 2026)
+
+/** An order's rules that are not the default: 24-hour periods, a grace, hourly late. */
+const HOURLY: ChargeRules = {
+  dayCounting: "periods_24h",
+  graceMinutes: 30,
+  lateHourly: true,
+};
+
+describe("a quote with no lines is refused, never given the default rules (issue 264)", () => {
+  it("refuses a quote with no lines: there are no rules to store, and the default is never stored for them", () => {
+    // On an order with HOURLY rules, a default-rules snapshot would be refused
+    // later by store_charges() (charge_rules_changed); here it never exists.
+    const empty = withRules(input({ lines: [] }), HOURLY);
+    expect(() => snapshotQuote(empty, contextFor(empty))).toThrow(
+      SnapshotError,
+    );
+    expect(() => snapshotQuote(empty, contextFor(empty))).toThrow(/no lines/);
+  });
+
+  it("a ฿0 quote with no lines is refused too, though it prices", () => {
+    const empty = input({ lines: [] });
+    // quote() prices it (฿0): the refusal is the snapshot's, not a pricing one.
+    const priced = quote(empty);
+    expect(priced.ok).toBe(true);
+    if (priced.ok) expect(priced.totals.total).toBe(0n);
+    expect(() => snapshotQuote(empty, contextFor(empty))).toThrow(
+      SnapshotError,
+    );
+  });
+
+  it("a ฿0 quote with one line keeps its lines' rules, not the default", () => {
+    const free = withRules(
+      input({ lines: [line("bike", { method: "free" }, { days: 4 })] }),
+      HOURLY,
+    );
+    const stored = snapshotQuote(free, contextFor(free));
+    expect(readSnapshot(stored).totals.total).toBe(0n);
+    expect(stored.charge_rules).toEqual({
+      version: 1,
+      day_counting: "periods_24h",
+      grace_minutes: 30,
+      late_hourly: true,
+    });
+    expect(stored.charge_rules).not.toEqual(STORED_DEFAULT);
+  });
+
+  it("a quote with lines keeps the order's rules: ฿300/day, 4 days, calendar days", () => {
+    const booked = withRules(
+      input({ lines: [line("bike", perDay(thb("300")), { days: 4 })] }),
+      CALENDAR,
+    );
+    const stored = snapshotQuote(booked, contextFor(booked));
+    // 1 Nov 10:00 to 5 Nov 10:00 touches five dates: ฿1,500 by calendar
+    // days, where the default rules (four 24-hour periods) give ฿1,200.
+    expect(readSnapshot(stored).totals.total).toBe(thb("1500"));
+    const byDefault = input({
+      lines: [line("bike", perDay(thb("300")), { days: 4 })],
+    });
+    expect(
+      readSnapshot(snapshotQuote(byDefault, contextFor(byDefault))).totals
+        .total,
+    ).toBe(thb("1200"));
+    expect(stored.charge_rules).toEqual({
+      version: 1,
+      day_counting: "calendar_days",
+      grace_minutes: 60,
+      late_hourly: true,
+    });
   });
 });
 
