@@ -16,10 +16,16 @@ import {
   INCLUSION_FIELDS,
   type Inclusions,
 } from "@/lib/inclusions";
-import { isOwnPhotoPath, PHOTO_BUCKETS } from "@/lib/photos";
+import { isOwnPhotoPath, MAX_MODEL_PHOTOS } from "@/lib/photos";
+import {
+  keptOf,
+  photoDeleteFailed,
+  photosToSave,
+  storedPhotosRemoved,
+} from "@/lib/photo-delete";
 import { bikeAnchorErrors, fillDays } from "@mango/core/pricing";
 import { createClient } from "@mango/db/server";
-import { createStorageClient } from "@mango/db/storage";
+import { deletePhotos } from "@mango/db/storage";
 import { bangkokDateString, now } from "@mango/core/time";
 import {
   catalogRequestSchema,
@@ -196,6 +202,19 @@ export async function saveModel(
   if (!v.photos.every((p) => isOwnPhotoPath(p, shop.id, modelId))) {
     return invalid({ photos: "invalid" });
   }
+  // Issue #157 (D1): the files go first, then the row. A photo whose file
+  // stayed stays listed, and the vendor is told.
+  const removed = storedPhotosRemoved(model.photos, v.photos);
+  let kept: string[] = [];
+  if (removed.length > 0) {
+    const result = await deletePhotos(
+      { bucket: "model-photos", shopId: shop.id, modelId },
+      removed,
+    );
+    if (!result.ok) kept = keptOf(removed, result.kept);
+  }
+  const photos = photosToSave(model.photos, v.photos, kept, MAX_MODEL_PHOTOS);
+
   const repair = await unitsInRepair(supabase, modelId);
   const { error } = await supabase
     .from("bike_models")
@@ -210,7 +229,7 @@ export async function saveModel(
       min_days_booking: v.min_days_booking ?? null,
       notice_h: v.notice_h ?? null,
       visible: v.visible,
-      photos: v.photos,
+      photos,
       ready_today_count: Math.max(
         Math.min(model.ready_today_count, v.qty - repair),
         0,
@@ -218,17 +237,8 @@ export async function saveModel(
     })
     .eq("id", modelId);
   if (error) return failed;
-  const removed = model.photos.filter(
-    (p) => !v.photos.includes(p) && !p.startsWith("/"),
-  );
-  if (removed.length > 0)
-    await (
-      await createStorageClient()
-    )
-      .from(PHOTO_BUCKETS.model)
-      .remove(removed);
   refresh();
-  return savedState;
+  return kept.length > 0 ? photoDeleteFailed : savedState;
 }
 
 export async function savePrices(
@@ -293,19 +303,55 @@ export async function saveModelInclusions(
 export async function deleteModel(modelId: string): Promise<ActionState> {
   const own = await ownModel(modelId);
   if (!own) return failed;
-  const { error } = await own.supabase
+  const { shop, model, supabase } = own;
+  const hasBookings: ActionState = { status: "error", notice: "hasBookings" };
+
+  // Bookings keep their model (on delete restrict): hide it instead. Checked
+  // before any file goes (issue #157, D2).
+  const { data: booked, error: bookedError } = await supabase
+    .from("bookings")
+    .select("id")
+    .eq("bike_model_id", modelId)
+    .limit(1);
+  if (bookedError || !booked) return failed;
+  if (booked.length > 0) return hasBookings;
+
+  // The files first, then the row (D1). A file that stays keeps the row,
+  // listing every photo whose file is still there.
+  const stored = storedPhotosRemoved(model.photos, []);
+  if (stored.length > 0) {
+    const result = await deletePhotos(
+      { bucket: "model-photos", shopId: shop.id, modelId },
+      stored,
+    );
+    if (!result.ok) {
+      const kept = keptOf(stored, result.kept);
+      await supabase
+        .from("bike_models")
+        .update({
+          photos: model.photos.filter(
+            (p) => p.startsWith("/") || kept.includes(p),
+          ),
+        })
+        .eq("id", modelId);
+      return photoDeleteFailed;
+    }
+  }
+
+  const { error } = await supabase
     .from("bike_models")
     .delete()
     .eq("id", modelId);
-  // Bookings keep their model (on delete restrict): hide it instead.
-  if (error) return { status: "error", notice: "hasBookings" };
-  const photos = own.model.photos.filter((p) => !p.startsWith("/"));
-  if (photos.length > 0)
-    await (
-      await createStorageClient()
-    )
-      .from(PHOTO_BUCKETS.model)
-      .remove(photos);
+  if (error) {
+    // The files are gone: the row must not list them (D2).
+    if (stored.length > 0)
+      await supabase
+        .from("bike_models")
+        .update({ photos: [] })
+        .eq("id", modelId);
+    // A booking that came in after the check (the foreign key's restrict).
+    return error.code === "23503" ? hasBookings : failed;
+  }
   redirect("/vendor/fleet");
 }
 
