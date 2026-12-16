@@ -2687,6 +2687,9 @@ export async function swapFor(
   };
   if (reissued.replace.length > 0) request.replace = reissued.replace;
   if (reissued.charges.length > 0) request.charges = reissued.charges;
+  // How many of them swap_rental_unit() stores before the swap charge (the
+  // same-priced months' pairs, issue 265); always sent, 0 when none.
+  request.pairs_first = reissued.pairsFirst;
   const deposit = (id: string) => Number(byProduct.get(id)?.deposit ?? 0);
   let lastDayPreview: Pick<SwapPreview, "lastChargedDay" | "laterDays"> = {};
   if (lastDay) {

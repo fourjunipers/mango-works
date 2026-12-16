@@ -346,11 +346,11 @@ describe("laterMonthsOf: issue 247, dates shortened or moved earlier before pick
   ]);
 
   it("shortened 45 to 20 days, paid: month 2 is taken back already, so nothing is replaced and nothing re-issued (was a RangeError)", () => {
-    expect(buildFrom(D20, [P2(thb(4_500)), shortened], [])).toEqual({ replace: [], charges: [] });
+    expect(buildFrom(D20, [P2(thb(4_500)), shortened], [])).toEqual({ replace: [], charges: [], pairsFirst: 0 });
   });
 
   it("the same with B passed too (it holds no later line): still nothing", () => {
-    expect(buildFrom(D20, [B, P2(thb(4_500)), shortened], [])).toEqual({ replace: [], charges: [] });
+    expect(buildFrom(D20, [B, P2(thb(4_500)), shortened], [])).toEqual({ replace: [], charges: [], pairsFirst: 0 });
   });
 
   it("75 days paid, shortened to 40: D keeps month 3's take-back (dead), so it is not voided; P3 (money, only month 3) is not replaced; month 2 bills the new ฿5,000 once (difference ฿2,000)", () => {

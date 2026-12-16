@@ -357,15 +357,20 @@ export class LaterMonthsRefused extends RangeError {
  * is no charge, so a ฿0 month sends its quote alone.
  *
  * The order (issue 265): each such pair first, the period charge straight
- * before its take-back, then every other charge, in month order.
- * store_charges() stores them in the order sent, and the ledger applies
- * credit after each one to the oldest charge due (apply_order_credit()). So
- * the take-back's credit pays its own month's period charge, and a money
- * difference of an earlier month, stored after it, stays owed at once (a
- * difference is due when made). Sent the other way, the credit would pay
- * that difference and leave the amount owed on the same-priced month, due
- * at its start. A charge due earlier that is still open (an order not paid)
- * is paid first all the same, as for any credit.
+ * before its take-back, then every other charge, in month order;
+ * `pairsFirst` says how many leading entries of `charges` are the pairs,
+ * and is sent as "pairs_first". swap_rental_unit() (20270101000400) stores
+ * those first, then the swap charge, then the rest, as it stored them
+ * before: the ledger applies credit after each charge to the oldest open
+ * charge (apply_order_credit()). So a take-back's credit pays its own
+ * month's period charge, not the swap charge (due at once) or an earlier
+ * month's money difference (due when made), which stay owed at once; and a
+ * cheaper month's credit, stored after the swap charge, pays it as before
+ * (Fable's review of PR 287). "Oldest" is by due date and then when made,
+ * and includes charges not yet due: an open charge due before the month
+ * (another rental's month, say, or a charge not paid) is paid from the
+ * take-back first all the same, and the month's period charge owes that
+ * much at its start, as for any credit.
  */
 export function laterMonthsOf(input: {
   charges: readonly StoredCharge[];
@@ -379,6 +384,8 @@ export function laterMonthsOf(input: {
 }): {
   replace: { charge_id: string; allocated: string }[];
   charges: SentCharge[];
+  /** How many leading entries of `charges` are the same-priced months' pairs (stored before the swap charge). */
+  pairsFirst: number;
 } {
   for (const { start, next } of input.months)
     if (next.kind !== "period" || next.due_at === undefined || Date.parse(next.due_at) !== Date.parse(start))
@@ -440,7 +447,7 @@ export function laterMonthsOf(input: {
       ...differencesOf(taken[m], null, of, input.rentalIndex, input.pricedAt, input.chargeRules),
     );
   });
-  return { replace, charges: [...pairs, ...rest] };
+  return { replace, charges: [...pairs, ...rest], pairsFirst: pairs.length };
 }
 
 /** A later period's charge for the new bike, from its quote: kind period, due at its start. */
