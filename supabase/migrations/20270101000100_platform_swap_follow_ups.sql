@@ -28,10 +28,12 @@
 --      are not void, less the lines this call bills, come to 0.
 --   5. The price-change rules (item 2): set once, for the rental and its
 --      extras, from every charge, before the first charge is checked, and
---      read again under the order's row. The dry run of the later months is
---      store_charges() and replace_charges() under those rules, no longer
+--      read again under the order's row. The later months' charges are
+--      checked by store_charges() under those rules, no longer by
 --      edit_charges() (which took them from the replaced charges only, where
---      a re-price beside a paid month has already taken the change back).
+--      a re-price beside a paid month has already taken the change back),
+--      and that dry run runs with every lock held (item 6), so the function
+--      calls store_charges() only once it holds the order's row.
 --      The extras are read before the locks and again under the row
 --      (try_again if they moved).
 --   6. Issue 253 (f): with every lock held (the reservations' rows, the
@@ -227,17 +229,10 @@ begin
   then
     raise exception 'invalid_charge' using errcode = '22023';
   end if;
-  -- The later periods re-issued for the new bike (Mark, 1 Dec 2026): their
-  -- shape as store_charges() and replace_charges() take them; each new
-  -- period charge due at its period's start. Checked under the rules set
-  -- above, which the writes read too: the swap charge re-prices the rental's
-  -- current period, and its change (on its charges that are not void) is
-  -- carried onto the new bike's period line, the same percentage off (Mark,
-  -- 4 Dec 2026, decision 4); an extra's own change onto its lines.
-  perform platform_private.store_charges(
-    p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
-    platform_private.order_rental_ids(p_tenant_id, p_order_id), 200, false,
-    array['period', 'difference']);
+  -- The later periods re-issued for the new bike (Mark, 1 Dec 2026): the
+  -- list they replace in the shape replace_charges() takes; each new period
+  -- charge due at its period's start. The charges themselves are checked by
+  -- store_charges() with every lock held (below, beside the clock).
   perform platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', false);
   if exists (
     select 1 from jsonb_array_elements(coalesce(p_request -> 'charges', '[]'::jsonb)) c
@@ -573,8 +568,8 @@ begin
   -- Every live month is billed for the new bike: a period line of the
   -- rental starting at its start (issue 247 item 3: a month that prices the
   -- same sends none, so the call answers later_periods_needed, nothing
-  -- written; issue 265 would let it through). The charges were checked by
-  -- the dry run above, so their lines read as times and whole numbers.
+  -- written; issue 265 would let it through). A line that does not read as
+  -- a time or a whole number is refused invalid_charge here.
   v_index := array_position(platform_private.order_rental_ids(p_tenant_id, p_order_id), p_rental_id) - 1;
   if exists (
     select 1 from unnest(v_months) m(r)
@@ -663,6 +658,22 @@ begin
     end if;
     if v_rental.ends_at <= v_now then
       return jsonb_build_object('ok', false, 'reason', 'rental_overdue');
+    end if;
+    -- The later months' charges checked, nothing written, with every lock
+    -- held (issue 247; the writers of order_charges take the order's row
+    -- first). Under the rules set before the locks and read again under the
+    -- order's row, which the writes read too: the swap charge re-prices the
+    -- rental's current period, and its change (on its charges that are not
+    -- void) is carried onto the new bike's period line, the same percentage
+    -- off (Mark, 4 Dec 2026, decision 4); an extra's own change onto its
+    -- lines. invalid_charge is raised; a refusal it raises as P0001 (say
+    -- price_change_not_allowed) is answered by the handler below. Either
+    -- way nothing is written.
+    if not v_same then
+      perform platform_private.store_charges(
+        p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
+        platform_private.order_rental_ids(p_tenant_id, p_order_id), 200, false,
+        array['period', 'difference']);
     end if;
     perform platform_private.expire_holds(
       p_tenant_id, array[v_unit.product_id], array[v_unit.location_id], now());
