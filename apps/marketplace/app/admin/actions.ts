@@ -4,9 +4,9 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/session";
 import { failed, invalid, savedState, type ActionState } from "@/lib/forms";
-import { PHOTO_BUCKETS } from "@/lib/photos";
+import { photoDeleteFailed } from "@/lib/photo-delete";
 import { createAdminClient } from "@mango/db/admin";
-import { createAdminStorageClient } from "@mango/db/storage";
+import { deletePhotoFolder, deletePhotos } from "@mango/db/storage";
 import { now } from "@mango/core/time";
 import {
   catalogEntrySchema,
@@ -156,18 +156,25 @@ export async function saveCatalogEntry(
     const next = typeof paths[0] === "string" ? paths[0] : null;
     if (next && !next.startsWith(`${entryId}/`))
       return invalid({ stock_photo: "invalid" });
-    const { data: old } = await exactlyOne(
+    const { data: old, error: readError } = await exactlyOne(
       db.from("bike_catalog").select("stock_photo").eq("id", entryId),
     );
-    if ((old?.stock_photo ?? null) !== next) {
-      await db
+    if (readError || !old) return failed;
+    if ((old.stock_photo ?? null) !== next) {
+      // Issue #157 (D1, D3): the old file goes first; while it stays, the
+      // row keeps it.
+      if (old.stock_photo) {
+        const result = await deletePhotos(
+          { bucket: "catalog-photos", entryId },
+          [old.stock_photo],
+        );
+        if (!result.ok) return photoDeleteFailed;
+      }
+      const { error: photoError } = await db
         .from("bike_catalog")
         .update({ stock_photo: next })
         .eq("id", entryId);
-      if (old?.stock_photo)
-        await createAdminStorageClient()
-          .from(PHOTO_BUCKETS.catalog)
-          .remove([old.stock_photo]);
+      if (photoError) return failed;
     }
   }
   if (!entryId) redirect(`/admin/catalog/${data.id}`);
@@ -210,31 +217,22 @@ export async function deleteShop(formData: FormData) {
   );
   if (!shop || shop.status === "live") return;
 
-  // Photos live in folders named after the shop (and its models).
-  await removeFolder(PHOTO_BUCKETS.shop, shopId);
-  const { data: models } = await db
-    .from("bike_models")
-    .select("id")
-    .eq("shop_id", shopId);
-  for (const m of models ?? [])
-    await removeFolder(PHOTO_BUCKETS.model, `${shopId}/${m.id}`);
+  // Photos live in folders named after the shop, in both buckets (a model's
+  // under the shop's). Each folder is emptied first, folder by folder, a
+  // deleted model's included; the shop is not deleted while any file
+  // remains (issue #157, D3).
+  for (const bucket of ["shop-photos", "model-photos"] as const) {
+    const result = await deletePhotoFolder({ bucket, shopId });
+    if (!result.ok)
+      throw new Error(
+        "Couldn't delete the shop's photos, so the shop was not deleted. Try again.",
+      );
+  }
 
   const { error } = await db.from("shops").delete().eq("id", shopId);
   if (error) throw new Error(`Couldn't delete shop: ${error.message}`);
   refresh();
   redirect("/admin/shops");
-}
-
-/** Storage is Supabase's whatever the switch says (@mango/db/storage). */
-async function removeFolder(bucket: string, folder: string) {
-  const storage = createAdminStorageClient();
-  const { data: files } = await storage
-    .from(bucket)
-    .list(folder, { limit: 1000 });
-  const paths = (files ?? [])
-    .filter((f) => f.id !== null)
-    .map((f) => `${folder}/${f.name}`);
-  if (paths.length > 0) await storage.from(bucket).remove(paths);
 }
 
 const weight = (formData: FormData, key: string) => {
