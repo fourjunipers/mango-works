@@ -107,6 +107,7 @@
     "termsRequired": "Tick the box to accept the vendor terms.",
     "notReady": "Some setup steps are still missing (see the checklist).",
     "hasBookings": "This model has bookings, so it can't be deleted. Untick \"Show to customers\" to hide it instead.",
+    "photoDeleteFailed": "Some photos couldn't be deleted, so they're still shown. Try again in a moment.",
     "splitTooBig": "Instant and Request together can't be more than the quantity.",
     "repairTooBig": "That's more bikes than are in service."
   },

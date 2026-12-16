@@ -13,9 +13,15 @@ import {
   savedState,
   type ActionState,
 } from "@/lib/forms";
-import { isOwnPhotoPath, PHOTO_BUCKETS } from "@/lib/photos";
+import { isOwnPhotoPath, MAX_SHOP_PHOTOS } from "@/lib/photos";
+import {
+  keptOf,
+  photoDeleteFailed,
+  photosToSave,
+  storedPhotosRemoved,
+} from "@/lib/photo-delete";
 import { createClient } from "@mango/db/server";
-import { createStorageClient } from "@mango/db/storage";
+import { deletePhotos } from "@mango/db/storage";
 import {
   bookingSettingsSchema,
   closureSchema,
@@ -66,20 +72,6 @@ export async function createShop(
   redirect("/vendor");
 }
 
-/** Deletes Storage files that were removed from a photo list. */
-async function deleteRemovedPhotos(
-  bucket: string,
-  before: string[],
-  after: string[],
-) {
-  const removed = before.filter(
-    (p) => !after.includes(p) && !p.startsWith("/"),
-  );
-  if (removed.length === 0) return;
-  // Storage is Supabase's whatever the switch says (@mango/db/storage).
-  await (await createStorageClient()).from(bucket).remove(removed);
-}
-
 export async function saveProfile(
   _prev: ActionState,
   formData: FormData,
@@ -93,9 +85,25 @@ export async function saveProfile(
     return invalid({ photos: "invalid" });
 
   const supabase = await createClient();
-  const { data: current } = await exactlyOne(
+  const { data: current, error: readError } = await exactlyOne(
     supabase.from("shops").select("photos").eq("id", shop.id),
   );
+  if (readError || !current) return failed;
+
+  // Issue #157 (D1): the files go first, then the row. A photo whose file
+  // stayed stays listed, and the owner is told.
+  const before = current.photos ?? [];
+  const removed = storedPhotosRemoved(before, v.photos);
+  let kept: string[] = [];
+  if (removed.length > 0) {
+    const result = await deletePhotos(
+      { bucket: "shop-photos", shopId: shop.id },
+      removed,
+    );
+    if (!result.ok) kept = keptOf(removed, result.kept);
+  }
+  const photos = photosToSave(before, v.photos, kept, MAX_SHOP_PHOTOS);
+
   const location =
     v.lat !== undefined && v.lng !== undefined
       ? `SRID=4326;POINT(${v.lng} ${v.lat})`
@@ -105,7 +113,7 @@ export async function saveProfile(
     .update({
       name: v.name,
       about: v.about ?? null,
-      photos: v.photos,
+      photos,
       location,
       maps_url: v.maps_url ?? null,
       nearest_station: v.nearest_station ?? null,
@@ -113,13 +121,8 @@ export async function saveProfile(
     })
     .eq("id", shop.id);
   if (error) return failed;
-  await deleteRemovedPhotos(
-    PHOTO_BUCKETS.shop,
-    current?.photos ?? [],
-    v.photos,
-  );
   refresh();
-  return savedState;
+  return kept.length > 0 ? photoDeleteFailed : savedState;
 }
 
 export async function saveHours(
