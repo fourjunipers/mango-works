@@ -4230,7 +4230,7 @@ describe("the billed period line (issues 138, 139)", () => {
     beforeAll(async () => {
       const made = await shop.members.owner.db.rpc("save_tax_profile", {
         p_tenant_id: shop.id,
-        p_profile: { name: `VAT 7% ${randomUUID().slice(0, 6)}`, rate_bp: 700 },
+        p_profile: { name: `VAT 7% ${randomUUID()}`, rate_bp: 700 },
       } as never);
       if (made.error) throw new Error(made.error.message);
       profile = made.data as unknown as string;

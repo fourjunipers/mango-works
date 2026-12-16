@@ -1,10 +1,21 @@
 /**
  * The pure rules behind the order page's priced changes (Phase 3 stage 9;
- * lib/order-changes.ts builds the requests with them). No database, no
- * price: which time is late, where an extension's month charges start and
- * end, which charges a date change or a cancel re-prices, and what a swap's
- * pricing option charges for the new bike. Every amount is `bigint` minor
- * units; every time a Date.
+ * lib/order-changes.ts builds the requests with them). No database and no
+ * price read: which time is late, where an extension's month charges start
+ * and end, which charges a date change or a cancel re-prices, what a swap's
+ * pricing option charges for the new bike, how old a priced time may be,
+ * and the Return dialog's late-charge fields. Amounts are worked out only
+ * from figures the caller passes in (a discount, a deposit, VAT on a
+ * charge), never priced from a list here.
+ *
+ * Amounts are `bigint` minor units, except on the Return path: the late
+ * preview and `LateOverride` carry `number` minor units, so
+ * `returnRequest()` and `lateReturnRequest()` take them as numbers, and the
+ * Return dialog's helpers (`lateOverrideOf()`, `returnLateOverride()`,
+ * `lateDiscountWordsShown()`, `waitsForTax()`) read the amount staff typed
+ * with parseMoney() into one. A request's charges (`mergedCharge()`) carry
+ * their amounts as strings, as sent. Every time is a Date (an ISO string in
+ * a request).
  */
 import { LONG_RENTAL_DAYS } from "@mango/core/booked-charges";
 import { divideHalfUp } from "@mango/core/price-list";
@@ -771,6 +782,17 @@ export function waitsForTax(input: {
 export type LateChange = { on: boolean; amount: string; reason: string };
 export const noLateChange: LateChange = { on: false, amount: "", reason: "" };
 
+/**
+ * Late with the late time priced at 0 (a few hours booked are billed a
+ * whole day, a free booking): nothing to pay and nothing to waive (Mark,
+ * 3 Dec 2026). The Return dialog's helpers below derive it from the
+ * preview themselves (issue 258 item 5), so no caller can pass a pair that
+ * disagrees; the dialog reads it from here for what it shows.
+ */
+export function lateNothingToPay(late: { late: boolean; amount: number | null } | undefined): boolean {
+  return late?.late === true && late.amount === 0;
+}
+
 /** What is sent: null with the box off; "bad" while the amount can't be read or a 0 has no reason. */
 export function lateOverrideOf(change: LateChange, currency: string): LateOverride | null | "bad" {
   if (!change.on) return null;
@@ -789,12 +811,11 @@ export function lateOverrideOf(change: LateChange, currency: string): LateOverri
  */
 export function returnLateOverride(input: {
   late: { late: boolean; amount: number | null } | undefined;
-  nothingToPay: boolean;
   waiving: boolean;
   change: LateChange;
   currency: string;
 }): LateOverride | null | "bad" {
-  if (input.late?.late !== true || input.waiving || input.nothingToPay) return null;
+  if (input.late?.late !== true || input.waiving || lateNothingToPay(input.late)) return null;
   return lateOverrideOf(input.change, input.currency);
 }
 
@@ -826,10 +847,9 @@ export function lateDiscountWordsShown(input: {
  */
 export function returnWaiver(input: {
   late: { late: boolean; amount: number | null } | undefined;
-  nothingToPay: boolean;
   waive: boolean;
   why: string;
 }): { waiving: boolean; reason: string | null; needsReason: boolean } {
-  const waiving = input.late?.late === true && input.waive && !input.nothingToPay;
+  const waiving = input.late?.late === true && input.waive && !lateNothingToPay(input.late);
   return { waiving, reason: waiving ? input.why : null, needsReason: waiving && input.why.trim() === "" };
 }
