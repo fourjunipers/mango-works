@@ -83,7 +83,8 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 4. **`deleteModel`'s booking race keeps the row's placeholders**, as the failed delete does (`photosLeft()`, `apps/marketplace/lib/photo-delete.ts`).
 5. **The row's own id, not the address's.** Postgres's uuid `=` ignores case, so `/vendor/fleet/<UPPER-CASE id>` found the row, but its lower-case photo paths were refused. `saveModel` and `deleteModel` now use `model.id` for the folder, the path check and the writes, and `saveCatalogEntry` uses the entry's id.
 6. **The exact-name check:** `isStored()` asks `info()` for the exact path, with the service role: no listing, no paging, case included.
-   - Gone only for HTTP 400 with `statusCode` "404" and code `NoSuchKey`, as storage-api v1.82.1 answers on the Supabase CLI stack.
+   - Gone only for HTTP 400 or 404, each with code `NoSuchKey`, matched by status and code (Mark, 16 Dec 2026). storage-api v1.82.1 on the Supabase CLI stack answers 400 (with `statusCode` "404" in the body, which isn't checked); 404 is accepted because hosted Storage's answer hasn't been observed.
+   - Any other status or code (`NoSuchBucket` included), no status, or a throw keeps the file.
    - Any other error, or none, keeps the file: a missing bucket is `NoSuchBucket`; 401, 403 and 5xx; a failed fetch; an answer storage-js can't read or throws on.
    - Why not the listing: a vendor can delete in their own folder with their own token (the delete policies in `20261104000600_storage.sql` and `20261104000800_catalog_photo_uploads.sql`), which shifts the pages; and `list()`'s case-folded prefix search lets upper-case twins sort before the file.
    - Why not `exists()`: it answers a missing file and a missing bucket alike (a bare 400).
@@ -105,11 +106,12 @@ It is refused everywhere else: the rest of `packages/db/src`, every other app fi
 
 - **Red first, separate commits:**
   - `packages/db/src/storage-photos.test.ts` (16 new): the exports; the lookup by `info()`; a file behind 120 upper-case twins is kept; each error kind keeps the file;
+  - the same file, after Mark's 400-or-404 rule (6 more): a 404 with `NoSuchKey`, and a 400 with `NoSuchKey` and `statusCode` "400", count as gone (both red first); a 400 with `NoSuchKey` counts as gone, and a 404 with `NoSuchBucket`, another code or none, and a 410 or 500 with `NoSuchKey` keep the file (pins). Cut-outs: matching on code alone fails the 410 and 500 cases; on status alone, the five wrong-code cases; 400 only, the 404 case;
   - the marketplace's two `photo-delete.test.ts` (6 red);
   - `packages/db/src/service-key-eslint.test.ts` (40, new): an allowed case shows the file was linted with the rule on (its other part still hits).
 - **Pins, each with a cut-out run:** an upper-case twin is not the file; the exact log line; an answer storage-js throws on; a path already on the row still saves; both non-admin cases; the lint's allowed cases; the stack pin.
   - The stack pin is "Storage, deletePhotos() > the exact-name check: Storage's not-found for the exact name counts as deleted, and its upper-case twin stays", in `apps/marketplace/tests/db/photo-delete.test.ts`: 21/21 on the Supabase CLI stack. With 404 for 400 cut in, it fails, along with the two gone-file cases.
-  - Each part of the not-found match (status, statusCode, code), the catch, every visitor and part of the lint rule, every allow entry and every guard of the list check, when cut out, fails its own cases.
+  - Each part of the not-found match (status, code), the catch, every visitor and part of the lint rule, every allow entry and every guard of the list check, when cut out, fails its own cases.
 - **The fakes:**
   - `packages/db/testing/fake-storage.mts` answers `info()` as real Storage does, and its listing searches and sorts as real Storage does (case folded, upper case first among names that differ only in case, a file before a folder of its name; seen on the stack).
   - `apps/marketplace/tests/fake-db.ts` matches uuids ignoring case.
@@ -117,7 +119,7 @@ It is refused everywhere else: the rest of `packages/db/src`, every other app fi
 **Known, open:**
 
 - **Rows that already hold non-picker paths.** Rows on live or staging may name paths from before point 3 that are not in the picker's form. Once taken off, such a photo can't be deleted: the save answers "couldn't delete", and the photo stays listed.
-- **Hosted Supabase's not-found answer is unchecked.** The check runs only for a file `remove()` did not answer for, such as one already gone because a save was sent twice. If hosted Storage answered not-found with HTTP 404 rather than 400, such a file would read "unknown": the save would report "couldn't delete" and keep the photo listed. That fails closed. A delete that `remove()` answers is not affected.
+- **Hosted Storage's not-found status hasn't been observed.** Both 400 and 404 with code `NoSuchKey` are accepted as gone; anything else keeps the photo listed (the save answers "couldn't delete"), which fails closed. The check runs only for a file `remove()` did not answer for, such as one already gone because a save was sent twice; a delete that `remove()` answers is not affected.
 
 ## #259 item 2: Return early's refusal across two VAT rates (branch `fix/259-return-early-refusal`, 16 Dec 2026)
 
