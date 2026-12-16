@@ -782,6 +782,17 @@ export function waitsForTax(input: {
 export type LateChange = { on: boolean; amount: string; reason: string };
 export const noLateChange: LateChange = { on: false, amount: "", reason: "" };
 
+/**
+ * Late with the late time priced at 0 (a few hours booked are billed a
+ * whole day, a free booking): nothing to pay and nothing to waive (Mark,
+ * 3 Dec 2026). The Return dialog's helpers below derive it from the
+ * preview themselves (issue 258 item 5), so no caller can pass a pair that
+ * disagrees; the dialog reads it from here for what it shows.
+ */
+export function lateNothingToPay(late: { late: boolean; amount: number | null } | undefined): boolean {
+  return late?.late === true && late.amount === 0;
+}
+
 /** What is sent: null with the box off; "bad" while the amount can't be read or a 0 has no reason. */
 export function lateOverrideOf(change: LateChange, currency: string): LateOverride | null | "bad" {
   if (!change.on) return null;
@@ -800,12 +811,11 @@ export function lateOverrideOf(change: LateChange, currency: string): LateOverri
  */
 export function returnLateOverride(input: {
   late: { late: boolean; amount: number | null } | undefined;
-  nothingToPay: boolean;
   waiving: boolean;
   change: LateChange;
   currency: string;
 }): LateOverride | null | "bad" {
-  if (input.late?.late !== true || input.waiving || input.nothingToPay) return null;
+  if (input.late?.late !== true || input.waiving || lateNothingToPay(input.late)) return null;
   return lateOverrideOf(input.change, input.currency);
 }
 
@@ -837,10 +847,9 @@ export function lateDiscountWordsShown(input: {
  */
 export function returnWaiver(input: {
   late: { late: boolean; amount: number | null } | undefined;
-  nothingToPay: boolean;
   waive: boolean;
   why: string;
 }): { waiving: boolean; reason: string | null; needsReason: boolean } {
-  const waiving = input.late?.late === true && input.waive && !input.nothingToPay;
+  const waiving = input.late?.late === true && input.waive && !lateNothingToPay(input.late);
   return { waiving, reason: waiving ? input.why : null, needsReason: waiving && input.why.trim() === "" };
 }
