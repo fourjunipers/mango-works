@@ -989,6 +989,28 @@ describe("the later months' dry run, with every lock held: each refusal it can g
     expect(rowsOf(o.orderId, units, before.mark).tables).toEqual(before.tables);
   });
 
+  it("invalid_charge for \"charges\" that is not an array, before anything reads into it: raised as 22023 (never Postgres's own message), every row as before", async () => {
+    const { o, rental, units, request, later } = await laterSwap();
+    const sent = { ...request, charges: later };
+    const before = rowsOf(o.orderId, units);
+    const { error, answer } = await sendAsTheApp(o.orderId, rental, sent);
+    expect({ code: error?.code, message: error?.message }).toEqual({ code: "22023", message: "invalid_charge" });
+    expect(answer).toEqual({ ok: false, reason: "invalid_charge" });
+    expect(rowsOf(o.orderId, units, before.mark).tables).toEqual(before.tables);
+  });
+
+  it("invalid_charge for a later line whose period_start is not a time: raised as 22023 (never 22007), every row as before", async () => {
+    const { o, rental, units, request, later } = await laterSwap();
+    const line = (later.lines as Record<string, unknown>[])[0];
+    if (!line) throw new Error("no later line");
+    line.period_start = "the first of next month";
+    const before = rowsOf(o.orderId, units);
+    const { error, answer } = await sendAsTheApp(o.orderId, rental, request);
+    expect({ code: error?.code, message: error?.message }).toEqual({ code: "22023", message: "invalid_charge" });
+    expect(answer).toEqual({ ok: false, reason: "invalid_charge" });
+    expect(rowsOf(o.orderId, units, before.mark).tables).toEqual(before.tables);
+  });
+
   it("charge_rules_changed (a later charge priced with other charge rules): answered by the handler, as the app reads a raised P0001, every row as before", async () => {
     const { o, rental, units, request, later } = await laterSwap();
     const snapshot = later.snapshot as { charge_rules?: { grace_minutes?: number } & Record<string, unknown> };
