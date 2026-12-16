@@ -127,7 +127,7 @@ describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => 
   it("month 2 unpaid: P2 voided, the new month issued, exactly as laterPeriodsOf()", () => {
     const next = month([{ rental: "a", amount: thb(7_500) }]);
     const built = build([P2(0)], [{ start: M2, end: END, next }]);
-    expect(built).toEqual(laterPeriodsOf([{ old: P2(0), next }], rentalIndex, PRICED, ORDER_RULES));
+    expect(built).toEqual({ ...laterPeriodsOf([{ old: P2(0), next }], rentalIndex, PRICED, ORDER_RULES), pairsFirst: 0 });
     expect(built.replace).toEqual([{ charge_id: "P2", allocated: "0" }]);
     expect(built.charges).toEqual([next]);
   });
@@ -135,9 +135,10 @@ describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => 
   it("month 2 paid: P2 kept with a ฿3,000 difference, exactly as laterPeriodsOf()", () => {
     const next = month([{ rental: "a", amount: thb(7_500) }]);
     const built = build([P2(thb(4_500))], [{ start: M2, end: END, next }]);
-    expect(built).toEqual(
-      laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES),
-    );
+    expect(built).toEqual({
+      ...laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES),
+      pairsFirst: 0,
+    });
     expect(built.charges.map((c) => c.total)).toEqual([String(thb(3_000))]);
   });
 
@@ -150,9 +151,10 @@ describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => 
       { rental: "a", amount: thb(7_500) },
       { rental: "helmet", amount: thb(300) },
     ]);
-    expect(build([old], [{ start: M2, end: END, next }])).toEqual(
-      laterPeriodsOf([{ old, next }], rentalIndex, PRICED, ORDER_RULES),
-    );
+    expect(build([old], [{ start: M2, end: END, next }])).toEqual({
+      ...laterPeriodsOf([{ old, next }], rentalIndex, PRICED, ORDER_RULES),
+      pairsFirst: 0,
+    });
   });
 });
 
@@ -297,6 +299,7 @@ describe("laterMonthsOf: a later month that prices the same", () => {
     ]);
     expect(built.charges[0]).toEqual(next);
     expect(amounts(built.charges[1])).toEqual([[0, "credit", String(-thb(4_500))]]);
+    expect(built.pairsFirst).toBe(2);
   });
 });
 
@@ -467,6 +470,9 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
       [0, "period", String(thb(10_800))],
       [0, "credit", String(-thb(9_000))],
     ]);
+    // The pair's two charges lead; swap_rental_unit() stores them before the
+    // swap charge, and month 2's difference after it.
+    expect(built.pairsFirst).toBe(2);
   });
 
   it("every later month the same: a pair for each, in month order", () => {
@@ -484,6 +490,7 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
       null,
       ["P3"],
     ]);
+    expect(built.pairsFirst).toBe(4);
   });
 
   it("a cheaper month 2 (−฿1,800) beside a same-priced month 3: the pair first, then month 2's credit", () => {
@@ -493,6 +500,7 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
       ["difference", String(-thb(4_500)), null],
       ["difference", String(-thb(1_800)), null],
     ]);
+    expect(built.pairsFirst).toBe(2);
   });
 
   it("a month re-issued plain (month 2 unpaid, voided) goes after the pair", () => {
@@ -508,6 +516,7 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
       ["period", String(thb(10_800)), M2],
     ]);
     expect(built.charges[2]).toEqual(months[0].next);
+    expect(built.pairsFirst).toBe(2);
   });
 
   it("a ฿0 month on a charge that stays: the new bike's ฿0 month alone (a take-back of ฿0 is nothing)", () => {
@@ -517,6 +526,7 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
     const built = build([D], months);
     expect(built.replace).toEqual([]);
     expect(built.charges).toEqual([months[0].next]);
+    expect(built.pairsFirst).toBe(1);
   });
 
   it("taken back from two charges (P3 paid, a re-price's D): one take-back naming both, D's credit charged again", () => {
@@ -572,8 +582,8 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
       ["difference", String(thb(1_800)), null],
       ["difference", String(thb(500)), null],
     ]);
-    expect(built).toEqual(
-      laterPeriodsOf(
+    expect(built).toEqual({
+      ...laterPeriodsOf(
         [
           { old: P2m(thb(9_000)), next: months[0].next },
           { old: P3m(thb(4_500)), next: months[1].next },
@@ -582,6 +592,7 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
         PRICED,
         ORDER_RULES,
       ),
-    );
+      pairsFirst: 0,
+    });
   });
 });
