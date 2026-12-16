@@ -1,10 +1,21 @@
 /**
  * The pure rules behind the order page's priced changes (Phase 3 stage 9;
- * lib/order-changes.ts builds the requests with them). No database, no
- * price: which time is late, where an extension's month charges start and
- * end, which charges a date change or a cancel re-prices, and what a swap's
- * pricing option charges for the new bike. Every amount is `bigint` minor
- * units; every time a Date.
+ * lib/order-changes.ts builds the requests with them). No database and no
+ * price read: which time is late, where an extension's month charges start
+ * and end, which charges a date change or a cancel re-prices, what a swap's
+ * pricing option charges for the new bike, how old a priced time may be,
+ * and the Return dialog's late-charge fields. Amounts are worked out only
+ * from figures the caller passes in (a discount, a deposit, VAT on a
+ * charge), never priced from a list here.
+ *
+ * Amounts are `bigint` minor units, except on the Return path: the late
+ * preview and `LateOverride` carry `number` minor units, so
+ * `returnRequest()` and `lateReturnRequest()` take them as numbers, and the
+ * Return dialog's helpers (`lateOverrideOf()`, `returnLateOverride()`,
+ * `lateDiscountWordsShown()`, `waitsForTax()`) read the amount staff typed
+ * with parseMoney() into one. A request's charges (`mergedCharge()`) carry
+ * their amounts as strings, as sent. Every time is a Date (an ISO string in
+ * a request).
  */
 import { LONG_RENTAL_DAYS } from "@mango/core/booked-charges";
 import { divideHalfUp } from "@mango/core/price-list";
