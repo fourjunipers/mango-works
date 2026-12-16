@@ -467,8 +467,17 @@ export async function planStaffBooking(
   // 1), so the coupon is not used. A way where a price typed is above what
   // the line comes to there is not on offer (decision 2); both, as the
   // list-price decision would have answered it.
+  //
+  // A price typed equal to what the line comes to is no change (the
+  // coordinator's read of PR 286 at d75ca9a). What a line comes to is its
+  // price after that way's coupon or returning discount, so the price can
+  // be the line's in one way and not the other: the ways are compared when
+  // a change survives (below that way's price) in either. Otherwise the
+  // booking is as with no price typed, as on main.
   const couponWay = planOnce(read, asked, undefined, "coupon").plan;
   const returningWay = planOnce(read, asked, undefined, { lost: first.ways }).plan;
+  if (!(couponWay.ok && survives(couponWay, changes)) && !(returningWay.ok && survives(returningWay, changes)))
+    return withPriceChanges(read, asked, plain, changes);
   const byCoupon = couponWay.ok ? withPriceChanges(read, asked, couponWay, changes, "coupon") : couponWay;
   const byReturning = returningWay.ok
     ? withPriceChanges(read, asked, returningWay, changes, { lost: first.ways })
@@ -485,6 +494,18 @@ export async function planStaffBooking(
 /** What a plan's charges come to, as they would be stored (minor units). */
 function planTotalOf(plan: StaffPlan): number {
   return plan.charges.reduce((sum, c) => sum + Number(c.total), 0);
+}
+
+/** Line `line`'s price on each charge of `plan`, after its discounts. */
+function lineBases(plan: StaffPlan, line: number): bigint[] {
+  return plan.priced.map((c) =>
+    c.quote.lines.filter((l) => l.id === String(line)).reduce((sum, l) => sum + l.amount, BigInt(0)),
+  );
+}
+
+/** Whether a change takes something off its line in `plan` (a price below the line's). */
+function survives(plan: StaffPlan, changes: readonly PriceChange[]): boolean {
+  return changes.some((change) => change.amount < lineBases(plan, change.line).reduce((sum, b) => sum + b, BigInt(0)));
 }
 
 /**
@@ -516,11 +537,7 @@ function withPriceChanges(
   /** Each change's ratio: what it takes off the line's price before it. */
   const ratios = new Map<string, { num: bigint; den: bigint }>();
   for (const change of changes) {
-    const bases = base.priced.map((c) =>
-      c.quote.lines
-        .filter((l) => l.id === String(change.line))
-        .reduce((sum, l) => sum + l.amount, BigInt(0)),
-    );
+    const bases = lineBases(base, change.line);
     const now = bases.reduce((sum, b) => sum + b, BigInt(0));
     if (change.amount > now)
       return { ok: false, reason: "price_too_high", line: change.line };

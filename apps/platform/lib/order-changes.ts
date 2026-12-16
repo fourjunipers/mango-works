@@ -3263,6 +3263,8 @@ export async function repriceBooking(
       planned,
       total: planned.reduce((s, c) => s + Number(c.total), 0),
       took,
+      /** A new price that differs from what the line comes to here. */
+      renewed: renewedRatios.size > 0,
     };
   };
 
@@ -3295,7 +3297,11 @@ export async function repriceBooking(
   // or cross where the whole quote does not (2 months at ฿3,005 with VAT
   // added and a ฿601 code: ฿5,787.63 both ways as one quote, ฿5,787.63
   // against ฿5,787.64 stored). The order's own code entered again then
-  // ties as any new code does.
+  // ties as any new code does. A new price equal to what the line comes
+  // to is no change (the coordinator's read of d75ca9a); a line's price is
+  // what it comes to in that way, after the coupon or the returning
+  // discount, so a price can be the line's in one way and not the other:
+  // the comparison runs when a change survives in either.
   const paidDraft = draft && current.some((c) => BigInt(c.allocated) !== ZERO);
   const sameCode =
     change.couponCode !== undefined &&
@@ -3303,7 +3309,8 @@ export async function repriceBooking(
     codeGiven(change.couponCode) &&
     normalizeCouponCode(change.couponCode) === normalizeCouponCode(ownCode);
   const couponOnTie = ownCoupon || sameCode || (paidDraft && !returning);
-  const staffChange = carry.size > 0 || renewed.size > 0;
+  // Carried, or a new price that may survive (decided below, per way).
+  let staffChange = carry.size > 0 || renewed.size > 0;
   const separate =
     staffChange &&
     draft &&
@@ -3339,13 +3346,16 @@ export async function repriceBooking(
     };
     const withCoupon = storedOf(byCoupon);
     const withReturning = storedOf(byReturning);
-    if (!withCoupon.ok && !withReturning.ok) return withCoupon;
-    const keepsCoupon =
-      withCoupon.ok &&
-      (!withReturning.ok ||
-        (couponOnTie ? withCoupon.total <= withReturning.total : withCoupon.total < withReturning.total));
-    decided = keepsCoupon ? byCoupon : byReturning;
-    chosen = keepsCoupon ? withCoupon : withReturning;
+    staffChange = carry.size > 0 || [withCoupon, withReturning].some((way) => way.ok && way.renewed);
+    if (staffChange) {
+      if (!withCoupon.ok && !withReturning.ok) return withCoupon;
+      const keepsCoupon =
+        withCoupon.ok &&
+        (!withReturning.ok ||
+          (couponOnTie ? withCoupon.total <= withReturning.total : withCoupon.total < withReturning.total));
+      decided = keepsCoupon ? byCoupon : byReturning;
+      chosen = keepsCoupon ? withCoupon : withReturning;
+    }
   }
   if (!chosen && !staffChange) {
     // Main's decision (issue 243; issue 122, option b): a tie on a draft
