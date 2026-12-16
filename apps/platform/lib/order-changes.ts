@@ -3357,7 +3357,7 @@ export async function repriceBooking(
       chosen = keepsCoupon ? withCoupon : withReturning;
     }
   }
-  if (!chosen && !staffChange) {
+  if (!chosen) {
     // Main's decision (issue 243; issue 122, option b): a tie on a draft
     // keeps its own coupon, and a paid draft's, compared on the totals the
     // charges would be stored at; otherwise as decideDiscounts() decided.
