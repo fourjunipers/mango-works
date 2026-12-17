@@ -1,8 +1,9 @@
 /**
  * Issue 243: Change dates says when the draft's coupon comes off because the
  * returning-customer discount is bigger, and Confirm saves it that way; and
- * issue 119: Reserve of a draft does the same. At the project's width (375
- * px on phone).
+ * issue 119: Reserve of a draft does the same; issue 299: a booked order's
+ * coupon that the new dates break comes off, said in the preview. At the
+ * project's width (375 px on phone).
  *
  * A vehicle and a customer of its own; the shop's pricing settings are
  * changed and put back (e2e/shop-settings.ts). Set up through the API and
@@ -224,6 +225,75 @@ test(
         const stored = await service().from("orders").select("coupon_id").eq("id", orderId);
         if (stored.error) throw stored.error;
         expect(stored.data).toEqual([{ coupon_id: id }]);
+      } finally {
+        const archived = await db.rpc("save_coupon", {
+          p_tenant_id: tenantId,
+          p_coupon: { id, archived: true },
+        } as never);
+        if (archived.error) throw archived.error;
+      }
+    });
+  },
+);
+
+// Issue 299 (Mark, 17 Dec 2026, Q5: B + C): a booked order's coupon whose
+// own rules the new dates break (here a 3-day minimum, made 2 days) comes
+// off, said in the preview, and Confirm saves the order without it.
+test(
+  "Change dates on a booked order says the coupon comes off when the new dates break its rules, and saves it",
+  { tag: SHOP_SETTINGS },
+  async ({ page }) => {
+    service();
+    await withShopSettings(demo.bsrOwner, BSR, async () => {
+      const { db, tenantId } = await ownerClient(demo.bsrOwner, BSR);
+      // ฿300 a day; a ฿90 coupon of its own, for 3 days or more.
+      const own = await ownVehicle("coupon dropped", { perDay: 300, prefix: "CPX" });
+      const stamp = Math.random().toString(36).slice(2, 7).toUpperCase();
+      const name = `Coupon dropped ${stamp}`;
+      const code = `CPX${stamp}`;
+      await settings(db, tenantId, { returning_enabled: false });
+      const coupon = await db.rpc("save_coupon", {
+        p_tenant_id: tenantId,
+        p_coupon: { code, kind: "fixed", amount: "9000", channels: ["staff"], min_days: 3 },
+      } as never);
+      if (coupon.error) throw coupon.error;
+      const id = (coupon.data as unknown as { id: string }).id;
+      try {
+        await ok("save_customer", db.rpc("save_customer", { p_tenant_id: tenantId, p_customer: { full_name: name } }));
+
+        // Booked: ฿900 less the coupon.
+        const day = farDay();
+        await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
+        await page.getByLabel("Find a customer").fill(name);
+        await page.getByRole("button", { name: new RegExp(name) }).click();
+        await addProduct(page, own.name);
+        await setWhen(page, "Pickup", day, "10:00");
+        await setWhen(page, "Return", dayAfter(day, 3), "10:00");
+        await page.getByLabel("Coupon code").fill(code);
+        await expect(page.getByTestId("new-total")).toHaveText(/810\.00/, { timeout: 20_000 });
+        const url = await placeOrder(page, "Reserve");
+
+        // Made 2 days: the 3-day minimum is broken, the coupon comes off.
+        await page.goto(url);
+        await page.getByRole("button", { name: "Change dates" }).first().click();
+        const sheet = page.getByTestId("change-change_dates");
+        await setWhen(page, "Return", dayAfter(day, 2), "10:00");
+        const preview = sheet.getByTestId("dates-preview");
+        await expect(preview).toContainText("810.00");
+        await expect(preview).toContainText("600.00");
+        await expect(sheet.getByTestId("dates-coupon-dropped")).toHaveText(
+          "The coupon comes off this order: it doesn’t apply to the new dates (its minimum days or spend, pickup dates, or what it covers).",
+        );
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        ).toBeLessThanOrEqual(0);
+        await sheet.getByTestId("dates-confirm").click();
+        await expect(sheet).toBeHidden();
+
+        const orderId = url.split("/").at(-1)!;
+        const stored = await service().from("orders").select("coupon_id, coupon_amount").eq("id", orderId);
+        if (stored.error) throw stored.error;
+        expect(stored.data).toEqual([{ coupon_id: null, coupon_amount: null }]);
       } finally {
         const archived = await db.rpc("save_coupon", {
           p_tenant_id: tenantId,
