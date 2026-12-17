@@ -2901,9 +2901,14 @@ export type Repriced = {
    * A date change takes the draft's coupon off the order: the returning-
    * customer discount is strictly bigger (issue 243). Sent to
    * change_rental_dates() as coupon_off; a null amount alone is refused.
+   * Reserve and Hold of a draft the same (issue 119), to hold_order() and
+   * reserve_order().
    */
   couponOff?: true;
-  /** For swap_order_coupon: the coupon and what it took, or null for none. */
+  /**
+   * For swap_order_coupon, and for Reserve and Hold (issue 119): the coupon
+   * and what it took, or null for none.
+   */
   coupon?: { coupon_id: string; amount: string } | null;
   /** The new total of what was re-priced. */
   total: number;
@@ -2949,6 +2954,12 @@ type Change = {
   dates?: ReadonlyMap<string, { start: Date; end: Date }>;
   /** Rentals cancelled (cancel_rental: the rental and its extras). */
   cancel?: readonly string[];
+  /**
+   * Reserve or Hold of a draft (issue 119): the whole draft priced again at
+   * this moment, its discounts decided again, the order's own coupon kept
+   * or taken off (couponOff) as on a change of dates.
+   */
+  reserve?: true;
   /** swap_order_coupon: the new code (empty: none). Undefined: the order's own. */
   couponCode?: string | null;
 };
@@ -3153,6 +3164,12 @@ export async function repriceBooking(
     combinable: coupon?.coupon ? coupon.coupon.with_returning_discount : null,
   });
   if (refusal) return { ok: false, reason: refusal };
+  // Reserve or Hold (issue 119, Mark 17 Dec 2026, Q4): the draft's own
+  // coupon refused by its own rules (switched off, archived, expired, used
+  // up...) is coupon_not_valid, with nothing sent, as the database would
+  // have answered it.
+  if (change.reserve && hadCoupon && plan.outcome === "refused")
+    return { ok: false, reason: "coupon_not_valid" };
   const normal =
     plan.outcome === "planned"
       ? plan
@@ -3387,13 +3404,22 @@ export async function repriceBooking(
       ? decided.couponAmount.toString()
       : null;
   // Issue 243: the draft's own coupon lost to the returning discount (not
-  // refused by its own rules): a date change takes it off.
+  // refused by its own rules): a date change takes it off, and so do
+  // Reserve and Hold (issue 119).
   const couponOff =
-    change.dates !== undefined &&
+    (change.dates !== undefined || change.reserve === true) &&
     draft &&
     ownCoupon &&
     outcome?.applied === false &&
     outcome.because === "returning_discount_is_better";
+  // Reserve or Hold (Fable's review of PR 292; Mark, 17 Dec 2026): the
+  // draft's own coupon not applied today for any other reason (it takes
+  // nothing, or its own rules refuse it) is coupon_not_valid, with nothing
+  // sent, as on a change of dates: staff take it off, then reserve. So a
+  // reprice of an order with a coupon always sends exactly one of "coupon"
+  // (what it takes now) or "coupon_off".
+  if (change.reserve && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
+    return { ok: false, reason: "coupon_not_valid" };
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
   let charges: Repriced["charges"];
   let replace: Repriced["replace"];
@@ -3431,7 +3457,9 @@ export async function repriceBooking(
     repriced: {
       replace,
       charges,
-      ...(change.couponCode !== undefined
+      // Reserve and Hold send the coupon as a swap does (issue 119): the
+      // order's own with what it takes now, or none.
+      ...(change.couponCode !== undefined || change.reserve
         ? {
             coupon:
               outcome?.applied && couponAmount

@@ -133,7 +133,7 @@ const REVIEWED: Record<string, Reviewed> = {
     notACall:
       /platform_private\.store_charges\([^;]*?, false(, [a-z_]+|, array\['[a-z_]+'\])?\)/g,
     reason:
-      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first.",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first.",
   },
   "platform_private.replace_charges": {
     how: "held",
@@ -149,7 +149,7 @@ const REVIEWED: Record<string, Reviewed> = {
     // writes nothing.
     notACall: /platform_private\.replace_charges\([^;]*?, false\)/g,
     reason:
-      "Stage 5 (20261202000100): voids the charges an edit re-prices that hold no money, and checks the rest under the order's row. Every caller takes the order's row (in reserve_core, inside the attempt for an addition) before its first counted call.",
+      "Stage 5 (20261202000100): voids the charges an edit re-prices that hold no money, and checks the rest under the order's row. Every caller takes the order's row (in reserve_core, inside the attempt for an addition or a draft priced again at Reserve or Hold) before its first counted call.",
   },
   "platform.restore_order": {
     how: "takes",

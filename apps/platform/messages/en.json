@@ -2765,6 +2765,14 @@
       "confirm": "Use this coupon",
       "remove": "Take the coupon off"
     },
+    "reserve": {
+      "title": "Reserve",
+      "holdTitle": "Hold",
+      "intro": "The discounts are worked out again now, as the order is booked.",
+      "confirm": "Reserve at this price",
+      "holdConfirm": "Hold at this price",
+      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger."
+    },
     "assign": {
       "title": "Bike for {name}",
       "current": "Now: {plate}",

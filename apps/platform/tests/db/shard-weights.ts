@@ -89,6 +89,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/rental-changes.test.ts": 14,
   "tests/db/request-settings.test.ts": 1,
   "tests/db/reservations.test.ts": 67,
+  "tests/db/reserve-discounts.test.ts": 120,
   "tests/db/retired-service.test.ts": 1,
   "tests/db/return-edits-shown-total.test.ts": 18,
   "tests/db/return-time-rule.test.ts": 5,
