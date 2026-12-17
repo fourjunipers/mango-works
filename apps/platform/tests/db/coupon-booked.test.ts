@@ -989,6 +989,19 @@ describe("a change of dates on an added rental judges the coupon only with the b
       expect([couponOn(o0.orderId), liveUses(o0.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
     });
   }
+  for (const t of twins) {
+    const s = slot();
+    it(`AD5: booked A ฿810 (a ฿90 coupon on every product), B added ฿900; the coupon switched off; B moved a day: coupon_not_valid as main answers, nothing sent${t.label}`, async () => {
+      const c = await coupon({ baht: 90 });
+      const { o, b } = await withAddition(s + t.d, c);
+      await shopChange(c, "switched off");
+      const w = before(o.orderId);
+      const answer = await refusedDates(o, b, day(s + t.d + 1), day(s + t.d + 4));
+      expect(answer).toEqual(notValid);
+      w.same();
+      expect([couponOn(o.orderId), liveUses(o.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
+    });
+  }
 });
 
 describe("status_changed is answered before the re-price's own refusal (item 2, answer 4)", () => {
