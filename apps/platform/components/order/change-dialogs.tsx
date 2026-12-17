@@ -68,6 +68,7 @@ import {
   offersPriceAgain,
   type Overlap,
   type RefusalAnswer,
+  type RefusalContext,
 } from "@/lib/order-refusals";
 import { parseMoney } from "@/lib/money";
 import { searchKeys } from "@/lib/list-keys";
@@ -222,7 +223,9 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
             overlap={refusal.overlap}
             currency={props.order.currency}
             timeZone={props.order.timeZone}
-            action={kind === "coupon" ? "swap_coupon" : undefined}
+            action={
+              kind === "coupon" ? "swap_coupon" : kind === "change_dates" ? "change_dates" : undefined
+            }
             online={isOnlineChannel(props.order.channel)}
           />
         )}
@@ -369,13 +372,23 @@ function PriceAgain({
   );
 }
 
-function PreviewRefusal({ p, order }: { p: { refusal: Refusal | null }; order: OrderView }) {
+function PreviewRefusal({
+  p,
+  order,
+  action,
+}: {
+  p: { refusal: Refusal | null };
+  order: OrderView;
+  /** The action previewed, where its refusals have words of their own (issue 267). */
+  action?: RefusalContext["action"];
+}) {
   return p.refusal ? (
     <RefusalMessage
       refusal={p.refusal.refusal}
       overlap={p.refusal.overlap}
       currency={order.currency}
       timeZone={order.timeZone}
+      action={action}
     />
   ) : null;
 }
@@ -1719,7 +1732,7 @@ function DatesBody(p: Inner) {
           )}
         </div>
       )}
-      <PreviewRefusal p={preview} order={p.order} />
+      <PreviewRefusal p={preview} order={p.order} action="change_dates" />
       <Footer
         label={t("dates.confirm")}
         busy={p.busy}

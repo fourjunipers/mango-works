@@ -3100,12 +3100,33 @@ export async function repriceBooking(
     : null;
   // The coupon already on the order, not one a swap is putting on.
   const ownCoupon = change.couponCode === undefined && hadCoupon;
+  // A held or booked order's own coupon is kept as booked (issue 267, Mark,
+  // 17 Dec 2026, Q2 b): it was valid, and had a use, when the booking was
+  // made, so its dates (valid from, valid to) and its uses (in total and per
+  // customer) are not judged again on a later edit. Everything else is: its
+  // switch, its archive, the shop's "Accept coupons", its products, its
+  // pickup dates, minimum days and minimum spend on the dates as they now
+  // stand. Only the order's own coupon: a code Change coupon puts on is
+  // judged in full, and a draft is not booked yet.
+  const asBooked =
+    ownCoupon && !draft && found?.coupon
+      ? {
+          ...found,
+          coupon: {
+            ...found.coupon,
+            valid_from: null,
+            valid_to: null,
+            max_uses: null,
+            max_uses_per_customer: null,
+          },
+        }
+      : found;
   // Booked with both discounts, the coupon since set to "can't be combined"
   // (issue 243, Mark, 16 Dec 2026): a date change keeps both, as booked.
   const coupon =
-    ownCoupon && change.dates && !draft && returning && found?.coupon
-      ? { ...found, coupon: { ...found.coupon, with_returning_discount: true } }
-      : found;
+    ownCoupon && change.dates && !draft && returning && asBooked?.coupon
+      ? { ...asBooked, coupon: { ...asBooked.coupon, with_returning_discount: true } }
+      : asBooked;
   const request = discountRequestOf({
     pricing,
     quote: quoteInputFor(pricing, lines),
@@ -3164,11 +3185,16 @@ export async function repriceBooking(
     combinable: coupon?.coupon ? coupon.coupon.with_returning_discount : null,
   });
   if (refusal) return { ok: false, reason: refusal };
-  // Reserve or Hold (issue 119, Mark 17 Dec 2026, Q4): the draft's own
-  // coupon refused by its own rules (switched off, archived, expired, used
-  // up...) is coupon_not_valid, with nothing sent, as the database would
-  // have answered it.
-  if (change.reserve && hadCoupon && plan.outcome === "refused")
+  // Reserve or Hold (issue 119, Mark 17 Dec 2026, Q4), and Change dates
+  // (issue 267, Mark 17 Dec 2026, Q1 a and Q2 b): the order's own coupon
+  // refused by its own rules (switched off, archived, expired, used up, too
+  // short on the new dates...) is coupon_not_valid, with nothing sent: the
+  // database refuses a date change that leaves it applying to nothing, and
+  // the preview would otherwise show a total Confirm can't save. Staff take
+  // the coupon off, then change the dates. A held or booked order's own
+  // coupon is judged as booked (asBooked above). A cancel gives the use
+  // back instead (Q3 a).
+  if ((change.reserve || change.dates) && ownCoupon && plan.outcome === "refused")
     return { ok: false, reason: "coupon_not_valid" };
   const normal =
     plan.outcome === "planned"
@@ -3417,8 +3443,11 @@ export async function repriceBooking(
   // nothing, or its own rules refuse it) is coupon_not_valid, with nothing
   // sent, as on a change of dates: staff take it off, then reserve. So a
   // reprice of an order with a coupon always sends exactly one of "coupon"
-  // (what it takes now) or "coupon_off".
-  if (change.reserve && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
+  // (what it takes now) or "coupon_off". Change dates the same (issue 267):
+  // its own coupon taking nothing on the new dates (its lines come to
+  // nothing) would be sent as a null amount, which change_rental_dates()
+  // refuses.
+  if ((change.reserve || change.dates) && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
     return { ok: false, reason: "coupon_not_valid" };
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
   let charges: Repriced["charges"];

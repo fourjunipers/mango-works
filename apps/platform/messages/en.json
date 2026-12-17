@@ -2350,6 +2350,7 @@
       "customer_needed": "A customer is needed for this.",
       "customer_not_found": "That customer no longer exists.",
       "coupon_not_valid": "The coupon no longer applies to this order.",
+      "coupon_not_valid_dates": "The coupon no longer applies to this order. Take it off with Change coupon, then change the dates.",
       "coupon_used_up": "The coupon's last use went to another booking.",
       "coupon_refused": "The coupon can't be used for this booking.",
       "coupon_not_combinable_with_returning": "This order already has the returning-customer discount, and this coupon can't be combined with it. The order keeps the returning-customer discount.",

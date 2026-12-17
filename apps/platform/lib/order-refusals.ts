@@ -234,7 +234,7 @@ export function refusalWords(
 /** Where a refusal is shown, when the reason alone doesn't say what happened. */
 export type RefusalContext = {
   /** The action refused, where it has words of its own (issue 233). */
-  action?: "cancel_rental" | "swap_coupon";
+  action?: "cancel_rental" | "swap_coupon" | "change_dates";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
 };
@@ -261,6 +261,10 @@ export function refusalMessageKey(
   }
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
+  // Issue 267: Change dates refuses the order's own coupon that no longer
+  // applies, and says what to do first.
+  if (reason === "coupon_not_valid" && action === "change_dates")
+    return "coupon_not_valid_dates";
   return reason;
 }
 
