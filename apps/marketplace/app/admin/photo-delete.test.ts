@@ -113,8 +113,8 @@ describe("saveCatalogEntry: a replaced stock photo", () => {
     storage.add("catalog-photos", old);
     setUp(entry());
     const { saveCatalogEntry } = await import("./actions");
-    // The entry's own update works (fake-db reads errors on selects only);
-    // the read of its stock photo fails.
+    // The read of the entry's stock photo fails. It comes before any write
+    // (issue #284 C), so nothing is saved and nothing deleted.
     db.readError.bike_catalog = { code: "57014", message: "timeout" };
     expect(
       await saveCatalogEntry(ENTRY, { status: "idle" }, catalogForm([next])),
