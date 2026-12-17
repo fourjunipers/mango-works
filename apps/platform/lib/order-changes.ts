@@ -3115,12 +3115,46 @@ export async function repriceBooking(
     : null;
   // The coupon already on the order, not one a swap is putting on.
   const ownCoupon = change.couponCode === undefined && hadCoupon;
+  // The order's own coupon is found again by its code. A draft holds no
+  // use, so once it is archived and its code given to a new coupon, the
+  // code finds the new one (Fable's review of PR 297, point 2). For Change
+  // dates and Reserve or Hold that is the order's own coupon gone:
+  // coupon_not_valid, nothing sent (Q1 a), as for one switched off. Its id
+  // is the order's coupon_id, read above with the order.
+  if (
+    (change.dates || change.reserve) &&
+    ownCoupon &&
+    found?.coupon &&
+    found.coupon.id !== order?.coupon_id
+  )
+    return { ok: false, reason: "coupon_not_valid" };
+  // A held or booked order's own coupon is kept as booked (issue 267, Mark,
+  // 17 Dec 2026, Q2 b): it was valid, and had a use, when the booking was
+  // made, so its dates (valid from, valid to) and its uses (in total and per
+  // customer) are not judged again on a later edit. Everything else is: its
+  // switch, its archive, the shop's "Accept coupons", its products, its
+  // pickup dates, minimum days and minimum spend on the dates as they now
+  // stand. Only the order's own coupon: a code Change coupon puts on is
+  // judged in full, and a draft is not booked yet.
+  const asBooked =
+    ownCoupon && !draft && found?.coupon
+      ? {
+          ...found,
+          coupon: {
+            ...found.coupon,
+            valid_from: null,
+            valid_to: null,
+            max_uses: null,
+            max_uses_per_customer: null,
+          },
+        }
+      : found;
   // Booked with both discounts, the coupon since set to "can't be combined"
   // (issue 243, Mark, 16 Dec 2026): a date change keeps both, as booked.
   const coupon =
-    ownCoupon && change.dates && !draft && returning && found?.coupon
-      ? { ...found, coupon: { ...found.coupon, with_returning_discount: true } }
-      : found;
+    ownCoupon && change.dates && !draft && returning && asBooked?.coupon
+      ? { ...asBooked, coupon: { ...asBooked.coupon, with_returning_discount: true } }
+      : asBooked;
   const request = discountRequestOf({
     pricing,
     quote: quoteInputFor(pricing, lines),
@@ -3182,7 +3216,8 @@ export async function repriceBooking(
   // Reserve or Hold (issue 119, Mark 17 Dec 2026, Q4): the draft's own
   // coupon refused by its own rules (switched off, archived, expired, used
   // up...) is coupon_not_valid, with nothing sent, as the database would
-  // have answered it.
+  // have answered it. (Change dates is refused below, with every other way
+  // its own coupon is not applied: issue 267.)
   if (change.reserve && hadCoupon && plan.outcome === "refused")
     return { ok: false, reason: "coupon_not_valid" };
   const normal =
@@ -3433,7 +3468,18 @@ export async function repriceBooking(
   // sent, as on a change of dates: staff take it off, then reserve. So a
   // reprice of an order with a coupon always sends exactly one of "coupon"
   // (what it takes now) or "coupon_off".
-  if (change.reserve && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
+  //
+  // Change dates the same (issue 267, Mark, 17 Dec 2026, Q1 a and Q2 b):
+  // the order's own coupon refused by its own rules (switched off, archived,
+  // expired, used up, outside its pickup dates, too short or below its
+  // minimum spend on the new dates), or taking nothing there, would be sent
+  // as a null amount, which change_rental_dates() refuses on every Confirm;
+  // the preview would show a total that can't be saved. It answers
+  // coupon_not_valid at the preview and at Confirm, nothing sent: staff take
+  // the coupon off (Change coupon), then change the dates. A held or booked
+  // order's own coupon is judged as booked (asBooked above). A cancel gives
+  // the use back instead (Q3 a), and needs no check here.
+  if ((change.reserve || change.dates) && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
     return { ok: false, reason: "coupon_not_valid" };
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
   let charges: Repriced["charges"];

@@ -26,6 +26,7 @@ export function RefusalMessage({
   quiet = false,
   action,
   online,
+  status,
 }: {
   refusal: RefusalAnswer;
   overlap?: Overlap | null;
@@ -63,7 +64,7 @@ export function RefusalMessage({
           })
       : words.key === "unknown"
         ? t("unknown", words.values)
-        : t(refusalMessageKey(words.key, { action, online }), words.values);
+        : t(refusalMessageKey(words.key, { action, online, status }), words.values);
   return (
     <p
       ref={box}

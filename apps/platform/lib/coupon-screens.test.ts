@@ -35,6 +35,7 @@ import {
   refusalWords,
 } from "./coupon-words";
 import type { CouponInputs, CouponRow } from "./coupons";
+import { refusalMessageKey } from "./order-refusals";
 import type { AuditRow } from "./history";
 import { emptyBoxes, type PricingContext } from "./pricing-form";
 import type { PricingInputs, ProductPricingRow } from "./pricing-inputs";
@@ -565,6 +566,37 @@ describe("the words for every coupon answer", () => {
       "This coupon can’t be used right now; send it again.",
     );
     expect(bookingRefusalKey("no_stock")).toBeNull();
+  });
+
+  // Fable's review of PR 297, point 1: only a draft or a held order can take
+  // its coupon off (swap_order_coupon()), so only they are told to.
+  it("Change dates on a draft (issue 267): coupon_not_valid says to take the coupon off first", () => {
+    expect(refusalMessageKey("coupon_not_valid", { action: "change_dates", status: "draft" })).toBe(
+      "coupon_not_valid_dates",
+    );
+  });
+  it("Change dates on a held order (issue 267): coupon_not_valid says to take the coupon off first", () => {
+    expect(refusalMessageKey("coupon_not_valid", { action: "change_dates", status: "held" })).toBe(
+      "coupon_not_valid_dates",
+    );
+  });
+  it("Change dates on a booked order (issue 267): coupon_not_valid keeps its plain words, as it can't take the coupon off", () => {
+    expect(refusalMessageKey("coupon_not_valid", { action: "change_dates", status: "reserved" })).toBe(
+      "coupon_not_valid",
+    );
+  });
+
+  it("Change dates (issue 267): the words in both languages; other actions keep theirs", () => {
+    expect(refusalMessageKey("coupon_not_valid")).toBe("coupon_not_valid");
+    expect(refusalMessageKey("coupon_not_valid", { action: "swap_coupon" })).toBe("coupon_not_valid");
+    expect(refusalMessageKey("total_changed", { action: "change_dates" })).toBe("total_changed");
+    expect(en.OrderActions.refusal.coupon_not_valid_dates).toBe(
+      "The coupon no longer applies to this order. Take it off with Change coupon, then change the dates.",
+    );
+    expect(th.OrderActions.refusal.coupon_not_valid_dates).toBe(
+      "คูปองนี้ใช้กับคำสั่งซื้อนี้ไม่ได้แล้ว นำคูปองออกด้วย “เปลี่ยนคูปอง” ก่อน แล้วจึงเปลี่ยนวันที่",
+    );
+    expect(en.OrderActions.refusal.coupon_not_valid).toBe("The coupon no longer applies to this order.");
   });
 
   it("a coupon's day in the viewer's locale, without a time zone moving it", () => {
