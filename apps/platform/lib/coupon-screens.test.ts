@@ -568,8 +568,25 @@ describe("the words for every coupon answer", () => {
     expect(bookingRefusalKey("no_stock")).toBeNull();
   });
 
-  it("Change dates (issue 267): coupon_not_valid says to take the coupon off first, in both languages; other actions keep their words", () => {
-    expect(refusalMessageKey("coupon_not_valid", { action: "change_dates" })).toBe("coupon_not_valid_dates");
+  // Fable's review of PR 297, point 1: only a draft or a held order can take
+  // its coupon off (swap_order_coupon()), so only they are told to.
+  it("Change dates on a draft (issue 267): coupon_not_valid says to take the coupon off first", () => {
+    expect(refusalMessageKey("coupon_not_valid", { action: "change_dates", status: "draft" })).toBe(
+      "coupon_not_valid_dates",
+    );
+  });
+  it("Change dates on a held order (issue 267): coupon_not_valid says to take the coupon off first", () => {
+    expect(refusalMessageKey("coupon_not_valid", { action: "change_dates", status: "held" })).toBe(
+      "coupon_not_valid_dates",
+    );
+  });
+  it("Change dates on a booked order (issue 267): coupon_not_valid keeps its plain words, as it can't take the coupon off", () => {
+    expect(refusalMessageKey("coupon_not_valid", { action: "change_dates", status: "reserved" })).toBe(
+      "coupon_not_valid",
+    );
+  });
+
+  it("Change dates (issue 267): the words in both languages; other actions keep theirs", () => {
     expect(refusalMessageKey("coupon_not_valid")).toBe("coupon_not_valid");
     expect(refusalMessageKey("coupon_not_valid", { action: "swap_coupon" })).toBe("coupon_not_valid");
     expect(refusalMessageKey("total_changed", { action: "change_dates" })).toBe("total_changed");

@@ -140,7 +140,13 @@ async function ownBike(price: { amount: number; period: "day" | "month" } = { am
 
 type Coupon = { id: string; code: string };
 type Rules = {
-  baht: number;
+  /** A fixed amount, or `percent` off. */
+  baht?: number;
+  percent?: number;
+  /** The code (left out: a new one). */
+  code?: string;
+  /** May be used on lines a season discount made cheaper (left out: yes). */
+  withSeason?: boolean;
   validTo?: string;
   maxUses?: number;
   perCustomer?: number;
@@ -153,13 +159,15 @@ type Rules = {
 
 /** A fixed coupon of ฿`baht` for staff bookings, with these rules. */
 async function coupon(r: Rules): Promise<Coupon> {
-  const code = `S267${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+  const code = r.code ?? `S267${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
   const { data, error } = await owner().rpc("save_coupon", {
     p_tenant_id: shop.id,
     p_coupon: {
       code,
-      kind: "fixed",
-      amount: String(thb(r.baht)),
+      ...(r.percent !== undefined
+        ? { kind: "percent", percent_bp: r.percent * 100 }
+        : { kind: "fixed", amount: String(thb(r.baht ?? 0)) }),
+      ...(r.withSeason === false ? { with_season_discount: false } : {}),
       channels: ["staff"],
       with_returning_discount: r.combinable ?? false,
       ...(r.products ? { all_products: false, product_ids: r.products } : {}),
@@ -183,6 +191,26 @@ async function couponNow(c: Coupon, change: Record<string, unknown>) {
   } as never);
   if (error) throw new Error(error.message);
 }
+
+/** A season of `bp` (below 0: cheaper) on one product, on the Bangkok day `on`. */
+async function seasonOn(productId: string, bp: number, on: string) {
+  const { error } = await owner().rpc("save_price_rule", {
+    p_tenant_id: shop.id,
+    p_rule: {
+      name: `Season ${randomUUID().slice(0, 8)}`,
+      starts_on: on,
+      ends_on: on,
+      repeats_yearly: false,
+      adjust_bp: bp,
+      product_ids: [productId],
+    } as never,
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** The order's one product (the bike `made` gave it). */
+const productOf = (o: Made) =>
+  sqlValue(`select product_id::text from platform.rentals where order_id = '${o.orderId}' limit 1;`);
 
 /** `who` picked up and returned a rental: a returning customer now. */
 async function returnedOnce(who: string) {
@@ -813,6 +841,171 @@ describe("Cancel: a booked order keeps its own coupon as booked; a draft as befo
       expect(orderTotal(o.orderId)).toBe(thb(1710));
       expect(await cancelAt(o, o.rentalIds[1], EXPIRED)).toBe("saved");
       expect([orderTotal(o.orderId), couponOn(o.orderId), liveUses(o.orderId)]).toEqual([thb(900), "none", ""]);
+    });
+  }
+});
+
+// ================================================================== Fable's review of PR 297
+
+describe("a draft whose coupon was archived and its code given to a new coupon (Fable's review of PR 297, point 2)", () => {
+  // A draft holds no use, so the code finds the NEW coupon: before, the
+  // preview priced with it (฿810), and the database refused the date change
+  // (the order's own coupon is archived). Now the order's own coupon is
+  // gone: coupon_not_valid at the preview, nothing sent (Q1 a).
+  for (const t of twins) {
+    const s = slot();
+    it(`a draft ฿810 with coupon X (฿90); X archived and Y saved with the same code (฿90); moved a day later: coupon_not_valid, nothing written${t.label}`, async () => {
+      const x = await coupon({ baht: 90 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "draft", coupon: x });
+      expect(orderTotal(o.orderId)).toBe(thb(810));
+      await couponNow(x, { archived: true });
+      await coupon({ baht: 90, code: x.code });
+      await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(810), was: thb(810) });
+      expect(couponOn(o.orderId)).toBe(kept(x, 90));
+    });
+  }
+  // Reserve of the same draft: before, it was priced with Y and sent as
+  // "coupon": Y. Now coupon_not_valid, nothing sent.
+  for (const t of twins) {
+    const s = slot();
+    it(`Reserve of the same draft: coupon_not_valid, nothing sent${t.label}`, async () => {
+      const x = await coupon({ baht: 90 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "draft", coupon: x });
+      const shown = await repriceBooking(await ctxOf(o.orderId), { reserve: true });
+      if (!shown.ok) throw new Error(JSON.stringify(shown));
+      expect(shown.repriced.total).toBe(thb(810));
+      await couponNow(x, { archived: true });
+      await coupon({ baht: 90, code: x.code });
+      const was = written(o.orderId);
+      expect(await repriceBooking(await ctxOf(o.orderId), { reserve: true }), "the preview").toEqual({
+        ok: false,
+        reason: "coupon_not_valid",
+      });
+      expect(
+        await confirmReserve(
+          await ctxOf(o.orderId),
+          "reserve",
+          {
+            pricedAs: shown.repriced.pricedAs,
+            total: shown.repriced.total,
+            was: shown.repriced.was,
+            couponOff: shown.repriced.couponOff ?? false,
+          },
+          send,
+        ),
+        "Confirm",
+      ).toEqual({ sent: false, answer: { ok: false, reason: "coupon_not_valid" } });
+      expect(written(o.orderId), "nothing written").toBe(was);
+    });
+  }
+});
+
+describe("a booked order's own coupon as booked: more pins (Fable's review of PR 297, point 3)", () => {
+  // a. Mark's percentage example: worked out on the new dates, not capped
+  // at the booked amount.
+  for (const t of twins) {
+    const s = slot(14);
+    it(`a: booked 3 days at ฿300 with a 10% coupon that has expired (฿810), made 10 days: ฿3,000 − ฿300 = ฿2,700, the coupon ฿300, its use live${t.label}`, async () => {
+      const c = await coupon({ percent: 10, validTo: VALID_TO });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      expect(orderTotal(o.orderId)).toBe(thb(810));
+      expect(await move(o, day(s + t.d), day(s + t.d + 10), EXPIRED)).toEqual(saved(thb(2700), kept(c, 300)));
+      expect(liveUses(o.orderId)).toBe(String(thb(300)));
+    });
+  }
+
+  // b. valid_from moved by the owner past the new dates (and so past
+  // today, the day a coupon's validity is judged on): kept as booked.
+  for (const t of twins) {
+    const s = slot();
+    it(`b: booked ฿810, the coupon's first valid day then moved past the new dates, moved a day later: ฿810, the coupon kept${t.label}`, async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      await couponNow(c, { valid_from: dayString(day(s + t.d + 5)) });
+      expect(await move(o, day(s + t.d + 1), day(s + t.d + 4))).toEqual(saved(thb(810), kept(c, 90)));
+    });
+  }
+
+  // c. Uses per customer: two of the customer's bookings take it, then the
+  // limit is lowered to one: kept as booked.
+  for (const t of twins) {
+    const s = slot();
+    it(`c: booked ฿810 with a coupon of two uses per customer, the customer's other booking takes the second, the limit then one, moved a day later: ฿810, the coupon kept${t.label}`, async () => {
+      const c = await coupon({ baht: 90, perCustomer: 2 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c, who: o.who });
+      await couponNow(c, { max_uses_per_customer: 1 });
+      expect(await move(o, day(s + t.d + 1), day(s + t.d + 4))).toEqual(saved(thb(810), kept(c, 90)));
+    });
+  }
+
+  // d. Judged again on a booked order: coupon_not_valid at the preview.
+  for (const t of twins) {
+    const s = slot();
+    it(`d: booked ฿810, the coupon archived, moved a day later: coupon_not_valid, nothing sent${t.label}`, async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      await couponNow(c, { archived: true });
+      await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(900), was: thb(810), pricedAs: "booked" });
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`d: booked ฿810, the shop's "Accept coupons" off, moved a day later: coupon_not_valid, nothing sent${t.label}`, async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      await settings({ coupons: false });
+      try {
+        await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(900), was: thb(810), pricedAs: "booked" });
+      } finally {
+        await settings({});
+      }
+    });
+  }
+  // Change dates moves dates and never a product, so the one way it can
+  // leave the coupon no product to cover is a season: a coupon that can't
+  // be used on season discounts, and a −10% season on the bike's new last
+  // day.
+  for (const t of twins) {
+    const s = slot();
+    it(`d: booked ฿810 with a coupon not for season discounts; a −10% season on the bike's new last day; moved a day later: no product left to it, coupon_not_valid, nothing sent${t.label}`, async () => {
+      const c = await coupon({ baht: 90, withSeason: false });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      expect(orderTotal(o.orderId)).toBe(thb(810));
+      await seasonOn(productOf(o), -1000, dayString(day(s + t.d + 3)));
+      await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(870), was: thb(810), pricedAs: "booked" });
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`d: booked ฿810, a coupon for pickups up to a day later, moved two days later: coupon_not_valid, nothing sent${t.label}`, async () => {
+      const c = await coupon({ baht: 90, pickupTo: dayString(day(s + t.d + 1)) });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      await refusedAtPreview(o, day(s + t.d + 2), day(s + t.d + 5), { total: thb(900), was: thb(810), pricedAs: "booked" });
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`d: booked ฿810, a coupon on a spend of ฿800 or more, made 2 days (฿600): coupon_not_valid, nothing sent${t.label}`, async () => {
+      const c = await coupon({ baht: 90, minSpend: 800 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
+      await refusedAtPreview(o, day(s + t.d), day(s + t.d + 2), { total: thb(600), was: thb(810), pricedAs: "booked" });
+    });
+  }
+
+  // e. Cancel on a held order (Q3 a): kept as booked.
+  for (const t of twins) {
+    const s = slot();
+    it(`e: held, two bikes ฿1,710 with a ฿90 coupon that has expired, one cancelled: ฿810 with the coupon, its use kept${t.label}`, async () => {
+      const c = await coupon({ baht: 90, validTo: VALID_TO });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "held", coupon: c, bikes: 2 });
+      expect(orderTotal(o.orderId)).toBe(thb(1710));
+      expect(await cancelAt(o, o.rentalIds[1], EXPIRED)).toBe("saved");
+      expect([orderTotal(o.orderId), couponOn(o.orderId), liveUses(o.orderId)]).toEqual([
+        thb(810),
+        kept(c, 90),
+        String(thb(90)),
+      ]);
     });
   }
 });
