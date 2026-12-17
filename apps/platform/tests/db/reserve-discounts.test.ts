@@ -579,10 +579,13 @@ describe("hold_order() and reserve_order(): the new keys, each only as the app s
     ['"priced_as" with no "replace"', (r) => ({ ...r, replace: undefined })],
     ['"charges" with no "priced_as"', (r) => ({ ...r, priced_as: undefined, coupon_off: undefined })],
     ['"replace" alone', (r) => ({ replace: r.replace })],
+    // Refused before 119 too (a pin that can't be red); with "replace" sent
+    // beside it, the "replace" check answers first.
+    ['"charges" alone', (r) => ({ charges: r.charges })],
     ['"coupon_off" false', (r) => ({ ...r, coupon_off: false })],
     ['"coupon_off" the string "true"', (r) => ({ ...r, coupon_off: "true" })],
     ['"coupon_off" null', (r) => ({ ...r, coupon_off: null })],
-    ['"coupon_off" with no "priced_as"', (r) => ({ coupon_off: true })],
+    ['"coupon_off" with no "priced_as"', () => ({ coupon_off: true })],
     ['"coupon_off" beside a coupon', (r, c) => ({ ...r, coupon: { coupon_id: c.id, amount: thb(50) } })],
     ["a key it does not know", (r) => ({ ...r, total: 1 })],
   ];
