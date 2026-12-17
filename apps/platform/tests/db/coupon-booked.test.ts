@@ -950,7 +950,7 @@ describe("change_rental_dates(): coupon_kept_as_booked and coupon_dropped", () =
   }
   {
     const s = slot();
-    it("R4: coupon_dropped beside coupon_off, and either key not true: invalid_request, nothing written (a pin that can't be red)", async () => {
+    it("R4: coupon_dropped beside coupon_off, either key not true, kept without an amount: invalid_request, nothing written (a pin that can't be red)", async () => {
       const { o, request } = await priced(s);
       const b = before(o.orderId);
       expect(
@@ -958,6 +958,10 @@ describe("change_rental_dates(): coupon_kept_as_booked and coupon_dropped", () =
       ).toBe(INVALID);
       expect(await callRaw("change_rental_dates", request({ coupon_amount: null, coupon_dropped: "yes" }))).toBe(INVALID);
       expect(await callRaw("change_rental_dates", request({ coupon_kept_as_booked: false }))).toBe(INVALID);
+      // Kept goes with an amount: a null one is invalid_request, not a refusal.
+      expect(await callRaw("change_rental_dates", request({ coupon_amount: null, coupon_kept_as_booked: true }))).toBe(
+        INVALID,
+      );
       b.same();
     });
   }
