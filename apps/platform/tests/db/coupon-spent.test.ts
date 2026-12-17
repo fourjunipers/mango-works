@@ -14,6 +14,10 @@
  *   archived, coupons off, its products, its pickup dates, minimum days and
  *   minimum spend on the new dates: coupon_not_valid at the preview). A
  *   code being put on by Change coupon is still judged in full.
+ *   Issue 299 (Mark, 17 Dec 2026, Q5 B + C) changed this for held and
+ *   booked orders: the shop's on/off changes (switched off, archived, coupons
+ *   off, its channels) are set aside, and a coupon its own rules refuse on
+ *   the new dates comes off (B8, B9 and the "d" pins; coupon-booked.test.ts).
  * - Q3 (a), Cancel: a draft as before (the coupon is dropped, as taking it
  *   off first would); held and booked follow Q2.
  *
@@ -336,6 +340,8 @@ const shownOf = (r: Repriced | Shown) => ({
   total: r.total,
   was: r.was,
   couponOff: "couponOff" in r ? (r.couponOff ?? false) : false,
+  // Issue 299: the preview said a held or booked order's coupon comes off.
+  couponDropped: "couponDropped" in r ? Boolean((r as { couponDropped?: boolean }).couponDropped) : false,
 });
 
 /** Preview and Confirm at `at`; what was shown, answered and stored. */
@@ -695,26 +701,28 @@ describe("a held or booked order keeps its own coupon as booked; its other rules
     });
   }
 
-  // B8: switched off is judged again: coupon_not_valid at the preview (a
-  // booked order can't take its coupon off: Mark, Q5).
+  // B8: switched off by the shop after booking: set aside, kept as booked
+  // (issue 299, Mark, 17 Dec 2026, Q5 B + C).
   for (const t of twins) {
     const s = slot();
-    it(`B8: booked ฿810, the coupon switched off, moved a day later: coupon_not_valid, nothing sent${t.label}`, async () => {
+    it(`B8: booked ฿810, the coupon switched off, moved a day later: ฿810, the coupon kept, its use live (issue 299)${t.label}`, async () => {
       const c = await coupon({ baht: 90 });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
       await couponNow(c, { active: false });
-      await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(900), was: thb(810), pricedAs: "booked" });
+      expect(await move(o, day(s + t.d + 1), day(s + t.d + 4))).toEqual(saved(thb(810), kept(c, 90)));
       expect(liveUses(o.orderId)).toBe(String(thb(90)));
     });
   }
 
-  // B9: its minimum days on the new dates, judged again.
+  // B9: its minimum days on the new dates, judged again: the coupon comes
+  // off, its use given back (issue 299).
   for (const t of twins) {
     const s = slot();
-    it(`B9: booked ฿810 with a coupon for 3 days or more, made 2 days: coupon_not_valid, nothing sent${t.label}`, async () => {
+    it(`B9: booked ฿810 with a coupon for 3 days or more, made 2 days: ฿600, the coupon off, its use given back (issue 299)${t.label}`, async () => {
       const c = await coupon({ baht: 90, minDays: 3 });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
-      await refusedAtPreview(o, day(s + t.d), day(s + t.d + 2), { total: thb(600), was: thb(810), pricedAs: "booked" });
+      expect(await move(o, day(s + t.d), day(s + t.d + 2))).toEqual(saved(thb(600), "none"));
+      expect(liveUses(o.orderId)).toBe("");
     });
   }
 
@@ -939,24 +947,26 @@ describe("a booked order's own coupon as booked: more pins (Fable's review of PR
     });
   }
 
-  // d. Judged again on a booked order: coupon_not_valid at the preview.
+  // d. Issue 299 (Mark, 17 Dec 2026, Q5 B + C): the shop's on/off changes
+  // are set aside (kept as booked); the coupon's own rules on the new dates
+  // are judged again, and a coupon they break comes off.
   for (const t of twins) {
     const s = slot();
-    it(`d: booked ฿810, the coupon archived, moved a day later: coupon_not_valid, nothing sent${t.label}`, async () => {
+    it(`d: booked ฿810, the coupon archived, moved a day later: ฿810, the coupon kept (issue 299)${t.label}`, async () => {
       const c = await coupon({ baht: 90 });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
       await couponNow(c, { archived: true });
-      await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(900), was: thb(810), pricedAs: "booked" });
+      expect(await move(o, day(s + t.d + 1), day(s + t.d + 4))).toEqual(saved(thb(810), kept(c, 90)));
     });
   }
   for (const t of twins) {
     const s = slot();
-    it(`d: booked ฿810, the shop's "Accept coupons" off, moved a day later: coupon_not_valid, nothing sent${t.label}`, async () => {
+    it(`d: booked ฿810, the shop's "Accept coupons" off, moved a day later: ฿810, the coupon kept (issue 299)${t.label}`, async () => {
       const c = await coupon({ baht: 90 });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
       await settings({ coupons: false });
       try {
-        await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(900), was: thb(810), pricedAs: "booked" });
+        expect(await move(o, day(s + t.d + 1), day(s + t.d + 4))).toEqual(saved(thb(810), kept(c, 90)));
       } finally {
         await settings({});
       }
@@ -968,28 +978,28 @@ describe("a booked order's own coupon as booked: more pins (Fable's review of PR
   // day.
   for (const t of twins) {
     const s = slot();
-    it(`d: booked ฿810 with a coupon not for season discounts; a −10% season on the bike's new last day; moved a day later: no product left to it, coupon_not_valid, nothing sent${t.label}`, async () => {
+    it(`d: booked ฿810 with a coupon not for season discounts; a −10% season on the bike's new last day; moved a day later: no product left to it, ฿870, the coupon off (issue 299)${t.label}`, async () => {
       const c = await coupon({ baht: 90, withSeason: false });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
       expect(orderTotal(o.orderId)).toBe(thb(810));
       await seasonOn(productOf(o), -1000, dayString(day(s + t.d + 3)));
-      await refusedAtPreview(o, day(s + t.d + 1), day(s + t.d + 4), { total: thb(870), was: thb(810), pricedAs: "booked" });
+      expect(await move(o, day(s + t.d + 1), day(s + t.d + 4))).toEqual(saved(thb(870), "none"));
     });
   }
   for (const t of twins) {
     const s = slot();
-    it(`d: booked ฿810, a coupon for pickups up to a day later, moved two days later: coupon_not_valid, nothing sent${t.label}`, async () => {
+    it(`d: booked ฿810, a coupon for pickups up to a day later, moved two days later: ฿900, the coupon off (issue 299)${t.label}`, async () => {
       const c = await coupon({ baht: 90, pickupTo: dayString(day(s + t.d + 1)) });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
-      await refusedAtPreview(o, day(s + t.d + 2), day(s + t.d + 5), { total: thb(900), was: thb(810), pricedAs: "booked" });
+      expect(await move(o, day(s + t.d + 2), day(s + t.d + 5))).toEqual(saved(thb(900), "none"));
     });
   }
   for (const t of twins) {
     const s = slot();
-    it(`d: booked ฿810, a coupon on a spend of ฿800 or more, made 2 days (฿600): coupon_not_valid, nothing sent${t.label}`, async () => {
+    it(`d: booked ฿810, a coupon on a spend of ฿800 or more, made 2 days (฿600): the coupon off (issue 299)${t.label}`, async () => {
       const c = await coupon({ baht: 90, minSpend: 800 });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c });
-      await refusedAtPreview(o, day(s + t.d), day(s + t.d + 2), { total: thb(600), was: thb(810), pricedAs: "booked" });
+      expect(await move(o, day(s + t.d), day(s + t.d + 2))).toEqual(saved(thb(600), "none"));
     });
   }
 

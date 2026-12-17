@@ -149,8 +149,13 @@ const isFigure = (x: unknown): x is number => Number.isSafeInteger(x) && (x as n
  */
 export type ShownFigures = { total: number; was: number };
 export type ShownCouponFigures = ShownFigures & { applied: boolean };
-/** Change dates': whether the preview said the coupon comes off (issue 243). */
-export type ShownDatesFigures = ShownFigures & { couponOff: boolean };
+/**
+ * Change dates': whether the preview said the coupon comes off (issue 243),
+ * and whether it said a held or booked order's coupon comes off because the
+ * new dates break its rules (issue 299; optional, false when left out, so a
+ * page opened before this change previews again rather than failing).
+ */
+export type ShownDatesFigures = ShownFigures & { couponOff: boolean; couponDropped?: boolean };
 
 function figuresOf(shown: unknown): ShownFigures | null {
   if (shown === null || typeof shown !== "object") return null;
@@ -167,7 +172,10 @@ function couponFiguresOf(shown: unknown): ShownCouponFigures | null {
 function datesFiguresOf(shown: unknown): ShownDatesFigures | null {
   const figures = figuresOf(shown);
   const couponOff = (shown as { couponOff?: unknown } | null)?.couponOff;
-  return figures && typeof couponOff === "boolean" ? { ...figures, couponOff } : null;
+  const couponDropped = (shown as { couponDropped?: unknown } | null)?.couponDropped ?? false;
+  return figures && typeof couponOff === "boolean" && typeof couponDropped === "boolean"
+    ? { ...figures, couponOff, couponDropped }
+    : null;
 }
 
 /** A difference a dialog showed: a whole number of minor units, below 0 a credit. */
@@ -875,6 +883,7 @@ export async function previewChangeDates(
     total: number;
     was: number;
     couponOff: boolean;
+    couponDropped: boolean;
     special: SpecialPrice[];
     pricedAs: PricedAs;
   }>
@@ -891,6 +900,7 @@ export async function previewChangeDates(
     total: built.repriced.total,
     was: built.repriced.was,
     couponOff: built.repriced.couponOff ?? false,
+    couponDropped: built.repriced.couponDropped ?? false,
     special: built.repriced.special ?? [],
     pricedAs: built.repriced.pricedAs,
   };

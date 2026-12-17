@@ -16,9 +16,11 @@ import { rentalDays, type FullChargeRules } from "@mango/core/rental-days";
 import { rulesFromStored, storedRules, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { spreadPriceChange } from "@mango/core/price-change";
 import {
+  couponChannelFor,
   couponDiscountId,
   normalizeCouponCode,
   returningCustomerDiscount,
+  type CouponRefusal,
 } from "@mango/core/discounts";
 import {
   quote,
@@ -2933,6 +2935,22 @@ export type Repriced = {
    */
   couponOff?: true;
   /**
+   * A change of dates on a held or booked order keeps its own coupon as
+   * booked although the SHOP switched it off, archived it, turned its
+   * "Accept coupons" off or took the order's channel off it (issue 299,
+   * Mark, 17 Dec 2026, Q5 B + C). Sent to change_rental_dates() as
+   * coupon_kept_as_booked, only when such a change was set aside (answer 6).
+   */
+  couponKeptAsBooked?: true;
+  /**
+   * A change of dates on a held or booked order takes its own coupon off:
+   * the CUSTOMER's new dates break its own rules (minimum days or spend,
+   * pickup dates, nothing left for it to cover). Its use is given back.
+   * Shown in the preview; sent to change_rental_dates() as coupon_dropped
+   * beside a null amount (issue 299).
+   */
+  couponDropped?: true;
+  /**
    * For swap_order_coupon, and for Reserve and Hold (issue 119): the coupon
    * and what it took, or null for none.
    */
@@ -2957,6 +2975,31 @@ export type Repriced = {
 };
 
 /** A rental's special price as the shortening dialog says it. */
+/**
+ * The refusals of a held or booked order's own coupon that its new dates
+ * make (issue 299): the coupon comes off instead. Everything else the shop
+ * changes is set aside (asBooked), or still refused.
+ */
+const BROKEN_BY_DATES: ReadonlySet<CouponRefusal> = new Set<CouponRefusal>([
+  "not_these_products",
+  "wrong_dates",
+  "too_short",
+  "below_minimum",
+]);
+
+/**
+ * How the order is priced now, read fresh (issue 299, item 2): a Confirm
+ * whose re-price refuses answers status_changed first when this is not
+ * how the preview was priced. Null: no such order.
+ */
+export async function pricedAsNow(ctx: ChangeContext): Promise<PricedAs | null> {
+  const found = await rows<{ status: string }>(
+    ctx.db.from("orders").select("status").eq("tenant_id", ctx.tenantId).eq("id", ctx.orderId),
+  );
+  if (!found[0]) return null;
+  return found[0].status === "draft" ? "draft" : "booked";
+}
+
 export type SpecialPrice = {
   rentalId: string;
   /** What the rental came to with the change (minor units). */
@@ -3127,19 +3170,21 @@ export async function repriceBooking(
     : null;
   // The coupon already on the order, not one a swap is putting on.
   const ownCoupon = change.couponCode === undefined && hadCoupon;
+  // A coupon the order's own code finds that is not the order's coupon
+  // (its code given to a new coupon after the order's was archived).
+  const reused = Boolean(ownCoupon && found?.coupon && found.coupon.id !== order?.coupon_id);
   // The order's own coupon is found again by its code. A draft holds no
   // use, so once it is archived and its code given to a new coupon, the
   // code finds the new one (Fable's review of PR 297, point 2). For Change
   // dates and Reserve or Hold that is the order's own coupon gone:
   // coupon_not_valid, nothing sent (Q1 a), as for one switched off. Its id
   // is the order's coupon_id, read above with the order.
-  if (
-    (change.dates || change.reserve) &&
-    ownCoupon &&
-    found?.coupon &&
-    found.coupon.id !== order?.coupon_id
-  )
+  if ((change.dates || change.reserve) && reused)
     return { ok: false, reason: "coupon_not_valid" };
+  // Cancel the same way round (issue 299, item 3; #267 Q3 a): the new
+  // coupon is never priced in the order's coupon's place, so the order's
+  // coupon is dropped, as taking it off first would.
+  const usable = reused && found ? { ...found, coupon: null, uses: null } : found;
   // A held or booked order's own coupon is kept as booked (issue 267, Mark,
   // 17 Dec 2026, Q2 b): it was valid, and had a use, when the booking was
   // made, so its dates (valid from, valid to) and its uses (in total and per
@@ -3148,19 +3193,46 @@ export async function repriceBooking(
   // pickup dates, minimum days and minimum spend on the dates as they now
   // stand. Only the order's own coupon: a code Change coupon puts on is
   // judged in full, and a draft is not booked yet.
+  //
+  // Issue 299 (Mark, 17 Dec 2026, Q5 B + C): what the SHOP switched since
+  // the booking is set aside too, and the coupon kept as booked: switched
+  // off, archived, the shop's "Accept coupons" off, the order's channel
+  // taken off the coupon. Its terms (products, pickup dates, minimum days
+  // and spend, amount) are judged as they stand now (answer 1); a coupon
+  // they refuse on the customer's new dates comes off (couponDropped).
+  //
+  // Only when the re-priced charges include the booking charge (Fable's
+  // review of PR 302, Mark, 17 Dec 2026): a change of dates on an added
+  // rental re-prices that addition's charge alone, which can't judge the
+  // order's coupon; there everything answers as before issue 299 (setAside
+  // null: nothing set aside, nothing kept or dropped).
+  const ownRow = ownCoupon && !draft && usable?.coupon ? usable.coupon : null;
+  const bookingRepriced = current.some((c) => c.kind === "booking");
+  const setAside = bookingRepriced ? ownRow : null;
+  const orderChannel = couponChannelFor((order?.channel ?? "walk_in") as "walk_in");
+  const couponsOn = pricing.settings?.coupons_enabled ?? false;
+  const channelTaken = Boolean(setAside && orderChannel !== null && !setAside.channels.includes(orderChannel));
+  const shopChanged = Boolean(setAside && (!setAside.active || setAside.archived || !couponsOn || channelTaken));
   const asBooked =
-    ownCoupon && !draft && found?.coupon
+    ownRow && usable
       ? {
-          ...found,
+          ...usable,
           coupon: {
-            ...found.coupon,
+            ...ownRow,
             valid_from: null,
             valid_to: null,
             max_uses: null,
             max_uses_per_customer: null,
+            ...(setAside
+              ? {
+                  active: true,
+                  archived: false,
+                  channels: channelTaken && orderChannel ? [...setAside.channels, orderChannel] : setAside.channels,
+                }
+              : {}),
           },
         }
-      : found;
+      : usable;
   // Booked with both discounts, the coupon since set to "can't be combined"
   // (issue 243, Mark, 16 Dec 2026): a date change keeps both, as booked.
   const coupon =
@@ -3188,6 +3260,9 @@ export async function repriceBooking(
         ? (pricing.settings?.returning_rentals_needed ?? 1)
         : 0,
   });
+  // The shop's "Accept coupons" off is set aside for the order's own coupon
+  // kept as booked (issue 299): the switch only ever stops a coupon.
+  if (setAside && !couponsOn) request.quote = { ...request.quote, couponsEnabled: true };
   // The order asked its deposit once, on its booking charge (plan §6.4).
   // Re-pricing charges that are not the booking charge (an added rental's)
   // asks only what an addition would (addedDeposit()); re-pricing the
@@ -3491,7 +3566,27 @@ export async function repriceBooking(
   // the coupon off (Change coupon), then change the dates. A held or booked
   // order's own coupon is judged as booked (asBooked above). A cancel gives
   // the use back instead (Q3 a), and needs no check here.
-  if ((change.reserve || change.dates) && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
+  //
+  // Issue 299 (Mark, 17 Dec 2026, Q5 B + C): on a held or booked order the
+  // shop's changes were set aside above; a coupon that the new dates leave
+  // refused by its own rules (BROKEN_BY_DATES), or taking nothing, comes
+  // off instead, shown in the preview, its use given back. The returning
+  // discount is not added back (the booking's decision, as above).
+  const couponDropped =
+    change.dates !== undefined &&
+    setAside !== null &&
+    (plan.outcome === "refused"
+      ? BROKEN_BY_DATES.has(plan.reason)
+      : !(outcome?.applied && couponAmount));
+  const couponKeptAsBooked =
+    change.dates !== undefined && shopChanged && Boolean(outcome?.applied && couponAmount);
+  if (
+    (change.reserve || change.dates) &&
+    ownCoupon &&
+    !couponOff &&
+    !couponDropped &&
+    !(outcome?.applied && couponAmount)
+  )
     return { ok: false, reason: "coupon_not_valid" };
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
   let charges: Repriced["charges"];
@@ -3543,6 +3638,8 @@ export async function repriceBooking(
           ? { couponAmount }
           : {}),
       ...(couponOff ? { couponOff } : {}),
+      ...(couponDropped ? { couponDropped: true as const } : {}),
+      ...(couponKeptAsBooked ? { couponKeptAsBooked: true as const } : {}),
       total,
       was,
       pricedAs,

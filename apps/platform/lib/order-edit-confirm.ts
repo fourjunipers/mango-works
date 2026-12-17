@@ -10,11 +10,13 @@ import {
   editReturnFor,
   extensionFor,
   lateChargeFor,
+  pricedAsNow,
   repriceBooking,
   swapFor,
   type ChangeContext,
   type LateOverride,
   type NewLine,
+  type BuildRefused,
   type PriceChoice,
   type PricedAs,
   type SwapChoice,
@@ -77,6 +79,11 @@ export type ConfirmSend = (
 export type ShownDates = ShownTotals & {
   /** The preview said the coupon comes off the order (issue 243). */
   couponOff: boolean;
+  /**
+   * The preview said a held or booked order's coupon comes off: the new
+   * dates break its own rules (issue 299). Left out: it did not.
+   */
+  couponDropped?: boolean;
 };
 type ShownTotals = { pricedAs: PricedAs; total: number; was: number };
 
@@ -88,6 +95,23 @@ const notSent = (reason: string): Confirmed => ({
   answer: { ok: false, reason },
 });
 
+/**
+ * A Confirm whose re-price refuses (issue 299, item 2; Mark, answer 4):
+ * status_changed first, when the order is no longer priced the way the
+ * dialog's preview was (a booked order unreserved to a draft meanwhile,
+ * a draft reserved), as the success path answers it; otherwise the
+ * re-price's own refusal. Nothing is sent either way.
+ */
+async function refusedAfterStatus(
+  ctx: ChangeContext,
+  shownAs: PricedAs,
+  refused: BuildRefused,
+): Promise<Confirmed> {
+  const now = await pricedAsNow(ctx);
+  if (now !== null && now !== shownAs) return notSent("status_changed");
+  return { sent: false, answer: refused };
+}
+
 export async function confirmDates(
   ctx: ChangeContext,
   dates: ReadonlyMap<string, { start: Date; end: Date }>,
@@ -96,13 +120,15 @@ export async function confirmDates(
   send: ConfirmSend,
 ): Promise<Confirmed> {
   const built = await repriceBooking(ctx, { dates, priceChoice });
-  if (!built.ok) return { sent: false, answer: built };
+  if (!built.ok) return refusedAfterStatus(ctx, shown.pricedAs, built);
   if (built.repriced.pricedAs !== shown.pricedAs) return notSent("status_changed");
-  const { replace, charges, couponAmount, couponOff, pricedAs } = built.repriced;
+  const { replace, charges, couponAmount, couponOff, couponDropped, couponKeptAsBooked, pricedAs } =
+    built.repriced;
   if (
     built.repriced.total !== shown.total ||
     built.repriced.was !== shown.was ||
-    Boolean(couponOff) !== shown.couponOff
+    Boolean(couponOff) !== shown.couponOff ||
+    Boolean(couponDropped) !== Boolean(shown.couponDropped)
   )
     return notSent("total_changed");
   const answer = await send("change_rental_dates", {
@@ -118,6 +144,10 @@ export async function confirmDates(
       charges,
       ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
       ...(couponOff ? { coupon_off: true } : {}),
+      // Issue 299: a held or booked order's own coupon kept although the
+      // shop changed it, or taken off because the new dates break its rules.
+      ...(couponKeptAsBooked ? { coupon_kept_as_booked: true } : {}),
+      ...(couponDropped ? { coupon_dropped: true } : {}),
       priced_as: pricedAs,
     },
   });
@@ -131,7 +161,7 @@ export async function confirmCoupon(
   send: ConfirmSend,
 ): Promise<Confirmed> {
   const built = await repriceBooking(ctx, { couponCode: code.trim() });
-  if (!built.ok) return { sent: false, answer: built };
+  if (!built.ok) return refusedAfterStatus(ctx, shown.pricedAs, built);
   if (built.repriced.pricedAs !== shown.pricedAs) return notSent("status_changed");
   if (
     built.repriced.total !== shown.total ||
@@ -176,7 +206,7 @@ export async function confirmReserve(
   send: ConfirmSend,
 ): Promise<Confirmed> {
   const built = await repriceBooking(ctx, { reserve: true });
-  if (!built.ok) return { sent: false, answer: built };
+  if (!built.ok) return refusedAfterStatus(ctx, "draft", built);
   const { replace, charges, coupon, couponOff, pricedAs, total, was } = built.repriced;
   if (pricedAs !== "draft" || shown.pricedAs !== "draft") return notSent("status_changed");
   if (total !== shown.total || was !== shown.was || Boolean(couponOff) !== shown.couponOff)
