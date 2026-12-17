@@ -575,6 +575,8 @@ describe("hold_order() and reserve_order(): the new keys, each only as the app s
     ['"priced_as" "booked"', (r) => ({ ...r, priced_as: "booked" })],
     ['"priced_as" a number', (r) => ({ ...r, priced_as: 1 })],
     ['"priced_as" null', (r) => ({ ...r, priced_as: null })],
+    ['"priced_as" with no "charges"', (r) => ({ ...r, charges: undefined })],
+    ['"priced_as" with no "replace"', (r) => ({ ...r, replace: undefined })],
     ['"charges" with no "priced_as"', (r) => ({ ...r, priced_as: undefined, coupon_off: undefined })],
     ['"replace" alone', (r) => ({ replace: r.replace })],
     ['"coupon_off" false', (r) => ({ ...r, coupon_off: false })],
