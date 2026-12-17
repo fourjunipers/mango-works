@@ -15,6 +15,7 @@ import {
   type DayCounting,
   type FullChargeRules,
 } from "@mango/core/rental-days";
+import type { Json } from "@mango/core/quote-snapshot";
 
 /** The rules as `orders.charge_rules` and a snapshot keep them. */
 export type StoredChargeRules = {
@@ -49,6 +50,22 @@ export function storedRules(rules: FullChargeRules): StoredChargeRules {
     grace_minutes: rules.graceMinutes,
     late_hourly: rules.lateHourly,
   };
+}
+
+/**
+ * Whether a snapshot's stored rules are these: the four keys
+ * orders.charge_rules has, and nothing else.
+ */
+export function sameStoredRules(stored: Json | undefined, rules: StoredChargeRules): boolean {
+  if (stored === null || stored === undefined || typeof stored !== "object" || Array.isArray(stored))
+    return false;
+  return (
+    stored.version === rules.version &&
+    stored.day_counting === rules.day_counting &&
+    stored.grace_minutes === rules.grace_minutes &&
+    stored.late_hourly === rules.late_hourly &&
+    Object.keys(stored).length === 4
+  );
 }
 
 type Rows = PromiseLike<{

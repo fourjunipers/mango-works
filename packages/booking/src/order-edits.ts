@@ -4,7 +4,7 @@ import {
   type DifferenceCharge,
 } from "@mango/core/charge-difference";
 import type { Json } from "@mango/core/quote-snapshot";
-import type { StoredChargeRules } from "./charge-rules";
+import { sameStoredRules, type StoredChargeRules } from "./charge-rules";
 
 /**
  * The charges an order edit sends (docs/phase-3-plan.md §3.2, §6.3, S5;
@@ -159,18 +159,6 @@ export function editCharges(
     chargeRules,
   );
   return { replace, charges };
-}
-
-/** Whether a snapshot's stored rules are these (the four keys orders.charge_rules has). */
-function sameStoredRules(stored: Json | undefined, rules: StoredChargeRules): boolean {
-  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return false;
-  return (
-    stored.version === rules.version &&
-    stored.day_counting === rules.day_counting &&
-    stored.grace_minutes === rules.grace_minutes &&
-    stored.late_hourly === rules.late_hourly &&
-    Object.keys(stored).length === 4
-  );
 }
 
 /** One stored line as a charge of its own: the per-month difference's input (issue 143). */
