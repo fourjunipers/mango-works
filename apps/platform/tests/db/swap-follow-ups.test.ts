@@ -1745,7 +1745,7 @@ describe("the reverse mix, issue 265: the new app's request against 202701010003
       if (!built.ok) throw new Error(JSON.stringify(built));
       const sent = built.request as Record<string, unknown>;
       const before = heldBy(s.orderId);
-      const { failed, result } = againstPrior(s.orderId, s.rental, sent, {}, "20270101000300", true);
+      const { failed } = againstPrior(s.orderId, s.rental, sent, {}, "20270101000300", true);
       // Always sent (0 when no pair), so the old body always refuses it.
       expect("pairs_first" in sent).toBe(true);
       expect(failed).toMatch(/invalid_request/);

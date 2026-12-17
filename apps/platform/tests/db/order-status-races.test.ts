@@ -32,6 +32,7 @@ import {
   blockOf,
   deadlocks,
   minutes,
+  name,
   order,
   pickUp,
   reservationStates,
@@ -394,6 +395,28 @@ const soldRows = (orderId: string) =>
     join platform.order_lines l on l.id = m.order_line_id
     where l.order_id = '${orderId}' and m.kind = 'sold';`).out;
 
+/**
+ * An item for sale with `stock` on hand at each of the given places, so a
+ * pickup that runs after the move still has stock where the unit now is.
+ */
+async function saleItemAt(shop: TestTenant, places: string[], stock: number) {
+  const { data, error } = await shop.members.owner.db.rpc(
+    "create_general_product",
+    {
+      p_tenant_id: shop.id,
+      p_type: "sale_item",
+      p_name: name("Oil"),
+      p_track_units: false,
+      p_quantities: places.map((location_id) => ({
+        location_id,
+        quantity: stock,
+      })),
+    } as never,
+  );
+  if (error) throw new Error(error.message);
+  return data as unknown as string;
+}
+
 describe("pick_up against move_unit on an order with items for sale (review of PR 94)", () => {
   it("the items leave from the place the reservation is at when the pickup holds its locks", async () => {
     for (const shop of shops) {
@@ -409,7 +432,7 @@ describe("pick_up against move_unit on an order with items for sale (review of P
       const elsewhere = branch.data[0].id as string;
       for (let round = 0; round < ROUNDS; round++) {
         const bike = await vehicle(shop);
-        const oil = await saleItem(shop, 10);
+        const oil = await saleItemAt(shop, [shop.locationId, elsewhere], 10);
         const b = await order(
           shop,
           [
