@@ -962,7 +962,9 @@ describe("issue 265: a later month that prices the same", () => {
   it("265i every later month dearer (no pair): the swap charge, then one difference per month in month order, as in 20270101000300", async () => {
     const s = await mixed(10, { seasons: [] });
     const seq = lastSeq(s.orderId);
-    const { answer } = await swap(s.orderId, s.rental, s.fresh.units[0]);
+    const { built, answer } = await swap(s.orderId, s.rental, s.fresh.units[0]);
+    // Always sent: 0 on a swap with no pair, never left out.
+    expect(built.ok && built.request.pairs_first).toBe(0);
     expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
     expect(writtenAfter(s.orderId, seq).map((c) => c.kind)).toEqual(["swap", "difference", "difference"]);
   });
@@ -1027,7 +1029,8 @@ describe("issue 265, round 2 (Fable's review of PR 287): only the pairs before t
       expect(left).toBeGreaterThanOrEqual(0);
       expect(billed(s.rental, m2, m3)).toBe(thb(225) * d2);
       expect(billed(s.rental, m3, end)).toBe(thb(375) * d3);
-      if (built.ok) expect((built.request as { pairs_first?: number }).pairs_first ?? 0).toBe(0);
+      expect(built.ok).toBe(true);
+      if (built.ok) expect((built.request as { pairs_first?: number }).pairs_first).toBe(0);
       expect(figures(writtenAfter(s.orderId, seq))).toEqual([
         ["swap", swapped, 0],
         ["difference", -thb(75) * d2, 0],
@@ -1127,6 +1130,29 @@ describe("issue 265, round 2 (Fable's review of PR 287): only the pairs before t
           p_order_id: s.orderId,
           p_rental_id: s.rental,
           p_request: { ...request, pairs_first: value(request.charges.length) },
+        }),
+      ).rejects.toThrow(/invalid_request/);
+      expect(heldBy(s.orderId)).toEqual(before);
+    });
+
+  // The fifth shape: "charges" is no array (a string, an object, a number) and
+  // "pairs_first" is above 0: nothing for it to count, so it is refused.
+  for (const [title, charges] of [
+    ["a string", "x"],
+    ["an object", { a: 1 }],
+    ["a number", 3],
+  ] as [string, unknown][])
+    it(`265o "pairs_first" 1 with "charges" as ${title}: refused invalid_request, nothing written`, async () => {
+      const s = await mixed(10, { seasons: [{ bp: -2000, from: 2, to: 2 }] });
+      const built = await swapRequest(s.orderId, s.rental, s.fresh.units[0]);
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const request = built.request as Record<string, unknown>;
+      const before = heldBy(s.orderId);
+      await expect(
+        call("swap_rental_unit", {
+          p_order_id: s.orderId,
+          p_rental_id: s.rental,
+          p_request: { ...request, charges, pairs_first: 1 },
         }),
       ).rejects.toThrow(/invalid_request/);
       expect(heldBy(s.orderId)).toEqual(before);
@@ -1713,18 +1739,16 @@ describe("the reverse mix, issue 265: the new app's request against 202701010003
     ["a month 3 the same (a pair)", { seasons: [{ bp: -2000, from: 2, to: 2 }] }],
     ["i every later month dearer (no pair)", { seasons: [] }],
   ] as [string, Parameters<typeof mixed>[1]][])
-    it(`265 as sent, ${title}: refused invalid_request if the request has "pairs_first", nothing written; else bills right`, async () => {
+    it(`265 as sent, ${title}: refused invalid_request ("pairs_first" is always sent), nothing written`, async () => {
       const s = await mixed(10, setup);
       const built = await swapRequest(s.orderId, s.rental, s.fresh.units[0]);
       if (!built.ok) throw new Error(JSON.stringify(built));
       const sent = built.request as Record<string, unknown>;
       const before = heldBy(s.orderId);
       const { failed, result } = againstPrior(s.orderId, s.rental, sent, {}, "20270101000300", true);
-      if ("pairs_first" in sent) expect(failed).toMatch(/invalid_request/);
-      else {
-        expect(failed).toBe("");
-        expect(result?.answer, JSON.stringify(result)).toMatchObject({ ok: true });
-      }
+      // Always sent (0 when no pair), so the old body always refuses it.
+      expect("pairs_first" in sent).toBe(true);
+      expect(failed).toMatch(/invalid_request/);
       expect(heldBy(s.orderId)).toEqual(before);
     });
 

@@ -839,8 +839,8 @@ describe("the reverse mix, issue 265: month 2 dearer, month 3 the same, against 
     const before = live(o.orderId);
     const request = (await newRequest(o.orderId, rental, fresh.units[0])) as Record<string, unknown>;
     const { failed } = againstPrior(o.orderId, rental, request, {}, undefined, true);
-    if ("pairs_first" in request) expect(failed).toMatch(/invalid_request/);
-    else expect(failed).toBe("");
+    expect("pairs_first" in request).toBe(true);
+    expect(failed).toMatch(/invalid_request/);
     untouched(o.orderId, before);
   });
 
