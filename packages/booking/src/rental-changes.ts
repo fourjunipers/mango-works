@@ -206,8 +206,13 @@ export function swapChargeOf(
   },
 ): RentalChargeRequest {
   noDeposit(snapshot);
-  // The rules the quote was priced with (the order's), at the top too,
-  // where store_charges() reads them (issue 252).
+  // The rules the quote was priced with go to the top as they are, where
+  // store_charges() reads them (issue 252). They are the quote's own, never
+  // the caller's: store_charges() compares them with orders.charge_rules
+  // under the order's lock, so a quote priced by other rules than the
+  // order's is refused there (charge_rules_changed, nothing written). That
+  // is the check differencesOf() has to make itself, because a difference's
+  // rules come from its caller (issue 264 items 1 and 2; Mark, 17 Dec 2026).
   const chargeRules = snapshot.charge_rules;
   if (chargeRules === null || typeof chargeRules !== "object" || Array.isArray(chargeRules))
     throw new RangeError("A swap's quote carries its charge rules");
