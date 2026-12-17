@@ -830,9 +830,13 @@ describe("status_changed is answered before the re-price's own refusal (item 2, 
       b.same();
     });
   }
+  // S2 is a pin that can't be red: Reserve re-prices a draft only, so on an
+  // order reserved meanwhile the re-price has nothing to price and never
+  // refuses; Confirm reaches its status check either way. It pins that the
+  // one check (refusedAfterStatus) leaves the answer status_changed.
   for (const t of twins) {
     const s = slot();
-    it(`S2: Reserve shown on a draft (฿810); reserved meanwhile, then its coupon's minimum spend raised to ฿1,000: status_changed, nothing sent${t.label}`, async () => {
+    it(`S2: Reserve shown on a draft (฿810); reserved meanwhile, then its coupon's minimum spend raised to ฿1,000: status_changed, nothing sent (a pin that can't be red)${t.label}`, async () => {
       const c = await coupon({ baht: 90 });
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "draft", coupon: c });
       const shown = await repriceBooking(await ctxOf(o.orderId), { reserve: true });
