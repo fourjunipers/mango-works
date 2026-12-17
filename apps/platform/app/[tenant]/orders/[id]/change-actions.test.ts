@@ -985,7 +985,7 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
           await actions.returnEarly("bsr", ORDER, RENTAL, "now", "credit", "recalculate", P, shown as never),
           JSON.stringify(shown),
         ).toMatchObject(refusedWith("invalid_request"));
-      for (const shown of [undefined, null, { ...SHOWN_SWAP, total: 1.5 }, { ...SHOWN_SWAP, laterMonths: -1 }, { ...SHOWN_SWAP, newCharged: undefined }, { ...SHOWN_SWAP, laterTotal: 1.5 }])
+      for (const shown of [undefined, null, { ...SHOWN_SWAP, total: 1.5 }, { ...SHOWN_SWAP, laterMonths: -1 }, { ...SHOWN_SWAP, newCharged: undefined }, { ...SHOWN_SWAP, laterTotal: 1.5 }, { ...SHOWN_SWAP, laterTotal: undefined }])
         expect(
           await actions.swapRental("bsr", ORDER, RENTAL, choice, P, shown as never),
           JSON.stringify(shown),

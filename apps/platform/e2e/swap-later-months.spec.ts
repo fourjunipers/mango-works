@@ -76,7 +76,10 @@ test("Swap on a 45-day rental to a bike of the same list price with +20% on 3 da
   await expect(preview.getByTestId("swap-grand-total")).toContainText(/Total/);
   await expect(preview.getByTestId("swap-grand-total")).toContainText(/\b180\b/);
   // Month 1's days left cost the same on both bikes: the swap charge is ฿0.
-  await expect(preview.locator("div").filter({ hasText: /^Swap charge/ })).toContainText(/\b0\b/);
+  // Its value exactly ฿0: a currency sign at most, no other figure, no sign.
+  const charge = preview.getByTestId("swap-charge");
+  await expect(charge.locator("span").first()).toHaveText("Swap charge");
+  await expect(charge.locator("span").nth(1)).toHaveText(/^[^\d+\-\u2212]*0(\.00)?$/);
 
   await sheet.getByTestId("swap-confirm").click();
   await expect(sheet).toBeHidden();

@@ -999,7 +999,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
           )}
           <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
           <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
-          <Row label={t("swap.total")} value={p.f.money(x.total)} strong={x.laterMonths === 0} />
+          <Row testId="swap-charge" label={t("swap.total")} value={p.f.money(x.total)} strong={x.laterMonths === 0} />
           {x.laterMonths > 0 && (
             // Issue 301 (Mark, 17 Dec 2026, Q2): what the later months add
             // or take off, signed, and the Total with the swap charge.

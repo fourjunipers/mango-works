@@ -1594,6 +1594,40 @@ describe("issue 301: swap follow-ups", () => {
       expect(built.ok && built.preview.laterTotal).toBe(-thb(60) * d2);
       expect(added.filter((c) => c.kind !== "swap").reduce((sum, c) => sum + c.total, 0)).toBe(-thb(60) * d2);
     });
+
+  // 301k (a pin of Q2/Q3): with month 2 unpaid its charge is voided and issued
+  // again, not kept with a difference; the preview's figure is still what the
+  // later months change. Payments go to the oldest charge due first, so month
+  // 2 unpaid leaves month 3 unpaid too.
+  const orderTotal = (orderId: string) =>
+    Number(
+      sqlValue(
+        `select coalesce(sum(total), 0) from platform.order_charges where order_id = '${orderId}' and status <> 'void';`,
+      ),
+    );
+  for (const daysAgo of [10, 9])
+    it(`301k a pin: 265k with month 2 unpaid (voided and issued again) (day ${daysAgo + 1}): laterTotal is the change in the later months' billing, +฿60 a day of month 2; the order's total moves by the swap charge plus laterTotal`, async () => {
+      const s = await mixed(daysAgo, {
+        seasons: [{ bp: 2000, from: 1, to: 1 }],
+        fresh: perDay(300),
+        unpaid: (m) => thb(300) * daysBetween(m[1], m[3]),
+      });
+      const [, m2, m3] = s.months;
+      const d2 = daysBetween(m2, m3);
+      const later = billed(s.rental, m2);
+      const order = orderTotal(s.orderId);
+      const voidedBefore = charges(s.orderId).filter((c) => c.status === "void").length;
+      const { built } = await pricedSwap(s);
+      if (!built.ok) throw new Error("not built");
+      expect(built.preview.total).toBe(0);
+      expect(built.preview.laterMonths).toBe(2);
+      expect(built.preview.laterTotal).toBe(thb(60) * d2);
+      // Month 2's unpaid charge went (voided), and was issued again for the new bike.
+      expect(charges(s.orderId).filter((c) => c.status === "void").length).toBeGreaterThan(voidedBefore);
+      expect(billed(s.rental, m2) - later).toBe(built.preview.laterTotal);
+      expect(billed(s.rental, m2, m3)).toBe(thb(360) * d2);
+      expect(orderTotal(s.orderId) - order).toBe(swapTotal(s.orderId) + built.preview.laterTotal);
+    });
 });
 
 /** What the order holds, by table (an md5 of its rows), and the shop's audit rows: read before and after a refused call. */
