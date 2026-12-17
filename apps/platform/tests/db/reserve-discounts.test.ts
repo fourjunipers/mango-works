@@ -550,6 +550,172 @@ describe("Confirm saves what was shown", () => {
     }
 });
 
+// ------------------------------------------------------------------ the draft's own coupon
+
+/** The bike's price changed since the draft was saved (list prices, Q1). */
+async function priceBike(bike: string, baht: number) {
+  const { error } = await owner().rpc("save_product_pricing", {
+    p_product_id: bike,
+    p_settings: { pricing_method: "per_period", price_amount: thb(baht), price_period: "day" } as never,
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** A percent coupon for staff bookings. */
+async function percentCoupon(percent: number): Promise<Coupon> {
+  const code = `P119${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
+  const { data, error } = await owner().rpc("save_coupon", {
+    p_tenant_id: shop.id,
+    p_coupon: {
+      code,
+      kind: "percent",
+      percent_bp: percent * 100,
+      channels: ["staff"],
+    },
+  } as never);
+  if (error) throw new Error(error.message);
+  return { code, id: (data as unknown as { id: string }).id };
+}
+
+/** Every row this shop has, table by table (each table with a tenant_id), one md5 each. */
+function shopTables(): string {
+  const tables =
+    sqlValue(`select string_agg(c.table_name, ',' order by c.table_name)
+    from information_schema.columns c
+    join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+    where c.table_schema = 'platform' and c.column_name = 'tenant_id' and t.table_type = 'BASE TABLE';`).split(
+      ",",
+    );
+  return sqlValue(
+    `select ${tables
+      .map(
+        (t) =>
+          `'${t}=' || (select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from platform.${t} x where x.tenant_id = '${shop.id}')`,
+      )
+      .join(" || ',' || ")};`,
+  );
+}
+
+// Fable's review of PR 292 (Mark, 17 Dec 2026): the draft's own coupon not
+// applied at Reserve or Hold for any reason but a bigger returning-customer
+// discount (it takes nothing today, or its own rules refuse it) is
+// coupon_not_valid, with nothing sent, as on Change dates and Q4. Staff take
+// the coupon off the draft, then reserve.
+describe("the draft's own coupon that takes nothing today: coupon_not_valid, nothing sent", () => {
+  async function notValid(
+    orderId: string,
+    how: How,
+    shown: { total: number; was: number },
+  ) {
+    const ctx = await ctxOf(orderId);
+    expect(await repriceBooking(ctx, { reserve: true })).toEqual({
+      ok: false,
+      reason: "coupon_not_valid",
+    });
+    const before = shopTables();
+    expect(
+      await confirmReserve(
+        ctx,
+        how,
+        { pricedAs: "draft", ...shown, couponOff: false },
+        send,
+      ),
+    ).toEqual({
+      sent: false,
+      answer: { ok: false, reason: "coupon_not_valid" },
+    });
+    expect(shopTables()).toBe(before);
+    expect([statusOf(orderId), liveUses(orderId)]).toEqual(["draft", ""]);
+  }
+
+  for (const how of hows)
+    for (const t of twins) {
+      // A list price can't be ฿0 (product_pricing_price_amount_check; a
+      // vehicle can't be "free"): the bike is typed at ฿0 by staff. The draft
+      // is saved at ฿0 with the coupon recorded at ฿50, and takes nothing.
+      it(`${how}: one bike at ฿300 a day, 2 days, typed at ฿0, the draft's own ฿50 coupon: coupon_not_valid, nothing sent${t.label}`, async () => {
+        await returningAt(10);
+        const [bike, coupon] = await Promise.all([ownBike(), saveCoupon(50)]);
+        const o = await made({
+          start: day(t.d),
+          end: day(t.d + 2),
+          status: "draft",
+          products: [bike],
+          coupon,
+          typed: { line: 0, baht: 0 },
+        });
+        expect([orderTotal(o.orderId), couponOn(o.orderId)]).toEqual([0, kept(coupon, 50)]);
+        await notValid(o.orderId, how, { total: 0, was: 0 });
+      });
+
+      it(`${how}: returning 100%, one bike at ฿900 (3 days), the draft's own combinable ฿100 coupon: coupon_not_valid, nothing sent${t.label}`, async () => {
+        await returningAt(10);
+        const [bike, coupon] = await Promise.all([
+          ownBike(),
+          saveCoupon(100, { combinable: true }),
+        ]);
+        const o = await draftThenReturning({
+          d: t.d,
+          days: 3,
+          products: [bike],
+          coupon,
+          total: 800,
+        });
+        await returningAt(100);
+        try {
+          await notValid(o.orderId, how, { total: 0, was: thb(800) });
+        } finally {
+          await returningAt(10);
+        }
+      });
+    }
+});
+
+describe("today's prices at Reserve and Hold (Q1)", () => {
+  for (const how of hows)
+    for (const t of twins) {
+      it(`${how}: one bike at ฿300 a day, 2 days, no coupon, saved at ฿600; the bike then ฿350 a day: ฿700 shown and saved${t.label}`, async () => {
+        await returningAt(10);
+        const bike = await ownBike();
+        const o = await made({
+          start: day(t.d),
+          end: day(t.d + 2),
+          status: "draft",
+          products: [bike],
+        });
+        expect(orderTotal(o.orderId)).toBe(thb(600));
+        await priceBike(bike, 350);
+        expect(await booked(o.orderId, how)).toEqual(
+          saved(how, thb(700), "none", false),
+        );
+      });
+
+      it(`${how}: a 10% coupon, saved at ฿540; the bike then ฿350 a day: the coupon ฿70, ฿630 shown and saved, its use and coupon_amount ฿70${t.label}`, async () => {
+        await returningAt(10);
+        const [bike, coupon] = await Promise.all([
+          ownBike(),
+          percentCoupon(10),
+        ]);
+        const o = await made({
+          start: day(t.d),
+          end: day(t.d + 2),
+          status: "draft",
+          products: [bike],
+          coupon,
+        });
+        expect([orderTotal(o.orderId), couponOn(o.orderId)]).toEqual([
+          thb(540),
+          kept(coupon, 60),
+        ]);
+        await priceBike(bike, 350);
+        expect(await booked(o.orderId, how)).toEqual(
+          saved(how, thb(630), kept(coupon, 70), false),
+        );
+        expect(liveUses(o.orderId)).toBe(String(thb(70)));
+      });
+    }
+});
+
 // ------------------------------------------------------------------ the request
 
 /**
@@ -606,6 +772,49 @@ describe("hold_order() and reserve_order(): the new keys, each only as the app s
       const before = written(o.orderId);
       expect(await raised(`${how}_order`, { p_order_id: o.orderId, p_request: request })).toBe("invalid_request");
       expect(written(o.orderId)).toBe(before);
+    });
+
+  for (const how of hows)
+    it(`${how}: priced as a draft, neither "coupon" nor "coupon_off", on an order with a coupon: invalid_request, nothing written`, async () => {
+      await returningAt(10);
+      const [bike, coupon] = await Promise.all([ownBike(), saveCoupon(100)]);
+      const o = await made({
+        start: day(1),
+        end: day(3),
+        status: "draft",
+        products: [bike],
+        coupon,
+      });
+      const r = await preview(o.orderId);
+      // The app sends the coupon it keeps; this request leaves it out.
+      expect(r.coupon).toEqual({
+        coupon_id: coupon.id,
+        amount: String(thb(100)),
+      });
+      const before = shopTables();
+      const uses = sqlValue(
+        `select count(*) from platform.coupon_redemptions where coupon_id = '${coupon.id}';`,
+      );
+      expect(
+        await raised(`${how}_order`, {
+          p_order_id: o.orderId,
+          p_request: {
+            replace: r.replace,
+            charges: r.charges,
+            priced_as: "draft",
+          },
+        }),
+      ).toBe("invalid_request");
+      expect(shopTables()).toBe(before);
+      expect(
+        sqlValue(
+          `select count(*) from platform.coupon_redemptions where coupon_id = '${coupon.id}';`,
+        ),
+      ).toBe(uses);
+      expect([statusOf(o.orderId), couponOn(o.orderId)]).toEqual([
+        "draft",
+        kept(coupon, 100),
+      ]);
     });
 
   for (const how of hows)
