@@ -812,6 +812,62 @@ describe("Cancel follows the same split; a draft's reused code drops the coupon 
 
 // ================================================================== item 2: status_changed first
 
+describe("a held or booked order's own coupon is the order's, never the code's new match (coordinator's fault 1 on PR 302)", () => {
+  // coupon_inputs() finds first the coupon the order holds a live use of,
+  // and a held or booked order holds its coupon's use: the code finds X,
+  // never Y. Without that ranking all six fail (cut-out on PR 302).
+  for (const t of twins) {
+    const s = slot();
+    it(`RU1: booked and paid ฿810 with X (฿90); X archived, Y saved with X's code for ฿50; a 4th day added: ฿1,110, ฿300 due, X kept at ฿90 (a pin that can't be red)${t.label}`, async () => {
+      const x = await coupon({ baht: 90 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: x });
+      await pay(o.orderId, thb(810));
+      await couponNow(x, { archived: true });
+      await coupon({ baht: 50, code: x.code });
+      expect(await move(o, day(s + t.d), day(s + t.d + 4))).toEqual(saved(thb(1110), kept(x, 90)));
+      expect(liveUses(o.orderId)).toBe(String(thb(90)));
+      expect(await money(o.orderId)).toEqual(due(300));
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`RU2: held, two bikes ฿1,710 with X; X archived, Y saved with X's code for ฿50; one cancelled: ฿810 with X (a pin that can't be red)${t.label}`, async () => {
+      const x = await coupon({ baht: 90 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "held", coupon: x, bikes: 2 });
+      expect(orderTotal(o.orderId)).toBe(thb(1710));
+      await couponNow(x, { archived: true });
+      await coupon({ baht: 50, code: x.code });
+      expect(await cancelAt(o, o.rentalIds[1])).toBe("saved");
+      expect([orderTotal(o.orderId), couponOn(o.orderId), liveUses(o.orderId)]).toEqual([
+        thb(810),
+        kept(x, 90),
+        String(thb(90)),
+      ]);
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`RU3: booked and paid ฿810 with X (3-day minimum); X archived, Y saved with X's code; made 2 days: X comes off on its own terms, ฿600, ฿210 credit, Y untouched (a pin that can't be red)${t.label}`, async () => {
+      const x = await coupon({ baht: 90, minDays: 3 });
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: x });
+      await pay(o.orderId, thb(810));
+      await couponNow(x, { archived: true });
+      const y = await coupon({ baht: 50, code: x.code });
+      const shown = await shownAt(o, datesOf(o, day(s + t.d), day(s + t.d + 2)));
+      expect([shown.was, shown.total, shownOf(shown).couponDropped]).toEqual([thb(810), thb(600), true]);
+      expect(await move(o, day(s + t.d), day(s + t.d + 2))).toEqual(saved(thb(600), "none"));
+      expect(liveUses(o.orderId)).toBe("");
+      expect(
+        sqlValue(
+          `select count(*) from platform.coupon_redemptions where booking_id = '${o.orderId}' and coupon_id = '${x.id}' and released_at is not null;`,
+        ),
+      ).toBe("1");
+      expect(sqlValue(`select count(*) from platform.coupon_redemptions where coupon_id = '${y.id}';`)).toBe("0");
+      expect(await money(o.orderId)).toEqual(credit(210));
+    });
+  }
+});
+
 describe("status_changed is answered before the re-price's own refusal (item 2, answer 4)", () => {
   for (const t of twins) {
     const s = slot();
@@ -1050,6 +1106,43 @@ describe("change_rental_dates(): coupon_kept_as_booked and coupon_dropped", () =
       expect((await view(o.orderId)).order.coupon_amount).toBeNull();
       expect(liveUses(o.orderId)).toBe("");
       expect(await money(o.orderId)).toEqual(due(90));
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`R12: a booked order with no coupon, coupon_kept_as_booked or coupon_dropped sent alone: invalid_request, nothing written (a pin that can't be red)${t.label}`, async () => {
+      const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked" });
+      const shown = await shownAt(o, datesOf(o, day(s + t.d + 1), day(s + t.d + 4)));
+      expect(shown.couponAmount).toBeUndefined();
+      const request = (extra: Record<string, unknown>) => ({
+        p_order_id: o.orderId,
+        p_request: {
+          rentals: o.rentalIds.map((id) => ({
+            rental_id: id,
+            starts_at: day(s + t.d + 1).toISOString(),
+            ends_at: day(s + t.d + 4).toISOString(),
+          })),
+          replace: shown.replace,
+          charges: shown.charges,
+          priced_as: shown.pricedAs,
+          ...extra,
+        },
+      });
+      // An order with no coupon takes no "coupon_amount" key at all, and
+      // each key needs one (kept: an amount; dropped: null): the check
+      // "sent exactly when the order has a coupon" refuses all four.
+      // Without it the first saves (cut-out on PR 302). The request is
+      // valid without the keys (checked last, so it saves).
+      const b = before(o.orderId);
+      for (const extra of [
+        { coupon_kept_as_booked: true },
+        { coupon_dropped: true },
+        { coupon_kept_as_booked: true, coupon_amount: String(thb(90)) },
+        { coupon_dropped: true, coupon_amount: null },
+      ])
+        expect(await callRaw("change_rental_dates", request(extra)), JSON.stringify(extra)).toBe(INVALID);
+      b.same();
+      expect(await callRaw("change_rental_dates", request({}))).toBe("saved");
     });
   }
   {
