@@ -1000,7 +1000,7 @@ What this changes: stage 2 rewrites **27 function bodies (24 of them `security d
 | Function | What it takes from the caller | In Mark's 1 Dec wording? |
 | --- | --- | --- |
 | `create_order` | `charges`, `coupon.amount` | Yes |
-| `hold_order`, `reserve_order` | `coupon.amount` only (no charges today: they take the draft's charges) | Yes ("with charges"); today the amount they take is the coupon's |
+| `hold_order`, `reserve_order` | `charges` (a draft priced again, `replace`) and `coupon.amount` (issue 119, migration `20270101000500`: the order page sends them on every Reserve and Hold of a draft; without them, as release's app calls them, they take the draft's saved charges) | Yes ("with charges") |
 | `save_order` | `charges` (re-priced, `replace`) | Yes |
 | `add_to_order` | `charges` | Yes |
 | `change_rental_dates` | `charges` | Yes |

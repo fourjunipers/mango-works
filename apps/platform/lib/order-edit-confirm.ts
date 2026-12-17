@@ -163,8 +163,11 @@ export type ShownReserve = ShownTotals & { couponOff: boolean };
  * with the charges, the charges they replace, "priced_as": "draft", and the
  * order's coupon with what it takes now or "coupon_off" (on every Reserve
  * and Hold, Q5: the database checks the status and the charges again under
- * the order's row). The draft's own coupon refused by its own rules is
- * repriceBooking()'s coupon_not_valid, nothing sent (Q4).
+ * the order's row). The draft's own coupon refused by its own rules, or
+ * taking nothing today, is repriceBooking()'s coupon_not_valid, nothing
+ * sent (Q4; Fable's review of PR 292). With a coupon on the order the
+ * request carries exactly one of "coupon" and "coupon_off"; the database
+ * refuses neither (invalid_request).
  */
 export async function confirmReserve(
   ctx: ChangeContext,

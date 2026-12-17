@@ -3412,6 +3412,14 @@ export async function repriceBooking(
     ownCoupon &&
     outcome?.applied === false &&
     outcome.because === "returning_discount_is_better";
+  // Reserve or Hold (Fable's review of PR 292; Mark, 17 Dec 2026): the
+  // draft's own coupon not applied today for any other reason (it takes
+  // nothing, or its own rules refuse it) is coupon_not_valid, with nothing
+  // sent, as on a change of dates: staff take it off, then reserve. So a
+  // reprice of an order with a coupon always sends exactly one of "coupon"
+  // (what it takes now) or "coupon_off".
+  if (change.reserve && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
+    return { ok: false, reason: "coupon_not_valid" };
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
   let charges: Repriced["charges"];
   let replace: Repriced["replace"];

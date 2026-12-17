@@ -35,6 +35,16 @@
 --     the functions already take; it is checked again under its row as
 --     before (coupon_not_valid, coupon_used_up) and its use written with
 --     the order.
+--   * The explicit-key rule (Fable's review of PR 292; Mark, 17 Dec 2026):
+--     with "priced_as", an order with a recorded coupon must be sent
+--     exactly one of "coupon" (what it takes now) or "coupon_off"; neither
+--     is invalid_request, with nothing written, and the recorded coupon is
+--     never taken again at the amount it was saved at. Checked before the
+--     locks from the order as read then, and under the order's row, which
+--     is the check that counts. The app answers coupon_not_valid, nothing
+--     sent, when the draft's own coupon is not applied for any reason but
+--     a bigger returning-customer discount (it takes nothing today, or its
+--     own rules refuse it).
 -- Anything else is invalid_request, before any lock, with nothing written.
 -- Without the keys each function is exactly as before: release's app
 -- sends none, and the draft's saved charges and coupon are reserved or
@@ -663,6 +673,12 @@ begin
   -- was saved as a draft or held (read again under the order's row).
   v_coupon_sent := v_coupon_id is not null;
   if v_existing and not v_coupon_sent and not v_add and not v_coupon_off then
+    -- Issue 119, the explicit-key rule: a draft priced again whose order
+    -- has a coupon says what becomes of it ("coupon" or "coupon_off").
+    -- Checked again under the order's row.
+    if v_reprice and v_found.coupon_id is not null then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
     -- (Nested: v_found is only set for an order there is.)
     if v_found.coupon_id is not null and v_found.coupon_amount is not null then
       v_coupon_id := v_found.coupon_id;
@@ -1011,6 +1027,12 @@ begin
             end if;
             v_coupon_id := null;
             v_coupon_amount := null;
+          elsif v_reprice and v_recorded.coupon_id is not null then
+            -- Issue 119, the explicit-key rule, under the row (the check
+            -- that counts): priced again with neither "coupon" nor
+            -- "coupon_off" on an order with a coupon. Raised, so nothing
+            -- this call did stays.
+            raise exception 'invalid_request' using errcode = '22023';
           elsif v_recorded.coupon_id is not null and v_recorded.coupon_amount is not null then
             v_coupon_id := v_recorded.coupon_id;
             v_coupon_amount := v_recorded.coupon_amount;
