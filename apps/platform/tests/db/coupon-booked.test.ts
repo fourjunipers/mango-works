@@ -29,7 +29,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { changeContext, repriceBooking, type ChangeContext, type Repriced } from "@/lib/order-changes";
+import { additionFor, changeContext, repriceBooking, type ChangeContext, type Repriced } from "@/lib/order-changes";
 import { confirmCoupon, confirmDates, confirmReserve, type ConfirmSend } from "@/lib/order-edit-confirm";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type TestTenant } from "./helpers";
@@ -864,6 +864,129 @@ describe("a held or booked order's own coupon is the order's, never the code's n
       ).toBe("1");
       expect(sqlValue(`select count(*) from platform.coupon_redemptions where coupon_id = '${y.id}';`)).toBe("0");
       expect(await money(o.orderId)).toEqual(credit(210));
+    });
+  }
+});
+
+describe("a change of dates on an added rental judges the coupon only with the booking charge (Fable's review of PR 302)", () => {
+  /** Booked A for 3 days with coupon `c`, then B (a bike of its own) added for the same 3 days. */
+  async function withAddition(s: number, c: Coupon) {
+    const o = await made({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+    const b = await ownBike();
+    const ctx = await ctxOf(o.orderId);
+    const built = await additionFor(ctx, shop.locationId, [{ productId: b, quantity: 1, start: day(s), end: day(s + 3) }]);
+    if (!built.ok) throw new Error(`addition: ${JSON.stringify(built)}`);
+    expect(built.total, "B's addition").toBe(thb(900));
+    expect(
+      await call("add_to_order", { p_order_id: o.orderId, p_request: { lines: built.lines, charges: [built.charge] } }),
+    ).toMatchObject({ ok: true });
+    const rentalIds = sqlValue(
+      `select string_agg(id::text, ',' order by position) from platform.rentals where order_id = '${o.orderId}';`,
+    ).split(",");
+    expect(rentalIds).toHaveLength(2);
+    expect(orderTotal(o.orderId)).toBe(thb(1710));
+    return { o: { ...o, rentalIds }, a: rentalIds[0], b: rentalIds[1] };
+  }
+  /** Preview, then a Confirm as the dialog would send it: neither may send anything. */
+  async function refusedDates(o: Made, rentalId: string, start: Date, end: Date) {
+    const dates: Dates = new Map([[rentalId, { start, end }]]);
+    const preview = await repriceBooking(await ctxOf(o.orderId), { dates, priceChoice: new Map() });
+    const sent: string[] = [];
+    const spy: ConfirmSend = async (fn, args) => {
+      sent.push(`${fn} ${JSON.stringify(args)}`);
+      return send(fn, args);
+    };
+    const confirmed = await confirmDates(
+      await ctxOf(o.orderId),
+      dates,
+      new Map(),
+      { pricedAs: "booked", total: thb(1710), was: thb(1710), couponOff: false, couponDropped: false },
+      spy,
+    );
+    return {
+      preview: preview.ok ? `priced ${JSON.stringify({ ...preview.repriced, charges: undefined, replace: undefined })}` : preview.reason,
+      confirm: confirmed.sent ? `sent ${JSON.stringify(confirmed.answer)}` : (confirmed.answer as { reason?: string }).reason,
+      sent,
+    };
+  }
+  const notValid = { preview: "coupon_not_valid", confirm: "coupon_not_valid", sent: [] };
+
+  for (const t of twins) {
+    const s = slot();
+    it(`AD1: booked A ฿810 (a ฿90 coupon for A only), B added ฿900; B moved a day: coupon_not_valid, nothing sent, the coupon and its use as they were${t.label}`, async () => {
+      const a = await ownBike();
+      const c = await coupon({ baht: 90, products: [a] });
+      const o0 = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c, products: [a] });
+      const bike = await ownBike();
+      const built = await additionFor(await ctxOf(o0.orderId), shop.locationId, [
+        { productId: bike, quantity: 1, start: day(s + t.d), end: day(s + t.d + 3) },
+      ]);
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.total).toBe(thb(900));
+      expect(
+        await call("add_to_order", { p_order_id: o0.orderId, p_request: { lines: built.lines, charges: [built.charge] } }),
+      ).toMatchObject({ ok: true });
+      const b = sqlValue(`select id from platform.rentals where order_id = '${o0.orderId}' and product_id = '${bike}';`);
+      expect(orderTotal(o0.orderId)).toBe(thb(1710));
+      const w = before(o0.orderId);
+      expect(await refusedDates(o0, b, day(s + t.d + 1), day(s + t.d + 4))).toEqual(notValid);
+      w.same();
+      expect([couponOn(o0.orderId), liveUses(o0.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`AD2: booked A ฿810 (a ฿90 coupon for 3 days or more), B added ฿900; B made 2 days: coupon_not_valid, nothing sent, the coupon and its use as they were${t.label}`, async () => {
+      const c = await coupon({ baht: 90, minDays: 3 });
+      const { o, b } = await withAddition(s + t.d, c);
+      const w = before(o.orderId);
+      expect(await refusedDates(o, b, day(s + t.d), day(s + t.d + 2))).toEqual(notValid);
+      w.same();
+      expect([couponOn(o.orderId), liveUses(o.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`AD3: the AD2 order paid ฿1,710, A made 2 days: the coupon comes off judged on A: A ฿600, B ฿900, ฿1,500, ฿210 credit, the use given back (a pin: green on this PR before the fix)${t.label}`, async () => {
+      const c = await coupon({ baht: 90, minDays: 3 });
+      const { o, a } = await withAddition(s + t.d, c);
+      await pay(o.orderId, thb(1710));
+      const dates: Dates = new Map([[a, { start: day(s + t.d), end: day(s + t.d + 2) }]]);
+      const shown = await shownAt(o, dates);
+      expect([shown.was, shown.total, shownOf(shown).couponDropped]).toEqual([thb(810), thb(600), true]);
+      const confirmed = await confirmDates(await ctxOf(o.orderId), dates, new Map(), shownOf(shown), send);
+      expect(confirmed).toMatchObject({ sent: true, answer: { ok: true } });
+      expect([orderTotal(o.orderId), couponOn(o.orderId), liveUses(o.orderId)]).toEqual([thb(1500), "none", ""]);
+      expect(
+        sqlValue(
+          `select string_agg(total::text, ',' order by kind) from platform.order_charges where order_id = '${o.orderId}' and status = 'open' and kind = 'addition';`,
+        ),
+      ).toBe(String(thb(900)));
+      expect(await money(o.orderId)).toEqual(credit(210));
+    });
+  }
+  for (const t of twins) {
+    const s = slot();
+    it(`AD4: the AD1 order with the coupon switched off by the shop, B moved a day: coupon_not_valid as main answers, no coupon_kept_as_booked sent${t.label}`, async () => {
+      const a = await ownBike();
+      const c = await coupon({ baht: 90, products: [a] });
+      const o0 = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c, products: [a] });
+      const bike = await ownBike();
+      const built = await additionFor(await ctxOf(o0.orderId), shop.locationId, [
+        { productId: bike, quantity: 1, start: day(s + t.d), end: day(s + t.d + 3) },
+      ]);
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(
+        await call("add_to_order", { p_order_id: o0.orderId, p_request: { lines: built.lines, charges: [built.charge] } }),
+      ).toMatchObject({ ok: true });
+      const b = sqlValue(`select id from platform.rentals where order_id = '${o0.orderId}' and product_id = '${bike}';`);
+      await shopChange(c, "switched off");
+      const w = before(o0.orderId);
+      const answer = await refusedDates(o0, b, day(s + t.d + 1), day(s + t.d + 4));
+      expect(answer.sent.join("\n")).not.toContain("coupon_kept_as_booked");
+      expect(answer).toEqual(notValid);
+      w.same();
+      expect([couponOn(o0.orderId), liveUses(o0.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
     });
   }
 });
