@@ -193,13 +193,22 @@ export function differencesOf(
   /** The order's charge rules (orders.charge_rules), at the top of each difference. */
   chargeRules: StoredChargeRules,
 ): SentCharge[] {
-  // A quote priced by other rules than the order's is never sent beside it.
-  const quoted = next?.snapshot;
-  if (
-    quoted !== null && typeof quoted === "object" && !Array.isArray(quoted) &&
-    quoted.charge_rules !== undefined && !sameStoredRules(quoted.charge_rules, chargeRules)
-  )
-    throw new RangeError("The quote was priced by other charge rules than the order's");
+  // The quote must prove it was priced by the order's rules: the rules at
+  // the top of each difference come from the caller, and store_charges()
+  // reads only those, so it cannot see the quote's (issue 264 item 1; Mark,
+  // 17 Dec 2026). A quote with none is refused before anything is worked
+  // out, even when the difference would be ฿0; one with other rules too.
+  // With no quote (`next` null) there is nothing to check.
+  if (next !== null) {
+    const quoted = next.snapshot;
+    if (
+      quoted === null || typeof quoted !== "object" || Array.isArray(quoted) ||
+      quoted.charge_rules === undefined
+    )
+      throw new RangeError("The quote carries no charge rules: it cannot be sent beside the order's");
+    if (!sameStoredRules(quoted.charge_rules, chargeRules))
+      throw new RangeError("The quote was priced by other charge rules than the order's");
+  }
   const empty: SentCharge = {
     kind: "difference",
     priced_at: pricedAt,

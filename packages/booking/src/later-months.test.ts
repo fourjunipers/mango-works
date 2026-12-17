@@ -85,7 +85,8 @@ const month = (
     tax_total: "0",
     deposit: "0",
     rate_groups: [],
-    snapshot: { quote: "next" },
+    // The order's rules, as every quote snapshotQuote() makes carries them (issue 264).
+    snapshot: { quote: "next", charge_rules: ORDER_RULES },
     lines: amounts.map((a) => ({
       rental: rentalIndex(a.rental),
       kind: "period",
