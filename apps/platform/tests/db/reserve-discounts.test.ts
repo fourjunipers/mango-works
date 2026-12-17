@@ -83,8 +83,8 @@ const staff = () => shop.members.staff.db;
 const owner = () => shop.members.owner.db;
 type Answer = { ok: boolean; reason?: string } & Record<string, unknown>;
 
-async function call(fn: string, args: Record<string, unknown>): Promise<Answer> {
-  const { data, error } = await staff().rpc(fn as never, { p_tenant_id: shop.id, ...args } as never);
+async function call(fn: string, args: Record<string, unknown>, db = staff()): Promise<Answer> {
+  const { data, error } = await db.rpc(fn as never, { p_tenant_id: shop.id, ...args } as never);
   if (error) throw new Error(`${fn}: ${error.code} ${error.message}`);
   return data as unknown as Answer;
 }
@@ -434,7 +434,8 @@ describe("a paid draft (booked, paid, then unreserved)", () => {
         expect(orderTotal(o.orderId)).toBe(thb(540));
         await pay(o.orderId, thb(540));
         expect(
-          await call("revert_return", { p_order_id: past.orderId, p_rental_id: past.rentalId }),
+          // Reverting a return is an owner's or a manager's.
+          await call("revert_return", { p_order_id: past.orderId, p_rental_id: past.rentalId }, owner()),
         ).toMatchObject({ ok: true });
         expect(await call("unreserve_order", { p_order_id: o.orderId })).toMatchObject({ ok: true });
         expect(await booked(o.orderId, how)).toEqual(saved(how, thb(600), "none", false));
@@ -603,18 +604,34 @@ describe("hold_order() and reserve_order(): the new keys, each only as the app s
     });
 
   for (const how of hows)
-    it(`${how}: priced as a draft, the order a hold that has run out: status_changed, nothing but the settlement written`, async () => {
+    it(`${how}: priced as a draft, the order a hold that has run out: status_changed, nothing written`, async () => {
       const { o, request } = await requestFor();
       expect(await call("hold_order", { p_order_id: o.orderId })).toMatchObject({ ok: true });
       sql(`update platform.orders set hold_expires_at = now() - interval '1 minute' where id = '${o.orderId}';`);
+      const before = written(o.orderId);
       expect(await call(`${how}_order`, { p_order_id: o.orderId, p_request: request })).toEqual({
         ok: false,
         reason: "status_changed",
         line: null,
       });
-      // The run-out hold is settled (kept whatever the call answers); the
-      // charges and the coupon are as they were.
-      expect([statusOf(o.orderId), orderTotal(o.orderId)]).toEqual(["draft", thb(550)]);
+      // Answered before any lock: the run-out hold is left for the next
+      // order function to settle; the charges and the coupon as they were.
+      expect(written(o.orderId)).toBe(before);
+      expect([statusOf(o.orderId), orderTotal(o.orderId)]).toEqual(["new", thb(550)]);
+    });
+
+  for (const how of hows)
+    it(`${how}: priced as a draft, the order held meanwhile (another tab): status_changed, nothing written`, async () => {
+      const { o, request } = await requestFor();
+      expect(await call("hold_order", { p_order_id: o.orderId })).toMatchObject({ ok: true });
+      const before = written(o.orderId);
+      expect(await call(`${how}_order`, { p_order_id: o.orderId, p_request: request })).toEqual({
+        ok: false,
+        reason: "status_changed",
+        line: null,
+      });
+      expect(written(o.orderId)).toBe(before);
+      expect([statusOf(o.orderId), orderTotal(o.orderId)]).toEqual(["new", thb(550)]);
     });
 
   for (const how of hows)
