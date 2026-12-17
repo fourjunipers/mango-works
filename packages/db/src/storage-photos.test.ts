@@ -673,6 +673,26 @@ describe("the key in use must be the service role's (issue #284 B)", () => {
   const jwt = (payload: unknown, header = HEADER) =>
     `${header}.${b64url(payload)}.${SIG}`;
   const SERVICE_JWT = jwt({ iss: "supabase-demo", role: "service_role" });
+  /**
+   * A service-role JWT with its payload's last character changed in the
+   * bits no byte uses: it decodes to the same bytes, but isn't what they
+   * encode to.
+   */
+  function strayBits() {
+    const ALPHABET =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    // A payload whose length leaves unused bits in its last character.
+    const payload = [0, 1, 2, 3]
+      .map((n) => b64url({ role: "service_role", pad: "x".repeat(n) }))
+      .find((p) => p.length % 4 !== 0)!;
+    const last = ALPHABET.indexOf(payload.at(-1)!);
+    const stray = `${payload.slice(0, -1)}${ALPHABET[last ^ 1]}`;
+    expect(stray).not.toBe(payload);
+    expect(Buffer.from(stray, "base64url")).toEqual(
+      Buffer.from(payload, "base64url"),
+    );
+    return `${HEADER}.${stray}.${SIG}`;
+  }
   const path = `${SHOP}/${FILE}`;
 
   /** Stubs the key, and a fake Storage that takes that key as the service role's. */
@@ -720,6 +740,10 @@ describe("the key in use must be the service role's (issue #284 B)", () => {
     [
       "plain base64 (+ and /), not base64url",
       `${HEADER}.${b64url({ role: "service_role" })}.ab+c/d`,
+    ],
+    [
+      "a part not written as it encodes again (stray bits in its last character)",
+      strayBits(),
     ],
     ["white space after the key", `${SERVICE_JWT} `],
     ["a line break after the key", `${SERVICE_JWT}\n`],
