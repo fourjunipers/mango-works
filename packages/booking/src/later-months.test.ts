@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import type { StoredCharge, StoredLine } from "./order-edits";
 import {
   LaterMonthsRefused,
+  laterMonthsChange,
   laterMonthsOf,
   laterPeriodsOf,
   type RentalChargeRequest,
@@ -594,5 +595,36 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
       ),
       pairsFirst: 0,
     });
+  });
+});
+
+/**
+ * Issue 301 (Mark, 17 Dec 2026, Q2): the Swap dialog shows what the later
+ * months add or take off, signed: what laterMonthsOf() sends, less what the
+ * charges it voids billed (a charge with money is kept, its difference
+ * sent beside it). The figures as issue 265's: month 2 ฿9,000 (P2), month 3
+ * ฿4,500 (P3).
+ */
+describe("laterMonthsChange: what a swap's later months add, signed", () => {
+  const M3 = END;
+  const P2m = (allocated: number) => charge("P2", allocated, [line("a", "period", thb(9_000), M2, M3)]);
+  const P3m = (allocated: number) => charge("P3", allocated, [line("a", "period", thb(4_500), M3, M3END)]);
+  const m2 = (baht: number) => ({ start: M2, end: M3, next: month([{ rental: "a", amount: thb(baht) }], M2, M3) });
+  const m3 = (baht: number) => ({ start: M3, end: M3END, next: month([{ rental: "a", amount: thb(baht) }], M3, M3END) });
+
+  it("both months paid, month 2 dearer (+฿1,800), month 3 the same (a pair): +฿1,800", () => {
+    const stored = [P2m(thb(9_000)), P3m(thb(4_500))];
+    const built = build(stored, [m2(10_800), m3(4_500)]);
+    expect(laterMonthsChange(stored, built)).toBe(BigInt(thb(1_800)));
+  });
+
+  it("month 2 unpaid (voided, issued again at ฿10,800), month 3 cheaper (−฿900): ฿10,800 − ฿9,000 − ฿900 = +฿900", () => {
+    const stored = [P2m(0), P3m(thb(4_500))];
+    const built = build(stored, [m2(10_800), m3(3_600)]);
+    expect(built.replace).toEqual([
+      { charge_id: "P2", allocated: "0" },
+      { charge_id: "P3", allocated: String(thb(4_500)) },
+    ]);
+    expect(laterMonthsChange(stored, built)).toBe(BigInt(thb(900)));
   });
 });

@@ -233,13 +233,14 @@ function swapShownOf(shown: unknown): ShownSwap | null {
   if (!f) return null;
   const pricedAs = shownAsOf(f.pricedAs);
   if (!pricedAs || !isFigure(f.newCharged) || !isFigure(f.unusedCredit)) return null;
-  if (!isSigned(f.total) || !isFigure(f.laterMonths)) return null;
+  if (!isSigned(f.total) || !isFigure(f.laterMonths) || !isSigned(f.laterTotal)) return null;
   return {
     pricedAs,
     newCharged: f.newCharged,
     unusedCredit: f.unusedCredit,
     total: f.total,
     laterMonths: f.laterMonths,
+    laterTotal: f.laterTotal,
   };
 }
 

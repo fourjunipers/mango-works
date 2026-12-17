@@ -59,6 +59,7 @@ import {
   lateChargeOf,
   lateDifferenceOf,
   LaterMonthsRefused,
+  laterMonthsChange,
   laterMonthsOf,
   periodChargeOf,
   swapChargeOf,
@@ -1844,6 +1845,12 @@ export type SwapPreview = {
   total: number;
   /** The later months re-issued for the new bike (a long rental). */
   laterMonths: number;
+  /**
+   * What those later months add or take off, signed (issue 301, Mark, 17
+   * Dec 2026, Q2): the dialog shows it beside the swap charge, with their
+   * sum as the Total, and Confirm checks it (Q3). 0 with no later month.
+   */
+  laterTotal: number;
   depositDifference: number;
   /**
    * The new bike costs what the old one does for the rest of the rental:
@@ -2141,8 +2148,10 @@ export async function swapFor(
   // are priced plain over each billed period left, the rest of this one and
   // each later month, as continuations from the pickup (as the re-issued
   // months below are quoted), after seasons: a season on either bike over
-  // the days left makes the swap priced, both ways.
-  const restOver = (productId: string, start: Date, end: Date): bigint | null => {
+  // the days left makes the swap priced, both ways. Each period's list
+  // prices too: nothing left to charge (the last charged day) is no billed
+  // day left, judged on them (issue 301, Mark, 17 Dec 2026, Q1 a).
+  const restOver = (productId: string, start: Date, end: Date): { list: bigint; season: bigint } | null => {
     const q = priced({
       ...quoteInputFor(pricing, [
         {
@@ -2155,7 +2164,7 @@ export async function swapFor(
       ]),
       deposit: { shop: { mode: "none" as const } },
     });
-    return q.ok ? q.lines[0].seasonPrice : null;
+    return q.ok ? { list: q.lines[0].listPrice, season: q.lines[0].seasonPrice } : null;
   };
   const periodsLeft = [
     { start: at, end: periodEnd },
@@ -2164,12 +2173,13 @@ export async function swapFor(
     old: restOver(out.reservation.product_id, p.start, p.end),
     new: restOver(unit.product_id, p.start, p.end),
   }));
-  let kind: ReturnType<typeof swapKindOf> = periodsLeft.every((p) => p.old !== null && p.new !== null)
-    ? swapKindOf({
-        periods: periodsLeft as { old: bigint; new: bigint }[],
-        sameProduct: unit.product_id === out.reservation.product_id,
-      })
-    : "priced";
+  const pricedLeft = periodsLeft.flatMap((p) =>
+    p.old && p.new ? [{ old: p.old.season, new: p.new.season, oldList: p.old.list, newList: p.new.list }] : [],
+  );
+  let kind: ReturnType<typeof swapKindOf> =
+    pricedLeft.length === periodsLeft.length
+      ? swapKindOf({ periods: pricedLeft, sameProduct: unit.product_id === out.reservation.product_id })
+      : "priced";
   // The last charged day (issue 174): the usual options less "manual",
   // priced as any swap (฿0 now), so the swap charge records the option.
   // With nothing but "manual" offered there is no choice to make: the
@@ -2196,6 +2206,7 @@ export async function swapFor(
         newCharged: 0,
         total: 0,
         laterMonths: 0,
+        laterTotal: 0,
         depositDifference:
           Number(byProduct.get(unit.product_id)?.deposit ?? 0) -
           Number(byProduct.get(out.reservation.product_id)?.deposit ?? 0),
@@ -2754,6 +2765,7 @@ export async function swapFor(
       newCharged: Number(newCharged),
       total: Number(charge.total),
       laterMonths: months.length,
+      laterTotal: Number(laterMonthsChange(later, reissued)),
       depositDifference:
         deposit(unit.product_id) - deposit(out.reservation.product_id),
       ...lastDayPreview,

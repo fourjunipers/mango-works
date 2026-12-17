@@ -19,12 +19,21 @@ import { outFromNow, pricedAtOf, recorded, rentalAction, reprice } from "./clock
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
+// Both steps run, whatever the first threw, and every error is reported
+// (PR 304's review: a throw in finally hid the first).
 test.afterEach(async () => {
-  try {
-    await releaseMade();
-  } finally {
-    await retireOwned();
+  const errors: string[] = [];
+  for (const [what, run] of [
+    ["releaseMade()", releaseMade],
+    ["retireOwned()", retireOwned],
+  ] as const) {
+    try {
+      await run();
+    } catch (e) {
+      errors.push(`${what}: ${e instanceof Error ? e.message : JSON.stringify(e)}`);
+    }
   }
+  if (errors.length > 0) throw new Error(`teardown: ${errors.join("; ")}`);
 });
 
 /** The dialog stays open for this long before Confirm, so P and Confirm's own time differ plainly. */
