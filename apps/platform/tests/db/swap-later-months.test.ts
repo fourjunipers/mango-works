@@ -426,8 +426,8 @@ describe("issue 143: other rentals on the re-price's difference", () => {
 describe("a later month that prices the same: what store_charges() does with a ฿0 difference (a pin)", () => {
   // Found on the stack, 15 Dec 2026: store_charges() takes a difference of 0
   // only as a flag-only or waiver record (no lines), so a swap's later month
-  // that prices the same sends no charge (laterMonthsOf(), as before) and
-  // the swap answers later_periods_needed. Left for an issue (Mark).
+  // that prices the same sends no ฿0 difference: since issue 265 it sends
+  // the new bike's month and a difference taking back the old lines.
   it("store_charges() refuses a ฿0 difference that takes back a line and bills one of the same amount (invalid_charge, raised: nothing kept)", async () => {
     const old = await bikeAt(300);
     const start = minutes(-60);
@@ -468,6 +468,49 @@ describe("a later month that prices the same: what store_charges() does with a �
     );
     expect(run.failed).toMatch(/invalid_charge/);
     expect(Number(sqlValue(`select count(*) from platform.order_charges where order_id = '${o.orderId}' and kind = 'difference';`))).toBe(0);
+  });
+
+  it("store_charges() takes a ฿0 period charge with a ฿0 period line, due at its start (issue 265's ฿0 month; rolled back)", async () => {
+    const old = await bikeAt(300);
+    const start = minutes(-60);
+    const o = await book([{ product: old.id, start, end: new Date(start.getTime() + 45 * DAY) }]);
+    const [, m2, end] = monthsOf(o.rentalIds[0]);
+    const zero = {
+      kind: "period",
+      priced_at: new Date().toISOString(),
+      due_at: m2,
+      total: "0",
+      tax_total: "0",
+      deposit: "0",
+      rate_groups: [],
+      snapshot: { non_taxable: "0", totals: { total: "0", vat: "0" }, deposit: { amount: "0" } },
+      lines: [
+        {
+          rental: 0,
+          kind: "period",
+          product_id: old.id,
+          product_type: "vehicle",
+          period_start: m2,
+          period_end: end,
+          quantity: 1,
+          amount: "0",
+          tax_rate_bp: null,
+          tax_inclusive: true,
+          tax_amount: "0",
+          deposit: "0",
+        },
+      ],
+    };
+    const run = sql(
+      [
+        "begin;",
+        `select platform_private.store_charges('${shop.id}', '${o.orderId}', 'THB', '${JSON.stringify([zero])}'::jsonb, platform_private.order_rental_ids('${shop.id}', '${o.orderId}'), 1, true, array['period', 'difference']);`,
+        `select 'N:' || count(*) from platform.order_charges where order_id = '${o.orderId}' and kind = 'period' and total = 0;`,
+        "rollback;",
+      ].join("\n"),
+    );
+    expect(run.failed).toBe("");
+    expect(run.out).toContain("N:1");
   });
 });
 
@@ -511,7 +554,22 @@ type Window = { rental: string; from: string; to: string };
  * a transaction rolled back: its answer, how many charges it wrote, and what
  * each window bills just before the rollback.
  */
-function againstPrior(orderId: string, rentalId: string, request: unknown, windows: Record<string, Window>) {
+function againstPrior(
+  orderId: string,
+  rentalId: string,
+  request: unknown,
+  windows: Record<string, Window>,
+  /** With it: the rental's period lines still billed from then (issue 265), as billedPeriodLines() reads them. */
+  linesFrom?: string,
+  /**
+   * Send the request as the app built it. Without it, "pairs_first" (issue
+   * 265) is left out: 20261213000100 does not list the key and refuses it
+   * (invalid_request, raised) as it refuses any key it does not list; the
+   * rest of the request is what these cases test.
+   */
+  asSent = false,
+) {
+  const sent = asSent ? request : { ...(request as Record<string, unknown>), pairs_first: undefined };
   const billedIn = (w: Window) =>
     `(select coalesce(sum(l.amount), 0) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.rental_id = '${w.rental}' and c.status <> 'void' and l.period_start >= '${w.from}' and l.period_start < '${w.to}')`;
   const counted = `(select count(*) from platform.order_charges where order_id = '${orderId}')`;
@@ -522,12 +580,16 @@ function againstPrior(orderId: string, rentalId: string, request: unknown, windo
       priorFunction(),
       `create temporary table before_143 on commit drop as select ${counted} as n;`,
       `select set_config('request.jwt.claims', '${claims}', true);`,
-      `create temporary table answer_143 on commit drop as select platform.swap_rental_unit_before_143('${shop.id}', '${orderId}', '${rentalId}', $req$${JSON.stringify(request)}$req$::jsonb) as a;`,
+      `create temporary table answer_143 on commit drop as select platform.swap_rental_unit_before_143('${shop.id}', '${orderId}', '${rentalId}', $req$${JSON.stringify(sent)}$req$::jsonb) as a;`,
       `select json_build_object('answer', (select a from answer_143), 'written', ${counted} - (select n from before_143), 'swap', (select coalesce(sum(total), 0) from platform.order_charges where order_id = '${orderId}' and kind = 'swap' and status <> 'void'), 'billed', json_build_object(${Object.entries(
         windows,
       )
         .map(([k, w]) => `'${k}', ${billedIn(w)}`)
-        .join(", ")}));`,
+        .join(", ")}), 'lines', ${
+        linesFrom
+          ? `(select coalesce(json_agg(json_build_object('product_id', l.product_id, 'amount', l.amount) order by l.period_start), '[]') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.rental_id = '${rentalId}' and l.kind = 'period' and l.closed_at is null and c.status <> 'void' and l.period_start >= '${linesFrom}' and not platform_private.line_taken_back(l.id))`
+          : "'[]'::json"
+      });`,
       "rollback;",
     ].join("\n"),
   );
@@ -535,7 +597,13 @@ function againstPrior(orderId: string, rentalId: string, request: unknown, windo
   return {
     failed: run.failed,
     result: last
-      ? (JSON.parse(last) as { answer: { ok: boolean; reason?: string }; written: number; swap: number; billed: Record<string, number> })
+      ? (JSON.parse(last) as {
+          answer: { ok: boolean; reason?: string };
+          written: number;
+          swap: number;
+          billed: Record<string, number>;
+          lines: { product_id: string; amount: number }[];
+        })
       : null,
   };
 }
@@ -709,6 +777,79 @@ describe("the reverse mix: the new app's request against 20261213000100's swap_r
     expect(failed).toBe("");
     expect(result?.answer).toEqual({ ok: false, reason: "charges_changed" });
     expect(result?.written).toBe(0);
+    untouched(o.orderId, before);
+  });
+});
+
+// Issue 265: the new app's mixed request (a later month that prices the
+// same, sent as its period charge and a take-back) against staging's
+// function. Confirm always sends priced_at, which 20261213000100 does not
+// know: refused, nothing written. Without it (the shape alone), it bills
+// right, with a line of the new bike in the month that prices the same.
+
+const BANGKOK = 7 * 3_600_000;
+const dateIn = (at: string | Date, days = 0) =>
+  new Date(new Date(at).getTime() + BANGKOK + days * DAY).toISOString().slice(0, 10);
+
+async function seasonOn(productId: string, bp: number, from: string, to: string) {
+  const { error } = await shop.members.owner.db.rpc("save_price_rule", {
+    p_tenant_id: shop.id,
+    p_rule: { name: name("Season"), starts_on: from, ends_on: to, repeats_yearly: false, adjust_bp: bp, product_ids: [productId] } as never,
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** 75 days at ฿300, paid, picked up 10 days ago; the new bike ฿375, −20% over month 3 (฿300: the same). */
+async function sameMonth3() {
+  const old = await bikeAt(300);
+  const fresh = await bikeAt(375);
+  const start = minutes(-60 - 10 * 24 * 60);
+  const o = await book([{ product: old.id, start, end: new Date(start.getTime() + 75 * DAY) }]);
+  const rental = o.rentalIds[0];
+  const months = monthsOf(rental);
+  await seasonOn(fresh.id, -2000, dateIn(months[2]), dateIn(months[3], -1));
+  await payAll(o.orderId);
+  await pickUp(o.orderId);
+  return { o, rental, fresh, months };
+}
+
+describe("the reverse mix, issue 265: month 2 dearer, month 3 the same, against 20261213000100's swap_rental_unit()", () => {
+  it("without priced_at and \"pairs_first\" (the shape alone): bills right, month 3 the new bike's own line", async () => {
+    const { o, rental, fresh, months } = await sameMonth3();
+    const [, m2, m3, end] = months;
+    const before = live(o.orderId);
+    const shape = { ...((await newRequest(o.orderId, rental, fresh.units[0])) as Record<string, unknown>) };
+    delete shape.pairs_first;
+    const { failed, result } = againstPrior(
+      o.orderId,
+      rental,
+      shape,
+      { m2: { rental, from: m2, to: m3 }, m3: { rental, from: m3, to: end } },
+      m3,
+    );
+    expect(failed).toBe("");
+    expect(result?.answer, JSON.stringify(result)).toMatchObject({ ok: true });
+    expect(result?.billed).toEqual({ m2: thb(375) * daysBetween(m2, m3), m3: thb(300) * daysBetween(m3, end) });
+    expect(result?.lines).toEqual([{ product_id: fresh.id, amount: thb(300) * daysBetween(m3, end) }]);
+    untouched(o.orderId, before);
+  });
+
+  it("as the app builds it, with \"pairs_first\" (a key 20261213000100 does not know): refused (invalid_request, raised), nothing written", async () => {
+    const { o, rental, fresh } = await sameMonth3();
+    const before = live(o.orderId);
+    const request = (await newRequest(o.orderId, rental, fresh.units[0])) as Record<string, unknown>;
+    const { failed } = againstPrior(o.orderId, rental, request, {}, undefined, true);
+    if ("pairs_first" in request) expect(failed).toMatch(/invalid_request/);
+    else expect(failed).toBe("");
+    untouched(o.orderId, before);
+  });
+
+  it("with priced_at, as Confirm sends it: refused (invalid_request, raised), nothing written", async () => {
+    const { o, rental, fresh } = await sameMonth3();
+    const before = live(o.orderId);
+    const request = { ...(await newRequest(o.orderId, rental, fresh.units[0])), priced_at: new Date().toISOString() };
+    const { failed } = againstPrior(o.orderId, rental, request, {});
+    expect(failed).toMatch(/invalid_request/);
     untouched(o.orderId, before);
   });
 });
