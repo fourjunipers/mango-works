@@ -19,7 +19,8 @@ export type StackSkip = {
 /**
  * Mark, 16 Dec 2026: only photo-delete.test.ts's cases that call Storage
  * skip: the ten of issue #157, and the exact-name pin of issue #280 (point
- * 6), approved by name the same day.
+ * 6), approved by name the same day. Mark, 17 Dec 2026: the encoded-name
+ * pin of issue #284 (A), approved by name.
  */
 const STORAGE_REASON =
   "Uploads, lists or deletes files in Supabase Storage, which the new stack does not have (issue #157; Neon stage 6 moves the photos to R2).";
@@ -78,6 +79,11 @@ export const STACK_SKIPS: readonly StackSkip[] = [
   {
     file: "photo-delete.test.ts",
     test: "Storage, deletePhotoFolder() > empties one shop's folder, subfolders included, and leaves another's",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "photo-delete.test.ts",
+    test: "Storage, deletePhotoFolder() > info() finds a name with ? only by its encoded path",
     reason: STORAGE_REASON,
   },
 ];

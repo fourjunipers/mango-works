@@ -259,18 +259,73 @@ describe("an app's named list holds files only, and no runtime file", () => {
     ["a folder with no extension", "tests/db"],
     ["an absolute path", "/tests/db/helpers.ts"],
     ["not a string", 42 as unknown as string],
+    // Issue #284 E: each segment is plain letters, digits, ".", "_" and "-"
+    // only, so no glob of any kind, extglobs included, and never a Next.js
+    // [id] or (group) folder.
+    ["an extglob @(…)", "tests/@(db|x)/helpers.ts"],
+    ["an extglob +(…)", "tests/db/+(helpers).ts"],
+    ["a parenthesis", "tests/db/helpers(1).ts"],
+    ["a pipe", "tests/db/a|b.test.ts"],
+    ["a (group) folder", "app/(customer)/x.test.ts"],
+    ["an [id] folder", "app/x/[id]/x.test.ts"],
+    ["an @ in a folder's name", "tests/@db/helpers.ts"],
+    ["a + in a name", "tests/db/a+b.ts"],
+    ["a space", "tests/db/a b.ts"],
+    ["a #", "tests/db/#x.ts"],
+    ["a ~", "tests/db/~x.ts"],
+    ["a letter outside ASCII", "tests/db/\u00e9.ts"],
+    ["a backslash", "tests\\db\\helpers.ts"],
   ])("refuses %s (%s)", (_, entry) => {
     expect(() =>
       nextApp("marketplace", { serviceKeyAllowed: [entry] }),
     ).toThrow(/serviceKeyAllowed/);
   });
 
-  it("accepts the apps' own lists", () => {
-    expect(() =>
-      nextApp("platform", { serviceKeyAllowed: PLATFORM_ALLOWED }),
-    ).not.toThrow();
-    expect(() =>
-      nextApp("marketplace", { serviceKeyAllowed: MARKETPLACE_ALLOWED }),
-    ).not.toThrow();
-  });
+  // Issue #284 F: the apps' real lists, read from their own configs, are
+  // the reviewed lists in this file. A new entry in an app's list fails
+  // here until this file names it too, where review sees it. (An inline
+  // eslint-disable still works, as for every rule: review's part.)
+  it.each([
+    ["platform", PLATFORM_ALLOWED],
+    ["marketplace", MARKETPLACE_ALLOWED],
+  ] as const)(
+    "accepts the apps' own lists: %s's, read from its eslint.config.mjs, is the one reviewed here",
+    async (app, reviewed) => {
+      const blocks = (await appConfig(app)).filter(
+        (b) => b.name === SERVICE_KEY_BLOCK,
+      );
+      expect(blocks.map((b) => b.files)).toEqual([reviewed]);
+    },
+    60_000,
+  );
+
+  it.each(["platform", "marketplace"] as const)(
+    "nothing else in %s's config sets mango/service-role-key-only",
+    async (app) => {
+      const others = (await appConfig(app)).filter(
+        (b) => b.name !== SERVICE_KEY_BLOCK && b.rules && RULE in b.rules,
+      );
+      // Only the block that turns the rule on everywhere (signer.mjs).
+      expect(others.map((b) => b.rules?.[RULE])).toEqual(["error"]);
+    },
+    60_000,
+  );
 });
+
+/** The name nextApp() gives its `serviceKeyAllowed` block. */
+const SERVICE_KEY_BLOCK = "mango/service-key-allowed";
+
+type ConfigBlock = {
+  name?: string;
+  files?: unknown;
+  rules?: Record<string, unknown>;
+};
+
+/** An app's flat config, as its eslint.config.mjs exports it. */
+async function appConfig(app: "platform" | "marketplace") {
+  const url = new URL(
+    `../../../apps/${app}/eslint.config.mjs`,
+    import.meta.url,
+  );
+  return (await import(/* @vite-ignore */ url.href)).default as ConfigBlock[];
+}

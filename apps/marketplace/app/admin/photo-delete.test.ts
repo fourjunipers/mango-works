@@ -10,7 +10,14 @@ import { fakeDb, type FakeDb } from "@/tests/fake-db";
 import { requireAdmin } from "@/lib/auth/session";
 
 const SUPABASE_URL = "http://127.0.0.1:59999";
-const SERVICE_KEY = "test-service-key";
+/** A service-role key in Supabase's JWT form (issue #284 B), unsigned. */
+const SERVICE_KEY = [
+  { alg: "HS256", typ: "JWT" },
+  { iss: "supabase-demo", role: "service_role" },
+]
+  .map((o) => Buffer.from(JSON.stringify(o)).toString("base64url"))
+  .concat("c2lnbmF0dXJl")
+  .join(".");
 
 const SHOP = "11111111-1111-4111-8111-111111111111";
 const OTHER_SHOP = "22222222-2222-4222-8222-222222222222";
@@ -106,8 +113,8 @@ describe("saveCatalogEntry: a replaced stock photo", () => {
     storage.add("catalog-photos", old);
     setUp(entry());
     const { saveCatalogEntry } = await import("./actions");
-    // The entry's own update works (fake-db reads errors on selects only);
-    // the read of its stock photo fails.
+    // The read of the entry's stock photo fails. It comes before any write
+    // (issue #284 C), so nothing is saved and nothing deleted.
     db.readError.bike_catalog = { code: "57014", message: "timeout" };
     expect(
       await saveCatalogEntry(ENTRY, { status: "idle" }, catalogForm([next])),
@@ -141,6 +148,50 @@ describe("saveCatalogEntry: a replaced stock photo", () => {
     expect(db.log).toEqual([]);
     expect(db.tables.bike_catalog[0].stock_photo).toBe(old);
   });
+});
+
+describe("saveCatalogEntry: a refused stock photo saves nothing (issue #284 C)", () => {
+  const OTHER_ENTRY = "88888888-8888-4888-8888-888888888888";
+  const old = `${ENTRY}/${F1}`;
+  const next = `${ENTRY}/${F2}`;
+  // The entry as stored: every field differs from catalogForm()'s.
+  const stored = () => ({
+    id: ENTRY,
+    make: "Yamaha",
+    model: "NMAX",
+    cc: 155,
+    type: "maxi_scooter",
+    transmission: "automatic",
+    stock_photo: old,
+  });
+  it.each<[string, string]>([
+    ["a stock photo that isn't JSON", "not json"],
+    ["two stock photos", JSON.stringify([next, `${ENTRY}/${F1}`])],
+    [
+      "a stock photo in another entry's folder",
+      JSON.stringify([`${OTHER_ENTRY}/${F2}`]),
+    ],
+    [
+      "a stock photo not in the picker's form",
+      JSON.stringify([`${ENTRY}/a.png`]),
+    ],
+  ])(
+    "%s: invalid, and the entry's other fields stay as they were",
+    async (_, raw) => {
+      storage.add("catalog-photos", old, next);
+      setUp({ bike_catalog: [stored()] });
+      const { saveCatalogEntry } = await import("./actions");
+      const form = catalogForm([]);
+      form.set("stock_photo", raw);
+      expect(await saveCatalogEntry(ENTRY, { status: "idle" }, form)).toEqual({
+        status: "invalid",
+        errors: { stock_photo: "invalid" },
+      });
+      expect(db.log).toEqual([]);
+      expect(db.tables.bike_catalog[0]).toEqual(stored());
+      expect(storage.requests).toHaveLength(0);
+    },
+  );
 });
 
 describe("deleteShop", () => {

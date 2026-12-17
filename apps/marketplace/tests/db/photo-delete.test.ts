@@ -343,4 +343,35 @@ describe("Storage, deletePhotoFolder()", () => {
     for (const p of inside) expect(await stored(MODEL, p), p).toBe(false);
     expect(await stored(MODEL, beside)).toBe(true);
   });
+
+  it("info() finds a name with ? only by its encoded path", async () => {
+    // Issue #284 A. storage-js puts a path into info()'s (and upload()'s)
+    // address as it is, so a "?" starts the query: the name must be sent
+    // encoded, and Storage decodes each segment. A browser upload may name
+    // a file so inside its own shop's folder; deletePhotoFolder() asks
+    // info() about each listed name it isn't sure of, encoded.
+    const shop = randomUUID();
+    const name = "x?y.webp";
+    const path = `${shop}/${name}`;
+    const sent = `${shop}/${encodeURIComponent(name)}`;
+    const { error } = await service.storage
+      .from(MODEL)
+      .upload(sent, bytes(), { contentType: "image/webp" });
+    expect(error).toBeNull();
+    made.push({ bucket: MODEL, path });
+    const { data: listed, error: listError } = await service.storage
+      .from(MODEL)
+      .list(shop);
+    expect(listError).toBeNull();
+    expect((listed ?? []).map((e) => e.name)).toEqual([name]);
+    const plain = await service.storage.from(MODEL).info(path);
+    expect((plain.error as { code?: unknown } | null)?.code).toBe("NoSuchKey");
+    const encoded = await service.storage.from(MODEL).info(sent);
+    expect(encoded.error).toBeNull();
+    const { deletePhotoFolder } = await storage();
+    expect(await deletePhotoFolder({ bucket: MODEL, shopId: shop })).toEqual({
+      ok: true,
+    });
+    expect(await stored(MODEL, path)).toBe(false);
+  });
 });
