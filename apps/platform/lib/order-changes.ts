@@ -3188,11 +3188,19 @@ export async function repriceBooking(
   // taken off the coupon. Its terms (products, pickup dates, minimum days
   // and spend, amount) are judged as they stand now (answer 1); a coupon
   // they refuse on the customer's new dates comes off (couponDropped).
+  //
+  // Only when the re-priced charges include the booking charge (Fable's
+  // review of PR 302, Mark, 17 Dec 2026): a change of dates on an added
+  // rental re-prices that addition's charge alone, which can't judge the
+  // order's coupon; there everything answers as before issue 299 (setAside
+  // null: nothing set aside, nothing kept or dropped).
   const ownRow = ownCoupon && !draft && usable?.coupon ? usable.coupon : null;
+  const bookingRepriced = current.some((c) => c.kind === "booking");
+  const setAside = bookingRepriced ? ownRow : null;
   const orderChannel = couponChannelFor((order?.channel ?? "walk_in") as "walk_in");
   const couponsOn = pricing.settings?.coupons_enabled ?? false;
-  const channelTaken = Boolean(ownRow && orderChannel !== null && !ownRow.channels.includes(orderChannel));
-  const shopChanged = Boolean(ownRow && (!ownRow.active || ownRow.archived || !couponsOn || channelTaken));
+  const channelTaken = Boolean(setAside && orderChannel !== null && !setAside.channels.includes(orderChannel));
+  const shopChanged = Boolean(setAside && (!setAside.active || setAside.archived || !couponsOn || channelTaken));
   const asBooked =
     ownRow && usable
       ? {
@@ -3203,9 +3211,13 @@ export async function repriceBooking(
             valid_to: null,
             max_uses: null,
             max_uses_per_customer: null,
-            active: true,
-            archived: false,
-            channels: channelTaken && orderChannel ? [...ownRow.channels, orderChannel] : ownRow.channels,
+            ...(setAside
+              ? {
+                  active: true,
+                  archived: false,
+                  channels: channelTaken && orderChannel ? [...setAside.channels, orderChannel] : setAside.channels,
+                }
+              : {}),
           },
         }
       : usable;
@@ -3238,7 +3250,7 @@ export async function repriceBooking(
   });
   // The shop's "Accept coupons" off is set aside for the order's own coupon
   // kept as booked (issue 299): the switch only ever stops a coupon.
-  if (ownRow && !couponsOn) request.quote = { ...request.quote, couponsEnabled: true };
+  if (setAside && !couponsOn) request.quote = { ...request.quote, couponsEnabled: true };
   // The order asked its deposit once, on its booking charge (plan §6.4).
   // Re-pricing charges that are not the booking charge (an added rental's)
   // asks only what an addition would (addedDeposit()); re-pricing the
@@ -3550,7 +3562,7 @@ export async function repriceBooking(
   // discount is not added back (the booking's decision, as above).
   const couponDropped =
     change.dates !== undefined &&
-    ownRow !== null &&
+    setAside !== null &&
     (plan.outcome === "refused"
       ? BROKEN_BY_DATES.has(plan.reason)
       : !(outcome?.applied && couponAmount));
