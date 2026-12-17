@@ -53,9 +53,10 @@
 -- Who may call: unchanged. `create or replace` keeps the owner and the ACL,
 -- and nothing is granted here; the end check pins the grantees.
 --
--- Deploy order (the reverse mix): the app with this change sends either key
--- only in the cases above, which the old function refuses anyway; the old
--- function refuses an unknown key with invalid_request, nothing written.
+-- Deploy order (the reverse mix): against the old body every request that
+-- carries either key is refused invalid_request by its list of allowed keys,
+-- with nothing written (whatever the coupon: a channel edit alone, which the
+-- old body does not check, is refused by that list too).
 -- Release's app never sends either key, so against this function it behaves
 -- as it did (tests/db/coupon-booked.test.ts R8, order-edits.test.ts).
 
