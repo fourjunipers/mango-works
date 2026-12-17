@@ -173,6 +173,7 @@ describe("deletePhotos()", () => {
           count: 1,
           reason: "still_stored",
           status: 500,
+          infoStatus: 500,
         },
       ],
     ]);
@@ -352,6 +353,78 @@ describe("deletePhotos()", () => {
       const { deletePhotos } = await load();
       expect(await deletePhotos(shop, [path])).toEqual({ ok: true });
     });
+
+    // Issue #284 (Mark, 17 Dec 2026): hosted Storage's not-found hasn't been
+    // observed, so a file kept on an answer that isn't "gone" logs that
+    // answer's status and code (a plain code only), and never its text.
+    const loggedLines = () => {
+      const logged: unknown[] = [];
+      for (const level of ["error", "warn", "log", "info"] as const)
+        vi.spyOn(console, level).mockImplementation((...args) => {
+          logged.push(args);
+        });
+      return logged;
+    };
+    it.each<[string, FakeStorage["infoAnswer"], Record<string, unknown>]>([
+      [
+        "an HTTP 404 with another code: its status and code",
+        { status: 404, body: notFound("NotFound") },
+        { infoStatus: 404, infoCode: "NotFound" },
+      ],
+      [
+        "a code that isn't plain letters: the status only",
+        { status: 404, body: notFound("No such key: x?y") },
+        { infoStatus: 404 },
+      ],
+      [
+        "a code longer than 40 letters: the status only",
+        { status: 404, body: notFound("N".repeat(41)) },
+        { infoStatus: 404 },
+      ],
+      [
+        "a 503 with no JSON body: the status only",
+        { status: 503, body: "Service Unavailable" },
+        { infoStatus: 503 },
+      ],
+    ])(
+      "the log line of a kept file names info()'s answer: %s",
+      async (_, answer, fields) => {
+        storage.add("shop-photos", path);
+        storage.refuseRemove = true;
+        storage.infoAnswer = answer;
+        const logged = loggedLines();
+        const { deletePhotos } = await load();
+        expect(await deletePhotos(shop, [path])).toEqual({
+          ok: false,
+          kept: [path],
+        });
+        expect(logged).toEqual([
+          [
+            "[storage] photo delete failed",
+            {
+              bucket: "shop-photos",
+              count: 1,
+              reason: "still_stored",
+              ...fields,
+            },
+          ],
+        ]);
+      },
+    );
+
+    it("a file info() finds there logs no answer of info()'s", async () => {
+      storage.add("shop-photos", path);
+      storage.refuseRemove = true;
+      const logged = loggedLines();
+      const { deletePhotos } = await load();
+      await deletePhotos(shop, [path]);
+      expect(logged).toEqual([
+        [
+          "[storage] photo delete failed",
+          { bucket: "shop-photos", count: 1, reason: "still_stored" },
+        ],
+      ]);
+    });
   });
 
   describe("refused, with nothing sent to Storage", () => {
@@ -499,6 +572,41 @@ describe("deletePhotoFolder()", () => {
     expect(storage.has("shop-photos", `${SHOP}/${FILE}`)).toBe(true);
   });
 
+  it("asks info() about each listed name by its own name, encoded (issue #284 A)", async () => {
+    // Names a browser upload may give a file in its own shop's folder: a
+    // query, a fragment, a space, and a folder whose name decodes to "..".
+    const odd = [
+      `${SHOP}/x?y.webp`,
+      `${SHOP}/p#q.webp`,
+      `${SHOP}/a b.webp`,
+      `${SHOP}/%2e%2e/z.webp`,
+    ];
+    storage.add("shop-photos", ...odd);
+    storage.refuseRemove = true;
+    const { deletePhotoFolder } = await load();
+    const result = await deletePhotoFolder({
+      bucket: "shop-photos",
+      shopId: SHOP,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? [] : [...result.kept].sort()).toEqual([...odd].sort());
+    const encoded = (p: string) =>
+      p.split("/").map(encodeURIComponent).join("/");
+    expect(
+      storage.requests
+        .filter((r) => r.method === "GET")
+        .map((r) => r.url)
+        .sort(),
+    ).toEqual(
+      odd
+        .map(
+          (p) =>
+            `${SUPABASE_URL}/storage/v1/object/info/shop-photos/${encoded(p)}`,
+        )
+        .sort(),
+    );
+  });
+
   it("a listing that fails deletes nothing and is a failure", async () => {
     storage.add("shop-photos", `${SHOP}/${FILE}`);
     storage.fail.list = true;
@@ -539,5 +647,180 @@ describe("deletePhotoFolder()", () => {
     );
     expect(result.ok).toBe(false);
     expect(storage.requests).toHaveLength(0);
+  });
+});
+
+describe("the key in use must be the service role's (issue #284 B)", () => {
+  // Mark, 17 Dec 2026: exactly two forms, and nothing else: a three-part
+  // JWT in strict base64url whose payload's role is "service_role", or a
+  // secret key, sb_secret_ and its own characters. Anything else is
+  // refused before any request: with the anon key, remove() answers [] and
+  // info() Storage's not-found, so every delete would read as done.
+
+  // A made-up key body in the secret key's characters, and the keys built
+  // from it at run time: no file holds a key-shaped literal (GitHub's push
+  // protection), and no unit test uses a real key, the CLI's default
+  // included. The real-Storage tests take the stack's own key from its env.
+  const MADE_UP = "MadeUp284-test_key0123456789abcd";
+  const keyOf = (prefix: string, body = MADE_UP) => `${prefix}_${body}`;
+  const SECRET = ["sb", "secret"].join("_");
+  const PUBLISHABLE = ["sb", "publishable"].join("_");
+
+  const b64url = (o: unknown) =>
+    Buffer.from(JSON.stringify(o)).toString("base64url");
+  const HEADER = b64url({ alg: "HS256", typ: "JWT" });
+  const SIG = "c2lnbmF0dXJl";
+  const jwt = (payload: unknown, header = HEADER) =>
+    `${header}.${b64url(payload)}.${SIG}`;
+  const SERVICE_JWT = jwt({ iss: "supabase-demo", role: "service_role" });
+  const path = `${SHOP}/${FILE}`;
+
+  /** Stubs the key, and a fake Storage that takes that key as the service role's. */
+  function withKey(key: string) {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", key);
+    storage = fakeStorage({ supabaseUrl: SUPABASE_URL, serviceKey: key });
+    storage.add("shop-photos", path);
+    storage.add("model-photos", `${SHOP}/${MODEL}/${FILE}`);
+  }
+  const loggedLines = () => {
+    const logged: unknown[] = [];
+    for (const level of ["error", "warn", "log", "info"] as const)
+      vi.spyOn(console, level).mockImplementation((...args) => {
+        logged.push(args);
+      });
+    return logged;
+  };
+
+  it.each<[string, string]>([
+    ["the anon key (a JWT whose role is anon)", jwt({ role: "anon" })],
+    ["a JWT with no role", jwt({ iss: "supabase-demo" })],
+    ["a role with a space after it", jwt({ role: "service_role " })],
+    ["a role in upper case", jwt({ role: "SERVICE_ROLE" })],
+    ["a role in a list", jwt({ role: ["service_role"] })],
+    [
+      "the role in the header, not the payload",
+      jwt({}, b64url({ alg: "HS256", role: "service_role" })),
+    ],
+    [
+      "a payload that isn't JSON",
+      `${HEADER}.${Buffer.from("service_role").toString("base64url")}.${SIG}`,
+    ],
+    [
+      "a payload that is a JSON list",
+      `${HEADER}.${b64url(["service_role"])}.${SIG}`,
+    ],
+    [
+      "a header that isn't JSON",
+      `${Buffer.from("x").toString("base64url")}.${b64url({ role: "service_role" })}.${SIG}`,
+    ],
+    [
+      "padding (=) in the payload",
+      `${HEADER}.${b64url({ role: "service_role" })}=.${SIG}`,
+    ],
+    [
+      "plain base64 (+ and /), not base64url",
+      `${HEADER}.${b64url({ role: "service_role" })}.ab+c/d`,
+    ],
+    ["white space after the key", `${SERVICE_JWT} `],
+    ["a line break after the key", `${SERVICE_JWT}\n`],
+    ["two parts", SERVICE_JWT.split(".").slice(0, 2).join(".")],
+    ["four parts", `${SERVICE_JWT}.${SIG}`],
+    ["an empty signature", `${SERVICE_JWT.split(".").slice(0, 2).join(".")}.`],
+    ["a publishable key", keyOf(PUBLISHABLE)],
+    [
+      "a secret key with a character outside its set",
+      keyOf(SECRET, MADE_UP.replace("-", "+")),
+    ],
+    ["a secret key with nothing after its prefix", keyOf(SECRET, "")],
+    ["a secret key in upper case", keyOf(SECRET).toUpperCase()],
+    ["a plain string", "test-service-key"],
+    ["an empty key", ""],
+  ])(
+    "deletePhotos() refuses %s, with nothing sent, and logs not_service_role",
+    async (_, key) => {
+      withKey(key);
+      const logged = loggedLines();
+      const { deletePhotos } = await load();
+      expect(
+        await deletePhotos({ bucket: "shop-photos", shopId: SHOP }, [path]),
+      ).toEqual({ ok: false, kept: [path] });
+      expect(storage.requests).toHaveLength(0);
+      expect(storage.has("shop-photos", path)).toBe(true);
+      expect(logged).toEqual([
+        [
+          "[storage] photo delete failed",
+          { bucket: "shop-photos", count: 1, reason: "not_service_role" },
+        ],
+      ]);
+    },
+  );
+
+  it("deletePhotoFolder() refuses the anon key, with nothing sent, and logs not_service_role", async () => {
+    withKey(jwt({ role: "anon" }));
+    const logged = loggedLines();
+    const { deletePhotoFolder } = await load();
+    expect(
+      await deletePhotoFolder({ bucket: "model-photos", shopId: SHOP }),
+    ).toEqual({ ok: false, kept: [`${SHOP}/`] });
+    expect(storage.requests).toHaveLength(0);
+    expect(storage.has("model-photos", `${SHOP}/${MODEL}/${FILE}`)).toBe(true);
+    expect(logged).toEqual([
+      [
+        "[storage] photo delete failed",
+        { bucket: "model-photos", count: 0, reason: "not_service_role" },
+      ],
+    ]);
+  });
+
+  it("an unset key is refused the same way, not thrown", async () => {
+    withKey("");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    const { deletePhotos } = await load();
+    expect(
+      await deletePhotos({ bucket: "shop-photos", shopId: SHOP }, [path]),
+    ).toEqual({ ok: false, kept: [path] });
+    expect(storage.requests).toHaveLength(0);
+  });
+
+  it("a path out of scope is still refused as out_of_scope, before the key is looked at", async () => {
+    withKey(jwt({ role: "anon" }));
+    const logged = loggedLines();
+    const { deletePhotos } = await load();
+    const other = `${OTHER_SHOP}/${FILE}`;
+    expect(
+      await deletePhotos({ bucket: "shop-photos", shopId: SHOP }, [other]),
+    ).toEqual({ ok: false, kept: [other] });
+    expect(logged).toEqual([
+      [
+        "[storage] photo delete failed",
+        { bucket: "shop-photos", count: 1, reason: "out_of_scope" },
+      ],
+    ]);
+  });
+
+  it.each<[string, string]>([
+    ["a service-role JWT", SERVICE_JWT],
+    [
+      "a service-role JWT with more claims",
+      jwt({
+        iss: "supabase",
+        ref: "abcdefghijklmnopqrst",
+        role: "service_role",
+        iat: 1,
+        exp: 2,
+      }),
+    ],
+    ["a secret key", keyOf(SECRET)],
+  ])("accepts %s, and deletes", async (_, key) => {
+    withKey(key);
+    const { deletePhotos, deletePhotoFolder } = await load();
+    expect(
+      await deletePhotos({ bucket: "shop-photos", shopId: SHOP }, [path]),
+    ).toEqual({ ok: true });
+    expect(storage.has("shop-photos", path)).toBe(false);
+    expect(
+      await deletePhotoFolder({ bucket: "model-photos", shopId: SHOP }),
+    ).toEqual({ ok: true });
+    expect(storage.requests.every((r) => r.apikey === key)).toBe(true);
   });
 });
