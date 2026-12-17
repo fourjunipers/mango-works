@@ -2122,31 +2122,54 @@ export async function swapFor(
   const oldPricing = pricingOf(byProduct.get(out.reservation.product_id));
   const newPricing = pricingOf(byProduct.get(unit.product_id));
   if (!newPricing) return { ok: false, reason: "cant_be_priced", line: 0 };
+  // A long rental's later months, not started yet: the rental's period
+  // lines still billed from the billed period's end (live months, issue
+  // 247: a month a date change took back before pickup is dead and left as
+  // it is). Read here, before the swap's kind (issue 288): each is a period
+  // the swap re-prices (below).
+  const fromLater = (l: { period_start: string | null }) =>
+    l.period_start !== null && new Date(l.period_start).getTime() >= periodEnd.getTime();
+  const months = [
+    ...new Map(
+      lines
+        .filter((l) => l.kind === "period" && fromLater(l))
+        .map((l) => [Date.parse(l.period_start!), { start: l.period_start!, end: l.period_end! }]),
+    ).values(),
+  ].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   // The same price for the rest of the rental (decision 3): only the
-  // vehicle changes. Both bikes priced plain, from the swap to the end.
-  const rest = (productId: string) =>
-    priced({
+  // vehicle changes. Since issue 288 (Mark, 17 Dec 2026, Q1 a) both bikes
+  // are priced plain over each billed period left, the rest of this one and
+  // each later month, as continuations from the pickup (as the re-issued
+  // months below are quoted), after seasons: a season on either bike over
+  // the days left makes the swap priced, both ways.
+  const restOver = (productId: string, start: Date, end: Date): bigint | null => {
+    const q = priced({
       ...quoteInputFor(pricing, [
         {
           id: "0",
           productId,
           quantity: 1,
-          span: span(ctx, at, new Date(main.ends_at)),
+          span: span(ctx, start, end),
           rentalStart: new Date(main.starts_at),
         },
       ]),
       deposit: { shop: { mode: "none" as const } },
     });
-  const oldRest = rest(out.reservation.product_id);
-  const newRest = rest(unit.product_id);
-  let kind: ReturnType<typeof swapKindOf> =
-    oldRest.ok && newRest.ok
-      ? swapKindOf({
-          oldRest: oldRest.totals.listPrice,
-          newRest: newRest.totals.listPrice,
-          sameProduct: unit.product_id === out.reservation.product_id,
-        })
-      : "priced";
+    return q.ok ? q.lines[0].seasonPrice : null;
+  };
+  const periodsLeft = [
+    { start: at, end: periodEnd },
+    ...months.map((m) => ({ start: new Date(m.start), end: new Date(m.end) })),
+  ].map((p) => ({
+    old: restOver(out.reservation.product_id, p.start, p.end),
+    new: restOver(unit.product_id, p.start, p.end),
+  }));
+  let kind: ReturnType<typeof swapKindOf> = periodsLeft.every((p) => p.old !== null && p.new !== null)
+    ? swapKindOf({
+        periods: periodsLeft as { old: bigint; new: bigint }[],
+        sameProduct: unit.product_id === out.reservation.product_id,
+      })
+    : "priced";
   // The last charged day (issue 174): the usual options less "manual",
   // priced as any swap (฿0 now), so the swap charge records the option.
   // With nothing but "manual" offered there is no choice to make: the
@@ -2586,8 +2609,6 @@ export async function swapFor(
   // laterMonthsOf() takes those with a line in a live month, as
   // swap_rental_unit() does (20270101000300).
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
-  const fromLater = (l: { period_start: string | null }) =>
-    l.period_start !== null && new Date(l.period_start).getTime() >= periodEnd.getTime();
   const extraIds = ctx.rentals.filter((r) => r.parent_rental_id === rentalId).map((r) => r.id);
   const ownIds = new Set([rentalId, ...extraIds]);
   const later = stored.filter((c) =>
@@ -2596,13 +2617,7 @@ export async function swapFor(
   const extraLines = extraIds.length
     ? (await billedLines(ctx, extraIds)).filter((l) => l.kind === "extra" && l.product_id !== null)
     : [];
-  const months = [
-    ...new Map(
-      lines
-        .filter((l) => l.kind === "period" && fromLater(l))
-        .map((l) => [Date.parse(l.period_start!), { start: l.period_start!, end: l.period_end! }]),
-    ).values(),
-  ].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  // (`months`, the live later months, are read above, before the swap's kind.)
   // A staff price change on the rental carried onto the re-issued months
   // (S1): the same percentage off the new bike's price.
   // Read from the charges with a line in a live month (the ones re-issued).
