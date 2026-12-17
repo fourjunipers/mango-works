@@ -107,9 +107,12 @@ export default async function AdminCatalogEntryPage({
         />
       )}
 
+      {/* The entry's own id, as the row has it (issue #284 D): the URL's
+          may differ in case, which finds the row but would name another
+          photo folder. */}
       <CatalogForm
-        action={saveCatalogEntry.bind(null, isNew ? null : id)}
-        entryId={isNew ? null : id}
+        action={saveCatalogEntry.bind(null, entry?.id ?? null)}
+        entryId={entry?.id ?? null}
         entry={entry}
       />
     </div>

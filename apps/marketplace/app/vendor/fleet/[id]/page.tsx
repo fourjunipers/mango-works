@@ -89,9 +89,14 @@ export default async function ModelPage({
     if (p.is_anchor) anchors[p.day as keyof Anchors] = p.total;
     else if (p.is_manual) manual[p.day] = p.total;
   }
+  // From here the model's own id, as the row has it (issue #284 D): the
+  // URL's may differ in case, which finds the row (a uuid's `=` ignores
+  // case) but would name another photo folder.
+  const modelId = model.id;
   const appliesHere = (extras ?? []).filter(
     (e) =>
-      e.all_models || e.shop_extra_models.some((m) => m.bike_model_id === id),
+      e.all_models ||
+      e.shop_extra_models.some((m) => m.bike_model_id === modelId),
   );
   const c = model.catalog;
 
@@ -117,9 +122,9 @@ export default async function ModelPage({
       </header>
 
       <ModelForm
-        action={saveModelPage.bind(null, id)}
+        action={saveModelPage.bind(null, modelId)}
         shopId={shop.id}
-        modelId={id}
+        modelId={modelId}
         model={model}
         shopDeposit={shopDefaults.deposit_amount}
         shopDefaults={shopRules}
@@ -154,7 +159,7 @@ export default async function ModelPage({
       <section className="space-y-3 rounded-xl border border-destructive/40 bg-card p-4 shadow-sm md:p-6">
         <h2 className="text-lg font-semibold">{t("deleteTitle")}</h2>
         <p className="text-sm text-muted-foreground">{t("deleteHint")}</p>
-        <DeleteModelForm action={deleteModel.bind(null, id)} />
+        <DeleteModelForm action={deleteModel.bind(null, modelId)} />
       </section>
     </div>
   );
