@@ -69,6 +69,9 @@ export function nextApp(
     ...(serviceKeyAllowed.length
       ? [
           {
+            // Named, so a test can find each app's list as the app has it
+            // (packages/db/src/service-key-eslint.test.ts, issue #284 F).
+            name: "mango/service-key-allowed",
             files: serviceKeyAllowed,
             rules: {
               "mango/service-role-key-only": ["error", { key: false }],

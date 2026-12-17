@@ -19,6 +19,11 @@
  *   object, or HTTP 400 with `{ statusCode: "404", code: "NoSuchKey" }` for
  *   no such object and `code: "NoSuchBucket"` for no such bucket.
  *
+ * The path is read as a server reads it (issue #284 A): the URL's path only,
+ * after the URL's own parsing (no query, no fragment, dot segments such as
+ * `%2e%2e` resolved), then each segment decoded. So a name sent unencoded
+ * (`x?y.webp`) asks about another object (`x`), as on real Storage.
+ *
  * Test code only (ESLint keeps `@mango/db/testing*` out of app code).
  */
 import { vi } from "vitest";
@@ -60,7 +65,17 @@ export function fakeStorage(opts: {
   /** Called with each request as it arrives ("DELETE shop-photos", "POST list"). */
   onRequest?: (entry: string) => void;
 }): FakeStorage {
-  const base = `${opts.supabaseUrl}/storage/v1/object`;
+  const origin = new URL(opts.supabaseUrl).origin;
+  const base = `${new URL(opts.supabaseUrl).pathname.replace(/\/$/, "")}/storage/v1/object`;
+  /** What follows `prefix` in the request's path, each segment decoded, or null. */
+  const route = (url: URL, prefix: string) =>
+    url.origin === origin && url.pathname.startsWith(`${base}${prefix}`)
+      ? url.pathname
+          .slice(`${base}${prefix}`.length)
+          .split("/")
+          .map(decodeURIComponent)
+          .join("/")
+      : null;
   const store: FakeStorage = {
     files: new Set(),
     requests: [],
@@ -99,10 +114,9 @@ export function fakeStorage(opts: {
         `storage ${method === "DELETE" ? "remove" : method === "POST" ? "list" : method}`,
       );
       const service = apikey === opts.serviceKey;
+      const parsed = new URL(url);
 
-      const infoMatch = url.startsWith(`${base}/info/`)
-        ? decodeURIComponent(url.slice(`${base}/info/`.length))
-        : null;
+      const infoMatch = route(parsed, "/info/");
       if (method === "GET" && infoMatch !== null) {
         if (store.fail.info) return outage();
         const answer = store.infoAnswer;
@@ -145,9 +159,7 @@ export function fakeStorage(opts: {
         });
       }
 
-      const listMatch = url.startsWith(`${base}/list/`)
-        ? decodeURIComponent(url.slice(`${base}/list/`.length))
-        : null;
+      const listMatch = route(parsed, "/list/");
       if (method === "POST" && listMatch !== null) {
         if (store.fail.list) return outage();
         if (!service) return json([]);
@@ -160,9 +172,7 @@ export function fakeStorage(opts: {
         return json(listing(store, listMatch, b));
       }
 
-      const removeMatch = url.startsWith(`${base}/`)
-        ? decodeURIComponent(url.slice(`${base}/`.length))
-        : null;
+      const removeMatch = route(parsed, "/");
       if (
         method === "DELETE" &&
         removeMatch !== null &&

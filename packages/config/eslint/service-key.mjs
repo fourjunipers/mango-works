@@ -76,10 +76,19 @@ const HELPER = /^(tests|e2e|scripts)\//;
 const TEST_FILE = /\.test\.(m|c)?[jt]sx?$/;
 
 /**
+ * One segment of an allowed path: plain letters, digits, ".", "_" and "-"
+ * only (issue #284 E). An allow-list, not a list of glob characters to
+ * refuse: so no glob of any kind (extglobs such as `@(a|b)` included), and
+ * never a Next.js `[id]` or `(group)` folder, whose brackets and
+ * parentheses ESLint's matcher would read as a pattern.
+ */
+const SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+/**
  * Checks an app's `serviceKeyAllowed` list (next.mjs): every entry is one
- * file, by its path from the app's root (no glob, no folder, no climb), and
- * either a test file or a file under tests/, e2e/ or scripts/; never a
- * runtime file. Throws, so a bad list fails the lint run.
+ * file, by its path from the app's root (no glob, no folder, no climb, each
+ * segment SEGMENT), and either a test file or a file under tests/, e2e/ or
+ * scripts/; never a runtime file. Throws, so a bad list fails the lint run.
  */
 export function checkServiceKeyAllowed(list) {
   for (const entry of list) {
@@ -87,8 +96,8 @@ export function checkServiceKeyAllowed(list) {
     // leading "/" an empty first one.
     const bad =
       typeof entry !== "string" ||
-      /[*?{}[\]!\\]/.test(entry) ||
-      entry.split("/").some((s) => s === "" || s === "." || s === "..") ||
+      !entry.split("/").every((s) => SEGMENT.test(s)) ||
+      entry.split("/").some((s) => s === "." || s === "..") ||
       !/\.(m|c)?[jt]sx?$/.test(entry) ||
       !(HELPER.test(entry) || TEST_FILE.test(entry));
     if (bad)

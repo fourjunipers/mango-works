@@ -11,7 +11,14 @@ import { fakeDb, type FakeDb } from "@/tests/fake-db";
 
 const SUPABASE_URL = "http://127.0.0.1:59999";
 const ANON_KEY = "test-anon-key";
-const SERVICE_KEY = "test-service-key";
+/** A service-role key in Supabase's JWT form (issue #284 B), unsigned. */
+const SERVICE_KEY = [
+  { alg: "HS256", typ: "JWT" },
+  { iss: "supabase-demo", role: "service_role" },
+]
+  .map((o) => Buffer.from(JSON.stringify(o)).toString("base64url"))
+  .concat("c2lnbmF0dXJl")
+  .join(".");
 
 const SHOP = "11111111-1111-4111-8111-111111111111";
 const MODEL = "33333333-3333-4333-8333-333333333333";
