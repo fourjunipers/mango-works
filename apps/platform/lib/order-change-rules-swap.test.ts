@@ -171,20 +171,64 @@ describe("laterProductOf: the product later days are priced by", () => {
 // charged day (nothing left to charge) is no longer "same price": the usual
 // options, Manual left out, ฿0 now under each.
 describe("swapKindOf: same price, the last charged day, or priced", () => {
+  // Since issue 288 (Mark, 17 Dec 2026): each billed period left, both bikes
+  // priced after seasons at today's prices.
+  const one = (o: bigint, n: bigint) => [{ old: o, new: n }];
+
   it("another product, nothing left to charge on either bike: the last charged day", () => {
-    expect(swapKindOf({ oldRest: BigInt(0), newRest: BigInt(0), sameProduct: false })).toBe("last_charged_day");
+    expect(swapKindOf({ periods: one(BigInt(0), BigInt(0)), sameProduct: false })).toBe("last_charged_day");
   });
 
   it("another unit of the same product, nothing left to charge: same price, as before", () => {
-    expect(swapKindOf({ oldRest: BigInt(0), newRest: BigInt(0), sameProduct: true })).toBe("same_price");
+    expect(swapKindOf({ periods: one(BigInt(0), BigInt(0)), sameProduct: true })).toBe("same_price");
   });
 
   it("the rest the same and above ฿0 (days left): same price, as before", () => {
-    expect(swapKindOf({ oldRest: thb(600), newRest: thb(600), sameProduct: false })).toBe("same_price");
+    expect(swapKindOf({ periods: one(thb(600), thb(600)), sameProduct: false })).toBe("same_price");
   });
 
   it("the rest differs: priced, as before", () => {
-    expect(swapKindOf({ oldRest: thb(300), newRest: thb(500), sameProduct: false })).toBe("priced");
+    expect(swapKindOf({ periods: one(thb(300), thb(500)), sameProduct: false })).toBe("priced");
+  });
+
+  // Issue 288: the same list price, the new bike +20% over month 2 (฿360 a day).
+  it("issue 288: the same list price, a season on a later month of the new bike: priced", () => {
+    expect(
+      swapKindOf({
+        periods: [
+          { old: thb(5_700), new: thb(5_700) },
+          { old: thb(9_000), new: thb(10_800) },
+          { old: thb(4_500), new: thb(4_500) },
+        ],
+        sameProduct: false,
+      }),
+    ).toBe("priced");
+  });
+
+  it("issue 288: the same total over the rest, the seasons in different months (month 2 −฿600, month 3 +฿600): priced", () => {
+    expect(
+      swapKindOf({
+        periods: [
+          { old: thb(5_700), new: thb(5_700) },
+          { old: thb(9_600), new: thb(9_000) },
+          { old: thb(4_500), new: thb(5_100) },
+        ],
+        sameProduct: false,
+      }),
+    ).toBe("priced");
+  });
+
+  it("issue 288, a pin: every period the same, seasons included (both bikes +20% over month 2): same price", () => {
+    expect(
+      swapKindOf({
+        periods: [
+          { old: thb(5_700), new: thb(5_700) },
+          { old: thb(10_800), new: thb(10_800) },
+          { old: thb(4_500), new: thb(4_500) },
+        ],
+        sameProduct: false,
+      }),
+    ).toBe("same_price");
   });
 });
 

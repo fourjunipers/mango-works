@@ -2158,6 +2158,102 @@ describe("issue 152: added and late days after a swap", () => {
     });
   });
 
+  // Issue 288 (Mark, 17 Dec 2026): a swap between bikes of the same list
+  // price bills the new bike's season over the days left. A ฿300 bike with
+  // +20% on every date of these rentals and after (฿360 a day), a 3-day
+  // rental of the plain ฿300 bike. On day 2 (one day left) the swap is
+  // priced: ฿60 now (it was a same-price swap: nothing). On day 3, the last
+  // charged day, it was already priced (issue 174, its ratio from that
+  // day-2 twin): unchanged, pins. A chain of two swaps (to the seasoned bike
+  // and back to a plain ฿300 one) costs on day 3 what it costs on day 2
+  // (#196): ฿60, then ฿60 back, the later day ฿300.
+  describe("issue 288: the same list price with a season, on the last charged day and its day-earlier twin", () => {
+    let seasonal: { id: string; units: string[] };
+    const dateOn = (t: number, n: number) => new Date(t + BANGKOK + n * DAY).toISOString().slice(0, 10);
+
+    beforeAll(async () => {
+      seasonal = await perDay(300, 8);
+      const { error } = await db("owner").rpc("save_price_rule", {
+        p_tenant_id: shop.id,
+        p_rule: {
+          name: name("Season 288"),
+          starts_on: dateOn(Date.now(), -5),
+          ends_on: dateOn(Date.now(), 10),
+          repeats_yearly: false,
+          adjust_bp: 2000,
+          product_ids: [seasonal.id],
+        } as never,
+      });
+      if (error) throw new Error(error.message);
+    });
+
+    /** The swap charges of the order, in the order written. */
+    const swapTotals = (orderId: string) =>
+      run(
+        `select coalesce(string_agg(c.total::text, ',' order by c.seq), '') from platform.order_charges c where c.order_id = '${orderId}' and c.kind = 'swap' and c.status <> 'void';`,
+      );
+    /** The ฿300 bike for 3 days (`discountBp` off), picked up `day` - 1 days and an hour ago, swapped now (or at `at`) to `to`. */
+    const onDay = (day: 2 | 3, to: string, more: { discountBp?: number; at?: Date } = {}) =>
+      swappedTo(to, "remainder", {
+        days: 3,
+        start: new Date(Date.now() - (day - 1) * DAY - HOUR),
+        discountBp: more.discountBp,
+        at: more.at,
+      });
+
+    it("the day-2 twin, no discount: priced (not the same price), ฿60 now; Extend 1 day ฿360 (was nothing and ฿300)", async () => {
+      const { o, end, preview } = await onDay(2, seasonal.id);
+      expect(preview.samePrice).toBeUndefined();
+      expect(swapTotals(o.orderId)).toBe(String(thb(60)));
+      expect(await addedDay(o, end)).toBe(thb(360));
+    });
+
+    it("a pin: the last charged day (day 3), no discount: ฿0 now; Extend 1 day ฿360, as its day-2 twin", async () => {
+      const { o, end, preview } = await onDay(3, seasonal.id);
+      expect(preview.lastChargedDay).toBe(true);
+      expect(swapTotals(o.orderId)).toBe("0");
+      expect(await addedDay(o, end)).toBe(thb(360));
+    });
+
+    it("the day-2 twin, 10% off, the discount kept: ฿60 now (฿330 kept less ฿270 unused, #197); Extend 1 day ฿330", async () => {
+      await swapSettings({ swap_keep_discount: true });
+      try {
+        const { o, end, preview } = await onDay(2, seasonal.id, { discountBp: 1000 });
+        expect(preview.samePrice).toBeUndefined();
+        expect(swapTotals(o.orderId)).toBe(String(thb(60)));
+        expect(await addedDay(o, end)).toBe(thb(330));
+      } finally {
+        await swapSettings();
+      }
+    });
+
+    it("a pin: the last charged day (day 3), 10% off, the discount kept: ฿0 now; Extend 1 day ฿330, as its day-2 twin", async () => {
+      await swapSettings({ swap_keep_discount: true });
+      try {
+        const { o, end, preview } = await onDay(3, seasonal.id, { discountBp: 1000 });
+        expect(preview.lastChargedDay).toBe(true);
+        expect(swapTotals(o.orderId)).toBe("0");
+        expect(await addedDay(o, end)).toBe(thb(330));
+      } finally {
+        await swapSettings();
+      }
+    });
+
+    it("#196, the chain one day earlier (day 2): to the seasoned bike (฿60), then back to a plain ฿300 one (฿60 back, as credit); Extend 1 day ฿300", async () => {
+      const first = await onDay(2, seasonal.id, { at: new Date(Date.now() - 10 * MIN) });
+      await swapNow(first, old.id, "remainder");
+      expect(swapTotals(first.o.orderId)).toBe(`${thb(60)},${-thb(60)}`);
+      expect(await addedDay(first.o, first.end)).toBe(thb(300));
+    });
+
+    it("a pin: #196, the same chain on the last charged day (day 3): ฿0, ฿0; Extend 1 day ฿300, as one day earlier", async () => {
+      const first = await onDay(3, seasonal.id, { at: new Date(Date.now() - 10 * MIN) });
+      await swapNow(first, old.id, "remainder");
+      expect(swapTotals(first.o.orderId)).toBe("0,0");
+      expect(await addedDay(first.o, first.end)).toBe(thb(300));
+    });
+  });
+
   // Issue 198 (Mark, 13 Dec 2026): "keep the customer's discount" keeps the
   // booking's discount for the rest of the booked month. A swap in month 1
   // reads its ratio from month 1's lines (a no-charge swap's line skipped to

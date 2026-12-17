@@ -201,24 +201,30 @@ export function swapChoicesFor(
 }
 
 /**
- * What a swap is, from both bikes priced plain from the swap to the rental's
- * end (swapFor(), answered before anything else is priced):
- *  - `same_price`: the rest costs the same on both (decision 3, Mark, 4 Dec
- *    2026), only the vehicle changes and no charge is written. Another unit
- *    of the same product is always this, whatever is left;
+ * What a swap is, from both bikes priced plain over each billed period left
+ * (swapFor(), answered before anything else is priced): the rest of the
+ * period the swap falls in and each later month the swap re-prices, each
+ * priced after seasons at today's prices (issue 288, Mark, 17 Dec 2026,
+ * Q1 a: a bike of the same list price with a season of its own over the
+ * days left is priced, both ways):
+ *  - `same_price`: every period left costs the same on both (decision 3,
+ *    Mark, 4 Dec 2026), only the vehicle changes and no charge is written.
+ *    Another unit of the same product is always this, whatever is left;
  *  - `last_charged_day`: another product with nothing left to charge on
  *    either bike (issue 174, Mark, 11 Dec 2026, decision B): priced as any
  *    swap, ฿0 now, so its ฿0 swap charge records the option later days are
  *    priced by (laterProductOf());
  *  - `priced`: any other swap.
+ * The same total over the rest is not enough: seasons in different months
+ * (month 2 −฿600 on one, month 3 +฿600 on the other) are priced.
  */
 export function swapKindOf(rest: {
-  oldRest: bigint;
-  newRest: bigint;
+  periods: readonly { old: bigint; new: bigint }[];
   sameProduct: boolean;
 }): "same_price" | "last_charged_day" | "priced" {
-  if (rest.oldRest !== rest.newRest) return "priced";
-  return rest.oldRest === ZERO && !rest.sameProduct ? "last_charged_day" : "same_price";
+  if (rest.periods.some((p) => p.old !== p.new)) return "priced";
+  const nothingLeft = rest.periods.every((p) => p.old === ZERO);
+  return nothingLeft && !rest.sameProduct ? "last_charged_day" : "same_price";
 }
 
 /**
