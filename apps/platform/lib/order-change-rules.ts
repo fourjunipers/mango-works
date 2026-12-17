@@ -213,17 +213,22 @@ export function swapChoicesFor(
  *  - `last_charged_day`: another product with nothing left to charge on
  *    either bike (issue 174, Mark, 11 Dec 2026, decision B): priced as any
  *    swap, ฿0 now, so its ฿0 swap charge records the option later days are
- *    priced by (laterProductOf());
+ *    priced by (laterProductOf()). Nothing left to charge means no billed
+ *    day left, judged on both bikes' list prices (issue 301, Mark, 17 Dec
+ *    2026, Q1 a, as before PR 300): two bikes at ฿0 after seasons over
+ *    every day left (฿300 -> ฿500, −100% on both) are the same price;
  *  - `priced`: any other swap.
  * The same total over the rest is not enough: seasons in different months
  * (month 2 −฿600 on one, month 3 +฿600 on the other) are priced.
+ * `old` and `new` are each period's prices after seasons; `oldList` and
+ * `newList` its list prices.
  */
 export function swapKindOf(rest: {
-  periods: readonly { old: bigint; new: bigint }[];
+  periods: readonly { old: bigint; new: bigint; oldList: bigint; newList: bigint }[];
   sameProduct: boolean;
 }): "same_price" | "last_charged_day" | "priced" {
   if (rest.periods.some((p) => p.old !== p.new)) return "priced";
-  const nothingLeft = rest.periods.every((p) => p.old === ZERO);
+  const nothingLeft = rest.periods.every((p) => p.oldList === ZERO && p.newList === ZERO);
   return nothingLeft && !rest.sameProduct ? "last_charged_day" : "same_price";
 }
 

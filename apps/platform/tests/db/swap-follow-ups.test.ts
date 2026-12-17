@@ -1228,94 +1228,99 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
       expect(total(s.rental)).toBe(booked + oldM2 / 5);
     });
 
-  it("288j No charge (Q3: the later months re-priced whatever the option) (day 11): the swap charge ฿0, month 2 still +฿60 a day", async () => {
-    const s = await mixed(10, { seasons: [{ bp: 2000, from: 1, to: 1 }], fresh: perDay(300) });
-    const [, m2, m3, end] = s.months;
-    const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
-    const booked = total(s.rental);
-    expect(figures(await priced(s, 2, "no_charge"))).toEqual([
-      ["period", thb(300) * d3, 0],
-      ["difference", -thb(300) * d3, 0],
-      ["swap", 0, 0],
-      ["difference", thb(60) * d2, thb(60) * d2],
-    ]);
-    expect(total(s.rental)).toBe(booked + thb(60) * d2);
-  });
-
-  it("288k the ฿0 case: a booking comped by a 100% price change, the new bike +20% over month 2 (day 11): priced, every month ฿0 and the new bike's, nothing owed", async () => {
-    const s = await mixed(10, {
-      seasons: [{ bp: 2000, from: 1, to: 1 }],
-      fresh: perDay(300),
-      bookWith: { priceChanges: [{ line: 0, amount: 0 }] },
+  for (const daysAgo of [10, 9])
+    it(`288j No charge (Q3: the later months re-priced whatever the option) (day ${daysAgo + 1}): the swap charge ฿0, month 2 still +฿60 a day`, async () => {
+      const s = await mixed(daysAgo, { seasons: [{ bp: 2000, from: 1, to: 1 }], fresh: perDay(300) });
+      const [, m2, m3, end] = s.months;
+      const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
+      const booked = total(s.rental);
+      expect(figures(await priced(s, 2, "no_charge"))).toEqual([
+        ["period", thb(300) * d3, 0],
+        ["difference", -thb(300) * d3, 0],
+        ["swap", 0, 0],
+        ["difference", thb(60) * d2, thb(60) * d2],
+      ]);
+      expect(total(s.rental)).toBe(booked + thb(60) * d2);
     });
-    const [, m2] = s.months;
-    expect(total(s.rental)).toBe(0);
-    const added = await priced(s, 0);
-    expect(added.map((c) => [c.kind, c.total])).toEqual([
-      ["swap", 0],
-      ["period", 0],
-      ["period", 0],
-    ]);
-    expect(total(s.rental)).toBe(0);
-    expect(billedPeriodLines(s.rental, m2).map((l) => [l.product_id, l.amount])).toEqual([
-      [s.fresh.id, 0],
-      [s.fresh.id, 0],
-    ]);
-    expect((await viewOf(s.orderId)).payments.dueNow).toBe(0);
-  });
 
-  it("288m the same total over the rest, the seasons in different months (Q1 a): the old bike +20% on 10 days of month 2, the new bike on 10 days of month 3 (day 11): month 2 −฿600, month 3 +฿600", async () => {
-    const s = await mixed(10, {
-      seasons: [{ bp: 2000, from: 2, to: 2, days: [2, 11] }],
-      oldSeasons: [{ bp: 2000, from: 1, to: 1, days: [2, 11] }],
-      fresh: perDay(300),
+  for (const daysAgo of [10, 9])
+    it(`288k the ฿0 case: a booking comped by a 100% price change, the new bike +20% over month 2 (day ${daysAgo + 1}): priced, every month ฿0 and the new bike's, nothing owed`, async () => {
+      const s = await mixed(daysAgo, {
+        seasons: [{ bp: 2000, from: 1, to: 1 }],
+        fresh: perDay(300),
+        bookWith: { priceChanges: [{ line: 0, amount: 0 }] },
+      });
+      const [, m2] = s.months;
+      expect(total(s.rental)).toBe(0);
+      const added = await priced(s, 0);
+      expect(added.map((c) => [c.kind, c.total])).toEqual([
+        ["swap", 0],
+        ["period", 0],
+        ["period", 0],
+      ]);
+      expect(total(s.rental)).toBe(0);
+      expect(billedPeriodLines(s.rental, m2).map((l) => [l.product_id, l.amount])).toEqual([
+        [s.fresh.id, 0],
+        [s.fresh.id, 0],
+      ]);
+      expect((await viewOf(s.orderId)).payments.dueNow).toBe(0);
     });
-    const [, m2, m3, end] = s.months;
-    const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
-    expect(billed(s.rental, m2, m3)).toBe(thb(300) * d2 + thb(600));
-    const booked = total(s.rental);
-    const added = await priced(s, 0);
-    expect(added.map((c) => [c.kind, c.total])).toEqual([
-      ["swap", 0],
-      ["difference", -thb(600)],
-      ["difference", thb(600)],
-    ]);
-    expect(total(s.rental)).toBe(booked);
-    expect(billed(s.rental, m2, m3)).toBe(thb(300) * d2);
-    expect(billed(s.rental, m3, end)).toBe(thb(300) * d3 + thb(600));
-    expect((await viewOf(s.orderId)).payments.dueNow).toBe(0);
-  });
 
-  it("288n a later reader: the new bike +20% over month 3 and past the end (day 11): month 3 +฿60 a day; Extend a day ฿360, the new bike's season (was ฿300)", async () => {
-    const s = await mixed(10, { seasons: [], fresh: perDay(300) });
-    const [, m2, m3, end] = s.months;
-    const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
-    await seasonOn(s.fresh.id, 2000, dateIn(m3), dateIn(end, 5));
-    expect(figures(await priced(s, 2))).toEqual([
-      ["period", thb(300) * d2, 0],
-      ["difference", -thb(300) * d2, 0],
-      ["swap", 0, 0],
-      ["difference", thb(60) * d3, thb(60) * d3],
-    ]);
-    const extend = await extensionFor(await ctxOf(s.orderId), s.rental, new Date(Date.parse(end) + DAY));
-    if (!extend.ok) throw new Error(JSON.stringify(extend));
-    expect(extend.preview.total).toBe(thb(360));
-  });
-
-  it("288p a pin: the old bike can't be priced after the pickup (its pricing removed), the new bike ฿300 (day 11): priced, as before, never read as the same price", async () => {
-    const s = await mixed(10, { seasons: [], fresh: perDay(300) });
-    const { data, error } = await owner().rpc("save_product_pricing", {
-      p_product_id: s.old.id,
-      p_settings: { pricing_method: null } as never,
+  for (const daysAgo of [10, 9])
+    it(`288m the same total over the rest, the seasons in different months (Q1 a): the old bike +20% on 10 days of month 2, the new bike on 10 days of month 3 (day ${daysAgo + 1}): month 2 −฿600, month 3 +฿600`, async () => {
+      const s = await mixed(daysAgo, {
+        seasons: [{ bp: 2000, from: 2, to: 2, days: [2, 11] }],
+        oldSeasons: [{ bp: 2000, from: 1, to: 1, days: [2, 11] }],
+        fresh: perDay(300),
+      });
+      const [, m2, m3, end] = s.months;
+      const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
+      expect(billed(s.rental, m2, m3)).toBe(thb(300) * d2 + thb(600));
+      const booked = total(s.rental);
+      const added = await priced(s, 0);
+      expect(added.map((c) => [c.kind, c.total])).toEqual([
+        ["swap", 0],
+        ["difference", -thb(600)],
+        ["difference", thb(600)],
+      ]);
+      expect(total(s.rental)).toBe(booked);
+      expect(billed(s.rental, m2, m3)).toBe(thb(300) * d2);
+      expect(billed(s.rental, m3, end)).toBe(thb(300) * d3 + thb(600));
+      expect((await viewOf(s.orderId)).payments.dueNow).toBe(0);
     });
-    if (error) throw new Error(error.message);
-    expect(data, JSON.stringify(data)).not.toMatchObject({ ok: false });
-    const built = await swapRequest(s.orderId, s.rental, s.fresh.units[0]);
-    if (!built.ok) throw new Error(JSON.stringify(built));
-    expect(built.preview.samePrice).toBeUndefined();
-    expect(built.request.same_price).toBeUndefined();
-    expect(built.request).toHaveProperty("charge");
-  });
+
+  for (const daysAgo of [10, 9])
+    it(`288n a later reader: the new bike +20% over month 3 and past the end (day ${daysAgo + 1}): month 3 +฿60 a day; Extend a day ฿360, the new bike's season (was ฿300)`, async () => {
+      const s = await mixed(daysAgo, { seasons: [], fresh: perDay(300) });
+      const [, m2, m3, end] = s.months;
+      const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
+      await seasonOn(s.fresh.id, 2000, dateIn(m3), dateIn(end, 5));
+      expect(figures(await priced(s, 2))).toEqual([
+        ["period", thb(300) * d2, 0],
+        ["difference", -thb(300) * d2, 0],
+        ["swap", 0, 0],
+        ["difference", thb(60) * d3, thb(60) * d3],
+      ]);
+      const extend = await extensionFor(await ctxOf(s.orderId), s.rental, new Date(Date.parse(end) + DAY));
+      if (!extend.ok) throw new Error(JSON.stringify(extend));
+      expect(extend.preview.total).toBe(thb(360));
+    });
+
+  for (const daysAgo of [10, 9])
+    it(`288p a pin: the old bike can't be priced after the pickup (its pricing removed), the new bike ฿300 (day ${daysAgo + 1}): priced, as before, never read as the same price`, async () => {
+      const s = await mixed(daysAgo, { seasons: [], fresh: perDay(300) });
+      const { data, error } = await owner().rpc("save_product_pricing", {
+        p_product_id: s.old.id,
+        p_settings: { pricing_method: null } as never,
+      });
+      if (error) throw new Error(error.message);
+      expect(data, JSON.stringify(data)).not.toMatchObject({ ok: false });
+      const built = await swapRequest(s.orderId, s.rental, s.fresh.units[0]);
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      expect(built.preview.samePrice).toBeUndefined();
+      expect(built.request.same_price).toBeUndefined();
+      expect(built.request).toHaveProperty("charge");
+    });
 
   // Mark's change 2 to the plan: a coupon, priced as any swap (Q2 a).
   describe("with a coupon (10% off the order)", () => {
@@ -1360,6 +1365,269 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
         expect(total(s.rental)).toBe(booked + thb(90) * d2 + thb(30) * d3);
       });
   });
+});
+
+// ================================================================== issue 301
+
+/**
+ * Issue 301 (Mark, 17 Dec 2026): the follow-ups of issue 288 (PR 300).
+ * The same price means every billed period left (the rest of this one and
+ * each later month the swap re-prices, days added by Extend included) costs
+ * the same on both bikes after seasons, at today's prices (#288 Q1 a), also
+ * when the list prices differ (Mark's point-1 ruling). Nothing left to
+ * charge (#174, the last charged day) means no billed day left, judged on
+ * list prices (Q1 a): two bikes at ฿0 after seasons over every day left are
+ * the same price. The Swap dialog shows the later months' figure, signed
+ * (Q2), and Confirm checks it (Q3).
+ *
+ * Long rentals as the issue 288 block's (mixed(): 75 days at ฿300, paid;
+ * `daysAgo` 10, the swap on day 11, and 9, its day-earlier twin; 40 and 39
+ * for a swap in month 2). Short ones (short(): 3 days at ฿300, paid;
+ * `daysAgo` 1, the swap on day 2, and 0, its twin on day 1), their seasons
+ * by day of the rental. Each case books bikes of its own.
+ */
+describe("issue 301: swap follow-ups", () => {
+  /** A season over days `from` to `to` of a short rental (1: the pickup's day). */
+  type DaySeason = { bp: number; from: number; to: number };
+  /** ฿0 after seasons over days `from` to `to`: two seasons of −50% (one season can't go below −99.99%). */
+  const free = (from: number, to: number): DaySeason[] => [
+    { bp: -5000, from, to },
+    { bp: -5000, from, to },
+  ];
+
+  /**
+   * A rental of 3 days on the old bike (฿300 a day), paid, picked up
+   * `daysAgo` days and an hour ago; the new bike at `fresh` a day. Seasons on
+   * the old bike are saved before it is booked (its booked lines carry them),
+   * on the new one after.
+   */
+  async function short(daysAgo: number, o: { fresh: number; seasons?: DaySeason[]; oldSeasons?: DaySeason[] }) {
+    const old = await bikeAt(300);
+    const fresh = await bikeAt(o.fresh);
+    const start = pickedUp(daysAgo);
+    const end = new Date(start.getTime() + 3 * DAY);
+    const on = (day: number) => dateIn(start, day - 1);
+    for (const s of o.oldSeasons ?? []) await seasonOn(old.id, s.bp, on(s.from), on(s.to));
+    const booked = await book([{ product: old.id, start, end }]);
+    for (const s of o.seasons ?? []) await seasonOn(fresh.id, s.bp, on(s.from), on(s.to));
+    await payAllBut(booked.orderId, 0);
+    await pickUp(booked.orderId);
+    return { orderId: booked.orderId, rental: booked.rentalIds[0], fresh, end };
+  }
+
+  /** What Extend shows for `days` more days from `end`. */
+  async function extendBy(s: { orderId: string; rental: string }, end: Date, days = 1) {
+    const built = await extensionFor(await ctxOf(s.orderId), s.rental, new Date(end.getTime() + days * DAY));
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    return built;
+  }
+
+  /** The swap now to the new bike, as the dialog sends it: the same price, nothing written. */
+  async function samePrice(s: { orderId: string; rental: string; fresh: { units: string[] } }) {
+    const booked = total(s.rental);
+    const seq = lastSeq(s.orderId);
+    const { built, answer } = await swap(s.orderId, s.rental, s.fresh.units[0]);
+    expect(built.ok && built.preview.lastChargedDay).toBeUndefined();
+    expect(built.ok && built.request.same_price).toBe(true);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(writtenAfter(s.orderId, seq)).toEqual([]);
+    expect(total(s.rental)).toBe(booked);
+  }
+
+  /** The swap now to the new bike with `option`: priced (never same_price), the answer ok. */
+  async function pricedSwap(
+    s: { orderId: string; rental: string; fresh: { units: string[] } },
+    option: SwapChoice["option"] = "remainder",
+  ) {
+    const seq = lastSeq(s.orderId);
+    const { built, answer } = await swap(s.orderId, s.rental, s.fresh.units[0], option);
+    expect(built.ok && built.request.same_price).toBeUndefined();
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    return { built, added: writtenAfter(s.orderId, seq) };
+  }
+
+  // 301a/301b: a season that only touched month 1 is no period left once the
+  // swap falls in month 2.
+  for (const daysAgo of [40, 39])
+    it(`301a a pin: by the day, the new bike ฿300 with +20% over month 1 only, swapped in month 2 (day ${daysAgo + 1}): the same price, nothing written`, async () => {
+      const s = await mixed(daysAgo, { seasons: [{ bp: 2000, from: 0, to: 0 }], fresh: perDay(300) });
+      const [, m2, m3] = s.months;
+      expect(Date.now()).toBeGreaterThan(Date.parse(m2));
+      expect(Date.now()).toBeLessThan(Date.parse(m3));
+      await samePrice(s);
+    });
+
+  for (const daysAgo of [40, 39])
+    it(`301b a pin: by the month (฿9,000 a month both), the new bike +20% over month 1 only, swapped in month 2 (day ${daysAgo + 1}): the same price, nothing written`, async () => {
+      const s = await mixed(daysAgo, {
+        seasons: [{ bp: 2000, from: 0, to: 0 }],
+        old: perMonth(9_000),
+        fresh: perMonth(9_000),
+      });
+      const [, m2, m3] = s.months;
+      expect(Date.now()).toBeGreaterThan(Date.parse(m2));
+      expect(Date.now()).toBeLessThan(Date.parse(m3));
+      await samePrice(s);
+    });
+
+  // 301c (Q5, the first reading): days added by Extend before the swap are a
+  // billed period left. 3 days extended by 2 (days 4 and 5, ฿600, paid), the
+  // new bike ฿300 with +20% on days 4 to 6: priced, the added days +฿60 each;
+  // a later Extend (day 6) prices the new bike's season.
+  for (const daysAgo of [1, 0])
+    it(`301c a pin: 3 days extended by 2, then swapped (day ${daysAgo + 1}) to a ฿300 bike with +20% on days 4 to 6 only: priced, the swap charge ฿0, the added days +฿120; Extend a day more ฿360`, async () => {
+      const s = await short(daysAgo, { fresh: 300, seasons: [{ bp: 2000, from: 4, to: 6 }] });
+      const extended = await extendBy(s, s.end, 2);
+      expect(extended.preview.total).toBe(thb(600));
+      const answer = await call("extend_rental", { p_order_id: s.orderId, p_rental_id: s.rental, p_request: extended.request });
+      expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+      await payAll(s.orderId);
+      const booked = total(s.rental);
+      const { added } = await pricedSwap(s);
+      expect(added.map((c) => [c.kind, c.total])).toEqual([
+        ["swap", 0],
+        ["difference", thb(120)],
+      ]);
+      expect(total(s.rental)).toBe(booked + thb(120));
+      const newEnd = new Date(s.end.getTime() + 2 * DAY);
+      expect((await extendBy(s, newEnd)).preview.total).toBe(thb(360));
+    });
+
+  // 301d (Q5, the second reading): a season only after the booked end, no
+  // Extend before the swap: no billed period left differs, so the same price;
+  // Extend afterwards prices the old bike (฿300), as Mark's point-1 ruling.
+  for (const daysAgo of [1, 0])
+    it(`301d a pin: 3 days, swapped (day ${daysAgo + 1}) to a ฿300 bike with +20% on days 4 to 6 only (after the booked end): the same price, nothing written; Extend a day ฿300`, async () => {
+      const s = await short(daysAgo, { fresh: 300, seasons: [{ bp: 2000, from: 4, to: 6 }] });
+      await samePrice(s);
+      expect((await extendBy(s, s.end)).preview.total).toBe(thb(300));
+    });
+
+  // 301e/301f: Prorated on issue 288's cases (#206: the list difference and
+  // both seasons; Q3: the later months re-priced whatever the option).
+  for (const daysAgo of [10, 9])
+    it(`301e a pin: Prorated, the new bike ฿300 with +20% over month 1 (288d) (day ${daysAgo + 1}): the swap charge ฿60 a day left; months 2 and 3 pairs`, async () => {
+      const s = await mixed(daysAgo, { seasons: [{ bp: 2000, from: 0, to: 0 }], fresh: perDay(300) });
+      const [m1, m2, m3, end] = s.months;
+      const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
+      const left = daysBetween(m1, m2) - daysAgo - 1;
+      const booked = total(s.rental);
+      const { built, added } = await pricedSwap(s, "prorated");
+      expect(built.ok && built.request.pairs_first).toBe(4);
+      expect(figures(added)).toEqual([
+        ["period", thb(300) * d2, 0],
+        ["difference", -thb(300) * d2, 0],
+        ["period", thb(300) * d3, 0],
+        ["difference", -thb(300) * d3, 0],
+        ["swap", thb(60) * left, thb(60) * left],
+      ]);
+      expect(total(s.rental)).toBe(booked + thb(60) * left);
+    });
+
+  for (const daysAgo of [10, 9])
+    it(`301f a pin: Prorated, the new bike ฿300 with +20% over month 2 (265k) (day ${daysAgo + 1}): the swap charge ฿0, month 2 +฿60 a day, month 3 a pair`, async () => {
+      const s = await mixed(daysAgo, { seasons: [{ bp: 2000, from: 1, to: 1 }], fresh: perDay(300) });
+      const [, m2, m3, end] = s.months;
+      const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
+      const booked = total(s.rental);
+      const { built, added } = await pricedSwap(s, "prorated");
+      expect(built.ok && built.request.pairs_first).toBe(2);
+      expect(figures(added)).toEqual([
+        ["period", thb(300) * d3, 0],
+        ["difference", -thb(300) * d3, 0],
+        ["swap", 0, 0],
+        ["difference", thb(60) * d2, thb(60) * d2],
+      ]);
+      expect(total(s.rental)).toBe(booked + thb(60) * d2);
+    });
+
+  // 301g: Mark's point-1 ruling (17 Dec 2026): bikes with different list
+  // prices that a season makes equal in every period are the same price.
+  it("301g a pin: Mark's point-1 example, 3 days at ฿300, swapped on day 2 to a ฿250 bike with +20% on day 3 (฿300): the same price, nothing written; Extend a day ฿300", async () => {
+    const s = await short(1, { fresh: 250, seasons: [{ bp: 2000, from: 3, to: 3 }] });
+    await samePrice(s);
+    expect((await extendBy(s, s.end)).preview.total).toBe(thb(300));
+  });
+
+  it("301g a pin, its day-earlier twin (day 1): days 2 and 3 left, ฿600 on the old bike, ฿550 on the new (฿250 + ฿300): priced, a credit of ฿50; Extend a day ฿250, the new bike's", async () => {
+    const s = await short(0, { fresh: 250, seasons: [{ bp: 2000, from: 3, to: 3 }] });
+    const booked = total(s.rental);
+    const { added } = await pricedSwap(s);
+    expect(added.map((c) => [c.kind, c.total])).toEqual([["swap", -thb(50)]]);
+    expect(total(s.rental)).toBe(booked - thb(50));
+    expect((await extendBy(s, s.end)).preview.total).toBe(thb(250));
+  });
+
+  // 301h (Q1 a): ฿300 -> ฿500, both bikes ฿0 after seasons over every day
+  // left (two −50% seasons each, the old bike's on its booked lines): the same
+  // price, never the last charged day. Was: the last charged day, a ฿0 swap
+  // charge written and Extend ฿500.
+  for (const daysAgo of [1, 0])
+    it(`301h ฿300 -> ฿500, both bikes ฿0 after seasons on every day left (day ${daysAgo + 1}): the same price (not the last charged day), nothing written; Extend a day ฿300`, async () => {
+      const s = await short(daysAgo, { fresh: 500, oldSeasons: free(2, 3), seasons: free(2, 3) });
+      expect(total(s.rental)).toBe(thb(300));
+      await samePrice(s);
+      expect((await extendBy(s, s.end)).preview.total).toBe(thb(300));
+    });
+
+  // 301i/301j (Q2): the dialog's later-months figure, signed: what the later
+  // months add or take off, as written.
+  for (const daysAgo of [10, 9])
+    it(`301i the preview's later months: the new bike ฿300 with +20% over month 2 (265k) (day ${daysAgo + 1}): +฿60 a day of month 2, as written; the swap charge ฿0`, async () => {
+      const s = await mixed(daysAgo, { seasons: [{ bp: 2000, from: 1, to: 1 }], fresh: perDay(300) });
+      const [, m2, m3] = s.months;
+      const d2 = daysBetween(m2, m3);
+      const { built, added } = await pricedSwap(s);
+      expect(built.ok && built.preview.total).toBe(0);
+      expect(built.ok && built.preview.laterMonths).toBe(2);
+      expect(built.ok && built.preview.laterTotal).toBe(thb(60) * d2);
+      expect(added.filter((c) => c.kind !== "swap").reduce((sum, c) => sum + c.total, 0)).toBe(thb(60) * d2);
+    });
+
+  for (const daysAgo of [10, 9])
+    it(`301j the preview's later months: a cheaper season, the new bike ฿300 with −20% over month 2 (288b) (day ${daysAgo + 1}): −฿60 a day of month 2, as written`, async () => {
+      const s = await mixed(daysAgo, { seasons: [{ bp: -2000, from: 1, to: 1 }], fresh: perDay(300) });
+      const [, m2, m3] = s.months;
+      const d2 = daysBetween(m2, m3);
+      const { built, added } = await pricedSwap(s);
+      expect(built.ok && built.preview.total).toBe(0);
+      expect(built.ok && built.preview.laterTotal).toBe(-thb(60) * d2);
+      expect(added.filter((c) => c.kind !== "swap").reduce((sum, c) => sum + c.total, 0)).toBe(-thb(60) * d2);
+    });
+
+  // 301k (a pin of Q2/Q3): with month 2 unpaid its charge is voided and issued
+  // again, not kept with a difference; the preview's figure is still what the
+  // later months change. Payments go to the oldest charge due first, so month
+  // 2 unpaid leaves month 3 unpaid too.
+  const orderTotal = (orderId: string) =>
+    Number(
+      sqlValue(
+        `select coalesce(sum(total), 0) from platform.order_charges where order_id = '${orderId}' and status <> 'void';`,
+      ),
+    );
+  for (const daysAgo of [10, 9])
+    it(`301k a pin: 265k with month 2 unpaid (voided and issued again) (day ${daysAgo + 1}): laterTotal is the change in the later months' billing, +฿60 a day of month 2; the order's total moves by the swap charge plus laterTotal`, async () => {
+      const s = await mixed(daysAgo, {
+        seasons: [{ bp: 2000, from: 1, to: 1 }],
+        fresh: perDay(300),
+        unpaid: (m) => thb(300) * daysBetween(m[1], m[3]),
+      });
+      const [, m2, m3] = s.months;
+      const d2 = daysBetween(m2, m3);
+      const later = billed(s.rental, m2);
+      const order = orderTotal(s.orderId);
+      const voidedBefore = charges(s.orderId).filter((c) => c.status === "void").length;
+      const { built } = await pricedSwap(s);
+      if (!built.ok) throw new Error("not built");
+      expect(built.preview.total).toBe(0);
+      expect(built.preview.laterMonths).toBe(2);
+      expect(built.preview.laterTotal).toBe(thb(60) * d2);
+      // Month 2's unpaid charge went (voided), and was issued again for the new bike.
+      expect(charges(s.orderId).filter((c) => c.status === "void").length).toBeGreaterThan(voidedBefore);
+      expect(billed(s.rental, m2) - later).toBe(built.preview.laterTotal);
+      expect(billed(s.rental, m2, m3)).toBe(thb(360) * d2);
+      expect(orderTotal(s.orderId) - order).toBe(swapTotal(s.orderId) + built.preview.laterTotal);
+    });
 });
 
 /** What the order holds, by table (an md5 of its rows), and the shop's audit rows: read before and after a refused call. */

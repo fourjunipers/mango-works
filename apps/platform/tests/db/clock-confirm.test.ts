@@ -304,6 +304,7 @@ async function shownSwap(o: Out, P: Date, unitId: string): Promise<ShownSwap> {
     unusedCredit: p.unusedCredit,
     total: p.total,
     laterMonths: p.laterMonths,
+    laterTotal: p.laterTotal,
   };
 }
 const confirmSwapAt = async (o: Out, P: Date, unitId: string, shown: ShownSwap) =>

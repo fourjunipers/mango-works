@@ -418,6 +418,33 @@ export function laterMonthsOf(input: {
   return { replace, charges: [...pairs, ...rest], pairsFirst: pairs.length };
 }
 
+/**
+ * What a swap's later months add or take off, signed (issue 301, Mark, 17
+ * Dec 2026, Q2: the Swap dialog shows it, and Confirm checks it): every
+ * charge laterMonthsOf() sends, less what each charge it voids billed. A
+ * charge in `replace` with no money is voided (replace_charges()); one with
+ * money stays, its difference among the charges sent. `stored` is the
+ * `charges` laterMonthsOf() was given, `built` its answer.
+ */
+export function laterMonthsChange(
+  stored: readonly StoredCharge[],
+  built: {
+    replace: readonly { charge_id: string; allocated: string }[];
+    charges: readonly { total: string }[];
+  },
+): bigint {
+  const zero = BigInt(0);
+  const sent = built.charges.reduce((sum, c) => sum + BigInt(c.total), zero);
+  const voided = built.replace
+    .filter((r) => BigInt(r.allocated) === zero)
+    .reduce((sum, r) => {
+      const c = stored.find((x) => x.id === r.charge_id);
+      if (!c) throw new RangeError(`A replaced charge is not among those given: ${r.charge_id}`);
+      return sum + BigInt(c.total);
+    }, zero);
+  return sent - voided;
+}
+
 /** A later period's charge for the new bike, from its quote: kind period, due at its start. */
 export function periodChargeOf(
   snapshot: StoredSnapshot,

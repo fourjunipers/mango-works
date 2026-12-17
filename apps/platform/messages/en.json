@@ -2692,7 +2692,8 @@
       "newPeriod": "New vehicle, rest of the period",
       "unused": "Unused part of the old vehicle",
       "total": "Swap charge",
-      "laterMonths": "{count, plural, one {The later month is} other {The # later months are}} priced again for the new vehicle.",
+      "laterMonths": "{count, plural, one {The later month, priced again} other {The # later months, priced again}}",
+      "grandTotal": "Total",
       "depositHigher": "The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here.",
       "depositLower": "The new vehicle's deposit is {amount} lower. Nothing is moved.",
       "confirm": "Swap",
@@ -2741,7 +2742,8 @@
       "was": "Before",
       "now": "New total",
       "confirm": "Save dates",
-      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger."
+      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger.",
+      "couponDropped": "The coupon comes off this order: it doesn’t apply to the new dates (its minimum days or spend, pickup dates, or what it covers)."
     },
     "add": {
       "title": "Add products",

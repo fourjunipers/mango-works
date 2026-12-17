@@ -172,8 +172,10 @@ describe("laterProductOf: the product later days are priced by", () => {
 // options, Manual left out, ฿0 now under each.
 describe("swapKindOf: same price, the last charged day, or priced", () => {
   // Since issue 288 (Mark, 17 Dec 2026): each billed period left, both bikes
-  // priced after seasons at today's prices.
-  const one = (o: bigint, n: bigint) => [{ old: o, new: n }];
+  // priced after seasons at today's prices. Since issue 301 (Mark, 17 Dec
+  // 2026, Q1 a) each period also carries both bikes' list prices: nothing
+  // left to charge means no billed day left, judged on them.
+  const one = (o: bigint, n: bigint, oldList: bigint = o, newList: bigint = n) => [{ old: o, new: n, oldList, newList }];
 
   it("another product, nothing left to charge on either bike: the last charged day", () => {
     expect(swapKindOf({ periods: one(BigInt(0), BigInt(0)), sameProduct: false })).toBe("last_charged_day");
@@ -196,9 +198,9 @@ describe("swapKindOf: same price, the last charged day, or priced", () => {
     expect(
       swapKindOf({
         periods: [
-          { old: thb(5_700), new: thb(5_700) },
-          { old: thb(9_000), new: thb(10_800) },
-          { old: thb(4_500), new: thb(4_500) },
+          { old: thb(5_700), new: thb(5_700), oldList: thb(5_700), newList: thb(5_700) },
+          { old: thb(9_000), new: thb(10_800), oldList: thb(9_000), newList: thb(9_000) },
+          { old: thb(4_500), new: thb(4_500), oldList: thb(4_500), newList: thb(4_500) },
         ],
         sameProduct: false,
       }),
@@ -209,9 +211,9 @@ describe("swapKindOf: same price, the last charged day, or priced", () => {
     expect(
       swapKindOf({
         periods: [
-          { old: thb(5_700), new: thb(5_700) },
-          { old: thb(9_600), new: thb(9_000) },
-          { old: thb(4_500), new: thb(5_100) },
+          { old: thb(5_700), new: thb(5_700), oldList: thb(5_700), newList: thb(5_700) },
+          { old: thb(9_600), new: thb(9_000), oldList: thb(9_000), newList: thb(9_000) },
+          { old: thb(4_500), new: thb(5_100), oldList: thb(4_500), newList: thb(4_500) },
         ],
         sameProduct: false,
       }),
@@ -222,13 +224,25 @@ describe("swapKindOf: same price, the last charged day, or priced", () => {
     expect(
       swapKindOf({
         periods: [
-          { old: thb(5_700), new: thb(5_700) },
-          { old: thb(10_800), new: thb(10_800) },
-          { old: thb(4_500), new: thb(4_500) },
+          { old: thb(5_700), new: thb(5_700), oldList: thb(5_700), newList: thb(5_700) },
+          { old: thb(10_800), new: thb(10_800), oldList: thb(9_000), newList: thb(9_000) },
+          { old: thb(4_500), new: thb(4_500), oldList: thb(4_500), newList: thb(4_500) },
         ],
         sameProduct: false,
       }),
     ).toBe("same_price");
+  });
+
+  // Issue 301 (Mark, 17 Dec 2026, Q1 a): ฿300 -> ฿500 over 2 days left, both
+  // bikes ฿0 after seasons on every day left (two -50% seasons each). The
+  // same price in every period, and days are left (lists ฿600 and ฿1,000):
+  // the same price, never the last charged day.
+  it("issue 301: both bikes ฿0 after seasons on every day left, other list prices: same price (not the last charged day)", () => {
+    expect(swapKindOf({ periods: one(BigInt(0), BigInt(0), thb(600), thb(1_000)), sameProduct: false })).toBe("same_price");
+  });
+
+  it("issue 301, a pin: no billed day left (both lists ฿0): the last charged day, as before PR 300", () => {
+    expect(swapKindOf({ periods: one(BigInt(0), BigInt(0), BigInt(0), BigInt(0)), sameProduct: false })).toBe("last_charged_day");
   });
 });
 
