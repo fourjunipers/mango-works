@@ -1148,7 +1148,11 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     if (!saved.ok) throw new Error(`draft: ${JSON.stringify(saved)}`);
     return saved.booking_id;
   }
-  /** The draft reserved as the order page's Reserve does it (holdOrReserve()). */
+  /**
+   * The draft reserved with no new price, as release's app reserves it
+   * (reserve_order() with no request). The order page now prices the
+   * draft again first (issue 119, tests/db/reserve-discounts.test.ts).
+   */
   async function reserveDraftOf(orderId: string) {
     const reserved = await call("reserve_order", { p_order_id: orderId });
     expect(reserved, `reserve_order ${JSON.stringify(reserved)}`).toMatchObject({
@@ -1191,12 +1195,12 @@ describe("the returning-customer discount on a re-price (stage 12)", () => {
     }
   });
 
-  // Known limit (Mark, 5 Dec 2026; plan §5.1): a draft's discount is
-  // decided when the draft is saved or last re-priced, and Reserve keeps
-  // it. A customer who becomes returning after the last draft re-price and
-  // before Reserve does not get the returning discount at Reserve (issue
-  // 119). Here there is no re-price between the save and Reserve.
-  it("a draft with a ฿50 coupon saved before the customer returned a rental, reserved after: the draft's saved decision stands (the coupon, ฿550)", async () => {
+  // Release's app against this database (issue 119, Mark 17 Dec 2026,
+  // Q6): reserve_order() with no new key keeps the draft's saved decision,
+  // as before. The order page now prices the draft again at Reserve and
+  // Hold, and this draft is reserved at ฿540 with the coupon off there
+  // (tests/db/reserve-discounts.test.ts).
+  it("release's app: a draft with a ฿50 coupon saved before the customer returned a rental, reserved after with no new price: the draft's saved decision stands (the coupon, ฿550)", async () => {
     await settings(coupons);
     try {
       const [code, who] = await Promise.all([fixedOff(thb(50)), customer(shop)]);

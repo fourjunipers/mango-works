@@ -1431,3 +1431,115 @@ describe("issue 259 item 2: Return early's credit_exceeds_base is a refusal", ()
     expect(state.call).not.toHaveBeenCalled();
   });
 });
+
+// Issue 119: Reserve and Hold of a draft price it again and show it, even
+// unchanged; Confirm sends the figures shown, and the action prices again
+// and refuses status_changed (first), then total_changed, sending nothing.
+// What it sends: the charges, the charges they replace, "priced_as":
+// "draft", and the coupon kept or "coupon_off", on every Reserve and Hold.
+describe("issue 119: Reserve and Hold of a draft", () => {
+  const sent = () => state.call.mock.lastCall?.[2] as { p_request: Record<string, unknown> };
+  const repriced = (over: Record<string, unknown>) =>
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft", coupon: null, ...over },
+    });
+  const refusedWith = (reason: string) => ({ ok: false, refusal: { reason } });
+
+  it("the preview prices the draft again with `reserve` and says what it shows", async () => {
+    repriced({ couponOff: true });
+    expect(await actions.previewReserve("bsr", ORDER)).toEqual({
+      ok: true,
+      total: 100,
+      was: 90,
+      couponOff: true,
+      pricedAs: "draft",
+    });
+    expect(state.reprice).toHaveBeenLastCalledWith(expect.anything(), { reserve: true });
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the preview of an order that is not a draft: not_draft", async () => {
+    repriced({ pricedAs: "booked" });
+    expect(await actions.previewReserve("bsr", ORDER)).toMatchObject(refusedWith("not_draft"));
+  });
+
+  for (const how of ["reserve", "hold"] as const) {
+    it(`${how}: shown as priced: ${how}_order with the charges, the replaced, priced_as and no coupon key on an order with none`, async () => {
+      repriced({ charges: [{ kind: "booking" }], replace: [{ charge_id: "c0", allocated: "0" }] });
+      expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toEqual({ ok: true });
+      expect(state.call.mock.lastCall?.[1]).toBe(`${how}_order`);
+      expect(sent()).toEqual({
+        p_tenant_id: "t1",
+        p_order_id: ORDER,
+        p_request: {
+          charges: [{ kind: "booking" }],
+          replace: [{ charge_id: "c0", allocated: "0" }],
+          priced_as: "draft",
+        },
+      });
+    });
+
+    it(`${how}: the coupon kept is sent with what it takes now`, async () => {
+      repriced({ coupon: { coupon_id: "c1", amount: "5000" } });
+      expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toEqual({ ok: true });
+      expect(sent().p_request).toEqual({
+        charges: [],
+        replace: [],
+        priced_as: "draft",
+        coupon: { coupon_id: "c1", amount: "5000" },
+      });
+    });
+
+    it(`${how}: the coupon off is sent as coupon_off, with no coupon`, async () => {
+      repriced({ couponOff: true });
+      expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", { ...SHOWN, couponOff: true })).toEqual({
+        ok: true,
+      });
+      expect(sent().p_request).toEqual({ charges: [], replace: [], priced_as: "draft", coupon_off: true });
+    });
+
+    it(`${how}: priced as booked at Confirm (reserved meanwhile), the total off too: status_changed, nothing sent`, async () => {
+      repriced({ pricedAs: "booked", total: 150 });
+      expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject(
+        refusedWith("status_changed"),
+      );
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
+    it(`${how}: the total, the was, or whether the coupon comes off differs from what was shown: total_changed, nothing sent`, async () => {
+      for (const over of [{ total: 101 }, { was: 89 }, { couponOff: true }]) {
+        repriced(over);
+        expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN), JSON.stringify(over)).toMatchObject(
+          refusedWith("total_changed"),
+        );
+      }
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
+    it(`${how}: the re-price's own refusal (coupon_not_valid) comes back, nothing sent`, async () => {
+      state.reprice.mockResolvedValue({ ok: false, reason: "coupon_not_valid" });
+      expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject(
+        refusedWith("coupon_not_valid"),
+      );
+      expect(state.call).not.toHaveBeenCalled();
+    });
+  }
+
+  it("how, the status shown and the figures shown are required: anything else is invalid_request before anything is priced or sent", async () => {
+    const reserveOrHold = actions.reserveOrHold as (...args: unknown[]) => ReturnType<typeof actions.reserveOrHold>;
+    const bad = refusedWith("invalid_request");
+    for (const args of [
+      ["confirm", "draft", SHOWN],
+      [undefined, "draft", SHOWN],
+      ["reserve", "held", SHOWN],
+      ["reserve", "draft"],
+      ["reserve", "draft", { total: 100, was: 90 }],
+      ["reserve", "draft", { ...SHOWN, couponOff: "no" }],
+      ["reserve", "draft", { ...SHOWN, total: -1 }],
+    ])
+      expect(await reserveOrHold("bsr", ORDER, ...args), JSON.stringify(args)).toMatchObject(bad);
+    expect(state.reprice).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+  });
+});

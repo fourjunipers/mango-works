@@ -63,7 +63,9 @@ export type ConfirmSend = (
     | "change_late_charge"
     | "return_rental"
     | "return_early"
-    | "swap_rental_unit",
+    | "swap_rental_unit"
+    | "hold_order"
+    | "reserve_order",
   args: Record<string, unknown>,
 ) => Promise<Answer>;
 
@@ -142,6 +144,26 @@ export async function confirmCoupon(
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
     p_request: { coupon: coupon ?? null, replace, charges, priced_as: pricedAs },
+  });
+  return { sent: true, answer };
+}
+
+// ------------------------------------------------------------ issue 119
+
+/** What the Reserve (or Hold) dialog showed: as the dates', whether the coupon comes off. */
+export type ShownReserve = ShownTotals & { couponOff: boolean };
+
+/** Reserve or Hold of a draft. (Stub: today's call, nothing priced; the tests commit only.) */
+export async function confirmReserve(
+  ctx: ChangeContext,
+  how: "hold" | "reserve",
+  shown: ShownReserve,
+  send: ConfirmSend,
+): Promise<Confirmed> {
+  void shown;
+  const answer = await send(how === "hold" ? "hold_order" : "reserve_order", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
   });
   return { sent: true, answer };
 }

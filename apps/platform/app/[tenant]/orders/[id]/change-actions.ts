@@ -44,6 +44,7 @@ import {
   confirmEarly,
   confirmEditReturn,
   confirmExtend,
+  confirmReserve,
   confirmReturn,
   confirmSwap,
   earlyReturnPriced,
@@ -1019,6 +1020,64 @@ export async function swapCoupon(
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const confirmed = await confirmCoupon(o.ctx, code, { pricedAs: shown, ...figures }, (fn, args) =>
+    orderCall(o.db, fn, args),
+  );
+  if (!confirmed.sent) return refused(confirmed.answer);
+  const answer = confirmed.answer;
+  done(slug, orderId, answer);
+  return answer.ok ? { ok: true } : refused(answer);
+}
+
+// ------------------------------------------------------------ reserve or hold
+
+const hows = ["hold", "reserve"] as const;
+const howOf = (how: unknown): "hold" | "reserve" | null =>
+  (hows as readonly unknown[]).includes(how) ? (how as "hold" | "reserve") : null;
+
+/**
+ * Reserve or Hold of a draft (issue 119): the draft priced again now, its
+ * discounts decided again. The dialog shows it whether or not the price
+ * moved (Mark, 17 Dec 2026). An order that is not a draft is not_draft.
+ */
+export async function previewReserve(
+  slug: string,
+  orderId: string,
+): Promise<ActionResult<{ total: number; was: number; couponOff: boolean; pricedAs: PricedAs }>> {
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await repriceBooking(o.ctx, { reserve: true });
+  if (!built.ok) return refused(built);
+  if (built.repriced.pricedAs !== "draft") return bad("not_draft");
+  return {
+    ok: true,
+    total: built.repriced.total,
+    was: built.repriced.was,
+    couponOff: built.repriced.couponOff ?? false,
+    pricedAs: built.repriced.pricedAs,
+  };
+}
+
+/**
+ * hold_order() or reserve_order() with the draft priced again, checked
+ * against what the dialog showed (confirmReserve(): status_changed, then
+ * total_changed, with nothing sent).
+ */
+export async function reserveOrHold(
+  slug: string,
+  orderId: string,
+  how: "hold" | "reserve",
+  /** How the preview shown was priced (issue 133). */
+  shownAs: PricedAs,
+  /** The figures the preview showed, and whether the coupon comes off (issue 230). */
+  shownFigures: ShownDatesFigures,
+): Promise<ActionResult> {
+  const asked = howOf(how);
+  const shown = shownAsOf(shownAs);
+  const figures = datesFiguresOf(shownFigures);
+  if (!asked || !shown || !figures) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const confirmed = await confirmReserve(o.ctx, asked, { pricedAs: shown, ...figures }, (fn, args) =>
     orderCall(o.db, fn, args),
   );
   if (!confirmed.sent) return refused(confirmed.answer);

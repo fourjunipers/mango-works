@@ -2946,6 +2946,12 @@ type Change = {
   dates?: ReadonlyMap<string, { start: Date; end: Date }>;
   /** Rentals cancelled (cancel_rental: the rental and its extras). */
   cancel?: readonly string[];
+  /**
+   * Reserve or Hold of a draft (issue 119): the whole draft priced again at
+   * this moment, its discounts decided again, the order's own coupon kept
+   * or taken off (couponOff) as on a change of dates.
+   */
+  reserve?: true;
   /** swap_order_coupon: the new code (empty: none). Undefined: the order's own. */
   couponCode?: string | null;
 };
