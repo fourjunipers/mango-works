@@ -17,13 +17,91 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
 
-- **Explained: [#236](https://github.com/fourjunipers/mango-works/issues/236), `apps/platform/tests/sign-in-route.test.ts` timed out at 5 s under load** ("the proxy, instrumentation and the route load, and pages answer"; twice on Mark's PC on 14 Dec, never in CI; see the #236 section below). The cost is the first cold import of `@sentry/nextjs`, through `../instrumentation`.
-- **Explained, watching: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen (55534 is inside Linux's range for outgoing connections, 32768-60999). The issue stays open until a few clean days.
+- **Explained: [#236](https://github.com/fourjunipers/mango-works/issues/236), `apps/platform/tests/sign-in-route.test.ts` timed out at 5 s under load** ("the proxy, instrumentation and the route load, and pages answer"; twice on Mark's PC on 14 Dec, never in CI; see the #236 section below). The cost is the first cold import of `@sentry/nextjs`, through `../instrumentation`. The same test ("a bad EMAIL_FROM with the switch off") also failed once on 12 Dec with its text not kept; it can't be confirmed to be the same cause.
+- **Closed: [#226](https://github.com/fourjunipers/mango-works/issues/226), `listen EADDRINUSE 127.0.0.1:55534` before any test ran** (PR 224's run 49258506103, `main`'s run 49270632437, Moto Mangos new-stack job): port moved by PR 228 (`4e181f041ac06113715a1c78b8371f083fabe6f8`). No recurrence since PR 271 (the runner's outgoing ports moved above the listened ones). Best explanation, not proven: a loopback connection had 55534 as its source port when the proxy tried to listen.
 - **[#269](https://github.com/fourjunipers/mango-works/issues/269), RLS shard: "A Supabase port is still in use after 60 seconds" before Supabase started** (PR 268, 16 Dec): re-run once, then passed. The same best explanation as #226: the runner's own outgoing connection held the port. Open.
-- **Explained, fixed on `fix/270-dialog-tidy`: [#282](https://github.com/fourjunipers/mango-works/issues/282), `apps/platform/tests/db/order-reads.test.ts:844`**: the test looked for '5678' in the answer, and a timestamp can hold it. It now looks for the whole number (section below). Open until that PR merges.
+- **Explained, fixed by PR 285: [#282](https://github.com/fourjunipers/mango-works/issues/282), `apps/platform/tests/db/order-reads.test.ts:844`**: the test looked for '5678' in the answer, and a timestamp can hold it. It now looks for the whole number. Closed.
+- **Explained, fixed by PR 294: [#293](https://github.com/fourjunipers/mango-works/issues/293)**: the oil in the `pick_up()`/`move_unit()` race test was stocked at one place only, so one winner's branch could not be reached. It is now stocked at both places. Closed.
+- **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
-## #270 (items 1, 2 and 4) and #282: Return dialog tidy-ups (branch `fix/270-dialog-tidy`, 16 Dec 2026)
+## 16-17 Dec 2026: PRs 286-295 (coordinator record)
+
+### A. Merged, in merge order
+
+- **PR 285** at `22f65573fd68e2b507674b91bfc1145411406d2b`: its own section below (#270 items 1, 2 and 4, and #282).
+- **PR 286** at `e7591561f6816c30fd68852e9a7e1146fef74fc9`: [#278](https://github.com/fourjunipers/mango-works/issues/278) item 1. The coupon and the returning discount are compared on prices **as stored** only when a staff price change survives; otherwise the answer is exactly main's. Example: A ฿900 → staff ฿450, B ฿900, returning 10%: a ฿170 coupon on B stays, ฿1,180; a ฿200 coupon on A comes off, ฿1,215. A staff price change comes off after every other discount (a bike typed down to ฿0 keeps the coupon taken off its list price: ฿600 − ฿50, then ฿0, with a ฿50 use; accepted 17 Dec). #278 stays open (items 2-6).
+- **PR 287** at `7ff8fb7287878a46cedaefc0cacbe4a7b47faa6c`: [#265](https://github.com/fourjunipers/mango-works/issues/265), migration `20270101000400`, `swap_rental_unit()` with `pairs_first` (always sent, 0 when none). A same-priced later month on a swap is sent as the new bike's period charge plus a take-back; pairs are stored before the swap charge, every other later charge after it. A take-back's credit pays any older open charge first (accepted). #265 closed; follow-ups [#288](https://github.com/fourjunipers/mango-works/issues/288) and [#289](https://github.com/fourjunipers/mango-works/issues/289).
+- **PR 290** at `b11b03316539eb775dd7d9c9bb17d2d4508c9114`: [#284](https://github.com/fourjunipers/mango-works/issues/284) items A-F, the storage tidy.
+  - `info()`'s path is encoded per segment.
+  - `createAdminStorageClient()` refuses any key not of the service role's exact form (`sb_secret_…`, or a strict three-part JWT with role `service_role`) and logs `not_service_role`.
+  - `saveCatalogEntry` checks before any write.
+  - The lint allow-list works per segment.
+  - The `still_stored` log gains `infoStatus` and `infoCode`.
+  - The twelfth new-stack skip was approved by name ("Storage, deletePhotoFolder() > info() finds a name with ? only by its encoded path").
+  - Test keys are built at run time (push protection).
+  - #284 stays open for two observation items.
+- **PR 291** at `2386883ee9574bd81f775e4ca95c8df51f6f35c4`: #289's pins (`pairs_first`'s fifth refusal shape, "always sent"); #289 items 3 and 4 accepted (section B).
+- **PR 294** at `24e12dbcb53c6d43fe19b1ce43a051e68590dc67`: [#293](https://github.com/fourjunipers/mango-works/issues/293), the oil in the `pick_up()`/`move_unit()` race is stocked at both places. Its run's new-stack job [4/5] took 12m11s (accepted as a slow runner). #293 closed.
+- **PR 292** at `93ba3c2b55c755c4c74b03abd94d30b9413abb0b`: [#119](https://github.com/fourjunipers/mango-works/issues/119), migration `20270101000500` re-creates `reserve_existing()` and `reserve_core()`.
+  - At Reserve or Hold a draft's discounts are decided again (today's prices, the #243 tie rule, the #278 stored-price rule) and shown in a dialog that always opens. Confirm saves what was shown, refusing `status_changed` and then `total_changed` with nothing written.
+  - Examples: a ฿600 draft with a ฿50 coupon at ฿550, customer now returning 10% → ฿540, coupon off. Tie ฿500 / ฿50 / 10% → ฿450 with the coupon.
+  - Price rises are allowed (paid ฿540 → ฿600: ฿60 due).
+  - A draft's own coupon not applied for any reason other than a bigger returning discount answers `coupon_not_valid`, nothing sent.
+  - New keys on every Reserve and Hold: `priced_as` ("draft"), `charges`, `replace`, and exactly one of `coupon` / `coupon_off`.
+  - No Hold button on a draft.
+  - #119 closed.
+- **PR 295** at `cdeb599b02a36e38a156202d7b686be77e7af029`: shard weights refreshed from 8 green runs of 16-17 Dec. Predicted longest shard 630 → 607 s; the first run's longest database shard was 10m41s.
+
+### B. Mark's rulings, 16-17 Dec 2026
+
+- **#278 item 1** (PR 286): as in A, with its two examples. Accepted 17 Dec: a bike typed down to ฿0 keeps the coupon taken off its list price.
+- **#265** (PR 287): a same-priced later month on a swap is a period charge plus a take-back; a take-back's credit pays any older open charge first.
+- **#284** (PR 290): the twelfth new-stack skip, by name (A).
+- **#119** (PR 292): the dialog always opens; price rises allowed; the examples in A.
+- **#289 items 3 and 4 accepted, not built** (PR 291): a split pair is accepted (3); the end check's text anchors are inherent (4).
+- **#288, not built:** a swap between bikes of the same list price bills the new bike's season over the days left. Example: ฿300 both, +20% over month 2 → month 2 at ฿360 a day, +฿1,800 for a 30-day month. A cheaper season gives the customer credit.
+
+### C. Lessons
+
+- **PR 286:** a "no change means main" gate must count only the changes that survive onto the stored charges.
+- **PR 287:** moving one store ahead of another moves where every credit lands. Move only what must move, marked by an explicit key. Old function bodies refuse unknown keys.
+- **PR 290:** a "is this the service role" check is an exact form check made before any request. Storage's `info()` takes its path unencoded, so encode per segment. Never commit a key-shaped literal; build test keys at run time.
+- **PR 292:** with an explicit-key rule, refuse a request that sends neither key instead of falling back to a stored value (the app always sends one).
+- **#293:** a race test must make each winner's branch reachable.
+- **PR 291:** the RLS job counts the same database cases as the new-stack job.
+
+### D. Migrations on `main` but not on staging (fourteen, in order)
+
+`20261221000100`, `20261222000100`, `20261223000100`, `20261224000100`, `20261226000100`, `20261227000100`, `20261230000100`, `20261231000100`, `20261231000200`, `20261231000300`, `20270101000200`, `20270101000300`, `20270101000400`, `20270101000500`.
+
+Pushing one means pushing all, in order. `20261227000100` goes to staging together with a "publish" of `release`. Until then `main`'s deploys refuse the edits listed in the PRs that added them (accepted by Mark; no shop uses `main`'s deploys).
+
+### E. `main`'s counts after PR 295 (`cdeb599`)
+
+| Job | Count |
+| --- | --- |
+| New stack | 101 files, 2658 passed / 12 skipped |
+| RLS | 101 files, 2652 / 18 |
+| Playwright | 304 passed / 26 skipped / 0 flaky |
+| Sign-in on both built apps | 8 + 8 |
+| Both apps built against the new stack | 28 (15 + 13) |
+| Key set | 8 |
+| Platform unit | 106 files, 1635 |
+| @mango/db | 62 files, 1679 |
+| core | 1081 |
+| booking | 112 |
+| marketplace | 44 files, 521 |
+| Marketplace db | 11 files, 218 (Supabase); 206 / 12 skipped (new stack) |
+| test:stack | 16 files, 267 |
+| Migration runner | 62 |
+| Lint | no warnings |
+
+### F. Before a "publish" (added to the pre-publish notes)
+
+Run a check script that prints only the **form** of live's and staging's `SUPABASE_SERVICE_ROLE_KEY` (`jwt-service_role`, `sb_secret` or `other`), never the value. Any other form makes photo deletes refuse (PR 290).
+
+## #270 (items 1, 2 and 4) and #282: Return dialog tidy-ups (branch `fix/270-dialog-tidy`, 16 Dec 2026; merged as PR 285 at `22f65573fd68e2b507674b91bfc1145411406d2b`)
 
 **Merged since the section below was written:** **PR 283** at `69c90b26b50b20c1b5458df5bb1dbfb100d4e08a` (16 Dec 2026): the photo-delete follow-ups and the service-role key's lint rule. [#280](https://github.com/fourjunipers/mango-works/issues/280) and [#277](https://github.com/fourjunipers/mango-works/issues/277) closed; follow-ups in [#284](https://github.com/fourjunipers/mango-works/issues/284). Nothing else merged before this branch's last fetch.
 
