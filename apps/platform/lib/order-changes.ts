@@ -3100,6 +3100,19 @@ export async function repriceBooking(
     : null;
   // The coupon already on the order, not one a swap is putting on.
   const ownCoupon = change.couponCode === undefined && hadCoupon;
+  // The order's own coupon is found again by its code. A draft holds no
+  // use, so once it is archived and its code given to a new coupon, the
+  // code finds the new one (Fable's review of PR 297, point 2). For Change
+  // dates and Reserve or Hold that is the order's own coupon gone:
+  // coupon_not_valid, nothing sent (Q1 a), as for one switched off. Its id
+  // is the order's coupon_id, read above with the order.
+  if (
+    (change.dates || change.reserve) &&
+    ownCoupon &&
+    found?.coupon &&
+    found.coupon.id !== order?.coupon_id
+  )
+    return { ok: false, reason: "coupon_not_valid" };
   // A held or booked order's own coupon is kept as booked (issue 267, Mark,
   // 17 Dec 2026, Q2 b): it was valid, and had a use, when the booking was
   // made, so its dates (valid from, valid to) and its uses (in total and per

@@ -227,6 +227,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
               kind === "coupon" ? "swap_coupon" : kind === "change_dates" ? "change_dates" : undefined
             }
             online={isOnlineChannel(props.order.channel)}
+            status={props.order.status}
           />
         )}
       </div>
@@ -389,6 +390,7 @@ function PreviewRefusal({
       currency={order.currency}
       timeZone={order.timeZone}
       action={action}
+      status={order.status}
     />
   ) : null;
 }

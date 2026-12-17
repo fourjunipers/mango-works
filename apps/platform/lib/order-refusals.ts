@@ -237,6 +237,8 @@ export type RefusalContext = {
   action?: "cancel_rental" | "swap_coupon" | "change_dates";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
+  /** The order's status: only a draft or a held order can take its coupon off. */
+  status?: string;
 };
 
 /** The channels whose orders `settle_order_hold()` cancels when the hold runs out. */
@@ -251,7 +253,7 @@ export function isOnlineChannel(channel: string): boolean {
  */
 export function refusalMessageKey(
   reason: RefusalReason,
-  { action, online }: RefusalContext = {},
+  { action, online, status }: RefusalContext = {},
 ) {
   if (reason === "hold_expired") {
     if (action === "cancel_rental")
@@ -262,8 +264,14 @@ export function refusalMessageKey(
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
   // Issue 267: Change dates refuses the order's own coupon that no longer
-  // applies, and says what to do first.
-  if (reason === "coupon_not_valid" && action === "change_dates")
+  // applies, and says what to do first: take it off with Change coupon,
+  // which only a draft or a held order can (swap_order_coupon()). A booked
+  // order keeps the plain words (Fable's review of PR 297, point 1).
+  if (
+    reason === "coupon_not_valid" &&
+    action === "change_dates" &&
+    (status === "draft" || status === "held")
+  )
     return "coupon_not_valid_dates";
   return reason;
 }
