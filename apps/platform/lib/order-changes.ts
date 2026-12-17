@@ -57,6 +57,7 @@ import {
   lateChargeOf,
   lateDifferenceOf,
   LaterMonthsRefused,
+  laterMonthsChange,
   laterMonthsOf,
   periodChargeOf,
   swapChargeOf,
@@ -1842,6 +1843,12 @@ export type SwapPreview = {
   total: number;
   /** The later months re-issued for the new bike (a long rental). */
   laterMonths: number;
+  /**
+   * What those later months add or take off, signed (issue 301, Mark, 17
+   * Dec 2026, Q2): the dialog shows it beside the swap charge, with their
+   * sum as the Total, and Confirm checks it (Q3). 0 with no later month.
+   */
+  laterTotal: number;
   depositDifference: number;
   /**
    * The new bike costs what the old one does for the rest of the rental:
@@ -2197,6 +2204,7 @@ export async function swapFor(
         newCharged: 0,
         total: 0,
         laterMonths: 0,
+        laterTotal: 0,
         depositDifference:
           Number(byProduct.get(unit.product_id)?.deposit ?? 0) -
           Number(byProduct.get(out.reservation.product_id)?.deposit ?? 0),
@@ -2755,6 +2763,7 @@ export async function swapFor(
       newCharged: Number(newCharged),
       total: Number(charge.total),
       laterMonths: months.length,
+      laterTotal: Number(laterMonthsChange(later, reissued)),
       depositDifference:
         deposit(unit.product_id) - deposit(out.reservation.product_id),
       ...lastDayPreview,

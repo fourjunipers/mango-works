@@ -271,9 +271,19 @@ function Footer({
   );
 }
 
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function Row({
+  label,
+  value,
+  strong,
+  testId,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  testId?: string;
+}) {
   return (
-    <div className={cn("flex justify-between gap-3 text-sm", strong && "font-semibold")}>
+    <div className={cn("flex justify-between gap-3 text-sm", strong && "font-semibold")} data-testid={testId}>
       <span>{label}</span>
       <span className="tabular-nums">{value}</span>
     </div>
@@ -989,11 +999,23 @@ function SwapBody(p: Inner & { rental: RentalView }) {
           )}
           <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
           <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
-          <Row label={t("swap.total")} value={p.f.money(x.total)} strong />
+          <Row label={t("swap.total")} value={p.f.money(x.total)} strong={x.laterMonths === 0} />
           {x.laterMonths > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {t("swap.laterMonths", { count: x.laterMonths })}
-            </p>
+            // Issue 301 (Mark, 17 Dec 2026, Q2): what the later months add
+            // or take off, signed, and the Total with the swap charge.
+            <>
+              <Row
+                testId="swap-later-total"
+                label={t("swap.laterMonths", { count: x.laterMonths })}
+                value={`${x.laterTotal > 0 ? "+" : ""}${p.f.money(x.laterTotal)}`}
+              />
+              <Row
+                testId="swap-grand-total"
+                label={t("swap.grandTotal")}
+                value={p.f.money(x.total + x.laterTotal)}
+                strong
+              />
+            </>
           )}
           {x.laterDays && x.laterDays.length > 0 && (
             <div className="text-xs text-muted-foreground" data-testid="swap-later-days">
@@ -1043,6 +1065,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
                   unusedCredit: x.unusedCredit,
                   total: x.total,
                   laterMonths: x.laterMonths,
+                  laterTotal: x.laterTotal,
                 }),
               () => setRound((n) => n + 1),
             ),

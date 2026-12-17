@@ -359,13 +359,14 @@ export type ShownReturn = {
 /** How Return early looked: the credit for the unused part, and the difference beside a staff price change (null: none). */
 export type ShownEarly = { pricedAs: PricedAs; credit: number; difference: number | null };
 
-/** How Swap looked: the new period's charge, the credit for the old one's unused part, the difference, and the later months moved. */
+/** How Swap looked: the new period's charge, the credit for the old one's unused part, the difference, the later months moved and what they add (issue 301). */
 export type ShownSwap = {
   pricedAs: PricedAs;
   newCharged: number;
   unusedCredit: number;
   total: number;
   laterMonths: number;
+  laterTotal: number;
 };
 
 /** How the order's prices were worked out: as a draft, or booked. */
@@ -496,7 +497,8 @@ export async function confirmSwap(
     p.newCharged !== shown.newCharged ||
     p.unusedCredit !== shown.unusedCredit ||
     p.total !== shown.total ||
-    p.laterMonths !== shown.laterMonths
+    p.laterMonths !== shown.laterMonths ||
+    p.laterTotal !== shown.laterTotal
   )
     return notSent("total_changed");
   const answer = await send("swap_rental_unit", {
