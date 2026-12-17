@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   late: vi.fn(),
   early: vi.fn(),
   call: vi.fn(),
+  /** How the order is priced now, read fresh after a refused re-price (issue 299, item 2). */
+  pricedAsNow: null as "draft" | "booked" | null,
   /** The order's status as order_view() read it (R-B: how the three clock changes priced). */
   orderStatus: "booked",
   /** The rental's pickup, as the database recorded it. */
@@ -102,6 +104,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
   changeLateFor: state.changeLate,
   additionFor: state.addition,
   repriceBooking: state.reprice,
+  pricedAsNow: async () => state.pricedAsNow,
 }));
 
 const ORDER = "00000000-0000-4000-8000-0000000000a1";
@@ -182,6 +185,7 @@ beforeEach(() => {
     };
   });
   state.orderStatus = "booked";
+  state.pricedAsNow = null;
   state.call.mockReset().mockResolvedValue({ ok: true });
 });
 
@@ -1540,6 +1544,105 @@ describe("issue 119: Reserve and Hold of a draft", () => {
     ])
       expect(await reserveOrHold("bsr", ORDER, ...args), JSON.stringify(args)).toMatchObject(bad);
     expect(state.reprice).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+// Issue 299 (Mark, 17 Dec 2026, Q5: B + C): on a held or booked order's
+// change of dates, a coupon the shop changed is kept as booked
+// (coupon_kept_as_booked, sent only when such a change was set aside) and
+// one the new dates break comes off (coupon_dropped, shown in the preview).
+// Item 2: a Confirm whose re-price refuses answers status_changed first.
+describe("issue 299: a booked order's coupon kept or dropped; status_changed first", () => {
+  const asked = [{ rentalId: RENTAL, startsAt: "2026-12-05T02:30:00.000Z", endsAt: HALF_PAST }];
+  const sent = () => state.call.mock.lastCall?.[2] as { p_request: Record<string, unknown> };
+  const repriced = (over: Record<string, unknown>) =>
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked", couponAmount: "9000", ...over },
+    });
+  const refusedWith = (reason: string) => ({ ok: false, refusal: { reason } });
+
+  it("the preview says when the coupon comes off", async () => {
+    repriced({ couponAmount: null, couponDropped: true });
+    expect(await actions.previewChangeDates("bsr", ORDER, asked)).toMatchObject({
+      ok: true,
+      couponDropped: true,
+      couponOff: false,
+    });
+    repriced({});
+    expect(await actions.previewChangeDates("bsr", ORDER, asked)).toMatchObject({ ok: true, couponDropped: false });
+  });
+
+  it("kept as booked: coupon_kept_as_booked beside the amount; no key when nothing was set aside", async () => {
+    repriced({ couponKeptAsBooked: true });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked", SHOWN)).toEqual({ ok: true });
+    expect(sent().p_request).toMatchObject({ coupon_amount: "9000", coupon_kept_as_booked: true, priced_as: "booked" });
+    expect(sent().p_request).not.toHaveProperty("coupon_dropped");
+    repriced({});
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked", SHOWN)).toEqual({ ok: true });
+    expect(sent().p_request).not.toHaveProperty("coupon_kept_as_booked");
+  });
+
+  it("comes off: coupon_dropped beside a null amount, when the preview said so", async () => {
+    repriced({ couponAmount: null, couponDropped: true });
+    expect(
+      await actions.changeDates("bsr", ORDER, asked, undefined, "booked", { ...SHOWN, couponDropped: true }),
+    ).toEqual({ ok: true });
+    expect(sent().p_request).toMatchObject({ coupon_amount: null, coupon_dropped: true, priced_as: "booked" });
+    expect(sent().p_request).not.toHaveProperty("coupon_off");
+  });
+
+  it("comes off at Confirm but the preview did not say so (or the other way round): total_changed, nothing sent", async () => {
+    repriced({ couponAmount: null, couponDropped: true });
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked", SHOWN)).toMatchObject(
+      refusedWith("total_changed"),
+    );
+    repriced({});
+    expect(
+      await actions.changeDates("bsr", ORDER, asked, undefined, "booked", { ...SHOWN, couponDropped: true }),
+    ).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("couponDropped shown as anything but true or false: invalid_request, nothing priced or sent", async () => {
+    const changeDates = actions.changeDates as (...args: unknown[]) => ReturnType<typeof actions.changeDates>;
+    expect(
+      await changeDates("bsr", ORDER, asked, undefined, "booked", { ...SHOWN, couponDropped: "yes" }),
+    ).toMatchObject(refusedWith("invalid_request"));
+    expect(state.reprice).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("item 2: a refused re-price on an order whose status changed since the preview: status_changed first, nothing sent", async () => {
+    state.reprice.mockResolvedValue({ ok: false, reason: "coupon_not_valid" });
+    state.pricedAsNow = "draft";
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked", SHOWN)).toMatchObject(
+      refusedWith("status_changed"),
+    );
+    state.pricedAsNow = "booked";
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
+      refusedWith("status_changed"),
+    );
+    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", SHOWN)).toMatchObject(
+      refusedWith("status_changed"),
+    );
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("item 2: the status unchanged, the re-price's own refusal comes back", async () => {
+    state.reprice.mockResolvedValue({ ok: false, reason: "coupon_not_valid" });
+    state.pricedAsNow = "booked";
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked", SHOWN)).toMatchObject(
+      refusedWith("coupon_not_valid"),
+    );
+    state.pricedAsNow = "draft";
+    expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
+      refusedWith("coupon_not_valid"),
+    );
+    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", SHOWN)).toMatchObject(
+      refusedWith("coupon_not_valid"),
+    );
     expect(state.call).not.toHaveBeenCalled();
   });
 });
