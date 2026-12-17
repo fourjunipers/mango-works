@@ -165,6 +165,76 @@ test(
   },
 );
 
+// Issue 267: a draft's own coupon that no longer applies (here switched off
+// after the draft was saved) is refused at the Change dates preview, with
+// words that say to take it off first, no figure and no Confirm.
+test(
+  "Change dates on a draft whose coupon no longer applies says to take the coupon off first, and offers no Confirm",
+  { tag: SHOP_SETTINGS },
+  async ({ page }) => {
+    service();
+    await withShopSettings(demo.bsrOwner, BSR, async () => {
+      const { db, tenantId } = await ownerClient(demo.bsrOwner, BSR);
+      // ฿300 a day; a ฿90 coupon of its own.
+      const own = await ownVehicle("coupon spent", { perDay: 300, prefix: "CPS" });
+      const stamp = Math.random().toString(36).slice(2, 7).toUpperCase();
+      const name = `Coupon spent ${stamp}`;
+      const code = `CPS${stamp}`;
+      await settings(db, tenantId, { returning_enabled: false });
+      const coupon = await db.rpc("save_coupon", {
+        p_tenant_id: tenantId,
+        p_coupon: { code, kind: "fixed", amount: "9000", channels: ["staff"] },
+      } as never);
+      if (coupon.error) throw coupon.error;
+      const id = (coupon.data as unknown as { id: string }).id;
+      try {
+        await ok("save_customer", db.rpc("save_customer", { p_tenant_id: tenantId, p_customer: { full_name: name } }));
+
+        // The draft: ฿900 less the coupon.
+        const day = farDay();
+        await signInAs(page, demo.bsrOwner, `/${BSR}/new-order`);
+        await page.getByLabel("Find a customer").fill(name);
+        await page.getByRole("button", { name: new RegExp(name) }).click();
+        await addProduct(page, own.name);
+        await setWhen(page, "Pickup", day, "10:00");
+        await setWhen(page, "Return", dayAfter(day, 3), "10:00");
+        await page.getByLabel("Coupon code").fill(code);
+        await expect(page.getByTestId("new-total")).toHaveText(/810\.00/, { timeout: 20_000 });
+        const url = await placeOrder(page, "Save as draft");
+
+        // The coupon switched off in Settings › Coupons.
+        const off = await db.rpc("save_coupon", { p_tenant_id: tenantId, p_coupon: { id, active: false } } as never);
+        if (off.error) throw off.error;
+        await page.goto(url);
+        await page.getByRole("button", { name: "Change dates" }).first().click();
+        const sheet = page.getByTestId("change-change_dates");
+        const next = dayAfter(day, 1);
+        await setWhen(page, "Pickup", next, "10:00");
+        await setWhen(page, "Return", dayAfter(next, 3), "10:00");
+        await expect(sheet.getByTestId("refusal")).toHaveText(
+          "The coupon no longer applies to this order. Take it off with Change coupon, then change the dates.",
+        );
+        await expect(sheet.getByTestId("dates-preview")).toHaveCount(0);
+        await expect(sheet.getByTestId("dates-confirm")).toBeDisabled();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        ).toBeLessThanOrEqual(0);
+
+        const orderId = url.split("/").at(-1)!;
+        const stored = await service().from("orders").select("coupon_id").eq("id", orderId);
+        if (stored.error) throw stored.error;
+        expect(stored.data).toEqual([{ coupon_id: id }]);
+      } finally {
+        const archived = await db.rpc("save_coupon", {
+          p_tenant_id: tenantId,
+          p_coupon: { id, archived: true },
+        } as never);
+        if (archived.error) throw archived.error;
+      }
+    });
+  },
+);
+
 // Issue 119: Reserve of a draft opens a dialog that prices it again and
 // decides its discounts again; the coupon the returning discount now beats
 // comes off, and Confirm saves what was shown.

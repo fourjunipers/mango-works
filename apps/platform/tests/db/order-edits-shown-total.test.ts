@@ -897,9 +897,11 @@ describe("issue 234: the carried notes of PR 237's review", () => {
   // app's clock is faked (ctx.now, as C3 does); the database's own clock
   // is real (December 2026), so to it the coupon is valid either way.
   // Previewed at 23:59 Bangkok on its last day, 2 days made 3: Was ฿500,
-  // Now ฿800. Confirmed at 00:01 the next day, Confirm prices ฿900 (the
-  // coupon no longer applies): total_changed, nothing written. Confirmed
-  // at 23:59:30 the same day: ฿800 commits, the coupon kept.
+  // Now ฿800. Confirmed at 00:01 the next day, Confirm prices ฿800 too and
+  // commits with the coupon: a booked order's own coupon is kept as booked,
+  // its dates not judged again (issue 267, Mark, 17 Dec 2026, Q2 b; before,
+  // Confirm priced ฿900 without it: total_changed). Confirmed at 23:59:30
+  // the same day: ฿800 commits, the coupon kept.
   const validTo = "2027-01-10";
   const lastMinute = new Date(`${validTo}T16:59:00Z`);
   const datesAt = async (o: Made, dates: Dates, at: Date) => {
@@ -925,7 +927,7 @@ describe("issue 234: the carried notes of PR 237's review", () => {
       const at = new Date(lastMinute.getTime() + (after ? 2 * 60_000 : 30_000));
       it(
         after
-          ? `M1: booked ฿500 (฿100 coupon valid to ${validTo}), 2 days made 3 shown at 23:59 Bangkok as Was ฿500 Now ฿800; Confirm at 00:01 the next day prices ฿900: total_changed, nothing written${t.label}`
+          ? `M1: booked ฿500 (฿100 coupon valid to ${validTo}), 2 days made 3 shown at 23:59 Bangkok as Was ฿500 Now ฿800; Confirm at 00:01 the next day prices ฿800 and commits with the coupon (issue 267)${t.label}`
           : `M1: the same, Confirmed at 23:59:30 on the coupon's last day: ฿800 commits with the coupon${t.label}`,
         async () => {
           const coupon = await fixedOff({ amount: thb(100), validTo });
@@ -942,17 +944,13 @@ describe("issue 234: the carried notes of PR 237's review", () => {
             thb(800),
             "booked",
           ]);
-          if (after) {
-            expect((await datesAt(o, dates, at)).total).toBe(thb(900));
-            await refusedUnwritten(o, () => confirmAt(o, dates, shown, at));
-          } else {
-            landed(o, await confirmAt(o, dates, shown, at), thb(800));
-            expect(
-              sqlValue(
-                `select coupon_amount from platform.orders where id = '${o.orderId}';`,
-              ),
-            ).toBe(String(thb(100)));
-          }
+          if (after) expect((await datesAt(o, dates, at)).total).toBe(thb(800));
+          landed(o, await confirmAt(o, dates, shown, at), thb(800));
+          expect(
+            sqlValue(
+              `select coupon_amount from platform.orders where id = '${o.orderId}';`,
+            ),
+          ).toBe(String(thb(100)));
         },
       );
     }
