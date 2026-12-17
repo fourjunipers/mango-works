@@ -156,9 +156,12 @@ const live = (orderId: string, kind: string) =>
 /** Every charge row of the order, void or not: "nothing written" compares it before and after. */
 const allCharges = (orderId: string) =>
   run(`select coalesce(json_agg(c.id::text || ' ' || c.status order by c.seq), '[]') from platform.order_charges c where c.order_id = '${orderId}';`);
-/** The unit the rental's reservation holds. */
+/** The units the rental's reservations hold, with each block's period: a swap would change them. */
 const unitOf = (rentalId: string) =>
-  run(`select coalesce(string_agg(r.unit_id::text, ','), '') from platform.reservations r where r.rental_id = '${rentalId}';`);
+  run(
+    `select coalesce(string_agg(b.unit_id::text || ' ' || b.period::text, ',' order by b.id), '') from platform.unit_blocks b
+     join platform.reservations r on r.id = b.reservation_id where r.rental_id = '${rentalId}';`,
+  );
 
 const owed = (orderId: string) =>
   Number(
