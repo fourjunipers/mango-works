@@ -3185,16 +3185,12 @@ export async function repriceBooking(
     combinable: coupon?.coupon ? coupon.coupon.with_returning_discount : null,
   });
   if (refusal) return { ok: false, reason: refusal };
-  // Reserve or Hold (issue 119, Mark 17 Dec 2026, Q4), and Change dates
-  // (issue 267, Mark 17 Dec 2026, Q1 a and Q2 b): the order's own coupon
-  // refused by its own rules (switched off, archived, expired, used up, too
-  // short on the new dates...) is coupon_not_valid, with nothing sent: the
-  // database refuses a date change that leaves it applying to nothing, and
-  // the preview would otherwise show a total Confirm can't save. Staff take
-  // the coupon off, then change the dates. A held or booked order's own
-  // coupon is judged as booked (asBooked above). A cancel gives the use
-  // back instead (Q3 a).
-  if ((change.reserve || change.dates) && ownCoupon && plan.outcome === "refused")
+  // Reserve or Hold (issue 119, Mark 17 Dec 2026, Q4): the draft's own
+  // coupon refused by its own rules (switched off, archived, expired, used
+  // up...) is coupon_not_valid, with nothing sent, as the database would
+  // have answered it. (Change dates is refused below, with every other way
+  // its own coupon is not applied: issue 267.)
+  if (change.reserve && hadCoupon && plan.outcome === "refused")
     return { ok: false, reason: "coupon_not_valid" };
   const normal =
     plan.outcome === "planned"
@@ -3443,10 +3439,18 @@ export async function repriceBooking(
   // nothing, or its own rules refuse it) is coupon_not_valid, with nothing
   // sent, as on a change of dates: staff take it off, then reserve. So a
   // reprice of an order with a coupon always sends exactly one of "coupon"
-  // (what it takes now) or "coupon_off". Change dates the same (issue 267):
-  // its own coupon taking nothing on the new dates (its lines come to
-  // nothing) would be sent as a null amount, which change_rental_dates()
-  // refuses.
+  // (what it takes now) or "coupon_off".
+  //
+  // Change dates the same (issue 267, Mark, 17 Dec 2026, Q1 a and Q2 b):
+  // the order's own coupon refused by its own rules (switched off, archived,
+  // expired, used up, outside its pickup dates, too short or below its
+  // minimum spend on the new dates), or taking nothing there, would be sent
+  // as a null amount, which change_rental_dates() refuses on every Confirm;
+  // the preview would show a total that can't be saved. It answers
+  // coupon_not_valid at the preview and at Confirm, nothing sent: staff take
+  // the coupon off (Change coupon), then change the dates. A held or booked
+  // order's own coupon is judged as booked (asBooked above). A cancel gives
+  // the use back instead (Q3 a), and needs no check here.
   if ((change.reserve || change.dates) && ownCoupon && !couponOff && !(outcome?.applied && couponAmount))
     return { ok: false, reason: "coupon_not_valid" };
   const withMoney = current.some((c) => BigInt(c.allocated) !== ZERO);
