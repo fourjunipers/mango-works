@@ -21,21 +21,32 @@ const expect = baseExpect.configure({ timeout: 15_000 });
 
 let season: { id: string; tenantId: string } | null = null;
 
+// Every step runs, whatever an earlier one threw, and every error is
+// reported: the orders first (the bikes back), then the season, then the
+// vehicles (PR 304's review: a throw in finally hid the others).
 test.afterEach(async () => {
-  try {
-    if (season) {
-      const { db } = await ownerClient(demo.bsrOwner, BSR);
-      const { error } = await db.rpc("save_price_rule", {
-        p_tenant_id: season.tenantId,
-        p_rule: { id: season.id, delete: true },
-      } as never);
-      season = null;
-      if (error) throw error;
+  const errors: string[] = [];
+  const step = async (what: string, run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (e) {
+      errors.push(`${what}: ${e instanceof Error ? e.message : JSON.stringify(e)}`);
     }
-    await releaseMade();
-  } finally {
-    await retireOwned();
-  }
+  };
+  await step("releaseMade()", releaseMade);
+  await step("delete the season", async () => {
+    if (!season) return;
+    const { tenantId, id } = season;
+    season = null;
+    const { db } = await ownerClient(demo.bsrOwner, BSR);
+    const { error } = await db.rpc("save_price_rule", {
+      p_tenant_id: tenantId,
+      p_rule: { id, delete: true },
+    } as never);
+    if (error) throw new Error(`${error.code ?? ""} ${error.message}`);
+  });
+  await step("retireOwned()", retireOwned);
+  if (errors.length > 0) throw new Error(`teardown: ${errors.join("; ")}`);
 });
 
 test("Swap on a 45-day rental to a bike of the same list price with +20% on 3 days of month 2: the later month +฿180 and Total ฿180 shown, and saved", async ({
