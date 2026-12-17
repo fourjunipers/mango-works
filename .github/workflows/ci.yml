@@ -243,9 +243,11 @@ jobs:
   # The test setup (packages/db/testing/test-setup) runs before each suite.
   #
   # Sharded by file (vitest --shard, split by recorded duration:
-  # apps/platform/tests/db/shard-sequencer.ts): 5 shards, each with its own
+  # apps/platform/tests/db/shard-sequencer.ts): 6 shards, each with its own
   # stack (4 until 15 Dec 2026, when the weights were refreshed and a fifth
-  # shard added: the slowest of 4 was predicted at about 11.7 min). The
+  # shard added: the slowest of 4 was predicted at about 11.7 min; 6 since
+  # 17 Dec 2026: the same shard took 10m25s and then 12m18s on two runs with
+  # identical tests, runner speed varies, and the weights keep growing). The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
@@ -257,8 +259,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
-        of: [5]
+        shard: [1, 2, 3, 4, 5, 6]
+        of: [6]
     env:
       MW_DB_STACK: new
       MW_STACK_PROJECT: mw-stack-ci
@@ -336,7 +338,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:5
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:6
         run: node .github/scripts/ci-shards.mjs summary
 
   marketplace-db-new-stack:
