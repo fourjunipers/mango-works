@@ -12,7 +12,7 @@
  */
 import { expect as baseExpect, test } from "@playwright/test";
 import { demo } from "./helpers";
-import { ownVehicle, retireOwned } from "./own-fleet";
+import { ownVehicle, retireOwned, type OwnVehicle } from "./own-fleet";
 import { bangkokNow, dayAfter, releaseMade, service, signInAs, BSR } from "./orders";
 import { ownerClient } from "./shop-settings";
 import { outFromNow, recorded, rentalAction } from "./clock-confirm";
@@ -20,6 +20,47 @@ import { outFromNow, recorded, rentalAction } from "./clock-confirm";
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 let season: { id: string; tenantId: string } | null = null;
+/** The test's vehicles and order, for the teardown's read when retireOwned() fails. */
+let seen: { to: OwnVehicle; from?: OwnVehicle; orderId?: string } | null = null;
+
+/**
+ * PR 304's review: when retireOwned() fails, what holds the swapped-to
+ * vehicle's units: every block, its reservation (state, ends_at,
+ * block_period), the buffers in force (the vehicles' own, else the
+ * shop's), and the rental's return. Read only, with the service client.
+ * The database's now() can't be read without a function of its own; the
+ * runner's clock is given instead (the local stack runs on the same host),
+ * and returned_at is the database's clock at the return.
+ */
+async function blocksOf(v: NonNullable<typeof seen>): Promise<string> {
+  const db = service();
+  const at = new Date().toISOString();
+  const blocks = await db
+    .from("unit_blocks")
+    .select("id, unit_id, kind, period, reservation_id")
+    .in("unit_id", v.to.unitIds);
+  if (blocks.error) return `blocks: ${blocks.error.message}`;
+  const resIds = [...new Set(blocks.data.map((b) => b.reservation_id).filter((x): x is string => !!x))];
+  const res = resIds.length
+    ? await db.from("reservations").select("id, booking_id, state, starts_at, ends_at, block_period, swapped_at").in("id", resIds)
+    : { data: [], error: null };
+  const products = await db
+    .from("products")
+    .select("id, name, buffer_before_minutes, buffer_after_minutes")
+    .in("id", [v.to.productId, ...(v.from ? [v.from.productId] : [])]);
+  const shop = await db.from("tenants").select("buffer_before_minutes, buffer_after_minutes").eq("slug", BSR);
+  const rentals = v.orderId
+    ? await db.from("rentals").select("id, picked_up_at, returned_at, ends_at").eq("order_id", v.orderId)
+    : { data: [], error: null };
+  return JSON.stringify({
+    runnerNow: at,
+    blocks: blocks.data,
+    reservations: res.error ? res.error.message : res.data,
+    products: products.error ? products.error.message : products.data,
+    shopBuffers: shop.error ? shop.error.message : shop.data,
+    rentals: rentals.error ? rentals.error.message : rentals.data,
+  });
+}
 
 // Every step runs, whatever an earlier one threw, and every error is
 // reported: the orders first (the bikes back), then the season, then the
@@ -45,7 +86,16 @@ test.afterEach(async () => {
     } as never);
     if (error) throw new Error(`${error.code ?? ""} ${error.message}`);
   });
-  await step("retireOwned()", retireOwned);
+  const v = seen;
+  seen = null;
+  await step("retireOwned()", async () => {
+    try {
+      await retireOwned();
+    } catch (e) {
+      const read = v ? await blocksOf(v).catch((x: unknown) => `read failed: ${String(x)}`) : "no vehicle seen";
+      throw new Error(`${e instanceof Error ? e.message : String(e)}; what holds it: ${read}`);
+    }
+  });
   if (errors.length > 0) throw new Error(`teardown: ${errors.join("; ")}`);
 });
 
@@ -56,6 +106,7 @@ test("Swap on a 45-day rental to a bike of the same list price with +20% on 3 da
   service();
   await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
   const to = await ownVehicle("later swap to", { perDay: 300, prefix: "LTR" });
+  seen = { to };
   // Days 41 to 43 of the rental (the pickup's date is day 1): inside month
   // 2 whatever the month's length (month 1 ends by day 32, the rental on
   // day 45). +20% of ฿300 on 3 days: ฿180.
@@ -75,6 +126,7 @@ test("Swap on a 45-day rental to a bike of the same list price with +20% on 3 da
   if (error) throw error;
   season = { id: data as unknown as string, tenantId };
   const o = await outFromNow(page, "later swap", { perDay: 300, days: 45 });
+  seen = { to, from: o.vehicle, orderId: o.orderId };
   const booked = (await recorded(o.orderId)).total;
   // 45 days at ฿300: month 1's booking and month 2's period charge.
   expect(booked).toBe(45 * 30_000);
