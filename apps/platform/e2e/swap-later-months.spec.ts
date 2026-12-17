@@ -62,6 +62,39 @@ async function blocksOf(v: NonNullable<typeof seen>): Promise<string> {
   });
 }
 
+/** A block's end (a tstzrange's upper bound as PostgREST sends it), or null when it has none. */
+function blockEnd(period: unknown): number | null {
+  const upper = /,\s*"?([^")\]]*)"?[)\]]$/.exec(String(period ?? ""))?.[1]?.trim();
+  if (!upper) return null;
+  const at = Date.parse(upper.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));
+  return Number.isNaN(at) ? null : at;
+}
+
+/** A block ending more than this far ahead is a real problem: retireOwned() fails and says what holds it. */
+const SHORT_BLOCK_MS = 10_000;
+
+/**
+ * Issue 305 (run 50096221120): a return within a second of the swap's
+ * recorded start (the swap clamped to the pickup + 1 ms) leaves the
+ * swapped-to bike a block of one second, return_rental()'s minimum
+ * (greatest(the return + buffer, the block's start + 1 second)), and a
+ * retire before it ends is refused unit_has_future_blocks. So when the
+ * latest end of any block on the test's vehicles' units is ahead by no more
+ * than SHORT_BLOCK_MS, wait until a second past it. Read only, with the
+ * service client.
+ */
+async function waitOutShortBlocks(v: NonNullable<typeof seen>): Promise<void> {
+  const unitIds = [...v.to.unitIds, ...(v.from?.unitIds ?? [])];
+  if (unitIds.length === 0) return;
+  const { data, error } = await service().from("unit_blocks").select("period").in("unit_id", unitIds);
+  if (error) throw new Error(`read the blocks: ${error.message}`);
+  const ends = data.map((b) => blockEnd(b.period)).filter((x): x is number => x !== null);
+  if (ends.length === 0) return;
+  const ahead = Math.max(...ends) - Date.now();
+  if (ahead <= 0 || ahead > SHORT_BLOCK_MS) return;
+  await new Promise((done) => setTimeout(done, ahead + 1_000));
+}
+
 // Every step runs, whatever an earlier one threw, and every error is
 // reported: the orders first (the bikes back), then the season, then the
 // vehicles (PR 304's review: a throw in finally hid the others).
@@ -88,6 +121,9 @@ test.afterEach(async () => {
   });
   const v = seen;
   seen = null;
+  await step("wait out a block ending within seconds", async () => {
+    if (v) await waitOutShortBlocks(v);
+  });
   await step("retireOwned()", async () => {
     try {
       await retireOwned();
