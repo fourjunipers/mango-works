@@ -2741,7 +2741,8 @@
       "was": "Before",
       "now": "New total",
       "confirm": "Save dates",
-      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger."
+      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger.",
+      "couponDropped": "The coupon comes off this order: it doesn’t apply to the new dates (its minimum days or spend, pickup dates, or what it covers)."
     },
     "add": {
       "title": "Add products",

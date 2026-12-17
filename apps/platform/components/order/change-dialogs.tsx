@@ -1661,6 +1661,7 @@ function DatesBody(p: Inner) {
     total: number;
     was: number;
     couponOff: boolean;
+    couponDropped: boolean;
     special: SpecialPrice[];
     pricedAs: PricedAs;
   }>(
@@ -1732,6 +1733,11 @@ function DatesBody(p: Inner) {
           {x.couponOff && (
             <p className="text-xs text-muted-foreground">{t("dates.couponOff")}</p>
           )}
+          {x.couponDropped && (
+            <p data-testid="dates-coupon-dropped" className="text-xs text-muted-foreground">
+              {t("dates.couponDropped")}
+            </p>
+          )}
         </div>
       )}
       <PreviewRefusal p={preview} order={p.order} action="change_dates" />
@@ -1753,6 +1759,7 @@ function DatesBody(p: Inner) {
                   total: x.total,
                   was: x.was,
                   couponOff: x.couponOff,
+                  couponDropped: x.couponDropped,
                 }),
               () => setRound((n) => n + 1),
             ),
