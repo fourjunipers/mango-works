@@ -1302,6 +1302,21 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
     expect(extend.preview.total).toBe(thb(360));
   });
 
+  it("288p a pin: the old bike can't be priced after the pickup (its pricing removed), the new bike ฿300 (day 11): priced, as before, never read as the same price", async () => {
+    const s = await mixed(10, { seasons: [], fresh: perDay(300) });
+    const { data, error } = await owner().rpc("save_product_pricing", {
+      p_product_id: s.old.id,
+      p_settings: { pricing_method: null } as never,
+    });
+    if (error) throw new Error(error.message);
+    expect(data, JSON.stringify(data)).not.toMatchObject({ ok: false });
+    const built = await swapRequest(s.orderId, s.rental, s.fresh.units[0]);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    expect(built.preview.samePrice).toBeUndefined();
+    expect(built.request.same_price).toBeUndefined();
+    expect(built.request).toHaveProperty("charge");
+  });
+
   // Mark's change 2 to the plan: a coupon, priced as any swap (Q2 a).
   describe("with a coupon (10% off the order)", () => {
     let code: string;
