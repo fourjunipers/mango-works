@@ -36,7 +36,6 @@ import {
   archiveOrder,
   cancelOrder,
   confirmOrder,
-  holdOrReserve,
   otherOrders,
   pickUp,
   recordDeposit,
@@ -190,7 +189,8 @@ export function OrderPageClient({
               case "confirm":
                 return send(() => confirmOrder(base));
               case "reserve":
-                return send(() => holdOrReserve(base, "reserve"));
+                // Issue 119: priced again and shown first, even unchanged.
+                return setChange({ kind: "reserve", rentalId: null });
               case "pick_up":
                 return setDialog({ kind: "pick_up", rentalId: main.rentalId });
               case "return": {

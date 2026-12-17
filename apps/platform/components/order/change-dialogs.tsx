@@ -19,8 +19,10 @@ import {
   previewEditReturn,
   previewExtend,
   previewReturn,
+  previewReserve,
   previewReturnEarly,
   previewSwap,
+  reserveOrHold,
   returnEarly,
   returnRental,
   swapCoupon,
@@ -86,7 +88,9 @@ import { OrderSheet } from "./sheet";
  * and sent through the order functions; the dialog shows the server's
  * figures and the database's refusal in words. "cancel_rental" is the
  * page's CancelDialog (its rental path calls cancelRental()), so it opens
- * nothing here.
+ * nothing here. "reserve" and "hold" are a draft's Reserve and Hold, priced
+ * again (issue 119); the page opens "reserve" only (no Hold button, Mark
+ * 17 Dec 2026).
  */
 export type ChangeKind =
   | "return"
@@ -99,7 +103,9 @@ export type ChangeKind =
   | "cancel_rental"
   | "add_products"
   | "coupon"
-  | "assign_unit";
+  | "assign_unit"
+  | "reserve"
+  | "hold";
 
 export type ChangeOpen = {
   kind: ChangeKind;
@@ -147,6 +153,8 @@ const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
   add_products: "add.title",
   coupon: "coupon.title",
   assign_unit: "assign.title",
+  reserve: "reserve.title",
+  hold: "reserve.holdTitle",
 };
 
 export function ChangeDialogs(props: ChangeDialogsProps) {
@@ -207,6 +215,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         {kind === "add_products" && <AddBody {...inner} />}
         {kind === "coupon" && <CouponBody {...inner} />}
         {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
+        {(kind === "reserve" || kind === "hold") && <ReserveBody {...inner} how={kind} />}
         {refusal && (
           <RefusalMessage
             refusal={refusal.refusal}
@@ -2069,6 +2078,61 @@ function CouponBody(p: Inner) {
                   total: x.total,
                   was: x.was,
                   applied: x.applied,
+                }),
+              () => setRound((n) => n + 1),
+            ),
+          )
+        }
+      />
+    </>
+  );
+}
+
+// ------------------------------------------------------------ reserve or hold
+
+/**
+ * Reserve or Hold of a draft (issue 119): the draft priced again, its
+ * discounts decided again, shown before anything is saved, even when the
+ * price is unchanged (Mark, 17 Dec 2026). Confirm sends the figures shown;
+ * refused status_changed or total_changed, it previews again and waits for
+ * staff's next Confirm.
+ */
+function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
+  const t = useTranslations("OrderChanges");
+  const [round, setRound] = useState(0);
+  const preview = usePreview<{ total: number; was: number; couponOff: boolean; pricedAs: PricedAs }>(
+    () => previewReserve(p.slug, p.order.id),
+    [p.how, round],
+  );
+  const x = preview.value;
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{t("reserve.intro")}</p>
+      {x && (
+        <div data-testid="reserve-preview" className="flex flex-col gap-1 rounded-lg border p-3">
+          <Row label={t("dates.was")} value={p.f.money(x.was)} />
+          <Row label={t("dates.now")} value={p.f.money(x.total)} strong />
+          {x.couponOff && (
+            <p className="text-xs text-muted-foreground">{t("reserve.couponOff")}</p>
+          )}
+        </div>
+      )}
+      <PreviewRefusal p={preview} order={p.order} />
+      <Footer
+        label={p.how === "hold" ? t("reserve.holdConfirm") : t("reserve.confirm")}
+        busy={p.busy}
+        disabled={!x}
+        testId="reserve-confirm"
+        onBack={p.onClose}
+        onConfirm={() =>
+          x &&
+          p.submit(() =>
+            confirmOnce(
+              () =>
+                reserveOrHold(p.slug, p.order.id, p.how, x.pricedAs, {
+                  total: x.total,
+                  was: x.was,
+                  couponOff: x.couponOff,
                 }),
               () => setRound((n) => n + 1),
             ),

@@ -18,9 +18,10 @@ import { requireMembership } from "@/lib/session";
 
 /**
  * The order page's actions that need no new price (Phase 3 stage 9):
- * confirm, hold, reserve, pick up, revert, archive, unarchive, back to
- * draft, restore, cancel the order, and the ledger (payment, refund,
- * deposit, write-off). Each runs as the signed-in member through the order
+ * confirm, pick up, revert, archive, unarchive, back to draft, restore,
+ * cancel the order, and the ledger (payment, refund, deposit, write-off).
+ * Reserve and Hold of a draft price it again (issue 119), so they are in
+ * ./change-actions.ts (previewReserve(), reserveOrHold()). Each runs as the signed-in member through the order
  * functions, which check the role and the staff permissions themselves;
  * the page offers only what order_view's `may` allows, and when a call is
  * refused anyway the refusal comes back as it was given. Priced changes
@@ -57,13 +58,6 @@ const ids = (values: readonly string[] | null | undefined) =>
 
 export async function confirmOrder(base: Base) {
   return run(base, "confirm_order", { p_order_id: base.orderId });
-}
-
-/** A draft (or a hold that ran out) held again or reserved (decision 22). */
-export async function holdOrReserve(base: Base, how: "hold" | "reserve") {
-  return run(base, how === "hold" ? "hold_order" : "reserve_order", {
-    p_order_id: base.orderId,
-  });
 }
 
 export async function pickUp(base: Base, rentalIds: string[] | null) {
