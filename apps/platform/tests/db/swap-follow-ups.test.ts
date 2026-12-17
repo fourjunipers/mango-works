@@ -1481,7 +1481,7 @@ describe("issue 301: swap follow-ups", () => {
       expect(extended.preview.total).toBe(thb(600));
       const answer = await call("extend_rental", { p_order_id: s.orderId, p_rental_id: s.rental, p_request: extended.request });
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-      await payAllBut(s.orderId, 0);
+      await payAll(s.orderId);
       const booked = total(s.rental);
       const { added } = await pricedSwap(s);
       expect(added.map((c) => [c.kind, c.total])).toEqual([
