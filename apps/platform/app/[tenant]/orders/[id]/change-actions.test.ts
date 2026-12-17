@@ -126,9 +126,10 @@ const SWAP_PREVIEW = {
   newCharged: 100000,
   total: 40000,
   laterMonths: 0,
+  laterTotal: 0,
   depositDifference: 0,
 };
-const SHOWN_SWAP = { pricedAs: "booked", newCharged: 100000, unusedCredit: 60000, total: 40000, laterMonths: 0 } as const;
+const SHOWN_SWAP = { pricedAs: "booked", newCharged: 100000, unusedCredit: 60000, total: 40000, laterMonths: 0, laterTotal: 0 } as const;
 const SHOWN_EARLY = { pricedAs: "booked", credit: 180000, difference: null } as const;
 const SHOWN_BACK = { pricedAs: "booked", late: false, amount: null, freeBooking: false } as const;
 
@@ -980,7 +981,7 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
           await actions.returnEarly("bsr", ORDER, RENTAL, "now", "credit", "recalculate", P, shown as never),
           JSON.stringify(shown),
         ).toMatchObject(refusedWith("invalid_request"));
-      for (const shown of [undefined, null, { ...SHOWN_SWAP, total: 1.5 }, { ...SHOWN_SWAP, laterMonths: -1 }, { ...SHOWN_SWAP, newCharged: undefined }])
+      for (const shown of [undefined, null, { ...SHOWN_SWAP, total: 1.5 }, { ...SHOWN_SWAP, laterMonths: -1 }, { ...SHOWN_SWAP, newCharged: undefined }, { ...SHOWN_SWAP, laterTotal: 1.5 }])
         expect(
           await actions.swapRental("bsr", ORDER, RENTAL, choice, P, shown as never),
           JSON.stringify(shown),
@@ -1017,6 +1018,7 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
         { ...SHOWN_SWAP, newCharged: 50000 },
         { ...SHOWN_SWAP, unusedCredit: 30000 },
         { ...SHOWN_SWAP, laterMonths: 1 },
+        { ...SHOWN_SWAP, laterTotal: 1 },
       ])
         expect(await confirmSwap(P, shown), JSON.stringify(shown)).toMatchObject(refusedWith("total_changed"));
       expect(state.call).not.toHaveBeenCalled();
