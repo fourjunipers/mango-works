@@ -561,6 +561,25 @@ async function priceBike(bike: string, baht: number) {
   if (error) throw new Error(error.message);
 }
 
+/** A service at ฿`baht` a booking (a service, unlike a vehicle, may later be "free"). */
+async function ownService(baht: number) {
+  const madeIt = await owner().rpc("create_general_product", {
+    p_tenant_id: shop.id,
+    p_type: "service",
+    p_name: `Delivery ${randomUUID().slice(0, 8)}`,
+    p_track_units: false,
+    p_quantities: [],
+  } as never);
+  if (madeIt.error) throw new Error(madeIt.error.message);
+  const id = madeIt.data as unknown as string;
+  const { error } = await owner().rpc("save_product_pricing", {
+    p_product_id: id,
+    p_settings: { pricing_method: "fixed", price_amount: thb(baht) } as never,
+  });
+  if (error) throw new Error(error.message);
+  return id;
+}
+
 /** A percent coupon for staff bookings. */
 async function percentCoupon(percent: number): Promise<Coupon> {
   const code = `P119${Math.random().toString(36).slice(2, 8)}`.toUpperCase();
@@ -630,22 +649,29 @@ describe("the draft's own coupon that takes nothing today: coupon_not_valid, not
 
   for (const how of hows)
     for (const t of twins) {
-      // A list price can't be ฿0 (product_pricing_price_amount_check; a
-      // vehicle can't be "free"): the bike is typed at ฿0 by staff. The draft
-      // is saved at ฿0 with the coupon recorded at ฿50, and takes nothing.
-      it(`${how}: one bike at ฿300 a day, 2 days, typed at ฿0, the draft's own ฿50 coupon: coupon_not_valid, nothing sent${t.label}`, async () => {
+      // A vehicle's list price can't be ฿0 (product_pricing_price_amount_check;
+      // a vehicle can't be "free"), a service's can: the coupon is the
+      // service's alone, and the service is then free. (A bike typed at ฿0 by
+      // staff is not this case: the coupon is decided on the list price
+      // first, ฿50 off ฿600, and the staff price takes the rest.)
+      it(`${how}: one bike at ฿300 a day, 2 days, and a ฿100 service, a ฿50 coupon on the service only, saved at ฿650; the service then free: coupon_not_valid, nothing sent${t.label}`, async () => {
         await returningAt(10);
-        const [bike, coupon] = await Promise.all([ownBike(), saveCoupon(50)]);
+        const [bike, delivery] = await Promise.all([ownBike(), ownService(100)]);
+        const coupon = await saveCoupon(50, { products: [delivery] });
         const o = await made({
           start: day(t.d),
           end: day(t.d + 2),
           status: "draft",
-          products: [bike],
+          products: [bike, delivery],
           coupon,
-          typed: { line: 0, baht: 0 },
         });
-        expect([orderTotal(o.orderId), couponOn(o.orderId)]).toEqual([0, kept(coupon, 50)]);
-        await notValid(o.orderId, how, { total: 0, was: 0 });
+        expect([orderTotal(o.orderId), couponOn(o.orderId)]).toEqual([thb(650), kept(coupon, 50)]);
+        const { error } = await owner().rpc("save_product_pricing", {
+          p_product_id: delivery,
+          p_settings: { pricing_method: "free" } as never,
+        });
+        if (error) throw new Error(error.message);
+        await notValid(o.orderId, how, { total: thb(600), was: thb(650) });
       });
 
       it(`${how}: returning 100%, one bike at ฿900 (3 days), the draft's own combinable ฿100 coupon: coupon_not_valid, nothing sent${t.label}`, async () => {
