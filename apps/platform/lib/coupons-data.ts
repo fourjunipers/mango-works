@@ -176,18 +176,18 @@ const auditColumns =
 /**
  * The audit rows of the shop's coupons (owners and managers, by RLS), or of
  * one coupon: the row events and the `coupon_change` events of its product
- * links. The newest 2,000 (page by page), read newest first so a long history keeps its
- * latest changes (review of PR 50); lib/coupon-history.ts sorts and replays
- * them. A coupon whose "created" row is older than those is named by its
- * code now.
+ * links. Every row, page by page, newest first (issue 251: it stopped at the
+ * newest 2,000); lib/coupon-history.ts sorts and replays them. A History
+ * shows its newest lines (CouponHistory's `limit`), drawn from the whole
+ * history. For display only, so by offset (allPages()), with a row read
+ * twice dropped by its id.
  */
 export async function getCouponAudit(
   tenantId: string,
   couponId?: string,
 ): Promise<AuditRow[]> {
   const supabase = await createClient();
-  // Page by page: the API answers at most 1,000 rows, so `.limit(2000)`
-  // got 1,000 (issue 221).
+  // Page by page: the API answers at most 1,000 rows (issue 221).
   const rows = await allPages(
     (from, to) => {
       let query = supabase
@@ -201,7 +201,7 @@ export async function getCouponAudit(
         .order("id", { ascending: false })
         .range(from, to);
     },
-    { key: (row) => String(row.id), limit: 2000 },
+    { key: (row) => String(row.id) },
   );
   return exactAuditRows(rows);
 }

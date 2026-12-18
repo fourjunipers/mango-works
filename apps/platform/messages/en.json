@@ -783,6 +783,7 @@
     "keepDefaultLocation": "A shop keeps its main location.",
     "notAllowed": "You can't make that change.",
     "saveFailed": "Couldn't save. Please try again.",
+    "moveFailed": "Couldn't change the order. Reload the page and try again.",
     "invalidYear": "Enter a year, such as 2024.",
     "bandOverlap": "These years overlap another band of this model.",
     "invalidReminderDays": "Enter up to 10 whole numbers from 1 to 365, separated by commas.",

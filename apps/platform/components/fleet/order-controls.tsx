@@ -1,8 +1,8 @@
 import { getTranslations } from "next-intl/server";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { moveProduct } from "@/app/[tenant]/products/actions";
 import { moveTarget } from "@/lib/general-products";
 import { DragHandle } from "./drag-handle";
+import { MoveForm } from "./move-form";
 
 /**
  * The manual order (owner, 13 and 14 Nov 2026): one order per shop, shared by
@@ -11,8 +11,9 @@ import { DragHandle } from "./drag-handle";
  * turns on reorder mode, where each line shows quiet "Move up" and "Move
  * down" arrows and, at the row's outside edge, a drag handle
  * (components/fleet/drag-handle).
- * The arrows are plain forms and buttons, so they work with a finger, a
- * mouse, a keyboard, and without JavaScript.
+ * The arrows are forms and buttons, so they work with a finger, a mouse, a
+ * keyboard, and without JavaScript; a move that fails says so under its line
+ * (components/fleet/move-form).
  */
 
 /** Small to see, 44 px to tap. */
@@ -20,7 +21,8 @@ const arrow =
   "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground/80 transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30 disabled:hover:bg-transparent";
 
 /**
- * The two forms a line's arrows submit. They sit outside the line itself:
+ * The two forms a line's arrows submit, each with the message of a move
+ * that failed. They sit outside the line itself:
  * on Fleet a line is a <summary>, which can't hold a form, so its buttons
  * point at these by id.
  */
@@ -40,17 +42,12 @@ export function MoveForms({
         const move = moveTarget(shown, id, direction);
         if (!move) return null;
         return (
-          <form
-            key={direction}
-            id={`move-${direction}-${id}`}
-            action={moveProduct}
-            hidden
-          >
+          <MoveForm key={direction} id={`move-${direction}-${id}`}>
             <input type="hidden" name="slug" value={slug} />
             <input type="hidden" name="id" value={id} />
             <input type="hidden" name="target" value={move.target} />
             <input type="hidden" name="place" value={move.place} />
-          </form>
+          </MoveForm>
         );
       })}
     </>

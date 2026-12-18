@@ -5,6 +5,7 @@ import {
   useMemo,
   useOptimistic,
   useRef,
+  useState,
   useTransition,
   type ReactNode,
 } from "react";
@@ -28,9 +29,11 @@ import {
 } from "@dnd-kit/sortable";
 import { useTranslations } from "next-intl";
 import { moveProduct } from "@/app/[tenant]/products/actions";
+import type { FormState } from "@/components/action-form";
 import { dropTarget, moveInList } from "@/lib/general-products";
 import { cn } from "@/lib/utils";
 import { RowDragContext, type RowDrag } from "./drag-handle";
+import { MoveError } from "./move-form";
 
 export type SortableRow = {
   id: string;
@@ -47,7 +50,7 @@ const vertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
  * Nov 2026). A drop shows the new order at once and saves it through the
  * same action as the Move up and Move down arrows, so Fleet and the Products
  * list keep their one order; if the save is refused, the list goes back to
- * the saved order.
+ * the saved order and says so above the list (issue 251).
  */
 export default function DragRows({
   slug,
@@ -67,6 +70,8 @@ export default function DragRows({
   const saved = useMemo(() => rows.map((row) => row.id), [rows]);
   const [order, setOrder] = useOptimistic(saved);
   const [, startTransition] = useTransition();
+  // The last drop's answer: its error is shown until the next drop.
+  const [answer, setAnswer] = useState<FormState>({});
   // Whether the row picked up has left its place yet.
   const left = useRef(false);
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -96,6 +101,7 @@ export default function DragRows({
     const move = dropTarget(order, moved, String(over.id));
     if (!move) return;
     const next = moveInList(order, moved, String(over.id));
+    setAnswer({});
     startTransition(async () => {
       setOrder(next);
       const form = new FormData();
@@ -103,11 +109,14 @@ export default function DragRows({
       form.set("id", moved);
       form.set("target", move.target);
       form.set("place", move.place);
-      await moveProduct(form);
+      const answered = await moveProduct({}, form);
+      startTransition(() => setAnswer(answered));
     });
   }
 
   return (
+    <>
+    <MoveError state={answer} />
     <DndContext
       // A fixed id: the library's own counter differs between server and browser.
       id={id}
@@ -152,6 +161,7 @@ export default function DragRows({
         </SortableContext>
       </ul>
     </DndContext>
+    </>
   );
 }
 
