@@ -163,6 +163,14 @@ const unitOf = (rentalId: string) =>
      join platform.reservations r on r.id = b.reservation_id where r.rental_id = '${rentalId}';`,
   );
 
+/**
+ * The rental's whole row as one md5 worked out in SQL (status, ends_at,
+ * returned_at and every other column): "nothing written" compares it before
+ * and after, as a small value, never a dump of the row.
+ */
+const rentalRow = (rentalId: string) =>
+  run(`select md5(n::text) from platform.rentals n where n.id = '${rentalId}';`);
+
 const owed = (orderId: string) =>
   Number(
     run(
@@ -344,19 +352,19 @@ describe("issue 264 item 2 pins: a quote priced by other rules than the order's 
   it("D6: Swap ฿300 → ฿500 on day 2 priced by calendar days on an hourly order: charge_rules_changed, nothing written", async () => {
     const p500 = await perDay("hourly", 500);
     const { o, at } = await fourDays("hourly", 2);
-    const before = { charges: allCharges(o.orderId), unit: unitOf(o.rentalIds[0]) };
+    const before = { charges: allCharges(o.orderId), unit: unitOf(o.rentalIds[0]), rental: rentalRow(o.rentalIds[0]) };
     const built = await swapBuilt(await otherRules(o.orderId), o, p500, at);
     expect((built.request.charge as { snapshot: { charge_rules: unknown } }).snapshot.charge_rules).toEqual(
       stored(CALENDAR),
     );
     const answer = await sendSwap("hourly", o, built.request, at);
     expect(answer, JSON.stringify(answer)).toMatchObject({ ok: false, reason: "charge_rules_changed" });
-    expect({ charges: allCharges(o.orderId), unit: unitOf(o.rentalIds[0]) }).toEqual(before);
+    expect({ charges: allCharges(o.orderId), unit: unitOf(o.rentalIds[0]), rental: rentalRow(o.rentalIds[0]) }).toEqual(before);
   });
 
   it("D7: Return early's special-price difference (฿1,000, recalculated on day 2) priced by calendar days on an hourly order, the credit with the order's rules: charge_rules_changed, nothing written", async () => {
     const { o, at } = await fourDays("hourly", 2, thb(1000));
-    const before = allCharges(o.orderId);
+    const before = { charges: allCharges(o.orderId), unit: unitOf(o.rentalIds[0]), rental: rentalRow(o.rentalIds[0]) };
     const built = await earlyReturnFor(await otherRules(o.orderId), o.rentalIds[0], at, "credit", "recalculate");
     if (!built.ok) throw new Error(JSON.stringify(built));
     const credit = built.request.charge as unknown as { snapshot: Record<string, unknown> };
@@ -373,6 +381,6 @@ describe("issue 264 item 2 pins: a quote priced by other rules than the order's 
       },
     });
     expect(answer, JSON.stringify(answer)).toMatchObject({ ok: false, reason: "charge_rules_changed" });
-    expect(allCharges(o.orderId)).toEqual(before);
+    expect({ charges: allCharges(o.orderId), unit: unitOf(o.rentalIds[0]), rental: rentalRow(o.rentalIds[0]) }).toEqual(before);
   });
 });
