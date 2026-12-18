@@ -1648,3 +1648,33 @@ describe("issue 299: a booked order's coupon kept or dropped; status_changed fir
     expect(state.call).not.toHaveBeenCalled();
   });
 });
+
+// Issue 303 (Mark, 18 Dec 2026, Q1 A): an added rental never touches the
+// order's coupon. A re-price of an addition alone says so (couponUntouched,
+// no amount): Change dates sends "coupon_untouched": true and no amount;
+// Cancel sends no coupon key.
+describe("issue 303: an added rental's change leaves the order's coupon untouched", () => {
+  const asked = [{ rentalId: RENTAL, startsAt: "2026-12-05T02:30:00.000Z", endsAt: HALF_PAST }];
+  const sent = () => state.call.mock.lastCall?.[2] as { p_request: Record<string, unknown> };
+  const untouched = () =>
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked", couponUntouched: true },
+    });
+
+  it("Change dates: coupon_untouched sent, with no coupon amount and no other coupon key", async () => {
+    untouched();
+    expect(await actions.changeDates("bsr", ORDER, asked, undefined, "booked", SHOWN)).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("change_rental_dates");
+    expect(sent().p_request).toMatchObject({ coupon_untouched: true, priced_as: "booked" });
+    for (const key of ["coupon_amount", "coupon_off", "coupon_kept_as_booked", "coupon_dropped"])
+      expect(sent().p_request).not.toHaveProperty(key);
+  });
+
+  it("Cancel: no coupon key sent at all", async () => {
+    untouched();
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
+    expect(Object.keys(sent().p_request).filter((k) => k.startsWith("coupon"))).toEqual([]);
+  });
+});

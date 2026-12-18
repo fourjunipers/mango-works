@@ -887,33 +887,44 @@ describe("a change of dates on an added rental judges the coupon only with the b
     expect(orderTotal(o.orderId)).toBe(thb(1710));
     return { o: { ...o, rentalIds }, a: rentalIds[0], b: rentalIds[1] };
   }
-  /** Preview, then a Confirm as the dialog would send it: neither may send anything. */
-  async function refusedDates(o: Made, rentalId: string, start: Date, end: Date) {
+  /**
+   * Preview, then a Confirm of what it showed (issue 303, Mark, 18 Dec 2026,
+   * Q1 A: an added rental never touches the order's coupon): what B's
+   * change was shown at, the answer, the order's total and coupon, its live
+   * uses, and the coupon keys sent.
+   */
+  async function addedDates(o: Made, rentalId: string, start: Date, end: Date) {
     const dates: Dates = new Map([[rentalId, { start, end }]]);
     const preview = await repriceBooking(await ctxOf(o.orderId), { dates, priceChoice: new Map() });
-    const sent: string[] = [];
+    if (!preview.ok) return { answer: `preview ${preview.reason}` };
+    const sent: Record<string, unknown>[] = [];
     const spy: ConfirmSend = async (fn, args) => {
-      sent.push(`${fn} ${JSON.stringify(args)}`);
+      sent.push((args as { p_request: Record<string, unknown> }).p_request);
       return send(fn, args);
     };
-    const confirmed = await confirmDates(
-      await ctxOf(o.orderId),
-      dates,
-      new Map(),
-      { pricedAs: "booked", total: thb(1710), was: thb(1710), couponOff: false, couponDropped: false },
-      spy,
-    );
+    const confirmed = await confirmDates(await ctxOf(o.orderId), dates, new Map(), shownOf(preview.repriced), spy);
     return {
-      preview: preview.ok ? `priced ${JSON.stringify({ ...preview.repriced, charges: undefined, replace: undefined })}` : preview.reason,
-      confirm: confirmed.sent ? `sent ${JSON.stringify(confirmed.answer)}` : (confirmed.answer as { reason?: string }).reason,
-      sent,
+      answer: confirmed.sent && confirmed.answer.ok ? "saved" : JSON.stringify(confirmed),
+      shown: preview.repriced.total,
+      total: orderTotal(o.orderId),
+      coupon: couponOn(o.orderId),
+      uses: liveUses(o.orderId),
+      keys: Object.keys(sent[0] ?? {}).filter((k) => k.startsWith("coupon")).sort(),
     };
   }
-  const notValid = { preview: "coupon_not_valid", confirm: "coupon_not_valid", sent: [] };
+  /** Saved with B's change shown at `shown`, the order at `total`, the coupon ฿90 kept with its use live. */
+  const keptUntouched = (c: Coupon, shown: number, total: number) => ({
+    answer: "saved",
+    shown,
+    total,
+    coupon: kept(c, 90),
+    uses: String(thb(90)),
+    keys: ["coupon_untouched"],
+  });
 
   for (const t of twins) {
     const s = slot();
-    it(`AD1: booked A ฿810 (a ฿90 coupon for A only), B added ฿900; B moved a day: coupon_not_valid, nothing sent, the coupon and its use as they were${t.label}`, async () => {
+    it(`AD1: booked A ฿810 (a ฿90 coupon for A only), B added ฿900; B moved a day: saved, B ฿900, ฿1,710, the coupon ฿90 kept, its use live, coupon_untouched sent${t.label}`, async () => {
       const a = await ownBike();
       const c = await coupon({ baht: 90, products: [a] });
       const o0 = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c, products: [a] });
@@ -928,21 +939,15 @@ describe("a change of dates on an added rental judges the coupon only with the b
       ).toMatchObject({ ok: true });
       const b = sqlValue(`select id from platform.rentals where order_id = '${o0.orderId}' and product_id = '${bike}';`);
       expect(orderTotal(o0.orderId)).toBe(thb(1710));
-      const w = before(o0.orderId);
-      expect(await refusedDates(o0, b, day(s + t.d + 1), day(s + t.d + 4))).toEqual(notValid);
-      w.same();
-      expect([couponOn(o0.orderId), liveUses(o0.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
+      expect(await addedDates(o0, b, day(s + t.d + 1), day(s + t.d + 4))).toEqual(keptUntouched(c, thb(900), thb(1710)));
     });
   }
   for (const t of twins) {
     const s = slot();
-    it(`AD2: booked A ฿810 (a ฿90 coupon for 3 days or more), B added ฿900; B made 2 days: coupon_not_valid, nothing sent, the coupon and its use as they were${t.label}`, async () => {
+    it(`AD2: booked A ฿810 (a ฿90 coupon for 3 days or more), B added ฿900; B made 2 days: saved, B ฿600, ฿1,410, the coupon ฿90 kept, its use live${t.label}`, async () => {
       const c = await coupon({ baht: 90, minDays: 3 });
       const { o, b } = await withAddition(s + t.d, c);
-      const w = before(o.orderId);
-      expect(await refusedDates(o, b, day(s + t.d), day(s + t.d + 2))).toEqual(notValid);
-      w.same();
-      expect([couponOn(o.orderId), liveUses(o.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
+      expect(await addedDates(o, b, day(s + t.d), day(s + t.d + 2))).toEqual(keptUntouched(c, thb(600), thb(1410)));
     });
   }
   for (const t of twins) {
@@ -967,7 +972,7 @@ describe("a change of dates on an added rental judges the coupon only with the b
   }
   for (const t of twins) {
     const s = slot();
-    it(`AD4: the AD1 order with the coupon switched off by the shop, B moved a day: coupon_not_valid as main answers, no coupon_kept_as_booked sent${t.label}`, async () => {
+    it(`AD4: the AD1 order with the coupon switched off by the shop, B moved a day: saved, ฿1,710, the coupon kept, coupon_untouched sent (no coupon_kept_as_booked)${t.label}`, async () => {
       const a = await ownBike();
       const c = await coupon({ baht: 90, products: [a] });
       const o0 = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked", coupon: c, products: [a] });
@@ -981,25 +986,16 @@ describe("a change of dates on an added rental judges the coupon only with the b
       ).toMatchObject({ ok: true });
       const b = sqlValue(`select id from platform.rentals where order_id = '${o0.orderId}' and product_id = '${bike}';`);
       await shopChange(c, "switched off");
-      const w = before(o0.orderId);
-      const answer = await refusedDates(o0, b, day(s + t.d + 1), day(s + t.d + 4));
-      expect(answer.sent.join("\n")).not.toContain("coupon_kept_as_booked");
-      expect(answer).toEqual(notValid);
-      w.same();
-      expect([couponOn(o0.orderId), liveUses(o0.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
+      expect(await addedDates(o0, b, day(s + t.d + 1), day(s + t.d + 4))).toEqual(keptUntouched(c, thb(900), thb(1710)));
     });
   }
   for (const t of twins) {
     const s = slot();
-    it(`AD5: booked A ฿810 (a ฿90 coupon on every product), B added ฿900; the coupon switched off; B moved a day: coupon_not_valid as main answers, nothing sent${t.label}`, async () => {
+    it(`AD5: booked A ฿810 (a ฿90 coupon on every product), B added ฿900; the coupon switched off; B moved a day: saved, B ฿900 (not ฿810), ฿1,710, the coupon kept${t.label}`, async () => {
       const c = await coupon({ baht: 90 });
       const { o, b } = await withAddition(s + t.d, c);
       await shopChange(c, "switched off");
-      const w = before(o.orderId);
-      const answer = await refusedDates(o, b, day(s + t.d + 1), day(s + t.d + 4));
-      expect(answer).toEqual(notValid);
-      w.same();
-      expect([couponOn(o.orderId), liveUses(o.orderId)]).toEqual([kept(c, 90), String(thb(90))]);
+      expect(await addedDates(o, b, day(s + t.d + 1), day(s + t.d + 4))).toEqual(keptUntouched(c, thb(900), thb(1710)));
     });
   }
 });
