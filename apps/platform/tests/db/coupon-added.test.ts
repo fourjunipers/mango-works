@@ -41,6 +41,7 @@ import {
   until,
 } from "./helpers";
 import { customer, minutes, vehicle } from "./order-status";
+import { gear } from "./rental-changes";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 180_000 });
 
@@ -1087,6 +1088,167 @@ describe("the race: an addition's change against A's change that takes the coupo
       expect(await callRaw("change_rental_dates", { p_order_id: o.orderId, p_request: aReq })).toBe("saved");
       const w = before(o.orderId);
       expect(await callRaw("change_rental_dates", { p_order_id: o.orderId, p_request: bReq })).toBe("refused try_again");
+      w.same();
+    });
+  }
+});
+
+// ================================================================== Fable round 1
+
+// Fable's review of PR 314 (Mark, 18 Dec 2026): "coupon_untouched" is for an
+// added rental's charges alone. Refused (invalid_request, nothing written):
+// (1) a request whose rentals, with the extras that follow them, have a
+// line on a live booking charge of the order, whatever it sends or
+// replaces; (2) a charge sent with a coupon discount in its snapshot.
+describe('Fable round 1: "coupon_untouched" only for an added rental\'s charges', () => {
+  const changed = async (orderId: string, request: Record<string, unknown>) =>
+    callRaw("change_rental_dates", { p_order_id: orderId, p_request: request });
+  const rentalsOf = (dates: Dates) =>
+    [...dates].map(([rental_id, d]) => ({ rental_id, starts_at: d.start.toISOString(), ends_at: d.end.toISOString() }));
+  const kindOf = (chargeId: string) => sqlValue(`select kind from platform.order_charges where id = '${chargeId}';`);
+  const couponDiscount = { id: "coupon_fable", source: "coupon", lines: "all", amount: String(thb(90)) };
+
+  {
+    const s = slot();
+    it("F1 unpaid: A named, no charges, nothing replaced, with the key: invalid_request, nothing written", async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+      const w = before(o.orderId);
+      expect(
+        await changed(o.orderId, {
+          rentals: rentalsOf(one(o.a, day(s + 1), day(s + 4))),
+          priced_as: "booked",
+          coupon_untouched: true,
+        }),
+      ).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot();
+    it("F2 paid ฿1,710: A named (made 4 days), nothing replaced, one difference sent, with the key: invalid_request, nothing written", async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+      await pay(o.orderId, thb(1710));
+      const dates = one(o.a, day(s), day(s + 4));
+      const r = await previewOf(o.orderId, dates);
+      const difference = (r.charges as Record<string, unknown>[]).filter((ch) => ch.kind === "difference");
+      expect(difference.length, "the preview's differences").toBeGreaterThan(0);
+      const request = requestOf(r, dates);
+      delete request.coupon_amount;
+      const w = before(o.orderId);
+      expect(
+        await changed(o.orderId, { ...request, replace: [], charges: [difference[0]], coupon_untouched: true }),
+      ).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot(70);
+    it("F3 a monthly A (2 months), B added, A moved a day: its period charge alone replaced and sent, with the key: invalid_request, nothing written", async () => {
+      const c = await coupon({ baht: 600 });
+      const bike = await ownBike({ amount: 6000, period: "month" });
+      const start = day(s);
+      const o = await withAddition({ start, end: monthsOn(start, 2), status: "booked", coupon: c, aProduct: bike, bEnd: day(s + 3) });
+      const dates = one(o.a, day(s + 1), monthsOn(day(s + 1), 2));
+      const r = await previewOf(o.orderId, dates);
+      const replace = r.replace.filter((x) => kindOf(x.charge_id) === "period");
+      const charges = (r.charges as Record<string, unknown>[]).filter((ch) => ch.kind === "period");
+      expect([replace.length, charges.length], "a period charge replaced and sent").toEqual([1, 1]);
+      const request = requestOf(r, dates);
+      delete request.coupon_amount;
+      const w = before(o.orderId);
+      expect(await changed(o.orderId, { ...request, replace, charges, coupon_untouched: true })).toBe(
+        "error invalid_request",
+      );
+      w.same();
+    });
+  }
+  {
+    const s = slot();
+    it("F4 an extra that follows A (on the booking charge) named alone, with the key: invalid_request, nothing written", async () => {
+      const c = await coupon({ baht: 90 });
+      const helmet = await gear(shop);
+      const { error } = await owner().rpc("save_product_pricing", {
+        p_product_id: helmet,
+        p_settings: { pricing_method: "per_period", price_amount: thb(50), price_period: "day" } as never,
+      });
+      if (error) throw new Error(error.message);
+      const who = await customer(shop);
+      const bike = await ownBike();
+      const booked = await bookAsStaff(owner() as unknown as StaffDb, shop.id, {
+        channel: "walk_in",
+        locationId: shop.locationId,
+        customerId: who,
+        couponCode: c.code,
+        lines: [
+          { productId: bike, quantity: 1, start: day(s), end: day(s + 3) },
+          { productId: helmet, quantity: 1, start: day(s), end: day(s + 3), parent: 0 },
+        ],
+        idempotencyKey: randomUUID(),
+      });
+      if (!booked.ok) throw new Error(JSON.stringify(booked));
+      const extra = sqlValue(
+        `select id from platform.rentals where order_id = '${booked.booking_id}' and parent_rental_id is not null;`,
+      );
+      expect(
+        sqlValue(
+          `select string_agg(c.kind, ',') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id
+           where l.rental_id = '${extra}' and c.status = 'open';`,
+        ),
+        "the extra is on the booking charge",
+      ).toBe("booking");
+      const w = before(booked.booking_id);
+      expect(
+        await changed(booked.booking_id, {
+          rentals: rentalsOf(one(extra, day(s + 1), day(s + 3))),
+          priced_as: "booked",
+          coupon_untouched: true,
+        }),
+      ).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot();
+    it("F5 B's charge sent with a coupon discount in its snapshot, with the key: invalid_request, nothing written", async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+      const dates = one(o.b[0], day(s + 1), day(s + 4));
+      const request = requestOf(await previewOf(o.orderId, dates), dates);
+      expect(request.coupon_untouched).toBe(true);
+      const charges = (request.charges as Record<string, unknown>[]).map((ch, i) => {
+        if (i > 0) return ch;
+        const snapshot = ch.snapshot as Record<string, unknown>;
+        const discounts = Array.isArray(snapshot.discounts) ? snapshot.discounts : [];
+        return { ...ch, snapshot: { ...snapshot, discounts: [...discounts, couponDiscount] } };
+      });
+      const w = before(o.orderId);
+      expect(await changed(o.orderId, { ...request, charges })).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot();
+    it("F6 paid: B's difference sent with a coupon discount in snapshot.quote.discounts, with the key: invalid_request, nothing written", async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+      await pay(o.orderId, thb(1710));
+      const dates = one(o.b[0], day(s), day(s + 4));
+      const request = requestOf(await previewOf(o.orderId, dates), dates);
+      expect(request.coupon_untouched).toBe(true);
+      let marked = 0;
+      const charges = (request.charges as Record<string, unknown>[]).map((ch) => {
+        const snapshot = ch.snapshot as Record<string, unknown> | undefined;
+        const quote = snapshot?.quote as Record<string, unknown> | undefined;
+        if (ch.kind !== "difference" || !snapshot || !quote || marked) return ch;
+        marked++;
+        const discounts = Array.isArray(quote.discounts) ? quote.discounts : [];
+        return { ...ch, snapshot: { ...snapshot, quote: { ...quote, discounts: [...discounts, couponDiscount] } } };
+      });
+      expect(marked, "a difference with snapshot.quote").toBe(1);
+      const w = before(o.orderId);
+      expect(await changed(o.orderId, { ...request, charges })).toBe("error invalid_request");
       w.same();
     });
   }
