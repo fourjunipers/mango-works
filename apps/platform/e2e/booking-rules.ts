@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
+import { isShopSettingsProject, SHOP_SETTINGS } from "./shop-projects";
 import { ownerClient } from "./shop-settings";
 import { exactlyOne } from "@mango/db/rows";
 
@@ -11,6 +12,13 @@ import { exactlyOne } from "@mango/db/rows";
  * reads them too. Browser tests that change them, or that read an answer
  * that depends on them, run one at a time across every worker and both
  * widths, and put every rule back as it was, pass or fail.
+ *
+ * They also run only in the shop-settings projects (issue 305 b), after the
+ * other tests: the shop-wide buffers ("Time free before/after"), overbooking,
+ * hold length and minimum days are read by every test that books or returns
+ * on BSR (a returned unit keeps its block for the buffer, so a retire in a
+ * test's afterEach is refused unit_has_future_blocks). The file lock is kept
+ * for a plain `npm run test:e2e`, where all four projects run together.
  *
  * The restore goes through save_booking_rules() as the shop's owner, the
  * function the screen uses: no service key, so it works on a deploy preview.
@@ -81,6 +89,12 @@ export async function withBookingRules<T>(
   slug: string,
   body: () => Promise<T>,
 ): Promise<T> {
+  const project = test.info().project.name;
+  if (!isShopSettingsProject(project))
+    throw new Error(
+      `withBookingRules() in project "${project}": a test that changes the shop's booking rules ` +
+        `must be tagged { tag: "${SHOP_SETTINGS}" } so it runs after the others (e2e/shop-projects.ts).`,
+    );
   test.setTimeout(6 * 60_000);
   const release = await lock(slug);
   try {

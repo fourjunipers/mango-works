@@ -36,6 +36,7 @@ import {
 } from "./orders";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import { ownerClient } from "./shop-settings";
+import { SHOP_SETTINGS } from "./shop-projects";
 
 const isPhone = (name: string) => name === "phone";
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -459,7 +460,10 @@ test("a swap offers 'Manual amount' to staff only with 'Change a price' on", asy
 // offers Remainder, Prorated and No charge, Manual left out; a shop whose
 // default is Manual sees Remainder pre-selected; the dialog says what a
 // later day costs under each. Nothing is swapped: the order is given back.
-test("a swap on the last charged day: Manual left out, Remainder pre-selected for a Manual default, later days shown", async ({
+// Tagged (issue 305 b): it sets the shop's swap default to Manual, which the
+// swap dialog of calendar.spec.ts, clock-confirm.spec.ts and
+// swap-later-months.spec.ts preselects, and they take no lock.
+test("a swap on the last charged day: Manual left out, Remainder pre-selected for a Manual default, later days shown", { tag: SHOP_SETTINGS }, async ({
   page,
 }, info) => {
   test.skip(isPhone(info.project.name), "one width is enough");

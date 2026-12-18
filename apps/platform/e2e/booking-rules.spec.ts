@@ -5,15 +5,19 @@
  * vehicle's own minimum days, and finds them after a reload; a value out of
  * range is refused in words, on its box, with the focus on it. Staff,
  * mechanics and drivers are answered "Page not found". Every rule is put
- * back afterwards (e2e/booking-rules.ts).
+ * back afterwards (e2e/booking-rules.ts). The two tests that save rules carry
+ * the SHOP_SETTINGS tag (issue 305 b): they run in the shop-settings projects,
+ * after the others, because the buffers, overbooking and minimum days they
+ * set are read by every test that books on BSR.
  */
 import { expect, test } from "@playwright/test";
 import { withBookingRules } from "./booking-rules";
 import { demo, signIn } from "./helpers";
 import { ownerClient } from "./shop-settings";
+import { SHOP_SETTINGS } from "./shop-projects";
 import { exactlyOne } from "@mango/db/rows";
 
-test("an owner saves the booking rules, and finds them after a reload", async ({
+test("an owner saves the booking rules, and finds them after a reload", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   await withBookingRules(demo.bsrOwner, "bsr", async () => {
@@ -108,7 +112,7 @@ for (const who of ["bsrStaff", "bsrMechanic", "bsrDriver"] as const) {
   });
 }
 
-test("the Moto Mangos tab says when the shop's minimum notice is the stricter one", async ({
+test("the Moto Mangos tab says when the shop's minimum notice is the stricter one", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   await withBookingRules(demo.bsrOwner, "bsr", async () => {
