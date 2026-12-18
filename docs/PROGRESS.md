@@ -22,11 +22,83 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **[#269](https://github.com/fourjunipers/mango-works/issues/269), RLS shard: "A Supabase port is still in use after 60 seconds" before Supabase started** (PR 268, 16 Dec): re-run once, then passed. The same best explanation as #226: the runner's own outgoing connection held the port. Open.
 - **Explained, fixed by PR 285: [#282](https://github.com/fourjunipers/mango-works/issues/282), `apps/platform/tests/db/order-reads.test.ts:844`**: the test looked for '5678' in the answer, and a timestamp can hold it. It now looks for the whole number. Closed.
 - **Explained, fixed by PR 294: [#293](https://github.com/fourjunipers/mango-works/issues/293)**: the oil in the `pick_up()`/`move_unit()` race test was stocked at one place only, so one winner's branch could not be reached. It is now stocked at both places. Closed.
-- **[#306](https://github.com/fourjunipers/mango-works/issues/306): `e2e/late-dialog.spec.ts:142`, "Say why the return is dated before now."** (17 Dec, run 50087724416, Playwright [1/2], `phone-shop-settings`; the retry passed). Likely `wall(0)` crossing a half-hour boundary, not proven. Open.
+- **Explained, fixed by PR 312: [#306](https://github.com/fourjunipers/mango-works/issues/306), `e2e/late-dialog.spec.ts:142`, "Say why the return is dated before now."** (17 Dec, run 50087724416, Playwright [1/2], `phone-shop-settings`; the retry passed). Cause: `wall(0)` floored to the half hour, so in the first 2 minutes the page's clock and the database's disagreed about "before now". "Late again" is now `wall(-30)`. Closed.
 - **Explained, fixed by PR 307: [#305](https://github.com/fourjunipers/mango-works/issues/305) (a), `e2e/swap-later-months.spec.ts` teardown** (`unit_has_future_blocks`): `return_rental()` ends a block no earlier than its start + 1 second. #305 (b) and (c) stay open.
 - **Explained, fixed by PR 310: [#308](https://github.com/fourjunipers/mango-works/issues/308) (a), D3/D4 of `charge-rules-guards.test.ts`** threw inside Bangkok's midnight window (17:00-17:02 UTC); they now wait it out. Closed.
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+
+## 18 Dec 2026: PRs 312-314 (coordinator record)
+
+PR 311 recorded PRs 297-310 in the section below. Issue links: [#306](https://github.com/fourjunipers/mango-works/issues/306), [#303](https://github.com/fourjunipers/mango-works/issues/303), [#278](https://github.com/fourjunipers/mango-works/issues/278) (all closed); [#305](https://github.com/fourjunipers/mango-works/issues/305), [#315](https://github.com/fourjunipers/mango-works/issues/315) (open).
+
+### A. Merged, in merge order
+
+- **PR 312** at `25351aea60bb42659a23f9fc80a36f6bfcf3945f` (18 Dec): [#306](https://github.com/fourjunipers/mango-works/issues/306), the late-dialog test. Test only (`e2e/late-dialog.spec.ts`), no app code.
+  - Cause: "late again" picked `wall(0)`, floored to the half hour. The Return dialog asks a reason only when the picked time is more than 2 minutes before its own `now` (the page's clock); the database refuses `reason_needed` when it is more than 2 minutes back on its clock at Confirm. In the first 2 minutes of a half hour the two clocks can disagree. Example (Bangkok): page renders at 10:31:50 (picked 10:30, 1:50 back, no reason sent), Confirm at 10:32:10 (2:10 back): `reason_needed`.
+  - Fix: "late again" is `wall(-30)`: always 30 to 60 minutes back, so the reason is always sent. The ฿50 and ฿30 assertions are unchanged.
+- **PR 313** at `1d032ca32fa300bf71a406abbf02433cc3159432` (18 Dec): [#305](https://github.com/fourjunipers/mango-works/issues/305) (b), shop-wide booking rules run in the shop-settings step. Test only (`apps/platform/e2e`).
+  - Four tests that save shop-wide rules moved from the parallel `phone`/`desktop` projects to the `*-shop-settings` projects, which run one at a time: `booking-rules.spec.ts` tests 1 and 2, `price-check.spec.ts` test 1, and `board.spec.ts` "a swap on the last charged day…" (it is desktop-only, so it is skipped in `phone-shop-settings`).
+  - `withBookingRules()` throws outside a `*-shop-settings` project, as `withShopSettings()` does. The file lock stays for a plain `npm run test:e2e`.
+  - `playwright test --list` per project: phone and desktop 137 each (were 141), phone-shop-settings and desktop-shop-settings 31 each (were 27). Totals unchanged (168 per width).
+  - `board.spec.ts`'s `isPhone` now goes by `deviceOf(name)`: with the project name, `phone-shop-settings` was not recognised as a phone and the desktop-only test ran there (run 50209204516: 311 passed / 25 skipped).
+  - #305 stays open for (c), the mixed-charge `laterTotal` pin.
+- **PR 314** at `1d5bd1a558b83dc2e5e527d582f2cfac82ed6231` (18 Dec): [#303](https://github.com/fourjunipers/mango-works/issues/303) items 1-4 and [#278](https://github.com/fourjunipers/mango-works/issues/278) items 2-6. **Migration `20270101000700_platform_added_rental_coupon_untouched.sql`** (not on staging).
+  - Mark's Q1 A: an added rental never touches the order's coupon. On a held or booked order whose re-priced charges hold no booking charge (`additionOnly`), `repriceBooking()` prices with no coupon and the returning-customer discount as the booking took it, and does not decide the coupon at all. Example: A booked 3 days ฿810 with a ฿90 coupon, B added 3 days ฿900. B moved a day → order ฿1,710. B made 2 days → ฿1,410, the coupon kept. Cancel B alone → ฿810, coupon kept. Cancel A → coupon off, B ฿900.
+  - Q2: an addition re-priced alone stays kind `addition` (main stored it as a second `booking` charge, which asked the deposit again: a fixed ฿3,000 per-order deposit with B's dates moved twice gave ฿6,000 on main). No data fix.
+  - #303 (2): on `additionOnly`, a cancel sends no coupon amount (`cancel_rental()` unchanged). #303 (4): `confirmReserve()` judges a refused re-price against `shown.pricedAs`.
+  - #278 Q3 (item 3): a booked cancel keeps both discounts as booked after the coupon became non-combinable (`change.dates || change.cancel`). Two bikes booked ฿1,530 at 10% returning, one cancelled: ฿720 (5%: ฿765; 15%: ฿675), the coupon ฿90 with its use live. Q4 (item 2): closed under PR 286's ruling, one pin added. Q5 (item 4): a draft paid ฿720, the coupon made non-combinable, moved a day at 10%: ฿810, ฿90 due (Reserve and Hold the same). Item 5 pinned: paid ฿810, made 4 days, returning 10%: ฿1,080, coupon off, ฿270 due. Q6 (item 6): closed by the #243 rule (existing pins in `coupon-dates.test.ts`).
+  - Migration: `change_rental_dates()` re-created from `20270101000600`'s body (md5 guard `297a8f6d74f1265b78a2d0381dd46272`, the PR 141 pattern). New key `coupon_untouched`: must be `true`; only with `priced_as` "booked"; never beside `coupon_amount`, `coupon_off`, `coupon_kept_as_booked` or `coupon_dropped`; no charge of kind `booking` sent or replaced (all `invalid_request`, nothing written). Under it no coupon row is taken, checked or written, and the audit says `coupon_untouched` with no amount. `lock_timeout` stays 6s; no lock added or moved. The race (#293): if B's change sends the key while a change to A drops the coupon, the answer is `try_again`, nothing written.
+  - **Fable's two hardening rules** (`invalid_request`, nothing written): (1) under the order's row, refused when any rental the call moves (named, or an extra that follows) has a line on an open booking charge; (2) before any lock, refused when a charge sent carries a coupon discount in `snapshot.discounts` or `snapshot.quote.discounts`. The new body's md5 is `39d51342e31a4171420fe12602f43dc8`, as PR 314's build reported it; **not yet confirmed on a stack**.
+  - Tests: new `tests/db/coupon-added.test.ts` (88) and `tests/db/coupon-278.test.ts` (18); two unit tests in `change-actions.test.ts`; shard weights updated. Eight changed expectations, approved by name: `coupon-booked.test.ts` AD1, AD2, AD4 and AD5, each twin, from `coupon_not_valid` to "saved, coupon kept". `charge-rules-callers.test.ts` and `swap-follow-ups.test.ts` were left to CI.
+
+### B. Issues
+
+- **Closed:** #306 (PR 312), #303 (PR 314), #278 (PR 314).
+- **#305 open:** (a) PR 307, (b) PR 313; (c) is left.
+- **#315 opened** (PR 314 follow-ups, refs #303): (a) an added rental moved in the same request as the booked one still gets the booking's coupon (decided below, to be built under #315); (b) orders already holding a second `booking` charge for an addition keep main's behaviour on its next change, no data fix (count them before "publish", see F); (c) rule 2 reads only `snapshot.discounts` and `snapshot.quote.discounts`, not the per-line copies; (d) F2 does not isolate rule 1 for the paid form; (e) F4 names the extra itself, so the "extras that follow" path has no test of its own. The issue text still says (a) "needs Mark's ruling"; the ruling is below.
+
+### C. Mark's rulings, 18 Dec 2026
+
+- **#303 Q1 A:** an added rental never touches the order's coupon (figures in PR 314 above). **Q2:** an addition re-priced alone stays kind `addition`; no data fix. A coupon gone before B's call answers `try_again`.
+- **#278 Q3:** a booked cancel keeps both discounts as booked. **Q4:** item 2 closed under PR 286's ruling. **Q5:** item 4 right as it is (draft paid ฿720, coupon made non-combinable, moved a day at 10%: ฿810, ฿90 due); item 5 pinned (paid ฿810, made 4 days, returning 10%: ฿1,080, coupon off, ฿270 due). **Q6:** item 6 closed by the #243 rule.
+- **#315 (a):** an added rental never gets the booking's coupon, also when moved in the same request as the booked rental. A ฿810 + B ฿900, both moved a day: ฿1,710, not main's ฿1,620. To be built under #315.
+
+### D. Lessons
+
+- **PR 312:** two clocks that judge "before now" with a margin disagree near a floored boundary; pick times well clear of the margin.
+- **PR 313:** a check on a project name breaks when tests move to a renamed project; go by device. A moved test is listed by name, with attempt counts, in the merge report.
+- **PR 314:** a cut-out run where an earlier rule catches the request first proves nothing, so make each rule reachable alone (the "never beside coupon_off / kept / dropped" clause could not be cut alone). A new key's database rules must refuse what the app never sends. An addition re-priced alone must keep its kind. On `order_charges`, "status = 'open'" means live: the statuses are only open and void.
+
+### E. Migrations on `main` but not on staging (sixteen, in order)
+
+The fifteen in the section below, then **`20270101000700`** (PR 314, #303). Pushing one means pushing all, in order; the rest of the note below still applies. **The next free number is `20270101000800`.** A migration that re-creates `change_rental_dates()` checks `20270101000700`'s body md5 `39d51342e31a4171420fe12602f43dc8` (as PR 314's build reported it; to be confirmed on a stack).
+
+### F. `main`'s counts after PR 314 (`1d5bd1a`)
+
+Confirmed on PR 314's run 50224420496 (the three PRs here are tests and a function change; PR 312 and 313 left every count but Playwright's per-project split unchanged).
+
+| Job | Count |
+| --- | --- |
+| New stack | 106 files, 3020 passed / 12 skipped (7 shards) |
+| RLS | 106 files, 3014 / 18 (5 shards) |
+| Playwright | 310 passed / 26 skipped / 0 flaky |
+| Sign-in on both built apps | 8 + 8 |
+| Both apps built against the new stack | 28 (15 + 13) |
+| Key set | 8 |
+| Platform unit | 106 files, 1653 |
+| @mango/db | 62 files, 1685 |
+| core | 1081 |
+| booking | 127 |
+| marketplace | 44 files, 521 |
+| Marketplace db | 11 files, 218 (Supabase); 11 files, 206 / 12 skipped (new stack) |
+| test:stack | 16 files, 267 |
+| Migration runner | 62 |
+
+### G. Before a "publish"
+
+- Everything in the notes below still applies.
+- **The read-only count, on staging and on live, of orders holding more than one `booking` charge** ([#315](https://github.com/fourjunipers/mango-works/issues/315) (b); the item in the section below's G is the same count). An addition re-priced alone could be stored as a second booking charge before PR 314; those orders keep the old behaviour on that addition's next change.
 
 ## 17-18 Dec 2026: PRs 297-310 (coordinator record)
 
