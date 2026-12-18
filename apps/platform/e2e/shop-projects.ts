@@ -1,6 +1,7 @@
 /**
  * The tests that change BSR's shop-wide price settings (withShopSettings())
- * carry the SHOP_SETTINGS tag and run in projects of their own, one per
+ * or booking rules (withBookingRules(): buffers, overbooking, hold length,
+ * minimum days; issue 305 b) carry the SHOP_SETTINGS tag and run in projects of their own, one per
  * width, one at a time (issue 245 item 6). A test booking BSR beside them
  * would be refused total_changed on Save when a figure moved under it.
  *
