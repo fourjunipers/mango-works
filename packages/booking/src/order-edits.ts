@@ -203,7 +203,7 @@ export function differencesOf(
     const quoted = next.snapshot;
     if (
       quoted === null || typeof quoted !== "object" || Array.isArray(quoted) ||
-      quoted.charge_rules === undefined
+      quoted.charge_rules === undefined || quoted.charge_rules === null
     )
       throw new RangeError("The quote carries no charge rules: it cannot be sent beside the order's");
     if (!sameStoredRules(quoted.charge_rules, chargeRules))

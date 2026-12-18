@@ -161,6 +161,18 @@ describe("issue 264 item 1: a quote with no charge rules is never sent beside a 
   });
 });
 
+describe("issue 308 (d): the whole message for a snapshot that is not an object or has a null charge_rules", () => {
+  const WHOLE = "The quote carries no charge rules: it cannot be sent beside the order's";
+
+  it("an array snapshot beside ฿900 paid: refused with the whole message (a pin: green before and after)", () => {
+    expect(() => edit(booking(thb(1_200), [] as never))).toThrow(new RangeError(WHOLE));
+  });
+
+  it("charge_rules: null beside ฿900 paid: the same message, not 'other charge rules' (red before issue 308 c)", () => {
+    expect(() => edit(booking(thb(1_200), { charge_rules: null } as never))).toThrow(new RangeError(WHOLE));
+  });
+});
+
 describe("issue 264 item 1 pins (green before and after the fix)", () => {
   it("P1: nothing left to bill (next null), ฿900 paid: a −฿900 credit with the order's rules, no quote", () => {
     const [credit, ...more] = edit(null).charges;
