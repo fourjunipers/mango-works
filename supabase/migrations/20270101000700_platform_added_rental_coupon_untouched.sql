@@ -24,6 +24,14 @@
 --     and the app's next re-price sends neither key. try_again is the
 --     answer this function already gives when the coupon under the order's
 --     row is not the one read before the locks; no new reason.
+--   * Only for an added rental's charges (Fable's review of PR 314, Mark,
+--     18 Dec 2026): refused invalid_request, nothing written, when any
+--     rental the request moves (those named and the extras that follow
+--     them) has a line on an open booking charge of the order, checked
+--     under the order's row whatever is sent or replaced; and when a charge
+--     sent carries a coupon discount in its snapshot ("discounts", or for a
+--     difference "quote"."discounts", an entry whose "source" is "coupon"),
+--     checked before any lock.
 --   * Under it: no coupon row, no coupon check, no write to the use or to
 --     orders.coupon_amount; the audit detail says coupon_untouched and gives
 --     no coupon amount.
@@ -251,6 +259,30 @@ begin
   ) then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
+  -- Fable's review of PR 314: no charge sent with a coupon discount in its
+  -- snapshot (store_charges() never reads a snapshot's discounts). Each
+  -- level's type is checked before it is read.
+  if v_untouched and jsonb_typeof(p_request -> 'charges') = 'array' and exists (
+    select 1
+    from jsonb_array_elements(p_request -> 'charges') e
+    cross join lateral (
+      select case
+        when jsonb_typeof(e.value) = 'object' and jsonb_typeof(e.value -> 'snapshot') = 'object'
+        then e.value -> 'snapshot'
+      end as snap
+    ) s
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(s.snap -> 'discounts') = 'array' then s.snap -> 'discounts' else '[]'::jsonb end
+      || case
+        when jsonb_typeof(s.snap -> 'quote') = 'object' and jsonb_typeof(s.snap -> 'quote' -> 'discounts') = 'array'
+        then s.snap -> 'quote' -> 'discounts'
+        else '[]'::jsonb
+      end
+    ) d
+    where jsonb_typeof(d.value) = 'object' and (d.value ->> 'source') = 'coupon'
+  ) then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
 
   -- 1. Unlocked: the order, the rentals named, and the extras that follow.
   select o.status, o.coupon_id into v_status, v_coupon_seen from platform.orders o where o.id = p_order_id;
@@ -464,6 +496,19 @@ begin
   -- The coupon as read before the locks (its amount was decided for it).
   if v_coupon_id is distinct from v_coupon_seen then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  -- Fable's review of PR 314, under the order's row: "coupon_untouched" only
+  -- for an added rental's charges. No rental this call moves (those named
+  -- and the extras that follow them) may have a line on an open booking
+  -- charge, whatever the request sends or replaces.
+  if v_untouched and exists (
+    select 1
+    from platform.order_lines l
+    join platform.order_charges c on c.id = l.charge_id
+    where l.order_id = p_order_id and l.rental_id = any (v_ids)
+      and c.kind = 'booking' and c.status = 'open'
+  ) then
+    raise exception 'invalid_request' using errcode = '22023';
   end if;
 
   perform 1 from platform.units u
