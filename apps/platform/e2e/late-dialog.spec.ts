@@ -57,6 +57,15 @@ test.afterEach(async () => {
 
 /** Bangkok wall time `plusMinutes` from now, on a 30-minute step. */
 const wall = (plusMinutes: number) => bangkokNow(30, plusMinutes);
+/**
+ * The "late again" return time: 30 to 60 minutes before now (still late, the
+ * booking ended three hours ago), so always dated before now by far more
+ * than the two minutes the dialog and the database allow (issue 306). Not
+ * wall(0): that floors to the half hour, which is under two minutes before
+ * now for the first two minutes of each half hour, and the dialog (its
+ * page's clock) and the database (its clock at Confirm) can then disagree.
+ */
+const LATE_AGAIN_MINUTES = -30;
 const instantOf = (w: { date: string; time: string }) => new Date(`${w.date}T${w.time}:00+07:00`);
 
 /**
@@ -164,8 +173,11 @@ for (const back of ["on time", "late again"] as const) {
 
       let at = onTime;
       if (back === "late again") {
-        // Now (floored to the half hour): late again, ฿50 computed, ฿30 still typed.
-        at = wall(0);
+        // Late again, ฿50 computed, ฿30 still typed. Half an hour back, never
+        // "now": a time within two minutes of the dialog's clock is not
+        // dated before now, and where that line falls moves between the
+        // dialog's clock and the database's (issue 306).
+        at = wall(LATE_AGAIN_MINUTES);
         await pickReturn(page, at);
         await expect(preview).toContainText(/\b50\.00\b/);
         await expect(sheet.getByLabel("New late charge", { exact: true })).toHaveValue("30");
@@ -214,7 +226,7 @@ for (const back of ["on time", "late again"] as const) {
 
       let at = onTime;
       if (back === "late again") {
-        at = wall(0);
+        at = wall(LATE_AGAIN_MINUTES);
         await pickReturn(page, at);
         await expect(preview).toContainText(/Late: the grace ran out/);
         await expect(sheet.getByRole("checkbox", { name: "Waive the late charge" })).toBeChecked();
