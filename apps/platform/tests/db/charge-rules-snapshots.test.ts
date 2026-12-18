@@ -216,15 +216,40 @@ async function fourDays(s: Shop, day: 1 | 2) {
   return { o, at };
 }
 
+// Issue 308 (a): the same wait as charge-rules-guards.test.ts, which explains
+// the window (its pricedOutsideMidnightWindow()); no throw inside it.
+const MIDNIGHT_WINDOW = 2 * MIN;
+/** The longest a case waits for the window to pass: the window and pricedAt()'s 30 s, with room. */
+const MIDNIGHT_WAIT_MAX = MIDNIGHT_WINDOW + 60 * SEC;
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/**
+ * A time to price at and Bangkok's midnight at or before it, at least
+ * `window` after that midnight. When the database's clock puts `at` inside
+ * the window, wait for it to pass (re-reading the database's clock, never
+ * this machine's) and take `at` again. Still inside after `waitMax`: throws,
+ * so a wrong case never runs.
+ */
+async function pricedOutsideMidnightWindow(window = MIDNIGHT_WINDOW, waitMax = MIDNIGHT_WAIT_MAX) {
+  const began = Date.now();
+  for (;;) {
+    const at = pricedAt();
+    const midnight = bangkokMidnight(at.getTime());
+    const short = window - (at.getTime() - midnight);
+    if (short <= 0) return { at, midnight };
+    if (Date.now() - began + short > waitMax)
+      throw new Error("Too close to Bangkok's midnight and still inside the window after waiting");
+    await sleep(Math.min(short + SEC, 10 * SEC));
+  }
+}
+
 /**
  * 4 calendar days at ฿300 (from 00:00 on date D to 01:00 on D+3, ฿1,200),
  * returned or swapped at `at`, on D+1 (day 2) or on D (day 1).
  */
 async function fourCalendarDays(day: 1 | 2) {
   const bike = await perDay("calendar", 300);
-  const at = pricedAt();
-  const midnight = bangkokMidnight(at.getTime());
-  if (at.getTime() - midnight < 2 * MIN) throw new Error("Too close to Bangkok's midnight: run the case again");
+  const { at, midnight } = await pricedOutsideMidnightWindow();
   const start = new Date(midnight - (day - 1) * DAY);
   const o = await booked("calendar", bike, start, new Date(start.getTime() + 3 * DAY + HOUR));
   expect(live(o.orderId, "booking").map((c) => c.total)).toEqual([thb(1200)]);
@@ -263,7 +288,7 @@ describe("issue 252: Return early on an order with non-default rules (red before
       expect(built.preview.credit).toBe(thb(credit));
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
       expect(live(o.orderId, "early_return")).toEqual([{ total: -thb(credit), rules: stored(CALENDAR) }]);
-    });
+    }, 300_000); // room for the wait for Bangkok's midnight window (issue 308 a)
 
   it("a 30-minute grace alone: returned on day 2: credit ฿600", async () => {
     const { o, at } = await fourDays("grace", 2);
@@ -360,7 +385,7 @@ describe("issue 252: Swap on an order with non-default rules (red before the fix
       expect(built.preview.total).toBe(thb(total));
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
       expect(live(o.orderId, "swap")).toEqual([{ total: thb(total), rules: stored(CALENDAR) }]);
-    });
+    }, 300_000); // room for the wait for Bangkok's midnight window (issue 308 a)
 });
 
 describe("issue 252: a long rental billed by the month, hourly late charges (red before the fix)", () => {
