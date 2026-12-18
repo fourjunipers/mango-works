@@ -391,7 +391,8 @@ describe("lateDifferenceOf: a late charge lowered, then changed again (issue 128
       tax_total: "0",
       deposit: "0",
       rate_groups: [],
-      snapshot: {},
+      // The order's rules, as every quote snapshotQuote() makes carries them (issue 264).
+      snapshot: { charge_rules: ORDER_RULES },
       lines: [{ rental: 0, kind: "period", amount: String(total), tax_rate_bp: null, tax_inclusive: true, tax_amount: "0" }],
     }) as unknown as RentalChargeRequest;
 

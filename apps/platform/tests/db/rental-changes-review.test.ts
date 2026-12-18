@@ -658,7 +658,10 @@ describe("a swap on a long rental re-prices the later periods (Mark, 1 Dec 2026)
       months: [1, 2].map((i) => ({
         start: t(s.bounds[i]),
         end: t(s.bounds[i + 1]),
-        next: newPeriod(s.dear.id, s.bounds[i], s.bounds[i + 1], amount) as never,
+        // The order's rules, as every quote snapshotQuote() makes carries them (issue 264).
+        next: ((quoted) => ({ ...quoted, snapshot: { ...quoted.snapshot, charge_rules: ORDER_RULES } }))(
+          newPeriod(s.dear.id, s.bounds[i], s.bounds[i + 1], amount),
+        ) as never,
       })),
       rentalIndex: () => 0,
       pricedAt: new Date().toISOString(),

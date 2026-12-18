@@ -206,8 +206,13 @@ export function swapChargeOf(
   },
 ): RentalChargeRequest {
   noDeposit(snapshot);
-  // The rules the quote was priced with (the order's), at the top too,
-  // where store_charges() reads them (issue 252).
+  // The rules the quote was priced with go to the top as they are, where
+  // store_charges() reads them (issue 252). They are the quote's own, never
+  // the caller's: store_charges() compares them with orders.charge_rules
+  // under the order's lock, so a quote priced by other rules than the
+  // order's is refused there (charge_rules_changed, nothing written). That
+  // is the check differencesOf() has to make itself, because a difference's
+  // rules come from its caller (issue 264 items 1 and 2; Mark, 17 Dec 2026).
   const chargeRules = snapshot.charge_rules;
   if (chargeRules === null || typeof chargeRules !== "object" || Array.isArray(chargeRules))
     throw new RangeError("A swap's quote carries its charge rules");
@@ -265,45 +270,6 @@ export function swapChargeOf(
 }
 
 /**
- * A long rental's later periods after a swap (Mark, 1 Dec 2026): each
- * period not yet started is re-issued for the new bike at its price. For
- * each old period charge (as order_money() and its lines have it) and the
- * new bike's quote of the same period (`next`, a `period` charge due at its
- * start): the call's `replace` and `charges`, as an edit sends them
- * (editCharges(): one without money voided and re-issued, one with money
- * kept with a difference beside it).
- */
-export function laterPeriodsOf(
-  periods: Array<{ old: StoredCharge; next: RentalChargeRequest }>,
-  rentalIndex: (rentalId: string) => number,
-  pricedAt: string,
-  /** The order's charge rules (orders.charge_rules), for the differences. */
-  chargeRules: StoredChargeRules,
-): {
-  replace: { charge_id: string; allocated: string }[];
-  charges: SentCharge[];
-} {
-  const replace: { charge_id: string; allocated: string }[] = [];
-  const charges: SentCharge[] = [];
-  for (const { old, next } of periods) {
-    if (next.kind !== "period" || next.due_at === undefined)
-      throw new RangeError(
-        "A later period is a period charge due at its start",
-      );
-    const edit = editCharges(
-      [old],
-      next as unknown as SentCharge,
-      rentalIndex,
-      pricedAt,
-      chargeRules,
-    );
-    replace.push(...edit.replace);
-    charges.push(...edit.charges);
-  }
-  return { replace, charges };
-}
-
-/**
  * A swap's later months that cannot be re-issued as they stand: a refusal
  * the dialog shows by its reason (OrderActions.refusal), never thrown past
  * swapFor(). Dead lines that do not come to ฿0 (issue 247) are refused
@@ -346,7 +312,9 @@ export class LaterMonthsRefused extends RangeError {
  * rate direction, chargeDifference()): each later month bills the new quote
  * exactly, whatever its history (a re-price, an earlier swap, an extra
  * returned early). A month with nothing left to take back is issued as its
- * quote. An ordinary swap sends what laterPeriodsOf() sent.
+ * quote. An ordinary swap (each later month on a period charge of its own)
+ * sends what an edit sends for it (editCharges(): voided and re-issued when
+ * it holds no money, kept with a difference beside it when it does).
  *
  * A month that prices the same on the new bike (issue 265; Mark, 16 Dec
  * 2026, option iii): store_charges() takes no difference of 0 with lines,

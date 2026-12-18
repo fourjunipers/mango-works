@@ -18,7 +18,6 @@ import {
   LaterMonthsRefused,
   laterMonthsChange,
   laterMonthsOf,
-  laterPeriodsOf,
   type RentalChargeRequest,
 } from "./rental-changes";
 
@@ -86,7 +85,8 @@ const month = (
     tax_total: "0",
     deposit: "0",
     rate_groups: [],
-    snapshot: { quote: "next" },
+    // The order's rules, as every quote snapshotQuote() makes carries them (issue 264).
+    snapshot: { quote: "next", charge_rules: ORDER_RULES },
     lines: amounts.map((a) => ({
       rental: rentalIndex(a.rental),
       kind: "period",
@@ -113,6 +113,57 @@ const build = (
 const amounts = (c: { lines: Record<string, unknown>[] }) =>
   c.lines.map((l) => [l.rental, l.kind, l.amount]);
 
+/** A line of the new bike's month as a difference sends it (the quote's, no deposit). */
+const billed = (rental: string, product: string, amount: number, start = M2, end = END) => ({
+  rental: rentalIndex(rental),
+  kind: "period",
+  product_id: product,
+  product_type: product === "helmet" ? "extra" : "vehicle",
+  period_start: start,
+  period_end: end,
+  quantity: 1,
+  amount: String(amount),
+  tax_rate_bp: null,
+  tax_inclusive: true,
+  tax_amount: "0",
+  deposit: "0",
+});
+/** An old line taken back by a difference: negated, naming its charge. */
+const takenBack = (rental: string, product: string, amount: number, from: string, start = M2, end = END) => ({
+  rental: rentalIndex(rental),
+  kind: "credit",
+  product_id: product,
+  product_type: product === "helmet" ? "extra" : "vehicle",
+  period_start: start,
+  period_end: end,
+  quantity: 1,
+  amount: String(-amount),
+  tax_rate_bp: null,
+  tax_profile_id: null,
+  tax_profile_name: null,
+  tax_inclusive: true,
+  tax_amount: "0",
+  deposit: "0",
+  note: `Taken back from charge ${from}`,
+});
+/** A difference with no VAT, as differencesOf() sends it beside `of`, its quote `next`. */
+const difference = (total: number, of: string, next: RentalChargeRequest, lines: object[]) => ({
+  kind: "difference",
+  priced_at: PRICED,
+  total: String(total),
+  tax_total: "0",
+  deposit: "0",
+  rate_groups: [],
+  snapshot: {
+    non_taxable: String(total),
+    totals: { total: String(total), vat: "0" },
+    difference_of: [of],
+    charge_rules: ORDER_RULES,
+    quote: next.snapshot,
+  },
+  lines,
+});
+
 // The re-price's merged difference: both months of rental "a".
 const merged = (allocated: number) =>
   charge("D", allocated, [
@@ -125,25 +176,31 @@ const P2 = (allocated: number) => charge("P2", allocated, [line("a", "period", t
 const month2 = () => [{ start: M2, end: END, next: month([{ rental: "a", amount: thb(7_500) }]) }];
 
 describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => {
-  it("month 2 unpaid: P2 voided, the new month issued, exactly as laterPeriodsOf()", () => {
+  it("month 2 unpaid: P2 voided, the new month issued", () => {
     const next = month([{ rental: "a", amount: thb(7_500) }]);
     const built = build([P2(0)], [{ start: M2, end: END, next }]);
-    expect(built).toEqual({ ...laterPeriodsOf([{ old: P2(0), next }], rentalIndex, PRICED, ORDER_RULES), pairsFirst: 0 });
+    expect(built).toEqual({ replace: [{ charge_id: "P2", allocated: "0" }], charges: [next], pairsFirst: 0 });
     expect(built.replace).toEqual([{ charge_id: "P2", allocated: "0" }]);
     expect(built.charges).toEqual([next]);
   });
 
-  it("month 2 paid: P2 kept with a ฿3,000 difference, exactly as laterPeriodsOf()", () => {
+  it("month 2 paid: P2 kept with a ฿3,000 difference", () => {
     const next = month([{ rental: "a", amount: thb(7_500) }]);
     const built = build([P2(thb(4_500))], [{ start: M2, end: END, next }]);
     expect(built).toEqual({
-      ...laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES),
+      replace: [{ charge_id: "P2", allocated: String(thb(4_500)) }],
+      charges: [
+        difference(thb(3_000), "P2", next, [
+          billed("a", "scooter", thb(7_500)),
+          takenBack("a", "bike", thb(4_500), "P2"),
+        ]),
+      ],
       pairsFirst: 0,
     });
     expect(built.charges.map((c) => c.total)).toEqual([String(thb(3_000))]);
   });
 
-  it("month 2 paid, with its helmet: both taken back and both re-issued, exactly as laterPeriodsOf()", () => {
+  it("month 2 paid, with its helmet: both taken back and both re-issued", () => {
     const old = charge("P2", thb(4_800), [
       line("a", "period", thb(4_500)),
       line("helmet", "period", thb(300)),
@@ -153,7 +210,15 @@ describe("laterMonthsOf: ordinary swaps keep their exact request (pins)", () => 
       { rental: "helmet", amount: thb(300) },
     ]);
     expect(build([old], [{ start: M2, end: END, next }])).toEqual({
-      ...laterPeriodsOf([{ old, next }], rentalIndex, PRICED, ORDER_RULES),
+      replace: [{ charge_id: "P2", allocated: String(thb(4_800)) }],
+      charges: [
+        difference(thb(3_000), "P2", next, [
+          billed("a", "scooter", thb(7_500)),
+          billed("helmet", "helmet", thb(300)),
+          takenBack("a", "bike", thb(4_500), "P2"),
+          takenBack("helmet", "helmet", thb(300), "P2"),
+        ]),
+      ],
       pairsFirst: 0,
     });
   });
@@ -283,13 +348,6 @@ describe("laterMonthsOf: another vehicle and another rental's extras on the same
 });
 
 describe("laterMonthsOf: a later month that prices the same", () => {
-  it("today laterPeriodsOf() sends no charge for it (the database then answers later_periods_needed)", () => {
-    const next = month([{ rental: "a", amount: thb(4_500) }]);
-    expect(
-      laterPeriodsOf([{ old: P2(thb(4_500)), next }], rentalIndex, PRICED, ORDER_RULES).charges,
-    ).toEqual([]);
-  });
-
   it("laterMonthsOf() sends the new bike's month as its period charge, due at its start, and a difference taking back the old line (issue 265)", () => {
     const next = month([{ rental: "a", amount: thb(4_500) }]);
     const built = build([P2(thb(4_500))], [{ start: M2, end: END, next }]);
@@ -576,7 +634,7 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
     expect(back.lines[0]).toMatchObject({ kind: "credit", amount: String(-thb(4_500)), tax_amount: String(-vat), tax_rate_bp: 700 });
   });
 
-  it("control (a pin): every later month dearer sends its differences in month order, exactly as laterPeriodsOf()", () => {
+  it("control (a pin): every later month dearer sends its differences in month order", () => {
     const months = [m2(10_800), m3(5_000)];
     const built = build([P2m(thb(9_000)), P3m(thb(4_500))], months);
     expect(built.charges.map(shape)).toEqual([
@@ -584,15 +642,20 @@ describe("laterMonthsOf: issue 265, a later month that prices the same", () => {
       ["difference", String(thb(500)), null],
     ]);
     expect(built).toEqual({
-      ...laterPeriodsOf(
-        [
-          { old: P2m(thb(9_000)), next: months[0].next },
-          { old: P3m(thb(4_500)), next: months[1].next },
-        ],
-        rentalIndex,
-        PRICED,
-        ORDER_RULES,
-      ),
+      replace: [
+        { charge_id: "P2", allocated: String(thb(9_000)) },
+        { charge_id: "P3", allocated: String(thb(4_500)) },
+      ],
+      charges: [
+        difference(thb(1_800), "P2", months[0].next, [
+          billed("a", "scooter", thb(10_800), M2, M3),
+          takenBack("a", "bike", thb(9_000), "P2", M2, M3),
+        ]),
+        difference(thb(500), "P3", months[1].next, [
+          billed("a", "scooter", thb(5_000), M3, M3END),
+          takenBack("a", "bike", thb(4_500), "P3", M3, M3END),
+        ]),
+      ],
       pairsFirst: 0,
     });
   });

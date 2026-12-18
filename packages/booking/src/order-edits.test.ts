@@ -69,7 +69,8 @@ const quote = (total: number): SentCharge => {
         vat: String(vat),
       },
     ],
-    snapshot: {},
+    // The order's rules, as every quote snapshotQuote() makes carries them (issue 264).
+    snapshot: { charge_rules: { ...ORDER_RULES } },
     lines: [
       {
         rental: 0,

@@ -18,6 +18,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 6,
   "tests/db/charge-rules-callers.test.ts": 459,
+  // Issue 264: timed locally beside charge-rules-snapshots (45.3 s : 233.3 s), scaled to its 58.
+  "tests/db/charge-rules-guards.test.ts": 11,
   "tests/db/charge-rules-prorated-season.test.ts": 127,
   "tests/db/charge-rules-snapshots.test.ts": 58,
   "tests/db/charge-rules.test.ts": 30,

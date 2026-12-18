@@ -4,7 +4,7 @@ import {
   type DifferenceCharge,
 } from "@mango/core/charge-difference";
 import type { Json } from "@mango/core/quote-snapshot";
-import type { StoredChargeRules } from "./charge-rules";
+import { sameStoredRules, type StoredChargeRules } from "./charge-rules";
 
 /**
  * The charges an order edit sends (docs/phase-3-plan.md §3.2, §6.3, S5;
@@ -161,18 +161,6 @@ export function editCharges(
   return { replace, charges };
 }
 
-/** Whether a snapshot's stored rules are these (the four keys orders.charge_rules has). */
-function sameStoredRules(stored: Json | undefined, rules: StoredChargeRules): boolean {
-  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return false;
-  return (
-    stored.version === rules.version &&
-    stored.day_counting === rules.day_counting &&
-    stored.grace_minutes === rules.grace_minutes &&
-    stored.late_hourly === rules.late_hourly &&
-    Object.keys(stored).length === 4
-  );
-}
-
 /** One stored line as a charge of its own: the per-month difference's input (issue 143). */
 export function lineFigures(line: StoredLine): DifferenceCharge {
   const amount = big(line.amount);
@@ -205,13 +193,22 @@ export function differencesOf(
   /** The order's charge rules (orders.charge_rules), at the top of each difference. */
   chargeRules: StoredChargeRules,
 ): SentCharge[] {
-  // A quote priced by other rules than the order's is never sent beside it.
-  const quoted = next?.snapshot;
-  if (
-    quoted !== null && typeof quoted === "object" && !Array.isArray(quoted) &&
-    quoted.charge_rules !== undefined && !sameStoredRules(quoted.charge_rules, chargeRules)
-  )
-    throw new RangeError("The quote was priced by other charge rules than the order's");
+  // The quote must prove it was priced by the order's rules: the rules at
+  // the top of each difference come from the caller, and store_charges()
+  // reads only those, so it cannot see the quote's (issue 264 item 1; Mark,
+  // 17 Dec 2026). A quote with none is refused before anything is worked
+  // out, even when the difference would be ฿0; one with other rules too.
+  // With no quote (`next` null) there is nothing to check.
+  if (next !== null) {
+    const quoted = next.snapshot;
+    if (
+      quoted === null || typeof quoted !== "object" || Array.isArray(quoted) ||
+      quoted.charge_rules === undefined
+    )
+      throw new RangeError("The quote carries no charge rules: it cannot be sent beside the order's");
+    if (!sameStoredRules(quoted.charge_rules, chargeRules))
+      throw new RangeError("The quote was priced by other charge rules than the order's");
+  }
   const empty: SentCharge = {
     kind: "difference",
     priced_at: pricedAt,
