@@ -36,9 +36,9 @@ import {
 } from "./orders";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import { ownerClient } from "./shop-settings";
-import { SHOP_SETTINGS } from "./shop-projects";
+import { deviceOf, SHOP_SETTINGS } from "./shop-projects";
 
-const isPhone = (name: string) => name === "phone";
+const isPhone = (name: string) => deviceOf(name) === "phone";
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 async function shot(page: Page, name: string, project: string) {
