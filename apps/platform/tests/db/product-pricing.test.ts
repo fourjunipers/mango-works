@@ -961,6 +961,29 @@ describe("tax profiles and the shop's settings", () => {
     await saveProfile("owner", { id, archived: false }).throwOnError();
   });
 
+  // PIN (issue 270 item 3): the shape e2e/late-dialog.spec.ts's taxProfile()
+  // sends to bring a profile back: id, rate and archived false, no name.
+  it("brings an archived profile back with its id, a rate and no name (issue 270 item 3)", async () => {
+    const { data: id } = await saveProfile("owner", {
+      name: `Back ${tag}`,
+      rate_bp: 700,
+    });
+    await saveProfile("owner", { id, archived: true }).throwOnError();
+    await saveProfile("owner", {
+      id,
+      rate_bp: 1000,
+      archived: false,
+    }).throwOnError();
+    const row = await exactlyOne(
+      service
+        .from("tax_profiles")
+        .select("*")
+        .eq("id", id as string),
+    );
+    expect(row.data).toMatchObject({ name: `Back ${tag}`, rate_bp: 1000 });
+    expect(row.data!.archived_at).toBeNull();
+  });
+
   it("refuses a rate over 100%, a missing name and a name already used", async () => {
     expect(
       (await saveProfile("owner", { name: "Too much", rate_bp: 10_001 })).error
