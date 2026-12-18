@@ -5,7 +5,7 @@
  * before they can save it.
  */
 import { describe, expect, it } from "vitest";
-import { offersTaxPriceAgain, waitsForTax } from "./order-change-rules";
+import { offersPlainPriceAgain, offersTaxPriceAgain, waitsForTax } from "./order-change-rules";
 
 describe("Confirm waits for the with-VAT line (N9)", () => {
   it("waits while an amount typed before VAT is not priced yet", () => {
@@ -37,5 +37,19 @@ describe("a with-VAT line that got no answer offers Price again (issue 270 item 
     expect(offersTaxPriceAgain({ ...waiting, priced: true, refusal: "no_answer" })).toBe(false);
     expect(offersTaxPriceAgain({ ...waiting, taxAdded: false, refusal: "no_answer" })).toBe(false);
     expect(offersTaxPriceAgain({ ...waiting, typed: null, refusal: "no_answer" })).toBe(false);
+  });
+});
+
+describe("a plain preview that got no answer offers Price again (issue 270)", () => {
+  it("offers it for an answer that was lost, or said nothing", () => {
+    for (const reason of ["no_answer", "server_error", "try_again"])
+      expect(offersPlainPriceAgain(reason)).toBe(true);
+  });
+  it("not while the preview is still being priced (nothing refused yet)", () => {
+    expect(offersPlainPriceAgain(null)).toBe(false);
+  });
+  it("not for a refusal that says something: Confirm's own Price again, or staff's change", () => {
+    for (const reason of ["stale_price", "total_changed", "price_too_high", "status_changed"])
+      expect(offersPlainPriceAgain(reason)).toBe(false);
   });
 });
