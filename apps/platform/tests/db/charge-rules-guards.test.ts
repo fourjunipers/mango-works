@@ -219,12 +219,50 @@ async function fourDays(s: Shop, day: 1 | 2, priceChange?: number) {
   return { o, at };
 }
 
+/**
+ * How long after Bangkok's midnight `at` must be (issue 308 a). The booking
+ * starts at that midnight (day 1) or the one before (day 2) and is picked up
+ * at its start; the return is sent at `at`, which pricedAt() takes 30 s
+ * behind the database's clock before the set-up (a vehicle, the booking, its
+ * pickup) runs. Read from the code, nothing in return_early() fails for an
+ * `at` just after midnight: before_pickup needs `at` not before the pickup,
+ * the block's end is clamped to 1 second after its start, and the 2-minute
+ * back-dating allowance is waived when priced_at is sent, all met by any `at`
+ * from midnight on. The window is the margin the set-up was written with:
+ * `at` and the start never meet on the edge (the pickup and the return
+ * seconds apart), and 2 minutes is the database's own allowance for clocks
+ * (`v_now - interval '2 minutes'`). Inside it the case would test the edge,
+ * not the rules, so it never runs there: it waits.
+ */
+const MIDNIGHT_WINDOW = 2 * MIN;
+/** The longest a case waits for the window to pass: the window and pricedAt()'s 30 s, with room. */
+const MIDNIGHT_WAIT_MAX = MIDNIGHT_WINDOW + 60 * SEC;
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/**
+ * A time to price at and Bangkok's midnight at or before it, at least
+ * `window` after that midnight. When the database's clock puts `at` inside
+ * the window, wait for it to pass (re-reading the database's clock, never
+ * this machine's) and take `at` again. Still inside after `waitMax`: throws,
+ * so a wrong case never runs.
+ */
+async function pricedOutsideMidnightWindow(window = MIDNIGHT_WINDOW, waitMax = MIDNIGHT_WAIT_MAX) {
+  const began = Date.now();
+  for (;;) {
+    const at = pricedAt();
+    const midnight = bangkokMidnight(at.getTime());
+    const short = window - (at.getTime() - midnight);
+    if (short <= 0) return { at, midnight };
+    if (Date.now() - began + short > waitMax)
+      throw new Error("Too close to Bangkok's midnight and still inside the window after waiting");
+    await sleep(Math.min(short + SEC, 10 * SEC));
+  }
+}
+
 /** A special price of ฿1,000 over 4 calendar dates (list ฿1,200, from 00:00 on date D to 01:00 on D+3), at `at` on date `day`. */
 async function fourCalendarDaysSpecial(day: 1 | 2) {
   const bike = await perDay("calendar", 300);
-  const at = pricedAt();
-  const midnight = bangkokMidnight(at.getTime());
-  if (at.getTime() - midnight < 2 * MIN) throw new Error("Too close to Bangkok's midnight: run the case again");
+  const { at, midnight } = await pricedOutsideMidnightWindow();
   const start = new Date(midnight - (day - 1) * DAY);
   const o = await booked("calendar", bike, start, new Date(start.getTime() + 3 * DAY + HOUR), thb(1000));
   expect(live(o.orderId, "booking").map((c) => c.total)).toEqual([thb(1000)]);
@@ -267,7 +305,7 @@ describe("issue 264 item 2 pins: the real callers carry the order's rules (green
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
       expect(live(o.orderId, "early_return")).toEqual([{ total: -thb(credit), rules: stored(CALENDAR) }]);
       expect(live(o.orderId, "difference")).toEqual([{ total: thb(difference), rules: stored(CALENDAR) }]);
-    });
+    }, 300_000); // room for the wait for Bangkok's midnight window to pass (issue 308 a)
 
   // 45 days at ฿300 (billed by the month), all paid (฿13,500), swapped by
   // Remainder to a ฿500 bike on day 11: 11 days at ฿300 and 34 at ฿500 is
