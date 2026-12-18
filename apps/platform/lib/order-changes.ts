@@ -2923,7 +2923,7 @@ export type PricedAs = "draft" | "booked";
 
 export type Repriced = {
   replace: { charge_id: string; allocated: string }[];
-  charges: (SentCharge | ReturnType<typeof bookingChargeOf> | RentalChargeRequest)[];
+  charges: (SentCharge | ReturnType<typeof bookingChargeOf> | AdditionCharge | RentalChargeRequest)[];
   /** The coupon's new amount (undefined: the order has no coupon). Null: it no longer applies. */
   couponAmount?: string | null;
   /**
@@ -2950,6 +2950,13 @@ export type Repriced = {
    * beside a null amount (issue 299).
    */
   couponDropped?: true;
+  /**
+   * An added rental's change of dates on a held or booked order with a
+   * coupon (issue 303, Mark, 18 Dec 2026, Q1 A): the coupon was not decided
+   * and stays as it is. Sent to change_rental_dates() as coupon_untouched,
+   * with no coupon amount.
+   */
+  couponUntouched?: true;
   /**
    * For swap_order_coupon, and for Reserve and Hold (issue 119): the coupon
    * and what it took, or null for none.
@@ -3097,6 +3104,14 @@ export async function repriceBooking(
   );
   const was = current.reduce((s, c) => s + Number(c.total), 0);
   const returning = tookReturningDiscountAtBooking(stored);
+  // Issue 303 (Mark, 18 Dec 2026, Q1 A): an added rental never touches the
+  // order's coupon. On a held or booked order whose re-priced charges hold
+  // no booking charge (an added rental's change of dates or cancel), the
+  // charges are priced with no coupon and the returning-customer discount as
+  // the booking took it; the coupon is not decided at all (not read, not
+  // judged), and its amount and use are left as they are: Change dates
+  // sends coupon_untouched, Cancel sends no coupon key.
+  const additionOnly = !draft && !all && !current.some((c) => c.kind === "booking");
 
   // The order's coupon, its code, and its uses less this order's own. The
   // order's own code is read on a swap too: entered again, it keeps the
@@ -3110,7 +3125,7 @@ export async function repriceBooking(
     );
     ownCode = found.get(order.coupon_id)?.coupon?.code ?? null;
   }
-  const code = change.couponCode !== undefined ? change.couponCode : ownCode;
+  const code = additionOnly ? null : change.couponCode !== undefined ? change.couponCode : ownCode;
   const hadCoupon = Boolean(order?.coupon_id);
 
   if (priceable.length === 0) {
@@ -3134,7 +3149,9 @@ export async function repriceBooking(
           ctx.now,
           storedRules(ctx.rules),
         ),
-        ...(hadCoupon ? { couponAmount: null } : {}),
+        // An added rental's cancel leaves the coupon as it is (issue 303):
+        // no amount, so cancel_rental() gets no coupon key.
+        ...(hadCoupon && !additionOnly ? { couponAmount: null } : {}),
         total: 0,
         was,
         pricedAs,
@@ -3169,7 +3186,7 @@ export async function repriceBooking(
       })
     : null;
   // The coupon already on the order, not one a swap is putting on.
-  const ownCoupon = change.couponCode === undefined && hadCoupon;
+  const ownCoupon = change.couponCode === undefined && hadCoupon && !additionOnly;
   // A coupon the order's own code finds that is not the order's coupon
   // (its code given to a new coupon after the order's was archived).
   const reused = Boolean(ownCoupon && found?.coupon && found.coupon.id !== order?.coupon_id);
@@ -3234,9 +3251,10 @@ export async function repriceBooking(
         }
       : usable;
   // Booked with both discounts, the coupon since set to "can't be combined"
-  // (issue 243, Mark, 16 Dec 2026): a date change keeps both, as booked.
+  // (issue 243, Mark, 16 Dec 2026): a date change keeps both, as booked,
+  // and so does a cancel (issue 278 item 3, Mark, 18 Dec 2026, Q3).
   const coupon =
-    ownCoupon && change.dates && !draft && returning && asBooked?.coupon
+    ownCoupon && (change.dates || change.cancel) && !draft && returning && asBooked?.coupon
       ? { ...asBooked, coupon: { ...asBooked.coupon, with_returning_discount: true } }
       : asBooked;
   const request = discountRequestOf({
@@ -3406,9 +3424,14 @@ export async function repriceBooking(
         carry,
       );
       const snapshot = snapshotQuote(kept.input, context);
+      // An added rental's charge re-priced alone stays an addition (issue
+      // 303, Q2): stored as a second booking charge it would ask the
+      // order's deposit again on its next re-price.
       const built =
         c.kind === "booking"
-          ? bookingChargeOf(snapshot, (id) => Number(id))
+          ? additionOnly
+            ? { ...bookingChargeOf(snapshot, (id) => Number(id)), kind: "addition" as const }
+            : bookingChargeOf(snapshot, (id) => Number(id))
           : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
       const builtLines = built.lines as Record<string, unknown>[];
       markCarried(builtLines, kept.offs);
@@ -3634,9 +3657,15 @@ export async function repriceBooking(
                 ? { coupon_id: outcome.couponId, amount: couponAmount }
                 : null,
           }
-        : hadCoupon
-          ? { couponAmount }
-          : {}),
+        : additionOnly
+          ? // The coupon untouched (issue 303): the key for Change dates,
+            // nothing for Cancel; nothing at all on an order with no coupon.
+            hadCoupon && change.dates !== undefined
+            ? { couponUntouched: true as const }
+            : {}
+          : hadCoupon
+            ? { couponAmount }
+            : {}),
       ...(couponOff ? { couponOff } : {}),
       ...(couponDropped ? { couponDropped: true as const } : {}),
       ...(couponKeptAsBooked ? { couponKeptAsBooked: true as const } : {}),
