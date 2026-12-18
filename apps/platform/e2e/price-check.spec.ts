@@ -124,7 +124,7 @@ const result = (page: Page, name: string) =>
 const priceOf = (page: Page, name: string, channel: Channel) =>
   page.getByRole("region", { name: `${name}: price from ${channel}` });
 
-test("one compact card: it says it books nothing, fits the screen, and the free counts fall after the seeded bookings", async ({
+test("one compact card: it says it books nothing, fits the screen, and the free counts fall after the seeded bookings", { tag: SHOP_SETTINGS }, async ({
   page,
 }) => {
   await withBookingRules(demo.bsrOwner, "bsr", async () => {
