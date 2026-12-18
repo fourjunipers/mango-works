@@ -524,20 +524,21 @@ export async function getMemberNames(tenantId: string) {
 /**
  * Every product's name and place, for the one order Fleet and Products share
  * (and the list "Move up" and "Move down" send with a shop's first move).
- * Every product, page by page, in id order (issue 229).
+ * Every product, in id order (issue 229), by key (issue 251): the list is
+ * sent to move_product() as the order on screen, and by offset a product
+ * deleted between two pages would make the read skip another.
  */
 export const getProductOrder = cache(async (tenantId: string) => {
   const supabase = await createClient();
-  return allPages(
-    (from, to) =>
-      supabase
-        .from("products")
-        .select("id, name, sort_position", { count: "exact" })
-        .eq("tenant_id", tenantId)
-        .order("id")
-        .range(from, to),
-    { key: (product) => product.id },
-  );
+  return keysetPages((after, size) => {
+    const page = supabase
+      .from("products")
+      .select("id, name, sort_position", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .order("id")
+      .limit(size);
+    return after === null ? page : page.gt("id", after);
+  });
 });
 
 /** Rental gear, items for sale and services. */
