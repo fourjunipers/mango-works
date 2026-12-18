@@ -365,21 +365,24 @@ export async function setUnitLabel(
  * "Move up" and "Move down" on a line of Fleet or the Products list: puts a
  * product just before or after the line beside it. Owners and managers. A
  * shop still on A to Z has no saved order yet, so the order both lists show
- * (A to Z) is sent with the first move. Plain form actions: they work
- * without JavaScript, and the page shows the new order when it comes back.
+ * (A to Z) is sent with the first move. Form actions (useActionState in
+ * components/fleet/order-controls, and a drag in components/fleet/drag-rows):
+ * they work without JavaScript, and the page shows the new order when it
+ * comes back. A move that fails says so (issue 251): `moveFailed`, or
+ * `notAllowed` for someone who can't reorder.
  */
-export async function moveProduct(formData: FormData): Promise<void> {
+export async function moveProduct(
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
   const { slug, tenant, role, supabase } = await context(formData);
+  if (!canManageFleet(role)) return notAllowed;
   const id = field(formData, "id");
   const target = field(formData, "target");
   const place = field(formData, "place");
-  if (
-    !canManageFleet(role) ||
-    !uuid.test(id) ||
-    !uuid.test(target) ||
-    !["before", "after"].includes(place)
-  )
-    return;
+  const failed: FormState = { errors: { form: "moveFailed" } };
+  if (!uuid.test(id) || !uuid.test(target) || !["before", "after"].includes(place))
+    return failed;
   // Every product, in one stable order (getProductOrder() reads them all,
   // page by page, by id: issue 229): the order sent is the one both lists
   // show. A read that fails moves nothing, rather than send part of the list.
@@ -387,15 +390,19 @@ export async function moveProduct(formData: FormData): Promise<void> {
   try {
     products = await getProductOrder(tenant.id);
   } catch {
-    return;
+    return failed;
   }
-  await supabase.rpc("move_product", {
+  const { error } = await supabase.rpc("move_product", {
     p_product_id: id,
     p_target_id: target,
     p_place: place,
     p_current_order: orderProducts(products).map((p) => p.id),
   });
+  // The lists are drawn again whatever the answer: a move refused because
+  // the list on screen was out of date (invalid_move) shows the saved order.
   refresh(slug);
+  if (error) return error.code === "42501" ? notAllowed : failed;
+  return { ok: true };
 }
 
 /** "Reset to A–Z": clears the shop's own order. Owners and managers. */

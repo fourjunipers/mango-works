@@ -179,7 +179,7 @@ describe("adminShops", () => {
   it("answers the error when the models can't be read", async () => {
     const db = {
       from: (name: string) => {
-        if (name !== "bike_models") return fakeDb({ shops: [] }).from(name);
+        if (name !== "bike_models") return fakeDb({ shops: [] }).from(name as "shops");
         const failing = {
           select: () => failing,
           eq: () => failing,
