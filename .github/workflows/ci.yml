@@ -391,11 +391,13 @@ jobs:
   #
   # Sharded, 13 Dec 2026: the RLS and team tests by file (vitest --shard,
   # 4 shards since 15 Dec 2026, the slowest of 3 predicted at about 11 min;
+  # 5 since 18 Dec 2026: RLS [3/4] took 9m34s on run 50099861408; RLS runs 1,615 s of tests in all, so 5 shards
+  # predict about 8m13s for the slowest (323 s + 170 s overhead), against 9m34s of 4;
   # split by recorded duration as above) and Playwright by test (playwright --shard, 2 shards), each
   # entry with its own Supabase. Playwright needs only the demo seed, not
   # what the RLS tests leave behind, so its shards skip the RLS tests. The
   # required check "@mango/platform: RLS + Playwright" is the summary job
-  # below, which passes only if all six succeeded. The shard counts are in
+  # below, which passes only if all seven succeeded. The shard counts are in
   # this matrix and in the summary's SHARDS_VITEST and SHARDS_PLAYWRIGHT.
   platform-db-shards:
     name: "@mango/platform: RLS + Playwright, ${{ matrix.part }} [${{ matrix.shard }}/${{ matrix.of }}]"
@@ -406,10 +408,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: RLS, shard: 1, of: 4 }
-          - { part: RLS, shard: 2, of: 4 }
-          - { part: RLS, shard: 3, of: 4 }
-          - { part: RLS, shard: 4, of: 4 }
+          - { part: RLS, shard: 1, of: 5 }
+          - { part: RLS, shard: 2, of: 5 }
+          - { part: RLS, shard: 3, of: 5 }
+          - { part: RLS, shard: 4, of: 5 }
+          - { part: RLS, shard: 5, of: 5 }
           - { part: Playwright, shard: 1, of: 2 }
           - { part: Playwright, shard: 2, of: 2 }
     env:
@@ -573,7 +576,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:4
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:5
           SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:2
         run: node .github/scripts/ci-shards.mjs summary
 
