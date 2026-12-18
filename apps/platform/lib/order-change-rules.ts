@@ -806,6 +806,18 @@ export function offersTaxPriceAgain(input: {
 }
 
 /**
+ * Whether the Return dialog offers Price again for its plain preview
+ * (issue 270): the preview's answer was lost or said nothing, so Confirm
+ * (which needs it) stays off and nothing would ask it again until staff
+ * change the time. Price again starts the next round, which asks it again.
+ * Nothing is offered while it is still being priced (no refusal yet), and
+ * a refusal that says something is not answered by asking again.
+ */
+export function offersPlainPriceAgain(refusal: string | null): boolean {
+  return refusal !== null && SAYS_NOTHING.includes(refusal);
+}
+
+/**
  * Staff's own amount for the late charge (charge-rules-plan §4.5, decision
  * E): a member with the change-price permission types a lower amount (a
  * price change on the late lines) or 0 (recorded as a waiver, with the
