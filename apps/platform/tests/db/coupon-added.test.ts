@@ -851,27 +851,32 @@ describe('change_rental_dates(): "coupon_untouched"', () => {
   }
   {
     const s = slot();
-    it('K-with priced_as "draft" (on a draft with a coupon): invalid_request, nothing written (a pin that can\'t be red)', async () => {
-      const c = await coupon({ baht: 90 });
-      const o = await withAddition({ start: day(s), end: day(s + 3), status: "draft", coupon: c });
-      const dates = one(o.b[0], day(s + 1), day(s + 4));
-      const request = requestOf(await previewOf(o.orderId, dates), dates);
-      delete request.coupon_amount;
+    it('K-with priced_as "draft": invalid_request, nothing written, before the status check would answer status_changed (a pin that can\'t be red)', async () => {
+      // B's own request on a booked order (no booking charge in it), sent as
+      // priced as a draft: only the key's own rule refuses it.
+      const { o, request } = await bRequest(s);
       const w = before(o.orderId);
-      expect(await changed(o.orderId, { ...request, coupon_untouched: true })).toBe("error invalid_request");
+      expect(await changed(o.orderId, { ...request, priced_as: "draft", coupon_untouched: true })).toBe(
+        "error invalid_request",
+      );
       w.same();
     });
   }
   {
     const s = slot();
-    it("K-the booking charge replaced (A's own change sent with the key): invalid_request, nothing written (a pin that can't be red)", async () => {
+    it("K-the booking charge replaced (A's own change sent with the key, its new charge sent as an addition): invalid_request, nothing written (a pin that can't be red)", async () => {
       const c = await coupon({ baht: 90 });
       const o = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
       const dates = one(o.a, day(s + 1), day(s + 4));
       const request = requestOf(await previewOf(o.orderId, dates), dates);
       delete request.coupon_amount;
+      // No booking charge sent, so only the replaced one can refuse it.
+      const charges = (request.charges as Record<string, unknown>[]).map((ch) =>
+        ch.kind === "booking" ? { ...ch, kind: "addition" } : ch,
+      );
+      expect(charges.some((ch) => ch.kind === "addition")).toBe(true);
       const w = before(o.orderId);
-      expect(await changed(o.orderId, { ...request, coupon_untouched: true })).toBe("error invalid_request");
+      expect(await changed(o.orderId, { ...request, charges, coupon_untouched: true })).toBe("error invalid_request");
       w.same();
     });
   }
