@@ -1253,3 +1253,389 @@ describe('Fable round 1: "coupon_untouched" only for an added rental\'s charges'
     });
   }
 });
+
+// ================================================================== issue 315: one rule, five places
+
+// Issue 315 (c), (d), (e) and Mark's Q1 (18 Dec 2026). change_rental_dates()
+// refuses a charge sent with a coupon discount (an entry whose "source" is
+// "coupon") in any of five places of the charge:
+//   snapshot.discounts, snapshot.quote.discounts, snapshot.lines[].discounts,
+//   snapshot.quote.lines[].discounts, and each sent line's snapshot.discounts
+// when the request carries "coupon_untouched" (whatever the charge's kind:
+// addition, period or difference), or the charge is an "addition" (key or
+// not), or it is a "period" charge billing a rental that an addition sent
+// beside it bills (an added rental's later month in a together request).
+// invalid_request, nothing written, before any lock.
+describe("issue 315: no coupon discount on an added rental's charge, in any of the five places", () => {
+  const changed = async (orderId: string, request: Record<string, unknown>) =>
+    callRaw("change_rental_dates", { p_order_id: orderId, p_request: request });
+  const couponDiscount = { id: "coupon_315", source: "coupon", lines: "all", amount: String(thb(90)) };
+  type Ch = Record<string, unknown>;
+  const obj = (v: unknown): Ch => (v && typeof v === "object" && !Array.isArray(v) ? (v as Ch) : {});
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  /** `put` applied to the first row (a row made when there is none). */
+  const first = (rows: unknown[], put: (row: Ch) => Ch) => (rows.length ? rows.map((r, i) => (i === 0 ? put(obj(r)) : r)) : [put({})]);
+  const withEntry = (holder: Ch, entry: unknown) => ({ ...holder, discounts: [...list(holder.discounts), entry] });
+  const PLACES = [
+    "snapshot.discounts",
+    "snapshot.quote.discounts",
+    "snapshot.lines[].discounts",
+    "snapshot.quote.lines[].discounts",
+    "a sent line's snapshot.discounts",
+  ] as const;
+  type Place = (typeof PLACES)[number];
+  /** The charge with `entry` in one place only. */
+  function put(ch: Ch, place: Place, entry: unknown = couponDiscount): Ch {
+    const snapshot = obj(ch.snapshot);
+    const quote = obj(snapshot.quote);
+    switch (place) {
+      case "snapshot.discounts":
+        return { ...ch, snapshot: withEntry(snapshot, entry) };
+      case "snapshot.quote.discounts":
+        return { ...ch, snapshot: { ...snapshot, quote: withEntry(quote, entry) } };
+      case "snapshot.lines[].discounts":
+        return { ...ch, snapshot: { ...snapshot, lines: first(list(snapshot.lines), (l) => withEntry(l, entry)) } };
+      case "snapshot.quote.lines[].discounts":
+        return { ...ch, snapshot: { ...snapshot, quote: { ...quote, lines: first(list(quote.lines), (l) => withEntry(l, entry)) } } };
+      case "a sent line's snapshot.discounts":
+        return { ...ch, lines: first(list(ch.lines), (l) => ({ ...l, snapshot: withEntry(obj(l.snapshot), entry) })) };
+    }
+  }
+  /** How many coupon entries the charge carries, by place. */
+  function couponEntries(ch: Ch): Record<Place, number> {
+    const n = (holder: unknown) => list(obj(holder).discounts).filter((d) => obj(d).source === "coupon").length;
+    const sum = (rows: unknown, of: (row: Ch) => unknown) => list(rows).reduce((s: number, r) => s + n(of(obj(r))), 0);
+    const snapshot = obj(ch.snapshot);
+    const quote = obj(snapshot.quote);
+    return {
+      "snapshot.discounts": n(snapshot),
+      "snapshot.quote.discounts": n(quote),
+      "snapshot.lines[].discounts": sum(snapshot.lines, (l) => l),
+      "snapshot.quote.lines[].discounts": sum(quote.lines, (l) => l),
+      "a sent line's snapshot.discounts": sum(ch.lines, (l) => l.snapshot),
+    };
+  }
+  const only = (place: Place) => Object.fromEntries(PLACES.map((p) => [p, p === place ? 1 : 0]));
+  const none = Object.fromEntries(PLACES.map((p) => [p, 0]));
+  /** The request with `place`'s entry put on its first charge of `kind`; that charge then carries exactly that one coupon entry. */
+  function tampered(request: Record<string, unknown>, kind: string, place: Place) {
+    let at = -1;
+    const charges = (request.charges as Ch[]).map((ch, i) => {
+      if (at >= 0 || ch.kind !== kind) return ch;
+      at = i;
+      return put(ch, place);
+    });
+    expect(at, `a ${kind} charge is sent`).toBeGreaterThanOrEqual(0);
+    expect(couponEntries(charges[at]), `the entry is in ${place} only`).toEqual(only(place));
+    return { ...request, charges };
+  }
+  /** B's own request (coupon_untouched), B moved a day; `paid` and made 4 days: a difference. */
+  async function bAlone(s: number, o: { paid?: boolean } = {}) {
+    const c = await coupon({ baht: 90 });
+    const made = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+    if (o.paid) await pay(made.orderId, thb(1710));
+    const dates = o.paid ? one(made.b[0], day(s), day(s + 4)) : one(made.b[0], day(s + 1), day(s + 4));
+    const request = requestOf(await previewOf(made.orderId, dates), dates);
+    expect(request.coupon_untouched).toBe(true);
+    return { made, request };
+  }
+  /** A monthly B (2 months) beside a daily A: B's change sends an addition and a later-month period charge. */
+  async function monthlyB(s: number, percent?: number) {
+    const c = await coupon(percent ? { percent } : { baht: 90 });
+    const bike = await ownBike({ amount: 6000, period: "month" });
+    const start = day(s);
+    const made = await withAddition({ start, end: day(s + 3), status: "booked", coupon: c, bProduct: bike, bEnd: monthsOn(start, 2) });
+    const bDates = one(made.b[0], day(s + 1), monthsOn(day(s + 1), 2));
+    return { made, bDates };
+  }
+  /**
+   * A together request, as the app sends one from issue 315 on: A's own
+   * request (its booking charge, the coupon's amount) and B's own (its
+   * addition), joined; no key.
+   */
+  async function joined(orderId: string, aDates: Dates, bDates: Dates): Promise<Record<string, unknown>> {
+    const a = requestOf(await previewOf(orderId, aDates), aDates);
+    const b = requestOf(await previewOf(orderId, bDates), bDates);
+    expect([a.coupon_untouched, b.coupon_untouched], "A's request decides the coupon, B's leaves it").toEqual([undefined, true]);
+    return {
+      rentals: [...(a.rentals as unknown[]), ...(b.rentals as unknown[])],
+      replace: [...(a.replace as unknown[]), ...(b.replace as unknown[])],
+      charges: [...(a.charges as unknown[]), ...(b.charges as unknown[])],
+      coupon_amount: a.coupon_amount,
+      priced_as: "booked",
+    };
+  }
+  async function together(s: number) {
+    const c = await coupon({ baht: 90 });
+    const made = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+    const request = await joined(made.orderId, one(made.a, day(s + 1), day(s + 4)), one(made.b[0], day(s + 1), day(s + 4)));
+    return { c, made, request };
+  }
+
+  // ---- with the key: every kind it takes (addition, period, difference)
+  for (const place of ["snapshot.lines[].discounts", "a sent line's snapshot.discounts"] as const) {
+    const s = slot();
+    it(`(c) with the key, B's addition with a coupon discount in ${place} only: invalid_request, nothing written`, async () => {
+      const { made, request } = await bAlone(s);
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, tampered(request, "addition", place))).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot();
+    it("(c) with the key, paid: B's difference with a coupon discount in snapshot.quote.lines[].discounts only: invalid_request, nothing written", async () => {
+      const { made, request } = await bAlone(s, { paid: true });
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, tampered(request, "difference", "snapshot.quote.lines[].discounts"))).toBe(
+        "error invalid_request",
+      );
+      w.same();
+    });
+  }
+  {
+    const s = slot(70);
+    it("(c) with the key, a monthly B: its later-month period charge with a coupon discount on a sent line's snapshot only: invalid_request, nothing written", async () => {
+      const { made, bDates } = await monthlyB(s);
+      const request = requestOf(await previewOf(made.orderId, bDates), bDates);
+      expect((request.charges as Ch[]).map((ch) => ch.kind), "an addition and a later month").toEqual(["addition", "period"]);
+      expect(request.coupon_untouched).toBe(true);
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, tampered(request, "period", "a sent line's snapshot.discounts"))).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot();
+    it("(c) the issue's smallest input, with the key: B's addition sent at ฿810, snapshot.discounts empty, a coupon discount only on the line's snapshot: invalid_request, nothing written", async () => {
+      const { made, request } = await bAlone(s);
+      // Every figure of ฿900 made ฿810 (the totals, the rate groups, the
+      // snapshot's own totals), then the line's list price put back with a
+      // ฿90 discount beside it: a charge store_charges() takes.
+      const less = (v: unknown) =>
+        JSON.parse(JSON.stringify(v).replaceAll(`"${thb(900)}"`, `"${thb(810)}"`).replaceAll(`:${thb(900)}`, `:${thb(810)}`)) as Ch;
+      const charges = (request.charges as Ch[]).map((ch) => {
+        const all = less(ch);
+        const line = obj(list(all.lines)[0]);
+        const cheaper = { ...all, lines: [{ ...line, list_price: String(thb(900)), discount_total: String(thb(90)) }] };
+        return put(cheaper, "a sent line's snapshot.discounts");
+      });
+      expect(charges.map((ch) => [ch.kind, ch.total, couponEntries(ch)])).toEqual([
+        ["addition", String(thb(810)), only("a sent line's snapshot.discounts")],
+      ]);
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, { ...request, charges })).toBe("error invalid_request");
+      w.same();
+    });
+  }
+
+  // ---- without the key: an addition in a together request
+  {
+    const s = slot();
+    it("together, no key: the joined request is saved, ฿1,710, also with a returning-customer discount entry on B's addition (the rule is for coupon entries only) (a pin that can't be red)", async () => {
+      const { c, made, request } = await together(s);
+      const charges = (request.charges as Ch[]).map((ch) =>
+        ch.kind === "addition" ? put(ch, "snapshot.discounts", { ...couponDiscount, id: "returning", source: "returning_customer" }) : ch,
+      );
+      expect((request.charges as Ch[]).map((ch) => ch.kind).sort()).toEqual(["addition", "booking"]);
+      expect(await changed(made.orderId, { ...request, charges })).toBe("saved");
+      expect([orderTotal(made.orderId), couponOn(made.orderId), chargesOn(made.orderId, made.b[0])]).toEqual([
+        thb(1710),
+        kept(c, 90),
+        `addition ${thb(900)}`,
+      ]);
+    });
+  }
+  for (const place of PLACES) {
+    const s = slot();
+    it(`together, no key: B's addition with a coupon discount in ${place} only: invalid_request, nothing written`, async () => {
+      const { made, request } = await together(s);
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, tampered(request, "addition", place))).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot(70);
+    it("together, no key, a monthly B: its later-month period charge with a coupon discount in snapshot.discounts only: invalid_request, nothing written", async () => {
+      const { made, bDates } = await monthlyB(s);
+      const request = await joined(made.orderId, one(made.a, day(s + 1), day(s + 4)), bDates);
+      expect((request.charges as Ch[]).map((ch) => ch.kind).sort()).toEqual(["addition", "booking", "period"]);
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, tampered(request, "period", "snapshot.discounts"))).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot(70);
+    it("together, no key, a monthly A (2 months, a 10% coupon): A's own later-month period charge keeps its coupon discount beside B's addition: saved (a pin that can't be red)", async () => {
+      const c = await coupon({ percent: 10 });
+      const bike = await ownBike({ amount: 6000, period: "month" });
+      const start = day(s);
+      const made = await withAddition({ start, end: monthsOn(start, 2), status: "booked", coupon: c, aProduct: bike, bEnd: day(s + 3) });
+      const request = await joined(
+        made.orderId,
+        one(made.a, day(s + 1), monthsOn(day(s + 1), 2)),
+        one(made.b[0], day(s + 1), day(s + 4)),
+      );
+      const period = (request.charges as Ch[]).filter((ch) => ch.kind === "period");
+      expect(period.length, "A's later month").toBe(1);
+      expect(Object.values(couponEntries(period[0])).reduce((a, b) => a + b, 0), "it carries the coupon").toBeGreaterThan(0);
+      expect(await changed(made.orderId, request)).toBe("saved");
+      expect([orderTotal(made.orderId), couponOn(made.orderId)]).toEqual([thb(11700), kept(c, 1200)]);
+    });
+  }
+
+  // ---- (d): rule 1 alone for the paid form
+  {
+    const s = slot();
+    it("(d) F2's paid form with every coupon discount stripped from the difference's five places: still invalid_request, by the booking-line rule alone, nothing written (a pin that can't be red)", async () => {
+      const c = await coupon({ baht: 90 });
+      const o = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+      await pay(o.orderId, thb(1710));
+      const dates = one(o.a, day(s), day(s + 4));
+      const r = await previewOf(o.orderId, dates);
+      const difference = (r.charges as Ch[]).filter((ch) => ch.kind === "difference");
+      expect(difference.length, "the preview's differences").toBeGreaterThan(0);
+      expect(Object.values(couponEntries(difference[0])).reduce((a, b) => a + b, 0), "A's difference carries the coupon").toBeGreaterThan(0);
+      const bare = (holder: unknown) => {
+        const h = obj(holder);
+        return Array.isArray(h.discounts) ? { ...h, discounts: h.discounts.filter((d) => obj(d).source !== "coupon") } : h;
+      };
+      const snapshot = obj(difference[0].snapshot);
+      const quote = obj(snapshot.quote);
+      const stripped: Ch = {
+        ...difference[0],
+        lines: list(difference[0].lines).map((l) => (obj(l).snapshot === undefined ? l : { ...obj(l), snapshot: bare(obj(l).snapshot) })),
+        snapshot: {
+          ...bare(snapshot),
+          ...(Array.isArray(snapshot.lines) ? { lines: snapshot.lines.map(bare) } : {}),
+          ...(snapshot.quote === undefined || snapshot.quote === null
+            ? {}
+            : { quote: { ...bare(quote), ...(Array.isArray(quote.lines) ? { lines: quote.lines.map(bare) } : {}) } }),
+        },
+      };
+      expect(couponEntries(stripped), "no coupon discount left").toEqual(none);
+      const request = requestOf(r, dates);
+      delete request.coupon_amount;
+      const w = before(o.orderId);
+      expect(await changed(o.orderId, { ...request, replace: [], charges: [stripped], coupon_untouched: true })).toBe(
+        "error invalid_request",
+      );
+      w.same();
+    });
+  }
+
+  // ---- (e): an extra that follows an added rental
+  /**
+   * A and a helmet (A's extra, on the booking charge) booked with a ฿90
+   * coupon, B added for `bFrom`..`bFrom + 3`, then the helmet made B's extra
+   * by SQL: the app cannot build an extra that follows an added rental.
+   */
+  async function helmetUnderB(s: number, bFrom: number) {
+    const c = await coupon({ baht: 90 });
+    const helmet = await gear(shop);
+    const { error } = await owner().rpc("save_product_pricing", {
+      p_product_id: helmet,
+      p_settings: { pricing_method: "per_period", price_amount: thb(50), price_period: "day" } as never,
+    });
+    if (error) throw new Error(error.message);
+    const [aBike, bBike] = await Promise.all([ownBike(), ownBike()]);
+    const booked = await bookAsStaff(owner() as unknown as StaffDb, shop.id, {
+      channel: "walk_in",
+      locationId: shop.locationId,
+      customerId: await customer(shop),
+      couponCode: c.code,
+      lines: [
+        { productId: aBike, quantity: 1, start: day(s), end: day(s + 3) },
+        { productId: helmet, quantity: 1, start: day(s), end: day(s + 3), parent: 0 },
+      ],
+      idempotencyKey: randomUUID(),
+    });
+    if (!booked.ok) throw new Error(JSON.stringify(booked));
+    const orderId = booked.booking_id;
+    const extra = sqlValue(`select id from platform.rentals where order_id = '${orderId}' and parent_rental_id is not null;`);
+    const built = await additionFor(await ctxOf(orderId), shop.locationId, [
+      { productId: bBike, quantity: 1, start: day(bFrom), end: day(bFrom + 3) },
+    ]);
+    if (!built.ok) throw new Error(`addition: ${JSON.stringify(built)}`);
+    expect(await call("add_to_order", { p_order_id: orderId, p_request: { lines: built.lines, charges: [built.charge] } })).toMatchObject({ ok: true });
+    const b = sqlValue(`select id from platform.rentals where order_id = '${orderId}' order by position desc limit 1;`);
+    sql(`update platform.rentals set parent_rental_id = '${b}' where id = '${extra}';`);
+    expect(
+      sqlValue(
+        `select n.parent_rental_id::text || ' ' || (select string_agg(c.kind, ',') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id
+           where l.rental_id = n.id and c.status = 'open') from platform.rentals n where n.id = '${extra}';`,
+      ),
+      "the helmet is B's extra, and on the booking charge",
+    ).toBe(`${b} booking`);
+    const dates = one(b, day(bFrom + 1), day(bFrom + 4));
+    const request = requestOf(await previewOf(orderId, dates), dates);
+    expect(request.coupon_untouched, "B's own request").toBe(true);
+    return { orderId, extra, request };
+  }
+  {
+    const s = slot();
+    it("(e) an extra that FOLLOWS B (the same dates) and is on the booking charge, B named alone with the key: invalid_request, nothing written (a pin that can't be red)", async () => {
+      const { orderId, request } = await helmetUnderB(s, s);
+      const w = before(orderId);
+      expect(await changed(orderId, request)).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot();
+    it("(e) the same extra with other dates than B's does not follow: B named alone with the key is saved, the extra where it was (a pin that can't be red)", async () => {
+      const { orderId, extra, request } = await helmetUnderB(s, s + 1);
+      const was = sqlValue(`select starts_at::text from platform.rentals where id = '${extra}';`);
+      expect(await changed(orderId, request)).toBe("saved");
+      expect(sqlValue(`select starts_at::text from platform.rentals where id = '${extra}';`)).toBe(was);
+    });
+  }
+});
+
+// ================================================================== issue 315: the reverse mix
+
+/** 20270101000700's change_rental_dates(), made change_rental_dates_0700 for one transaction. */
+const PRIOR_0700 = { file: "20270101000700_platform_added_rental_coupon_untouched.sql", md5: "39d51342e31a4171420fe12602f43dc8" };
+function definition0700(): string {
+  const text = readFileSync(join(__dirname, "..", "..", "..", "..", "supabase", "migrations", PRIOR_0700.file), "utf8").replace(
+    /\r\n/g,
+    "\n",
+  );
+  const head = "create or replace function platform.change_rental_dates(";
+  const start = text.indexOf(head);
+  const statement = text.slice(start, text.indexOf("\n$function$;", start) + "\n$function$;".length);
+  const body = statement.slice(statement.indexOf("as $function$") + "as $function$".length, statement.lastIndexOf("$function$"));
+  expect(createHash("md5").update(body).digest("hex"), "0700's body").toBe(PRIOR_0700.md5);
+  return statement.replace(/--[^\n]*/g, "").replace(head, "create function platform.change_rental_dates_0700(");
+}
+
+describe("issue 315: the reverse mix", () => {
+  const s = slot();
+  it("RM3: this app's request for B with a coupon discount only on a line's snapshot, with the key, sent to 0700's function: saved (the gap 0800 closes) (a pin that can't be red)", async () => {
+    const c = await coupon({ baht: 90 });
+    const o = await withAddition({ start: day(s), end: day(s + 3), status: "booked", coupon: c });
+    const dates = one(o.b[0], day(s + 1), day(s + 4));
+    const request = requestOf(await previewOf(o.orderId, dates), dates);
+    expect(request.coupon_untouched).toBe(true);
+    const charges = (request.charges as Record<string, unknown>[]).map((ch, i) => {
+      if (i > 0) return ch;
+      const lines = (ch.lines as Record<string, unknown>[]).map((l, n) =>
+        n > 0 ? l : { ...l, snapshot: { ...(l.snapshot as Record<string, unknown>), discounts: [{ id: "coupon_315", source: "coupon", lines: "all", amount: String(thb(90)) }] } },
+      );
+      return { ...ch, lines };
+    });
+    const done = sql(
+      [
+        "begin;",
+        definition0700(),
+        `select set_config('request.jwt.claims', '${claims()}', true);`,
+        `select (platform.change_rental_dates_0700('${shop.id}', '${o.orderId}', ${jsonOf({ ...request, charges })})) ->> 'ok';`,
+        "rollback;",
+      ].join("\n"),
+    );
+    expect(done.failed).toBe("");
+    expect(done.out.split("\n").filter((l) => /^(true|false)$/.test(l))).toEqual(["true"]);
+  });
+});

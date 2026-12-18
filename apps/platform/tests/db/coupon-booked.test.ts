@@ -1242,7 +1242,7 @@ describe("change_rental_dates(): coupon_kept_as_booked and coupon_dropped", () =
   }
   for (const t of twins) {
     const s = slot();
-    it(`R12: a booked order with no coupon, coupon_kept_as_booked or coupon_dropped sent alone: invalid_request, nothing written (a pin that can't be red)${t.label}`, async () => {
+    it(`R12: a booked order with no coupon, coupon_kept_as_booked or coupon_dropped sent: without a coupon_amount invalid_request; with one (an amount, or null beside coupon_dropped) try_again, the answer for a coupon that came off after the app's read (issue 315); nothing written${t.label}`, async () => {
       const o = await made({ start: day(s + t.d), end: day(s + t.d + 3), status: "booked" });
       const shown = await shownAt(o, datesOf(o, day(s + t.d + 1), day(s + t.d + 4)));
       expect(shown.couponAmount).toBeUndefined();
@@ -1261,18 +1261,22 @@ describe("change_rental_dates(): coupon_kept_as_booked and coupon_dropped", () =
         },
       });
       // An order with no coupon takes no "coupon_amount" key at all, and
-      // each key needs one (kept: an amount; dropped: null): the check
-      // "sent exactly when the order has a coupon" refuses all four.
-      // Without it the first saves (cut-out on PR 302). The request is
-      // valid without the keys (checked last, so it saves).
+      // each key needs one (kept: an amount; dropped: null). Without it the
+      // key's own shape refuses the request: invalid_request. With it, the
+      // check "an amount is sent, the order has no coupon" answers
+      // try_again from 20270101000800 on (issue 315, Mark, 18 Dec 2026: the
+      // order's coupon came off between the app's read and the call; before,
+      // invalid_request). Without that check the third saves (cut-out on
+      // PR 302). The request is valid without the keys (checked last, so it
+      // saves).
       const b = before(o.orderId);
+      for (const extra of [{ coupon_kept_as_booked: true }, { coupon_dropped: true }])
+        expect(await callRaw("change_rental_dates", request(extra)), JSON.stringify(extra)).toBe(INVALID);
       for (const extra of [
-        { coupon_kept_as_booked: true },
-        { coupon_dropped: true },
         { coupon_kept_as_booked: true, coupon_amount: String(thb(90)) },
         { coupon_dropped: true, coupon_amount: null },
       ])
-        expect(await callRaw("change_rental_dates", request(extra)), JSON.stringify(extra)).toBe(INVALID);
+        expect(await callRaw("change_rental_dates", request(extra)), JSON.stringify(extra)).toBe("refused try_again");
       b.same();
       expect(await callRaw("change_rental_dates", request({}))).toBe("saved");
     });

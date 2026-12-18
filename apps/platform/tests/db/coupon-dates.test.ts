@@ -546,16 +546,23 @@ describe('"coupon_off": only true, beside a null coupon_amount, on a draft with 
       expect(written(o.orderId)).toBe(before);
     });
 
-  for (const [label, keys] of [
-    ["with a null amount", { coupon_off: true, coupon_amount: null }],
-    ["with no amount", { coupon_off: true }],
+  // An amount sent (here null, beside coupon_off) to an order with no coupon
+  // is try_again from 20270101000800 on (issue 315, Mark, 18 Dec 2026): the
+  // order's coupon came off between the app's read and the call. Before, a
+  // raised invalid_request. With no coupon_amount key the request is
+  // malformed whatever the order holds: invalid_request.
+  for (const [label, keys, answer] of [
+    ["with a null amount", { coupon_off: true, coupon_amount: null }, "try_again"],
+    ["with no amount", { coupon_off: true }, "invalid_request"],
   ] as const)
-    it(`on an order with no coupon, ${label}: invalid_request, nothing written`, async () => {
+    it(`on an order with no coupon, ${label}: ${answer}, nothing written`, async () => {
       const o = await orderOf("draft");
       const request = { ...(await requestFor(o)), ...keys };
       sql(`update platform.orders set coupon_id = null, coupon_amount = null where id = '${o.orderId}';`);
       const before = written(o.orderId);
-      expect(await changeDates(o, request)).toBe("invalid_request");
+      expect(await changeDates(o, request)).toBe(
+        answer === "try_again" ? 'answered {"ok":false,"reason":"try_again"}' : answer,
+      );
       expect(written(o.orderId)).toBe(before);
     });
 
