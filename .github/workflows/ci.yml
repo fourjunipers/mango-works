@@ -243,13 +243,16 @@ jobs:
   # The test setup (packages/db/testing/test-setup) runs before each suite.
   #
   # Sharded by file (vitest --shard, split by recorded duration:
-  # apps/platform/tests/db/shard-sequencer.ts): 7 shards, each with its own
+  # apps/platform/tests/db/shard-sequencer.ts): 8 shards, each with its own
   # stack (4 until 15 Dec 2026, when the weights were refreshed and a fifth
   # shard added: the slowest of 4 was predicted at about 11.7 min; 6 since
   # 17 Dec 2026: the same shard took 10m25s and then 12m18s on two runs with
   # identical tests, runner speed varies, and the weights keep growing; 7
   # since 18 Dec 2026: on run 50099861408 six shards took 7m58s to 11m51s,
-  # and the refreshed weights predict 11m49s for the slowest of 6, 10m30s of 7). The
+  # and the refreshed weights predict 11m49s for the slowest of 6, 10m30s of 7;
+  # 8 since 19 Dec 2026: on run 50468901626 seven shards took 7m28s to
+  # 10m45s, and the weights refreshed from four green runs predict 11m21s for
+  # the slowest of 7, 10m17s of 8). The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
@@ -261,8 +264,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
-        of: [7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        of: [8]
     env:
       MW_DB_STACK: new
       MW_STACK_PROJECT: mw-stack-ci
@@ -340,7 +343,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:7
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:8
         run: node .github/scripts/ci-shards.mjs summary
 
   marketplace-db-new-stack:
@@ -393,11 +396,13 @@ jobs:
   # 4 shards since 15 Dec 2026, the slowest of 3 predicted at about 11 min;
   # 5 since 18 Dec 2026: RLS [3/4] took 9m34s on run 50099861408; RLS runs 1,615 s of tests in all, so 5 shards
   # predict about 8m13s for the slowest (323 s + 170 s overhead), against 9m34s of 4;
+  # 6 since 19 Dec 2026: on run 50468901626 five shards took 6m02s to 10m24s,
+  # and the refreshed weights predict 10m34s for the slowest of 5, 8m31s of 6;
   # split by recorded duration as above) and Playwright by test (playwright --shard, 2 shards), each
   # entry with its own Supabase. Playwright needs only the demo seed, not
   # what the RLS tests leave behind, so its shards skip the RLS tests. The
   # required check "@mango/platform: RLS + Playwright" is the summary job
-  # below, which passes only if all seven succeeded. The shard counts are in
+  # below, which passes only if every shard succeeded. The shard counts are in
   # this matrix and in the summary's SHARDS_VITEST and SHARDS_PLAYWRIGHT.
   platform-db-shards:
     name: "@mango/platform: RLS + Playwright, ${{ matrix.part }} [${{ matrix.shard }}/${{ matrix.of }}]"
@@ -408,11 +413,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: RLS, shard: 1, of: 5 }
-          - { part: RLS, shard: 2, of: 5 }
-          - { part: RLS, shard: 3, of: 5 }
-          - { part: RLS, shard: 4, of: 5 }
-          - { part: RLS, shard: 5, of: 5 }
+          - { part: RLS, shard: 1, of: 6 }
+          - { part: RLS, shard: 2, of: 6 }
+          - { part: RLS, shard: 3, of: 6 }
+          - { part: RLS, shard: 4, of: 6 }
+          - { part: RLS, shard: 5, of: 6 }
+          - { part: RLS, shard: 6, of: 6 }
           - { part: Playwright, shard: 1, of: 2 }
           - { part: Playwright, shard: 2, of: 2 }
     env:
@@ -576,7 +582,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:5
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:6
           SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:2
         run: node .github/scripts/ci-shards.mjs summary
 
