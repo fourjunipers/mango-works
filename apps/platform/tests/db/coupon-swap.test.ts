@@ -943,7 +943,7 @@ describe("after the swap: the later readers", () => {
       ]);
     });
   }
-  it("L3 then confirmed and picked up: A extended a day (฿300 less the coupon's 20%: ฿240), B returned on time: ฿1,860, the coupon ฿180 as swapped, A's booking charge ฿720 and B's addition ฿900 as the swap left them (not ฿1,680)", async () => {
+  it("L3 then confirmed and picked up: A extended a day (฿300 less the coupon's 20%: ฿240), B returned: ฿1,860, the coupon ฿180 as swapped, A's booking charge ฿720 and B's addition ฿900 as the swap left them (not ฿1,680)", async () => {
     const c = await ten();
     const [start, end, later] = [minutes(-60), minutes(3 * 24 * 60 - 60), minutes(4 * 24 * 60 - 60)];
     const o = await withAddition({ start, end, coupon: c });
@@ -956,7 +956,7 @@ describe("after the swap: the later readers", () => {
     if (!longer.ok) throw new Error(JSON.stringify(longer));
     expect(longer.preview.total).toBe(thb(240));
     expect(await call("extend_rental", { p_order_id: o.orderId, p_rental_id: o.a, p_request: longer.request })).toMatchObject({ ok: true });
-    const back = await returnFor(await ctxOf(o.orderId), o.b, end, null, null);
+    const back = await returnFor(await ctxOf(o.orderId), o.b, "now", null, null);
     if (!back.ok) throw new Error(JSON.stringify(back));
     expect(await call("return_rental", { p_order_id: o.orderId, p_rental_id: o.b, p_request: back.request })).toMatchObject({ ok: true });
     expect([orderTotal(o.orderId), couponOn(o.orderId), liveUses(o.orderId), chargesOn(o.orderId, o.a), chargesOn(o.orderId, o.b)]).toEqual([
