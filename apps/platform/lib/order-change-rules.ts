@@ -176,6 +176,57 @@ export function repricedSet(
   };
 }
 
+/**
+ * The charges a change of a held or booked order re-prices (repricedSet()),
+ * in two parts priced apart (issue 315, Mark, 18 Dec 2026: an added rental
+ * never gets the booking's coupon, also when it is changed in one request
+ * with the booked rental). The set is split by its own closure: charges
+ * that share a rental, directly or through other charges, are one group
+ * and are never taken apart.
+ *
+ * - `booked`: every group that holds a booking charge, WHOLE: its period
+ *   and difference charges, and an addition that a difference joins to it
+ *   (a paid order moved together before the fix has one difference billing
+ *   both the booked and the added rental: that order stays one part).
+ * - `added`: the groups with no booking charge (added rentals).
+ *
+ * A rental changed that no charge bills goes with the booked part (as
+ * before the split), or with the added part when nothing else is re-priced.
+ * Each part lists its charges in the order given and the rentals they bill.
+ */
+export function repricedParts(
+  charges: readonly ChargeBilling[],
+  changed: readonly string[],
+): Record<"booked" | "added", { chargeIds: string[]; rentalIds: string[] }> {
+  const set = repricedSet(charges, changed);
+  const chosen = charges.filter((c) => set.chargeIds.includes(c.id));
+  const booked = { chargeIds: [] as string[], rentalIds: [] as string[] };
+  const added = { chargeIds: [] as string[], rentalIds: [] as string[] };
+  const placed = new Set<string>();
+  for (const c of chosen) {
+    if (placed.has(c.id)) continue;
+    const group = repricedSet(
+      chosen,
+      c.rentalIds.filter((r): r is string => r !== null),
+    );
+    const part = chosen.some((x) => x.kind === "booking" && group.chargeIds.includes(x.id))
+      ? booked
+      : added;
+    for (const id of group.chargeIds) placed.add(id);
+    part.chargeIds.push(...group.chargeIds);
+    for (const r of group.rentalIds) if (!part.rentalIds.includes(r)) part.rentalIds.push(r);
+  }
+  const loose = set.rentalIds.filter(
+    (r) => !booked.rentalIds.includes(r) && !added.rentalIds.includes(r),
+  );
+  (booked.chargeIds.length > 0 || added.chargeIds.length === 0 ? booked : added).rentalIds.push(...loose);
+  const inOrder = (ids: string[]) => chosen.filter((c) => ids.includes(c.id)).map((c) => c.id);
+  return {
+    booked: { chargeIds: inOrder(booked.chargeIds), rentalIds: booked.rentalIds },
+    added: { chargeIds: inOrder(added.chargeIds), rentalIds: added.rentalIds },
+  };
+}
+
 /** A swap's pricing option, as the shop allows (products-redesign §9.19). */
 export type SwapOption = "remainder" | "prorated" | "no_charge" | "manual";
 

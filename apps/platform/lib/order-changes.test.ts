@@ -10,6 +10,7 @@ import {
   extensionPeriods,
   isLate,
   lateFrom,
+  repricedParts,
   repricedSet,
   swapNewCharged,
 } from "./order-change-rules";
@@ -154,6 +155,95 @@ describe("repricedSet(): which charges an edit re-prices", () => {
 
   it("a rental with no billing charge is priced alone", () => {
     expect(repricedSet(charges, ["z"])).toEqual({ chargeIds: [], rentalIds: ["z"] });
+  });
+});
+
+describe("repricedParts(): the booked part and the added part of a re-price (issue 315)", () => {
+  const charges = [
+    { id: "booking", kind: "booking", rentalIds: ["a", "helmet"] },
+    { id: "month2", kind: "period", rentalIds: ["a"] },
+    { id: "added", kind: "addition", rentalIds: ["b"] },
+    { id: "addedMonth2", kind: "period", rentalIds: ["b"] },
+    { id: "added2", kind: "addition", rentalIds: ["c"] },
+    { id: "late", kind: "late_return", rentalIds: ["a"] },
+  ];
+
+  it("the booked and an added rental changed together are two parts, each with its own later months", () => {
+    expect(repricedParts(charges, ["a", "b"])).toEqual({
+      booked: { chargeIds: ["booking", "month2"], rentalIds: ["a", "helmet"] },
+      added: { chargeIds: ["added", "addedMonth2"], rentalIds: ["b"] },
+    });
+  });
+
+  it("the booked rental alone, or an added rental alone, is one part", () => {
+    expect(repricedParts(charges, ["a"])).toEqual({
+      booked: { chargeIds: ["booking", "month2"], rentalIds: ["a", "helmet"] },
+      added: { chargeIds: [], rentalIds: [] },
+    });
+    expect(repricedParts(charges, ["b"])).toEqual({
+      booked: { chargeIds: [], rentalIds: [] },
+      added: { chargeIds: ["added", "addedMonth2"], rentalIds: ["b"] },
+    });
+  });
+
+  it("two added rentals changed together are one added part", () => {
+    expect(repricedParts(charges, ["c", "b"])).toEqual({
+      booked: { chargeIds: [], rentalIds: [] },
+      added: { chargeIds: ["added", "addedMonth2", "added2"], rentalIds: ["b", "c"] },
+    });
+  });
+
+  it("a difference that bills the booked and the added rental joins the addition to the booked part, whole", () => {
+    const joined = [...charges, { id: "diff", kind: "difference", rentalIds: ["a", "b", null] }];
+    for (const changed of [["a", "b"], ["a"], ["b"]])
+      expect(repricedParts(joined, changed)).toEqual({
+        booked: {
+          chargeIds: ["booking", "month2", "added", "addedMonth2", "diff"],
+          rentalIds: expect.arrayContaining(["a", "helmet", "b"]),
+        },
+        added: { chargeIds: [], rentalIds: [] },
+      });
+    // Another added rental, which that difference does not bill, stays apart.
+    expect(repricedParts(joined, ["a", "c"]).added).toEqual({ chargeIds: ["added2"], rentalIds: ["c"] });
+  });
+
+  it("a difference that bills the added rental alone stays in the added part", () => {
+    const own = [...charges, { id: "diffB", kind: "difference", rentalIds: ["b"] }];
+    expect(repricedParts(own, ["a", "b"])).toEqual({
+      booked: { chargeIds: ["booking", "month2"], rentalIds: ["a", "helmet"] },
+      added: { chargeIds: ["added", "addedMonth2", "diffB"], rentalIds: ["b"] },
+    });
+  });
+
+  it("an order with two booking charges (an addition stored as a booking charge before issue 303) keeps both in the booked part", () => {
+    const old = [
+      { id: "booking", kind: "booking", rentalIds: ["a"] },
+      { id: "second", kind: "booking", rentalIds: ["b"] },
+    ];
+    expect(repricedParts(old, ["a", "b"])).toEqual({
+      booked: { chargeIds: ["booking", "second"], rentalIds: ["a", "b"] },
+      added: { chargeIds: [], rentalIds: [] },
+    });
+  });
+
+  it("a rental no charge bills goes with the booked part, or with the added part when no booking charge is re-priced", () => {
+    expect(repricedParts(charges, ["a", "b", "z"])).toMatchObject({
+      booked: { rentalIds: ["a", "helmet", "z"] },
+      added: { rentalIds: ["b"] },
+    });
+    expect(repricedParts(charges, ["b", "z"])).toMatchObject({
+      booked: { chargeIds: [], rentalIds: [] },
+      added: { rentalIds: ["b", "z"] },
+    });
+    expect(repricedParts(charges, ["z"])).toEqual({
+      booked: { chargeIds: [], rentalIds: ["z"] },
+      added: { chargeIds: [], rentalIds: [] },
+    });
+  });
+
+  it("never takes a late, extension, swap or early-return charge", () => {
+    const parts = repricedParts(charges, ["a", "b", "c"]);
+    expect([...parts.booked.chargeIds, ...parts.added.chargeIds]).not.toContain("late");
   });
 });
 
