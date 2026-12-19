@@ -15,6 +15,8 @@
  *   saves the typed amount with the new VAT.
  * - Issue 270 item 2: a "with VAT" line whose answer is lost offers Price
  *   again; Confirm waits until it is priced and sends that figure.
+ * - Issue 270: the same for the plain preview: its lost answer offers Price
+ *   again, which asks it again; Confirm sends what that answer priced.
  *
  * Vehicles of each test's own (own-fleet.ts), booked two days ending three
  * hours ago. Item 3 changes the shop's tax setting, and items 1 and 2 read
@@ -442,5 +444,57 @@ test("Return with VAT on top: a 'with VAT' line whose answer is lost offers Pric
     expect(sent[0][OVERRIDE]).toMatchObject({ amount: 3000 });
     expect((sent[0][SHOWN] as { typed: unknown }).typed).toBe(3210);
     expect((await saved(o.orderId)).late).toEqual([{ total: 3210, status: "open" }]);
+  });
+});
+
+test("Return: a plain preview whose answer is lost offers Price again; Confirm waits for it and sends what the second answer priced (issue 270)", { tag: SHOP_SETTINGS }, async ({
+  page,
+}) => {
+  service();
+  await withShopSettings(demo.bsrOwner, BSR, async () => {
+    const vehicle = await ownVehicle("late plain lost", { perDay: 50, prefix: "LPL" });
+
+    await signInAs(page, demo.bsrOwner, `/${BSR}/orders`);
+    const o = await outLate(page, vehicle);
+    // The first plain pricing is dropped on its way (no answer comes back);
+    // every one after it goes through.
+    let lose = true;
+    let asked = 0;
+    await page.route("**/*", async (route) => {
+      if (isPreview(route.request())) {
+        asked++;
+        if (lose) {
+          lose = false;
+          await route.abort("failed");
+          return;
+        }
+      }
+      await route.fallback();
+    });
+    const sent = returnCalls(page);
+    await page.getByRole("button", { name: "Return", exact: true }).first().click();
+    const sheet = page.getByTestId("change-return");
+
+    // The lost answer is said in words, nothing is priced, Confirm is off,
+    // and Price again is offered (it was not before).
+    await expect(sheet.locator('[data-testid="refusal"][data-reason="no_answer"]')).toBeVisible();
+    await expect(sheet.getByTestId("late-preview")).not.toContainText(/Late: the grace ran out/);
+    await expect(sheet.getByTestId("return-confirm")).toBeDisabled();
+    expect(lose).toBe(false);
+    expect(asked).toBe(1);
+
+    await sheet.getByTestId("price-again").click();
+    await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
+    await expect(sheet.locator('[data-testid="refusal"][data-reason="no_answer"]')).toHaveCount(0);
+    await expect(sheet.getByTestId("price-again")).toHaveCount(0);
+    await expect(sheet.getByTestId("return-confirm")).toBeEnabled();
+    expect(asked).toBe(2);
+    await sheet.getByTestId("return-confirm").click();
+    await expect(status(page)).toHaveText("Returned");
+    expect(await page.getByTestId("refusal").allInnerTexts()).toEqual([]);
+    // One Confirm, with no staff amount: what the second answer priced.
+    expect(sent).toHaveLength(1);
+    expect(sent[0][OVERRIDE]).toBeNull();
+    expect((await saved(o.orderId)).late).toEqual([{ total: expect.any(Number), status: "open" }]);
   });
 });

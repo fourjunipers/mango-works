@@ -54,6 +54,7 @@ import {
   returnLateOverride,
   returnWaiver,
   swapChoicesFor,
+  offersPlainPriceAgain,
   offersTaxPriceAgain,
   waitsForTax,
   type LateChange,
@@ -353,8 +354,8 @@ function usePreview<T>(
  * minutes after its preview was priced is refused stale_price, nothing
  * saved; this button prices it again for now (a new preview, a new P), and
  * staff confirm the new figures themselves. `lost`: offered for a preview
- * of the dialog's own that got no answer (issue 270 item 2), the same
- * next round.
+ * of the dialog's own that got no answer (issue 270 item 2, and the plain
+ * preview), the same next round.
  */
 function PriceAgain({
   p,
@@ -585,6 +586,9 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
       priced: withTaxPreview.value !== null,
       refusal: withTaxPreview.refusal?.refusal.reason ?? null,
     });
+  // The plain preview's answer lost (issue 270): Price again asks it in the
+  // next round; Confirm waits for it meanwhile (`!late`).
+  const plainPriceAgain = offersPlainPriceAgain(preview.refusal?.refusal.reason ?? null);
   return (
     <>
       {may.edit_return_time ? (
@@ -699,7 +703,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         </>
       )}
       <PreviewRefusal p={preview} order={p.order} />
-      <PriceAgain p={p} lost={taxPriceAgain} onPriceAgain={() => setRound((n) => n + 1)} />
+      <PriceAgain p={p} lost={taxPriceAgain || plainPriceAgain} onPriceAgain={() => setRound((n) => n + 1)} />
       <Footer
         label={t("return.confirm")}
         busy={p.busy}
