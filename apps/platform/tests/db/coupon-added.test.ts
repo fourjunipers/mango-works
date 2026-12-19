@@ -1486,6 +1486,80 @@ describe("issue 315: no coupon discount on an added rental's charge, in any of t
     });
   }
 
+  // ---- Fable's review of PR 319: the period clause compares rental indexes
+  // as whole numbers, as json_whole() reads them (a JSON number, or a string
+  // of digits), never as raw JSON; and place 5 on the key side.
+  {
+    const s = slot(70);
+    it("review of PR 319, no false refusal: a monthly A (2 months at ฿6,000, a 10% coupon) whose later-month period charge has a line with \"rental\": null, beside B's addition (2 days at ฿300) with a fee line with \"rental\": null, both moved a day: saved, ฿11,400", async () => {
+      const c = await coupon({ percent: 10 });
+      const bike = await ownBike({ amount: 6000, period: "month" });
+      const start = day(s);
+      const made = await withAddition({ start, end: monthsOn(start, 2), status: "booked", coupon: c, aProduct: bike, bEnd: day(s + 2) });
+      expect(orderTotal(made.orderId)).toBe(thb(11400));
+      const request = await joined(
+        made.orderId,
+        one(made.a, day(s + 1), monthsOn(day(s + 1), 2)),
+        one(made.b[0], day(s + 1), day(s + 3)),
+      );
+      // A ฿0 fee line on no rental: one on A's later month, one on B's addition.
+      const fee = { rental: null, kind: "fee", quantity: 1, amount: "0", tax_amount: "0", deposit: "0" };
+      const charges = (request.charges as Ch[]).map((ch) =>
+        ch.kind === "period" || ch.kind === "addition" ? { ...ch, lines: [...list(ch.lines), fee] } : ch,
+      );
+      const period = charges.filter((ch) => ch.kind === "period");
+      expect(period.length, "A's later month").toBe(1);
+      expect(Object.values(couponEntries(period[0])).reduce((a, b) => a + b, 0), "it carries the coupon").toBeGreaterThan(0);
+      const rentalsOf = (kind: string) => charges.filter((ch) => ch.kind === kind).flatMap((ch) => list(ch.lines).map((l) => obj(l).rental));
+      expect([rentalsOf("period"), rentalsOf("addition")], "the two charges share no rental, only a null").toEqual([
+        [0, null],
+        [1, null],
+      ]);
+      expect(await changed(made.orderId, { ...request, charges })).toBe("saved");
+      expect([orderTotal(made.orderId), couponOn(made.orderId)]).toEqual([thb(11400), kept(c, 1200)]);
+    });
+  }
+  {
+    const s = slot(70);
+    it("review of PR 319, no bypass: together, no key, a monthly B whose addition lines name it as the string \"1\" and whose later-month period charge lines as the number 1, the period charge with a coupon discount: invalid_request, nothing written", async () => {
+      const { made, bDates } = await monthlyB(s);
+      const request = await joined(made.orderId, one(made.a, day(s + 1), day(s + 4)), bDates);
+      const charges = (tampered(request, "period", "snapshot.discounts").charges as Ch[]).map((ch) =>
+        ch.kind === "addition" ? { ...ch, lines: list(ch.lines).map((l) => ({ ...obj(l), rental: String(obj(l).rental) })) } : ch,
+      );
+      const rentalsOf = (kind: string) => charges.filter((ch) => ch.kind === kind).flatMap((ch) => list(ch.lines).map((l) => obj(l).rental));
+      expect([rentalsOf("addition"), rentalsOf("period")], "one index, two spellings").toEqual([["1"], [1]]);
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, { ...request, charges })).toBe("error invalid_request");
+      w.same();
+    });
+  }
+  {
+    const s = slot(70);
+    it("review of PR 319: together, no key, a monthly B named by the string \"1\" on its addition and no coupon discount anywhere on its charges: saved (the string form is one change_rental_dates() takes) (a pin that can't be red)", async () => {
+      const { made, bDates } = await monthlyB(s);
+      const request = await joined(made.orderId, one(made.a, day(s + 1), day(s + 4)), bDates);
+      const charges = (request.charges as Ch[]).map((ch) =>
+        ch.kind === "addition" ? { ...ch, lines: list(ch.lines).map((l) => ({ ...obj(l), rental: String(obj(l).rental) })) } : ch,
+      );
+      expect(await changed(made.orderId, { ...request, charges })).toBe("saved");
+    });
+  }
+  {
+    const s = slot();
+    it("review of PR 319: with the key, paid: B's difference with a coupon discount in a sent line's snapshot.discounts only: invalid_request, nothing written", async () => {
+      const { made, request } = await bAlone(s, { paid: true });
+      const difference = (request.charges as Ch[]).filter((ch) => ch.kind === "difference");
+      expect(difference.length, "one difference").toBe(1);
+      expect(list(difference[0].lines).length, "it sends lines of its own").toBeGreaterThan(0);
+      const w = before(made.orderId);
+      expect(await changed(made.orderId, tampered(request, "difference", "a sent line's snapshot.discounts"))).toBe(
+        "error invalid_request",
+      );
+      w.same();
+    });
+  }
+
   // ---- (d): rule 1 alone for the paid form
   {
     const s = slot();
