@@ -17,7 +17,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/board-wording.test.ts": 1,
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 6,
-  "tests/db/charge-rules-callers.test.ts": 460,
+  // Run 50468901626: the 139 moved tests (318.7 s) plus the whole file's setup and hooks (87.2 s), the original's figure.
+  "tests/db/charge-rules-callers-2.test.ts": 406,
+  // Run 50468901626 (its slowest, 459.9 s): the 48 tests that stay (54.0 s) plus the whole file's setup and hooks (87.2 s).
+  "tests/db/charge-rules-callers.test.ts": 141,
   "tests/db/charge-rules-guards.test.ts": 10,
   "tests/db/charge-rules-prorated-season.test.ts": 131,
   "tests/db/charge-rules-snapshots.test.ts": 56,
