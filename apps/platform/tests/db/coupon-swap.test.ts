@@ -1095,7 +1095,8 @@ describe("swap_order_coupon(): no coupon discount on an added rental's charge (2
     it("D2 a monthly B: its later-month period charge with a coupon discount in snapshot.discounts only, its addition clean beside it: invalid_request, nothing written", async () => {
       const o = await monthlyB(s);
       const request = await withB(o, await twenty());
-      expect(kinds(request)).toEqual(["addition", "booking", "period"]);
+      // B's later months are period charges (one or two, by the months' lengths).
+      expect([...new Set(kinds(request))]).toEqual(["addition", "booking", "period"]);
       const w = before(o.orderId);
       expect(await swapRaw(o.orderId, tampered(request, "period", "snapshot.discounts"))).toBe("error invalid_request");
       w.same();
