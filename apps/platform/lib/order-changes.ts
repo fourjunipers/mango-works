@@ -83,6 +83,7 @@ import {
   isLate,
   lateFrom,
   nowSent,
+  repricedParts,
   repricedSet,
   lastBookedFirst,
   lateDiscountBp,
@@ -3060,26 +3061,113 @@ export async function repriceBooking(
   change: Change,
 ): Promise<Built<{ repriced: Repriced }> | BuildRefused> {
   const stored = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
-  const changed = [
-    ...(change.dates ? [...change.dates.keys()] : []),
-    ...(change.cancel ?? []),
-  ];
   // The order's coupon, customer, channel and status, read once here: the
   // status decides "draft" below, never the context's copy, which was read
   // when the page loaded (issue 122).
-  const orders = await rows<{
-    coupon_id: string | null;
-    customer_id: string | null;
-    channel: string;
-    status: string;
-  }>(
+  const orders = await rows<OrderRead>(
     ctx.db
       .from("orders")
       .select("coupon_id, customer_id, channel, status")
       .eq("tenant_id", ctx.tenantId)
       .eq("id", ctx.orderId),
   );
-  const order = orders[0];
+  const read = { stored, order: orders[0] };
+  const rules = storedRules(ctx.rules);
+  // A decision with no difference to carry it (the same total; Fable's
+  // review of PR 132): a ฿0 difference stores it (withFlagKept()), worked
+  // out once over everything this re-price sends.
+  const flagKept = (
+    replace: Repriced["replace"],
+    charges: Repriced["charges"],
+    took: boolean,
+  ): Repriced["charges"] => withFlagKept(stored, replace, charges, took, ctx.now, rules);
+
+  // Issue 315 (Mark, 18 Dec 2026): an added rental never gets the booking's
+  // coupon, also when it is changed in one request with the booked rental.
+  // On a held or booked order, a change of dates or a cancel whose charges
+  // hold both a booked part and an added part (repricedParts(): the split
+  // is repricedSet()'s closure) prices each part the way it is priced when
+  // changed alone, and sends the two as one request: "moved together" is
+  // "A alone" plus "B alone". The booked part decides the coupon; the added
+  // part takes none, stays an addition, and says nothing of the coupon. A
+  // draft is decided whole (issue 122), and so is a coupon swap.
+  const split =
+    read.order?.status !== "draft" && change.couponCode === undefined && !change.reserve
+      ? repricedParts(
+          stored.map((c) => ({
+            id: c.id,
+            kind: c.kind,
+            rentalIds: c.lines.map((l) => l.rental_id),
+          })),
+          [...(change.dates ? [...change.dates.keys()] : []), ...(change.cancel ?? [])],
+        )
+      : null;
+  if (!split || split.booked.chargeIds.length === 0 || split.added.chargeIds.length === 0) {
+    const whole = await repricePart(ctx, change, read);
+    if (!whole.ok) return whole;
+    const { repriced, took } = whole;
+    return { ok: true, repriced: { ...repriced, charges: flagKept(repriced.replace, repriced.charges, took) } };
+  }
+  /** The change, for the rentals of one part only. */
+  const only = (rentalIds: readonly string[]): Change => ({
+    ...change,
+    ...(change.dates
+      ? { dates: new Map([...change.dates].filter(([id]) => rentalIds.includes(id))) }
+      : {}),
+    ...(change.cancel ? { cancel: change.cancel.filter((id) => rentalIds.includes(id)) } : {}),
+  });
+  const booked = await repricePart(ctx, only(split.booked.rentalIds), read);
+  if (!booked.ok) return booked;
+  const added = await repricePart(ctx, only(split.added.rentalIds), read);
+  if (!added.ok) return added;
+  const b = booked.repriced;
+  const a = added.repriced;
+  const replace = [...b.replace, ...a.replace];
+  const special = [...(b.special ?? []), ...(a.special ?? [])];
+  return {
+    ok: true,
+    repriced: {
+      replace,
+      // The returning-discount flag is the booking's, the same for both
+      // parts of a held or booked order.
+      charges: flagKept(replace, [...b.charges, ...a.charges], booked.took),
+      // The coupon's keys are the booked part's: the added part's
+      // "untouched" is not sent beside an amount.
+      ...(b.couponAmount !== undefined ? { couponAmount: b.couponAmount } : {}),
+      ...(b.couponDropped ? { couponDropped: true as const } : {}),
+      ...(b.couponKeptAsBooked ? { couponKeptAsBooked: true as const } : {}),
+      total: b.total + a.total,
+      was: b.was + a.was,
+      pricedAs: b.pricedAs,
+      ...(special.length ? { special } : {}),
+    },
+  };
+}
+
+/** The order as repriceBooking() reads it. */
+type OrderRead = {
+  coupon_id: string | null;
+  customer_id: string | null;
+  channel: string;
+  status: string;
+};
+
+/**
+ * One part of a re-price (repriceBooking()): the charges billing the
+ * rentals changed and every rental those bill, priced again. Its charges
+ * are returned before withFlagKept(), with `took` (the returning-discount
+ * flag they carry), so the caller works the flag out once.
+ */
+async function repricePart(
+  ctx: ChangeContext,
+  change: Change,
+  read: { stored: Awaited<ReturnType<typeof readStoredCharges>>; order: OrderRead | undefined },
+): Promise<Built<{ repriced: Repriced; took: boolean }> | BuildRefused> {
+  const { stored, order } = read;
+  const changed = [
+    ...(change.dates ? [...change.dates.keys()] : []),
+    ...(change.cancel ?? []),
+  ];
   // A draft is re-decided on every re-price (Mark, 5 Dec 2026, re-check of
   // PR 116, finding 1): the whole order, so that one decision (the coupon
   // or the returning-customer discount, the bigger) stands on every charge.
@@ -3141,14 +3229,7 @@ export async function repriceBooking(
       repriced: {
         ...edit,
         // Nothing was decided (no rental left to price): the flag as it was.
-        charges: withFlagKept(
-          stored,
-          edit.replace,
-          flagged(edit.charges, returning),
-          returning,
-          ctx.now,
-          storedRules(ctx.rules),
-        ),
+        charges: flagged(edit.charges, returning),
         // An added rental's cancel leaves the coupon as it is (issue 303):
         // no amount, so cancel_rental() gets no coupon key.
         ...(hadCoupon && !additionOnly ? { couponAmount: null } : {}),
@@ -3156,6 +3237,7 @@ export async function repriceBooking(
         was,
         pricedAs,
       },
+      took: returning,
     };
   }
 
@@ -3639,12 +3721,10 @@ export async function repriceBooking(
     // decision goes on the difference beside them (issue 122).
     charges = flagged(edit.charges, took);
   }
-  // A decision with no difference to carry it (the same total; Fable's
-  // review of PR 132): a ฿0 difference stores it (withFlagKept()).
-  charges = withFlagKept(stored, replace, charges, took, ctx.now, storedRules(ctx.rules));
   void couponDiscountId;
   return {
     ok: true,
+    took,
     repriced: {
       replace,
       charges,
