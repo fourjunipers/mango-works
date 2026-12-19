@@ -25,7 +25,12 @@
 --        the first two places only;
 --      * WITHOUT THE KEY TOO, on a charge of kind "addition", and on a
 --        "period" charge billing a rental that an addition sent beside it
---        bills (an added rental's later month). So the line of
+--        bills (an added rental's later month). The two rental indexes
+--        are compared as whole numbers, each read as json_whole() reads
+--        one (a JSON number or a string of 1 to 18 digits): a null, a
+--        missing key or anything else matches nothing, so two lines on no
+--        rental are never "the same rental", and one index spelled 1 and
+--        "1" is one index (review of PR 319). So the line of
 --        20270101000700's header "Without the key the function is exactly as
 --        before" no longer holds: without the key the function now also
 --        refuses a coupon discount on an added rental's charge.
@@ -33,7 +38,10 @@
 --    matches "source": "coupon" only. A booking charge, and a period charge
 --    of a booked rental, carry the coupon as before. A paid added rental's
 --    difference in a request without the key is not covered: nothing in the
---    request says whose difference it is.
+--    request says whose difference it is. Nor is an added rental's later
+--    month sent with no key and no addition beside it (not built; a
+--    follow-up of issue 315): nothing in that request says the rental was
+--    added.
 --
 -- 2. A coupon amount sent ("coupon_amount", whatever coupon key is beside
 --    it) to an order that has no coupon at the check answers try_again,
@@ -364,7 +372,18 @@ begin
             end
           ) al
           where jsonb_typeof(pl.value) = 'object' and jsonb_typeof(al.value) = 'object'
-            and (pl.value -> 'rental') = (al.value -> 'rental')
+            -- The two rental indexes as whole numbers, each read as
+            -- platform_private.json_whole() reads one: a JSON number or a
+            -- string, of 1 to 18 digits. A JSON null, a missing key or
+            -- anything else never matches (review of PR 319).
+            and case
+              when jsonb_typeof(pl.value -> 'rental') in ('number', 'string')
+                and (pl.value ->> 'rental') ~ '^[0-9]{1,18}$'
+                and jsonb_typeof(al.value -> 'rental') in ('number', 'string')
+                and (al.value ->> 'rental') ~ '^[0-9]{1,18}$'
+              then (pl.value ->> 'rental')::bigint = (al.value ->> 'rental')::bigint
+              else false
+            end
         ))
       )
   ) then
