@@ -28,16 +28,20 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { storedRules } from "@mango/booking/charge-rules";
+import { editCharges, type SentCharge } from "@mango/booking/order-edits";
 import {
   additionFor,
   changeContext,
   extensionFor,
+  rentalIndexOf,
   repriceBooking,
   returnFor,
   type ChangeContext,
   type Repriced,
 } from "@/lib/order-changes";
 import { confirmCoupon, confirmDates, confirmReserve, type ConfirmSend } from "@/lib/order-edit-confirm";
+import { readStoredCharges } from "@/lib/order-data";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type TestTenant } from "./helpers";
 import { customer, minutes, runOut, vehicle } from "./order-status";
@@ -149,6 +153,8 @@ type Rules = {
   baht?: number;
   percent?: number;
   minDays?: number;
+  /** The least the order must come to before discounts (baht). */
+  minSpend?: number;
   combinable?: boolean;
   /** The first pickup day it is for (the shop's calendar day). */
   pickupFrom?: string;
@@ -169,6 +175,7 @@ async function coupon(r: Rules): Promise<Coupon> {
       channels: ["staff"],
       with_returning_discount: r.combinable ?? false,
       ...(r.minDays ? { min_days: r.minDays } : {}),
+      ...(r.minSpend ? { min_spend: String(thb(r.minSpend)) } : {}),
       ...(r.pickupFrom ? { pickup_from: r.pickupFrom } : {}),
       ...(r.products ? { all_products: false, product_ids: r.products } : {}),
     },
@@ -304,6 +311,15 @@ const rowsOn = (orderId: string, rentalId: string) =>
 const couponOn = (orderId: string) =>
   sqlValue(`select coalesce(coupon_id::text || ' ' || coupon_amount, 'none') from platform.orders where id = '${orderId}';`);
 const kept = (c: Coupon, baht: number) => `${c.id} ${thb(baht)}`;
+/** What is allocated to the open charges billing `rentalId`, differences apart. */
+const paidOn = (orderId: string, rentalId: string) =>
+  Number(
+    sqlValue(
+      `select coalesce(sum(p.amount), 0) from platform.payment_allocations p join platform.order_charges c on c.id = p.charge_id
+       where c.order_id = '${orderId}' and c.status = 'open' and c.kind <> 'difference'
+         and exists (select 1 from platform.order_lines l where l.charge_id = c.id and l.rental_id = '${rentalId}');`,
+    ),
+  );
 /** The order's live uses: "coupon id amount" each. */
 const liveUses = (orderId: string) =>
   sqlValue(
@@ -738,6 +754,28 @@ describe("the new coupon's rules are judged on the booked part alone: B never ma
       w.same();
     });
   }
+  {
+    const s = slot();
+    it("J4 a 20% coupon with a ฿1,000 minimum spend: A's ฿900 is what counts, never A and B's ฿1,800: coupon_not_valid at the preview and at Confirm, nothing written, ฿1,710 (not ฿1,440, nor ฿1,620)", async () => {
+      const o = await base(s);
+      const [n, plain] = [await twenty({ minSpend: 1000 }), await twenty()];
+      const w = before(o.orderId);
+      expect(await swap(o.orderId, n.code)).toMatchObject({ answer: "preview coupon_not_valid", total: thb(1710), coupon: kept(o.c, 90) });
+      // Confirm, with what a dialog showed for a 20% coupon with no minimum.
+      const shown = shownOf(await previewSwap(o.orderId, plain.code));
+      expect([shown.was, shown.total]).toEqual([thb(1710), thb(1620)]);
+      sentLog = [];
+      const confirmed = await confirmCoupon(await ctxOf(o.orderId), n.code, shown, send);
+      expect([confirmed.sent, confirmed.answer, sentLog.length]).toEqual([false, { ok: false, reason: "coupon_not_valid" }, 0]);
+      w.same();
+      expect([orderTotal(o.orderId), couponOn(o.orderId)]).toEqual([thb(1710), kept(o.c, 90)]);
+    });
+    it("J4 its twin on the boundary: a ฿900 minimum spend, A's ฿900 meets it: A ฿720, ฿1,620, the coupon ฿180", async () => {
+      const o = await base(s + 4);
+      const n = await twenty({ minSpend: 900 });
+      expect(await swap(o.orderId, n.code)).toEqual(swapped(1710, 1620, kept(n, 180)));
+    });
+  }
 });
 
 // ================================================================== no booked part left
@@ -814,6 +852,42 @@ describe("Q4: a held order with no booked part left to price is priced whole: th
       expect(await money(o.orderId)).toEqual(credit(180));
     });
   }
+  {
+    const s = slot();
+    it("Q5 paid Q4 b, as it behaves today (follow-up, Mark's ruling needed): A cancelled unpaid, B paid ฿900, 20% entered, a fixed ฿3,000 deposit per order: no deposit asked; B stays an addition at ฿900 with one −฿180 difference beside it; Was ฿900, Now ฿720, the coupon ฿180, ฿180 credit (a pin)", async () => {
+      await settings({ deposit: 3000 });
+      try {
+        const o = await base(s);
+        expect(await cancelAt(o.orderId, o.a)).toBe("saved");
+        await pay(o.orderId, thb(900));
+        expect([orderTotal(o.orderId), deposits(o.orderId), openKinds(o.orderId), paidOn(o.orderId, o.b)]).toEqual([
+          thb(900),
+          0,
+          "addition",
+          thb(900),
+        ]);
+        expect(await money(o.orderId)).toEqual(due(0));
+        const n = await twenty();
+        const [bCharge, bRows] = [chargeIds(o.orderId, o.b), rowsOn(o.orderId, o.b)];
+        const done = await swap(o.orderId, n.code);
+        expect(done).toEqual(swapped(900, 720, kept(n, 180)));
+        expect(done.request?.replace).toEqual([{ charge_id: bCharge[0], allocated: String(thb(900)) }]);
+        expect((done.request?.charges as { kind: string; total: string; deposit?: string }[]).map((ch) => [ch.kind, ch.total, ch.deposit ?? "0"])).toEqual([
+          ["difference", String(-thb(180)), "0"],
+        ]);
+        expect([rowsOn(o.orderId, o.b), chargesOn(o.orderId, o.b), differences(o), openKinds(o.orderId)]).toEqual([
+          bRows,
+          `addition ${thb(900)}`,
+          `${-thb(180)} B`,
+          "addition,difference",
+        ]);
+        expect([deposits(o.orderId), liveUses(o.orderId), swapAudit(o.orderId)]).toEqual([0, kept(n, 180), `${n.id} ${thb(180)}`]);
+        expect(await money(o.orderId)).toEqual(credit(180));
+      } finally {
+        await settings({});
+      }
+    });
+  }
 });
 
 // ================================================================== whole, as before
@@ -848,6 +922,32 @@ describe("priced whole, as before: pins that can't be red", () => {
       expect([statusOf(o.orderId), orderTotal(o.orderId), openKinds(o.orderId)]).toEqual(["new", thb(1620), "booking"]);
       const n = await twenty();
       expect(await swap(o.orderId, n.code)).toEqual(swapped(1620, 1440, kept(n, 360)));
+    });
+  }
+  for (const how of ["hold", "reserve"] as const) {
+    const s = slot();
+    it(`W6 a draft with A and added B, swapped for 20% (whole: ฿1,440, the coupon ฿360), then ${how === "hold" ? "Hold" : "its twin, Reserve"}: ${how === "hold" ? "held" : "booked"} at ฿1,440, the coupon ฿360, one booking charge (a pin that can't be red)`, async () => {
+      const o = await base(s, { status: "draft" });
+      const n = await twenty();
+      expect(await swap(o.orderId, n.code)).toEqual(swapped(1710, 1440, kept(n, 360)));
+      const shown = await repriceBooking(await ctxOf(o.orderId), { reserve: true });
+      if (!shown.ok) throw new Error(JSON.stringify(shown));
+      const r = shown.repriced;
+      expect([r.was, r.total]).toEqual([thb(1440), thb(1440)]);
+      const saved = await confirmReserve(
+        await ctxOf(o.orderId),
+        how,
+        { pricedAs: r.pricedAs, total: r.total, was: r.was, couponOff: r.couponOff ?? false },
+        send,
+      );
+      expect(saved.sent && saved.answer.ok, JSON.stringify(saved)).toBe(true);
+      expect([statusOf(o.orderId), orderTotal(o.orderId), couponOn(o.orderId), liveUses(o.orderId), openKinds(o.orderId)]).toEqual([
+        how === "hold" ? "new" : "booked",
+        thb(1440),
+        kept(n, 360),
+        kept(n, 360),
+        "booking",
+      ]);
     });
   }
   {
@@ -941,6 +1041,40 @@ describe("after the swap: the later readers", () => {
         "",
         `addition ${thb(900)}`,
       ]);
+    });
+  }
+  for (const booked of [false, true]) {
+    const then = booked ? "then the order confirmed (booked)" : "still held";
+    const s = slot(12);
+    it(`L4 ${then}: A and B moved a day together in one request: ฿1,620, the coupon ฿180 on A alone (A ฿720, B ฿900)`, async () => {
+      const o = await base(s);
+      const n = await twenty();
+      expect((await swap(o.orderId, n.code)).answer).toBe("saved");
+      if (booked) expect(await call("confirm_order", { p_order_id: o.orderId })).toMatchObject({ ok: true });
+      const both = await move(o.orderId, dates([o.a, day(s + 1), day(s + 4)], [o.b, day(s + 1), day(s + 4)]));
+      expect(both).toMatchObject({ answer: "saved", total: thb(1620), coupon: kept(n, 180) });
+      expect([chargesOn(o.orderId, o.a), chargesOn(o.orderId, o.b), liveUses(o.orderId), differences(o)]).toEqual([
+        `booking ${thb(720)}`,
+        `addition ${thb(900)}`,
+        kept(n, 180),
+        "",
+      ]);
+    });
+    it(`L5 ${then}: B cancelled: ฿720 left, the coupon ฿180 kept with its use, A's booking charge the same row`, async () => {
+      const o = await base(s + 6);
+      const n = await twenty();
+      expect((await swap(o.orderId, n.code)).answer).toBe("saved");
+      if (booked) expect(await call("confirm_order", { p_order_id: o.orderId })).toMatchObject({ ok: true });
+      const aRows = rowsOn(o.orderId, o.a);
+      expect(await cancelAt(o.orderId, o.b)).toBe("saved");
+      expect([orderTotal(o.orderId), couponOn(o.orderId), liveUses(o.orderId), chargesOn(o.orderId, o.a), chargesOn(o.orderId, o.b)]).toEqual([
+        thb(720),
+        kept(n, 180),
+        kept(n, 180),
+        `booking ${thb(720)}`,
+        "",
+      ]);
+      expect(rowsOn(o.orderId, o.a)).toBe(aRows);
     });
   }
   it("L3 then confirmed and picked up: A extended a day (฿300 less the coupon's 20%: ฿240), B returned: ฿1,860, the coupon ฿180 as swapped, A's booking charge ฿720 and B's addition ฿900 as the swap left them (not ฿1,680)", async () => {
@@ -1241,6 +1375,94 @@ describe("the reverse mix", () => {
       const done = await swap(o.orderId, n.code);
       expect(done).toEqual(swapped(1440, 1440, kept(n, 360)));
       expect([orderTotal(o.orderId), openKinds(o.orderId), liveUses(o.orderId)]).toEqual([thb(1440), "booking", kept(n, 360)]);
+    });
+  }
+});
+
+// ================================================================== a difference that joins A and B
+
+/**
+ * The shape a swap by the app before this fix left on a held order with
+ * money on B: built by that app's own path (repricePart()'s "with money"
+ * branch: editCharges() given the order's open charges and the whole
+ * order's quote), sent to swap_order_coupon(). A's unpaid booking charge is
+ * voided, B's paid addition stays, and one +฿540 difference bills A and B:
+ * ฿1,440, the coupon ฿360. (The returning-discount flag that app also put
+ * on the difference is left out: no customer here is a returning one.)
+ */
+async function joinedByDifference(s: number) {
+  const first = await ten();
+  const bikes = (await Promise.all([ownBike(), ownBike()])) as [string, string];
+  // A made a day later and moved back, so B's charge is the older one and the ฿900 lands on it.
+  const o = await withAddition({
+    start: day(s + 1),
+    end: day(s + 4),
+    coupon: first,
+    aProduct: bikes[0],
+    bProduct: bikes[1],
+    bStart: day(s),
+    bEnd: day(s + 3),
+  });
+  expect((await move(o.orderId, dates([o.a, day(s), day(s + 3)]))).answer).toBe("saved");
+  await pay(o.orderId, thb(900));
+  expect([orderTotal(o.orderId), paidOn(o.orderId, o.a), paidOn(o.orderId, o.b)]).toEqual([thb(1710), 0, thb(900)]);
+  const n = await twenty();
+  const whole = await wholeRequest(o, bikes, s, first, n);
+  const ctx = await ctxOf(o.orderId);
+  const edit = editCharges(
+    await readStoredCharges(shop.id, o.orderId, ctx.db),
+    (whole.charges as SentCharge[])[0],
+    (id) => rentalIndexOf(ctx, id),
+    ctx.now.toISOString(),
+    storedRules(ctx.rules),
+  );
+  expect(await callRaw("swap_order_coupon", { p_order_id: o.orderId, p_request: { ...whole, replace: edit.replace, charges: edit.charges } })).toBe("saved");
+  expect([orderTotal(o.orderId), couponOn(o.orderId), openKinds(o.orderId), differences(o), chargesOn(o.orderId, o.a), chargesOn(o.orderId, o.b)]).toEqual([
+    thb(1440),
+    kept(n, 360),
+    "addition,difference",
+    `${thb(540)} A+B`,
+    "",
+    `addition ${thb(900)}`,
+  ]);
+  expect(await money(o.orderId)).toEqual(due(540));
+  return o;
+}
+
+describe("a held order one difference joins (A's booking charge voided, B's addition paid, one difference billing A and B): one part, priced whole: pins that can't be red", () => {
+  {
+    const s = slot();
+    it("W7 the difference unpaid, swapped for another 20% code: one quote of A and B, ฿1,440, the coupon ฿360: the old difference voided and a new +฿540 one sent, B's addition the same row, ฿540 due", async () => {
+      const o = await joinedByDifference(s);
+      const m = await twenty();
+      const bRows = rowsOn(o.orderId, o.b);
+      const done = await swap(o.orderId, m.code);
+      expect(done).toEqual(swapped(1440, 1440, kept(m, 360)));
+      expect([sentCharges(done.request), done.request?.coupon, (done.request?.replace as unknown[]).length]).toEqual([
+        [`difference ${thb(540)}`],
+        sent(m, 360),
+        2,
+      ]);
+      expect([rowsOn(o.orderId, o.b), differences(o), openKinds(o.orderId), liveUses(o.orderId)]).toEqual([
+        bRows,
+        `${thb(540)} A+B`,
+        "addition,difference",
+        kept(m, 360),
+      ]);
+      expect(await money(o.orderId)).toEqual(due(540));
+    });
+  }
+  {
+    const s = slot();
+    it("W8 the difference paid too (฿1,440 paid), swapped for another 20% code: ฿1,440, the coupon ฿360: both paid charges stay and nothing new is owed", async () => {
+      const o = await joinedByDifference(s);
+      await pay(o.orderId, thb(540));
+      const m = await twenty();
+      const [bRows, was] = [rowsOn(o.orderId, o.b), differences(o)];
+      const done = await swap(o.orderId, m.code);
+      expect(done).toEqual(swapped(1440, 1440, kept(m, 360)));
+      expect([rowsOn(o.orderId, o.b), differences(o).startsWith(was), liveUses(o.orderId)]).toEqual([bRows, true, kept(m, 360)]);
+      expect(await money(o.orderId)).toEqual(due(0));
     });
   }
 });
