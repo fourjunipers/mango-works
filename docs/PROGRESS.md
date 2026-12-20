@@ -25,7 +25,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, fixed by PR 312: [#306](https://github.com/fourjunipers/mango-works/issues/306), `e2e/late-dialog.spec.ts:142`, "Say why the return is dated before now."** (17 Dec, run 50087724416, Playwright [1/2], `phone-shop-settings`; the retry passed). Cause: `wall(0)` floored to the half hour, so in the first 2 minutes the page's clock and the database's disagreed about "before now". "Late again" is now `wall(-30)`. Closed.
 - **Explained, fixed by PR 307: [#305](https://github.com/fourjunipers/mango-works/issues/305) (a), `e2e/swap-later-months.spec.ts` teardown** (`unit_has_future_blocks`): `return_rental()` ends a block no earlier than its start + 1 second. #305 (b) and (c) stay open.
 - **Explained, fixed by PR 310: [#308](https://github.com/fourjunipers/mango-works/issues/308) (a), D3/D4 of `charge-rules-guards.test.ts`** threw inside Bangkok's midnight window (17:00-17:02 UTC); they now wait it out. Closed.
-- **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; passed on re-run). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Test-only fix still to do. Open with #336.
+- **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Test-only fix still to do. Open with #336.
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
@@ -57,7 +57,7 @@ Issue links: [#333](https://github.com/fourjunipers/mango-works/issues/333) (ope
 
 - Pushed `20270101001000_platform_order_display_names` with `supabase db push --db-url`, after a dry run that listed exactly that one. **Staging records 113 migrations. No migration is missing from staging.** Live untouched.
 - Standard check: **337 functions** (both re-created, none added), **aggregate `f8ffbd6ef7b4ef55f796f3587a9b9c6c`** (before: `434f228cced6fc3af12183050c740aa2`). md5 `order_view()` `10e2f113c8137c711e63408ee3510867`, `order_history()` `1475c224d7116175a84be0e6f2ce0947`; both with `search_path=""` and `lock_timeout=6s`. Not compared with a local new stack.
-- **The next free migration number is after `20270101001000`.**
+- **The next free migration number is `20270101001100`.**
 
 ### C. Speed (issue #333 point 1; measured by the coordinator in Chrome on `main--`, 20 Dec about 22:00, warm functions)
 
@@ -77,12 +77,13 @@ Issue links: [#333](https://github.com/fourjunipers/mango-works/issues/333) (ope
 - **#333** stays open for point 1 only.
 - **#336** "Follow-ups from PRs 334-335": (a) `order-edits-races` "against the hold sweep at the expiry instant" can fail on the Supabase stack when pg_cron's minute sweep lands between `runOut()` and the baseline History read (seen on PR 335's first run, RLS [3/7]; test-only fix; **explained**, see Unexplained test failures); (b) `overlapFor()` asked with the booked product after `move_unit()`, being fixed; (c) `otherOrders()` untested; (d) `order-change-rules.ts:90`.
 - **#337** "Fleet care (Free tier): plan", with Mark's decisions Q1-Q6:
-  - Q1: warnings only at pickup.
-  - Q2: starting a job doesn't set Maintenance.
-  - Q3: average km per day and standard cost per task are parked.
-  - Q4: a renewal can be edited by whoever may record one; cost is owner/manager only.
-  - Q5: no cash-close link for now.
-  - Q6: "Staff can enter and see job costs" sits under Settings > Fleet care.
+  - Q1: warnings only at pickup (the block, the override and the "Service due" tag are parked for a later tier).
+  - Q2: starting a job doesn't set Maintenance (the job's hold blocks the vehicle; the status stays manual).
+  - Q3: average km per day is parked.
+  - Q4: standard cost per task is parked with profit per vehicle (Free stores only typed parts and labour).
+  - Q5: editing a renewal: whoever may record one (all but drivers); its cost, owner and manager only; delete stays owner and manager.
+  - Q6: a garage paid from the drawer is not linked to the cash close for now.
+  - Separately: "Staff can enter and see job costs" sits under Settings > Fleet care.
 
 ### E. In progress (not merged)
 
