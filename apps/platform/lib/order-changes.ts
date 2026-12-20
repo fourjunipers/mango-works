@@ -3405,9 +3405,12 @@ async function repricePart(
   // asks only what an addition would (addedDeposit()); re-pricing the
   // booking charge asks the order's deposit again in its place. So does a
   // coupon swap on a held order with no booking charge left (its booked
-  // rental was cancelled): what it sends is stored as the booking charge
-  // (below), and carries the order's deposit from the swap on (issue 320,
-  // Q4), not from its next change of dates.
+  // rental was cancelled), when what is left has no money on it: what the
+  // swap sends is stored as the booking charge (below), and carries the
+  // order's deposit from the swap on (issue 320, Q4), not from its next
+  // change of dates. With money on what is left, its charge stays as it
+  // is (an addition), a difference is sent beside it, and no deposit is
+  // asked (pinned as it behaves today; a follow-up to issue 320).
   const becomesBooking = !draft && change.couponCode !== undefined;
   if (!current.some((c) => c.kind === "booking") && !becomesBooking) {
     const plain = priced({ ...request.quote, deposit: { shop: { mode: "none" } } });
