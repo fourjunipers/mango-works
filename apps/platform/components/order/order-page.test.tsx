@@ -376,7 +376,7 @@ describe("the cancel dialog", () => {
         expect(html).not.toContain("data-by=");
         expect(html).not.toContain('type="radio"');
         expect(html).not.toMatch(/<legend/);
-        expect(html).not.toMatch(/<button[^>]*type="submit"[^>]*disabled/);
+        expect(html).not.toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
         const t = text(html);
         for (const word of locale === "en"
           ? ["Reason", "Cancelled by", "No-show"]
@@ -388,7 +388,7 @@ describe("the cancel dialog", () => {
         const html = form({ target: { kind: "order", number: 1 } }, locale);
         expect(html).toContain("data-by=");
         expect(html).toContain("data-reason=");
-        expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled/);
+        expect(html).toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
       });
     }
 
