@@ -2238,7 +2238,6 @@
       "noShowAnyTime": "The customer isn't coming or didn't come. Can be marked at any time, also before the pickup time.",
       "noShowFrom": "On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' wait.",
       "noShowNow": "The pickup time and the no-show wait have passed.",
-      "note": "What happened",
       "byChoice": {
         "customer": "Customer",
         "shop": "Shop"
