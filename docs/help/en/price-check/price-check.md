@@ -3,15 +3,15 @@ title: Check what is free and what it costs (Price check)
 summary: Search for a vehicle, gear or service to see how many are free for your dates, why it can't be booked, and its price from the counter, your booking page or Moto Mangos. Nothing is booked.
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [price check, new order, availability, what is free, how many free, is it available, quote, price for dates, coupon, booking page, Moto Mangos, walk-in, notice, search, เช็กราคา, ว่างไหม, รถว่าง, ราคา, ออเดอร์ใหม่, คูปอง]
-screens: [/[tenant]/new-order]
-updated: 2026-11-26
+screens: [/[tenant]/price-check]
+updated: 2026-12-20
 ---
 
 # Check what is free and what it costs (Price check)
 
 The **Price check** tab answers "is it free, and what does it cost?" on one card. Set the dates, search for a product, and see how many are free and its price, with your seasons, extras, a coupon and the returning-customer discount.
 
-It only checks: "Only a check: nothing is booked or held, and no coupon use is counted." Making orders comes with the New order screen in a later update.
+It only checks: "Only a check: nothing is booked or held, and no coupon use is counted." To make an order, use **New order** (see [Create an order](../orders/create-an-order.md)).
 
 **Who can do this**
 
@@ -49,7 +49,7 @@ A scooter has a flat fee of 300 baht per day, your prices include tax, and high 
 - **"Not listed on Moto Mangos."** The vehicle is not switched on for Moto Mangos.
 - **"Moto Mangos has used all the units you list there for these dates."** Moto Mangos bookings already take every Instant and Request unit you list for this vehicle. Raise the counts on its Moto Mangos tab if you want to offer more.
 - **"None free for these dates."** Every one is booked or blocked.
-- **"None free. Overbooking is on, so staff could still save it as a shortage."** Only under **The counter**. Taking such a booking comes with orders in a later update, and a vehicle must be found before pickup. Online bookings are never overbooked.
+- **"None free. Overbooking is on, so staff could still save it as a shortage."** Only under **The counter**. Staff can still save such an order on **New order**: it is saved short of a vehicle, and a vehicle must be found before pickup (see [Create an order](../orders/create-an-order.md)). Online bookings are never overbooked.
 
 ## Common problems
 

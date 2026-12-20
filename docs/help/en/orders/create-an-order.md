@@ -1,0 +1,67 @@
+---
+title: Create an order
+summary: Make an order at the counter or on the phone with New order: add the customer and the vehicles, check the price, then reserve it, hold it or save it as a draft.
+roles: [owner, manager, staff]
+keywords: [new order, create order, make a booking, walk-in, counter order, reserve, hold, save as draft, add customer, apply dates to all, price again, สร้างออเดอร์, ออเดอร์ใหม่, จอง, กันรถไว้, บันทึกเป็นแบบร่าง, เพิ่มลูกค้า, ลูกค้าหน้าร้าน]
+screens: [/[tenant]/new-order]
+updated: 2026-12-20
+---
+
+# Create an order
+
+**New order** is one page for the whole order: the customer, every vehicle, piece of gear or service, the dates of each, and the price. Nothing is saved until you press **Reserve**, **Hold for {minutes} minutes** or **Save as draft**. The page says **Not saved** at the top, and shows **Counter** as where the order came from.
+
+Open it from the **New order** tab, or press **New order** at the top of the Orders list.
+
+Who can do this: owners, managers and staff. Mechanics and drivers use the [price check](../price-check/price-check.md) instead.
+
+## Steps
+
+1. Under the title, choose the **Pickup and return place**. The vehicles you can name and the free counts follow the place you choose.
+2. Find the customer: type at least 2 letters of a name, phone or email under **Find a customer** and press the person. For someone new, press **Add a new customer**, fill in **Name** (needed), **Phone** and **Email**, and press **Save customer**. **Change** picks someone else. You can leave the customer out and add one later, but **"A customer is needed to reserve."**
+3. Under **Lines**, type in **Search to add products** and press a product. Vehicles, gear and services are offered, each with **{count} free** for the dates of the first line (a service says **Service**).
+4. A new line starts with the first line's dates. If there is no line yet, pickup is the next time on the shop's time step after now, and return is the same time the next day. Change the **Pickup** and **Return** of any line. Times are listed on the shop's time step ([Set up how orders run](../shop-settings/order-settings.md)) by the place's clock. **Apply these dates to all** on the first line copies its dates to every line.
+5. For a vehicle line, leave **Vehicle** on **Any free vehicle**, or choose a plate. A vehicle line is one vehicle: add the product again for a second one. For gear, type a **Quantity**. Gear and services you add go **With** the last vehicle line; change it to another vehicle, or to **On its own**.
+6. To take a line off, press the X beside its price (**Remove {name}**).
+7. Optional: type **Notes**, seen by staff only.
+8. Check the price (see below), then press the button you need.
+
+## The price
+
+The price is worked out for you, and again each time something changes. Each line shows what it comes to. **Totals** shows **Total**, **Net**, the VAT, and the **Security deposit, not in the total or what is due**. For a returning customer it says **"Includes the returning-customer discount"**. When the order has more than one charge to pay, such as the later months of a long rental, **What is due when** lists **At booking** and each later month with its due date.
+
+New order doesn't use the shop's booking rules (opening hours, notice or minimum days), so any dates can be booked.
+
+Staff who may change a price (owners and managers always, staff when the shop allows it) get **Change price** under a line. Type the **New price**, which can't be higher than the price shown, and **Why the price changed (optional)**. **Keep the price** takes it back.
+
+While a price is being worked out the figures are dimmed and the three buttons wait. If the price can't be worked out, **Price again** asks once more.
+
+## What each button does
+
+- **Reserve**: the order is booked and the vehicles are taken for those dates. It needs a customer. Pick up later from the order page.
+- **Hold for {minutes} minutes**: the vehicles are kept for the shop's hold length, and the order says **Held until {time}**. Press **Confirm** on the order before then. If the time runs out, the vehicles are let go and the order becomes a draft: **Reserve** it again.
+- **Save as draft**: the lines and prices are saved but nothing is kept for you. **Reserve** it from the order page when you are ready.
+
+After saving, the order page opens. See [Take a payment on an order](take-a-payment.md) next.
+
+## Common problems
+
+- **"A customer is needed for this."** Choose or add a customer to reserve.
+- **"That vehicle is already booked for these dates."** Choose another vehicle or other dates.
+- **"Nothing of this product is free for these dates."** Pick other dates. If the shop has **Allow overbooking** on (see [Set your booking rules](../booking-rules/set-booking-rules.md)), a line with no vehicle free is saved anyway, short of a vehicle: the order shows **Short**, and a vehicle must be assigned before pickup.
+- **"This vehicle is booked from {from} to {to} (order #{number})."** The booking in the way: open it to see it.
+- **"The same vehicle can't be on this order twice at the same time."**
+- **"Each return must be after its pickup."**
+- **"A pickup or return time isn't on the shop's time step. Pick it again from the list."**
+- **"A product on this order has no price yet. Set its price first."** Ask an owner or manager.
+- **"A price can only be lowered here: type no more than the line comes to now."**
+- **"Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager."**
+- **"The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again."** The price is worked out again: check it, then press the button again.
+- **"The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings."**
+- **"Too many lines on one order (200 at most)."**
+- **"That customer no longer exists."**
+- **"Check the phone and email."** or **"The customer couldn't be saved. Try again."** when adding a customer.
+- **"Someone else was changing this order. Nothing was saved: try again."**
+- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Look in the Orders list before pressing the button again.
+- **"The shop's system couldn't do this. Nothing was changed; your entries are kept. Try again, and tell a manager if it happens again."**
+- **"Your role or the shop's staff permissions don't allow this."**

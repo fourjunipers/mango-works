@@ -1,0 +1,46 @@
+---
+title: Pick up a rental
+summary: Record that the customer has taken a booked vehicle, and take the security deposit at the same time if the shop asks for one.
+roles: [owner, manager, staff]
+keywords: [pick up, pickup, hand over, give the vehicle, start rental, deposit at pickup, vehicle out, รับรถ, ส่งมอบรถ, เริ่มเช่า, มัดจำตอนรับรถ]
+screens: [/[tenant]/orders/[id]]
+updated: 2026-12-20
+---
+
+# Pick up a rental
+
+When the customer comes for the vehicle, **Pick up** records that they have it. The rental changes from **Reserved** to **Out**, and the order shows **Picked up** once every rental on it is out. The pickup time is recorded as now.
+
+Pick up doesn't need the order to be paid: take money separately (see [Take a payment on an order](take-a-payment.md)).
+
+Who can do this: owners, managers and staff. No staff permission is needed. Mechanics and drivers can't open orders.
+
+## Steps
+
+1. Open the order. It must be **Reserved**. A **Held** order needs **Confirm** first, and a **Draft** needs **Reserve**.
+2. Press **Pick up** at the top of the page, or in the rental's own row. With several vehicles the top button names the first one waiting; the other vehicles have their own **Pick up**.
+3. The **Pick up** dialog lists the rentals being picked up, each with its plate and when it is booked.
+4. If the vehicle has a security deposit, **Take the deposit now ({amount})** is ticked. Check the **Amount**, choose **Paid by** (**Cash**, **Transfer** or **Other**). Untick it to hand over the vehicle without the deposit. With no deposit the dialog says **"No deposit is asked for."**
+5. Press **Pick up** in the dialog.
+
+The pickup is recorded first, then the deposit. If the deposit is refused, the vehicle is still picked up: take the deposit afterwards with **Take deposit** in the **Security deposit** box (see [Take, give back or keep a security deposit](security-deposit.md)). Items for sale on the order leave stock at pickup.
+
+The order's History shows **Picked up**.
+
+## Undo a pickup
+
+**Undo the last step** under **More actions** puts the rental back to **Reserved**. Owners and managers can always; staff only when **Undo the last step of an order** is on in **Shop settings** › **Orders** › **Staff permissions**.
+
+## Common problems
+
+A refusal shows at the top of the order page.
+
+- **"It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer."** Give the rental a vehicle with **Change bike**, check the vehicle isn't in repair or still out on another rental, and add a customer to the order.
+- **"It's too early to pick this up. Change the dates first."** Use **Change dates** (see [Change a rental's dates](change-rental-dates.md)).
+- **"Nothing on this order is waiting to be picked up."** It was picked up already.
+- **"An item for sale has run out of stock."** Change the quantity of the item (see [Change the quantity of an item for sale and read its stock history](../products/item-for-sale-stock.md)).
+- **"Say which location the items for sale leave from."** The order has items for sale and its vehicles are at more than one location, and this screen can't choose one. Tell a manager.
+- **"The order isn't booked (its hold may have run out), so this wasn't done."** Reserve the order again.
+- **"Someone else was changing this order. Nothing was saved: try again."**
+- **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
+- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload the order and look at its status before pressing **Pick up** again.

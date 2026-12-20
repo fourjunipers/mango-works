@@ -1,10 +1,10 @@
 ---
 title: What each dashboard section means
-summary: The sections under Today, Tomorrow, Upcoming and Late on the dashboard, which ones list items today, and when a tax or insurance renewal shows up.
+summary: The sections under Today, Tomorrow, Upcoming and Late on the dashboard, which ones list items today (pickups, returns, late vehicles, missed pickups, renewals), and when a tax or insurance renewal shows up.
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [dashboard, sections, pickups, returns, deliveries, services due, renewals due, overdue, missed, failed charges, unpaid, coming in a later update, nothing due, รับรถ, คืนรถ, ส่งรถ, ถึงกำหนดเซอร์วิส, ต่อภาษี, ประกัน, เกินกำหนด, ค้างชำระ]
 screens: [/[tenant]/dashboard]
-updated: 2026-11-30
+updated: 2026-12-20
 ---
 
 # What each dashboard section means
@@ -13,19 +13,21 @@ Each dashboard tab is made of sections. A section that lists items today has a c
 
 ## Who can do this
 
-Everyone in the shop sees the same sections.
+Everyone in the shop sees the same sections. Owners, managers and staff also see the customer on an order's pickup or return and open the order; mechanics and drivers see vehicles and times only and open the vehicle (see [Read the Today board](today-board.md)).
 
 ## Today, Tomorrow and Upcoming
 
 | Section | What it shows today |
 | --- | --- |
-| **Pickups** | "Coming in a later update". |
-| **Returns** | "Coming in a later update". |
+| **Pickups** | Pickups of held or reserved orders due on that day. A pickup that is due today and has not happened yet stays under Today until the day is over. With none, it says "Nothing due." |
+| **Returns** | Vehicles that are out and due back on that day. With none, it says "Nothing due." |
 | **Deliveries and collections** | "Coming in a later update". |
 | **Services due** | "Coming in a later update". |
 | **Tax and insurance renewals due** | Vehicles whose road tax, insurance (compulsory or voluntary) or inspection expires on that day (Today, Tomorrow) or later (Upcoming). Under Upcoming the card has its own line, "Renewals listed up to {date}, your first reminder day", because it reaches further than the 7 days of the tab. With nothing due, it says "Nothing due." |
 
 Each renewal is listed as the vehicle's plate and the kind, for example "ABC-123 · Road tax" ("No plate" when the vehicle has none). Tap it to open the vehicle's page and record the renewal: see [Record road tax, insurance or an inspection](../fleet/record-tax-and-insurance.md).
+
+Pickups and returns come from the orders: see [Read the Today board](today-board.md) for what each row shows, the **At risk** and **No vehicle yet** chips and the **Bookings at risk** box.
 
 ## Late
 
@@ -33,8 +35,8 @@ Each renewal is listed as the vehicle's plate and the kind, for example "ABC-123
 
 | Section | What it shows today |
 | --- | --- |
-| **Overdue vehicles** | "Coming in a later update". |
-| **Missed pickups, deliveries and collections** | "Coming in a later update". |
+| **Overdue vehicles** | Rentals still out after their return time, from the moment the return time passes. Each says how late. With none, it says "Nothing due." |
+| **Missed pickups, deliveries and collections** | Pickups whose day has passed without the pickup happening. With none, it says "Nothing due." |
 | **Overdue services and renewals** | Renewals whose expiry date has passed, with the date they expired. With none, it says "Nothing due." and a line that overdue services come in a later update. |
 | **Failed card charges** | "Coming in a later update". |
 | **Unpaid past deadline** | "Coming in a later update". |

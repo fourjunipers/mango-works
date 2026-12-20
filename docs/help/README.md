@@ -13,6 +13,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 ### Dashboard (`en/dashboard`)
 
 - [Read the dashboard](en/dashboard/read-the-dashboard.md): Today, Tomorrow, Upcoming, Late, Refresh
+- [Read the Today board: pickups, returns and late vehicles](en/dashboard/today-board.md): Bookings at risk, what mechanics and drivers see
 - [What each dashboard section means](en/dashboard/dashboard-sections.md): tax and insurance renewals, sections still to come
 - [See Moto Mangos review news on the dashboard](en/dashboard/moto-mangos-reviews.md) (owners and managers)
 
@@ -44,6 +45,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 - [Change your shop's name, country, currency and formats](en/shop-settings/shop-details.md)
 - [Set tax and insurance reminders](en/shop-settings/tax-and-insurance-reminders.md)
+- [Set up how orders run (Settings › Orders)](en/shop-settings/order-settings.md): time step, overdue alerts, archive after days, staff permissions
 
 ### Fleet (`en/fleet`)
 
@@ -68,6 +70,18 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 ### Orders (`en/orders`)
 
+- [Create an order](en/orders/create-an-order.md): New order: reserve, hold or save as a draft
+- [Find an order](en/orders/find-an-order.md): search, quick filters, more filters
+- [Pick up a rental](en/orders/pick-up-a-rental.md)
+- [Return a rental](en/orders/return-a-rental.md): late charge, back-dated return
+- [Return a vehicle early](en/orders/return-early.md)
+- [Edit a recorded return time](en/orders/edit-return-time.md)
+- [Extend a rental](en/orders/extend-a-rental.md)
+- [Swap a vehicle or change the bike](en/orders/swap-a-vehicle.md)
+- [Change the dates of a rental](en/orders/change-rental-dates.md)
+- [Cancel a rental or an order](en/orders/cancel-a-rental-or-order.md)
+- [Take, give back or keep a security deposit](en/orders/security-deposit.md)
+- [Back to draft, undo, restore and archive](en/orders/undo-archive-and-restore.md): also add products and the History box
 - [Take a payment on an order](en/orders/take-a-payment.md)
 - [Refund or write off an order's credit](en/orders/refund-or-write-off-credit.md)
 - [Change a late charge](en/orders/change-a-late-charge.md): lower it or waive it, the return time stays
@@ -147,10 +161,24 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [จำกัดจำนวนครั้งที่ลูกค้าหนึ่งคนใช้คูปองได้](th/coupons/uses-per-customer.md)
 - [ตั้งค่าส่วนลดลูกค้าเก่า](th/pricing-settings/returning-customer-discount.md)
 - [ปลดระวางบริการที่อยู่ในออเดอร์](th/products/retire-a-service.md)
+- [ดูกระดานวันนี้: การรับรถ คืนรถ และรถที่เกินกำหนด](th/dashboard/today-board.md)
+- [ตั้งค่าการทำงานของออเดอร์ (ตั้งค่า › ออเดอร์)](th/shop-settings/order-settings.md)
+- [สร้างออเดอร์](th/orders/create-an-order.md)
+- [ค้นหาออเดอร์](th/orders/find-an-order.md)
+- [รับรถ](th/orders/pick-up-a-rental.md)
+- [คืนรถ](th/orders/return-a-rental.md)
+- [คืนรถก่อนกำหนด](th/orders/return-early.md)
+- [แก้ไขเวลาคืนรถที่บันทึกไว้](th/orders/edit-return-time.md)
+- [ต่อเวลาเช่า](th/orders/extend-a-rental.md)
+- [เปลี่ยนรถ หรือเปลี่ยนคันก่อนรับรถ](th/orders/swap-a-vehicle.md)
+- [เปลี่ยนวันที่ของการเช่า](th/orders/change-rental-dates.md)
+- [ยกเลิกการเช่าหรือยกเลิกออเดอร์](th/orders/cancel-a-rental-or-order.md)
+- [รับ คืน หรือหักเงินมัดจำ](th/orders/security-deposit.md)
+- [กลับเป็นฉบับร่าง ย้อนขั้นตอน กู้คืน และเก็บเข้าคลัง](th/orders/undo-archive-and-restore.md)
 
 ### Not covered yet
 
-Screens that are still placeholders (Dashboard sections other than tax and insurance renewals, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. **Phase 3's other order screens have no articles yet**: New order, the order page's other actions (pick up, return, extend, swap, change dates, cancel, the deposit), the today board, the order list and Settings › Orders.
+Screens that are still placeholders (the Dashboard's deliveries and collections, services due, failed card charges and unpaid-past-deadline sections, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. Everything else with a screen has an article.
 
 ## Article format
 
