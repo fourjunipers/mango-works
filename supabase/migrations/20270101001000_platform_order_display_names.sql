@@ -12,16 +12,19 @@
 -- "rentals":
 --   current_product_id, current_product_name
 -- the product of the reservations the rental's units already come from:
---   1. the newest live reservation's (held, reserved, out);
---   2. with none live, that of the reservation the rental was returned from
---      (returned, swapped_at null: a swap's old reservation is left out);
---   3. with neither (a draft, a cancelled or an expired rental), the booked
---      product.
+--   1. the live reservations' (held, reserved, out);
+--   2. with none live, that of the reservations the rental was returned
+--      from (returned, swapped_at null: a swap's old reservation is left
+--      out);
+--   3. with neither (a draft, a cancelled or an expired rental), or when
+--      those reservations name more than one product (a rental of several
+--      units, one of them moved to another product), the booked product.
 -- A to B: B. A to B to A: A. Returned after a swap, or that return undone:
 -- still the new bike's. A swap with no charge writes no line that names the
 -- new product, which is why the name comes from here and not from the
--- lines. A unit moved to another product before pickup (move_unit()) takes
--- its reservations along, so the rental reads the unit's new product.
+-- lines. A unit moved to another product (move_unit()) takes along every
+-- live reservation with a block of its still ahead, a rental that is out
+-- included, so the rental reads the unit's new product.
 -- product_id and product_name stay as booked, and so does everything that
 -- reads them; the deposit asked (order_deposits()) is not touched; charges,
 -- lines and snapshots keep the names they were stored with.
@@ -211,21 +214,25 @@ begin
             else r.state = 'returned' end
       ) uu on true
       -- The rental's product now (issue 333, point 3), by the reservations
-      -- its units above come from: the newest live one's; once none is
-      -- live, that of the reservation it was returned from (a swap's old
-      -- one left out). A rental with neither (a draft, a cancelled or an
-      -- expired one) has no row here and keeps its booked product. A swap
-      -- (swap_rental_unit()) and a unit moved to another product before
-      -- pickup (move_unit()) change the reservation's product, never the
+      -- its units above come from: the live ones'; once none is live, that
+      -- of the reservations it was returned from (a swap's old one left
+      -- out). Named only when they all agree: a rental of several units
+      -- whose reservations name more than one product (one unit of two
+      -- moved to another product) has no one current product, and neither
+      -- has a rental with no such reservation (a draft, a cancelled or an
+      -- expired one): product_id is null here and the rental keeps its
+      -- booked product. A swap (swap_rental_unit()) and a unit moved to
+      -- another product (move_unit(), which takes along every live
+      -- reservation with a block of the unit's still ahead, a rental that
+      -- is out included) change the reservation's product, never the
       -- rental's.
       left join lateral (
-        select r.product_id
+        select case when count(distinct r.product_id) = 1
+          then (array_agg(r.product_id))[1] end as product_id
         from platform.reservations r
         where r.tenant_id = p_tenant_id and r.rental_id = n.id and r.swapped_at is null
           and case when coalesce(s.live, false) then r.state in ('held', 'reserved', 'out')
             else r.state = 'returned' end
-        order by r.created_at desc, r.id desc
-        limit 1
       ) cr on true
       left join platform.products cp
         on cp.id = coalesce(cr.product_id, n.product_id) and cp.tenant_id = p_tenant_id
