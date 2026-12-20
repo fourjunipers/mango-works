@@ -28,6 +28,84 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
+## 20 Dec 2026: PRs 321-323 (coordinator record)
+
+Issue links: [#320](https://github.com/fourjunipers/mango-works/issues/320) (open, items 2-7), [#324](https://github.com/fourjunipers/mango-works/issues/324) (open, opened 20 Dec).
+
+### A. Merged, in merge order
+
+- **PR 321** at `780fe6aa90900dec14869bfb7401f20335d4a501` (19 Dec): the PROGRESS PR for PRs 316-319. Docs only.
+- **PR 322** at `3619aba59fd8d52171e4bda9da5d92090fb2d708` (20 Dec): CI only. No code, no migration.
+  - Shard weights refreshed from runs 50277168253, 50426897196, 50468901626 and 50482562786 (108 files then).
+  - `charge-rules-callers.test.ts` (460 s, which alone set the slowest shard) was split. Its "issue 152: added and late days after a swap" block, 139 of 187 tests, moved byte-identical to the new `tests/db/charge-rules-callers-2.test.ts` (own tenant `cr3callers2`). Weights 141 and 406: each half is given the whole file's 87.2 s setup.
+  - Shards: new stack 10 (was 7; slowest predicted 563 s), RLS 7 (was 5; 494 s). **32 jobs per run (27 before)**; jobs queue up to about 9 minutes against GitHub's 20 at once; a full run takes about 17-20 minutes.
+  - Real shard times came in well under the predictions. PR 322's run: slowest new-stack 8m00s, RLS 7m26s. PR 323's run: 9m02s and 8m00s; Playwright 8m35s.
+  - Node 20 actions not bumped in that PR.
+- **PR 323** at `cc1286126170818ab905a51ea7aeeb6344c0d14c` (20 Dec): [#320](https://github.com/fourjunipers/mango-works/issues/320) item 1. **Migration `20270101000900_platform_coupon_swap_added_rental.sql`** (not on staging).
+  - Database: `swap_order_coupon()` re-created from its `20261227000100` body (guard md5 `70096561604cc4f648d2f607f3dd6a3d`). **The new body's md5 is `2e5a85040cf75eee2035d33e7c92f1a4`.** It differs from its prior only by `20270101000800`'s five-place scan, placed right after `edit_charges()`: a `"source": "coupon"` entry on a charge of kind `addition`, or on a `period` charge billing a rental that an addition sent beside it bills, answers `invalid_request`.
+  - App (`order-changes.ts`, `repriceBooking()`): a coupon swap on a **held** order prices the booked part alone; the added part is not re-priced and not sent; the dialog shows the whole order.
+  - Tests: new `tests/db/coupon-swap.test.ts` (53 tests, weight 98).
+  - Plan checked by "MW 320 Plan Check" (Fable, independent; it found a blocking point). Fable review "MW 320 Coupon Swap Fable": FIX (pins and a comment); the fix round was test and comment only, so no re-review.
+
+### B. Issues
+
+- **Opened:** [#324](https://github.com/fourjunipers/mango-works/issues/324) ("PR 323 follow-ups (coupon swap, paid Q4 b)").
+- **#320 stays open** (items 2-7), commented.
+
+### C. Mark's rulings, #320 item 1
+
+- Booked A ฿810 (10%) + added B ฿900, swapped to 20%: ฿1,620 (A ฿720 + B ฿900), coupon ฿180 (main gave ฿1,440 and ฿360).
+- Fixed ฿1,000: ฿900 (A ฿0). 100%: ฿900.
+- Monthly A ฿6,000 x 2 at 10% + B ฿900, to 20%: ฿10,500.
+- A paid ฿810 and B unpaid: ฿810 due. B paid and A unpaid: ฿720 due. Both paid: ฿90 credit.
+- Returning 10% + combinable 20%: A ฿648, B ฿810, ฿1,458.
+- The new coupon's own rules are judged on the booked part alone (a ฿1,000 minimum spend on A ฿900 + B ฿900: `coupon_not_valid`).
+- Removal, then a later 20%: ฿1,620.
+- **Q1:** a booked order stays `not_editable`. **Q3:** the dialog shows the whole order (Was ฿1,710, Now ฿1,620).
+- **Q4 b:** a held order, the booked rental cancelled, only B left (฿900, unpaid), 20% entered: priced whole, B ฿720, coupon ฿180; B's charge becomes the booking charge and carries the order's deposit (฿3,000 per order).
+- Drafts are priced whole (฿1,440). An order that one charge or one difference joins (W1) stays priced whole (฿1,440).
+- **Q6:** the old app's whole request is saved by the new body.
+- **Paid Q4 b** (B paid ฿900): today's behaviour is pinned (B stays an addition, a -฿180 difference, no deposit). Ruling pending, on [#324](https://github.com/fourjunipers/mango-works/issues/324).
+
+### D. Lessons, 19-20 Dec
+
+- **PR 322:** a single file's weight plus shard overhead is a floor no shard count beats. Split the file at a block with its own fixtures and give each half the whole setup time. Check a shard rule against the largest file before adding shards.
+- **PR 323:** reusing a split path for a new action: carry every field the action writes, the coupon object as well as its amount. A part with nothing left to price counts as absent. A decision that turns a charge into another kind holds only for unpaid charges (a paid charge keeps its kind; a difference carries no deposit): trace the paid case of every such decision in the plan. Pin today's behaviour by name when a case goes to a follow-up. A plan check must be a new chat, never the plan's author.
+
+### E. Migrations on `main` but not on staging (eighteen, in order)
+
+The seventeen in the section below, then **`20270101000900`** (PR 323, #320 item 1). The last two are `20270101000800` (PR 319) and `20270101000900` (PR 323). Pushing one means pushing all, in order; the rest of the note below still applies. **The next free number is `20270101001000`.**
+
+Latest function bodies: `change_rental_dates()` in `20270101000800` (md5 `7f50430062ae67e2f548cc50c284b9b2`); `swap_order_coupon()` in `20270101000900` (md5 `2e5a85040cf75eee2035d33e7c92f1a4`); `cancel_rental()` in `20261227000100`.
+
+### F. `main`'s counts after PR 323 (`cc12861`)
+
+Run 50567427077 (PR 323's run).
+
+| Job | Count |
+| --- | --- |
+| New stack | 109 files, 3207 passed / 12 skipped (10 of 10 shards) |
+| RLS | 109 files, 3201 / 18 (7 of 7 shards) |
+| Playwright | 312 passed / 26 skipped / 0 flaky |
+| Sign-in on both built apps | 8 + 8 |
+| Both apps built against the new stack | 28 (15 + 13) |
+| Key set | 8 |
+| Platform unit | 110 files, 1675 |
+| @mango/db | 62 files, 1691 |
+| core | 31 files, 1081 |
+| booking | 8 files, 127 |
+| marketplace | 45 files, 524 |
+| Marketplace db | 11 files, 218 (Supabase); 11 files, 206 / 12 skipped (new stack) |
+| test:stack | 16 files, 267 |
+| Migration runner | 62 |
+
+Lint: no warnings. No new flake 18-20 Dec: PRs 316-323 were all green on the first attempt.
+
+### G. Before a "publish"
+
+- Everything in the notes below still applies.
+- **The read-only count, on staging and on live, of orders holding more than one `booking` charge** ([#320](https://github.com/fourjunipers/mango-works/issues/320) item 7; the same count as in the sections below).
+
 ## 19 Dec 2026: PRs 316-319 (coordinator record)
 
 PR 316 was itself the PROGRESS PR for PRs 312-314 (section below). Issue links: [#251](https://github.com/fourjunipers/mango-works/issues/251), [#305](https://github.com/fourjunipers/mango-works/issues/305), [#320](https://github.com/fourjunipers/mango-works/issues/320) (open); [#270](https://github.com/fourjunipers/mango-works/issues/270), [#315](https://github.com/fourjunipers/mango-works/issues/315), [#303](https://github.com/fourjunipers/mango-works/issues/303), [#278](https://github.com/fourjunipers/mango-works/issues/278), [#306](https://github.com/fourjunipers/mango-works/issues/306), [#308](https://github.com/fourjunipers/mango-works/issues/308), [#301](https://github.com/fourjunipers/mango-works/issues/301), [#299](https://github.com/fourjunipers/mango-works/issues/299) (closed 18-19 Dec).
@@ -59,7 +137,7 @@ PR 316 was itself the PROGRESS PR for PRs 312-314 (section below). Issue links: 
 ### B. Issues
 
 - **Closed:** #270 (PR 318), #315 (PR 319); and, closed 18-19 Dec, #303, #278, #306, #308, #301, #299.
-- **Opened:** #320 (PR 319 follow-ups, refs #315): (1) a coupon swap on an order with an added rental is priced whole, so B takes the new coupon and is merged into the booking charge (ruled below, not built); (2) Q3, drafts decided whole, left as is by Mark (Unreserve then Reserve, or a date change on the draft, puts B on the booking charge with the coupon, ฿1,620; not built unless Mark reopens it); (3) the reverse race: a coupon put on a held or booked order between the app's read and the call answers `invalid_request` (K-neither), not `try_again`; (4) without `coupon_untouched`, a paid added rental's difference carrying a coupon entry is not refused (nothing in the request says whose difference it is); (5) without `coupon_untouched`, an added rental's later-month `period` charge sent alone, carrying a coupon entry, is saved (the app never builds it); (6) Q5, orders merged at ฿1,620 on main before PR 319 stay as they are, no data fix (a paid one keeps that form on its next move, pin W1); (7) the read-only count before "publish" (G).
+- **Opened:** #320 (PR 319 follow-ups, refs #315): (1) a coupon swap on an order with an added rental is priced whole, so B takes the new coupon and is merged into the booking charge (ruled below; built in PR 323, see the 20 Dec section); (2) Q3, drafts decided whole, left as is by Mark (Unreserve then Reserve, or a date change on the draft, puts B on the booking charge with the coupon, ฿1,620; not built unless Mark reopens it); (3) the reverse race: a coupon put on a held or booked order between the app's read and the call answers `invalid_request` (K-neither), not `try_again`; (4) without `coupon_untouched`, a paid added rental's difference carrying a coupon entry is not refused (nothing in the request says whose difference it is); (5) without `coupon_untouched`, an added rental's later-month `period` charge sent alone, carrying a coupon entry, is saved (the app never builds it); (6) Q5, orders merged at ฿1,620 on main before PR 319 stay as they are, no data fix (a paid one keeps that form on its next move, pin W1); (7) the read-only count before "publish" (G).
 - **#251 stays open.** Done: PR 317's items above. Left, as the issue's last comment lists them (it also notes PR 254 weighted `large-products.test.ts`; the comment still lists the weight as open):
   - `apps/platform/lib/unit-bookings-data.ts`: `.limit(200)` on a unit's upcoming bookings.
   - `platform.product_orders()`: `limit 50` on overlapping orders, in its SQL.
@@ -86,7 +164,7 @@ PR 316 was itself the PROGRESS PR for PRs 312-314 (section below). Issue links: 
 
 19 Dec 2026, on #320 item 1:
 
-- A coupon swap on a held or booked order with an added rental prices the booked part alone with the new coupon and leaves the added part without it. Booked A ฿810 (10%) + added B ฿900, coupon swapped to 20%: ฿1,620 (A ฿720 + B ฿900), not today's ฿1,440. **Not built yet.**
+- A coupon swap on a held or booked order with an added rental prices the booked part alone with the new coupon and leaves the added part without it. Booked A ฿810 (10%) + added B ฿900, coupon swapped to 20%: ฿1,620 (A ฿720 + B ฿900), not today's ฿1,440. **Built in PR 323** (20 Dec section).
 
 ### D. Lessons
 
@@ -94,11 +172,11 @@ PR 316 was itself the PROGRESS PR for PRs 312-314 (section below). Issue links: 
 - **PR 318:** a preview that can be lost needs its own retry, not only the dependent one's.
 - **PR 319:** two refusal rules that overlap must be one scan with an "or", each side pinned alone, or the cut-out run proves nothing. Define a split of charges by the closure that bills them, never by kind. When parts are priced apart, pin one-part-paid each way. Compare JSON indexes as numbers, never raw jsonb (`null = null` is true; `1` and `"1"` differ). Measure a new file's CI weight, don't guess it (planned about 80, measured 221).
 
-### E. Migrations on `main` but not on staging (seventeen, in order)
+### E. Migrations on `main` but not on staging (seventeen, in order; now eighteen, see the 20 Dec section)
 
-The sixteen in the section below, then **`20270101000800`** (PR 319, #315). Pushing one means pushing all, in order; the rest of the note below still applies. **The next free number is `20270101000900`.**
+The sixteen in the section below, then **`20270101000800`** (PR 319, #315). Pushing one means pushing all, in order; the rest of the note below still applies. **The next free number is now `20270101001000` (20 Dec section).**
 
-Latest function bodies: `change_rental_dates()` in `20270101000800` (md5 `7f50430062ae67e2f548cc50c284b9b2`); `cancel_rental()` and `swap_order_coupon()` in `20261227000100`. A migration that re-creates `change_rental_dates()` guards on `7f50430062ae67e2f548cc50c284b9b2`.
+Latest function bodies: `change_rental_dates()` in `20270101000800` (md5 `7f50430062ae67e2f548cc50c284b9b2`); `cancel_rental()` in `20261227000100`; `swap_order_coupon()` is now in `20270101000900` (md5 `2e5a85040cf75eee2035d33e7c92f1a4`, 20 Dec section). A migration that re-creates `change_rental_dates()` guards on `7f50430062ae67e2f548cc50c284b9b2`.
 
 ### F. `main`'s counts after PR 319 (`211e3f7`)
 
@@ -168,9 +246,9 @@ PR 311 recorded PRs 297-310 in the section below. Issue links: [#306](https://gi
 - **PR 313:** a check on a project name breaks when tests move to a renamed project; go by device. A moved test is listed by name, with attempt counts, in the merge report.
 - **PR 314:** a cut-out run where an earlier rule catches the request first proves nothing, so make each rule reachable alone (the "never beside coupon_off / kept / dropped" clause could not be cut alone). A new key's database rules must refuse what the app never sends. An addition re-priced alone must keep its kind. On `order_charges`, "status = 'open'" means live: the statuses are only open and void.
 
-### E. Migrations on `main` but not on staging (sixteen, in order; now seventeen, see the 19 Dec section)
+### E. Migrations on `main` but not on staging (sixteen, in order; now eighteen, see the 20 Dec section)
 
-The fifteen in the section below, then **`20270101000700`** (PR 314, #303). Pushing one means pushing all, in order; the rest of the note below still applies. **The next free number is now `20270101000900`; the latest body of `change_rental_dates()` is in `20270101000800` (19 Dec section).** A migration that re-creates `change_rental_dates()` checked `20270101000700`'s body md5 `39d51342e31a4171420fe12602f43dc8` (as PR 314's build reported it; to be confirmed on a stack).
+The fifteen in the section below, then **`20270101000700`** (PR 314, #303). Pushing one means pushing all, in order; the rest of the note below still applies. **The next free number is now `20270101001000`; the latest body of `change_rental_dates()` is in `20270101000800` (19 Dec section).** A migration that re-creates `change_rental_dates()` checked `20270101000700`'s body md5 `39d51342e31a4171420fe12602f43dc8` (as PR 314's build reported it; to be confirmed on a stack).
 
 ### F. `main`'s counts after PR 314 (`1d5bd1a`)
 
