@@ -28,8 +28,7 @@ import {
 } from "@/lib/today-board";
 import {
   parseIsoDate,
-  renewalsOnDashboard,
-  renewalsToShow,
+  renewalsDueNow,
   renewalWindowEnd,
 } from "@/lib/renewals";
 import {
@@ -126,13 +125,12 @@ export default async function DashboardPage({
   // shop's first reminder day until it is renewed. Expired ones go under Late.
   const bikes = new Map(
     fleet.flatMap((model) =>
-      model.units
-        .filter((unit) => renewalsOnDashboard(unit.status))
-        .map((unit) => [unit.id, unit] as const),
+      model.units.map((unit) => [unit.id, unit] as const),
     ),
   );
-  const renewalItems: DashboardItem[] = renewalsToShow(
-    renewals.filter((r) => bikes.has(r.unit_id)),
+  const renewalItems: DashboardItem[] = renewalsDueNow(
+    renewals,
+    new Map([...bikes].map(([id, unit]) => [id, unit.status] as const)),
     today,
     reminders.renewal_reminder_days,
   ).map((renewal) => ({

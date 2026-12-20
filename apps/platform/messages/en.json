@@ -256,7 +256,6 @@
     "showingFirst": "Showing the first {count}. Refine your search.",
     "searchHelp": "Type a plate, frame or engine number, or press the camera button to scan a vehicle's QR sticker.",
     "openFleet": "See the whole fleet",
-    "dueLater": "Service and renewal alerts come in a later update.",
     "scan": "Scan QR",
     "scanTitle": "Scan a vehicle's QR sticker",
     "scanHint": "Point the camera at the sticker. The vehicle opens as soon as the code is read.",
@@ -2474,7 +2473,11 @@
       "takeDeposit": "Take the deposit now ({amount})",
       "depositApart": "Asked once for this rental, never with later months.",
       "noDeposit": "No deposit is asked for.",
-      "confirm": "Pick up"
+      "confirm": "Pick up",
+      "warnings": {
+        "title": "Before handing over",
+        "renewalDuring": "{kind} expires during this rental"
+      }
     },
     "deposit": {
       "title": "Security deposit",

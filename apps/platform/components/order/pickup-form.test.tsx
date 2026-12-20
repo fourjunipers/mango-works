@@ -84,7 +84,8 @@ describe("PickUpForm › Before handing over", () => {
     const html = render([renewal("a", { expires_at: "2026-11-23" })]);
     expect(html).toContain('data-testid="handover-warnings"');
     expect(confirm(html)).not.toBe("");
-    expect(confirm(html)).not.toContain("disabled");
+    // The attribute, not the button's "disabled:" styling classes.
+    expect(confirm(html)).not.toMatch(/\sdisabled(=|\s|>)/);
   });
 
   it("shows no box when every renewal is good past the rental", () => {

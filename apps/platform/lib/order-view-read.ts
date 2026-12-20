@@ -655,6 +655,8 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       productId: r.product_id,
       productName: currentOf(r).name,
       plate: r.units[0]?.plate ?? r.units[0]?.label ?? null,
+      unitId: r.units[0]?.unit_id ?? null,
+      unitStatus: r.units[0]?.status ?? null,
       stage: r.stage,
       overdue: r.overdue,
       atRisk: r.at_risk.length > 0,

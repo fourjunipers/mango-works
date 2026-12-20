@@ -6,7 +6,7 @@ import {
   type RenewalKind,
 } from "./fleet";
 import { parseWholeInRange } from "./number-input";
-import { addCalendarDays, type CalendarDate } from "./shop-time";
+import { addCalendarDays, dateInZone, type CalendarDate } from "./shop-time";
 
 /**
  * Tax and insurance renewals (SPEC › Fleet › Tax and insurance log, Renewal
@@ -121,6 +121,88 @@ export function renewalWindowEnd(
   return reminderDays.length > 0
     ? addCalendarDays(today, Math.max(...reminderDays))
     : null;
+}
+
+/**
+ * The renewals due or expired across the fleet, as the Dashboard lists them
+ * and the Maintenance tab does too: the current record of each kind, for the
+ * vehicles still in the fleet (`statusOf`: unit id → status; a unit it does
+ * not know is left out), soonest expiry first.
+ */
+export function renewalsDueNow<T extends Renewal>(
+  renewals: readonly T[],
+  statusOf: ReadonlyMap<string, string>,
+  today: CalendarDate,
+  reminderDays: readonly number[],
+): T[] {
+  return renewalsToShow(
+    renewals.filter((r) => {
+      const status = statusOf.get(r.unit_id);
+      return status !== undefined && renewalsOnDashboard(status);
+    }),
+    today,
+    reminderDays,
+  );
+}
+
+/**
+ * A renewal to tell staff about before a vehicle is handed over. `days` is
+ * how many days ago an expired one ran out, or how many days are left (0 =
+ * today) of one that runs out during the rental.
+ */
+export type HandoverWarning = {
+  id: string;
+  kind: RenewalKind;
+  expiresAt: string;
+  state: "expired" | "during";
+  days: number;
+};
+
+/**
+ * What to say before handing a vehicle over (Mark, fleet care 3: a warning,
+ * never a block). A renewal is good through its expiry date. Of the
+ * vehicle's current record of each kind: already expired on the shop's day
+ * today, or expiring before the day the rental ends (a record good through
+ * the return day itself covers the rental). Expired ones first, then by
+ * expiry and kind. Nothing for a rental with no vehicle, or a vehicle that
+ * has left the fleet (renewalsOnDashboard).
+ */
+export function handoverWarnings(
+  rental: {
+    unitId: string | null;
+    unitStatus: string | null;
+    returnAt: string;
+  },
+  renewals: readonly Renewal[],
+  now: Date,
+  timeZone: string,
+): HandoverWarning[] {
+  if (!rental.unitId || !rental.unitStatus) return [];
+  if (!renewalsOnDashboard(rental.unitStatus)) return [];
+  const today = dateInZone(now, timeZone);
+  const lastDay = isoDate(dateInZone(new Date(rental.returnAt), timeZone));
+  const current = currentRenewals(
+    renewals.filter((r) => r.unit_id === rental.unitId),
+  ).get(rental.unitId);
+  const warnings: HandoverWarning[] = [];
+  for (const renewal of Object.values(current ?? {})) {
+    if (!renewal) continue;
+    const days = daysUntil(renewal.expires_at, today);
+    const base = {
+      id: renewal.id,
+      kind: renewal.kind,
+      expiresAt: renewal.expires_at,
+    };
+    if (days < 0) warnings.push({ ...base, state: "expired", days: -days });
+    else if (renewal.expires_at < lastDay)
+      warnings.push({ ...base, state: "during", days });
+  }
+  return warnings.sort(
+    (a, b) =>
+      Number(b.state === "expired") - Number(a.state === "expired") ||
+      a.expiresAt.localeCompare(b.expiresAt) ||
+      a.kind.localeCompare(b.kind),
+  );
 }
 
 export { isoDate };
