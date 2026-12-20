@@ -231,7 +231,9 @@ export async function otherOrders(
   return otherOrdersOf(
     await readProductOrders(
       membership.tenant.id,
-      rental.product_id,
+      // The model the card's title names: the rental's current one (issue
+      // 333, Q2), the booked one on a read without it.
+      rental.current_product_id ?? rental.product_id,
       rental.starts_at,
       rental.ends_at,
       base.orderId,

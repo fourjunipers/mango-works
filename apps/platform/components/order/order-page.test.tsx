@@ -772,3 +772,79 @@ describe("the refund that makes money owed again", () => {
     ).toBe("");
   });
 });
+
+// Issue 333, point 6 (Mark, 20 Dec 2026): a hold and a reserve both record
+// the audit action "reserve"; order_history() passes the row's `hold` on,
+// and History says "Held" for a hold. A row without the key says "Reserved".
+describe("History: a hold is told from a reserve (issue 333, point 6)", () => {
+  const line = (detail: Record<string, unknown>, locale: "en" | "th" = "en") => {
+    const html = render(
+      <HistoryCard
+        events={[{ at: "2026-11-26T03:00:00Z", event: "reserve", by: "Nok", detail }]}
+        currency="THB"
+        timeZone="UTC"
+      />,
+      locale,
+    );
+    expect(html).toContain('data-event="reserve"');
+    return text(part(html, "history"));
+  };
+  it("a reserve event with hold true says Held, in English and Thai", () => {
+    expect(line({ hold: true, channel: "walk_in" })).toContain("Held");
+    expect(line({ hold: true, channel: "walk_in" })).not.toContain("Reserved");
+    expect(line({ hold: true }, "th")).toContain(th.OrderActions.history.event.hold);
+    expect(en.OrderActions.history.event.hold).toBe("Held");
+  });
+  it("hold false, and a row without the key, say Reserved as before", () => {
+    for (const detail of [{ hold: false }, { channel: "walk_in" }, {}, { hold: "true" }]) {
+      expect(line(detail), JSON.stringify(detail)).toContain("Reserved");
+      expect(line(detail), JSON.stringify(detail)).not.toContain("Held");
+      expect(line(detail, "th")).toContain(th.OrderActions.history.event.reserve);
+    }
+  });
+});
+
+// Issue 333, point 3: the cards show what the mapper names (the current
+// model on the line and in the deposit box), and the old bike's period
+// line keeps its own name beside it.
+describe("the cards after a swap to another model (issue 333, point 3)", () => {
+  it("the line's heading and the deposit box name the current model; the old bike's line names the booked one", () => {
+    const first = reservedOrder.rentals[0];
+    const swapped: OrderView = {
+      ...reservedOrder,
+      rentals: [
+        {
+          ...first,
+          productName: "PCX 160",
+          lines: first.lines.map((l, i) =>
+            i === 0 && l.kind === "period"
+              ? { ...l, otherVehicle: { productName: "Click 160", plate: null } }
+              : l,
+          ),
+        },
+        ...reservedOrder.rentals.slice(1),
+      ],
+      deposits: reservedOrder.deposits.map((d, i) =>
+        i === 0 ? { ...d, productName: "PCX 160" } : d,
+      ),
+    };
+    expect(first.lines[0].kind).toBe("period");
+    expect(swapped.deposits.length).toBeGreaterThan(0);
+    const lines = text(render(<OrderLines order={swapped} />));
+    expect(lines).toContain("PCX 160");
+    expect(lines).toContain("· Click 160");
+    expect(lines).not.toContain(first.productName);
+    const box = text(
+      render(
+        <DepositCard
+          deposits={swapped.deposits}
+          currency={swapped.currency}
+          timeZone={swapped.timeZone}
+        />,
+      ),
+    );
+    expect(box).toContain("PCX 160");
+    // text() turns the no-break space of the money format into a plain one.
+    expect(box).toContain(text(fmt(swapped).money(swapped.deposits[0].amount)));
+  });
+});

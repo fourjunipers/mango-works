@@ -2531,6 +2531,7 @@
       "event": {
         "draft": "Saved as draft",
         "reserve": "Reserved",
+        "hold": "Held",
         "add": "Added to the order",
         "confirm": "Hold confirmed",
         "save": "Order saved",
