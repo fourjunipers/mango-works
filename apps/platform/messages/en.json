@@ -2124,6 +2124,7 @@
     "chargeName": {
       "booking": "Booking",
       "month": "Month {n}",
+      "period": "Rental period",
       "swap": "Swap {date}",
       "extension": "Extension",
       "addition": "Added",
@@ -2694,6 +2695,7 @@
       "unused": "Unused part of the old vehicle",
       "total": "Swap charge",
       "laterMonths": "{count, plural, one {The later month, priced again} other {The # later months, priced again}}",
+      "laterPeriods": "{count, plural, one {The later period, priced again} other {The # later periods, priced again}}",
       "grandTotal": "Total",
       "depositHigher": "The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here.",
       "depositLower": "The new vehicle's deposit is {amount} lower. Nothing is moved.",

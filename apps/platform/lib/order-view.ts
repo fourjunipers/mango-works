@@ -123,6 +123,7 @@ export type ChargeName =
   | { kind: "swap"; at: string }
   | {
       kind:
+        | "period"
         | "extension"
         | "addition"
         | "early_return"
