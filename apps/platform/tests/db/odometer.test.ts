@@ -18,6 +18,8 @@
  * Its own shop, its own vehicles. The one booking it makes is on fixed days
  * in 2036 (day 0 to 1).
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   closedGate,
@@ -1243,6 +1245,111 @@ describe("locks and the clock", () => {
       current: 15,
     });
     expect(await current(unit)).toBe(15);
+  });
+});
+
+describe("the back-fill", () => {
+  /**
+   * The migration's own back-fill block, read from its file and run again
+   * in a transaction that first empties the log and is rolled back at the
+   * end: what a database with vehicles and no readings gets.
+   */
+  it("one first reading per vehicle at its value, dated from its last audited odometer change with who made it, else from when it was added; gear none; no unit row written", async () => {
+    const untouched = await addUnit();
+    const changed = await addUnit({ current_odometer_km: 100 });
+    await saved(shop.members.mechanic.db, changed, 700);
+    await saved(shop.members.staff.db, changed, 650, { confirm: true });
+    const sold = await addUnit({ current_odometer_km: 4321.5 });
+    const gone = await shop.members.owner.db
+      .from("units")
+      .update({ status: "sold" })
+      .eq("id", sold)
+      .select("id");
+    expect(gone.error).toBeNull();
+
+    const migration = readFileSync(
+      fileURLToPath(
+        new URL(
+          "../../../../supabase/migrations/20270101001100_platform_odometer_log.sql",
+          import.meta.url,
+        ),
+      ),
+      "utf8",
+    );
+    const block = /do \$backfill\$[\s\S]*?\$backfill\$;/.exec(migration);
+    expect(block).not.toBeNull();
+
+    const { out, failed } = sql(`
+      begin;
+      delete from platform.odometer_readings;
+      ${block![0]}
+      select json_agg(json_build_object(
+          'unit', r.unit_id, 'km', r.km, 'source', r.source,
+          'by', r.recorded_by, 'correction', r.is_correction,
+          'at_created', r.at = u.created_at,
+          'at_audit', r.at = (
+            select e.at from platform.audit_events e
+            where e.entity = 'units' and e.entity_id = u.id::text
+              and e.action = 'update' and e.after ? 'current_odometer_km'
+            order by e.id desc limit 1))
+          order by r.seq)
+      from platform.odometer_readings r
+      join platform.units u on u.id = r.unit_id
+      where r.unit_id in ('${untouched}', '${changed}', '${sold}');
+      select count(*) filter (where u.product_type = 'vehicle')
+        || ' ' || (select count(*) from platform.odometer_readings)
+        || ' ' || (select count(*) from platform.odometer_readings r
+                   join platform.units g on g.id = r.unit_id
+                   where g.product_type <> 'vehicle')
+        || ' ' || (select count(*) from platform.odometer_readings r
+                   join platform.units v on v.id = r.unit_id
+                   where r.source <> 'first' or r.km <> v.current_odometer_km)
+      from platform.units u;
+      rollback;
+    `);
+    expect(failed).toBe("");
+    const printed = out
+      .split("\n")
+      .filter((l) => !/^(BEGIN|ROLLBACK|DO|DELETE \d+)$/.test(l));
+    const rows = JSON.parse(printed[0]!) as Record<string, unknown>[];
+    const of = (unit: string) => rows.filter((r) => r.unit === unit);
+    expect(of(untouched)).toEqual([
+      {
+        unit: untouched,
+        km: 0,
+        source: "first",
+        by: null,
+        correction: false,
+        at_created: true,
+        at_audit: null,
+      },
+    ]);
+    expect(of(changed)).toEqual([
+      {
+        unit: changed,
+        km: 650,
+        source: "first",
+        by: shop.members.staff.id,
+        correction: false,
+        at_created: false,
+        at_audit: true,
+      },
+    ]);
+    expect(of(sold)).toMatchObject([
+      { km: 4321.5, source: "first", by: null, at_created: true },
+    ]);
+    // Every vehicle in the database has its one reading, gear has none, and
+    // each equals its unit's value.
+    const [vehicles, written, gear, wrong] = printed[1]!.split(" ").map(Number);
+    expect(written).toBe(vehicles);
+    expect(gear).toBe(0);
+    expect(wrong).toBe(0);
+    // Rolled back: the log is as it was.
+    expect(await log(changed)).toEqual([
+      "100 first",
+      "700 manual superseded",
+      "650 manual correction",
+    ]);
   });
 });
 

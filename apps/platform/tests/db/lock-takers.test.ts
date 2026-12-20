@@ -77,6 +77,8 @@ const REVIEWED: Record<string, string> = {
 
   // ---- Units, products, the sweep (Phase 2, Phase 3 stage 1).
   "platform.move_unit": `${ROOT}: one unit per transaction, the marker (stage 1).`,
+  "platform_private.write_odometer":
+    "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, later pick_up and return_rental). Root CLAUDE.md, the odometer.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
   "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement.`,
   "platform_private.units_busy_on_delete":

@@ -165,20 +165,42 @@ describe("role limits", () => {
     for (const role of ["staff", "mechanic"] as const) {
       const db = shop.members[role].db;
       const id = await addUnit();
+      // The odometer goes through record_odometer(), the status directly.
+      const reading = (km: number, confirm?: boolean) =>
+        db.rpc("record_odometer", {
+          p_tenant_id: shop.id,
+          p_unit_id: id,
+          p_km: km,
+          ...(confirm ? { p_confirm_lower: true } : {}),
+        });
+      expect((await reading(1200.5)).data, role).toMatchObject({
+        ok: true,
+        current: 1200.5,
+      });
       const up = await db
         .from("units")
-        .update({ current_odometer_km: 1200.5, status: "maintenance" })
+        .update({ status: "maintenance" })
         .eq("id", id)
         .select("current_odometer_km, status");
       expect(up.data, role).toEqual([
         { current_odometer_km: 1200.5, status: "maintenance" },
       ]);
-      const down = await db
-        .from("units")
-        .update({ current_odometer_km: 900 })
-        .eq("id", id);
-      // A lower reading is allowed (owner, 11 Nov 2026); the app asks first.
+      // A lower reading is allowed (owner, 11 Nov 2026) once it is
+      // confirmed: the app asks first, and the database asks too.
+      expect((await reading(900)).data, role).toEqual({
+        ok: false,
+        reason: "lower_reading",
+        current: 1200.5,
+      });
+      const down = await reading(900, true);
       expect(down.error, role).toBeNull();
+      expect(down.data, role).toMatchObject({ ok: true, current: 900 });
+      // The column itself has one writer.
+      const direct = await db
+        .from("units")
+        .update({ current_odometer_km: 950 })
+        .eq("id", id);
+      expect(direct.error?.message, role).toBe("use_record_odometer");
       const plate = await db
         .from("units")
         .update({ plate: "HACKED" })
@@ -194,22 +216,32 @@ describe("role limits", () => {
 
   it("a manager can correct the odometer down too; a driver changes nothing", async () => {
     const id = await addUnit();
-    await service
-      .from("units")
-      .update({ current_odometer_km: 500 })
-      .eq("id", id);
-    const driver = await shop.members.driver.db
+    const reading = { p_tenant_id: shop.id, p_unit_id: id };
+    // Set up by the server, through record_odometer() (granted to it).
+    const set = await service.rpc("record_odometer", { ...reading, p_km: 500 });
+    expect(set.data).toMatchObject({ ok: true, current: 500 });
+    const driver = await shop.members.driver.db.rpc("record_odometer", {
+      ...reading,
+      p_km: 600,
+    });
+    expect(driver.data).toEqual({ ok: false, reason: "not_allowed" });
+    const direct = await shop.members.driver.db
       .from("units")
       .update({ current_odometer_km: 600 })
       .eq("id", id)
       .select("id");
-    expect(driver.data ?? []).toEqual([]);
-    const manager = await shop.members.manager.db
+    expect(direct.data ?? []).toEqual([]);
+    const manager = await shop.members.manager.db.rpc("record_odometer", {
+      ...reading,
+      p_km: 400,
+      p_confirm_lower: true,
+    });
+    expect(manager.data).toMatchObject({ ok: true, current: 400 });
+    const { data: after } = await service
       .from("units")
-      .update({ current_odometer_km: 400 })
-      .eq("id", id)
-      .select("current_odometer_km");
-    expect(manager.data).toEqual([{ current_odometer_km: 400 }]);
+      .select("current_odometer_km")
+      .eq("id", id);
+    expect(after).toEqual([{ current_odometer_km: 400 }]);
   });
 
   it("mechanics and staff add and end downtime; drivers can't; nobody adds an allocation by hand", async () => {
@@ -1308,7 +1340,7 @@ describe("audit trail", () => {
     const id = await addUnit();
     await shop.members.mechanic.db
       .from("units")
-      .update({ current_odometer_km: 321, status: "maintenance" })
+      .update({ status: "maintenance" })
       .eq("id", id);
     const { data } = await shop.members.owner.db
       .from("audit_events")
@@ -1325,8 +1357,8 @@ describe("audit trail", () => {
     expect(data![1]).toEqual({
       action: "update",
       actor: shop.members.mechanic.id,
-      before: { current_odometer_km: 0, status: "active" },
-      after: { current_odometer_km: 321, status: "maintenance" },
+      before: { status: "active" },
+      after: { status: "maintenance" },
     });
   });
 
@@ -1400,16 +1432,24 @@ describe("follow-ups (11 Nov 2026): removed fields, year bands, renewals, remind
 
   it("a lowered odometer is saved for staff and mechanics, and the audit log says who did it", async () => {
     const id = await addUnit();
-    await service
-      .from("units")
-      .update({ current_odometer_km: 5000 })
-      .eq("id", id);
-    const lowered = await shop.members.staff.db
-      .from("units")
-      .update({ current_odometer_km: 4200 })
-      .eq("id", id)
-      .select("current_odometer_km");
-    expect(lowered.data).toEqual([{ current_odometer_km: 4200 }]);
+    // Set up by the server, through record_odometer() (granted to it).
+    const set = await service.rpc("record_odometer", {
+      p_tenant_id: shop.id,
+      p_unit_id: id,
+      p_km: 5000,
+    });
+    expect(set.data).toMatchObject({ ok: true, current: 5000 });
+    const lowered = await shop.members.staff.db.rpc("record_odometer", {
+      p_tenant_id: shop.id,
+      p_unit_id: id,
+      p_km: 4200,
+      p_confirm_lower: true,
+    });
+    expect(lowered.data).toMatchObject({
+      ok: true,
+      current: 4200,
+      correction: true,
+    });
     const { data } = await shop.members.owner.db
       .from("audit_events")
       .select("action, actor, before, after")

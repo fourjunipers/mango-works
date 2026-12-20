@@ -4404,6 +4404,16 @@ describe("moving a unit that has bookings: the bookings move with it", () => {
       notes: "Moved",
       current_odometer_km: 1234.5,
     });
+    // The odometer went through the readings log.
+    const { data: logged } = await service
+      .from("odometer_readings")
+      .select("km, source")
+      .eq("unit_id", unit)
+      .order("seq");
+    expect(logged).toEqual([
+      { km: 0, source: "first" },
+      { km: 1234.5, source: "manual" },
+    ]);
     expect(await held(b.id)).toBe("reserved | allocation");
 
     // Only the form's own fields: anything else is not this function's.

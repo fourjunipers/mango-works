@@ -546,6 +546,14 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     dedupe_key: "forged",
     payload: {},
   }),
+  // The fixture row is the first reading the unit's insert wrote.
+  odometer_readings: (t) => ({
+    tenant_id: t.id,
+    unit_id: t.unitId,
+    km: 1,
+    source: "manual",
+    at: "2026-01-01T03:00:00Z",
+  }),
   stock_movements: (t) => ({
     tenant_id: t.id,
     product_id: t.itemId,
@@ -720,6 +728,7 @@ const changes: Record<string, Row> = {
   unit_renewals: { provider: "Hijacked" },
   unit_renewal_costs: { cost: 999 },
   notification_outbox: { status: "cancelled" },
+  odometer_readings: { note: "Hijacked" },
   stock_movements: { note: "Hijacked" },
   product_listings: { lead_time_hours: 99 },
   reservations: { state: "cancelled" },
@@ -802,6 +811,7 @@ describe("every tenant table", () => {
       "locations",
       "memberships",
       "notification_outbox",
+      "odometer_readings",
       "order_charges",
       "order_counters",
       "order_lines",
