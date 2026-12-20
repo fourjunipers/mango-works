@@ -1671,14 +1671,16 @@ describe("the reads after a swap re-issues a long rental's later months (PR 102)
         (l) =>
           `${l.period?.n ?? "-"} ${l.void ? "void" : "live"} ${l.otherVehicle ? "other" : "own"}`,
       );
+    // The mark is on the old bike's lines since issue 333 (Mark, 20 Dec
+    // 2026): the rental is named by its current bike, the new one.
     expect(periods.sort()).toEqual(
       [
-        "1 live own",
-        "2 void own",
-        "3 void own",
-        "2 live other",
-        "3 live other",
-        "- live other",
+        "1 live other",
+        "2 void other",
+        "3 void other",
+        "2 live own",
+        "3 live own",
+        "- live own",
       ].sort(),
     );
     // Totals leave the voided months out; the plate is the new bike's.

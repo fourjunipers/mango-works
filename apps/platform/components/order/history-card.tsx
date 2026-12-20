@@ -140,8 +140,14 @@ export function HistoryCard({
                             t("priceChangeKept", {
                               percent: f.percent(e.detail.percent_bp),
                             })
-                          : isEvent(e.event)
-                            ? t(`event.${e.event}`)
+                          : e.event === "reserve" && e.detail.hold === true
+                            ? // A hold records the action "reserve" too
+                              // (issue 333, point 6): order_history()
+                              // passes its "hold" on. A row without the
+                              // key says "Reserved".
+                              t("event.hold")
+                            : isEvent(e.event)
+                              ? t(`event.${e.event}`)
                             : e.event}
                   {amount !== null && ` · ${f.money(amount)}`}
                   {reason && (

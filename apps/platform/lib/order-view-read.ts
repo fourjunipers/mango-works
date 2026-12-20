@@ -114,6 +114,14 @@ export type OrderViewRead = {
     parent_rental_id: string | null;
     product_id: string;
     product_name: string;
+    /**
+     * The rental's product now (issue 333, point 3): the bike a swap, or a
+     * unit moved to another model, left it on. product_id and product_name
+     * stay as booked. Absent on an order view from before migration
+     * 20270101001000: the booked product then (currentOf()).
+     */
+    current_product_id?: string | null;
+    current_product_name?: string | null;
     product_type: string;
     status: string;
     stage: RentalStage;
@@ -278,6 +286,21 @@ function daysOfRental(
  * (platform_private.is_flag_only_charge()); this keeps the page from ever
  * showing one whatever the read holds.
  */
+/**
+ * The model the screen names wherever it means the bike (issue 333, point 3;
+ * Mark, 20 Dec 2026): the rental's current product, the booked one when the
+ * read gives none. Charges, lines and snapshots keep the booked names.
+ */
+function currentOf(r: OrderViewRead["rentals"][number]): {
+  id: string;
+  name: string;
+} {
+  return {
+    id: r.current_product_id ?? r.product_id,
+    name: r.current_product_name ?? r.product_name,
+  };
+}
+
 function withoutFlagCharges(read: OrderViewRead): OrderViewRead {
   const hidden = new Set(
     read.charges.filter((c) => c.kind === "difference" && Number(c.total) === 0).map((c) => c.id),
@@ -409,7 +432,9 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       l.kind === "period" &&
       rental &&
       l.product_id &&
-      l.product_id !== rental.product_id
+      // Against the rental's current bike (issue 333, Q1): after a swap the
+      // old bike's lines are the ones marked, with their own model.
+      l.product_id !== currentOf(rental).id
         ? { productName: l.product_name ?? "", plate: null }
         : null;
     return {
@@ -533,7 +558,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     return {
       id: r.id,
       productId: r.product_id,
-      productName: r.product_name,
+      productName: currentOf(r).name,
       plate: r.units[0]?.plate ?? r.units[0]?.label ?? null,
       stage: r.stage,
       overdue: r.overdue,
@@ -623,7 +648,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       const r = rentalOf(d.rental_id);
       return {
         rentalId: r.id,
-        productName: r.product_name,
+        productName: currentOf(r).name,
         plate: r.units[0]?.plate ?? null,
         rentalStage: r.stage,
         amount: d.amount,
@@ -640,7 +665,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     host
       ? {
           rentalId: host.id,
-          productName: host.product_name,
+          productName: currentOf(host).name,
           plate: null,
           rentalStage: host.stage,
           amount,
@@ -702,7 +727,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
 
   // Actions (§9 "actions by status", §9.2 answer 10).
   const name = (r: (typeof top)[number] | undefined) =>
-    vehicles.length > 1 && r ? r.product_name : null;
+    vehicles.length > 1 && r ? currentOf(r).name : null;
   let main: MainAction | null = null;
   const reserved = live.find((r) => r.stage === "reserved");
   const out = live.find((r) => r.stage === "out");
