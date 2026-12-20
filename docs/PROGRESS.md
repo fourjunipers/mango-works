@@ -25,8 +25,87 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, fixed by PR 312: [#306](https://github.com/fourjunipers/mango-works/issues/306), `e2e/late-dialog.spec.ts:142`, "Say why the return is dated before now."** (17 Dec, run 50087724416, Playwright [1/2], `phone-shop-settings`; the retry passed). Cause: `wall(0)` floored to the half hour, so in the first 2 minutes the page's clock and the database's disagreed about "before now". "Late again" is now `wall(-30)`. Closed.
 - **Explained, fixed by PR 307: [#305](https://github.com/fourjunipers/mango-works/issues/305) (a), `e2e/swap-later-months.spec.ts` teardown** (`unit_has_future_blocks`): `return_rental()` ends a block no earlier than its start + 1 second. #305 (b) and (c) stay open.
 - **Explained, fixed by PR 310: [#308](https://github.com/fourjunipers/mango-works/issues/308) (a), D3/D4 of `charge-rules-guards.test.ts`** threw inside Bangkok's midnight window (17:00-17:02 UTC); they now wait it out. Closed.
+- **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Test-only fix still to do. Open with #336.
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+
+## 20 Dec 2026 (evening): PRs 332, 334, 335, staging push, speed measurement, fleet care plan
+
+Issue links: [#333](https://github.com/fourjunipers/mango-works/issues/333) (open for point 1 only), [#336](https://github.com/fourjunipers/mango-works/issues/336) (follow-ups from PRs 334-335), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan), [#253](https://github.com/fourjunipers/mango-works/issues/253) (open), [#331](https://github.com/fourjunipers/mango-works/issues/331).
+
+### A. Merged, in merge order
+
+- **PR 332** `eb6b09acd75c7279870772a00f95f01a1a86dea3`: PROGRESS for PRs 325-330. Docs only.
+- **[#253](https://github.com/fourjunipers/mango-works/issues/253) (c): no code change.** Found already fixed on `main` by PR 255 (`09ab42a`; `returnLateOverride()`, `returnWaiver()`, `order-change-rules.ts`) and tightened by "PR 258" (not found as a PR: #258 is a closed issue, "PR 255 follow-ups"). Pinned in `apps/platform/app/[tenant]/orders/[id]/change-actions.test.ts` (about lines 1167-1321). One comment on #253; the issue stays open.
+- **PR 334** `42ccd816dcb4beed94987ea597b12ad3978e6867`: [#333](https://github.com/fourjunipers/mango-works/issues/333) points 2, 4, 5. No migration.
+  - "Month n" only for a charge of a long vehicle rental (`isLongSpan()`, shared from `packages/core` `booked-charges.ts`) that has a period charge, judged by each charge's own rental. Any other period charge is "Rental period". The deposit's "taken once" note follows the same rule.
+  - The Swap dialog says "later period(s)" on a rental that isn't long (wording only; the count sent is unchanged).
+  - The line's day count uses a period line only when it covers the whole rental, else the booked span as pricing counts it (no grace; a return never moves the booked end).
+  - The customer card's earlier orders leave out this order.
+  - Three existing tests got rental dates matching their own charges (Mark approved by name; expectations unchanged).
+  - Known: `order-change-rules.ts:90` keeps its own copy of the long-rental rule (#336 d).
+- **PR 335** `3503c959e92ef919eaae1bab87340508effc427c`: #333 points 3, 6. Migration `20270101001000_platform_order_display_names`.
+  - `order_view()` gives each rental `current_product_id` and `current_product_name`: named only when every chosen reservation agrees (the live ones, else the returned unswapped ones); otherwise the booked product.
+  - The order page names the current model on the line, the deposit box, dialog titles and "Pick up {name}". Charges and lines keep the booked names; the deposit asked is unchanged. The "other vehicle" mark is judged against the current bike; the other-orders hover card lists the current model's orders.
+  - History says "Held" for a hold (`order_history()` passes a reserve event's hold as recorded; rows without the key say "Reserved").
+  - `order_view()` now sets `lock_timeout` 6s.
+  - Independent Fable review: FIX (a test pinned "this migration is last"; hardening for a gear rental with one unit moved), then MERGE.
+  - One approved existing-test change: `order-reads.test.ts` "order_view: voided months and their re-issues keep their numbers, the swap's period has none; timeline: both bikes".
+  - Known gap: `otherOrders()` has no test (#336 c).
+
+### B. Staging push (20 Dec, night; as the push chat recorded)
+
+- Pushed `20270101001000_platform_order_display_names` with `supabase db push --db-url`, after a dry run that listed exactly that one. **Staging records 113 migrations. No migration is missing from staging.** Live untouched.
+- Standard check: **337 functions** (both re-created, none added), **aggregate `f8ffbd6ef7b4ef55f796f3587a9b9c6c`** (before: `434f228cced6fc3af12183050c740aa2`). md5 `order_view()` `10e2f113c8137c711e63408ee3510867`, `order_history()` `1475c224d7116175a84be0e6f2ce0947`; both with `search_path=""` and `lock_timeout=6s`. Not compared with a local new stack.
+- **The next free migration number is `20270101001100`.**
+
+### C. Speed (issue #333 point 1; measured by the coordinator in Chrome on `main--`, 20 Dec about 22:00, warm functions)
+
+| Page | Time |
+| --- | --- |
+| Static asset | 0.2-0.4 s |
+| Orders list | 1.7-2.2 s |
+| An order page | 2.9-3.8 s (first byte 0.9-1.9 s) |
+| The order page's RSC payload (151 KB) | 2.6-2.7 s; 4.8 s on the first try |
+
+- Netlify Functions run in IAD (N. Virginia, US East); staging's database is in ap-southeast-1 (Singapore). Each database round trip crosses the Pacific (about 0.2 s). An order page makes about 10 sequential reads; an action about 20 plus two page renders (the action's own response and `router.refresh()`), which gives the 5-10 s staff saw.
+- **Decision (Mark, 20 Dec): stay off Netlify Pro for now** (nobody uses the site enough to notice). The functions region moves to Singapore in go-live preparation, as already planned.
+- **Parked code fixes:** render the page once per action (drop `router.refresh()` where the action's response carries the page); run the order page's reads in parallel.
+
+### D. Issues
+
+- **#333** stays open for point 1 only.
+- **#336** "Follow-ups from PRs 334-335": (a) `order-edits-races` "against the hold sweep at the expiry instant" can fail on the Supabase stack when pg_cron's minute sweep lands between `runOut()` and the baseline History read (seen on PR 335's first run, RLS [3/7]; test-only fix; **explained**, see Unexplained test failures); (b) `overlapFor()` asked with the booked product after `move_unit()`, being fixed; (c) `otherOrders()` untested; (d) `order-change-rules.ts:90`.
+- **#337** "Fleet care (Free tier): plan", with Mark's decisions Q1-Q6:
+  - Q1: warnings only at pickup (the block, the override and the "Service due" tag are parked for a later tier).
+  - Q2: starting a job doesn't set Maintenance (the job's hold blocks the vehicle; the status stays manual).
+  - Q3: average km per day is parked.
+  - Q4: standard cost per task is parked with profit per vehicle (Free stores only typed parts and labour).
+  - Q5: editing a renewal: whoever may record one (all but drivers); its cost, owner and manager only; delete stays owner and manager.
+  - Q6: a garage paid from the drawer is not linked to the cash close for now.
+  - Separately: "Staff can enter and see job costs" sits under Settings > Fleet care.
+
+### E. In progress (not merged)
+
+- Fleet care PR 1 (odometer log; STEP 1 plan under an independent Fable plan check), PR 2 (`serviceState()` in `packages/core`), PR 3 (renewal warnings at pickup, Maintenance due list, notes in search).
+- "MW Refusal Booking Name" (#336 b and [#331](https://github.com/fourjunipers/mango-works/issues/331) a): the Cancel rental dialog stops asking for a reason and "Cancelled by" it never saved, and "What happened" comes off both cancel dialogs.
+
+### F. Lessons, 20 Dec (evening)
+
+- **PR 334:** a pin built on an assumed rule (grace on a booked span) must be checked against the function before it is sent. The line's day count follows pricing's own count.
+- **PR 335:** a test must not pin "this migration is the last file" (it trips the next migration PR). Pin "no later migration re-creates these functions" instead.
+- **Staging checks:** the read-only option passed at connection does not take through Supabase's shared pooler. Run `set default_transaction_read_only = on;` as a statement and check that `show` returns `on` before any query.
+
+### G. `main`'s counts after PR 335 (`3503c95`; confirmed on its run; docs-only PRs change none)
+
+- New-stack database tests: 110 files, 3222 passed / 12 skipped (10 of 10 shards). RLS: 110 files, 3216 / 18 (7 of 7). Playwright: 312 / 26 / 0 flaky.
+- Sign-in on both built apps: 8 + 8. Both apps built against the new stack: 28 (15 + 13). Key set: 8.
+- Unit: platform 112 files 1759; `@mango/db` 62 files 1694; core 31 files 1081; booking 8 files 127; marketplace 45 files 524. Marketplace database tests: 11 files 218 (Supabase) and 206 / 12 (new stack). `test:stack` 16 files 267. Migration runner 62.
+- Slowest shards on PR 335's run: new stack 8m05s, RLS 8m20s, Playwright 8m48s.
+
+### H. Before a "publish"
+
+Unchanged: everything in the notes below still applies, including the read-only count of orders holding more than one `booking` charge on live (#320 item 7).
 
 ## 20 Dec 2026 (afternoon): PRs 325-330, staging push, staff pilot
 
