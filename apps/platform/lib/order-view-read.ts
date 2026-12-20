@@ -33,6 +33,7 @@
 import { isLate } from "./order-change-rules";
 import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
+import { isLongSpan } from "@mango/core/booked-charges";
 import { rentalDays } from "@mango/core/rental-days";
 import type {
   ChargeKind,
@@ -252,16 +253,62 @@ export function displayStatus(status: string, state: string): OrderStatus {
 }
 
 /**
- * Rental days as priced: the period line's own count of days, else the
- * rental's days by the order's charge rules (charge-rules-plan §2.2).
+ * A vehicle rental that pricing splits into months: longer than
+ * LONG_RENTAL_DAYS by the order's charge rules, by pricing's own rule
+ * (isLongSpan(), packages/core). Its order's charges are named "Month n";
+ * the Swap dialog says "later months" for it (issue 333).
+ */
+export function isLongRental(
+  r: Pick<OrderViewRead["rentals"][number], "product_type" | "starts_at" | "ends_at">,
+  order: Pick<OrderViewRead["order"], "time_zone" | "charge_rules">,
+): boolean {
+  const start = new Date(r.starts_at);
+  const end = new Date(r.ends_at);
+  return (
+    r.product_type === "vehicle" &&
+    start.getTime() < end.getTime() &&
+    isLongSpan({
+      start,
+      end,
+      timeZone: order.time_zone ?? "UTC",
+      rules: rulesFromStored(order.charge_rules),
+    })
+  );
+}
+
+/**
+ * The Swap dialog's words for the later charges a swap prices again (issue
+ * 333): "later months" on a long rental, "later periods" on any other (an
+ * Extend's period after the day booked). Only the words: the count sent
+ * and checked is the preview's laterMonths, whatever it is called.
+ */
+export function swapLaterKey(
+  r: Pick<OrderViewRead["rentals"][number], "product_type" | "starts_at" | "ends_at"> | undefined,
+  order: Pick<OrderViewRead["order"], "time_zone" | "charge_rules">,
+): "swap.laterMonths" | "swap.laterPeriods" {
+  return r && isLongRental(r, order) ? "swap.laterMonths" : "swap.laterPeriods";
+}
+
+/**
+ * Rental days as priced: the count of a period line that spans the whole
+ * rental (its period starts and ends with the rental), else the rental's
+ * days by the order's charge rules (charge-rules-plan §2.2). A line over
+ * part of it (the first day before an Extend, a paid line kept after a
+ * shortening) counts only its own part (issue 333).
  */
 function daysOfRental(
   r: OrderViewRead["rentals"][number],
   lines: OrderViewRead["lines"],
   order: OrderViewRead["order"],
 ): number {
+  const at = (iso: string | null) => (iso === null ? NaN : Date.parse(iso));
   const period = lines.find(
-    (l) => l.rental_id === r.id && l.kind === "period" && !l.void,
+    (l) =>
+      l.rental_id === r.id &&
+      l.kind === "period" &&
+      !l.void &&
+      at(l.period_start) === at(r.starts_at) &&
+      at(l.period_end) === at(r.ends_at),
   );
   if (period?.periods?.unit === "day" && period.periods.count)
     return period.periods.count;
@@ -275,6 +322,26 @@ function daysOfRental(
       rules: rulesFromStored(order.charge_rules),
     }),
   );
+}
+
+/**
+ * The customer's orders before this one (issue 333): completed_rentals()
+ * counts their non-canceled orders with a returned booked vehicle rental,
+ * this one included once it has one, so this one is taken off by the same
+ * test. Never below 0. completed_rentals() itself is untouched: the
+ * returning-customer discount reads it.
+ */
+function earlierOrders(read: OrderViewRead): number {
+  const n = read.customer?.completed_rentals ?? 0;
+  const counted =
+    read.order.status !== "canceled" &&
+    read.rentals.some(
+      (r) =>
+        r.status === "booked" &&
+        r.product_type === "vehicle" &&
+        r.returned_at !== null,
+    );
+  return Math.max(0, counted ? n - 1 : n);
 }
 
 // ------------------------------------------------------------ the mapping
@@ -331,12 +398,45 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
 
   // Charges: names, in due order.
   const moneyOf = new Map(read.money.charges.map((m) => [m.charge_id, m]));
-  const monthly = read.charges.some((c) => c.kind === "period");
+  // Each charge is judged by its own rental (issue 333, Mark, 20 Dec 2026):
+  // a booking, period or extension charge is a month only when the rental
+  // its period lines name is a long vehicle rental (pricing's own rule,
+  // isLongRental()) with at least one period charge. A flat-priced long
+  // rental (no period charge) keeps "Booking"; a period charge of any other
+  // rental (a swap re-issuing an extension) is a "Rental period". A charge
+  // with no period line is a month when the order has a monthly rental.
+  const periodLinesOf = (chargeId: string) =>
+    read.lines.filter(
+      (l) => l.charge_id === chargeId && l.kind === "period" && l.rental_id,
+    );
+  const monthlyRentals = new Set(
+    vehicles
+      .filter(
+        (r) =>
+          isLongRental(r, o) &&
+          read.charges.some((c) => {
+            if (c.kind !== "period") return false;
+            // A period charge the read gives no period line for counts for
+            // every long rental, as its months are numbered among them all.
+            const own = periodLinesOf(c.id);
+            return own.length === 0 || own.some((l) => topOf(l.rental_id) === r.id);
+          }),
+      )
+      .map((r) => r.id),
+  );
+  // The rental a month charge is numbered by: the first of its period lines
+  // on a monthly rental.
+  const rentalOfCharge = new Map<string, string>();
+  for (const c of read.charges) {
+    const l = periodLinesOf(c.id).find((x) => monthlyRentals.has(topOf(x.rental_id) ?? ""));
+    if (l?.rental_id) rentalOfCharge.set(c.id, l.rental_id);
+  }
   // A long rental's months, numbered by their distinct due dates: a month
   // voided and issued again (a swap's re-priced months) keeps its number.
   const isMonth = (c: OrderViewRead["charges"][number]) =>
-    monthly &&
-    (c.kind === "booking" || c.kind === "period" || c.kind === "extension");
+    (c.kind === "booking" || c.kind === "period" || c.kind === "extension") &&
+    (rentalOfCharge.has(c.id) ||
+      (periodLinesOf(c.id).length === 0 && monthlyRentals.size > 0));
   // Each long rental's months run from its own pickup (PR 102), so a month
   // is numbered among the month charges of the rental its period lines
   // name (the first, for a charge over several rentals that start
@@ -345,10 +445,6 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const dueOf = (c: OrderViewRead["charges"][number]) =>
     Date.parse(c.due_at ?? c.created_at);
   const monthCharges = read.charges.filter(isMonth);
-  const rentalOfCharge = new Map<string, string>();
-  for (const l of read.lines)
-    if (l.kind === "period" && l.rental_id && !rentalOfCharge.has(l.charge_id))
-      rentalOfCharge.set(l.charge_id, l.rental_id);
   const ranked = (charges: typeof monthCharges) =>
     [...new Set(charges.map(dueOf))].sort((a, b) => a - b);
   const allDues = ranked(monthCharges);
@@ -375,8 +471,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     if (monthOf.has(c.id)) name = { kind: "month", n: monthOf.get(c.id)! };
     else if (c.kind === "booking") name = { kind: "booking" };
     else if (c.kind === "swap") name = { kind: "swap", at: c.priced_at };
-    // A period charge is always a month (isMonth above); never reached.
-    else if (c.kind === "period") name = { kind: "month", n: 0 };
+    else if (c.kind === "period") name = { kind: "period" };
     else name = { kind: c.kind };
     const m = moneyOf.get(c.id);
     const dueAt = c.due_at ?? c.created_at;
@@ -685,7 +780,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     events: own,
     topUp: null,
     toHandBack: 0,
-    longRental: monthly,
+    longRental: monthlyRentals.size > 0,
   });
   let deposits: DepositView[];
   if (asked.length === 0)
@@ -820,7 +915,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       phone: read.customer.phone,
       email: read.customer.email,
       countryCode: read.customer.nationality,
-      earlierOrders: read.customer.completed_rentals,
+      earlierOrders: earlierOrders(read),
       note: read.customer.notes,
       depositWaived: false,
     },

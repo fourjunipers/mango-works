@@ -1,4 +1,6 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
+import en from "../messages/en.json";
 import { depositOwed, depositStatus } from "./order-view";
 import {
   displayStatus,
@@ -349,6 +351,7 @@ describe("orderViewFrom", () => {
           charge("c2", "period", "2026-11-26T03:00:00Z"),
           charge("c3", "period", "2026-12-26T03:00:00Z"),
         ],
+        rentals: [rental("r1", { starts_at: "2026-10-26T03:00:00Z", ends_at: "2027-01-20T03:00:00Z" })],
         money: {
           balance: 760000,
           open: 760000,
@@ -402,6 +405,7 @@ describe("orderViewFrom", () => {
           charge("c2b", "period", "2026-11-26T03:00:00Z"),
           charge("c3", "period", "2026-12-26T03:00:00Z"),
         ],
+        rentals: [rental("r1", { starts_at: "2026-10-26T03:00:00Z", ends_at: "2027-01-20T03:00:00Z" })],
         lines: [
           line("l1", "c1", "r1"),
           line("l2", "c2", "r1", { void: true }),
@@ -431,7 +435,10 @@ describe("orderViewFrom", () => {
     });
     const view = orderViewFrom(
       read({
-        rentals: [rental("r1"), rental("r2", { product_name: "Honda PCX" })],
+        rentals: [
+          rental("r1", { starts_at: "2026-10-01T03:00:00Z", ends_at: "2026-12-20T03:00:00Z" }),
+          rental("r2", { product_name: "Honda PCX", starts_at: "2026-10-15T03:00:00Z", ends_at: "2027-01-05T03:00:00Z" }),
+        ],
         charges: [
           charge("c0", "booking", "2026-10-01T03:00:00Z"),
           charge("a2", "period", "2026-11-01T03:00:00Z"),
@@ -1460,5 +1467,272 @@ describe("the rental's current model after a swap (issue 333, point 3)", () => {
       NOW,
     );
     expect(own.deposits[0]).toMatchObject({ productName: "PCX 160", amount: 500000 });
+  });
+});
+
+/**
+ * Issue 333 point 2 (Mark, 20 Dec 2026): "Month n" only for a charge of a
+ * long rental (over LONG_RENTAL_DAYS by pricing's own rule) that has a
+ * period charge; a period charge of any other rental is a "Rental period".
+ */
+describe("issue 333: month names only on a long monthly rental", () => {
+  const P = "2026-11-27T03:00:00Z";
+  const day = (n: number) => new Date(Date.parse(P) + n * 86_400_000).toISOString();
+  const named = (r: OrderViewRead) =>
+    orderViewFrom(r, NOW).charges.map((c) => `${c.id} ${c.name.kind === "month" ? `month ${c.name.n}` : c.name.kind}`);
+  const voided = (c: OrderViewRead["charges"][number]) => ({ ...c, status: "void" as const });
+  /** A booking of `days`, extended to `to`, the extension then re-issued by a swap. */
+  const extendedThenSwapped = (days: number, to: number) =>
+    read({
+      rentals: [rental("r1", { starts_at: P, ends_at: day(to) })],
+      lines: [
+        line("l1", "c1", "r1", { period_start: P, period_end: day(days), periods: { unit: "day", count: days } }),
+        line("l2", "c2", "r1", { period_start: day(days), period_end: day(to), periods: { unit: "day", count: to - days }, void: true }),
+        line("l3", "c3", "r1", { period_start: day(days), period_end: day(to), periods: { unit: "day", count: to - days } }),
+      ],
+      charges: [
+        charge("c1", { kind: "booking", total: 50000, due_at: P }),
+        voided(charge("c2", { kind: "extension", total: 50000, due_at: day(days) })),
+        charge("c3", { kind: "period", total: 50000, due_at: day(days) }),
+      ],
+      money: { ...read().money, charges: [] },
+    });
+
+  it("pin: a 1-day rental extended, the extension re-issued by a swap: Booking, Extension, Rental period (not Month 1 / Month 2)", () => {
+    expect(named(extendedThenSwapped(1, 2))).toEqual(["c1 booking", "c2 extension", "c3 period"]);
+  });
+
+  it("pin: the boundary, 30 days: no month names", () => {
+    expect(named(extendedThenSwapped(29, 30))).toEqual(["c1 booking", "c2 extension", "c3 period"]);
+  });
+
+  it("pin: the boundary, 31 days: Month 1 and Month 2", () => {
+    expect(
+      named(
+        read({
+          rentals: [rental("r1", { starts_at: P, ends_at: day(31) })],
+          lines: [
+            line("l1", "c1", "r1", { period_start: P, period_end: day(30), periods: { unit: "day", count: 30 } }),
+            line("l2", "c2", "r1", { period_start: day(30), period_end: day(31), periods: { unit: "day", count: 1 } }),
+          ],
+          charges: [
+            charge("c1", { kind: "booking", total: 900000, due_at: P }),
+            charge("c2", { kind: "period", total: 30000, due_at: day(30) }),
+          ],
+          money: { ...read().money, charges: [] },
+        }),
+      ),
+    ).toEqual(["c1 month 1", "c2 month 2"]);
+  });
+
+  it("pin: a flat-priced 45-day rental, one booking charge and no period charge: Booking", () => {
+    expect(
+      named(
+        read({
+          rentals: [rental("r1", { starts_at: P, ends_at: day(45) })],
+          lines: [line("l1", "c1", "r1", { period_start: P, period_end: day(45), periods: null })],
+          charges: [charge("c1", { kind: "booking", total: 500000, due_at: P })],
+          money: { ...read().money, charges: [] },
+        }),
+      ),
+    ).toEqual(["c1 booking"]);
+  });
+
+  it("pin: a long monthly rental beside a short one with a re-issued period charge: only the long rental's months are numbered", () => {
+    expect(
+      named(
+        read({
+          rentals: [
+            rental("r1", { starts_at: P, ends_at: day(45) }),
+            rental("r2", { product_name: "Honda PCX", starts_at: P, ends_at: day(2) }),
+          ],
+          lines: [
+            line("l1", "c1", "r1", { period_start: P, period_end: day(30), periods: { unit: "day", count: 30 } }),
+            line("l2", "c1", "r2", { period_start: P, period_end: day(1), periods: { unit: "day", count: 1 } }),
+            line("l3", "c2", "r1", { period_start: day(30), period_end: day(45), periods: { unit: "day", count: 15 } }),
+            line("l4", "c3", "r2", { period_start: day(1), period_end: day(2), periods: { unit: "day", count: 1 }, void: true }),
+            line("l5", "c4", "r2", { period_start: day(1), period_end: day(2), periods: { unit: "day", count: 1 } }),
+          ],
+          charges: [
+            charge("c1", { kind: "booking", total: 950000, due_at: P }),
+            charge("c2", { kind: "period", total: 450000, due_at: day(30) }),
+            voided(charge("c3", { kind: "extension", total: 50000, due_at: day(1) })),
+            charge("c4", { kind: "period", total: 50000, due_at: day(1) }),
+          ],
+          money: { ...read().money, charges: [] },
+        }),
+      ),
+    ).toEqual(["c1 month 1", "c2 month 2", "c3 extension", "c4 period"]);
+  });
+});
+
+/**
+ * Issue 333 point 4 (Mark, 20 Dec 2026): a period line's count is the
+ * rental's days only when that line spans the whole rental; otherwise the
+ * rental's days by the order's charge rules.
+ */
+describe("issue 333: the line's day count", () => {
+  const P = "2026-11-27T03:00:00Z";
+  const at = (minutes: number) => new Date(Date.parse(P) + minutes * 60_000).toISOString();
+  const DAY = 24 * 60;
+  const daysOf = (r: OrderViewRead) => orderViewFrom(r, NOW).rentals[0].days;
+
+  it("pin: a 1-day ฿500 rental plus a ฿500 extension line ending 2 days after pickup: 2 days (not 1)", () => {
+    expect(
+      daysOf(
+        read({
+          rentals: [rental("r1", { starts_at: P, ends_at: at(2 * DAY) })],
+          lines: [
+            line("l1", "c1", "r1", { period_start: P, period_end: at(DAY), amount: 50000, periods: { unit: "day", count: 1 } }),
+            line("l2", "c2", "r1", { period_start: at(DAY), period_end: at(2 * DAY), amount: 50000, periods: { unit: "day", count: 1 } }),
+          ],
+          charges: [charge("c1", { kind: "booking", total: 50000 }), charge("c2", { kind: "extension", total: 50000 })],
+          money: { ...read().money, charges: [] },
+        }),
+      ),
+    ).toBe(2);
+  });
+
+  it("pin: a paid 3-day ฿1,200 line kept beside a new 2-day ฿900 line after shortening: 2 days (not 3)", () => {
+    expect(
+      daysOf(
+        read({
+          rentals: [rental("r1", { starts_at: P, ends_at: at(2 * DAY) })],
+          lines: [
+            line("l1", "c1", "r1", { period_start: P, period_end: at(3 * DAY), amount: 120000, periods: { unit: "day", count: 3 } }),
+            line("l2", "c2", "r1", { period_start: P, period_end: at(2 * DAY), amount: 90000, periods: { unit: "day", count: 2 } }),
+            line("l3", "c2", "r1", { kind: "credit", period_start: null, period_end: null, amount: -120000, periods: null }),
+          ],
+          charges: [charge("c1", { kind: "booking", total: 120000 }), charge("c2", { kind: "difference", total: -30000 })],
+          money: { ...read().money, charges: [] },
+        }),
+      ),
+    ).toBe(2);
+  });
+
+  // A price list of ฿500 for 1 day, ฿900 for 2 and ฿1,200 for 3. Booked
+  // for a day (฿500), extended to end exactly 2 days after pickup (฿400
+  // more) or one minute later (฿700 more): neither line spans the rental,
+  // so its booked days count, as pricing counts them (no grace: the grace
+  // is for a recorded return only, and a return never moves the booked end).
+  const bookedFor = (end: number, extension: number) =>
+    daysOf(
+      read({
+        rentals: [rental("r1", { starts_at: P, ends_at: at(end) })],
+        lines: [
+          line("l1", "c1", "r1", { period_start: P, period_end: at(DAY), amount: 50000, periods: { unit: "day", count: 1 } }),
+          line("l2", "c2", "r1", { period_start: at(DAY), period_end: at(end), amount: extension, periods: { unit: "day", count: 1 } }),
+        ],
+        charges: [charge("c1", { kind: "booking", total: 50000 }), charge("c2", { kind: "extension", total: extension })],
+        money: { ...read().money, charges: [] },
+      }),
+    );
+
+  it("pin: the boundary: booked for exactly 2 days is 2 days", () => {
+    expect(bookedFor(2 * DAY, 40000)).toBe(2);
+  });
+
+  it("pin: the boundary: booked one minute longer is 3 days", () => {
+    expect(bookedFor(2 * DAY + 1, 70000)).toBe(3);
+  });
+
+  it("guard: an untouched booking line spanning the rental keeps its own count", () => {
+    // On calendar days the rental's dates would count 4; the line says 3.
+    expect(
+      daysOf(
+        read({
+          order: {
+            ...read().order,
+            charge_rules: { version: 1, day_counting: "calendar_days", grace_minutes: 0, late_hourly: false },
+          },
+        }),
+      ),
+    ).toBe(3);
+  });
+});
+
+/**
+ * Issue 333 point 5 (Mark, 20 Dec 2026): the customer card's earlier orders
+ * leave this order out. completed_rentals() counts it once it is not
+ * canceled and has a returned booked vehicle rental.
+ */
+describe("issue 333: earlier orders leave this order out", () => {
+  const earlier = (n: number, order: Partial<OrderViewRead["order"]>, r: Partial<OrderViewRead["rentals"][number]>) =>
+    orderViewFrom(
+      read({
+        order: { ...read().order, ...order },
+        customer: { ...read().customer!, completed_rentals: n },
+        rentals: [rental("r1", r)],
+      }),
+      NOW,
+    ).customer?.earlierOrders;
+  const returned = { stage: "returned" as const, picked_up_at: "2026-11-20T03:00:00Z", returned_at: "2026-11-23T03:00:00Z" };
+
+  it("pin: this order returned, completed_rentals 1: First order (not 1 earlier order)", () => {
+    const count = earlier(1, { state: "returned" }, returned)!;
+    expect(count).toBe(0);
+    const t = createTranslator({ locale: "en", messages: en, namespace: "OrderPage" });
+    expect(t("customer.earlierOrders", { count })).toBe("First order");
+  });
+
+  it("pin: this order returned, completed_rentals 2: 1", () => {
+    expect(earlier(2, { state: "returned" }, returned)).toBe(1);
+  });
+
+  it("pin: this order out, completed_rentals 1: stays 1", () => {
+    expect(earlier(1, { state: "out" }, { stage: "out", picked_up_at: "2026-11-25T03:00:00Z" })).toBe(1);
+  });
+
+  it("pin: this order reserved, completed_rentals 1: stays 1", () => {
+    expect(earlier(1, {}, {})).toBe(1);
+  });
+
+  it("pin: this order canceled, completed_rentals 1: stays 1", () => {
+    expect(earlier(1, { status: "canceled" }, returned)).toBe(1);
+  });
+
+  it("pin: never below 0", () => {
+    expect(earlier(0, { state: "returned" }, returned)).toBe(0);
+  });
+});
+
+/**
+ * Issue 333 (Mark, 20 Dec 2026): the deposit card's "Taken once for this
+ * rental" note follows the month names: a long monthly rental, never a
+ * daily order with a swap's re-issued period charge.
+ */
+describe("issue 333: the deposit's taken-once note", () => {
+  const P = "2026-11-27T03:00:00Z";
+  const day = (n: number) => new Date(Date.parse(P) + n * 86_400_000).toISOString();
+  const deposits: OrderViewRead["deposits"] = {
+    required: [{ rental_id: "r1", amount: 500000 }],
+    order_required: 0,
+    required_total: 500000,
+    taken: [{ mode: "charge", left: 500000, events: [{ type: "charged", at: P, amount: 500000 }] }],
+  };
+  const longRentalOf = (days: number, booked: number) =>
+    orderViewFrom(
+      read({
+        rentals: [rental("r1", { starts_at: P, ends_at: day(days) })],
+        lines: [
+          line("l1", "c1", "r1", { period_start: P, period_end: day(booked), periods: { unit: "day", count: booked } }),
+          line("l2", "c2", "r1", { period_start: day(booked), period_end: day(days), periods: { unit: "day", count: days - booked } }),
+        ],
+        charges: [
+          charge("c1", { kind: "booking", total: 50000, due_at: P }),
+          charge("c2", { kind: "period", total: 50000, due_at: day(booked) }),
+        ],
+        money: { ...read().money, charges: [] },
+        deposits,
+      }),
+      NOW,
+    ).deposits.map((d) => d.longRental);
+
+  it("pin: a daily order with a swap's re-issued period charge: no taken-once note", () => {
+    expect(longRentalOf(2, 1)).toEqual([false]);
+  });
+
+  it("pin: a long monthly rental keeps it", () => {
+    expect(longRentalOf(45, 30)).toEqual([true]);
   });
 });

@@ -62,7 +62,7 @@ import {
   type SwapOption,
 } from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
-import type { OrderViewRead } from "@/lib/order-view-read";
+import { swapLaterKey, type OrderViewRead } from "@/lib/order-view-read";
 import type { AssignOptions } from "@/lib/order-assign";
 import {
   confirmOnce,
@@ -1011,7 +1011,13 @@ function SwapBody(p: Inner & { rental: RentalView }) {
             <>
               <Row
                 testId="swap-later-total"
-                label={t("swap.laterMonths", { count: x.laterMonths })}
+                label={t(
+                  swapLaterKey(
+                    p.read.rentals.find((r) => r.id === p.rental.id),
+                    p.read.order,
+                  ),
+                  { count: x.laterMonths },
+                )}
                 value={`${x.laterTotal > 0 ? "+" : ""}${p.f.money(x.laterTotal)}`}
               />
               <Row
