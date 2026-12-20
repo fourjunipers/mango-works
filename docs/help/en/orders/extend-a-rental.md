@@ -30,7 +30,7 @@ Who can do this: owners, managers and staff.
 ## Common problems
 
 - **"The new return must be after the current one."** Pick a later time. The **Extend** button stays grey until you do.
-- **"This vehicle is booked from {from} to {to} (order #{number})."** Another booking holds the vehicle after the current return. Pick an earlier new return, or deal with that booking first. If the other order isn't finished yet the message is **"This vehicle is held from {from} to {to} by an order not finished yet."**
+- **"This vehicle is booked from {from} to {to} (order #{number})."** Another booking holds the vehicle after the current return. Pick an earlier new return, or deal with that booking first.
 - **"This rental can't be extended."** It is not out any more, or it was changed meanwhile. Reload the order.
 - **"The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again."** The dialog shows the new price. Check it, then press **Extend** again.
 - **"The order changed since you opened it. Reload and try again."**

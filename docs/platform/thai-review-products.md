@@ -2561,3 +2561,12 @@ Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026
 9. **Keep a deposit:** the articles say หักเงินมัดจำ for "keep"; th.json's status says ร้านเก็บไว้.
 10. **Articles' own phrasing** (not from `th.json`): ทะเบียน (plate), ของแถม (extras), ผ่อนผัน (grace), รายการเช่า (a rental line), ส่วนต่าง (difference), ราคาพิเศษ (special price), and the sentence about a time more than 2 minutes back.
 11. **Where a Thai article doesn't exist yet**, the Thai articles link to the English one marked (ภาษาอังกฤษ), or name the screen without a link.
+
+**Thai lines changed in the fix round of 20 Dec 2026** (check them with the rest of the Issue 127 files):
+
+- `orders/create-an-order.md`: the sentence on what is due when an order has more than one charge (เมื่อออเดอร์มีรายการที่ต้องชำระมากกว่าหนึ่งรายการ…), and the note under "สินค้านี้ไม่มีว่างในช่วงวันที่นี้" on overbooking (**อนุญาตให้จองเกิน** and **รถไม่พอ**, from `th.json`).
+- `orders/extend-a-rental.md`: one sentence removed (the "held from … to …" message never shows on Extend).
+- `orders/security-deposit.md`: a sentence in "Give back or keep": the dialog works on the oldest deposit still holding money, which may not be the row you pressed it from.
+- `orders/undo-archive-and-restore.md`: "คำนวณส่วนลดใหม่" instead of the price being worked out again.
+- `dashboard/today-board.md`: the **วันนี้** tab line (a vehicle past its return time is under **ล่าช้า**).
+- `shop-settings/order-settings.md`: a paragraph and the error line for the required Moto Mangos no-show wait box (เวลารอก่อนบันทึกว่าลูกค้า Moto Mangos ไม่มารับรถ (นาที), from `th.json`).

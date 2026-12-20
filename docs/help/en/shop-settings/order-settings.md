@@ -19,6 +19,8 @@ Who can do this: owners and managers. Anyone else is shown "Page not found".
 
 - **Time step for pickup and return times**: every date-and-time picker lists times this far apart: New order, the order page and the price checks. Choose **Every minute**, **Every 5 minutes**, **Every 10 minutes**, **Every 15 minutes**, **Every 30 minutes** or **Every hour**. It applies to every new choice. Times already saved are kept as they are.
 
+The page also has a required box, **Wait before a Moto Mangos no-show (minutes)** (0 to 1,440). It only matters for bookings that come from Moto Mangos, so leave it as it is.
+
 The grace time for late returns is not here: it is on the **Charge rules** card of Pricing and tax (see [Set the charge rules](../pricing-settings/charge-rules.md)).
 
 **Overdue alerts and emails**
@@ -67,7 +69,7 @@ Press **Save staff permissions**.
 - **"Choose one of the listed steps."** Pick a time step from the list.
 - **"Enter up to 10 whole days from 1 to 365, separated by commas, or leave it blank."** Under either list of days.
 - **"Enter whole days from 1 to 365."** Under **Archive settled orders after (days)**.
-- **"Enter whole minutes from 0 to 1,440."** Under the other box that asks for minutes on this page: type a whole number in that range.
+- **"Enter whole minutes from 0 to 1,440."** Under **Wait before a Moto Mangos no-show (minutes)**: type a whole number in that range.
 - **"Keep at least one way to charge a swap."**
 - **"The choice picked first must be one of those ticked."** Under **Picked first** or **Picked first for the difference**.
 - **"Keep at least one choice for the difference."**

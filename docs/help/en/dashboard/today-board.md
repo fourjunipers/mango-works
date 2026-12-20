@@ -17,7 +17,7 @@ Who can do this: everyone in the shop. Owners, managers and staff see the custom
 
 The board judges every item against the time now, in your default location's time zone.
 
-- **Today**: pickups and returns due later today. A pickup due earlier today that hasn't happened yet stays here until the day is over.
+- **Today**: pickups due today and returns due later today. A pickup whose time has passed today but hasn't happened yet stays here until the day is over. A vehicle whose return time has passed is under **Late**.
 - **Tomorrow**: pickups and returns due tomorrow.
 - **Upcoming**: pickups and returns in the 7 days after tomorrow. Each item shows its date on the right. Anything further out isn't on the board yet.
 - **Late**: a vehicle still out after its return time, and a pickup whose day has passed.

@@ -178,7 +178,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 
 ### Not covered yet
 
-Screens that are still placeholders (Dashboard sections other than tax and insurance renewals, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. Everything else with a screen has an article. Two English articles are older than the order screens and need a pass (issue 127): [Read the dashboard](en/dashboard/read-the-dashboard.md) and [What each dashboard section means](en/dashboard/dashboard-sections.md) still say Pickups, Returns, Overdue vehicles and Missed pickups come in a later update, and [Check what is free and what it costs](en/price-check/price-check.md) still says New order comes later.
+Screens that are still placeholders (the Dashboard's deliveries and collections, services due, failed card charges and unpaid-past-deadline sections, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. Everything else with a screen has an article.
 
 ## Article format
 

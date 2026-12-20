@@ -28,7 +28,7 @@ Who can do this: owners, managers and staff. Mechanics and drivers use the [pric
 
 ## The price
 
-The price is worked out for you, and again each time something changes. Each line shows what it comes to. **Totals** shows **Total**, **Net**, the VAT, and the **Security deposit, not in the total or what is due**. For a returning customer it says **"Includes the returning-customer discount"**. A rental of more than a month is billed in months: **What is due when** lists **At booking** and each later month with its due date.
+The price is worked out for you, and again each time something changes. Each line shows what it comes to. **Totals** shows **Total**, **Net**, the VAT, and the **Security deposit, not in the total or what is due**. For a returning customer it says **"Includes the returning-customer discount"**. When the order has more than one charge to pay, such as the later months of a long rental, **What is due when** lists **At booking** and each later month with its due date.
 
 New order doesn't use the shop's booking rules (opening hours, notice or minimum days), so any dates can be booked.
 
@@ -48,7 +48,7 @@ After saving, the order page opens. See [Take a payment on an order](take-a-paym
 
 - **"A customer is needed for this."** Choose or add a customer to reserve.
 - **"That vehicle is already booked for these dates."** Choose another vehicle or other dates.
-- **"Nothing of this product is free for these dates."**
+- **"Nothing of this product is free for these dates."** Pick other dates. If the shop has **Allow overbooking** on (see [Set your booking rules](../booking-rules/set-booking-rules.md)), a line with no vehicle free is saved anyway, short of a vehicle: the order shows **Short**, and a vehicle must be assigned before pickup.
 - **"This vehicle is booked from {from} to {to} (order #{number})."** The booking in the way: open it to see it.
 - **"The same vehicle can't be on this order twice at the same time."**
 - **"Each return must be after its pickup."**

@@ -15,7 +15,7 @@ Who can do this: owners, managers and staff, except **Archive** and **Unarchive*
 
 ## Back to draft
 
-**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the price is worked out again then.
+**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the discounts are worked out again then.
 
 If something has been picked up, it is refused: **"Something on the order has been picked up already."** Use **Undo the last step** first.
 

@@ -30,7 +30,7 @@ The deposit shows as **Charged**, **Taken as money**. The History shows **Deposi
 
 When the deposit is **Charged**, the box has **Give back or keep**.
 
-1. Press **Give back or keep**. The dialog **Security deposit** says how much is held and since when.
+1. Press **Give back or keep**. The dialog **Security deposit** says how much is held and since when. It works on the oldest deposit taken as money that still has something left, which on an order with deposits for several vehicles may not be the one in the row you pressed it from.
 2. Under **What happens to it** choose **Give it back** or **Keep it (in part or whole)**. The **Amount** starts at all that is left.
 3. For **Give it back**, choose **Paid by** (**Cash**, **Transfer** or **Other**). For **Keep it**, the dialog says **"What is kept becomes a payment on the order's open charges."** Use it only for what the order still has open.
 4. Press **Give back** or **Keep**.

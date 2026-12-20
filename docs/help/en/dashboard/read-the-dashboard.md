@@ -1,17 +1,17 @@
 ---
 title: Read the dashboard
-summary: What the Dashboard tab shows, how its Today, Tomorrow, Upcoming and Late tabs work, and how to refresh it.
+summary: What the Dashboard tab shows (pickups, returns, late vehicles and renewals), how its Today, Tomorrow, Upcoming and Late tabs work, and how to refresh it.
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [dashboard, home, today, tomorrow, upcoming, late, what's coming up, overdue, refresh, shop time, หน้าหลัก, แดชบอร์ด, วันนี้, พรุ่งนี้, เร็วๆ นี้, เกินกำหนด, รีเฟรช]
 screens: [/[tenant]/dashboard]
-updated: 2026-11-30
+updated: 2026-12-20
 ---
 
 # Read the dashboard
 
 The **Dashboard** tab is titled "What's coming up". It lists what needs doing, sorted by day, in your shop's time zone. Under the title it shows the time at the shop, for example "Shop time: 9:41 AM (Asia/Bangkok)", so you can see which day "today" is for the shop wherever you are.
 
-Today the dashboard lists tax and insurance renewals, and, for owners and managers, news about Moto Mangos reviews. Its other sections say "Coming in a later update": see [What each dashboard section means](dashboard-sections.md).
+Today the dashboard lists the orders' pickups, returns, late vehicles and missed pickups (see [Read the Today board](today-board.md)) and tax and insurance renewals, and, for owners and managers, news about Moto Mangos reviews. Its other sections say "Coming in a later update": see [What each dashboard section means](dashboard-sections.md).
 
 ## Who can do this
 
@@ -26,8 +26,8 @@ Everyone in the shop: owners, managers, staff, mechanics and drivers. Everyone e
    - **Upcoming**: due later. The line above says "Next 7 days: {from} to {to}", and each item shows its date. Tax and insurance renewals are listed here from your first reminder day, which can be further out than 7 days. The renewals card says how far it reaches ("Renewals listed up to {date}, your first reminder day"): see "Common problems" below.
    - **Late**: "Overdue or failed: needs action now." Each item shows the date it was due.
 3. Each tab shows how many items it holds, for example **Today 2**. When **Late** has anything in it, its tab is highlighted.
-4. Each section shows its name and count (for example "Tax and insurance renewals due · 3") and lists its items. Tap an item to open it: a renewal opens the vehicle's page.
-5. Press **Refresh** at the top to load the latest. It says "Refreshing…" while it works. The dashboard does not update by itself while it is open.
+4. Each section shows its name and count (for example "Tax and insurance renewals due · 3") and lists its items. Tap an item to open it: a renewal opens the vehicle's page, and an order's pickup or return opens the order for owners, managers and staff, or the vehicle for mechanics and drivers.
+5. Press **Refresh** at the top to load the latest. It says "Refreshing…" while it works. The dashboard does not update by itself while it is open. **Calendar**, next to it, opens the month calendar: see [See pickups and returns on the month calendar](../calendar/month-calendar.md).
 
 The tab you chose stays in the page address, so **Refresh**, the browser's Back button or a bookmark reopen the same tab. On a keyboard, the arrow keys move between the tabs.
 
