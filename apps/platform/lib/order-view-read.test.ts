@@ -1510,32 +1510,30 @@ describe("issue 333: the line's day count", () => {
     ).toBe(2);
   });
 
-  // A price list of ฿500 for 1 day, ฿900 for 2 and ฿1,200 for 3; an hour's
-  // grace. Booked for a day, extended to end at the grace limit of day 2 or
-  // one minute past it: neither line spans the rental, so its days count.
-  const graceBoundary = (end: number) =>
+  // A price list of ฿500 for 1 day, ฿900 for 2 and ฿1,200 for 3. Booked
+  // for a day (฿500), extended to end exactly 2 days after pickup (฿400
+  // more) or one minute later (฿700 more): neither line spans the rental,
+  // so its booked days count, as pricing counts them (no grace: the grace
+  // is for a recorded return only, and a return never moves the booked end).
+  const bookedFor = (end: number, extension: number) =>
     daysOf(
       read({
-        order: {
-          ...read().order,
-          charge_rules: { version: 1, day_counting: "periods_24h", grace_minutes: 60, late_hourly: false },
-        },
         rentals: [rental("r1", { starts_at: P, ends_at: at(end) })],
         lines: [
           line("l1", "c1", "r1", { period_start: P, period_end: at(DAY), amount: 50000, periods: { unit: "day", count: 1 } }),
-          line("l2", "c2", "r1", { period_start: at(DAY), period_end: at(end), amount: 40000, periods: { unit: "day", count: 1 } }),
+          line("l2", "c2", "r1", { period_start: at(DAY), period_end: at(end), amount: extension, periods: { unit: "day", count: 1 } }),
         ],
-        charges: [charge("c1", { kind: "booking", total: 50000 }), charge("c2", { kind: "extension", total: 40000 })],
+        charges: [charge("c1", { kind: "booking", total: 50000 }), charge("c2", { kind: "extension", total: extension })],
         money: { ...read().money, charges: [] },
       }),
     );
 
-  it("pin: the boundary: ending exactly at the grace limit is 2 days", () => {
-    expect(graceBoundary(2 * DAY + 60)).toBe(2);
+  it("pin: the boundary: booked for exactly 2 days is 2 days", () => {
+    expect(bookedFor(2 * DAY, 40000)).toBe(2);
   });
 
-  it("pin: the boundary: one minute past the grace limit is 3 days", () => {
-    expect(graceBoundary(2 * DAY + 61)).toBe(3);
+  it("pin: the boundary: booked one minute longer is 3 days", () => {
+    expect(bookedFor(2 * DAY + 1, 70000)).toBe(3);
   });
 
   it("guard: an untouched booking line spanning the rental keeps its own count", () => {
@@ -1595,5 +1593,46 @@ describe("issue 333: earlier orders leave this order out", () => {
 
   it("pin: never below 0", () => {
     expect(earlier(0, { state: "returned" }, returned)).toBe(0);
+  });
+});
+
+/**
+ * Issue 333 (Mark, 20 Dec 2026): the deposit card's "Taken once for this
+ * rental" note follows the month names: a long monthly rental, never a
+ * daily order with a swap's re-issued period charge.
+ */
+describe("issue 333: the deposit's taken-once note", () => {
+  const P = "2026-11-27T03:00:00Z";
+  const day = (n: number) => new Date(Date.parse(P) + n * 86_400_000).toISOString();
+  const deposits: OrderViewRead["deposits"] = {
+    required: [{ rental_id: "r1", amount: 500000 }],
+    order_required: 0,
+    required_total: 500000,
+    taken: [{ mode: "charge", left: 500000, events: [{ type: "charged", at: P, amount: 500000 }] }],
+  };
+  const longRentalOf = (days: number, booked: number) =>
+    orderViewFrom(
+      read({
+        rentals: [rental("r1", { starts_at: P, ends_at: day(days) })],
+        lines: [
+          line("l1", "c1", "r1", { period_start: P, period_end: day(booked), periods: { unit: "day", count: booked } }),
+          line("l2", "c2", "r1", { period_start: day(booked), period_end: day(days), periods: { unit: "day", count: days - booked } }),
+        ],
+        charges: [
+          charge("c1", { kind: "booking", total: 50000, due_at: P }),
+          charge("c2", { kind: "period", total: 50000, due_at: day(booked) }),
+        ],
+        money: { ...read().money, charges: [] },
+        deposits,
+      }),
+      NOW,
+    ).deposits.map((d) => d.longRental);
+
+  it("pin: a daily order with a swap's re-issued period charge: no taken-once note", () => {
+    expect(longRentalOf(2, 1)).toEqual([false]);
+  });
+
+  it("pin: a long monthly rental keeps it", () => {
+    expect(longRentalOf(45, 30)).toEqual([true]);
   });
 });
