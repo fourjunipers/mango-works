@@ -146,7 +146,11 @@ async function outRental(model: Model, charge = 3000): Promise<Out> {
   return { ...b, endsAt: new Date(ends.split("\n").pop()!), unit };
 }
 
-/** A swap to a unit of `to`, `agoMs` ago; `request` is its charge or `same_price`. */
+/**
+ * A swap to a unit of `to`, `agoMs` ago; `request` is its charge or
+ * `same_price`. Minutes ago, never seconds: the database refuses a swap after
+ * its own now, and a PC's clock may run ahead of it.
+ */
 async function swap(
   o: Out,
   from: { model: Model; unit: string },
@@ -180,7 +184,7 @@ const priced =
 describe("order_view(): each rental's current product (issue 333, point 3)", () => {
   it("V1: a Click 160 swapped to a PCX 160 reads PCX 160 as its current product; the booked one stays Click 160", async () => {
     const o = await outRental(click);
-    const to = await swap(o, { model: click, unit: o.unit }, pcx, 2000, priced(o, pcx, click));
+    const to = await swap(o, { model: click, unit: o.unit }, pcx, 120_000, priced(o, pcx, click));
     const r = await rentalOf(o.orderId);
     expect(names(r)).toEqual({
       booked: [click.id, CLICK],
@@ -191,9 +195,9 @@ describe("order_view(): each rental's current product (issue 333, point 3)", () 
 
   it("V2: A to B and back to A reads A", async () => {
     const o = await outRental(click);
-    const b = await swap(o, { model: click, unit: o.unit }, pcx, 4000, priced(o, pcx, click));
+    const b = await swap(o, { model: click, unit: o.unit }, pcx, 240_000, priced(o, pcx, click));
     expect(names(await rentalOf(o.orderId)).current).toEqual([pcx.id, PCX]);
-    const a = await swap(o, { model: pcx, unit: b }, click, 1000, priced(o, click, pcx, 1500, 1800));
+    const a = await swap(o, { model: pcx, unit: b }, click, 120_000, priced(o, click, pcx, 1500, 1800));
     const r = await rentalOf(o.orderId);
     expect(names(r)).toEqual({
       booked: [click.id, CLICK],
@@ -205,7 +209,7 @@ describe("order_view(): each rental's current product (issue 333, point 3)", () 
   it("V3: a swap with no charge reads the new model: by the 'No charge' option, and with no charge written at all (no line names the new model)", async () => {
     // "No charge": a swap charge of 0.
     const free = await outRental(click);
-    await swap(free, { model: click, unit: free.unit }, pcx, 2000, (at) => ({
+    await swap(free, { model: click, unit: free.unit }, pcx, 120_000, (at) => ({
       charge: swapCharge(pcx.id, click.id, at, free.endsAt, 1500, 1500, {
         option: "no_charge",
       }),
@@ -215,7 +219,7 @@ describe("order_view(): each rental's current product (issue 333, point 3)", () 
     // The same price: only the vehicle changes, nothing is written to the
     // charges, so no line of the order names the PCX.
     const same = await outRental(click);
-    await swap(same, { model: click, unit: same.unit }, pcx, 2000, () => ({
+    await swap(same, { model: click, unit: same.unit }, pcx, 120_000, () => ({
       same_price: true,
     }));
     const view = await viewOf(same.orderId);
@@ -260,7 +264,7 @@ describe("order_view(): each rental's current product (issue 333, point 3)", () 
 
   it("V5: returned after a swap reads the new model, and still does once the return is undone", async () => {
     const o = await outRental(click);
-    await swap(o, { model: click, unit: o.unit }, pcx, 2000, priced(o, pcx, click));
+    await swap(o, { model: click, unit: o.unit }, pcx, 120_000, priced(o, pcx, click));
     const returned = await answer(
       returnRental(staff(), shop, o.orderId, o.rentalIds[0]),
     );
@@ -385,7 +389,7 @@ describe("order_view(): each rental's current product (issue 333, point 3)", () 
       endsAt: new Date(ends),
       unit,
     };
-    await swap(o, { model: click, unit }, pcx, 2000, priced(o, pcx, click));
+    await swap(o, { model: click, unit }, pcx, 120_000, priced(o, pcx, click));
     expect(await asked()).toEqual(before);
   });
 });
