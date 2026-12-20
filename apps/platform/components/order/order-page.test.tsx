@@ -6,11 +6,12 @@
  */
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NextIntlClientProvider } from "next-intl";
+import { NextIntlClientProvider, createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import type { OrderView } from "@/lib/order-view";
+import { swapLaterKey } from "@/lib/order-view-read";
 import {
   FIXTURE_NOW,
   canceledOrder,
@@ -359,6 +360,33 @@ describe("the cancel dialog", () => {
       "th",
     );
     expect(text(html)).toContain("ลูกค้าไม่มา");
+  });
+});
+
+// Issue 333 point 2 (Mark, 20 Dec 2026): the Swap dialog's row for the
+// later charges it prices again says "periods" on a rental that isn't long,
+// "months" on a long one. Only the words: the count is the preview's.
+describe("the swap dialog's later charges", () => {
+  const order = { time_zone: "Asia/Bangkok", charge_rules: null };
+  const words = (days: number, locale: "en" | "th" = "en") => {
+    const t = createTranslator({ locale, messages: locale === "en" ? en : th, namespace: "OrderChanges" });
+    const key = swapLaterKey(
+      {
+        product_type: "vehicle",
+        starts_at: "2026-11-27T03:00:00Z",
+        ends_at: new Date(Date.parse("2026-11-27T03:00:00Z") + days * 86_400_000).toISOString(),
+      },
+      order,
+    );
+    return [t(key, { count: 1 }), t(key, { count: 2 })];
+  };
+
+  it("pin: a 1-day rental extended to 2 days: the later period", () => {
+    expect(words(2)).toEqual(["The later period, priced again", "The 2 later periods, priced again"]);
+  });
+
+  it("pin: a 45-day rental keeps the later month", () => {
+    expect(words(45)).toEqual(["The later month, priced again", "The 2 later months, priced again"]);
   });
 });
 
