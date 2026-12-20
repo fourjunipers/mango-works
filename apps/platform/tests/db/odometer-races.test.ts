@@ -314,12 +314,16 @@ describe("record_odometer() beside the other writers of a unit", () => {
     `a reading of base+50 against move_unit() whose details carry base+70: whoever holds the row second is judged against the first, by the clock under the row (${ROUNDS} rounds, three shops)`,
     async () => {
       const before = deadlocks();
-      const scenes = [];
+      const scenes: {
+        where: string;
+        tenant: TestTenant;
+        x: string;
+        unit: string;
+      }[] = [];
       for (const [where, tenant] of everyShop()) {
         const x = await product(tenant);
         scenes.push({ where, tenant, x, unit: await unitOf(tenant, x) });
       }
-      const seen = new Set<string>();
       for (let round = 0; round < ROUNDS; round++) {
         const base = 10_000 + round * 100;
         const counts = await Promise.all(
@@ -348,7 +352,6 @@ describe("record_odometer() beside the other writers of a unit", () => {
           const s = await state(scene.unit);
           const added = s.readings.slice(counts[i]).map((r) => r.km);
           const outcome = `${reading.ok ? "saved" : reading.reason} / ${move.ok ? "saved" : move.reason}`;
-          seen.add(outcome);
           switch (outcome) {
             // The reading first and committed, then the move: both, in order.
             case "saved / saved":
