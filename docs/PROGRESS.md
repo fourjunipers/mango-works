@@ -28,6 +28,56 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 
+## 20 Dec 2026 (afternoon): PRs 325-330, staging push, staff pilot
+
+Issue links: [#320](https://github.com/fourjunipers/mango-works/issues/320) (open; items 2-6 deferred, item 7 a pre-publish check), [#324](https://github.com/fourjunipers/mango-works/issues/324) (deferred), [#127](https://github.com/fourjunipers/mango-works/issues/127), [#331](https://github.com/fourjunipers/mango-works/issues/331) (help follow-ups).
+
+### A. Merged, in merge order
+
+- **PR 325** `e4da811`: PROGRESS for PRs 321-323. Docs only.
+- **PR 326** `f29bf3a`: CI actions moved to their Node 24 majors, still pinned by full SHA. "Node.js 20 is deprecated" now appears only on the 10 runs of the two jobs that use `supabase/setup-cli` v1.7.3 (marketplace database tests; RLS [1/7]-[7/7] and Playwright [1/2]-[2/2]). The shard summaries find every report with `download-artifact` v7.
+- **PR 327** `b8df184`: coupon model design doc (`docs/platform/coupon-model-design.md`), deferred.
+- **PR 329** `e8ca725`: pilot switch `NEXT_PUBLIC_PILOT_HIDE` hides `coupons`, `booking-rules` and `moto-mangos`. UI only; unset hides nothing.
+- **PR 328** `4345c03`: SPEC: tiers revised and build order (change request 56).
+- **PR 330** `a4045c8`: help articles (EN + TH) for New order, order actions, the Today board, the order list and Settings › Orders. Refs #127; follow-ups in #331.
+
+### B. Staging push (20 Dec)
+
+- Pushed the eighteen migrations `20261221000100`, `20261222000100`, `20261223000100`, `20261224000100`, `20261226000100`, `20261227000100`, `20261230000100`, `20261231000100`, `20261231000200`, `20261231000300`, `20270101000200`, `20270101000300`, `20270101000400`, `20270101000500`, `20270101000600`, `20270101000700`, `20270101000800`, `20270101000900` with `supabase db push --db-url`, after a dry run that listed exactly those. **Staging records 112 migrations. No migration is now missing from staging.**
+- Standard check after `20270101000900`: **337 functions, aggregate `434f228cced6fc3af12183050c740aa2`**, equal on staging and on a local new stack from `main` at `b8df184` (before: 330, `607b10823eba3c7d66112aadba6063df`). md5 `swap_order_coupon()` `2e5a85040cf75eee2035d33e7c92f1a4`, `change_rental_dates()` `7f50430062ae67e2f548cc50c284b9b2`, on staging and local.
+- [#320](https://github.com/fourjunipers/mango-works/issues/320) item 7 on staging: 0 orders with more than one `booking` charge.
+- No publish (Mark dropped the 14 Dec pairing on 20 Dec). **The next free migration number stays `20270101001000`.**
+
+### C. Coupons (Mark, 20 Dec)
+
+The coupon rulings on `main` stand today, but coupons are a Tier 2 feature, rebuilt at the end of the build (`docs/platform/coupon-model-design.md`). [#324](https://github.com/fourjunipers/mango-works/issues/324) (paid Q4 b, formerly "pending") and #320 items 2-6 are deferred with that redesign. #320 item 7 stays a pre-publish check.
+
+### D. Staff pilot
+
+- BSR's staff test runs on https://main--mango-works-platform.netlify.app (`main`'s branch deploy, staging data; the site's root address publishes release `4549ce0`). They sign in with the demo seed's BSR users (`owner@`, `manager@`, `staff@`, `mechanic@`, `driver@bsr.demo.test`).
+- `NEXT_PUBLIC_PILOT_HIDE=coupons,booking-rules,moto-mangos` is set on Netlify `mango-works-platform` for all deploy contexts (20 Dec). **Known gaps under the switch:** Settings › Pricing "Accept coupons" and the Moto Mangos mango links stay visible. To undo: unset the variable and redeploy.
+- **Smoke test on the test site (20 Dec, owner):** sign in, new order with a new customer, Reserve, Hold, Confirm, cash and transfer payments, pick up with a cash deposit, Extend, Swap to another model, Return early, deposit given back, Change dates on a paid held order (credit), Refund, Cancel order: all worked, with no refusal.
+- **Display points found:**
+  - Actions take 5-10 s.
+  - Daily periods are labelled "Month 1"/"Month 2" after Extend or Swap ("The later month, priced again" in the swap dialog).
+  - After a swap the line and deposit box still name the old model beside the new plate.
+  - The line's day count lags one change.
+  - "1 earlier order" shows on a customer's only order.
+  - History logs a Hold as "Reserved".
+  - After a date change the Lines box and Totals show "Subtotal ฿2,500 / Credits -฿1,500" while Charges shows "Booking ฿1,500 / Difference -฿500".
+
+### E. Staging BSR clean-up (20 Dec, Mark's word)
+
+BSR's demo fleet, products, prices, gear, services and coupons were deleted so Mark enters the real fleet and prices himself. Kept: the two smoke-test orders (#1, #2) with their customer, Honda Click 160 (DEMO-007) and Honda PCX 160 (DEMO-001), because payments are append-only while the shop exists. Audit history kept; next order #3. BSR now: 2 orders, 1 customer, 2 products, 2 units.
+
+### F. `main`'s counts after PR 330 (`a4045c8`)
+
+Normal counts: platform unit **112 files, 1731**; every other figure as after PR 323 (table above).
+
+### G. Before a "publish"
+
+Unchanged: everything in the notes below still applies, including the read-only count of orders holding more than one `booking` charge on live (#320 item 7).
+
 ## 20 Dec 2026: PRs 321-323 (coordinator record)
 
 Issue links: [#320](https://github.com/fourjunipers/mango-works/issues/320) (open, items 2-7), [#324](https://github.com/fourjunipers/mango-works/issues/324) (open, opened 20 Dec).
@@ -41,7 +91,7 @@ Issue links: [#320](https://github.com/fourjunipers/mango-works/issues/320) (ope
   - Shards: new stack 10 (was 7; slowest predicted 563 s), RLS 7 (was 5; 494 s). **32 jobs per run (27 before)**; jobs queue up to about 9 minutes against GitHub's 20 at once; a full run takes about 17-20 minutes.
   - Real shard times came in well under the predictions. PR 322's run: slowest new-stack 8m00s, RLS 7m26s. PR 323's run: 9m02s and 8m00s; Playwright 8m35s.
   - Node 20 actions not bumped in that PR.
-- **PR 323** at `cc1286126170818ab905a51ea7aeeb6344c0d14c` (20 Dec): [#320](https://github.com/fourjunipers/mango-works/issues/320) item 1. **Migration `20270101000900_platform_coupon_swap_added_rental.sql`** (not on staging).
+- **PR 323** at `cc1286126170818ab905a51ea7aeeb6344c0d14c` (20 Dec): [#320](https://github.com/fourjunipers/mango-works/issues/320) item 1. **Migration `20270101000900_platform_coupon_swap_added_rental.sql`** (on staging since the push of 20 Dec, afternoon).
   - Database: `swap_order_coupon()` re-created from its `20261227000100` body (guard md5 `70096561604cc4f648d2f607f3dd6a3d`). **The new body's md5 is `2e5a85040cf75eee2035d33e7c92f1a4`.** It differs from its prior only by `20270101000800`'s five-place scan, placed right after `edit_charges()`: a `"source": "coupon"` entry on a charge of kind `addition`, or on a `period` charge billing a rental that an addition sent beside it bills, answers `invalid_request`.
   - App (`order-changes.ts`, `repriceBooking()`): a coupon swap on a **held** order prices the booked part alone; the added part is not re-priced and not sent; the dialog shows the whole order.
   - Tests: new `tests/db/coupon-swap.test.ts` (53 tests, weight 98).
@@ -72,7 +122,7 @@ Issue links: [#320](https://github.com/fourjunipers/mango-works/issues/320) (ope
 - **PR 322:** a single file's weight plus shard overhead is a floor no shard count beats. Split the file at a block with its own fixtures and give each half the whole setup time. Check a shard rule against the largest file before adding shards.
 - **PR 323:** reusing a split path for a new action: carry every field the action writes, the coupon object as well as its amount. A part with nothing left to price counts as absent. A decision that turns a charge into another kind holds only for unpaid charges (a paid charge keeps its kind; a difference carries no deposit): trace the paid case of every such decision in the plan. Pin today's behaviour by name when a case goes to a follow-up. A plan check must be a new chat, never the plan's author.
 
-### E. Migrations on `main` but not on staging (eighteen, in order)
+### E. Migrations on `main` but not on staging (eighteen, in order; now none, pushed 20 Dec afternoon: see the section above)
 
 The seventeen in the section below, then **`20270101000900`** (PR 323, #320 item 1). The last two are `20270101000800` (PR 319) and `20270101000900` (PR 323). Pushing one means pushing all, in order; the rest of the note below still applies. **The next free number is `20270101001000`.**
 
