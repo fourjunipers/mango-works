@@ -1444,6 +1444,28 @@ describe("the rental's current model after a swap (issue 333, point 3)", () => {
     ]);
   });
 
+  // A pin (green before the review round): Mark's decision on the mark (Q1).
+  // move_unit() moves a booked Click 160's unit to PCX 160 before pickup: the
+  // charges keep the booked product, so every period line is the other
+  // vehicle's under the heading "PCX 160".
+  it("pin: a unit moved to another model (move_unit) is named in the heading, and each period line carries the mark '· Click 160'", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [swapped("r1", { stage: "reserved" })],
+        lines: [
+          line("l1", "c1", "r1", { product_id: "p-click", product_name: "Click 160" }),
+          line("l2", "c2", "r1", { product_id: "p-click", product_name: "Click 160" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(view.rentals[0].productName).toBe("PCX 160");
+    expect(view.rentals[0].lines.map((l) => [l.id, l.otherVehicle])).toEqual([
+      ["l1", { productName: "Click 160", plate: null }],
+      ["l2", { productName: "Click 160", plate: null }],
+    ]);
+  });
+
   it("the deposit box names the current model; the amount asked stays the booking's", () => {
     const deposits = {
       required: [{ rental_id: "r1", amount: 300000 }],

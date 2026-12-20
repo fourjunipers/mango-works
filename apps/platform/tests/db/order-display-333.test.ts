@@ -25,6 +25,12 @@
  * Red before the migration: V1, V2, V3, V5, V7, H1, H2 (and G1, G2, which
  * read the migration and what it leaves in the catalog). Pins, green before
  * and after: V4, V6, V8, H3.
+ *
+ * The review round (PR 335): a rental of several units whose reservations
+ * name more than one product keeps its booked name (V9, red before the
+ * guard); once they all name one product, it reads that one (V10, a pin).
+ * V7 also pins Mark's decision on the mark: the period line keeps the booked
+ * product, so the page marks it as the other vehicle (a pin).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -48,7 +54,7 @@ import {
   vehicle,
   type Booked,
 } from "./order-status";
-import { swapCharge, swapUnit } from "./rental-changes";
+import { gear, swapCharge, swapUnit } from "./rental-changes";
 
 const CLICK = "Click 160";
 const PCX = "PCX 160";
@@ -99,7 +105,12 @@ type RentalRead = {
   stage: string;
   units: { unit_id: string }[];
 };
-type LineRead = { rental_id: string | null; product_id: string | null };
+type LineRead = {
+  rental_id: string | null;
+  kind: string;
+  product_id: string | null;
+  product_name: string | null;
+};
 
 async function viewOf(orderId: string) {
   const view = (await orderView(staff(), shop, orderId)) as unknown as {
@@ -111,6 +122,19 @@ async function viewOf(orderId: string) {
   return view;
 }
 const rentalOf = async (orderId: string) => (await viewOf(orderId)).rentals[0];
+
+/** move_unit(): the unit, with its bookings ahead, to another product. */
+async function moveUnit(unit: string, productId: string) {
+  const { data, error } = await owner().rpc("move_unit", {
+    p_tenant_id: shop.id,
+    p_unit_id: unit,
+    p_product_id: productId,
+    p_location_id: shop.locationId,
+    p_expected_bookings: 1,
+  } as never);
+  expect(error).toBeNull();
+  expect(data, JSON.stringify(data)).toMatchObject({ ok: true });
+}
 
 /** What the page reads of a rental's product: booked, then current. */
 const names = (r: RentalRead) => ({
@@ -330,25 +354,82 @@ describe("order_view(): each rental's current product (issue 333, point 3)", () 
   it("V7: a unit moved to another model before pickup takes its booking along: the rental reads the unit's new model", async () => {
     const day = 40 * 24 * 60;
     const unit = unitOf(click);
-    const o = await order(shop, [
-      { product: click.id, from: minutes(day), to: minutes(day + 24 * 60), unit },
-    ]);
-    const { data, error } = await owner().rpc("move_unit", {
-      p_tenant_id: shop.id,
-      p_unit_id: unit,
-      p_product_id: pcx.id,
-      p_location_id: shop.locationId,
-      p_expected_bookings: 1,
-    } as never);
-    expect(error).toBeNull();
-    expect(data, JSON.stringify(data)).toMatchObject({ ok: true });
-    const r = await rentalOf(o.orderId);
+    const o = await order(
+      shop,
+      [{ product: click.id, from: minutes(day), to: minutes(day + 24 * 60), unit }],
+      { charge: 3000 },
+    );
+    await moveUnit(unit, pcx.id);
+    const view = await viewOf(o.orderId);
+    const r = view.rentals[0];
     expect(r.stage).toBe("reserved");
     expect(names(r)).toEqual({
       booked: [click.id, CLICK],
       current: [pcx.id, PCX],
     });
     expect(r.units.map((u) => u.unit_id)).toEqual([unit]);
+    // A pin (Mark's decision on the mark): the period line keeps the booked
+    // product, so under the heading "PCX 160" the page marks it as the other
+    // vehicle, "· Click 160" (the mapper's part: order-view-read.test.ts).
+    expect(
+      view.lines
+        .filter((l) => l.kind === "period")
+        .map((l) => [l.rental_id, l.product_id, l.product_name]),
+    ).toEqual([[r.id, click.id, CLICK]]);
+  });
+
+  describe("a rental of several units (gear), moved unit by unit", () => {
+    const day = 44 * 24 * 60;
+    const nameOf = (id: string) =>
+      run(`select name from platform.products where id = '${id}';`);
+    /**
+     * Two helmets on one rental, reserved; then `count` of them moved to
+     * another product. Two products of its own for each case: gear units are
+     * not chosen, so a shared one could hold both cases' bookings.
+     */
+    async function moved(n: number, count: 1 | 2) {
+      const ids = [await gear(shop, 2), await gear(shop, 2)];
+      const helmets = ids.map((id) => ({ id, name: nameOf(id) }));
+      const o = await order(shop, [
+        {
+          product: helmets[0].id,
+          type: "gear",
+          quantity: 2,
+          from: minutes(day + n * 2 * 24 * 60),
+          to: minutes(day + (n * 2 + 1) * 24 * 60),
+        },
+      ]);
+      const units = o.unitIds[0];
+      expect(units).toHaveLength(2);
+      for (const unit of units.slice(0, count)) await moveUnit(unit, helmets[1].id);
+      const r = await rentalOf(o.orderId);
+      expect(r.stage).toBe("reserved");
+      expect(r.units.map((u) => u.unit_id).sort()).toEqual([...units].sort());
+      // What the rental's live reservations name now.
+      const products = run(`
+        select string_agg(distinct p.name, ',' order by p.name)
+        from platform.reservations r join platform.products p on p.id = r.product_id
+        where r.rental_id = '${r.id}' and r.state = 'reserved';`);
+      return { r, products, helmets };
+    }
+
+    it("V9: with ONE of two units moved to another product, its reservations name two products: the rental keeps its booked name", async () => {
+      const { r, products, helmets } = await moved(0, 1);
+      expect(products).toBe([helmets[0].name, helmets[1].name].sort().join(","));
+      expect(names(r)).toEqual({
+        booked: [helmets[0].id, helmets[0].name],
+        current: [helmets[0].id, helmets[0].name],
+      });
+    });
+
+    it("V10 (pin): with BOTH units moved, every reservation names the new product: the rental reads it", async () => {
+      const { r, products, helmets } = await moved(1, 2);
+      expect(products).toBe(helmets[1].name);
+      expect(names(r)).toEqual({
+        booked: [helmets[0].id, helmets[0].name],
+        current: [helmets[1].id, helmets[1].name],
+      });
+    });
   });
 
   it("V8 (pin): the deposit asked stays the booking's after a swap to another model", async () => {
@@ -453,13 +534,22 @@ describe("the migration that re-creates order_view() and order_history()", () =>
   );
   const SUFFIX = "_platform_order_display_names.sql";
 
-  it("G1: each function is checked by md5 against the body it replaces, and the migration comes last", () => {
+  it("G1: each function is checked by md5 against the body it replaces, and no later migration defines either function", () => {
     const files = readdirSync(FOLDER)
       .filter((name) => name.endsWith(".sql"))
       .sort();
     const mine = files.filter((name) => name.endsWith(SUFFIX));
     expect(mine).toHaveLength(1);
-    expect(files.at(-1)).toBe(mine[0]);
+    // A later migration may come; one that defines order_view() or
+    // order_history() again must start from this one's bodies, and this
+    // file's cases then belong with it.
+    const later = files.slice(files.indexOf(mine[0]) + 1).filter((name) => {
+      const sqlText = readFileSync(`${FOLDER}${name}`, "utf8").toLowerCase();
+      return ["function platform.order_view(", "function platform.order_history("].some(
+        (definition) => sqlText.includes(definition),
+      );
+    });
+    expect(later).toEqual([]);
     const text = readFileSync(`${FOLDER}${mine[0]}`, "utf8");
     for (const [fn, md5] of [
       ["platform.order_view(uuid,uuid)", "05738ed1959c977fff5fcd7e11045d9f"],
