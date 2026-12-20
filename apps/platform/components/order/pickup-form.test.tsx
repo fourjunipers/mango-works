@@ -1,0 +1,123 @@
+/**
+ * Fleet care 3: the pickup dialog's "Before handing over" box. A renewal at
+ * check-out is a warning, never a block: Confirm stays enabled and the call
+ * carries nothing new. Rendered to HTML as order-page.test.tsx does.
+ */
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import en from "../../messages/en.json";
+import th from "../../messages/th.json";
+import type { Renewal } from "@/lib/renewals";
+import { FIXTURE_NOW, reservedOrder } from "@/lib/order-view-fixtures";
+import type { OrderView } from "@/lib/order-view";
+import { PickUpForm } from "./pickup-form";
+
+// reservedOrder's Honda Click is booked 28 Nov → 5 Dec 2026 (Bangkok); the
+// fixtures' "now" is 26 Nov.
+const order: OrderView = {
+  ...reservedOrder,
+  rentals: reservedOrder.rentals.map((r) => ({
+    ...r,
+    unitId: "u1",
+    unitStatus: "active",
+  })),
+};
+
+const renewal = (id: string, more: Partial<Renewal>): Renewal => ({
+  id,
+  unit_id: "u1",
+  kind: "compulsory_insurance",
+  provider: null,
+  reference_no: null,
+  starts_at: null,
+  expires_at: "2027-06-01",
+  ...more,
+});
+
+function render(renewals: Renewal[], locale: "en" | "th" = "en") {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={locale}
+      messages={locale === "en" ? en : th}
+      timeZone="UTC"
+      onError={(error) => {
+        throw error;
+      }}
+    >
+      <PickUpForm
+        rentalId={null}
+        order={order}
+        renewals={renewals}
+        now={FIXTURE_NOW}
+        pending={false}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    </NextIntlClientProvider>,
+  );
+}
+
+const text = (html: string) =>
+  html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+/** The Confirm button: the dialog's submit button. */
+const confirm = (html: string) =>
+  html.match(/<button[^>]*type="submit"[^>]*>/)?.[0] ?? "";
+
+describe("PickUpForm › Before handing over", () => {
+  it("lists an expired renewal and one that expires during the rental", () => {
+    const html = render([
+      renewal("a", { expires_at: "2026-11-23" }),
+      renewal("b", { kind: "road_tax", expires_at: "2026-12-01" }),
+    ]);
+    const words = text(html);
+    expect(html).toContain('data-testid="handover-warnings"');
+    expect(words).toContain("Before handing over");
+    expect(words).toContain("Insurance (compulsory)");
+    expect(words).toContain("Expired 3 days ago");
+    expect(words).toContain("Road tax expires during this rental");
+    expect(words).toContain("1กข 4822");
+  });
+
+  it("leaves Confirm enabled", () => {
+    const html = render([renewal("a", { expires_at: "2026-11-23" })]);
+    expect(html).toContain('data-testid="handover-warnings"');
+    expect(confirm(html)).not.toBe("");
+    expect(confirm(html)).not.toContain("disabled");
+  });
+
+  it("shows no box when every renewal is good past the rental", () => {
+    const html = render([renewal("a", { expires_at: "2027-06-01" })]);
+    expect(html).not.toContain("handover-warnings");
+    expect(text(html)).not.toContain("Before handing over");
+  });
+
+  it("shows no box for a vehicle that has left the fleet", () => {
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+        <PickUpForm
+          rentalId={null}
+          order={{
+            ...order,
+            rentals: order.rentals.map((r) => ({ ...r, unitStatus: "sold" })),
+          }}
+          renewals={[renewal("a", { expires_at: "2026-11-23" })]}
+          now={FIXTURE_NOW}
+          pending={false}
+          onClose={vi.fn()}
+          onConfirm={vi.fn()}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(html).not.toContain("handover-warnings");
+  });
+
+  it("says it in Thai too", () => {
+    const words = text(
+      render([renewal("b", { kind: "road_tax", expires_at: "2026-12-01" })], "th"),
+    );
+    expect(words).toContain("ก่อนส่งมอบรถ");
+    expect(words).toContain("หมดอายุระหว่างการเช่านี้");
+  });
+});
