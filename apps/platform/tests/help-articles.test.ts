@@ -30,6 +30,32 @@ export const STAGE_12_ARTICLES = [
   "orders/refund-or-write-off-credit.md",
 ];
 
+/**
+ * Issue 127: the order screens of Phase 3 stages 9 and 10 (New order, the
+ * order page's actions, the Today board, the order list, Settings › Orders),
+ * in English and Thai. The Thai texts wait for Korn's review
+ * (docs/platform/thai-review-products.md, "Issue 127").
+ */
+export const ORDER_SCREEN_ARTICLES = [
+  "orders/create-an-order.md",
+  "orders/pick-up-a-rental.md",
+  "orders/return-a-rental.md",
+  "orders/return-early.md",
+  "orders/edit-return-time.md",
+  "orders/extend-a-rental.md",
+  "orders/swap-a-vehicle.md",
+  "orders/change-rental-dates.md",
+  "orders/cancel-a-rental-or-order.md",
+  "orders/security-deposit.md",
+  "orders/undo-archive-and-restore.md",
+  "orders/find-an-order.md",
+  "dashboard/today-board.md",
+  "shop-settings/order-settings.md",
+];
+
+/** Every article this file checks. */
+const ALL_ARTICLES = [...STAGE_12_ARTICLES, ...ORDER_SCREEN_ARTICLES];
+
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */
 export const FABLE_CHECKED = ["orders/take-a-payment.md", "orders/refund-or-write-off-credit.md"];
 
@@ -64,7 +90,7 @@ const quotes = (body: string) =>
   [...body.matchAll(/\*\*"([^"*]+)"\*\*/g)].map((m) => plain(m[1]));
 
 describe("Stage 12 accept: help articles for stages 11 and 12, in English and Thai", () => {
-  it.each(STAGE_12_ARTICLES)("%s is there in English and Thai, with its front matter", (path) => {
+  it.each(ALL_ARTICLES)("%s is there in English and Thai, with its front matter", (path) => {
     for (const lang of ["en", "th"] as const) {
       expect(existsSync(new URL(`${lang}/${path}`, help)), `${lang}/${path}`).toBe(true);
       const { fields, body } = frontMatter(read(`${lang}/${path}`));
@@ -86,7 +112,7 @@ describe("Stage 12 accept: help articles for stages 11 and 12, in English and Th
       expect(words(thFields.keywords), `th/${path} keyword "${word}"`).toContain(word);
   });
 
-  it.each(STAGE_12_ARTICLES)("%s quotes the screen's own words, in each language", (path) => {
+  it.each(ALL_ARTICLES)("%s quotes the screen's own words, in each language", (path) => {
     for (const lang of ["en", "th"] as const) {
       const found = quotes(frontMatter(read(`${lang}/${path}`)).body);
       expect(found.length, `${lang}/${path} quotes at least one message`).toBeGreaterThan(0);
@@ -100,7 +126,7 @@ describe("Stage 12 accept: help articles for stages 11 and 12, in English and Th
 
   it("every article is in the README's index, in English and Thai", () => {
     const readme = read("README.md");
-    for (const path of STAGE_12_ARTICLES) {
+    for (const path of ALL_ARTICLES) {
       expect(readme, `en/${path}`).toContain(`(en/${path})`);
       expect(readme, `th/${path}`).toContain(`(th/${path})`);
     }

@@ -2526,3 +2526,38 @@ Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026
 | `OrderActions.refusal.stale_price` | This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm. | ราคานี้คำนวณไว้นานกว่า 30 นาทีแล้ว จึงอาจไม่เป็นปัจจุบัน ยังไม่มีการบันทึก โปรดกด "คำนวณราคาอีกครั้ง" เพื่อคำนวณราคา ณ เวลานี้ แล้วยืนยันอีกครั้ง |
 | `OrderActions.history.recordedReturn` | Returned at {time}, confirmed at {confirmed} | คืนรถเวลา {time} ยืนยันเวลา {confirmed} |
 | `OrderActions.history.recordedSwap` | Swapped at {time}, confirmed at {confirmed} | เปลี่ยนรถเวลา {time} ยืนยันเวลา {confirmed} |
+
+## Issue 127: Thai help articles for the order screens (20 Dec 2026)
+
+**No new or changed strings in `th.json`.** New: 14 Thai help articles (Claude's translations, for Korn's review), each mirroring the English article at the same path under `docs/help/en/`. They quote `th.json` word for word (checked by `apps/platform/tests/help-articles.test.ts`), so a change to a quoted line in `th.json` is made in the article too. Refs #127.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `dashboard/today-board.md` | `docs/help/en/dashboard/today-board.md` |
+| `shop-settings/order-settings.md` | `docs/help/en/shop-settings/order-settings.md` |
+| `orders/create-an-order.md` | `docs/help/en/orders/create-an-order.md` |
+| `orders/find-an-order.md` | `docs/help/en/orders/find-an-order.md` |
+| `orders/pick-up-a-rental.md` | `docs/help/en/orders/pick-up-a-rental.md` |
+| `orders/return-a-rental.md` | `docs/help/en/orders/return-a-rental.md` |
+| `orders/return-early.md` | `docs/help/en/orders/return-early.md` |
+| `orders/edit-return-time.md` | `docs/help/en/orders/edit-return-time.md` |
+| `orders/extend-a-rental.md` | `docs/help/en/orders/extend-a-rental.md` |
+| `orders/swap-a-vehicle.md` | `docs/help/en/orders/swap-a-vehicle.md` |
+| `orders/change-rental-dates.md` | `docs/help/en/orders/change-rental-dates.md` |
+| `orders/cancel-a-rental-or-order.md` | `docs/help/en/orders/cancel-a-rental-or-order.md` |
+| `orders/security-deposit.md` | `docs/help/en/orders/security-deposit.md` |
+| `orders/undo-archive-and-restore.md` | `docs/help/en/orders/undo-archive-and-restore.md` |
+
+**Questions for Korn, found while writing them** (`th.json` not changed until you answer). Questions 1 to 6 of the stage 12 part B list above (ตัดเครดิตทิ้ง or ตัดจำหน่าย; คืนรถก่อนกำหนด or คืนก่อนกำหนด; ฉบับร่าง or แบบร่าง; ออเดอร์ or คำสั่งซื้อ; เปลี่ยนรถ for both Swap vehicle and Change bike; เก็บเข้าคลัง or เก็บถาวร) apply here too. New ones:
+
+1. **Late charge** has three names: ค่าปรับคืนช้า (Return dialog), ค่าคืนรถช้า (Change the late charge) and ค่าปรับคืนรถช้า (the staff permission). One word?
+2. **Upcoming / Next:** ถัดไป is both the Dashboard's Upcoming tab and the order list's pagination Next; the order list's Upcoming filter says กำลังจะมาถึง.
+3. **Short / No vehicle yet:** ขาดรถ (order list) and ยังไม่มีรถ (Today board) for the same thing.
+4. **Dashboard:** the nav says ภาพรวม; the page title (`Dashboard.title`) says สิ่งที่กำลังจะมาถึง.
+5. **Late (tab) / Overdue:** ล่าช้า is the Dashboard tab, เกินกำหนด the flag and filter, รถเกินกำหนดคืน the section.
+6. **Hold** (กันไว้ / กันรถไว้ / กันไว้ชั่วคราว) and **Mixed** (หลายสถานะ) are unusual choices; alternatives such as พักไว้.
+7. **Place:** สาขา in the order list's filters, สถานที่ on New order.
+8. **Extend:** ต่อเวลาเช่า (button), ขยายเวลาเช่า (dialog title), ขยายเวลา (confirm).
+9. **Keep a deposit:** the articles say หักเงินมัดจำ for "keep"; th.json's status says ร้านเก็บไว้.
+10. **Articles' own phrasing** (not from `th.json`): ทะเบียน (plate), ของแถม (extras), ผ่อนผัน (grace), รายการเช่า (a rental line), ส่วนต่าง (difference), ราคาพิเศษ (special price), and the sentence about a time more than 2 minutes back.
+11. **Where a Thai article doesn't exist yet**, the Thai articles link to the English one marked (ภาษาอังกฤษ), or name the screen without a link.
