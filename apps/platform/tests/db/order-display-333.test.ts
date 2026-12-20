@@ -82,8 +82,8 @@ beforeAll(async () => {
     locale: "th-TH",
     timezone: "Asia/Bangkok",
   });
-  click = { ...(await vehicle(shop, 12)), next: 0 };
-  pcx = { ...(await vehicle(shop, 8)), next: 0 };
+  click = { ...(await vehicle(shop, 16)), next: 0 };
+  pcx = { ...(await vehicle(shop, 12)), next: 0 };
   run(`
     update platform.products set name = '${CLICK}' where id = '${click.id}';
     update platform.products set name = '${PCX}' where id = '${pcx.id}';`);
