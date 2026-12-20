@@ -816,6 +816,7 @@ describe("the cards after a swap to another model (issue 333, point 3)", () => {
       ),
     );
     expect(box).toContain("PCX 160");
-    expect(box).toContain(fmt(swapped).money(swapped.deposits[0].amount));
+    // text() turns the no-break space of the money format into a plain one.
+    expect(box).toContain(text(fmt(swapped).money(swapped.deposits[0].amount)));
   });
 });
