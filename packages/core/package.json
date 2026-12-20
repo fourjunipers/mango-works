@@ -26,6 +26,7 @@
     "./rental-period": "./src/rental-period.ts",
     "./rental-price": "./src/rental-price.ts",
     "./season": "./src/season.ts",
+    "./service-state": "./src/service-state.ts",
     "./service-state.cases": "./src/service-state.cases.ts",
     "./time": "./src/time.ts",
     "./zoned": "./src/zoned.ts"
