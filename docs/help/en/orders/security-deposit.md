@@ -1,0 +1,58 @@
+---
+title: Take, give back or keep a security deposit
+summary: Read the Security deposit box on an order, take the deposit, and give it back or keep it when the vehicle is returned.
+roles: [owner, manager, staff]
+keywords: [security deposit, deposit, take deposit, give back deposit, keep deposit, hand back, hold, bond, deposit not taken, เงินมัดจำ, มัดจำ, รับเงินมัดจำ, คืนเงินมัดจำ, หักเงินมัดจำ, คืนหรือหักมัดจำ]
+screens: [/[tenant]/orders/[id]]
+updated: 2026-12-20
+---
+
+# Take, give back or keep a security deposit
+
+The **Security deposit** box on the order page shows, for each rental, the deposit the order asks for and where it stands. The deposit is kept apart from the money the order costs: **"Never part of the total or what is due."** It is never in **Due now**, and under **Totals** it is one quiet line: **Security deposit, not in the total or what is due**. How much a deposit is comes from [how the shop takes deposits](../pricing-settings/deposit.md) and from [the deposit set on each vehicle](../products/vehicle-deposit.md). Where no deposit is asked, the box says **"No deposit on this order."**
+
+Who can do this: owners, managers and staff.
+
+## What the box shows
+
+Each rental has its amount and a status: **Not needed**, **Required at pickup, not yet taken**, **Not taken at pickup**, **Charged {date}**, **Refunded {date}**, **Kept {date}**, or for a card hold **Held on card {date}**, **Released {date}** or **Hold expired {date}**. Next to it it says **Taken as money** or **Card hold**, and the steps so far. A long rental's deposit is listed once: **"Taken once for this rental. Later months and extensions don't ask for it again."**
+
+## Take the deposit
+
+Staff take a deposit as money (**Cash**, **Transfer** or **Other**). A card hold can't be made from the order page today.
+
+1. **At pickup:** in the **Pick up** dialog, leave **Take the deposit now ({amount})** ticked, check the **Amount** and **Paid by**, and press **Pick up** (see [Pick up a rental](pick-up-a-rental.md)). The dialog says **"Asked once for this rental, never with later months."** Where nothing is asked it says **"No deposit is asked for."**
+2. **Not taken at pickup:** the status is **Not taken at pickup** and the rental has a **Take deposit** button. Press it. The **Take deposit** dialog starts at the deposit's amount. Check **Amount** and **Paid by**, add a **Note (optional)** if you like, and press **Record**.
+
+The deposit shows as **Charged**, **Taken as money**. The History shows **Deposit taken**. It is not a payment on the order. For the order's own payments, see [Take a payment on an order](take-a-payment.md).
+
+## Give it back or keep it
+
+When the deposit is **Charged**, the box has **Give back or keep**.
+
+1. Press **Give back or keep**. The dialog **Security deposit** says how much is held and since when.
+2. Under **What happens to it** choose **Give it back** or **Keep it (in part or whole)**. The **Amount** starts at all that is left.
+3. For **Give it back**, choose **Paid by** (**Cash**, **Transfer** or **Other**). For **Keep it**, the dialog says **"What is kept becomes a payment on the order's open charges."** Use it only for what the order still has open.
+4. Press **Give back** or **Keep**.
+
+Once the deposit is given back or kept, the status changes to **Refunded {date}** or **Kept {date}** and the box doesn't offer **Give back or keep** again, so use the whole amount that is left. The History shows **Deposit given back** or **Deposit kept**. An order can't be archived while a deposit is held.
+
+## When the deposit is more than the order asks
+
+If more is held than the order asks for now (a rental was cancelled after its deposit was taken), the box says **{amount} to hand back**. It is the customer's money; it is never shown as owed.
+
+## When a swap changes the deposit
+
+Swapping to a vehicle with a different deposit never moves deposit money (see [Swap a vehicle or change the bike](swap-a-vehicle.md)). The box doesn't show a top-up today.
+
+## Common problems
+
+- **"Type an amount above 0, with no more decimals than the currency has."**
+- **"That is more than is left of the deposit ({left})."** Type no more than what is held.
+- **"That is more than is open on the order ({open}). Give change in cash."** When keeping a deposit, you can't keep more than the order has open.
+- **"That deposit isn't one of this order's."** Reload the order.
+- **"The order is archived: unarchive it first."**
+- **"A deposit is still held: return or keep it first."** Seen when archiving: settle the deposit first.
+- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload and look at the box before pressing again.
+- **"Someone else was changing this order. Nothing was saved: try again."**
+- **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
