@@ -1,10 +1,12 @@
 /**
  * What is due on a vehicle for one service task (docs/phase-1b-plan.md §3.1).
  *
- * One list for both readers: serviceState() in service-state.ts
- * (service-state.test.ts) and, from Phase 1b stage 2, the SQL due read
- * (platform.service_due). Both must give `expected` for each case, field for
- * field.
+ * serviceState() in service-state.ts must give `expected` for each case, field
+ * for field (service-state.test.ts). The state is worked out only there
+ * (issue 337: `platform.service_basis` returns the inputs, and the 1b plan's
+ * SQL `service_due` waits until something in the database needs it). The
+ * database tests of the due read use these same cases, and so would any
+ * later SQL reader.
  *
  * Plain data only, so a database test can send each case as it is: dates are
  * "YYYY-MM-DD" (a date at the vehicle's location), `now` is an ISO instant in

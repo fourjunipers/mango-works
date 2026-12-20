@@ -24,9 +24,10 @@
  * the reading from the pickup.
  *
  * km are handled in tenths, as the odometer stores them (numeric(9, 1)), so
- * the answers carry no floating-point dust. The SQL due read
- * (platform.service_due, Phase 1b stage 2) must agree with this function on
- * every case in service-state.cases.ts.
+ * the answers carry no floating-point dust. This is the one place a service
+ * state is worked out (issue 337: `platform.service_basis` gives the inputs);
+ * any later SQL reader must agree with it on every case in
+ * service-state.cases.ts.
  */
 
 import type { ServiceDecidedBy, ServiceStateName } from "./service-state.cases";
