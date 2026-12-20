@@ -292,7 +292,9 @@ describe("order_view(): each rental's current product (issue 333, point 3)", () 
     // One rental of two cancelled; the other stays.
     const two = await order(shop, [line(click, 0), line(pcx, 0)]);
     const gone = await answer(
-      cancelRental(staff(), shop, two.orderId, two.rentalIds[0]),
+      cancelRental(staff(), shop, two.orderId, two.rentalIds[0], {
+        priced_as: "booked",
+      }),
     );
     expect(gone.ok, JSON.stringify(gone)).toBe(true);
     // A whole order cancelled.
