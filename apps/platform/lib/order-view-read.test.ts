@@ -1362,3 +1362,103 @@ describe("credits after chained re-prices (issue 137)", () => {
     expect(view.rentals[0].lines.filter((l) => l.reversal)).toEqual([]);
   });
 });
+
+// Issue 333, point 3 (Mark, 20 Dec 2026): after a swap the screen names the
+// CURRENT model wherever it means the bike. order_view() gives it beside
+// the booked one (current_product_id, current_product_name); charge history
+// keeps the booked names, and the deposit asked stays the booking's.
+describe("the rental's current model after a swap (issue 333, point 3)", () => {
+  const swapped = (id: string, more: Partial<OrderViewRead["rentals"][number]> = {}) =>
+    rental(id, {
+      product_id: "p-click",
+      product_name: "Click 160",
+      current_product_id: "p-pcx",
+      current_product_name: "PCX 160",
+      ...more,
+    });
+
+  it("the line and 'Pick up {name}' name the current model", () => {
+    const view = orderViewFrom(
+      read({
+        order: { ...read().order, state: "mixed" },
+        rentals: [rental("r1", { stage: "out" }), swapped("r2")],
+      }),
+      NOW,
+    );
+    expect(view.rentals.map((r) => r.productName)).toEqual([
+      "Yamaha NMAX 155",
+      "PCX 160",
+    ]);
+    expect(view.main).toEqual({
+      action: "pick_up",
+      rentalId: "r2",
+      productName: "PCX 160",
+    });
+  });
+
+  it("a read without the two keys (an order view from before the migration) names the booked model", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [
+          rental("r1", { product_id: "p-click", product_name: "Click 160" }),
+        ],
+        lines: [line("l1", "c1", "r1", { product_id: "p-click", product_name: "Click 160" })],
+        deposits: {
+          required: [{ rental_id: "r1", amount: 300000 }],
+          order_required: 0,
+          required_total: 300000,
+          taken: [],
+        },
+      }),
+      NOW,
+    );
+    expect(view.rentals[0].productName).toBe("Click 160");
+    expect(view.rentals[0].lines.map((l) => l.otherVehicle)).toEqual([null]);
+    expect(view.deposits[0]).toMatchObject({ productName: "Click 160", amount: 300000 });
+  });
+
+  it("the 'other vehicle' mark is on the old bike's period line, never on the current bike's", () => {
+    const view = orderViewFrom(
+      read({
+        rentals: [swapped("r1", { stage: "out" })],
+        lines: [
+          line("l1", "c1", "r1", { product_id: "p-click", product_name: "Click 160" }),
+          line("l2", "c1", "r1", { product_id: "p-pcx", product_name: "PCX 160" }),
+        ],
+      }),
+      NOW,
+    );
+    expect(view.rentals[0].productName).toBe("PCX 160");
+    expect(
+      view.rentals[0].lines.map((l) => [l.id, l.otherVehicle]),
+    ).toEqual([
+      ["l1", { productName: "Click 160", plate: null }],
+      ["l2", null],
+    ]);
+  });
+
+  it("the deposit box names the current model; the amount asked stays the booking's", () => {
+    const deposits = {
+      required: [{ rental_id: "r1", amount: 300000 }],
+      order_required: 0,
+      required_total: 300000,
+      taken: [],
+    };
+    const view = orderViewFrom(read({ rentals: [swapped("r1")], deposits }), NOW);
+    expect(view.deposits).toHaveLength(1);
+    expect(view.deposits[0]).toMatchObject({
+      rentalId: "r1",
+      productName: "PCX 160",
+      amount: 300000,
+    });
+    // The order's own deposit sits on its first live rental: named the same way.
+    const own = orderViewFrom(
+      read({
+        rentals: [swapped("r1")],
+        deposits: { required: [], order_required: 500000, required_total: 500000, taken: [] },
+      }),
+      NOW,
+    );
+    expect(own.deposits[0]).toMatchObject({ productName: "PCX 160", amount: 500000 });
+  });
+});
