@@ -32,8 +32,8 @@ jobs:
             "@mango/booking",
           ]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -77,8 +77,8 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
           sysctl net.ipv4.ip_local_port_range
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -109,8 +109,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -153,8 +153,8 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
           sysctl net.ipv4.ip_local_port_range
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -201,8 +201,8 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
           sysctl net.ipv4.ip_local_port_range
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -223,7 +223,7 @@ jobs:
         run: npm run test:e2e:built -w @mango/platform
       - name: Moto Mangos, built with the switch on, in a browser
         run: npm run test:e2e:built -w @mango/marketplace
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: failure()
         with:
           name: built-apps-e2e-traces
@@ -286,8 +286,8 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
           sysctl net.ipv4.ip_local_port_range
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -308,7 +308,7 @@ jobs:
       - name: This shard's counts (fails if it ran no test)
         if: ${{ !cancelled() }}
         run: node .github/scripts/ci-shards.mjs shard vitest "${{ runner.temp }}/shard-report/vitest.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !cancelled() }}
         with:
           name: report-platform-db-new-stack-${{ matrix.shard }}
@@ -333,11 +333,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         # A shard that wrote no report is caught by the count below.
         continue-on-error: true
         with:
@@ -371,8 +371,8 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
           sysctl net.ipv4.ip_local_port_range
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -438,7 +438,7 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
           sysctl net.ipv4.ip_local_port_range
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Reserve the local Supabase ports (supabase/config.toml)
         # These ports sit inside Linux's default range for outgoing
         # connections, so another connection on the runner could already hold
@@ -449,7 +449,7 @@ jobs:
           current="$(sysctl -n net.ipv4.ip_local_reserved_ports)"
           sudo sysctl -w net.ipv4.ip_local_reserved_ports="${current:+$current,}54320-54324,54327,54329,8083"
           sysctl net.ipv4.ip_local_reserved_ports
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -543,7 +543,7 @@ jobs:
           node .github/scripts/ci-shards.mjs shard
           ${{ matrix.part == 'RLS' && 'vitest' || 'playwright' }}
           "${{ runner.temp }}/shard-report/report.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !cancelled() }}
         with:
           name: report-platform-${{ matrix.part }}-${{ matrix.shard }}
@@ -552,7 +552,7 @@ jobs:
           # A re-run of this shard (Re-run failed jobs) replaces its report
           # instead of failing on the name or leaving two.
           overwrite: true
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: failure() && matrix.part == 'Playwright'
         with:
           name: platform-playwright-${{ matrix.shard }}
@@ -570,17 +570,17 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         # A shard that wrote no report is caught by the count below.
         continue-on-error: true
         with:
           pattern: report-platform-RLS-*
           path: ${{ runner.temp }}/reports/vitest
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         continue-on-error: true
         with:
           pattern: report-platform-Playwright-*
@@ -608,7 +608,7 @@ jobs:
         run: |
           sudo sysctl -w net.ipv4.ip_local_port_range="61000 65000"
           sysctl net.ipv4.ip_local_port_range
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Reserve the local Supabase ports (supabase/config.toml)
         # These ports sit inside Linux's default range for outgoing
         # connections, so another connection on the runner could already hold
@@ -619,7 +619,7 @@ jobs:
           current="$(sysctl -n net.ipv4.ip_local_reserved_ports)"
           sudo sysctl -w net.ipv4.ip_local_reserved_ports="${current:+$current,}54320-54324,54327,54329,8083"
           sysctl net.ipv4.ip_local_reserved_ports
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
