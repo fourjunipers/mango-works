@@ -93,12 +93,21 @@ const flat = (line: QuoteLineInput) =>
   line.pricing !== null &&
   (line.pricing.method === "fixed" || line.pricing.method === "free");
 
-const isLong = (line: QuoteLineInput) =>
-  !flat(line) &&
-  rentalDays(line.span.start, line.span.end, {
-    timeZone: line.span.timeZone,
-    rules: line.span.rules,
-  }) > LONG_RENTAL_DAYS;
+/**
+ * Whether a rental's span is long: more than LONG_RENTAL_DAYS by its rules.
+ * Pricing splits such a rental into months (below, unless its line is flat);
+ * the order page names its charges by month with the same rule (issue 333).
+ */
+export function isLongSpan(span: QuoteLineInput["span"]): boolean {
+  return (
+    rentalDays(span.start, span.end, {
+      timeZone: span.timeZone,
+      rules: span.rules,
+    }) > LONG_RENTAL_DAYS
+  );
+}
+
+const isLong = (line: QuoteLineInput) => !flat(line) && isLongSpan(line.span);
 
 /**
  * The month boundaries of a rental, date to date from its own pickup: at
