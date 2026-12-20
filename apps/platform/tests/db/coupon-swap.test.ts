@@ -1407,7 +1407,7 @@ async function joinedByDifference(s: number) {
   await pay(o.orderId, thb(900));
   expect([orderTotal(o.orderId), paidOn(o.orderId, o.a), paidOn(o.orderId, o.b)]).toEqual([thb(1710), 0, thb(900)]);
   const n = await twenty();
-  const whole = await wholeRequest(o, bikes, s, first, n);
+  const whole: Record<string, unknown> = await wholeRequest(o, bikes, s, first, n);
   const ctx = await ctxOf(o.orderId);
   const edit = editCharges(
     await readStoredCharges(shop.id, o.orderId, ctx.db),
