@@ -34,6 +34,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/coupon-dates.test.ts": 179,
   "tests/db/coupon-screens.test.ts": 1,
   "tests/db/coupon-spent.test.ts": 83,
+  // Issue 320: timed locally beside coupon-booked in one sitting (375.5 s : 366.7 s, 53 tests), scaled to its 96.
+  "tests/db/coupon-swap.test.ts": 98,
   "tests/db/coupon-together.test.ts": 209,
   "tests/db/coupons.test.ts": 72,
   "tests/db/currency-keys.test.ts": 2,

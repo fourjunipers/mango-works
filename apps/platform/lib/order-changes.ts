@@ -3090,19 +3090,54 @@ export async function repriceBooking(
   // changed alone, and sends the two as one request: "moved together" is
   // "A alone" plus "B alone". The booked part decides the coupon; the added
   // part takes none, stays an addition, and says nothing of the coupon. A
-  // draft is decided whole (issue 122), and so is a coupon swap.
+  // draft is decided whole (issue 122).
+  //
+  // Issue 320 (Mark, 19 Dec 2026): a coupon swap on a held order splits the
+  // same way, over every rental of the order. The new coupon prices the
+  // booked part alone; the added part is not re-priced and not sent (its
+  // charges keep their ids, kinds, prices and payments).
+  const swap = change.couponCode !== undefined;
   const split =
-    read.order?.status !== "draft" && change.couponCode === undefined && !change.reserve
+    read.order?.status !== "draft" && !change.reserve
       ? repricedParts(
           stored.map((c) => ({
             id: c.id,
             kind: c.kind,
             rentalIds: c.lines.map((l) => l.rental_id),
           })),
-          [...(change.dates ? [...change.dates.keys()] : []), ...(change.cancel ?? [])],
+          swap
+            ? ctx.rentals.map((r) => r.id)
+            : [...(change.dates ? [...change.dates.keys()] : []), ...(change.cancel ?? [])],
         )
       : null;
-  if (!split || split.booked.chargeIds.length === 0 || split.added.chargeIds.length === 0) {
+  const both = split !== null && split.booked.chargeIds.length > 0 && split.added.chargeIds.length > 0;
+  if (swap && split && both) {
+    // A booked part with no rental left to price (the booked rental was
+    // cancelled, its paid charge kept) counts as absent: the order is
+    // priced whole below, the coupon on what is left (Q4, option b).
+    const left = ctx.rentals.some((r) => split.booked.rentalIds.includes(r.id) && r.status !== "canceled");
+    if (left) {
+      const booked = await repricePart(ctx, change, read, split.booked.rentalIds);
+      if (!booked.ok) return booked;
+      const b = booked.repriced;
+      // The dialog shows the whole order (Was and Now): the added part's
+      // charges as they are stored, on both sides. Never on the whole
+      // re-price below, which prices them itself.
+      const untouched = stored
+        .filter((c) => split.added.chargeIds.includes(c.id))
+        .reduce((sum, c) => sum + Number(c.total), 0);
+      return {
+        ok: true,
+        repriced: {
+          ...b,
+          charges: flagKept(b.replace, b.charges, booked.took),
+          total: b.total + untouched,
+          was: b.was + untouched,
+        },
+      };
+    }
+  }
+  if (swap || !split || !both) {
     const whole = await repricePart(ctx, change, read);
     if (!whole.ok) return whole;
     const { repriced, took } = whole;
@@ -3162,6 +3197,8 @@ async function repricePart(
   ctx: ChangeContext,
   change: Change,
   read: { stored: Awaited<ReturnType<typeof readStoredCharges>>; order: OrderRead | undefined },
+  /** A coupon swap of a held order's booked part (issue 320): its rentals, in place of every rental of the order. */
+  bookedPart?: readonly string[],
 ): Promise<Built<{ repriced: Repriced; took: boolean }> | BuildRefused> {
   const { stored, order } = read;
   const changed = [
@@ -3180,7 +3217,7 @@ async function repricePart(
       kind: c.kind,
       rentalIds: c.lines.map((l) => l.rental_id),
     })),
-    all ? ctx.rentals.map((r) => r.id) : changed,
+    all ? (bookedPart ?? ctx.rentals.map((r) => r.id)) : changed,
   );
   const current = stored.filter((c) => set.chargeIds.includes(c.id));
   const cancelled = new Set(change.cancel ?? []);
@@ -3366,8 +3403,16 @@ async function repricePart(
   // The order asked its deposit once, on its booking charge (plan §6.4).
   // Re-pricing charges that are not the booking charge (an added rental's)
   // asks only what an addition would (addedDeposit()); re-pricing the
-  // booking charge asks the order's deposit again in its place.
-  if (!current.some((c) => c.kind === "booking")) {
+  // booking charge asks the order's deposit again in its place. So does a
+  // coupon swap on a held order with no booking charge left (its booked
+  // rental was cancelled), when what is left has no money on it: what the
+  // swap sends is stored as the booking charge (below), and carries the
+  // order's deposit from the swap on (issue 320, Q4), not from its next
+  // change of dates. With money on what is left, its charge stays as it
+  // is (an addition), a difference is sent beside it, and no deposit is
+  // asked (pinned as it behaves today; a follow-up to issue 320).
+  const becomesBooking = !draft && change.couponCode !== undefined;
+  if (!current.some((c) => c.kind === "booking") && !becomesBooking) {
     const plain = priced({ ...request.quote, deposit: { shop: { mode: "none" } } });
     if (!plain.ok) return plain;
     const types = new Map(pricing.products.map((p) => [p.product_id, p.product_type]));
