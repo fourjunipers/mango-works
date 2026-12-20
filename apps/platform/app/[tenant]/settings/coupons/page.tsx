@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { PageHeader } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
 import { requireArea } from "@/lib/access";
+import { pilotNotFound } from "@/lib/pilot-hide";
 import {
   couponStatus,
   couponUsesText,
@@ -37,6 +38,7 @@ export default async function CouponsPage({
 }: PageProps<"/[tenant]/settings/coupons">) {
   const { tenant: slug } = await params;
   const { membership } = await requireArea(slug, "settings");
+  pilotNotFound("coupons");
   const { tenant, role } = membership;
   const [t, locale, coupons, inputs] = await Promise.all([
     getTranslations("Settings.coupons"),

@@ -5,7 +5,6 @@ import { useState, useSyncExternalStore, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronDown } from "lucide-react";
 import { Field, inputClass } from "@/components/form";
-import { Button } from "@/components/ui/button";
 import { adjustmentParts } from "@mango/core/season";
 import { codeGiven, couponFoundOf, type CouponInputs } from "@/lib/coupons";
 import { dayText, notAppliedKey, refusalWords } from "@/lib/coupon-words";
@@ -32,7 +31,9 @@ import {
 } from "@/lib/pricing-preview";
 import { percentLabel } from "@/lib/seasons";
 import { cn } from "@/lib/utils";
+import { isPilotHidden } from "@/lib/pilot-hide";
 import { lookUpCoupon } from "./check-price-actions";
+import { PriceCheckCoupon } from "./check-price-coupon";
 
 /**
  * "Check a price" (docs/products-redesign.md §9.12; Phase 2 stage 9): a
@@ -275,51 +276,17 @@ export function CheckPrice({
 
   const couponAndReturning = (
     <div className={cn("grid sm:grid-cols-2", compact ? "gap-3" : "gap-4")}>
-      <div className="space-y-1.5">
-        <label htmlFor="check-coupon" className="block text-sm font-medium">
-          {t("check.coupon")}
-        </label>
-        <div className="flex gap-2">
-          <input
-            id="check-coupon"
-            className={cn(inputClass, "min-w-0 flex-1 uppercase")}
-            autoCapitalize="characters"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={60}
-            value={codeTyped}
-            onChange={(e) => setCodeTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                apply();
-              }
-            }}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 px-4"
-            onClick={apply}
-            disabled={looking}
-          >
-            {looking ? t("check.couponChecking") : t("check.couponApply")}
-          </Button>
-        </div>
-        {applied && (
-          <Button
-            type="button"
-            variant="link"
-            className="h-11 px-0"
-            onClick={() => {
-              setApplied(null);
-              setCodeTyped("");
-            }}
-          >
-            {t("check.couponRemove")}
-          </Button>
-        )}
-      </div>
+      <PriceCheckCoupon
+        code={codeTyped}
+        onCode={setCodeTyped}
+        onApply={apply}
+        looking={looking}
+        applied={applied !== null}
+        onRemove={() => {
+          setApplied(null);
+          setCodeTyped("");
+        }}
+      />
       <div className={cn("space-y-1", compact && "sm:pt-6")}>
         <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
           <input
@@ -342,7 +309,8 @@ export function CheckPrice({
     </div>
   );
 
-  const couponNote = (
+  // The pilot switch ("coupons") hides the code and its note.
+  const couponNote = isPilotHidden("coupons") ? null : (
     <CouponNote
       checked={checked}
       applied={applied}

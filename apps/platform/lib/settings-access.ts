@@ -1,3 +1,4 @@
+import { isPilotHidden } from "./pilot-hide";
 import { adminAreas, canSeeArea, type AdminArea, type Role } from "./roles";
 
 /**
@@ -55,6 +56,14 @@ export function menuAreasFor(
 
 /** The sections a role sees in Settings' own menu. */
 export function settingsSectionsFor(role: Role): readonly SettingsSection[] {
-  if (canSeeArea(role, "settings")) return settingsSections;
+  // The pilot switch hides Coupons and Booking rules (lib/pilot-hide.ts).
+  if (canSeeArea(role, "settings"))
+    return settingsSections.filter(
+      (section) =>
+        !(
+          (section === "coupons" && isPilotHidden("coupons")) ||
+          (section === "bookingRules" && isPilotHidden("booking-rules"))
+        ),
+    );
   return canSeeExtrasSettings(role) ? ["extras"] : [];
 }

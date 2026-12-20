@@ -34,6 +34,7 @@ import {
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/lib/order-calls";
+import { isPilotHidden } from "@/lib/pilot-hide";
 import type {
   EarlyPreview,
   EditReturnPreview,
@@ -215,7 +216,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         )}
         {kind === "change_dates" && <DatesBody {...inner} />}
         {kind === "add_products" && <AddBody {...inner} />}
-        {kind === "coupon" && <CouponBody {...inner} />}
+        {kind === "coupon" && !isPilotHidden("coupons") && <CouponBody {...inner} />}
         {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
         {(kind === "reserve" || kind === "hold") && <ReserveBody {...inner} how={kind} />}
         {refusal && (

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PageHeader } from "@/components/page";
 import { requireArea } from "@/lib/access";
+import { pilotNotFound } from "@/lib/pilot-hide";
 import { getBookingRules } from "@/lib/booking-rules-data";
 import { BookingRulesForm } from "./booking-rules-form";
 
@@ -21,6 +22,7 @@ export default async function BookingRulesPage({
 }: PageProps<"/[tenant]/settings/booking-rules">) {
   const { tenant: slug } = await params;
   const { membership } = await requireArea(slug, "settings");
+  pilotNotFound("booking-rules");
   const [t, rules] = await Promise.all([
     getTranslations("Settings.bookingRules"),
     getBookingRules(membership.tenant.id),

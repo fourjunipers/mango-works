@@ -31,6 +31,7 @@ import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
+import { isPilotHidden } from "@/lib/pilot-hide";
 import { cn } from "@/lib/utils";
 import {
   archiveOrder,
@@ -216,6 +217,7 @@ export function OrderPageClient({
               case "add_products":
                 return setChange({ kind: "add_products", rentalId: null });
               case "coupon":
+                if (isPilotHidden("coupons")) return;
                 return setChange({ kind: "coupon", rentalId: null });
               case "unreserve":
               case "archive":

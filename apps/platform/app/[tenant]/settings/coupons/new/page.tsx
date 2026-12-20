@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { BackLink } from "@/components/back-link";
 import { PageHeader } from "@/components/page";
 import { requireArea } from "@/lib/access";
+import { pilotNotFound } from "@/lib/pilot-hide";
 import { emptyCouponDraft } from "@/lib/coupon-form";
 import { getCouponProducts } from "@/lib/coupons-data";
 import { canPricing } from "@/lib/pricing-permissions";
@@ -20,6 +21,7 @@ export default async function NewCouponPage({
 }: PageProps<"/[tenant]/settings/coupons/new">) {
   const { tenant: slug } = await params;
   const { membership } = await requireArea(slug, "settings");
+  pilotNotFound("coupons");
   if (!canPricing(membership.role, "write")) notFound();
   const [t, products] = await Promise.all([
     getTranslations("Settings.coupons"),
