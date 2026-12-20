@@ -10,6 +10,7 @@ import type {
   OrderStatus,
   OrderView,
 } from "@/lib/order-view";
+import { withoutHiddenMore } from "@/lib/pilot-hide";
 import { Chip, When, type Tone } from "./bits";
 import { useOrderFormat } from "./format";
 
@@ -46,6 +47,8 @@ export function OrderHeader({
   const several =
     order.rentals.filter((r) => r.stage !== "canceled").length > 1;
   const { main } = order;
+  // The pilot switch ("coupons") takes Change coupon out of the menu.
+  const more = withoutHiddenMore(order.more);
 
   const statusText =
     order.status === "mixed"
@@ -157,7 +160,7 @@ export function OrderHeader({
             {mainLabel}
           </Button>
         )}
-        {order.more.length > 0 && (
+        {more.length > 0 && (
           <Menu.Root>
             <Menu.Trigger
               render={
@@ -173,7 +176,7 @@ export function OrderHeader({
             <Menu.Portal>
               <Menu.Positioner align="end" sideOffset={6} className="z-50">
                 <Menu.Popup className="min-w-56 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
-                  {order.more.map((m) => (
+                  {more.map((m) => (
                     <Menu.Item
                       key={m.action}
                       disabled={Boolean(m.disabledReason)}

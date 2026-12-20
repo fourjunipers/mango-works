@@ -32,6 +32,7 @@ import { ExtrasPanel } from "../extras-tab";
 import { GeneralProductPage } from "../general-product";
 import { HistoryTab } from "../history-tab";
 import { MotoMangosTab } from "../moto-mangos-tab";
+import { manageTabsFor, type ProductTab } from "@/lib/product-tabs";
 import { PricingTab } from "../pricing-tab";
 import { OldAnchor } from "../old-anchor";
 import { ProductForm } from "../product-form";
@@ -43,15 +44,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const text = (value: number | null) => (value === null ? "" : String(value));
 
-const tabs = [
-  "details",
-  "units",
-  "pricing",
-  "extras",
-  "moto-mangos",
-  "history",
-] as const;
-type Tab = (typeof tabs)[number];
+type Tab = ProductTab;
 
 const tabLabel = {
   details: "tabs.details",
@@ -135,7 +128,7 @@ export default async function ProductPage({
   // amount); owners and managers edit.
   const extras: readonly Tab[] = canExtras(role, "read") ? ["extras"] : [];
   const allowed: readonly Tab[] = manage
-    ? tabs.filter((name) => name !== "moto-mangos" || motorbike)
+    ? manageTabsFor(motorbike)
     : canPricing(role, "read")
       ? ["units", "pricing", ...extras]
       : ["units", ...extras];

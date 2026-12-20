@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search, X } from "lucide-react";
 import { inputClass } from "@/components/form";
+import { isPilotHidden } from "@/lib/pilot-hide";
+import { NewOrderCouponCard } from "./coupon-card";
 import { Button } from "@/components/ui/button";
 import { Chip, OrderCard } from "@/components/order/bits";
 import { DateTimePicker } from "@/components/order/date-time-picker";
@@ -126,7 +128,7 @@ export function NewOrderForm({
       locationId,
       customerId: customer?.id ?? null,
       notes: notes.trim() || null,
-      couponCode: coupon.trim() || null,
+      couponCode: isPilotHidden("coupons") ? null : coupon.trim() || null,
       lines,
     }),
     [locationId, customer, notes, coupon, lines],
@@ -544,26 +546,18 @@ export function NewOrderForm({
         </div>
 
         <aside className="flex flex-col gap-3 @4xl:gap-4">
-          <OrderCard title={t("couponTitle")}>
-            <label htmlFor="new-coupon" className="sr-only">
-              {t("coupon")}
-            </label>
-            <input
-              id="new-coupon"
-              className={field}
-              value={coupon}
-              placeholder={t("coupon")}
-              autoComplete="off"
-              onChange={(e) => setCoupon(e.target.value)}
-            />
-            {prices?.coupon && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {prices.coupon.applied
-                  ? t("couponApplied", { amount: f.money(prices.coupon.amount) })
-                  : t("couponNotApplied")}
-              </p>
-            )}
-          </OrderCard>
+          <NewOrderCouponCard
+            value={coupon}
+            onChange={setCoupon}
+            outcome={
+              prices?.coupon
+                ? {
+                    applied: prices.coupon.applied,
+                    amountText: f.money(prices.coupon.amount),
+                  }
+                : null
+            }
+          />
           <OrderCard title={tP("notes.title")}>
             <label htmlFor="new-notes" className="sr-only">
               {tP("notes.title")}

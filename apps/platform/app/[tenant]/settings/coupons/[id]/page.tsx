@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { BackLink } from "@/components/back-link";
 import { PageHeader } from "@/components/page";
 import { requireArea } from "@/lib/access";
+import { pilotNotFound } from "@/lib/pilot-hide";
 import { couponDraft, couponStatus } from "@/lib/coupon-form";
 import { getCoupon, getCouponProducts } from "@/lib/coupons-data";
 import { canPricing } from "@/lib/pricing-permissions";
@@ -30,6 +31,7 @@ export default async function CouponPage({
     searchParams,
   ]);
   const { membership } = await requireArea(slug, "settings");
+  pilotNotFound("coupons");
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) notFound();
   const { tenant, role } = membership;
   const [t, coupon, products] = await Promise.all([
