@@ -21,9 +21,13 @@
  * there, not failed. CI's `--reporter=default` shows the lines; a reporter
  * that hides a passing test's output does not.
  *
+ * That each of gate 1's outcomes can happen is proved apart from the race,
+ * by the three tests of "gate 1's outcomes, each forced": one session is
+ * held at a lock, the other is started, and the answer is asserted.
+ *
  * Its own shops and vehicles. Bookings are on fixed days in 2037: gate 1
  * uses days 0 to 1 (one booking per vehicle, made once), gate 3 uses days
- * 10 + 2 × round.
+ * 10 + 2 × round, and the three forced outcomes use days 100, 110 and 120.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -33,9 +37,11 @@ import {
   GATE_TIMEOUTS,
   holding,
   orderSql,
+  seenWaitingForLock,
   serviceClient,
   sql,
   sqlBackground,
+  stillHolding,
   type TestTenant,
 } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
@@ -154,7 +160,6 @@ async function unitOf(tenant: TestTenant, productId: string) {
   return data.id as string;
 }
 
-/** Day `d` at 03:00 UTC in 2037. */
 /** How often each right outcome happened, printed with the run's output. */
 function reportOutcomes(gate: string, counts: Map<string, number>) {
   const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
@@ -166,6 +171,7 @@ function reportOutcomes(gate: string, counts: Map<string, number>) {
 const countOutcome = (counts: Map<string, number>, outcome: string) =>
   counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
 
+/** Day `d` at 03:00 UTC in 2037. */
 const at = (d: number) => new Date(Date.UTC(2037, 0, 1, 3) + d * 86_400_000);
 
 const recordSql = (tenant: TestTenant, unit: string, km: number) =>
@@ -587,4 +593,174 @@ describe("record_odometer() beside the other writers of a unit", () => {
     },
     RACE_TIMEOUT,
   );
+});
+
+/**
+ * Gate 1's outcomes, each forced: the same two calls as gate 1 (a reading
+ * and a move_unit() to another model, of a vehicle with a booking ahead),
+ * with one of them held at a lock instead of raced. Each has its own
+ * vehicle, in Bangkok, with a booking on fixed days.
+ */
+describe("gate 1's outcomes, each forced", () => {
+  async function bookedVehicle(dayFrom: number) {
+    const x = await product(bangkok);
+    const y = await product(bangkok);
+    const unit = await unitOf(bangkok, x);
+    const booked = sql(
+      `begin; ${actingAs(bangkok.members.staff.id)} ${bookSql(bangkok, x, unit, at(dayFrom), at(dayFrom + 1))} commit;`,
+    );
+    expect(booked.failed).toBe("");
+    expect(JSON.parse(answers(booked.out).pop()!).ok, booked.out).toBe(true);
+    return { x, y, unit };
+  }
+
+  async function bookingProduct(unit: string) {
+    const { data, error } = await service
+      .from("reservations")
+      .select("product_id, unit_blocks!inner(unit_id)")
+      .eq("unit_blocks.unit_id", unit);
+    expect(error).toBeNull();
+    expect(data).toHaveLength(1);
+    return data![0]!.product_id;
+  }
+
+  const manual = (s: Awaited<ReturnType<typeof state>>) =>
+    s.readings.filter((r) => r.source === "manual").map((r) => r.km);
+
+  it("reading saved / move saved, the move second: the move waits behind another session's hold of the unit's lock, the reading is saved meanwhile, and the released move saves", async () => {
+    const { y, unit } = await bookedVehicle(100);
+    const gate = await closedGate();
+    const marker = `odo-forced-a-${tag}`;
+    const holder = sqlBackground(
+      [
+        "begin;",
+        `select platform_private.lock_units(array['${unit}']::uuid[]);`,
+        gate.wait(marker),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(marker, holder);
+    const move = sqlBackground(
+      [
+        "begin;",
+        actingAs(bangkok.members.owner.id),
+        `${moveSql(bangkok, unit, y).replace(/;$/, "")} /* forced-move-${tag} */;`,
+        "commit;",
+      ].join("\n"),
+    );
+    await seenWaitingForLock(`forced-move-${tag}`);
+    // The reading takes no unit lock: it is saved while the move waits.
+    const reading = await bangkok.members.staff.db.rpc("record_odometer", {
+      p_tenant_id: bangkok.id,
+      p_unit_id: unit,
+      p_km: 7100,
+    });
+    expect(reading.error).toBeNull();
+    expect(reading.data).toMatchObject({ ok: true, current: 7100 });
+    await stillHolding(marker);
+    await gate.open();
+    expect((await holder).failed).toBe("");
+    const moved = await move;
+    expect(moved.failed).toBe("");
+    expect(JSON.parse(answers(moved.out).pop()!)).toMatchObject({
+      ok: true,
+      bookings: 1,
+    });
+    const s = await state(unit);
+    expect(s.product_id).toBe(y);
+    expect(s.current_odometer_km).toBe(7100);
+    expect(manual(s)).toEqual([7100]);
+    expect(await bookingProduct(unit)).toBe(y);
+  });
+
+  it("reading saved / move saved, the move first: the move has saved and holds the unit's row, the reading waits for it and is then saved once", async () => {
+    const { y, unit } = await bookedVehicle(110);
+    const gate = await closedGate();
+    const marker = `odo-forced-b-${tag}`;
+    const move = sqlBackground(
+      [
+        "begin;",
+        actingAs(bangkok.members.owner.id),
+        moveSql(bangkok, unit, y),
+        "reset role;",
+        gate.wait(marker),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(marker, move);
+    const reading = sqlBackground(
+      [
+        "begin;",
+        actingAs(bangkok.members.staff.id),
+        `${recordSql(bangkok, unit, 7200).replace(/;$/, "")} /* forced-reading-${tag} */;`,
+        "commit;",
+      ].join("\n"),
+    );
+    await seenWaitingForLock(`forced-reading-${tag}`);
+    expect(manual(await state(unit))).toEqual([]);
+    await gate.open();
+    const [moved, read] = await Promise.all([move, reading]);
+    expect(moved.failed).toBe("");
+    expect(read.failed).toBe("");
+    expect(
+      moved.out
+        .split("\n")
+        .filter((line) => line.startsWith('{"ok"'))
+        .map((line) => JSON.parse(line))[0],
+    ).toMatchObject({ ok: true, bookings: 1 });
+    expect(JSON.parse(answers(read.out).pop()!)).toMatchObject({
+      ok: true,
+      current: 7200,
+    });
+    const s = await state(unit);
+    expect(s.product_id).toBe(y);
+    expect(s.current_odometer_km).toBe(7200);
+    expect(manual(s)).toEqual([7200]);
+    expect(await bookingProduct(unit)).toBe(y);
+  });
+
+  it("reading saved / move try_again: the reading holds the unit's row, the move does not wait for it and answers try_again with nothing moved, and the reading is saved once", async () => {
+    const { x, y, unit } = await bookedVehicle(120);
+    const gate = await closedGate();
+    const marker = `odo-forced-c-${tag}`;
+    const reading = sqlBackground(
+      [
+        "begin;",
+        actingAs(bangkok.members.staff.id),
+        recordSql(bangkok, unit, 7300),
+        "reset role;",
+        gate.wait(marker),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(marker, reading);
+    const began = Date.now();
+    const move = await bangkok.members.owner.db.rpc("move_unit", {
+      p_tenant_id: bangkok.id,
+      p_unit_id: unit,
+      p_product_id: y,
+      p_location_id: bangkok.locationId,
+    });
+    const took = Date.now() - began;
+    expect(move.error).toBeNull();
+    expect(move.data).toEqual({ ok: false, reason: "try_again" });
+    // Without waiting: a move that waited for the row would give the same
+    // answer, but only after its six-second lock timeout.
+    expect(took).toBeLessThan(4000);
+    await stillHolding(marker);
+    await gate.open();
+    const read = await reading;
+    expect(read.failed).toBe("");
+    expect(
+      read.out
+        .split("\n")
+        .filter((line) => line.startsWith('{"ok"'))
+        .map((line) => JSON.parse(line))[0],
+    ).toMatchObject({ ok: true, current: 7300 });
+    const s = await state(unit);
+    expect(s.product_id).toBe(x);
+    expect(s.current_odometer_km).toBe(7300);
+    expect(manual(s)).toEqual([7300]);
+    expect(await bookingProduct(unit)).toBe(x);
+  });
 });
