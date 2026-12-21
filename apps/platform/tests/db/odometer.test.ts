@@ -996,6 +996,119 @@ describe("move_unit() and the Details form's odometer", () => {
     expect(await log(unit)).toEqual(["0 first"]);
   });
 
+  it("the confirmation is a JSON boolean and the odometer a JSON number: anything else is invalid_request, with nothing written", async () => {
+    const unit = await addUnit({ current_odometer_km: 900 });
+    const before = sqlValue(
+      `select md5(u::text) from platform.units u where u.id = '${unit}';`,
+    );
+    const refused: Record<string, unknown>[] = [
+      // Postgres reads the text 'yes' and '1' as true: neither is a yes here.
+      { current_odometer_km: 850, confirm_lower_odometer: "yes" },
+      { current_odometer_km: 850, confirm_lower_odometer: 1 },
+      { current_odometer_km: 850, confirm_lower_odometer: [] },
+      { current_odometer_km: 850, confirm_lower_odometer: "true" },
+      { current_odometer_km: 850, confirm_lower_odometer: null },
+      // With no odometer beside it, and with a higher one: still refused.
+      { colour: "Pink", confirm_lower_odometer: "yes" },
+      { current_odometer_km: 950, confirm_lower_odometer: 1 },
+      // The odometer as text, lower and higher, and as nothing.
+      { current_odometer_km: "850", confirm_lower_odometer: true },
+      { current_odometer_km: "950" },
+      { current_odometer_km: null },
+      { current_odometer_km: [950] },
+    ];
+    for (const details of refused) {
+      const what = JSON.stringify(details);
+      const { data, error } = await shop.members.owner.db.rpc(
+        "move_unit",
+        moveArgs(unit, details),
+      );
+      expect(data, what).toBeNull();
+      expect(error?.message, what).toBe("invalid_request");
+      expect(error?.code, what).toBe("22023");
+      expect(
+        sqlValue(
+          `select md5(u::text) from platform.units u where u.id = '${unit}';`,
+        ),
+        what,
+      ).toBe(before);
+      expect(await log(unit), what).toEqual(["900 first"]);
+    }
+    // A real true is still a yes.
+    const { data, error } = await shop.members.owner.db.rpc(
+      "move_unit",
+      moveArgs(unit, { current_odometer_km: 850, confirm_lower_odometer: true }),
+    );
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ ok: true });
+    expect(await log(unit)).toEqual([
+      "900 first superseded",
+      "850 manual correction",
+    ]);
+  });
+
+  it("a wrongly typed confirmation is refused before any lock: at once, while another session holds the unit's lock", async () => {
+    const unit = await addUnit({ current_odometer_km: 900 });
+    const gate = await closedGate();
+    const marker = `odo-typed-${tag}`;
+    const holder = sqlBackground(
+      [
+        "begin;",
+        `select platform_private.lock_units(array['${unit}']::uuid[]);`,
+        gate.wait(marker),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(marker, holder);
+    // A call that reached its locks would wait here for six seconds and
+    // answer 55P03.
+    const { data, error } = await shop.members.owner.db.rpc(
+      "move_unit",
+      moveArgs(unit, {
+        current_odometer_km: 850,
+        confirm_lower_odometer: "yes",
+      }),
+    );
+    expect(data).toBeNull();
+    expect(error?.code).toBe("22023");
+    expect(error?.message).toBe("invalid_request");
+    await stillHolding(marker);
+    await gate.open();
+    expect((await holder).failed).toBe("");
+    expect(await log(unit)).toEqual(["900 first"]);
+  });
+
+  it("details of only the confirmation, at the same product and place: the no-op answer, and nothing is written", async () => {
+    const unit = await addUnit({ current_odometer_km: 900 });
+    const row = await unitRow(unit);
+    const md5 = () =>
+      sqlValue(
+        `select md5(u::text) from platform.units u where u.id = '${unit}';`,
+      );
+    const count = () =>
+      sqlValue(`select count(*) from platform.odometer_readings;`);
+    const before = { unit: md5(), readings: count() };
+    const audit = await unitAudit(unit);
+    const { data, error } = await shop.members.owner.db.rpc(
+      "move_unit",
+      moveArgs(unit, { confirm_lower_odometer: true }),
+    );
+    expect(error).toBeNull();
+    expect(data).toEqual({
+      ok: true,
+      unit_id: unit,
+      bookings: 0,
+      reservation_ids: [],
+      updated_at: expect.any(String),
+    });
+    expect(Date.parse((data as { updated_at: string }).updated_at)).toBe(
+      Date.parse(row.updated_at),
+    );
+    expect({ unit: md5(), readings: count() }).toEqual(before);
+    expect(await unitAudit(unit)).toHaveLength(audit.length);
+    expect(await log(unit)).toEqual(["900 first"]);
+  });
+
   it("a sold vehicle on a retired product: a colour-only save succeeds; a move to another retired product is still refused", async () => {
     const product = await addModel(shop);
     const elsewhere = await addModel(shop);
@@ -1253,6 +1366,12 @@ describe("the back-fill", () => {
    * The migration's own back-fill block, read from its file and run again
    * in a transaction that first empties the log and is rolled back at the
    * end: what a database with vehicles and no readings gets.
+   *
+   * Safe only because the database files run one at a time
+   * (`fileParallelism: false`): the transaction empties the WHOLE log, every
+   * shop's, and runs the block over every shop's vehicles before it is
+   * rolled back. Until then it holds those rows, and a file writing a
+   * reading beside it would wait for it or be counted by it.
    */
   it("one first reading per vehicle at its value, dated from its last audited odometer change with who made it, else from when it was added; gear none; no unit row written", async () => {
     const untouched = await addUnit();
