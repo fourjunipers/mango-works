@@ -278,7 +278,11 @@ test("a mechanic: one status control, the odometer with a confirmation when lowe
     .getByLabel("Plate, frame or engine number")
     .fill(plate.toLowerCase());
   await page.getByLabel("Plate, frame or engine number").press("Enter");
-  await page.getByRole("link", { name: new RegExp(plate) }).click();
+  // The search results, not the renewals list (it links the same plate).
+  await page
+    .getByRole("region", { name: "Find a vehicle" })
+    .getByRole("link", { name: new RegExp(plate) })
+    .click();
   await expect(
     page.getByRole("heading", { name: plate, level: 1 }),
   ).toBeVisible();
