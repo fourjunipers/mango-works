@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   pickedUp: null as string | null,
   /** Its live reservation's state. */
   reservation: "out",
+  /** The product its live reservation names (a move_unit() takes it along). */
+  reservationProduct: "00000000-0000-4000-8000-0000000000d2",
   /** What product_orders() answers (the booking in the way). */
   productOrders: [] as unknown[],
   productOrdersAsked: [] as unknown[][],
@@ -85,7 +87,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
         id: "res-1",
         rental_id: RENTAL,
         state: state.reservation,
-        product_id: "00000000-0000-4000-8000-0000000000d2",
+        product_id: state.reservationProduct,
         location_id: "00000000-0000-4000-8000-0000000000f1",
       },
     ],
@@ -395,6 +397,49 @@ describe("assigning a bike", () => {
       state.reservation = "out";
     }
     expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+// A refused Change dates names the booking in the way on the product the
+// bike is on now, as assignUnit() does: after move_unit() before pickup the
+// reservation's product is not the rental's as booked.
+describe("change dates refused: whose booking is named", () => {
+  const BOOKED = "00000000-0000-4000-8000-0000000000d1";
+  const MOVED = "00000000-0000-4000-8000-0000000000d2";
+  const asked = [{ rentalId: RENTAL, startsAt: "2026-12-05T02:30:00.000Z", endsAt: HALF_PAST }];
+  const askedProduct = async (reason: string) => {
+    state.call.mockResolvedValue({ ok: false, reason, rental_id: RENTAL });
+    state.productOrdersAsked.length = 0;
+    await actions.changeDates("bsr", ORDER, asked, undefined, "draft", SHOWN);
+    return state.productOrdersAsked.at(-1)?.[1];
+  };
+
+  for (const reason of ["unit_taken", "unavailable"])
+    it(`${reason}: a live reservation on another product: that product is asked`, async () => {
+      state.reservation = "reserved";
+      try {
+        expect(await askedProduct(reason)).toBe(MOVED);
+        state.reservation = "held";
+        expect(await askedProduct(reason)).toBe(MOVED);
+      } finally {
+        state.reservation = "out";
+      }
+    });
+
+  it("a live reservation on the booked product: the booked product is asked", async () => {
+    state.reservation = "reserved";
+    state.reservationProduct = BOOKED;
+    try {
+      expect(await askedProduct("unit_taken")).toBe(BOOKED);
+    } finally {
+      state.reservation = "out";
+      state.reservationProduct = MOVED;
+    }
+  });
+
+  it("no live reservation (out here): the booked product is asked", async () => {
+    expect(await askedProduct("unit_taken")).toBe(BOOKED);
+    expect(await askedProduct("unavailable")).toBe(BOOKED);
   });
 });
 

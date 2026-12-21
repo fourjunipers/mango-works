@@ -50,6 +50,21 @@ export function assignable(ctx: ChangeContext, rentalId: string) {
   return { rental, reservation: live[0] };
 }
 
+/**
+ * The product to ask for "the booking in the way" of a rental: the one its
+ * live (held or reserved) reservation names now, which move_unit() changes
+ * before pickup, else the rental's as booked.
+ */
+export function liveProductId(
+  ctx: ChangeContext,
+  rental: { id: string; product_id: string },
+): string {
+  const live = ctx.reservations.find(
+    (r) => r.rental_id === rental.id && ["held", "reserved"].includes(r.state),
+  );
+  return live?.product_id ?? rental.product_id;
+}
+
 export async function assignOptionsFor(
   ctx: ChangeContext,
   rentalId: string,

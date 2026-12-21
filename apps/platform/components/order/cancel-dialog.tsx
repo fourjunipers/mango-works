@@ -3,7 +3,6 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { inputClass } from "@/components/form";
 import {
   cancelReasonOptions,
   staffCancelledBy,
@@ -20,7 +19,6 @@ export type CancelTarget =
 export type CancelChoice = {
   by: (typeof staffCancelledBy)[number];
   reason: StaffCancelReason;
-  note: string | null;
 };
 
 export type CancelFormProps = {
@@ -37,7 +35,8 @@ export type CancelFormProps = {
   paidStaysAsCredit: number;
   /** Whether a card hold is released by the cancel. */
   releasesHold: boolean;
-  onConfirm: (choice: CancelChoice) => void;
+  /** Cancel order's answers; null for Cancel rental, which asks nothing. */
+  onConfirm: (choice: CancelChoice | null) => void;
   onBack: () => void;
 };
 
@@ -50,6 +49,12 @@ export type CancelFormProps = {
  * shop's no-show wait (3m-open-points point 3; its own setting from charge
  * rules CR2): before then it is shown, greyed out,
  * with the time it opens.
+ *
+ * Only Cancel order asks, because only cancel_order() stores the answers.
+ * cancel_rental() saves no reason, no "Cancelled by" and no note, so the
+ * rental's dialog asks for none of them, and neither dialog asks "What
+ * happened" (issue 331 (a), Mark, 20 Dec 2026; saving them is a later
+ * migration).
  */
 export function CancelForm(p: CancelFormProps) {
   const t = useTranslations("OrderPage.cancel");
@@ -57,107 +62,97 @@ export function CancelForm(p: CancelFormProps) {
   const ids = useId();
   const [reason, setReason] = useState<StaffCancelReason | null>(null);
   const [by, setBy] = useState<CancelChoice["by"] | null>(null);
-  const [note, setNote] = useState("");
   const options = cancelReasonOptions({
     channel: p.channel,
     pickupAt: p.pickupAt,
     noShowWaitMinutes: p.noShowWaitMinutes,
     now: p.now,
   });
-  const ready =
-    reason !== null &&
-    by !== null &&
-    (reason !== "other" || note.trim() !== "");
+  const asks = p.target.kind === "order";
+  const ready = !asks || (reason !== null && by !== null);
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready)
-          p.onConfirm({
-            by,
-            reason,
-            note: note.trim() === "" ? null : note.trim(),
-          });
+        if (!ready) return;
+        if (!asks) return p.onConfirm(null);
+        if (reason !== null && by !== null) p.onConfirm({ by, reason });
       }}
     >
       <p className="mb-3 text-sm text-muted-foreground">
         {t(p.target.kind === "order" ? "introOrder" : "introRental")}
       </p>
-      <fieldset>
-        <legend className="mb-1 text-sm font-medium">{t("reason")}</legend>
-        {options.map((o) => (
-          <label
-            key={o.reason}
-            data-reason={o.reason}
-            data-available={o.available}
-            className={cn(
-              "mt-2 flex items-start gap-2.5 rounded-lg border p-2.5",
-              reason === o.reason && "border-primary bg-highlight",
-              o.available ? "cursor-pointer" : "cursor-not-allowed opacity-60",
-            )}
-          >
-            <input
-              type="radio"
-              name={`${ids}-reason`}
-              value={o.reason}
-              className="mt-1"
-              disabled={!o.available}
-              checked={reason === o.reason}
-              onChange={() => setReason(o.reason)}
-            />
-            <span>
-              {t(`reasons.${o.reason}`)}
-              {o.reason === "no_show" && (
-                <span className="block text-xs text-muted-foreground">
-                  {p.channel !== "marketplace"
-                    ? t("noShowAnyTime")
-                    : o.from
-                      ? t("noShowFrom", {
-                          time: f.when(o.from.toISOString()),
-                          minutes: p.noShowWaitMinutes,
-                        })
-                      : t("noShowNow")}
-                </span>
-              )}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      {reason === "other" && (
-        <input
-          type="text"
-          aria-label={t("note")}
-          placeholder={t("note")}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          className={cn(inputClass, "mt-2")}
-        />
-      )}
-      <fieldset className="mt-4">
-        <legend className="mb-1 text-sm font-medium">{t("by")}</legend>
-        <div className="flex flex-wrap gap-2">
-          {staffCancelledBy.map((b) => (
+      {asks && (
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium">{t("reason")}</legend>
+          {options.map((o) => (
             <label
-              key={b}
-              data-by={b}
+              key={o.reason}
+              data-reason={o.reason}
+              data-available={o.available}
               className={cn(
-                "flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3",
-                by === b && "border-primary bg-highlight",
+                "mt-2 flex items-start gap-2.5 rounded-lg border p-2.5",
+                reason === o.reason && "border-primary bg-highlight",
+                o.available
+                  ? "cursor-pointer"
+                  : "cursor-not-allowed opacity-60",
               )}
             >
               <input
                 type="radio"
-                name={`${ids}-by`}
-                value={b}
-                checked={by === b}
-                onChange={() => setBy(b)}
+                name={`${ids}-reason`}
+                value={o.reason}
+                className="mt-1"
+                disabled={!o.available}
+                checked={reason === o.reason}
+                onChange={() => setReason(o.reason)}
               />
-              {t(`byChoice.${b}`)}
+              <span>
+                {t(`reasons.${o.reason}`)}
+                {o.reason === "no_show" && (
+                  <span className="block text-xs text-muted-foreground">
+                    {p.channel !== "marketplace"
+                      ? t("noShowAnyTime")
+                      : o.from
+                        ? t("noShowFrom", {
+                            time: f.when(o.from.toISOString()),
+                            minutes: p.noShowWaitMinutes,
+                          })
+                        : t("noShowNow")}
+                  </span>
+                )}
+              </span>
             </label>
           ))}
-        </div>
-      </fieldset>
+        </fieldset>
+      )}
+      {asks && (
+        <fieldset className="mt-4">
+          <legend className="mb-1 text-sm font-medium">{t("by")}</legend>
+          <div className="flex flex-wrap gap-2">
+            {staffCancelledBy.map((b) => (
+              <label
+                key={b}
+                data-by={b}
+                className={cn(
+                  "flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3",
+                  by === b && "border-primary bg-highlight",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`${ids}-by`}
+                  value={b}
+                  checked={by === b}
+                  onChange={() => setBy(b)}
+                />
+                {t(`byChoice.${b}`)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       {p.paidStaysAsCredit > 0 && (
         <p className="mt-3 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground">
           {t("credit", { amount: f.money(p.paidStaysAsCredit) })}
