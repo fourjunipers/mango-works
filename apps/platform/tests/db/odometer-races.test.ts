@@ -18,7 +18,8 @@
  * asserts that every outcome on its list happened. The three gates with more
  * than one right outcome count them and print the counts with the test's
  * output (`reportOutcomes`): a run where one order never happened is seen
- * there, not failed.
+ * there, not failed. CI's `--reporter=default` shows the lines; a reporter
+ * that hides a passing test's output does not.
  *
  * Its own shops and vehicles. Bookings are on fixed days in 2037: gate 1
  * uses days 0 to 1 (one booking per vehicle, made once), gate 3 uses days
