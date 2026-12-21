@@ -57,7 +57,7 @@ import {
   type ShownLateChange,
 } from "@/lib/order-edit-confirm";
 import { readProductOrders } from "@/lib/order-data";
-import { assignable, assignOptionsFor, type AssignOptions } from "@/lib/order-assign";
+import { assignable, assignOptionsFor, liveProductId, type AssignOptions } from "@/lib/order-assign";
 import {
   getPriceCheckProducts,
   getPriceCheckReads,
@@ -947,7 +947,15 @@ export async function changeDates(
     if (rental && d)
       return refused(
         answer,
-        await overlapFor(o.tenantId, orderId, rental.product_id, d.start, d.end),
+        await overlapFor(
+          o.tenantId,
+          orderId,
+          // The product the bike's reservation names now (a move_unit()
+          // takes it along), not the rental's as booked.
+          liveProductId(o.ctx, rental),
+          d.start,
+          d.end,
+        ),
       );
   }
   return refused(answer);

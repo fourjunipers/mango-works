@@ -5,10 +5,17 @@ import { Search } from "lucide-react";
 import { QrScanner } from "@/components/fleet/qr-scanner";
 import { matchesUnit, UnitRow } from "@/components/fleet/unit-bits";
 import { inputClass } from "@/components/form";
-import { PageHeader, PlannedCard } from "@/components/page";
+import { DueRenewals } from "@/components/maintenance/due-renewals";
+import { PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { requireTab } from "@/lib/access";
-import { getFleet } from "@/lib/fleet-data";
+import {
+  getFleet,
+  getFleetRenewals,
+  getReminderSettings,
+} from "@/lib/fleet-data";
+import { renewalsDueNow } from "@/lib/renewals";
+import { dateInZone } from "@/lib/shop-time";
 import { cn } from "@/lib/utils";
 
 /** Matches listed before the page asks for a narrower search. */
@@ -23,8 +30,10 @@ export async function generateMetadata(): Promise<Metadata> {
  * Maintenance tab (SPEC › Staff app 4): find a bike by plate, frame or engine number,
  * or scan its QR sticker with the camera button beside the search (or with
  * the phone's own camera app: the sticker is a link). The
- * bike page has the odometer, status and downtime. The due list arrives with
- * service schedules and renewals in Phase 1b.
+ * bike page has the odometer, status and downtime. The search also reads a
+ * bike's notes. The due list shows the tax and insurance renewals due or
+ * expired across the fleet, as the Dashboard lists them; service tasks join
+ * it in a later update.
  */
 export default async function MaintenancePage({
   params,
@@ -33,16 +42,27 @@ export default async function MaintenancePage({
   const [{ tenant: slug }, query] = await Promise.all([params, searchParams]);
   const { membership } = await requireTab(slug, "maintenance");
   const { tenant } = membership;
-  const [t, tCommon, locale, fleet] = await Promise.all([
+  const [t, tCommon, locale, fleet, renewals, reminders] = await Promise.all([
     getTranslations("Maintenance"),
     getTranslations("Common"),
     getLocale(),
     getFleet(tenant.id),
+    getFleetRenewals(tenant.id),
+    getReminderSettings(tenant.id),
   ]);
   const plate = typeof query.plate === "string" ? query.plate.trim() : "";
   const all = fleet.flatMap((model) =>
     model.units.map((unit) => ({ unit, modelName: model.name })),
   );
+  // The renewals due or expired, for the vehicles still in the fleet: the
+  // Dashboard's rule and order (lib/renewals.ts renewalsDueNow).
+  const plates = new Map(all.map(({ unit }) => [unit.id, unit.plate] as const));
+  const due = renewalsDueNow(
+    renewals,
+    new Map(all.map(({ unit }) => [unit.id, unit.status] as const)),
+    dateInZone(new Date(), tenant.timezone),
+    reminders.renewal_reminder_days,
+  ).map((r) => ({ ...r, plate: plates.get(r.unit_id) ?? null }));
   // With no search: the bikes in maintenance, which is what a mechanic opens this for.
   const shown = plate
     ? all.filter(({ unit }) => matchesUnit(unit, plate))
@@ -114,11 +134,11 @@ export default async function MaintenancePage({
           <h2 id="due-list" className="text-lg font-semibold">
             {t("due")}
           </h2>
-          <PlannedCard title={t("due")}>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t("dueLater")}
-            </p>
-          </PlannedCard>
+          <DueRenewals
+            slug={slug}
+            today={dateInZone(new Date(), tenant.timezone)}
+            items={due}
+          />
         </section>
       </div>
     </>

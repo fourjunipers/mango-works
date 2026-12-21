@@ -173,8 +173,6 @@ test("staff: the orders list, a new order, opened from the list, a rental cancel
   // as platform_server.
   await page.getByRole("button", { name: "Cancel rental" }).first().click();
   const cancel = page.getByRole("dialog");
-  await cancel.getByRole("radio", { name: "Customer request" }).check();
-  await cancel.getByRole("radio", { name: "Customer", exact: true }).check();
   await cancel.getByRole("button", { name: "Cancel rental" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 

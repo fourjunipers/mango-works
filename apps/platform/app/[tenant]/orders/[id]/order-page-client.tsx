@@ -3,8 +3,6 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
-import { inputClass } from "@/components/form";
 import {
   ChangeDialogs,
   type ChangeKind,
@@ -18,7 +16,16 @@ import {
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
+import {
+  AmountField,
+  field,
+  Footer,
+  MethodField,
+  type Money,
+} from "@/components/order/dialog-bits";
+import { PickUpForm } from "@/components/order/pickup-form";
 import { OrderSheet } from "@/components/order/sheet";
+import type { Renewal } from "@/lib/renewals";
 import type { ActionResult } from "@/lib/order-calls";
 import {
   holdRanOut,
@@ -26,13 +33,12 @@ import {
   type DepositSource,
 } from "@/lib/order-page";
 import { isOnlineChannel, type RefusalContext } from "@/lib/order-refusals";
-import { depositStatus, type OrderView, type OtherOrderView } from "@/lib/order-view";
+import type { OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
-import { cn } from "@/lib/utils";
 import {
   archiveOrder,
   cancelOrder,
@@ -87,6 +93,7 @@ export function OrderPageClient({
   slug,
   read,
   order,
+  renewals,
   history,
   nowIso,
   depositSources,
@@ -95,6 +102,8 @@ export function OrderPageClient({
   slug: string;
   read: OrderViewRead;
   order: OrderView;
+  /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
+  renewals: Renewal[];
   history: HistoryEntry[];
   nowIso: string;
   depositSources: DepositSource[];
@@ -238,7 +247,10 @@ export function OrderPageClient({
               () =>
                 target.rentalId
                   ? cancelRental(slug, order.id, target.rentalId)
-                  : cancelOrder(base, { by: choice.by, reason: choice.reason }),
+                  : cancelOrder(base, {
+                      by: choice?.by ?? "",
+                      reason: choice?.reason ?? "",
+                    }),
               undefined,
               target.rentalId ? "cancel_rental" : undefined,
             ),
@@ -264,6 +276,8 @@ export function OrderPageClient({
       <PickUpDialog
         open={dialog?.kind === "pick_up" ? dialog : null}
         order={order}
+        renewals={renewals}
+        now={now}
         pending={pending}
         onClose={() => setDialog(null)}
         onConfirm={(rentalIds, deposit) =>
@@ -373,124 +387,19 @@ export function OrderPageClient({
 
 // ------------------------------------------------------------ dialogs
 
-const field = cn(inputClass, "w-full");
-
-function Footer({
-  pending,
-  onClose,
-  confirm,
-  disabled,
-  destructive,
-}: {
-  pending: boolean;
-  onClose: () => void;
-  confirm: string;
-  disabled?: boolean;
-  /** A confirm that has consequences said above it (issue 130). */
-  destructive?: boolean;
-}) {
-  const t = useTranslations("OrderActions");
-  return (
-    <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-      <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose}>
-        {t("back")}
-      </Button>
-      <Button
-        type="submit"
-        variant={destructive ? "destructive" : "default"}
-        className="h-11 sm:h-9"
-        disabled={pending || disabled}
-      >
-        {confirm}
-      </Button>
-    </div>
-  );
-}
-
-type Money = {
-  amount: number;
-  method: "cash" | "transfer" | "other";
-  note: string | null;
-  idempotencyKey: string;
-};
-
-function MethodField({
-  value,
-  onChange,
-}: {
-  value: Money["method"];
-  onChange: (m: Money["method"]) => void;
-}) {
-  const t = useTranslations("OrderPage.payments.method");
-  const tA = useTranslations("OrderActions.money");
-  return (
-    <fieldset className="mt-3">
-      <legend className="mb-1 text-sm font-medium">{tA("method")}</legend>
-      <div className="flex flex-wrap gap-2">
-        {(["cash", "transfer", "other"] as const).map((m) => (
-          <label
-            key={m}
-            className="flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm has-checked:border-primary"
-          >
-            <input
-              type="radio"
-              name="method"
-              value={m}
-              checked={value === m}
-              onChange={() => onChange(m)}
-            />
-            {t(m)}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-function AmountField({
-  id,
-  label,
-  value,
-  onChange,
-  invalid,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  invalid: boolean;
-}) {
-  const t = useTranslations("OrderActions.money");
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-sm font-medium">
-        {label}
-      </label>
-      <input
-        id={id}
-        inputMode="decimal"
-        autoComplete="off"
-        className={field}
-        value={value}
-        aria-invalid={invalid || undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      {invalid && (
-        <p className="mt-1 text-xs text-destructive">{t("amountInvalid")}</p>
-      )}
-    </div>
-  );
-}
-
 function PickUpDialog({
   open,
   order,
+  renewals,
+  now,
   pending,
   onClose,
   onConfirm,
 }: {
   open: { rentalId: string | null } | null;
   order: OrderView;
+  renewals: Renewal[];
+  now: Date;
   pending: boolean;
   onClose: () => void;
   onConfirm: (rentalIds: string[] | null, deposit: Money | null) => void;
@@ -502,100 +411,14 @@ function PickUpDialog({
         <PickUpForm
           rentalId={open.rentalId}
           order={order}
+          renewals={renewals}
+          now={now}
           pending={pending}
           onClose={onClose}
           onConfirm={onConfirm}
         />
       )}
     </OrderSheet>
-  );
-}
-
-/** Drawn only while the sheet is open, so it starts fresh each time. */
-function PickUpForm({
-  rentalId,
-  order,
-  pending,
-  onClose,
-  onConfirm,
-}: {
-  rentalId: string | null;
-  order: OrderView;
-  pending: boolean;
-  onClose: () => void;
-  onConfirm: (rentalIds: string[] | null, deposit: Money | null) => void;
-}) {
-  const t = useTranslations("OrderActions.pickUp");
-  const tM = useTranslations("OrderActions.money");
-  const f = useOrderFormat(order.currency, order.timeZone);
-  const rentals = order.rentals.filter(
-    (r) => r.stage === "reserved" && (!rentalId || r.id === rentalId),
-  );
-  const owed = order.deposits.filter(
-    (d) => rentals.some((r) => r.id === d.rentalId) && depositStatus(d).owed,
-  );
-  const depositTotal = owed.reduce((s, d) => s + d.amount, 0);
-  const [take, setTake] = useState(true);
-  const [amount, setAmount] = useState(() =>
-    moneyInputValue(depositTotal, order.currency),
-  );
-  const [method, setMethod] = useState<Money["method"]>("cash");
-  const [key] = useState(() => crypto.randomUUID());
-  const minor = parseMoney(amount, order.currency);
-  const invalid = take && depositTotal > 0 && (minor === null || minor <= 0);
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (invalid) return;
-        onConfirm(
-          rentalId ? [rentalId] : null,
-          take && depositTotal > 0 && minor
-            ? { amount: minor, method, note: null, idempotencyKey: key }
-            : null,
-        );
-      }}
-    >
-      <ul className="flex flex-col gap-1 text-sm">
-        {rentals.map((r) => (
-          <li key={r.id}>
-            <span className="font-medium">{r.productName}</span>
-            {r.plate && <span className="ml-1.5 font-mono text-xs">{r.plate}</span>}
-            <span className="block text-xs text-muted-foreground">
-              {t("booked", { from: f.when(r.pickupAt), to: f.when(r.returnAt) })}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {depositTotal > 0 ? (
-        <div className="mt-4 rounded-lg border p-3">
-          <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={take}
-              onChange={(e) => setTake(e.target.checked)}
-            />
-            {t("takeDeposit", { amount: f.money(depositTotal) })}
-          </label>
-          {take && (
-            <div className="mt-2">
-              <AmountField
-                id="pickup-deposit"
-                label={tM("amount")}
-                value={amount}
-                onChange={setAmount}
-                invalid={invalid}
-              />
-              <MethodField value={method} onChange={setMethod} />
-            </div>
-          )}
-          <p className="mt-2 text-xs text-muted-foreground">{t("depositApart")}</p>
-        </div>
-      ) : (
-        <p className="mt-3 text-sm text-muted-foreground">{t("noDeposit")}</p>
-      )}
-      <Footer pending={pending} onClose={onClose} confirm={t("confirm")} disabled={invalid} />
-    </form>
   );
 }
 

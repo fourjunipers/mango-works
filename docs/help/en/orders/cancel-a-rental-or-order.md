@@ -1,6 +1,6 @@
 ---
 title: Cancel a rental or an order
-summary: Cancel one rental or the whole order before anything is picked up, say who cancelled and why, and see what happens to money already paid.
+summary: Cancel one rental or the whole order before anything is picked up, say who cancelled and why when it is the whole order, and see what happens to money already paid.
 roles: [owner, manager, staff]
 keywords: [cancel rental, cancel order, cancel booking, no-show, customer cancelled, shop cancelled, cancelled by, reason, credit stays, ยกเลิกการเช่า, ยกเลิกออเดอร์, ยกเลิกการจอง, ลูกค้าไม่มา, ลูกค้าขอยกเลิก, ผู้ยกเลิก]
 screens: [/[tenant]/orders/[id]]
@@ -17,15 +17,17 @@ Who can do this: owners, managers and staff. No staff permission is needed.
 ## Steps
 
 1. Open the order. For one rental, press **Cancel rental** on its line. For the whole order, open **More actions** and press **Cancel order**.
-2. The dialog is **Cancel {name}** or **Cancel order #{number}**. Under **Reason** pick one:
+2. The dialog is **Cancel {name}** or **Cancel order #{number}**.
+3. **Cancel rental** asks nothing: read what the dialog says about money and the deposit (below), then press **Cancel rental**. Press **Back** to leave without cancelling.
+4. **Cancel order** asks two things. Under **Reason** pick one:
    - **Customer request**
    - **Shop request**
    - **No-show**: the customer isn't coming or didn't come. It can be picked at any time, also before the pickup time.
-   - **Other**: type **What happened**. The button stays grey until you have.
-3. Under **Cancelled by** pick **Customer** or **Shop**.
-4. Read what the dialog says about money and the deposit (below), then press **Cancel order** or **Cancel rental**. Press **Back** to leave without cancelling.
+   - **Other**
 
-The two answers (**Reason** and **Cancelled by**) are needed before the button works. They are recorded when the whole order is cancelled. For one rental the dialog asks the same, but the order's History only shows **Rental canceled**. The text under **What happened** is not saved on the order today.
+   Then, under **Cancelled by**, pick **Customer** or **Shop**. Read what the dialog says about money and the deposit (below), then press **Cancel order**. Press **Back** to leave without cancelling.
+
+On **Cancel order** both answers (**Reason** and **Cancelled by**) are needed before the button works, and they are recorded on the order. Cancelling one rental records no reason and no one who cancelled: the order's History only shows **Rental canceled**. Neither dialog has a place to write a note.
 
 ## What happens to money
 
