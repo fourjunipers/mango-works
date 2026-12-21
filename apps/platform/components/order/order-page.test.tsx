@@ -265,7 +265,7 @@ describe("the deposit card", () => {
 });
 
 describe("the cancel dialog", () => {
-  const form = (change: Partial<CancelFormProps>) =>
+  const form = (change: Partial<CancelFormProps>, locale: "en" | "th" = "en") =>
     render(
       <CancelForm
         target={{ kind: "order", number: 1 }}
@@ -281,6 +281,7 @@ describe("the cancel dialog", () => {
         onBack={() => {}}
         {...change}
       />,
+      locale,
     );
   const reasons = (html: string) =>
     [...html.matchAll(/data-reason="(\w+)" data-available="(\w+)"/g)].map(
@@ -345,7 +346,7 @@ describe("the cancel dialog", () => {
   it("renders in Thai", () => {
     const html = render(
       <CancelForm
-        target={{ kind: "rental", name: "Honda Click 125i" }}
+        target={{ kind: "order", number: 1 }}
         channel="marketplace"
         pickupAt={motoMangosOrder.firstPickupAt}
         noShowWaitMinutes={60}
@@ -360,6 +361,56 @@ describe("the cancel dialog", () => {
       "th",
     );
     expect(text(html)).toContain("ลูกค้าไม่มา");
+  });
+
+  // Issue 331 (a), Mark, 20 Dec 2026: cancel_rental() saves no reason, no
+  // "Cancelled by" and no note, so its dialog stops asking for them; and
+  // "What happened" is saved by neither function, so neither dialog asks.
+  describe("what is asked is what is saved", () => {
+    const rental = { kind: "rental", name: "Honda Click 125i" } as const;
+
+    for (const locale of ["en", "th"] as const) {
+      it(`Cancel rental (${locale}): no reason and no "Cancelled by", and the button works at once`, () => {
+        const html = form({ target: rental, channel: "marketplace" }, locale);
+        expect(html).not.toContain("data-reason=");
+        expect(html).not.toContain("data-by=");
+        expect(html).not.toContain('type="radio"');
+        expect(html).not.toMatch(/<legend/);
+        expect(html).not.toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
+        const t = text(html);
+        for (const word of locale === "en"
+          ? ["Reason", "Cancelled by", "No-show"]
+          : ["เหตุผล", "ผู้ยกเลิก", "ลูกค้าไม่มา"])
+          expect(t).not.toContain(word);
+      });
+
+      it(`Cancel order (${locale}): still asks who cancelled and why`, () => {
+        const html = form({ target: { kind: "order", number: 1 } }, locale);
+        expect(html).toContain("data-by=");
+        expect(html).toContain("data-reason=");
+        expect(html).toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
+      });
+    }
+
+    // The field showed only after "Other" was picked, which a static render
+    // can't do: its words are gone from both message files instead.
+    it("the \"What happened\" words are in neither language's cancel messages", () => {
+      for (const m of [en, th]) {
+        const cancel = m.OrderPage.cancel as Record<string, unknown>;
+        expect(cancel).not.toHaveProperty("note");
+        expect(JSON.stringify(cancel)).not.toMatch(/What happened|เกิดอะไรขึ้น/);
+      }
+    });
+
+    it("neither dialog has a \"What happened\" field, whichever reason is picked", () => {
+      for (const target of [rental, { kind: "order", number: 1 } as const])
+        for (const locale of ["en", "th"] as const) {
+          const html = form({ target }, locale);
+          expect(html).not.toContain("What happened");
+          expect(html).not.toContain("เกิดอะไรขึ้น");
+          expect(html).not.toContain('type="text"');
+        }
+    });
   });
 });
 

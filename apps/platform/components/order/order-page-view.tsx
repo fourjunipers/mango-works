@@ -64,7 +64,7 @@ export type OrderPageHandlers = {
   ) => void;
   onCancel?: (
     target: { rentalId: string | null },
-    choice: CancelChoice,
+    choice: CancelChoice | null,
   ) => void;
   onTakePayment?: () => void;
   onRefund?: () => void;

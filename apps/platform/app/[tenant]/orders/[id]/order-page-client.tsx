@@ -247,7 +247,10 @@ export function OrderPageClient({
               () =>
                 target.rentalId
                   ? cancelRental(slug, order.id, target.rentalId)
-                  : cancelOrder(base, { by: choice.by, reason: choice.reason }),
+                  : cancelOrder(base, {
+                      by: choice?.by ?? "",
+                      reason: choice?.reason ?? "",
+                    }),
               undefined,
               target.rentalId ? "cancel_rental" : undefined,
             ),

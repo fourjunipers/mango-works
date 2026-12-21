@@ -2570,3 +2570,13 @@ Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026
 - `orders/undo-archive-and-restore.md`: "คำนวณส่วนลดใหม่" instead of the price being worked out again.
 - `dashboard/today-board.md`: the **วันนี้** tab line (a vehicle past its return time is under **ล่าช้า**).
 - `shop-settings/order-settings.md`: a paragraph and the error line for the required Moto Mangos no-show wait box (เวลารอก่อนบันทึกว่าลูกค้า Moto Mangos ไม่มารับรถ (นาที), from `th.json`).
+
+## Order page display fixes (PRs 334-335, 20 Dec 2026)
+
+Three new or changed lines for Korn's review (issue 333):
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.chargeName.period` | Rental period | ช่วงเวลาเช่า |
+| `OrderChanges.swap.laterPeriods` | {count, plural, one {The later period, priced again} other {The # later periods, priced again}} | {count, plural, other {ช่วงถัดไป # ช่วง (คิดราคาใหม่)}} |
+| `OrderActions.history.event.hold` | Held | กันไว้ชั่วคราว |
