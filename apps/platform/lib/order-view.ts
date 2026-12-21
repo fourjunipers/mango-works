@@ -217,6 +217,12 @@ export type RentalView = {
   productName: string;
   /** The assigned unit's plate; null while none is assigned. */
   plate: string | null;
+  /**
+   * The assigned unit and its status, for the pickup dialog's renewal
+   * warnings (fleet care 3). Null or absent while none is assigned.
+   */
+  unitId?: string | null;
+  unitStatus?: string | null;
   stage: RentalStage;
   overdue: boolean;
   atRisk: boolean;

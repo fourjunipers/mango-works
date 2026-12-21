@@ -7,6 +7,7 @@ import type { OverlapCandidate } from "./order-refusals";
 import type { LedgerRow } from "./order-page";
 import { keysetPages } from "@mango/db/paged";
 import { compareKey } from "./row-order";
+import type { Renewal } from "./renewals";
 
 /**
  * The order page's reads (Phase 3 stage 9), as the signed-in member: stage
@@ -219,6 +220,33 @@ export async function readOrderLedger(
   return (rows as LedgerRow[]).sort(
     (a, b) => compareKey(a.received_at, b.received_at) || compareKey(a.id, b.id),
   );
+}
+
+/**
+ * The tax and insurance records of these vehicles, for the pickup dialog's
+ * "Before handing over" warnings (fleet care 3). By key, to the end (issue
+ * 229): a record read short could hide the current one and the warning with
+ * it. The caller picks the current record of each kind (handoverWarnings()).
+ */
+export async function readUnitRenewals(
+  tenantId: string,
+  unitIds: string[],
+): Promise<Renewal[]> {
+  if (unitIds.length === 0) return [];
+  const supabase = await createClient();
+  const rows = await keysetPages((after, size) => {
+    const page = supabase
+      .from("unit_renewals")
+      .select("id, unit_id, kind, provider, reference_no, starts_at, expires_at", {
+        count: "exact",
+      })
+      .eq("tenant_id", tenantId)
+      .in("unit_id", unitIds)
+      .order("id")
+      .limit(size);
+    return after === null ? page : page.gt("id", after);
+  });
+  return rows as Renewal[];
 }
 
 /** The shop's order settings a screen needs before any order exists. */

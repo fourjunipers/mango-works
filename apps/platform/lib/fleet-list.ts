@@ -101,6 +101,22 @@ export function matchesText(
   );
 }
 
+/**
+ * The Maintenance search: matchesText(), and the vehicle's notes too (a
+ * mechanic's "rattle", "left mirror"). The Fleet list's own search stays as
+ * it was.
+ */
+export function matchesUnit(
+  unit: Pick<ListUnit, "plate" | "frame_number" | "engine_number"> & {
+    notes: string | null;
+  },
+  query: string,
+): boolean {
+  if (matchesText(unit, query)) return true;
+  const q = query.trim().toLowerCase();
+  return !!unit.notes?.toLowerCase().includes(q);
+}
+
 export type ListProduct<U extends ListUnit> = {
   id: string;
   name: string;

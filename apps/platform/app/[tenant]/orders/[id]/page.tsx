@@ -2,7 +2,12 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { BackLink } from "@/components/back-link";
 import { requireTab } from "@/lib/access";
-import { readOrderHistory, readOrderLedger, readOrderView } from "@/lib/order-data";
+import {
+  readOrderHistory,
+  readOrderLedger,
+  readOrderView,
+  readUnitRenewals,
+} from "@/lib/order-data";
 import { withLateHours } from "@/lib/late-hours-data";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { depositSourcesOf } from "@/lib/order-page";
@@ -52,15 +57,27 @@ export default async function OrderPage({
     );
   }
   const now = new Date();
-  const [history, rows] = await Promise.all([
+  const order = orderViewFrom(read, now);
+  // Tax and insurance of the vehicles still to be handed over, for the
+  // pickup dialog's warnings (a warning only, never a block).
+  const unitIds = [
+    ...new Set(
+      order.rentals.flatMap((r) =>
+        r.stage === "reserved" && r.unitId ? [r.unitId] : [],
+      ),
+    ),
+  ];
+  const [history, rows, renewals] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
+    readUnitRenewals(tenantId, unitIds),
   ]);
   return (
     <OrderPageClient
       slug={slug}
       read={read}
-      order={orderViewFrom(read, now)}
+      order={order}
+      renewals={renewals}
       history={history}
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}
