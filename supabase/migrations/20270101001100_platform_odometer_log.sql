@@ -46,7 +46,10 @@
 --   * No audit trigger on the log: it is its own history (Mark, Q8).
 --
 -- move_unit(), as 20261124000100 left it (md5-checked below), with:
---   * `confirm_lower_odometer` an allowed details key;
+--   * `confirm_lower_odometer` an allowed details key. It must be a JSON
+--     boolean and `current_odometer_km` a JSON number: anything else is
+--     refused `invalid_request` (22023) in the key loop, before any lock
+--     (Postgres would read the text 'yes' or the number 1 as true);
 --   * the retired-product check, both times, skipped for the product the
 --     unit is already on (the app now sends every Details save of a vehicle
 --     here; a sold vehicle on a retired product must still save its colour);
@@ -96,12 +99,20 @@
 -- with nobody. Gear: none. No unit row is written (counted and md5-checked
 -- around the insert).
 --
--- Deploy rule: the app and this migration go together. The app before this
--- change updates the column directly (refused from here:
--- `use_record_odometer`); its Details save through move_unit() still works
--- (the same value resent writes nothing; a changed value is logged; a lower
--- one is answered `lower_reading`, which that app shows as a failed save).
--- The app after it, on a database without this migration, has no
+-- Deploy rule: the app and this migration go together. That rule is what
+-- covers the app before this change, on a database with this migration:
+--   * its quick odometer form is a direct UPDATE of the column: refused
+--     (`use_record_odometer`);
+--   * its Details save WITHOUT a move (the product and place unchanged) is
+--     a direct UPDATE of the unit too, with the odometer among its columns.
+--     It passes when the odometer is unchanged (the guard sees no change of
+--     the column) and is refused `use_record_odometer`, the whole save, when
+--     the odometer changed;
+--   * its Details save WITH a move goes through move_unit() and still
+--     works: the same value resent writes nothing, a changed value is
+--     logged, and a lower one is answered `lower_reading`, which that app
+--     shows as a failed save.
+-- The app after this change, on a database without this migration, has no
 -- record_odometer().
 --
 -- Written once for Supabase and Neon: no auth.*, no extension, no role
@@ -623,6 +634,19 @@ begin
         'plate', 'plate_pending', 'frame_number', 'engine_number', 'colour',
         'model_year', 'notes', 'current_odometer_km', 'confirm_lower_odometer'
       ) then
+        raise exception 'invalid_request' using errcode = '22023';
+      end if;
+      -- The two odometer keys by their JSON type, before any lock: the
+      -- confirmation is true or false and nothing Postgres would read as
+      -- one ('yes', 1), the reading a number.
+      if v_key = 'confirm_lower_odometer'
+        and jsonb_typeof(p_details -> v_key) is distinct from 'boolean'
+      then
+        raise exception 'invalid_request' using errcode = '22023';
+      end if;
+      if v_key = 'current_odometer_km'
+        and jsonb_typeof(p_details -> v_key) is distinct from 'number'
+      then
         raise exception 'invalid_request' using errcode = '22023';
       end if;
     end loop;
