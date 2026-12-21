@@ -1455,3 +1455,73 @@ describe("Neon step 5.1: public.request_settings() (20261224000100)", () => {
     ).toEqual(["better_auth_login false false", "platform_server false false"]);
   });
 });
+
+describe("fleet care 1: the odometer readings log (20270101001100)", () => {
+  it("odometer_readings: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; its sequence is nobody's", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.odometer_readings', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+        from pg_class c where c.oid = 'platform.odometer_readings'::regclass;
+        select 'sequence ' || r || ' '
+          || has_sequence_privilege(r, 'platform.odometer_readings_seq_seq', 'usage, select, update')
+        from unnest(array['anon', 'authenticated', 'service_role']) r order by r;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false",
+      "sequence anon false",
+      "sequence authenticated false",
+      "sequence service_role false",
+    ]);
+  });
+
+  it("row level security is on, with one policy: owners, managers, staff and mechanics of the shop read, through the helper and not auth.uid()", () => {
+    expect(
+      lines(`
+        select c.relrowsecurity || ' ' || c.relforcerowsecurity
+        from pg_class c where c.oid = 'platform.odometer_readings'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.odometer_readings'::regclass order by 1;
+      `),
+    ).toEqual([
+      "true false",
+      "Shop staff read odometer readings | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.my_tenant_ids('{owner,manager,staff,mechanic}'::platform.platform_role[]) AS my_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("record_odometer() is members' and the server's; the writer and the two trigger functions are granted to nobody; each has its search path pinned, and the two that wait for the unit's row the 6-second lock timeout; move_unit() and units_guard() are as they were", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in ('record_odometer', 'move_unit'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'write_odometer', 'units_first_reading', 'odometer_readings_guard', 'units_guard'))
+      order by 1;
+    `);
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.move_unit false true true false | true v search_path="",lock_timeout=6s',
+      'platform.record_odometer false true true false | true v search_path="",lock_timeout=6s',
+      // A trigger fires without EXECUTE on its function.
+      'platform_private.odometer_readings_guard false false false false | false v search_path=""',
+      'platform_private.units_first_reading false false false false | true v search_path=""',
+      'platform_private.units_guard false false false false | true v search_path=""',
+      // The one writer: reached only through record_odometer() and move_unit().
+      'platform_private.write_odometer false false false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+});

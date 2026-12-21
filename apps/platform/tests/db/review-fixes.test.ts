@@ -802,22 +802,40 @@ describe("small fixes", () => {
       ).data!;
     const opened = await read();
     // Meanwhile a mechanic records a newer reading.
-    await shop.members.mechanic.db
-      .from("units")
-      .update({ current_odometer_km: 1500 })
-      .eq("id", unitId);
-    // The save the details form sends, with what it had when it was opened.
-    const save = (updatedAt: string) =>
+    const newer = await shop.members.mechanic.db.rpc("record_odometer", {
+      p_tenant_id: shop.id,
+      p_unit_id: unitId,
+      p_km: 1500,
+    });
+    expect(newer.data).toMatchObject({ ok: true, current: 1500 });
+    // The save the details form sends (through move_unit(), with the
+    // odometer box untouched: no odometer), with what it had when it was
+    // opened.
+    const { data: placed } = await exactlyOne(
       shop.members.manager.db
         .from("units")
-        .update({ colour: "Blue", current_odometer_km: 0 })
-        .eq("id", unitId)
-        .eq("updated_at", updatedAt)
-        .select("id");
-    expect((await save(opened.updated_at)).data).toEqual([]);
+        .select("product_id, location_id")
+        .eq("id", unitId),
+    );
+    const save = (updatedAt: string) =>
+      shop.members.manager.db.rpc("move_unit", {
+        p_tenant_id: shop.id,
+        p_unit_id: unitId,
+        p_product_id: placed!.product_id,
+        p_location_id: placed!.location_id,
+        p_expected_updated_at: updatedAt,
+        p_details: { colour: "Blue" },
+      });
+    expect((await save(opened.updated_at)).data).toEqual({
+      ok: false,
+      reason: "stale",
+    });
     expect((await read()).current_odometer_km).toBe(1500);
     // Reloaded, it saves.
-    expect((await save((await read()).updated_at)).data).toHaveLength(1);
+    expect((await save((await read()).updated_at)).data).toMatchObject({
+      ok: true,
+    });
+    expect((await read()).current_odometer_km).toBe(1500);
   });
 
   it("9. a 49 cc moped saves as the shop's own and can be submitted for Moto Mangos", async () => {

@@ -94,6 +94,8 @@ export function UnitForm({
               id: values.id,
               updated_at: values.updated_at ?? "",
               upcoming_bookings: String(upcomingBookings),
+              // What the odometer box showed: an untouched box is not a reading.
+              odometer_shown: values.odometer,
             }
           : {}),
       }}
@@ -118,13 +120,16 @@ export function UnitForm({
               destination: destination.join(", "),
             }),
           );
-        if (isLowerReading(data.get("odometer"), values.odometer))
+        if (isLowerReading(data.get("odometer"), values.odometer)) {
           questions.push(
             t("odometerLowerConfirm", {
               current: values.odometer,
               unit: distanceUnit,
             }),
           );
+          // Sent only if the person says yes: a "no" sends nothing at all.
+          data.set("confirm_lower", "1");
+        }
         return questions.length > 0 ? questions.join("\n\n") : undefined;
       }}
     >
@@ -212,7 +217,8 @@ export function UnitForm({
 
 /**
  * The odometer. A reading lower than the current one is allowed for anyone
- * who may update it, after a confirmation; the audit log records the change.
+ * who may update it, after a confirmation; every reading is kept in the
+ * readings log and the audit log records the change.
  */
 export function OdometerForm({
   slug,
@@ -231,9 +237,13 @@ export function OdometerForm({
       action={updateOdometer}
       hidden={{ slug, id }}
       confirmIf={(data) => {
-        return isLowerReading(data.get("odometer"), odometer)
-          ? t("odometerLowerConfirm", { current: odometer, unit: distanceUnit })
-          : undefined;
+        if (!isLowerReading(data.get("odometer"), odometer)) return undefined;
+        // Sent only if the person says yes: a "no" sends nothing at all.
+        data.set("confirm_lower", "1");
+        return t("odometerLowerConfirm", {
+          current: odometer,
+          unit: distanceUnit,
+        });
       }}
     >
       <TextInput

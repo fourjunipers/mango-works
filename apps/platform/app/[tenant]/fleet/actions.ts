@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/action-form";
 import { CsvError, parseCsv } from "@/lib/csv";
-import { parseDistance, toKm } from "@/lib/distance";
+import { fromKm, parseDistance, toKm } from "@/lib/distance";
 import {
   bikeTypes,
   catalogSubmitSchema,
@@ -27,6 +27,12 @@ import { getImportTargets, getLocations } from "@/lib/fleet-data";
 import { planImport, type ImportError } from "@/lib/fleet-import";
 import { productDeleteRefusal } from "@/lib/product-delete";
 import { parseMoney } from "@/lib/money";
+import {
+  odometerAnswer,
+  odometerEdited,
+  recordOdometer,
+  type OdometerDb,
+} from "@/lib/odometer-save";
 import { canManageFleet, canWorkOnUnits } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
 import { moveUnit, type StaffDb } from "@/lib/staff-booking";
@@ -312,11 +318,14 @@ export async function saveUnit(
     redirect(`/${slug}/fleet/units/${data.id}`);
   }
 
-  // Another product or another place goes through platform.move_unit(),
-  // which takes the bike's upcoming bookings with it under the booking
-  // locks and writes the rest of this form in the same call: all of it or
-  // none of it. It refuses an old form (stale), and a bike whose bookings
-  // are not the ones the person was just warned about (bookings_changed).
+  // Every save of a vehicle there already is goes through
+  // platform.move_unit(): it writes the whole form in one call, all of it
+  // or none of it, takes the bike's upcoming bookings along to another
+  // product or place under the booking locks, and sends the odometer
+  // through the one writer of the readings log. It refuses an old form
+  // (stale), a bike whose bookings are not the ones the person was just
+  // warned about (bookings_changed), and a lower odometer nobody confirmed
+  // (lower_reading).
   const { data: current } = await atMostOne(
     supabase
       .from("units")
@@ -325,68 +334,72 @@ export async function saveUnit(
       .eq("id", id),
   );
   if (!current) return { errors: { form: "saveFailed" } };
-  if (
+  // The bookings the person was warned about are checked only when the
+  // bike goes somewhere else: a colour is saved whatever its bookings do.
+  const moving =
     current.product_id !== modelId ||
-    current.location_id !== parsed.data.location_id
-  ) {
-    const warned = field(formData, "upcoming_bookings");
-    const { location_id, ...details } = parsed.data;
-    // moveUnit() answers `try_again` when a lock could not be had in time
-    // (a booking of this bike being saved): nothing moved, "Couldn't save.
-    // Please try again." is right.
-    let answer: Awaited<ReturnType<typeof moveUnit>>;
-    try {
-      answer = await moveUnit(supabase as unknown as StaffDb, tenant.id, {
-        unitId: id,
-        productId: modelId,
-        locationId: location_id,
-        expectedBookings: /^\d+$/.test(warned) ? Number(warned) : undefined,
-        expectedUpdatedAt: field(formData, "updated_at"),
-        details: { ...details, current_odometer_km: odometer ?? 0 },
-      });
-    } catch (moveError) {
-      return unitError(moveError as Parameters<typeof dbErrorKey>[0]);
-    }
-    if (!answer.ok) {
-      if (answer.reason === "not_allowed") return notAllowed;
-      const key =
-        answer.reason === "stale"
-          ? "staleUnit"
-          : answer.reason === "bookings_changed"
-            ? "bookingsChanged"
-            : "saveFailed";
-      return { errors: { form: key } };
-    }
-    refresh(slug);
-    return { ok: true };
+    current.location_id !== parsed.data.location_id;
+  const warned = field(formData, "upcoming_bookings");
+  const { location_id, ...details } = parsed.data;
+  // The odometer is sent only when its box was edited, and the
+  // confirmation only when the person was asked and said yes.
+  const edited = odometerEdited(
+    field(formData, "odometer"),
+    formData.has("odometer_shown") ? field(formData, "odometer_shown") : null,
+  );
+  const confirmed = field(formData, "confirm_lower") === "1";
+  // moveUnit() answers `try_again` when a lock could not be had in time
+  // (a booking of this bike or its model being saved): nothing was saved,
+  // "Couldn't save. Please try again." is right.
+  let answer: Awaited<ReturnType<typeof moveUnit>>;
+  try {
+    answer = await moveUnit(supabase as unknown as StaffDb, tenant.id, {
+      unitId: id,
+      productId: modelId,
+      locationId: location_id,
+      expectedBookings:
+        moving && /^\d+$/.test(warned) ? Number(warned) : undefined,
+      expectedUpdatedAt: field(formData, "updated_at"),
+      details: {
+        ...details,
+        ...(edited ? { current_odometer_km: odometer ?? 0 } : {}),
+        ...(edited && confirmed ? { confirm_lower_odometer: true } : {}),
+      },
+    });
+  } catch (moveError) {
+    return unitError(moveError as Parameters<typeof dbErrorKey>[0]);
   }
-
-  const { data, error } = await supabase
-    .from("units")
-    .update({
-      ...parsed.data,
-      product_id: modelId,
-      current_odometer_km: odometer ?? 0,
-    })
-    .eq("tenant_id", tenant.id)
-    .eq("id", id)
-    // Only if nobody has changed the bike since this form was opened: an old
-    // form would otherwise put back an old odometer reading.
-    .eq("updated_at", field(formData, "updated_at"))
-    .select("id");
-  if (error) return unitError(error);
-  if (data.length !== 1) {
-    const { data: still } = await atMostOne(
-      supabase
-        .from("units")
-        .select("id")
-        .eq("tenant_id", tenant.id)
-        .eq("id", id),
-    );
-    return { errors: { form: still ? "staleUnit" : "saveFailed" } };
+  if (!answer.ok) {
+    if (answer.reason === "not_allowed") return notAllowed;
+    if (answer.reason === "lower_reading")
+      return lowerReading(odometerAnswer(answer), tenant.distanceUnit);
+    const key =
+      answer.reason === "stale"
+        ? "staleUnit"
+        : answer.reason === "bookings_changed"
+          ? "bookingsChanged"
+          : "saveFailed";
+    return { errors: { form: key } };
   }
   refresh(slug);
   return { ok: true };
+}
+
+/**
+ * The database found the reading lower than the one on record and nobody
+ * confirmed it (the value on record rose while the form was open, or the
+ * page asked nothing): said under the box, with the value on record now.
+ */
+function lowerReading(
+  answer: ReturnType<typeof odometerAnswer>,
+  unit: "km" | "mi",
+): FormState {
+  if (answer.ok || answer.reason !== "lower_reading")
+    return { errors: { form: "saveFailed" } };
+  return {
+    errors: { odometer: "odometerLower" },
+    values: { current: String(fromKm(answer.currentKm, unit)), unit },
+  };
 }
 
 /** Errors that belong under a field rather than at the foot of the form. */
@@ -406,9 +419,11 @@ function distance(
 }
 
 /**
- * The odometer: owners, managers, staff and mechanics. A lower reading is
- * allowed (the form asks to confirm first); the audit trail records who
- * changed it, from what, to what.
+ * A typed odometer reading: owners, managers, staff and mechanics, through
+ * platform.record_odometer(). Every reading is kept in the readings log. A
+ * lower one is saved only after the form's question was answered yes, as a
+ * correction; the audit trail records who changed the vehicle's value, from
+ * what, to what.
  */
 export async function updateOdometer(
   _prev: FormState,
@@ -421,14 +436,19 @@ export async function updateOdometer(
   if (odometer === "invalid" || odometer === null)
     return { errors: { odometer: "invalidDistance" } };
 
-  const { data, error } = await supabase
-    .from("units")
-    .update({ current_odometer_km: odometer })
-    .eq("tenant_id", tenant.id)
-    .eq("id", field(formData, "id"))
-    .select("id");
-  if (error || data.length !== 1)
-    return { errors: { form: dbErrorKey(error) } };
+  const answer = await recordOdometer(
+    supabase as unknown as OdometerDb,
+    tenant.id,
+    {
+      unitId: field(formData, "id"),
+      km: odometer,
+      confirmLower: field(formData, "confirm_lower") === "1",
+    },
+  );
+  if (!answer.ok) {
+    if (answer.reason === "not_allowed") return notAllowed;
+    return lowerReading(answer, tenant.distanceUnit);
+  }
   refresh(slug);
   return { ok: true };
 }

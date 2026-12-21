@@ -282,6 +282,7 @@ const USER_KEYS = [
   "platform.customers.created_by no action",
   "platform.customers.marketplace_account_id no action",
   "platform.memberships.user_id cascade",
+  "platform.odometer_readings.recorded_by no action",
   "platform.order_lines.override_by no action",
   "platform.orders.created_by no action",
   "platform.payments.recorded_by no action",

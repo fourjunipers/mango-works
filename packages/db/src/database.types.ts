@@ -283,6 +283,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"odometer_readings": {
+                  Row: {
+                    "at": string,"created_at": string,"id": string,"is_correction": boolean,"job_id": string | null,"km": number,"note": string | null,"recorded_by": string | null,"rental_id": string | null,"seq": number,"source": string,"superseded_by": string | null,"tenant_id": string,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at": string,"created_at"?: string,"id"?: string,"is_correction"?: boolean,"job_id"?: string | null,"km": number,"note"?: string | null,"recorded_by"?: string | null,"rental_id"?: string | null,"seq"?: never,"source": string,"superseded_by"?: string | null,"tenant_id": string,"unit_id": string
+                  }
+                  Update: {
+                    "at"?: string,"created_at"?: string,"id"?: string,"is_correction"?: boolean,"job_id"?: string | null,"km"?: number,"note"?: string | null,"recorded_by"?: string | null,"rental_id"?: string | null,"seq"?: never,"source"?: string,"superseded_by"?: string | null,"tenant_id"?: string,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "odometer_readings_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "odometer_readings_rental_fkey"
+      columns: ["tenant_id","rental_id"]
+isOneToOne: false
+      referencedRelation: "rentals"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "odometer_readings_superseded_by_fkey"
+      columns: ["tenant_id","superseded_by"]
+isOneToOne: false
+      referencedRelation: "odometer_readings"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "odometer_readings_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "odometer_readings_unit_fkey"
+      columns: ["tenant_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
                 },"order_charges": {
                   Row: {
                     "batch": number,"created_at": string,"currency": string,"deposit": number,"due_at": string | null,"id": string,"kind": string,"order_id": string,"priced_at": string,"rate_groups": NonNullable<Json>,"seq": number,"snapshot": NonNullable<Json>,"status": string,"tax_total": number,"tenant_id": string,"total": number,"updated_at": string,"voided_at": string | null
@@ -1399,6 +1443,9 @@ isOneToOne: false
                            },
 "record_deposit":
 { Args: { "p_deposit": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"record_odometer":
+{ Args: { "p_at"?: string,"p_confirm_lower"?: boolean,"p_km": number,"p_note"?: string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
 "record_payment":
 { Args: { "p_payment": Json,"p_tenant_id": string }; Returns: Json
