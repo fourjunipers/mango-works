@@ -2580,3 +2580,38 @@ Three new or changed lines for Korn's review (issue 333):
 | `OrderPage.chargeName.period` | Rental period | ช่วงเวลาเช่า |
 | `OrderChanges.swap.laterPeriods` | {count, plural, one {The later period, priced again} other {The # later periods, priced again}} | {count, plural, other {ช่วงถัดไป # ช่วง (คิดราคาใหม่)}} |
 | `OrderActions.history.event.hold` | Held | กันไว้ชั่วคราว |
+
+## Cancel dialogs and their help article (PR 341, 21 Dec 2026)
+
+Refs #331, Refs #336. **Removed:** `OrderPage.cancel.note`, English "What happened", Thai "เกิดอะไรขึ้น" (neither dialog asks for it now). No other `th.json` line changed. The Thai lines below are in `docs/help/th/orders/cancel-a-rental-or-order.md` (Claude's translations, for Korn's review), with the English at the same path under `docs/help/en/`. They quote `th.json` word for word (checked by `apps/platform/tests/help-articles.test.ts`).
+
+| Where | English | Thai |
+| --- | --- | --- |
+| `summary` (front matter) | Cancel one rental or the whole order before anything is picked up, say who cancelled and why when it is the whole order, and see what happens to money already paid. | ยกเลิกการเช่ารายการเดียวหรือทั้งออเดอร์ก่อนรับรถ ระบุว่าใครยกเลิกและเพราะอะไร (เมื่อยกเลิกทั้งออเดอร์) และดูว่าเงินที่ชำระแล้วจะเป็นอย่างไร |
+| Step 2 | The dialog is **Cancel {name}** or **Cancel order #{number}**. | กล่องชื่อ **ยกเลิก {name}** หรือ **ยกเลิกออเดอร์ #{number}** |
+| Step 3 (new) | **Cancel rental** asks nothing: read what the dialog says about money and the deposit (below), then press **Cancel rental**. Press **Back** to leave without cancelling. | **ยกเลิกการเช่า** ไม่ถามอะไร อ่านที่กล่องบอกเรื่องเงินและเงินมัดจำ (ด้านล่าง) แล้วกด **ยกเลิกการเช่า** ถ้าไม่ต้องการยกเลิก กด **กลับ** |
+| Step 4 (new) | **Cancel order** asks two things. Under **Reason** pick one: | **ยกเลิกออเดอร์** ถามสองอย่าง ที่ **เหตุผล** เลือกหนึ่งข้อ: |
+| Step 4, last choice | **Other** | **อื่น ๆ** |
+| Paragraph after step 4 (the "จากนั้นที่ ผู้ยกเลิก เลือก ..." paragraph) | Then, under **Cancelled by**, pick **Customer** or **Shop**. Read what the dialog says about money and the deposit (below), then press **Cancel order**. Press **Back** to leave without cancelling. | จากนั้นที่ **ผู้ยกเลิก** เลือก **ลูกค้า** หรือ **ร้าน** อ่านที่กล่องบอกเรื่องเงินและเงินมัดจำ (ด้านล่าง) แล้วกด **ยกเลิกออเดอร์** ถ้าไม่ต้องการยกเลิก กด **กลับ** |
+| Closing paragraph | On **Cancel order** both answers (**Reason** and **Cancelled by**) are needed before the button works, and they are recorded on the order. Cancelling one rental records no reason and no one who cancelled: the order's History only shows **Rental canceled**. Neither dialog has a place to write a note. | ที่ **ยกเลิกออเดอร์** ต้องตอบทั้ง **เหตุผล** และ **ผู้ยกเลิก** ปุ่มจึงจะกดได้ และคำตอบจะถูกบันทึกในออเดอร์ ถ้ายกเลิกการเช่ารายการเดียว ระบบไม่บันทึกเหตุผลและไม่บันทึกผู้ยกเลิก **ประวัติ** ของออเดอร์จะแสดงเพียง **ยกเลิกการเช่า** กล่องทั้งสองไม่มีช่องให้เขียนข้อความเพิ่ม |
+
+Removed from the article: the old Thai step "**อื่น ๆ**: พิมพ์ **เกิดอะไรขึ้น** ปุ่มยืนยันจะเป็นสีเทาจนกว่าจะพิมพ์" and the old step 3 (ที่ **ผู้ยกเลิก** เลือก **ลูกค้า** หรือ **ร้าน**).
+
+## Fleet care 3: renewal warnings and the Maintenance search (PR 339, 21 Dec 2026)
+
+Two new lines and two changed ones for Korn's review (`Maintenance.dueLater` was removed). Reuses `Fleet.renewals.expiredAgo`, `dueIn`, `kind.*` and `Dashboard.noRenewals`.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.pickUp.warnings.title` | Before handing over | ก่อนส่งมอบรถ |
+| `OrderActions.pickUp.warnings.renewalDuring` | {kind} expires during this rental | {kind} หมดอายุระหว่างการเช่านี้ |
+| `Maintenance.searchPlaceholder` (changed) | Plate, frame or engine number, or a note | ทะเบียน เลขตัวถัง เลขเครื่องยนต์ หรือบันทึก |
+| `Maintenance.searchHelp` (changed) | Type a plate, frame or engine number, or a word from a vehicle's notes, or press the camera button to scan a vehicle's QR sticker. | พิมพ์ทะเบียน เลขตัวถัง เลขเครื่องยนต์ หรือคำในบันทึกของรถ หรือกดปุ่มกล้องเพื่อสแกนสติกเกอร์ QR ของรถ |
+
+## Fleet care 1: the odometer log (PR 342, 21 Dec 2026)
+
+One new line for Korn's review:
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `FormErrors.odometerLower` | That is lower than the reading on record now ({current} {unit}). Nothing was saved. Reload the page to see the latest. To save a lower reading, type it again and confirm. | ค่านี้ต่ำกว่าเลขไมล์ที่บันทึกไว้ตอนนี้ ({current} {unit}) ยังไม่ได้บันทึกอะไร โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด หากต้องการบันทึกเลขไมล์ที่ต่ำกว่า ให้กรอกอีกครั้งแล้วยืนยัน |

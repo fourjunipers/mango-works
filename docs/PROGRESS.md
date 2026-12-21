@@ -26,8 +26,59 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, fixed by PR 307: [#305](https://github.com/fourjunipers/mango-works/issues/305) (a), `e2e/swap-later-months.spec.ts` teardown** (`unit_has_future_blocks`): `return_rental()` ends a block no earlier than its start + 1 second. #305 (b) and (c) stay open.
 - **Explained, fixed by PR 310: [#308](https://github.com/fourjunipers/mango-works/issues/308) (a), D3/D4 of `charge-rules-guards.test.ts`** threw inside Bangkok's midnight window (17:00-17:02 UTC); they now wait it out. Closed.
 - **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Test-only fix still to do. Open with #336.
-- **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291). Open, watching.
+- **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291; and 20 Dec on PR 341's run, now at lines 793 and 809, "mechanics and drivers can't open an order or New order"; it passed a targeted re-run). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+
+## 21 Dec 2026: PRs 339-342, staging push, fleet care PRs 1-3
+
+Issue links: [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan), [#343](https://github.com/fourjunipers/mango-works/issues/343) (follow-ups from PR 342's review), [#256](https://github.com/fourjunipers/mango-works/issues/256) (open, watching), [#333](https://github.com/fourjunipers/mango-works/issues/333) (point 1 only), [#331](https://github.com/fourjunipers/mango-works/issues/331), [#336](https://github.com/fourjunipers/mango-works/issues/336).
+
+### A. Merged, in merge order
+
+- **PR 340** `642a277f266da1a893ed22a83d8455510542f09f`: fleet care PR 2. `serviceState()` in `@mango/core` (`service-state.ts`, the shared snake_case case file `service-state.cases.ts`, 34 tests). Pure TypeScript, no database, no UI. No migration.
+- **PR 341** `3d40c7fb97f383998bb1d1406fa0f4dbd8c79a82`: Refs #331, #336. No migration.
+  - A refused Change dates (`unit_taken`, `unavailable`) names the booking on the product the live (held or reserved) reservation names, falling back to the rental's booked product (after `move_unit()` before pickup the two differ).
+  - Cancel rental asks nothing (no reason, no "Cancelled by"); "What happened" (`OrderPage.cancel.note`) is removed from both cancel dialogs; Cancel order keeps "Cancelled by" and the reason and sends them as before.
+  - Help article `orders/cancel-a-rental-or-order.md` rewritten in en and th. Its Thai lines are in `docs/platform/thai-review-products.md`.
+  - Existing tests changed with Mark's approval by name: `order-page.test.tsx` "renders in Thai" (now renders Cancel order); the Cancel rental radio steps dropped from `e2e-built/orders.spec.ts` and `e2e/orders.spec.ts`.
+  - **[#256](https://github.com/fourjunipers/mango-works/issues/256) recurred on its run (20 Dec):** `e2e/orders.spec.ts` "mechanics and drivers can't open an order or New order", the "Price check" heading not visible, now at lines 793 and 809 (were 795 and 811). It passed a targeted re-run. Open, watching.
+- **PR 339** `e2640f16305042fdf24c9311d551ac6fb92d0854`: fleet care PR 3. Renewal warnings at pickup ("Before handing over", a warning and never a block), the due and expired renewals across the fleet on the Maintenance tab (`renewalsDueNow()`, which the Dashboard now calls too), vehicle notes in the Maintenance search. No migration.
+  - **First CI run (head `e8787ab`) failed Playwright:** the new Maintenance renewals list links the same plate as the search results, so `e2e/fleet.spec.ts:281` and `e2e/scan.spec.ts:159` matched two links. `679d728` scoped both lookups to the "Find a vehicle" region (lookup only; nothing the tests check changed). The merged head is `679d7280d453b5dc270f687fec6937eda9254d73`.
+  - The order page now makes one more read per load (the units' renewals, through `keysetPages`). This adds to the parked speed work (#333 point 1).
+  - Decision to confirm, in the PR: a renewal that expires on the day the rental ends is good through that day and gives no warning.
+  - New words: `OrderActions.pickUp.warnings.title`, `OrderActions.pickUp.warnings.renewalDuring`; `Maintenance.searchPlaceholder` and `searchHelp` changed; `Maintenance.dueLater` removed (en and th). In `thai-review-products.md`.
+- **PR 342** `1d6d140a3839ac1eef757bcaa5696b31877629e0`: fleet care PR 1, [#337](https://github.com/fourjunipers/mango-works/issues/337). Migration `20270101001100_platform_odometer_log`: `platform.odometer_readings` (append-only; RLS read for owner, manager, staff, mechanic through `my_tenant_ids()`), `platform_private.write_odometer()` (the one writer of the column and the log), `platform.record_odometer()`, `units_guard()` and `move_unit()` re-created, a `first` reading for every vehicle (a trigger for new ones, a back-fill for the ones there are; gear gets none). The quick odometer form calls `record_odometer()` through `lib/odometer-save.ts`; every Details save of a vehicle goes through `move_unit()`; new message `FormErrors.odometerLower` (en, th).
+  - **Fable review: FIX, then MERGE on the re-check.** F1: `move_unit()` takes `confirm_lower_odometer` only as a JSON boolean and `current_odometer_km` only as a JSON number, and refuses `invalid_request` before any lock (before the fix Postgres read `"yes"` and `1` as true, so a lower odometer was saved as a confirmed correction).
+  - **Gate 1's three race outcomes are each forced by their own test** (`odometer-races.test.ts`, "gate 1's outcomes, each forced"): reading saved and the move second, reading saved and the move first, reading saved and the move `try_again` (cut-out: with `nowait` removed the third fails, after the 6-second lock timeout).
+  - **Decisions (Mark, 20 Dec):** a lower reading is confirmed and audited; a past-dated reading is logged and moves nothing; the same value again is logged by `record_odometer()` and written by nothing in the Details form; sold, retired and lost vehicles take readings; no audit trigger on the log; every Details save goes through `move_unit()`; **the app and the migration deploy together.**
+  - **Known:** a vehicle page open from before the deploy sends its odometer as edited; `job_id` has no key until the jobs table exists; `odometer_readings_rental_fkey` has no delete action (Phase 5: decide it when check-out writes `rental_id`); no readings screen yet. Follow-ups: [#343](https://github.com/fourjunipers/mango-works/issues/343) (shard 4/10 balance; "before any lock" proved only before the unit lock; the N2 pin counts every shop's readings; the forced "move second" test can fail with `55P03` if a runner stalls about 5 s).
+  - New md5s: `units_guard` `8006a8b85822834ffacd04d2d6930800` (was `154d4fa99e5f45e6d584366097c892a8`), `move_unit` `f34d7bcf0dc25eab0e58657d4361e4ca` (was `e92b87b9788430e4e1b1dcffb0599a92`). A migration that re-creates either guards on the new md5.
+
+### B. Staging push (21 Dec 2026, 13:26 UTC)
+
+- Pushed `20270101001100` only. **Staging records 114 migrations. No migration is missing from staging.** Live untouched.
+- Standard check: **341 functions** (337 + `odometer_readings_guard`, `write_odometer`, `record_odometer`, `units_first_reading`), **aggregate `0e40cec462756355708ad46d2761c71a`**, the same on staging and on a local new stack from the same tree. `units_guard` `8006a8b85822834ffacd04d2d6930800`, `move_unit` `f34d7bcf0dc25eab0e58657d4361e4ca`. `order_view` `10e2f113c8137c711e63408ee3510867` and `order_history` `1475c224d7116175a84be0e6f2ce0947` unchanged.
+- Back-fill: **152 first readings** (2 + 150 vehicles; no gear units on staging).
+- **Release's direct odometer update is now refused on staging** (`use_record_odometer`). Nobody uses release; the app and the migration go together at the publish.
+- **The next free migration number is `20270101001200`.**
+
+### C. `main`'s counts after PR 342 (`1d6d140`; docs-only PRs change none)
+
+- New-stack database tests: 112 files, 3276 passed / 12 skipped. RLS: 112 files, 3270 / 18. Playwright: 314 / 26 / 0 flaky.
+- Unit: platform 117 files 1811; `@mango/db` 62 files 1697; core 32 files 1115. Others unchanged (booking 8 files 127; marketplace 45 files 524).
+- Slowest shards on 21 Dec: new stack 9m16s (shard 4/10 on PR 342), RLS 8m16s, Playwright 8m24s.
+
+### D. Fleet care ([#337](https://github.com/fourjunipers/mango-works/issues/337))
+
+PRs 1 (odometer log, PR 342), 2 (`serviceState()`, PR 340) and 3 (renewal warnings, PR 339) are done. **PR 4 (the jobs migration) is next.**
+
+### E. Latest function bodies (changed here)
+
+`units_guard()` and `move_unit()` in `20270101001100` (md5s above). `change_rental_dates()` and `swap_order_coupon()` are as in the 20 Dec sections.
+
+### F. Before a "publish"
+
+The app and `20270101001100` go in one sitting. Everything in the notes below still applies.
 
 ## 20 Dec 2026 (evening): PRs 332, 334, 335, staging push, speed measurement, fleet care plan
 
