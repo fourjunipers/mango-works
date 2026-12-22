@@ -212,73 +212,6 @@ describe("two record_cash_expense() calls with one key at once", () => {
   });
 });
 
-describe("a void against a close of the same location", () => {
-  it("the close holds the location's row and has counted the ฿250 expense, not committed; the void sent meanwhile waits there, then answers expense_closed; the expense is not voided", async () => {
-    const owner = bangkok.members.owner.id;
-    const recorded = sql(
-      [
-        "begin;",
-        actingAs(owner),
-        recordSql({
-          location_id: bangkok.locationId,
-          amount: 25000,
-          category: "fuel",
-          description: "Fuel",
-          idempotency_key: randomUUID(),
-        }),
-        "commit;",
-      ].join("\n"),
-    );
-    expect(recorded.failed).toBe("");
-    const expense = String(answers(recorded.out)[0].expense_id);
-    const close = randomUUID();
-    const gate = await closedGate();
-    const marker = `cash-void-a-${tag}`;
-    const closing = sqlBackground(
-      [
-        "begin;",
-        `select 1 from platform.locations where id = '${bangkok.locationId}' for no key update;`,
-        `insert into platform.cash_closes (
-           id, tenant_id, location_id, business_date, timezone, currency, opening_float,
-           cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
-           expected_cash, counted_cash, difference, note, closed_by, at, idempotency_key)
-         values (
-           '${close}', '${bangkok.id}', '${bangkok.locationId}', '2027-01-04', 'Asia/Bangkok',
-           '${bangkok.currency}', 25000, 0, 0, 25000, 0, 0, 0, 0, 0, null,
-           '${owner}', '2027-01-04T13:00:00Z', gen_random_uuid());`,
-        `insert into platform.cash_close_items (
-           tenant_id, close_id, expense_id, business_date, bucket, amount, late)
-         values ('${bangkok.id}', '${close}', '${expense}', '2027-01-04', 'cash_paid_out', -25000, false);`,
-        gate.wait(marker),
-        "commit;",
-      ].join("\n"),
-    );
-    await holding(marker, closing);
-    const voiding = sqlBackground(
-      [
-        "begin;",
-        actingAs(owner),
-        `select platform.void_cash_expense('${bangkok.id}', '${expense}', 'Typed twice') /* cash-void-b-${tag} */;`,
-        "commit;",
-      ].join("\n"),
-    );
-    try {
-      await seenWaitingForLock(`cash-void-b-${tag}`);
-    } finally {
-      await gate.open();
-    }
-    const [a, b] = await Promise.all([closing, voiding]);
-    expect(a.failed).toBe("");
-    expect(b.failed).toBe("");
-    expect(answers(b.out)[0]).toEqual({ ok: false, reason: "expense_closed" });
-    expect(
-      sqlValue(
-        `select (voided_at is null)::text from platform.cash_expenses where id = '${expense}';`,
-      ),
-    ).toBe("true");
-  });
-});
-
 // ---------------------------------------------------------- the close itself
 
 describe("the close's races", () => {
@@ -724,4 +657,73 @@ describe("the close's races", () => {
       if (n === "c") await answered("owner", reopenSql(one.close_id));
     },
   );
+});
+
+// Last: it leaves a live close dated 4 January 2027 at the shop's default
+// location, which the close's races above close on the day they run.
+describe("a void against a close of the same location", () => {
+  it("the close holds the location's row and has counted the ฿250 expense, not committed; the void sent meanwhile waits there, then answers expense_closed; the expense is not voided", async () => {
+    const owner = bangkok.members.owner.id;
+    const recorded = sql(
+      [
+        "begin;",
+        actingAs(owner),
+        recordSql({
+          location_id: bangkok.locationId,
+          amount: 25000,
+          category: "fuel",
+          description: "Fuel",
+          idempotency_key: randomUUID(),
+        }),
+        "commit;",
+      ].join("\n"),
+    );
+    expect(recorded.failed).toBe("");
+    const expense = String(answers(recorded.out)[0].expense_id);
+    const close = randomUUID();
+    const gate = await closedGate();
+    const marker = `cash-void-a-${tag}`;
+    const closing = sqlBackground(
+      [
+        "begin;",
+        `select 1 from platform.locations where id = '${bangkok.locationId}' for no key update;`,
+        `insert into platform.cash_closes (
+           id, tenant_id, location_id, business_date, timezone, currency, opening_float,
+           cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
+           expected_cash, counted_cash, difference, note, closed_by, at, idempotency_key)
+         values (
+           '${close}', '${bangkok.id}', '${bangkok.locationId}', '2027-01-04', 'Asia/Bangkok',
+           '${bangkok.currency}', 25000, 0, 0, 25000, 0, 0, 0, 0, 0, null,
+           '${owner}', '2027-01-04T13:00:00Z', gen_random_uuid());`,
+        `insert into platform.cash_close_items (
+           tenant_id, close_id, expense_id, business_date, bucket, amount, late)
+         values ('${bangkok.id}', '${close}', '${expense}', '2027-01-04', 'cash_paid_out', -25000, false);`,
+        gate.wait(marker),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(marker, closing);
+    const voiding = sqlBackground(
+      [
+        "begin;",
+        actingAs(owner),
+        `select platform.void_cash_expense('${bangkok.id}', '${expense}', 'Typed twice') /* cash-void-b-${tag} */;`,
+        "commit;",
+      ].join("\n"),
+    );
+    try {
+      await seenWaitingForLock(`cash-void-b-${tag}`);
+    } finally {
+      await gate.open();
+    }
+    const [a, b] = await Promise.all([closing, voiding]);
+    expect(a.failed).toBe("");
+    expect(b.failed).toBe("");
+    expect(answers(b.out)[0]).toEqual({ ok: false, reason: "expense_closed" });
+    expect(
+      sqlValue(
+        `select (voided_at is null)::text from platform.cash_expenses where id = '${expense}';`,
+      ),
+    ).toBe("true");
+  });
 });
