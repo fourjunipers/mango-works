@@ -49,7 +49,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   // Customer profiles (20270101001600): about twice the local times of 22 Dec 2026, until a CI run is read.
   "tests/db/customer-profiles-paging.test.ts": 15,
   "tests/db/customer-profiles-races.test.ts": 10,
-  "tests/db/customer-profiles-speed.test.ts": 40,
+  "tests/db/customer-profiles-speed.test.ts": 78,
   "tests/db/customer-profiles.test.ts": 30,
   "tests/db/default-grants.test.ts": 5,
   "tests/db/deposit-follow-ups.test.ts": 3,
