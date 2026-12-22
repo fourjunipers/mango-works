@@ -46,7 +46,9 @@
 --     after the save's locks. It is set again when a row goes from off to
 --     on, and when it gains a kind of limit it did not have (km, or days or
 --     months). A changed value, days to months, or a changed warning keeps
---     it. A vehicle's own new row takes its product row's.
+--     it. A vehicle's own new row takes its product row's start only when
+--     that row is on and has every kind of limit the new row has (km; days
+--     or months). Otherwise it starts now: nothing was being counted for it.
 --   * The start in km is the vehicle's newest LIVE reading at or before the
 --     later of starts_at and the vehicle's created_at, never above its
 --     current value; with none, its earliest live reading.
@@ -55,6 +57,9 @@
 --     that product's row. "Last done" is the cure for both.
 --   * "Last done" on a sold, retired or lost vehicle is taken. Gear has no
 --     schedule and no entry (`not_a_vehicle`).
+--   * A job's day is 1 January 2000 or later and a real day, never
+--     infinite: the read's callers parse it. set_last_done() refuses any
+--     other (`invalid_request`), and so does the table.
 --   * A "last done" km above the vehicle's reading is answered
 --     `above_odometer` (returned, with `current`). The reading is read
 --     without a lock: a soft rule.
@@ -350,7 +355,9 @@ create table platform.maintenance_jobs (
   -- A "last done" entry: a day and a reading typed for one task, no work.
   is_history boolean not null default false,
   opened_at timestamptz not null default now(),
-  done_on date,
+  -- A day the read's callers can parse: a year typed as 26 is no day.
+  done_on date constraint maintenance_jobs_done_on check (
+    done_on >= date '2000-01-01' and isfinite(done_on)),
   closed_at timestamptz,
   odometer_km numeric(9, 1) constraint maintenance_jobs_odometer_km check (odometer_km >= 0),
   done_by_kind text constraint maintenance_jobs_done_by_kind check (
@@ -722,6 +729,7 @@ begin
   end if;
   if p_tenant_id is null or p_unit_id is null or p_task_id is null
     or (p_done_on is null) <> (p_km is null)
+    or p_done_on < date '2000-01-01' or not isfinite(p_done_on)
     or p_km < 0 or p_km > 99999999.9 or p_km <> round(p_km, 1)
   then
     raise exception 'invalid_request' using errcode = '22023';
@@ -1192,10 +1200,15 @@ begin
                        or excluded.every_months is not null))
             then clock_timestamp() else s.starts_at end;
     else
-      -- A vehicle's new row takes its product row's start.
+      -- A vehicle's new row takes its product row's start when that row is
+      -- on and has every kind of limit the new row has; otherwise now.
       select coalesce((
         select ps.starts_at from platform.service_schedules ps
-        where ps.product_id = v_unit_product and ps.task_id = v.task_id), v_now)
+        where ps.product_id = v_unit_product and ps.task_id = v.task_id
+          and ps.enabled
+          and (v.every_km is null or ps.every_km is not null)
+          and ((v.every_days is null and v.every_months is null)
+               or ps.every_days is not null or ps.every_months is not null)), v_now)
       into v_start;
       insert into platform.service_schedules as s (
         tenant_id, task_id, unit_id, enabled, every_km, every_days, every_months,

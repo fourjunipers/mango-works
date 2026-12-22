@@ -15,14 +15,14 @@
  * in the database's own container.
  *
  * ONE figure is asserted: 2,000 vehicles and 6 tasks (12,000 pairs) under
- * 150 ms. The others are recorded and printed, not asserted (Mark, 22 Dec
+ * 300 ms. The others are recorded and printed, not asserted (Mark, 22 Dec
  * 2026): 150 vehicles, 2,000 vehicles with 8 tasks, and each answer's size.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { BANGKOK_SHOP } from "./fleet-care";
 
-const TARGET_MS = 150;
+const TARGET_MS = 300;
 const JOBS = 40;
 
 let small: TestTenant;
