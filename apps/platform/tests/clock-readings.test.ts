@@ -26,14 +26,11 @@ const DAY = 86_400_000;
 /**
  * The pairs there are already, at most this many a file. None changes a
  * charged day, a status or a total: with every reading of the clock forced a
- * millisecond after the last, all these files still pass (22 Dec 2026), but
- * for coupon-swap's. Never raise a number: write one reading.
+ * millisecond after the last, all these files still pass (22 Dec 2026). Never
+ * raise a number: write one reading.
  */
 const LEFT: Record<string, number> = {
-  // PR 345's files: it fixes the first two; the third is new in it, and its
-  // day() wants one reading too. Take all three out once it is merged.
-  "coupon-swap.test.ts": 3,
-  "swap-follow-ups.test.ts": 1,
+  // New in PR 345: its day() wants one reading (change_rental_dates counts).
   "security-fixes-1.test.ts": 7,
   // Orders and holds with a fixed amount or none: nothing counts their days.
   "board-wording.test.ts": 2,
@@ -222,7 +219,7 @@ function valueOf(
 /** The pairs of a file, as "line: first | second". */
 function pairsIn(file: ts.SourceFile): string[] {
   const seen: (Value & { node: ts.Node; line: number; holder: ts.Node })[] = [];
-  const visit = (n: ts.Node) => {
+  const visit = (n: ts.Node): void => {
     const named =
       ts.isIdentifier(n) &&
       "name" in n.parent &&
@@ -236,7 +233,10 @@ function pairsIn(file: ts.SourceFile): string[] {
         ts.isIdentifier(n))
         ? valueOf(n)
         : null;
-    if (!value?.reading) return ts.forEachChild(n, visit);
+    if (!value?.reading) {
+      ts.forEachChild(n, visit);
+      return;
+    }
     const up = n.parent;
     seen.push({
       ...value,
