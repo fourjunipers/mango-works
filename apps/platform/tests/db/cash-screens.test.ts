@@ -20,6 +20,7 @@ import {
   amountText,
   closeRequest,
   collectHints,
+  collectedToday,
   expectedCash,
   floatFlag,
   openClose,
@@ -452,6 +453,60 @@ describe("cash collected", () => {
       7000, 7000, 0, 7000,
     ]);
   });
+  example(
+    "Collect cash lists what no close has counted: gone once voided or closed",
+    jan(7, "09:00"),
+    async (day, m) => {
+      const listed = async () =>
+        collectedToday(await look(day)).map((r) => [
+          -r.amount,
+          r.collected_by,
+          r.who,
+        ]);
+      await collectedFriday(day, m);
+      const { owner, staff } = day.shop.members;
+      expect(await listed()).toEqual([[m(8000), staff.id, staff.id]]);
+      const twice = await day.collected(m(500), "staff", {
+        collected_by: owner.id,
+      });
+      // Who took it and who recorded it are two people.
+      expect(await listed()).toEqual([
+        [m(8000), staff.id, staff.id],
+        [m(500), owner.id, staff.id],
+      ]);
+      await day.voidCollection(twice);
+      expect(await listed()).toHaveLength(1);
+      await close(day, { drawer: "7000" });
+      expect(await listed()).toEqual([]);
+      await day.clock(jan(8, "20:30"));
+      await day.collected(m(2000));
+      expect((await listed()).map(([amount]) => amount)).toEqual([m(2000)]);
+      // The next day's form no longer lists it: "today's collections".
+      await day.clock(jan(9, "10:00"));
+      expect(await listed()).toEqual([]);
+    },
+  );
+  example(
+    "500 for fuel entered as both: 500 over; entered once: right",
+    jan(7, "09:00"),
+    async (day, m) => {
+      await collectedFriday(day, m);
+      await day.spent(m(500));
+      const twice = await day.collected(m(500));
+      // 500 left the drawer: 6,500 is there.
+      const both = fill(openClose(await look(day), randomUUID()), {
+        drawer: "6500",
+      });
+      expect(readClose(both)).toMatchObject({
+        expected: m(6000),
+        difference: m(500),
+      });
+      await day.voidCollection(twice);
+      expect((await close(day, { drawer: "6500" })).money).toEqual([
+        6500, 6500, 0, 6500,
+      ]);
+    },
+  );
   example(
     "the figures move while the form is open",
     jan(7, "09:00"),

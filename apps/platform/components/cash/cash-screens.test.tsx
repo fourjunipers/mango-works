@@ -264,6 +264,49 @@ describe("Collect cash", () => {
       initialAmount={amount}
     />
   );
+  it("shows today's collections no close has counted: amount, taker, recorder, time", () => {
+    const list = (page: string) =>
+      page.slice(0, page.indexOf(" Who took the cash "));
+    const page = list(text(form({}, "staff")));
+    expect(page).toContain(
+      "Already collected today, not counted by a close yet",
+    );
+    expect(page).toContain("฿8,000 taken by Mark 10:00, recorded by Nok");
+    // Only the collection, once: no payment, nothing with a minus.
+    expect(page.match(/recorded by/g)).toHaveLength(1);
+    expect(page).not.toContain("−");
+    // The one who took it recorded it: said all the same.
+    const own = { ...example.rows[1], who: "mark" };
+    expect(text(form({ rows: [own] }, "staff"))).toContain(
+      "taken by Mark 10:00, recorded by Mark",
+    );
+    // After today's close: only what that close did not count is in rows.
+    expect(text(form({ closed_today: true }, "staff"))).toContain(
+      "฿8,000 taken by Mark",
+    );
+  });
+  it("shows no list when nothing was collected today", () => {
+    for (const rows of [
+      [],
+      [row({})],
+      [{ ...example.rows[1], business_date: "2027-01-07" }],
+    ])
+      expect(text(form({ rows }, "staff"))).not.toContain("Already collected");
+  });
+  it("says money to pay for something is cash paid out, never a collection too", () => {
+    expect(text(form({}, "staff"))).toContain(en.Cash.form.oneEntry);
+    const page = renderToStaticMarkup(
+      <NextIntlClientProvider locale="th" messages={th} timeZone="UTC">
+        {form({}, "staff")}
+      </NextIntlClientProvider>,
+    ).replace(/&quot;/g, '"');
+    expect(page).toContain(th.Cash.form.oneEntry);
+    // Each names the two buttons by the words on them.
+    for (const m of [en, th]) {
+      expect(m.Cash.form.oneEntry).toContain(`"${m.Cash.actions.expense}"`);
+      expect(m.Cash.form.oneEntry).toContain(`"${m.Cash.actions.collect}"`);
+    }
+  });
   it("warns above what should be in the drawer, and still records", () => {
     const more = { drawer_now: thb(2300) };
     expect(text(form(more, "owner", "2300"))).not.toContain("More than");
@@ -295,18 +338,23 @@ describe("Collect cash", () => {
 });
 
 describe("Cash paid out", () => {
+  const form = (
+    <ExpenseForm
+      slug="bsr"
+      locationId="l1"
+      currency="THB"
+      me="nok"
+      people={people}
+      onClose={() => {}}
+      onDone={() => {}}
+    />
+  );
+  it("says the same line about one entry as Collect cash", () => {
+    expect(text(form)).toContain(en.Cash.form.oneEntry);
+    expect(text(form, "th")).toContain(th.Cash.form.oneEntry);
+  });
   it("has the six categories and is paid by me at first", () => {
-    const page = html(
-      <ExpenseForm
-        slug="bsr"
-        locationId="l1"
-        currency="THB"
-        me="nok"
-        people={people}
-        onClose={() => {}}
-        onDone={() => {}}
-      />,
-    );
+    const page = html(form);
     for (const c of [
       "fuel",
       "parts",

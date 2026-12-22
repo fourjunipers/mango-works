@@ -91,7 +91,11 @@ export function RecordButtons({
           type="button"
           variant="outline"
           className={bigButton}
-          onClick={() => setOpen("collect")}
+          onClick={() => {
+            setOpen("collect");
+            // A colleague may have recorded this money on another phone.
+            router.refresh();
+          }}
         >
           {t("collect")}
         </Button>

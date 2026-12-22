@@ -24,18 +24,25 @@ function fake(answers: Partial<Record<CashFunction, unknown>>) {
   };
   return { db, calls };
 }
-const preview = (closed_today: boolean) => ({
+const preview = (closed_today: boolean, collected: string[] = []) => ({
   ok: true,
   closed_today,
+  today: "2027-01-08",
+  rows: collected.map((id) => ({
+    id,
+    source: "collection",
+    business_date: "2027-01-08",
+  })),
   figures,
   drawer_now: 0,
 });
 const never = async () => {
   throw new Error("not asked");
 };
-const collection = (asked: boolean) => ({
+const collection = (asked: boolean, shown: string[] = []) => ({
   kind: "collection" as const,
   asked,
+  shown,
   request: {
     location_id: "l",
     amount: 500_000,
@@ -72,6 +79,33 @@ describe("recording cash collected", () => {
         args: { p_tenant_id: "t", p_collection: collection(asked).request },
       });
     }
+  });
+
+  it("writes nothing while a collection the form has not shown is there, closed or not", async () => {
+    for (const closed of [false, true]) {
+      const { db, calls } = fake({
+        cash_close_preview: preview(closed, ["a", "b"]),
+        record_cash_collection: { ok: true, repeat: false, at: "x" },
+      });
+      expect(
+        await recordEntry(db, "t", collection(closed, ["a"]), never),
+      ).toEqual({ ok: false, reason: "collected_since" });
+      expect(calls.map((c) => c.fn)).toEqual(["cash_close_preview"]);
+      // Seen now, "b" too: it is another collection, and is recorded.
+      expect(
+        await recordEntry(db, "t", collection(closed, ["a", "b"]), never),
+      ).toMatchObject({ ok: true });
+    }
+  });
+
+  it("one voided since it was shown is no reason to stop", async () => {
+    const { db } = fake({
+      cash_close_preview: preview(false, []),
+      record_cash_collection: { ok: true, repeat: false, at: "x" },
+    });
+    expect(
+      await recordEntry(db, "t", collection(false, ["a"]), never),
+    ).toMatchObject({ ok: true });
   });
 
   it("says a repeated entry was voided since", async () => {
@@ -121,7 +155,12 @@ describe("what the page does with an answer", () => {
       refresh: true,
       notice: "repeatVoided",
     });
-    for (const reason of ["no_answer", "key_reused", "closed_since"])
+    for (const reason of [
+      "no_answer",
+      "key_reused",
+      "closed_since",
+      "collected_since",
+    ])
       expect(outcomeOf({ ok: false, reason })).toEqual({
         close: false,
         refresh: true,

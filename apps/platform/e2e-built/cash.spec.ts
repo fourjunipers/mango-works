@@ -5,6 +5,7 @@
 // every example is in tests/db/cash-screens.test.ts; here a person does it.
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { localeCookie } from "../i18n/config";
+import messagesEn from "../messages/en.json" with { type: "json" };
 import messages from "../messages/th.json" with { type: "json" };
 import {
   CashShop,
@@ -202,6 +203,59 @@ for (const width of [375, 1280])
       await button(page, "Not entered yet: record it").click();
       await expect(drawer(page)).toHaveText("฿1,500");
       expect(errors).toEqual([]);
+    });
+
+    test("the owner tells two staff: the second one sees it is already there", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(2000);
+      await shop.paid(9000);
+      const nok = await shop.open(browser, "staff", width);
+      const ploy = await shop.open(browser, "manager", width);
+      await cash(nok.page);
+      await cash(ploy.page);
+      const listed = nok.page.getByTestId("collected-today");
+      // Nok has the form open, with nothing collected yet...
+      await collect(nok.page, "8000", "Mark");
+      await expect(listed).toHaveCount(0);
+      await expect(nok.page.getByRole("dialog")).toContainText(
+        messagesEn.Cash.form.oneEntry,
+      );
+      // ...when Ploy records the owner's 8,000.
+      await collect(ploy.page, "8000", "Mark");
+      await button(ploy.page, "Record").click();
+      await expect(drawer(ploy.page)).toHaveText("฿3,000");
+      await button(nok.page, "Record").click();
+      await expect(nok.page.getByRole("dialog")).toContainText(
+        "Cash was collected while this form was open.",
+      );
+      await expect(listed).toContainText(
+        /฿8,000 taken by Mark \d\d:\d\d, recorded by Ploy/,
+      );
+      await expect(box(nok.page, "Amount")).toHaveValue("8000");
+      await fits(nok.page);
+      const count = () =>
+        shop.one(
+          "select count(*)::int v from platform.cash_collections where tenant_id = $1",
+        );
+      expect(await count()).toBe(1);
+      // Another amount is another collection: it goes through.
+      await box(nok.page, "Amount").fill("500");
+      await button(nok.page, "Record").click();
+      await expect(drawer(nok.page)).toHaveText("฿2,500");
+      expect(await count()).toBe(2);
+      // Ploy's page is old by now: opening the form reads it again.
+      await button(ploy.page, "Collect cash").click();
+      await expect(
+        ploy.page.getByTestId("collected-today").getByRole("listitem"),
+      ).toHaveCount(2);
+      await button(ploy.page, "Back").click();
+      await button(ploy.page, "Cash paid out").click();
+      await expect(ploy.page.getByRole("dialog")).toContainText(
+        messagesEn.Cash.form.oneEntry,
+      );
+      await fits(ploy.page);
+      expect([...nok.errors, ...ploy.errors]).toEqual([]);
     });
 
     test("paid out and voided; a second tap after no answer finds it voided", async ({

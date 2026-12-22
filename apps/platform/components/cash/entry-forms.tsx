@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   amountText,
   collectHints,
+  collectedToday,
   readAmount,
   type CashPreview,
 } from "@/lib/cash-close";
@@ -28,6 +29,7 @@ import {
   bigInput,
   useCashText,
   useRefusal,
+  useWho,
 } from "./bits";
 
 const LOST = { ok: false as const, reason: "no_answer" };
@@ -197,6 +199,12 @@ function useAmount(currency: string, initial = "") {
   };
 }
 
+/** Money taken to pay for something is one entry, never two. */
+function OneEntry() {
+  const t = useTranslations("Cash.form");
+  return <p className="text-sm text-muted-foreground">{t("oneEntry")}</p>;
+}
+
 const focus = (id: string) => document.getElementById(id)?.focus();
 
 type EntryForm = {
@@ -223,7 +231,9 @@ export function CollectForm({
   const refusal = useRefusal();
   const id = useId();
   const { currency } = preview;
-  const { money, day } = useCashText(currency, preview.timezone);
+  const { money, day, time } = useCashText(currency, preview.timezone);
+  const who = useWho(people);
+  const collected = collectedToday(preview);
   const [key] = useState(() => crypto.randomUUID());
   const amount = useAmount(currency, initialAmount);
   // Staff mostly record what the owner took: they say who.
@@ -237,6 +247,7 @@ export function CollectForm({
       const entry: Entry = {
         kind: "collection",
         asked: hints.closedToday !== null,
+        shown: collected.map((r) => r.id),
         request: {
           location_id: locationId,
           amount: amount.amount,
@@ -264,6 +275,30 @@ export function CollectForm({
         send();
       }}
     >
+      <OneEntry />
+      {collected.length > 0 && (
+        <div
+          role="status"
+          data-testid="collected-today"
+          className="rounded-md border p-3 text-sm"
+        >
+          <p className="font-medium">{t("form.collectedToday")}</p>
+          <ul className="divide-y">
+            {collected.map((r) => (
+              <li key={r.id} className="py-2 [overflow-wrap:anywhere]">
+                <span className="font-medium tabular-nums">
+                  {money(-r.amount)}
+                </span>{" "}
+                {t("form.collectedRow", {
+                  taker: who(r.collected_by ?? ""),
+                  time: time(r.at),
+                  recorder: who(r.who ?? ""),
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {hints.closedToday && (
         <Hint>
           <p className="font-medium">{t("hint.closedAsk")}</p>
@@ -393,6 +428,7 @@ export function ExpenseForm({
         send();
       }}
     >
+      <OneEntry />
       <AmountInput
         id={`${id}-amount`}
         label={t("form.amount")}

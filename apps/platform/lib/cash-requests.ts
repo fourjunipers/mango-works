@@ -1,5 +1,5 @@
 import { canCash } from "./cash-permissions";
-import type { CashPreview } from "./cash-close";
+import { collectedToday, type CashPreview } from "./cash-close";
 import {
   cashCall,
   readPreview,
@@ -20,6 +20,8 @@ export type Entry =
       request: Record<string, unknown> & { location_id: string };
       /** The form was already asking the "today is closed" question. */
       asked: boolean;
+      /** The ids of today's collections the form was showing. */
+      shown: string[];
     };
 
 export type RecordAnswer =
@@ -30,7 +32,9 @@ export type RecordAnswer =
  * Records cash paid out or collected. A collection reads the drawer first:
  * when the day was closed while the form was open, the person has not seen
  * the question "was it already entered as taken out at closing?", so
- * nothing is sent until they have (`closed_since`).
+ * nothing is sent until they have (`closed_since`). The same when a
+ * colleague recorded a collection meanwhile that the form has not shown: it
+ * may be this very money (`collected_since`).
  */
 export async function recordEntry(
   db: CashDb,
@@ -38,10 +42,14 @@ export async function recordEntry(
   entry: Entry,
   isVoided: (kind: EntryKind, id: string) => Promise<boolean>,
 ): Promise<RecordAnswer> {
-  if (entry.kind === "collection" && !entry.asked) {
+  if (entry.kind === "collection") {
     const read = await readPreview(db, tenantId, entry.request.location_id);
-    if (read.kind === "ready" && read.preview.closed_today)
-      return { ok: false, reason: "closed_since" };
+    if (read.kind === "ready") {
+      if (!entry.asked && read.preview.closed_today)
+        return { ok: false, reason: "closed_since" };
+      if (collectedToday(read.preview).some((r) => !entry.shown.includes(r.id)))
+        return { ok: false, reason: "collected_since" };
+    }
   }
   const answer: CashAnswer =
     entry.kind === "expense"
@@ -88,9 +96,12 @@ export function outcomeOf(answer: RecordAnswer): {
     };
   return {
     close: false,
-    refresh: ["no_answer", "key_reused", "closed_since"].includes(
-      answer.reason,
-    ),
+    refresh: [
+      "no_answer",
+      "key_reused",
+      "closed_since",
+      "collected_since",
+    ].includes(answer.reason),
     notice: null,
   };
 }

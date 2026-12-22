@@ -114,6 +114,7 @@ const reasons = [
   "expense_closed",
   "collection_closed",
   "closed_since",
+  "collected_since",
   "figures_changed",
   "note_needed",
   "date_changed",

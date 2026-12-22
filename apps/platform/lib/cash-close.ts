@@ -377,6 +377,19 @@ export function collectHints(
 }
 
 /**
+ * Today's collections no close has counted yet, as the database listed them.
+ * "Collect cash" shows them before it saves: the owner takes one amount and
+ * tells two people, and the second one sees that it is there.
+ */
+export function collectedToday(
+  preview: Pick<CashPreview, "rows" | "today">,
+): CashRow[] {
+  return preview.rows.filter(
+    (r) => r.source === "collection" && r.business_date === preview.today,
+  );
+}
+
+/**
  * "Taken out now" is filled in although cash collected is already in this
  * close: how much was collected, to ask whether it is the same money.
  */

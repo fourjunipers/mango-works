@@ -5,6 +5,7 @@ import {
   cashMoney,
   closeRequest,
   collectHints,
+  collectedToday,
   expectedCash,
   floatFlag,
   openClose,
@@ -515,6 +516,32 @@ describe("the hints before cash is collected", () => {
     expect(
       collectHints(preview({ last_close: null }), null, "owner").dayPassed,
     ).toBeNull();
+  });
+
+  it("lists today's collections no close has counted: not another day's, nor other rows", () => {
+    const row = (id: string, more: Partial<CashRow>): CashRow => ({
+      source: "collection",
+      id,
+      business_date: "2027-01-08",
+      bucket: "cash_collected",
+      amount: -thb(8000),
+      at: "2027-01-08T05:00:00Z",
+      order_id: null,
+      order_number: null,
+      who: "nok",
+      collected_by: "mark",
+      late: false,
+      ...more,
+    });
+    const rows = [
+      row("a", {}),
+      row("b", { business_date: "2027-01-07" }),
+      row("c", { source: "expense", bucket: "cash_paid_out" }),
+      row("d", { amount: -thb(500) }),
+    ];
+    expect(
+      collectedToday(preview({ today: "2027-01-08", rows })).map((r) => r.id),
+    ).toEqual(["a", "d"]);
   });
 
   it("taken out now, with cash collected already recorded: asks whether it is the same money", () => {
