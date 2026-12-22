@@ -1084,7 +1084,8 @@
       "selectAll": "{count, plural, one {Select the # vehicle listed} other {Select all # listed}}",
       "selected": "{count} selected",
       "sortRecent": "Most recently added",
-      "nothingToPrint": "There are no vehicles in the fleet to print stickers for. Sold and retired vehicles get no sticker. Add a vehicle first."
+      "nothingToPrint": "There are no vehicles in the fleet to print stickers for. Sold and retired vehicles get no sticker. Add a vehicle first.",
+      "noAddress": "Stickers can't be printed here: this site's address isn't set."
     },
     "importCsv": "Import CSV",
     "printStickers": "Print stickers",

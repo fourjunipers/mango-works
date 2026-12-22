@@ -55,7 +55,7 @@ Every value lives only in that site's Netlify environment variables, in the cont
 | `MW_DATA_API_URL` | no | The Neon branch's Data API address, ending `/rest/v1` (Neon Console → the branch → Data API). Read on the server only (no `NEXT_PUBLIC_` name). The data path's one new variable (stage 5): see the table below |
 | `MW_BETTER_AUTH_SECRET` | **yes** | 32 random bytes as hex, **different on each site**. Changing it signs that site's users out |
 | `MW_BETTER_AUTH_DATABASE_URL` | **yes** | The branch's **pooled** address for the role `better_auth_login` (section 8) |
-| `MW_SITE_URL` | no | The site's address from section 1 |
+| `MW_SITE_URL` | no | The site's address from section 1. On the platform it is also the address QR stickers are printed with, whatever the switch: unset, a hosted site prints none. The staff test site (the branch deploy of `main`) has its own value, `https://main--mango-works-platform.netlify.app` |
 | `MW_SIGN_IN_EMAIL` | no | `resend` |
 | `RESEND_API_KEY` | **yes** | A Resend key for the brand's sending domain, sending access only |
 | `EMAIL_FROM` | no | As the site has it today (the brand's sender on its verified domain) |

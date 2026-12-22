@@ -40,7 +40,11 @@ vi.mock("@/lib/fleet-data", () => ({
 vi.mock("@/lib/model-options", () => ({ shopModelOptions: () => [] }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) =>
-    createTranslator({ locale: "en", messages: en, namespace: namespace as never }),
+    createTranslator({
+      locale: "en",
+      messages: en,
+      namespace: namespace as never,
+    }),
 }));
 
 const { default: StickersPage } = await import("./page");
@@ -60,9 +64,15 @@ const sheet = async () =>
     } as never),
   );
 const panel = async () =>
-  html(await UnitSticker({ token: TOKEN, printHref: "/bsr/fleet/stickers?unit=u1" }));
+  html(
+    await UnitSticker({
+      token: TOKEN,
+      printHref: "/bsr/fleet/stickers?unit=u1",
+    }),
+  );
 
-const MESSAGE = "Stickers can&#x27;t be printed here: this site&#x27;s address isn&#x27;t set.";
+const MESSAGE =
+  "Stickers can&#x27;t be printed here: this site&#x27;s address isn&#x27;t set.";
 
 beforeEach(() => {
   vi.stubEnv("MW_SITE_URL", "");

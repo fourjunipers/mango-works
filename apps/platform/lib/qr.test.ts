@@ -29,7 +29,10 @@ describe("siteOrigin(): MW_SITE_URL set", () => {
       {},
       { host: "other.example.test" },
       { host: "localhost:3200" },
-      { host: "platform.example.test", "x-forwarded-host": "other.example.test" },
+      {
+        host: "platform.example.test",
+        "x-forwarded-host": "other.example.test",
+      },
       { host: "platform.example.test", "x-forwarded-proto": "http" },
     ]) {
       request.headers = headers as Record<string, string>;
@@ -43,7 +46,12 @@ describe("siteOrigin(): MW_SITE_URL set", () => {
     expect(await siteOrigin()).toBe(SITE);
   });
 
-  it.each(["not an address", `${SITE}/path`, "ftp://platform.example.test", `${SITE}?x=1`])(
+  it.each([
+    "not an address",
+    `${SITE}/path`,
+    "ftp://platform.example.test",
+    `${SITE}?x=1`,
+  ])(
     "a value that isn't an origin (%s): no address, on localhost too",
     async (value) => {
       vi.stubEnv("MW_SITE_URL", value);
