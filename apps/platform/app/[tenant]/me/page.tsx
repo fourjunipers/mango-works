@@ -7,6 +7,7 @@ import { setPreference } from "@/app/actions";
 import { PageHeader } from "@/components/page";
 import { SignOutButton } from "@/components/sign-out-button";
 import { localeNames, locales } from "@/i18n/config";
+import { ownLabel } from "@/lib/own-label";
 import {
   parseTabBar,
   parseTheme,
@@ -90,6 +91,7 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
       getTranslations("Nav"),
       getTranslations("Roles"),
     ]);
+  const own = await ownLabel(user, membership.tenant.id);
   const theme = parseTheme(cookieStore.get(themeCookie)?.value);
   const tabBar = parseTabBar(cookieStore.get(tabBarCookie)?.value);
   const areas = menuAreasFor(membership.role);
@@ -100,9 +102,7 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="space-y-4 rounded-lg border bg-card p-5">
           <h2 className="text-lg font-semibold">{t("account")}</h2>
-          <p className="break-words">
-            {t("signedInAs", { email: user.email ?? "" })}
-          </p>
+          <p className="break-words">{t("signedInAs", { email: own })}</p>
           <p className="text-muted-foreground">
             {t("roleHere", { role: tRoles(membership.role) })}
           </p>

@@ -1,6 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { usePersonName } from "@/components/person-name";
+import { personIn } from "@/lib/member-name";
 import { OrderCard } from "./bits";
 import { useOrderFormat } from "./format";
 
@@ -63,6 +65,24 @@ const isEvent = (e: string): e is HistoryEvent =>
   (historyEvents as readonly string[]).includes(e);
 
 /**
+ * Whether a person did an event that order_history() gives no name for: it
+ * answers null for a person with no name and for no person alike, so the
+ * event itself tells. A ledger row says its source, a cancellation who
+ * cancelled, a new order its channel. A hold runs out by itself. An archive
+ * by hand and the nightly job's look the same: read as the job's, which is
+ * the usual one. Everything else named above only a member does.
+ */
+function byPerson({ event, detail }: HistoryEntry): boolean {
+  if (typeof detail.source === "string") return detail.source === "staff";
+  if (event === "cancel") return detail.cancelled_by !== "system";
+  if (typeof detail.channel === "string")
+    return detail.channel === "walk_in" || detail.channel === "phone";
+  return (
+    isEvent(event) && !["hold_expired", "expire", "archive"].includes(event)
+  );
+}
+
+/**
  * The order's History (§9, S10): its own events from order_history(), in
  * time order, newest first, each in words with who did it, the amount of a
  * ledger row and the reason a member gave. No raw row is shown.
@@ -78,6 +98,7 @@ export function HistoryCard({
 }) {
   const t = useTranslations("OrderActions.history");
   const f = useOrderFormat(currency, timeZone);
+  const personName = usePersonName();
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
   /**
    * Issue 234 R-B (Mark, 15 Dec 2026): a return or a swap is recorded at
@@ -111,6 +132,7 @@ export function HistoryCard({
           {[...events].reverse().map((e, i) => {
             const amount =
               typeof e.detail.amount === "number" ? e.detail.amount : null;
+            const by = personName(personIn(e.by, byPerson(e)));
             const reason = text(e.detail.reason) ?? text(e.detail.waive_reason);
             return (
               <li
@@ -159,7 +181,7 @@ export function HistoryCard({
                 </span>
                 {recordedLine(e)}
                 <span className="col-span-2 text-xs text-muted-foreground">
-                  {e.by ? t("by", { name: e.by }) : t("bySystem")}
+                  {by ? t("by", { name: by }) : t("bySystem")}
                 </span>
               </li>
             );
