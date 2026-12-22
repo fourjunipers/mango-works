@@ -23,6 +23,7 @@ import {
   returnedOrder,
 } from "@/lib/order-view-fixtures";
 import { CancelForm, type CancelFormProps } from "./cancel-dialog";
+import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DateTimePicker } from "./date-time-picker";
 import { DepositCard } from "./deposit-card";
 import { HistoryCard } from "./history-card";
@@ -897,5 +898,32 @@ describe("the cards after a swap to another model (issue 333, point 3)", () => {
     expect(box).toContain("PCX 160");
     // text() turns the no-break space of the money format into a plain one.
     expect(box).toContain(text(fmt(swapped).money(swapped.deposits[0].amount)));
+  });
+});
+
+describe("the customer card with a profile (customer profiles PR 2)", () => {
+  const customer = reservedOrder.customer!;
+  const card = (profile?: CustomerCardProfile | null, locale: "en" | "th" = "en") =>
+    render(<CustomerCard customer={customer} profile={profile} />, locale);
+
+  it("the name opens the profile; a red Do not rent chip shows the reason, as text", () => {
+    const profile = { href: "/bsr/customers/c1", doNotRent: true, reason: "<b>Unpaid</b> damage" };
+    const html = card(profile);
+    expect(html).toMatch(/<a[^>]*href="\/bsr\/customers\/c1"[^>]*>[^<]+<\/a>/);
+    expect(part(html, "do-not-rent")).toContain("Do not rent");
+    expect(html).toContain("&lt;b&gt;Unpaid&lt;/b&gt; damage");
+    expect(html).not.toContain("<b>");
+    expect(card(profile, "th")).toContain("ห้ามให้เช่า");
+  });
+
+  it("no flag, no chip", () => {
+    expect(card({ href: "/bsr/customers/c1", doNotRent: false, reason: null })).not.toContain("do-not-rent");
+  });
+
+  it("before PR 1's migration (no profile to read) the card is as it was: no link, no chip", () => {
+    const html = card(null);
+    expect(html).toBe(card());
+    expect(html).not.toContain("/customers/");
+    expect(html).toContain(customer.name);
   });
 });

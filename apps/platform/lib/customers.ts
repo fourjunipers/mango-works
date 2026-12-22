@@ -211,6 +211,17 @@ export type CustomerDuplicate = {
   matches: DuplicateMatch[];
 };
 
+/** A customer as New order's search answers one, with "Do not rent" as a warning. */
+export type PickedCustomer = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  /** "Do not rent", with its reason: a warning, never a block. */
+  doNotRent: boolean;
+  reason: string | null;
+};
+
 // ------------------------------------------------------------ the form
 
 export const textFields = [
