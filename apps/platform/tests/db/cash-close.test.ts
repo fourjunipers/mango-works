@@ -76,11 +76,20 @@ type Move = {
   who: string | null;
 };
 
-/** cash_moves() of a location, as the database's owner (it is granted to nobody). */
-function moves(tenant: TestTenant, locationId = tenant.locationId): Move[] {
+/**
+ * cash_moves() of a location, as the database's owner (it is granted to
+ * nobody): every movement unless `uncounted`, and only those entered at or
+ * after `since` (an SQL expression) when one is given.
+ */
+function moves(
+  tenant: TestTenant,
+  locationId = tenant.locationId,
+  uncounted = false,
+  since = "null",
+): Move[] {
   const out = sqlValue(
     `select coalesce(json_agg(m order by m.at, m.id), '[]'::json)
-     from platform_private.cash_moves('${tenant.id}', '${locationId}') m;`,
+     from platform_private.cash_moves('${tenant.id}', '${locationId}', ${uncounted}, ${since}) m;`,
   );
   return JSON.parse(out) as Move[];
 }
@@ -603,26 +612,141 @@ describe("where a movement belongs and which day it is", () => {
     ).toBe("s");
   });
 
-  it("a row sent with a time in the past keeps that time as its own, and entered_at is the later of it and when it was written: what the start line is tested on", async () => {
+  it("a row sent with a time in the past keeps that time as its own, and entered_at is when it was written; a row dated ahead of when it was written has entered_at equal to its own time: the later of the two, either way", async () => {
     const order = await makeOrder(bangkok);
-    await server("record_payment", bangkok, {
+    // 1 Dec 2026 is before the day this test was written, so it is always
+    // in the past; 1 Feb 2035 is ahead for as long as this test is run.
+    const past = "2026-12-01T05:00:00.000Z";
+    const ahead = "2035-02-01T03:00:00.000Z";
+    expect(Date.now()).toBeGreaterThan(new Date(past).getTime());
+    expect(Date.now()).toBeLessThan(new Date(ahead).getTime());
+    for (const received_at of [past, ahead]) {
+      await server("record_payment", bangkok, {
+        order_id: order,
+        amount: thb(500),
+        method: "cash",
+        received_at,
+      });
+    }
+    const [early, late] = moves(bangkok).filter((m) => m.order_id === order);
+    const createdAt = async (id: string) => {
+      const row = await exactlyOne(
+        service.from("payments").select("created_at").eq("id", id),
+      );
+      expect(row.error).toBeNull();
+      return new Date(row.data!.created_at).getTime();
+    };
+    expect(early.business_date).toBe("2026-12-01");
+    expect(new Date(early.at).toISOString()).toBe(past);
+    expect(new Date(early.entered_at).getTime()).toBe(
+      await createdAt(early.id),
+    );
+    expect(new Date(early.entered_at).getTime()).toBeGreaterThan(
+      new Date(early.at).getTime(),
+    );
+    expect(late.business_date).toBe("2035-02-01");
+    expect(new Date(late.at).toISOString()).toBe(ahead);
+    expect(new Date(late.entered_at).toISOString()).toBe(ahead);
+    expect(new Date(late.entered_at).getTime()).toBeGreaterThan(
+      await createdAt(late.id),
+    );
+  });
+
+  it("p_since is a bound on entered_at: it keeps a row whose own time is before it but which was written after it, drops a row with both before it, and keeps a row dated at or after it", async () => {
+    const order = await makeOrder(bangkok);
+    const backDated = await server("record_payment", bangkok, {
       order_id: order,
       amount: thb(500),
       method: "cash",
-      received_at: "2027-01-03T05:00:00Z",
+      received_at: "2026-12-01T05:00:00Z",
     });
-    const [move] = moves(bangkok).filter((m) => m.order_id === order);
-    expect(move.business_date).toBe("2027-01-03");
-    expect(new Date(move.at).toISOString()).toBe("2027-01-03T05:00:00.000Z");
-    const created = await exactlyOne(
-      service.from("payments").select("created_at").eq("id", move.id),
+    const ahead = await server("record_payment", bangkok, {
+      order_id: order,
+      amount: thb(700),
+      method: "cash",
+      received_at: "2035-02-01T03:00:00Z",
+    });
+    const spent = await recorded(bangkok.members.owner.db);
+    const mine = [backDated.payment_id, ahead.payment_id, spent.expense_id];
+    const since = (bound: string) =>
+      moves(bangkok, bangkok.locationId, false, bound)
+        .filter((m) => mine.includes(m.id))
+        .map((m) => m.id)
+        .sort();
+    // No bound: all three.
+    expect(since("null")).toEqual([...mine].sort());
+    // After the back-dated row's own time, before it was written: kept.
+    expect(since("'2026-12-15T00:00:00Z'::timestamptz")).toEqual(
+      [...mine].sort(),
     );
-    expect(new Date(move.entered_at).getTime()).toBe(
-      new Date(created.data!.created_at).getTime(),
-    );
-    expect(new Date(move.entered_at).getTime()).toBeGreaterThan(
-      new Date(move.at).getTime(),
-    );
+    // An hour from now by the database's clock: the back-dated row and the
+    // expense were both dated and written before it; the row dated 2035 stays.
+    expect(since("clock_timestamp() + interval '1 hour'")).toEqual([
+      ahead.payment_id,
+    ]);
+    // Exactly the row's own time: at or after, so kept.
+    expect(since("'2035-02-01T03:00:00Z'::timestamptz")).toEqual([
+      ahead.payment_id,
+    ]);
+    expect(since("'2035-02-01T03:00:00.000001Z'::timestamptz")).toEqual([]);
+  });
+
+  it("p_uncounted leaves out a movement a live close has counted, payment or expense, and brings it back when its item is no longer live; with false it is always in", async () => {
+    const order = await makeOrder(bangkok);
+    const paid = await server("record_payment", bangkok, {
+      order_id: order,
+      amount: thb(100),
+      method: "cash",
+      received_at: "2027-01-22T03:00:00Z",
+    });
+    const free = await server("record_payment", bangkok, {
+      order_id: order,
+      amount: thb(200),
+      method: "cash",
+      received_at: "2027-01-22T04:00:00Z",
+    });
+    const spent = await recorded(bangkok.members.owner.db);
+    const mine = [paid.payment_id, free.payment_id, spent.expense_id];
+    const seen = (uncounted: boolean) =>
+      moves(bangkok, bangkok.locationId, uncounted)
+        .filter((m) => mine.includes(m.id))
+        .map((m) => m.id)
+        .sort();
+    expect(seen(true)).toEqual([...mine].sort());
+
+    const close = insertClose(bangkok, {
+      business_date: "2027-01-22",
+      cash_in: thb(100),
+      cash_paid_out: thb(250),
+      expected_cash: -thb(150),
+      difference: thb(150),
+      note: "By hand, for the test",
+    });
+    expect(close.failed).toBe("");
+    const items = [
+      insertItem(bangkok, close.id, {
+        payment_id: paid.payment_id,
+        bucket: "cash_in",
+        amount: thb(100),
+        business_date: "2027-01-22",
+      }),
+      insertItem(bangkok, close.id, {
+        expense_id: spent.expense_id,
+        bucket: "cash_paid_out",
+        amount: -thb(250),
+      }),
+    ];
+    expect(items.map((i) => i.failed).join("")).toBe("");
+    expect(seen(true)).toEqual([free.payment_id]);
+    expect(seen(false)).toEqual([...mine].sort());
+
+    expect(
+      sql(
+        `update platform.cash_close_items set live = false where close_id = '${close.id}';`,
+      ).failed,
+    ).toBe("");
+    expect(seen(true)).toEqual([...mine].sort());
+    expect(seen(false)).toEqual([...mine].sort());
   });
 });
 
@@ -854,7 +978,7 @@ describe("cash paid out", () => {
       .select("action, actor")
       .eq("entity", "cash_expenses")
       .eq("entity_id", made.expense_id)
-      .order("created_at");
+      .order("id");
     expect(audit.data).toEqual([
       { action: "insert", actor: staff.id },
       { action: "update", actor: manager.id },
