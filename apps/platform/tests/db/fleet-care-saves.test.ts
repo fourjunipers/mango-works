@@ -1345,6 +1345,11 @@ describe("save_service_schedule: when a row starts counting", () => {
       OIL,
       { enabled: true, every_km: 3000, every_months: 3 },
     ],
+    [
+      "days, on months",
+      { enabled: true, every_months: 3 },
+      { enabled: true, every_days: 90 },
+    ],
   ])(
     "a vehicle's own new row keeps its product row's start when that row is on and has every kind of limit it has: %s",
     async (_what, productRow, ownRow) => {
