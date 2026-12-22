@@ -11,6 +11,8 @@ import {
 import { withLateHours } from "@/lib/late-hours-data";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { depositSourcesOf } from "@/lib/order-page";
+import { teamNames } from "@/lib/member-name";
+import { teamIfQuick } from "@/lib/team-if-quick";
 import { OrderPageClient } from "./order-page-client";
 
 export async function generateMetadata({
@@ -67,10 +69,11 @@ export default async function OrderPage({
       ),
     ),
   ];
-  const [history, rows, renewals] = await Promise.all([
+  const [history, rows, renewals, team] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
+    teamIfQuick(tenantId),
   ]);
   return (
     <OrderPageClient
@@ -79,6 +82,7 @@ export default async function OrderPage({
       order={order}
       renewals={renewals}
       history={history}
+      team={team && teamNames(team)}
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}
       payments={rows

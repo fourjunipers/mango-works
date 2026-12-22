@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
-import { personIn } from "@/lib/member-name";
+import { personIn, type TeamNames } from "@/lib/member-name";
 import { OrderCard } from "./bits";
 import { useOrderFormat } from "./format";
 
@@ -83,22 +83,42 @@ function byPerson({ event, detail }: HistoryEntry): boolean {
 }
 
 /**
+ * An order the shop made itself (its first event says the channel). Online,
+ * a name can be the customer's, who was never in the team.
+ */
+const madeByShop = (events: HistoryEntry[]) =>
+  events.some((e) => ["walk_in", "phone"].includes(String(e.detail.channel)));
+
+/**
+ * Whether a person (personIn()) has left the team, as far as names can tell:
+ * nobody in it has their name, or they have none and everyone in it has one.
+ */
+const hasLeft = (person: string | null, team: TeamNames) =>
+  person !== null &&
+  (person === "" ? !team.nameless : !team.names.includes(person));
+
+/**
  * The order's History (§9, S10): its own events from order_history(), in
  * time order, newest first, each in words with who did it, the amount of a
  * ledger row and the reason a member gave. No raw row is shown.
  */
 export function HistoryCard({
   events,
+  team = null,
   currency,
   timeZone,
 }: {
   events: HistoryEntry[];
+  /** Null when it could not be read: nobody is then said to have left. */
+  team?: TeamNames | null;
   currency: string;
   timeZone: string;
 }) {
   const t = useTranslations("OrderActions.history");
   const f = useOrderFormat(currency, timeZone);
+  const tProduct = useTranslations("Products.history");
   const personName = usePersonName();
+  const known = madeByShop(events) ? team : null;
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
   /**
    * Issue 234 R-B (Mark, 15 Dec 2026): a return or a swap is recorded at
@@ -132,7 +152,11 @@ export function HistoryCard({
           {[...events].reverse().map((e, i) => {
             const amount =
               typeof e.detail.amount === "number" ? e.detail.amount : null;
-            const by = personName(personIn(e.by, byPerson(e)));
+            const person = personIn(e.by, byPerson(e));
+            const by =
+              known && hasLeft(person, known)
+                ? tProduct("formerMember")
+                : personName(person);
             const reason = text(e.detail.reason) ?? text(e.detail.waive_reason);
             return (
               <li

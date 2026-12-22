@@ -35,7 +35,11 @@ export async function changeMember(
   if (!parsed.success) return { error: "errorGeneric" };
   const { slug, membershipId, intent, role } = parsed.data;
 
-  if (await mustSignInAgain()) return { error: "errorSignInAgain" };
+  const signIn = await mustSignInAgain();
+  if (signIn)
+    return {
+      error: signIn === "unavailable" ? "errorGeneric" : "errorSignInAgain",
+    };
 
   await requireMembership(slug);
   const supabase = await createClient();
