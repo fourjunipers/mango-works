@@ -1637,3 +1637,86 @@ describe("fleet care 4: tasks, schedules, jobs (20270101001200)", () => {
     ]);
   });
 });
+
+describe("check-out 1: the hand-over records (20270101001800)", () => {
+  it("inspections: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; its sequence is nobody's", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.inspections', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+        from pg_class c where c.oid = 'platform.inspections'::regclass;
+        select 'sequence ' || r || ' '
+          || has_sequence_privilege(r, 'platform.inspections_seq_seq', 'usage, select, update')
+        from unnest(array['anon', 'authenticated', 'service_role']) r order by r;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false",
+      "sequence anon false",
+      "sequence authenticated false",
+      "sequence service_role false",
+    ]);
+  });
+
+  it.runIf(NEW_STACK)("platform_server and better_auth_login get nothing on it (new stack)", () => {
+    expect(
+      lines(`
+        select r || ' ' || has_table_privilege(r, 'platform.inspections',
+          'select, insert, update, delete, truncate, references, trigger')
+        from unnest(array['better_auth_login', 'platform_server']) r order by r;
+      `),
+    ).toEqual(["better_auth_login false", "platform_server false"]);
+  });
+
+  it("row level security is on, with one policy: owners, managers, staff and mechanics of the shop read, through the helper and not auth.uid()", () => {
+    expect(
+      lines(`
+        select c.relrowsecurity || ' ' || c.relforcerowsecurity
+        from pg_class c where c.oid = 'platform.inspections'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.inspections'::regclass order by 1;
+      `),
+    ).toEqual([
+      "true false",
+      "Shop staff read inspections | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.my_tenant_ids('{owner,manager,staff,mechanic}'::platform.platform_role[]) AS my_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("the three new functions are nobody's; the four re-created ones keep their callers; each has its search path pinned and the 6-second lock timeout", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'pick_up', 'revert_pickup', 'return_rental', 'revert_return'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'inspections_guard', 'check_request', 'write_checks'))
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.pick_up false true true false | true v ${config}`,
+      // A price writer: on the new stack platform_server's, not the member's.
+      `platform.return_rental false ${priceWriterMember} true false | true v ${config}`,
+      `platform.revert_pickup false true false false | true v ${config}`,
+      `platform.revert_return false true false false | true v ${config}`,
+      `platform_private.check_request false false false false | false i ${config}`,
+      // A trigger fires without EXECUTE on its function.
+      `platform_private.inspections_guard false false false false | true v ${config}`,
+      `platform_private.write_checks false false false false | true v ${config}`,
+    ]);
+  });
+});

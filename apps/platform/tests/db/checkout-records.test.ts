@@ -17,7 +17,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { toKm } from "@/lib/distance";
 import {
   audited,
@@ -1440,6 +1448,10 @@ describe("platform.inspections", () => {
 
   it("a shop's delete takes its records, live and voided, with readings and without", async () => {
     const gone = await createTenant("checkout-gone", BANGKOK);
+    let deleted = false;
+    onTestFinished(async () => {
+      if (!deleted) await deleteTenant(gone);
+    });
     const b = await bikes(gone, 100, 200);
     const o = await reserved(
       gone,
@@ -1461,6 +1473,7 @@ describe("platform.inspections", () => {
     );
     expect(inspections(o.orderId)).toHaveLength(4);
     await deleteTenant(gone);
+    deleted = true;
     expect(inspections(o.orderId)).toEqual([]);
     expect(b.units.flatMap(readings)).toEqual([]);
   });

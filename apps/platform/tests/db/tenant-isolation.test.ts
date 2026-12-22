@@ -24,11 +24,13 @@ import {
   period,
   removeCatalogEntry,
   serviceClient,
+  sqlValue,
   type Db,
   type TestTenant,
   type TestUser,
 } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
+import { km, reserved } from "./checkout";
 import { tried } from "./fleet-care";
 
 type Row = Record<string, unknown>;
@@ -49,6 +51,8 @@ type Fixture = TestTenant & {
   oilTaskId: string;
   brakesTaskId: string;
   careJobId: string;
+  /** Check-out PR 1: a second vehicle handed over on an order of its own. */
+  checkedOut: { unitId: string; orderId: string; rentalId: string; reservationId: string };
   /** A service, offered with every vehicle (Phase 2, stage 5). */
   serviceId: string;
   /** Orders (Phase 3, stage 2a): a customer, an order, its rental and charge. */
@@ -482,12 +486,44 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (lastDone.error) throw new Error(lastDone.error.message);
   const careJob = lastDone.data as { ok: boolean; job_id: string };
   if (!careJob.ok) throw new Error(JSON.stringify(careJob));
+  // Check-out PR 1. inspections is written only by the hand-overs: a second
+  // vehicle, reserved for a customer and picked up with a reading.
+  const second = ok(
+    await exactlyOne(
+      service
+        .from("units")
+        .insert({
+          tenant_id: tenant.id,
+          product_id: model.id,
+          location_id: tenant.locationId,
+          plate: "FIXTURE-OUT",
+        })
+        .select("id"),
+    ),
+  )!;
+  const out = await reserved(tenant, [{ product: model.id, unit: second.id }]);
+  const handed = await service.rpc("pick_up", {
+    p_tenant_id: tenant.id,
+    p_order_id: out.orderId,
+    p_request: {
+      checks: [{ rental_id: out.rentalIds[0]!, ...km(10, { fuel: 8 }) }],
+    },
+  });
+  if (handed.error) throw new Error(handed.error.message);
+  if (!(handed.data as { ok: boolean }).ok)
+    throw new Error(JSON.stringify(handed.data));
   // audit_events: written by the triggers on the rows above.
   return {
     ...tenant,
     oilTaskId,
     brakesTaskId,
     careJobId: careJob.job_id,
+    checkedOut: {
+      unitId: second.id,
+      orderId: out.orderId,
+      rentalId: out.rentalIds[0]!,
+      reservationId: out.reservationIds[0]!,
+    },
     modelId: model.id,
     unitId: unit.id,
     renewalId: renewal.id,
@@ -600,6 +636,17 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     job_id: t.careJobId,
     unit_id: t.unitId,
     task_id: t.brakesTaskId,
+  }),
+  // Check-out PR 1: nobody is granted a write here either.
+  inspections: (t) => ({
+    tenant_id: t.id,
+    order_id: t.checkedOut.orderId,
+    rental_id: t.checkedOut.rentalId,
+    reservation_id: t.checkedOut.reservationId,
+    unit_id: t.checkedOut.unitId,
+    kind: "in",
+    via: "return",
+    at: "2026-01-01T03:00:00Z",
   }),
   // The fixture row is the first reading the unit's insert wrote.
   odometer_readings: (t) => ({
@@ -784,6 +831,7 @@ const changes: Record<string, Row> = {
   unit_renewal_costs: { cost: 999 },
   notification_outbox: { status: "cancelled" },
   odometer_readings: { note: "Hijacked" },
+  inspections: { fuel_eighths: 1 },
   service_tasks: { name: "Hijacked" },
   service_schedules: { every_km: 1 },
   maintenance_jobs: { notes: "Hijacked" },
@@ -865,6 +913,7 @@ describe("every tenant table", () => {
       "coupon_redemptions",
       "coupons",
       "customers",
+      "inspections",
       "location_closures",
       "location_hours",
       "locations",
@@ -1217,6 +1266,61 @@ describe("a row can't point at another tenant's parent (service role, so this is
         new RegExp(`^23503 .*\\[${key}\\]$`),
       );
     }
+  });
+
+  it("a hand-over's record → order, rental, reservation, vehicle, reading and the record it corrects (as the database's owner: nobody is granted a write there)", () => {
+    const own = a.checkedOut;
+    const others = b.checkedOut;
+    const ids = {
+      order_id: own.orderId,
+      rental_id: own.rentalId,
+      reservation_id: own.reservationId,
+      unit_id: own.unitId,
+    };
+    const insert = (more: Record<string, string>) => {
+      const all: Record<string, string> = {
+        tenant_id: a.id,
+        ...ids,
+        kind: "in",
+        via: "return",
+        at: "2026-01-01T03:00:00Z",
+        ...more,
+      };
+      return tried(
+        `insert into platform.inspections (${Object.keys(all).join(", ")}) values (${Object.values(
+          all,
+        )
+          .map((v) => `'${v}'`)
+          .join(", ")})`,
+      );
+    };
+    expect(insert({})).toBe("passed");
+    const theirs = JSON.parse(
+      sqlValue(
+        `select json_build_object('id', id, 'reading', reading_id) from platform.inspections where tenant_id = '${b.id}';`,
+      ),
+    ) as { id: string; reading: string };
+    for (const [more, key] of [
+      [{ order_id: others.orderId }, "(order|rental)"],
+      [{ rental_id: others.rentalId }, "rental"],
+      // A rental of the same shop, on another order.
+      [{ rental_id: a.rentalId }, "rental"],
+      [{ reservation_id: others.reservationId }, "reservation"],
+      [{ unit_id: others.unitId }, "unit"],
+      [
+        {
+          reading_id: theirs.reading,
+          odometer_km: "10",
+          odometer_typed: "10",
+          odometer_unit: "km",
+        },
+        "reading",
+      ],
+      [{ corrects_id: theirs.id }, "corrects"],
+    ] as [Record<string, string>, string][])
+      expect(insert(more), JSON.stringify(more)).toMatch(
+        new RegExp(`^23503 .*\\[inspections_${key}_fkey\\]$`),
+      );
   });
 
   it("hours → location and closure → location", async () => {

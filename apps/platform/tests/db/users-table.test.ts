@@ -281,6 +281,8 @@ const USER_KEYS = [
   "platform.audit_events.actor no action",
   "platform.customers.created_by no action",
   "platform.customers.marketplace_account_id no action",
+  "platform.inspections.recorded_by no action",
+  "platform.inspections.voided_by no action",
   "platform.maintenance_jobs.created_by no action",
   "platform.maintenance_jobs.done_by_user no action",
   "platform.maintenance_jobs.voided_by no action",
