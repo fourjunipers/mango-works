@@ -2,7 +2,15 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Chip } from "@/components/order/bits";
 import { Button } from "@/components/ui/button";
-import type { CustomerDuplicate, ExistingCustomer } from "@/lib/customers";
+import {
+  detailsToAdd,
+  sameContact,
+  type CustomerDuplicate,
+  type CustomerValues,
+  type DetailField,
+  type ExistingCustomer,
+} from "@/lib/customers";
+import { cn } from "@/lib/utils";
 
 /**
  * Customers who may be the same person (customer_duplicates()): shown, never
@@ -50,73 +58,143 @@ export function DuplicateList({
 }
 
 /**
- * The same hint on New order's quick add: one tap uses the customer there
- * already is. An archived one can't go on an order (the database refuses
- * it), so it opens its profile instead, where it can be brought back.
+ * Customers who may be the new one being typed, on New order's quick add
+ * and on Customers. The same phone or email gives three choices: use them,
+ * use them and add what was typed where they have nothing yet (shown
+ * first), or add a new customer. The same name alone is a hint. An archived
+ * one can't go on an order (the database refuses it), so New order opens
+ * their profile instead, where they can be brought back.
  */
 export function ExistingCustomers({
   rows,
   slug,
+  place,
+  typed,
+  display = (_, value) => value,
+  pending = false,
   onUse,
+  onAdd,
+  onNew,
 }: {
   rows: readonly ExistingCustomer[];
   slug: string;
+  place: "order" | "customers";
+  typed: Partial<CustomerValues>;
+  /** How a value is shown: a country by its name, not its code. */
+  display?: (field: DetailField, value: string) => string;
+  pending?: boolean;
   onUse: (customer: ExistingCustomer) => void;
+  onAdd: (customer: ExistingCustomer, details: Partial<CustomerValues>) => void;
+  onNew: () => void;
 }) {
   const t = useTranslations("Customers");
   const tN = useTranslations("NewOrderForm.customer");
+  const choice = rows.some(sameContact);
+  const button = "h-auto min-h-11 max-w-full py-2 text-left break-words whitespace-normal";
   return (
     <div
+      id="existing-customers"
       data-testid="existing-customers"
-      className="mt-3 rounded-md border border-highlight-border bg-highlight p-3 text-sm text-highlight-foreground"
+      role="group"
+      aria-label={t("duplicates.title")}
+      tabIndex={-1}
+      className="rounded-md border border-highlight-border bg-highlight p-3 text-sm text-highlight-foreground"
     >
       <p className="font-medium">{t("duplicates.title")}</p>
-      <p className="mb-2">{tN("existingHelp")}</p>
+      <p className="mb-2">
+        {choice
+          ? t("duplicates.contact")
+          : place === "order"
+            ? tN("existingHelp")
+            : t("duplicates.help")}
+      </p>
       <ul className="divide-y rounded-md border bg-card text-foreground">
-        {rows.map((row) => (
-          <li key={row.id} className="space-y-1 px-3 py-2">
-            {row.archived ? (
-              <Link
-                href={`/${slug}/customers/${row.id}`}
-                target="_blank"
-                rel="noopener"
-                className="flex min-h-11 items-center font-medium break-words underline underline-offset-4"
-              >
-                <span className="min-w-0">
-                  {row.name}
-                  <span className="sr-only"> ({t("duplicates.newTab")})</span>
-                </span>
-              </Link>
-            ) : (
-              <p className="font-medium break-words">{row.name}</p>
-            )}
-            <p className="break-words text-muted-foreground">
-              {[row.phone, row.email].filter(Boolean).join(" · ")}
-            </p>
-            <p className="flex flex-wrap gap-1">
-              {row.doNotRent && <Chip tone="bad">{t("doNotRent")}</Chip>}
-              {row.matches.map((match) => (
-                <Chip key={match} tone="highlight">
-                  {t(`duplicates.match.${match}`)}
-                </Chip>
-              ))}
-              {row.archived && <Chip>{t("archived")}</Chip>}
-            </p>
-            {row.archived ? (
-              <p className="text-muted-foreground">{tN("existingArchived")}</p>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-auto min-h-11 max-w-full py-2 text-left break-words whitespace-normal"
-                onClick={() => onUse(row)}
-              >
-                {tN("useMerged", { name: row.name })}
-              </Button>
-            )}
-          </li>
-        ))}
+        {rows.map((row) => {
+          const usable = place === "customers" || !row.archived;
+          const details = sameContact(row) && usable ? detailsToAdd(typed, row.empty) : {};
+          const added = Object.entries(details) as [DetailField, string | string[]][];
+          return (
+            <li key={row.id} className="space-y-1.5 px-3 py-2">
+              {place === "customers" || row.archived ? (
+                <Link
+                  href={`/${slug}/customers/${row.id}`}
+                  target="_blank"
+                  rel="noopener"
+                  className="flex min-h-11 items-center font-medium underline underline-offset-4"
+                >
+                  <span className="min-w-0 break-words">
+                    {row.name}
+                    <span className="sr-only"> ({t("duplicates.newTab")})</span>
+                  </span>
+                </Link>
+              ) : (
+                <p className="font-medium break-words">{row.name}</p>
+              )}
+              <p className="break-words text-muted-foreground">
+                {[row.phone, row.email].filter(Boolean).join(" · ")}
+              </p>
+              <p className="flex flex-wrap gap-1">
+                {row.doNotRent && <Chip tone="bad">{t("doNotRent")}</Chip>}
+                {row.matches.map((match) => (
+                  <Chip key={match} tone="highlight">
+                    {t(`duplicates.match.${match}`)}
+                  </Chip>
+                ))}
+                {row.archived && <Chip>{t("archived")}</Chip>}
+              </p>
+              {!usable && <p className="text-muted-foreground">{tN("existingArchived")}</p>}
+              {usable && (place === "order" || sameContact(row)) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={button}
+                  disabled={pending}
+                  onClick={() => onUse(row)}
+                >
+                  {t("duplicates.use", { name: row.name })}
+                </Button>
+              )}
+              {added.length > 0 && (
+                <div className="space-y-1.5 border-t pt-2">
+                  <div data-testid="will-be-added">
+                    <p>{t("duplicates.willAdd", { name: row.name })}</p>{" "}
+                    <dl>
+                      {added.map(([field, value]) => (
+                        <div key={field} className="flex gap-2">
+                          <dt className="shrink-0 text-muted-foreground">{t(`field.${field}`)}</dt>{" "}
+                          <dd className="min-w-0 font-medium break-words whitespace-pre-line">
+                            {Array.isArray(value) ? value.join(", ") : display(field, value)}
+                          </dd>{" "}
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={button}
+                    disabled={pending}
+                    onClick={() => onAdd(row, details)}
+                  >
+                    {t("duplicates.useAndAdd", { name: row.name })}
+                  </Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
+      {choice && (
+        <Button
+          type="button"
+          variant="outline"
+          className={cn(button, "mt-3 text-foreground")}
+          disabled={pending}
+          onClick={onNew}
+        >
+          {t("duplicates.addNew")}
+        </Button>
+      )}
     </div>
   );
 }

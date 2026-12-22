@@ -5,26 +5,29 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
-import { findDuplicates, saveCustomer } from "@/app/[tenant]/customers/actions";
+import { addCustomerDetails, findDuplicates, saveCustomer } from "@/app/[tenant]/customers/actions";
 import { describedBy, Field, inputClass } from "@/components/form";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   addTag,
   changedFields,
   customerProblems,
+  sameContact,
   savedElsewhere,
   shownValues,
   type CustomerDuplicate,
   type CustomerField,
   type CustomerRefusal,
   type CustomerValues,
+  type ExistingCustomer,
   type FieldProblem,
   type TextField,
 } from "@/lib/customers";
 import { answered } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
-import { DuplicateList } from "./duplicates";
+import { DuplicateList, ExistingCustomers } from "./duplicates";
 import { CustomerRefusalMessage } from "./refusal";
+import { useExisting } from "./use-existing";
 
 export type Choice = { value: string; label: string };
 
@@ -76,12 +79,20 @@ export function CustomerForm({
     );
   };
 
-  // The hint: asked while typing, of the name, the phone and the email, and
-  // only once one of them differs from the saved copy.
+  // Adding: who they may be already, with the choices. Editing: a hint, asked
+  // while typing once the name, phone or email differs from the saved copy.
   const { full_name, phone, email } = values;
+  const existing = useExisting(slug, customer ? null : { full_name, phone, email });
+  const [stopped, setStopped] = useState<object | null>(null);
+  const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
+  // Save pressed before the choices were on screen: the keyboard goes to them.
+  useEffect(() => {
+    if (stopped) document.getElementById("existing-customers")?.focus();
+  }, [stopped]);
   const id = customer?.id;
   const asked =
-    full_name !== initial.full_name || phone !== initial.phone || email !== initial.email
+    customer &&
+    (full_name !== initial.full_name || phone !== initial.phone || email !== initial.email)
       ? JSON.stringify([full_name, phone, email])
       : null;
   useEffect(() => {
@@ -120,8 +131,9 @@ export function CustomerForm({
     return added.tags;
   };
 
-  const submit = () => {
+  const submit = (asNew = false) => {
     setRefusal(null);
+    setDetailsRefusal(null);
     // A tag typed and not yet added is saved too.
     const tags = addTyped();
     if (!tags) {
@@ -141,6 +153,13 @@ export function CustomerForm({
       return;
     }
     start(async () => {
+      if (!customer && !asNew && !existing.known && (phone.trim() || email.trim())) {
+        const rows = await existing.look();
+        if (rows.some(sameContact)) {
+          setStopped({});
+          return;
+        }
+      }
       const answer = await answered(
         () =>
           saveCustomer(slug, {
@@ -151,6 +170,34 @@ export function CustomerForm({
       );
       if (answer.ok) router.push(`/${slug}/customers/${answer.id}`);
       else setRefusal(answer);
+    });
+  };
+
+  // What was typed, with a tag not added yet: what would go to someone there.
+  const withTag = addTag(values.tags, typedTag);
+  const typedNow = "tags" in withTag ? { ...values, tags: withTag.tags } : values;
+  const addDetails = (row: ExistingCustomer, details: Partial<CustomerValues>) => {
+    setRefusal(null);
+    setDetailsRefusal(null);
+    const wrong = Object.fromEntries(
+      Object.entries(customerProblems(typedNow)).filter(([field]) => field in details),
+    );
+    setProblems(wrong);
+    const first = Object.keys(wrong)[0];
+    if (first) {
+      document.getElementById(first)?.focus();
+      return;
+    }
+    start(async () => {
+      const answer = await answered(
+        () => addCustomerDetails(slug, { id: row.id, expectedUpdatedAt: row.updatedAt, details }),
+        { ok: false, reason: "no_answer" } as CustomerRefusal,
+      );
+      if (answer.ok) router.push(`/${slug}/customers/${row.id}`);
+      else {
+        setDetailsRefusal(answer);
+        existing.again();
+      }
     });
   };
 
@@ -249,7 +296,25 @@ export function CustomerForm({
             <DuplicateList rows={duplicates} slug={slug} newTab />
           </div>
         )}
+        {existing.rows.length > 0 && (
+          <ExistingCustomers
+            rows={existing.rows}
+            slug={slug}
+            place="customers"
+            typed={typedNow}
+            display={(field, value) =>
+              (field === "nationality" ? countries : field === "language" ? languages : []).find(
+                (choice) => choice.value === value,
+              )?.label ?? value
+            }
+            pending={pending}
+            onUse={(row) => router.push(`/${slug}/customers/${row.id}`)}
+            onAdd={addDetails}
+            onNew={() => submit(true)}
+          />
+        )}
       </div>
+      {detailsRefusal && <CustomerRefusalMessage refusal={detailsRefusal} slug={slug} details />}
       {input("line_id")}
       <div className="grid gap-5 sm:grid-cols-2">
         {select("nationality", countries)}

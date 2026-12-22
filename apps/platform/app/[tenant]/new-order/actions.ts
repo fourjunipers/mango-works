@@ -19,12 +19,12 @@ import {
   type PricedDraft,
 } from "@/lib/new-order-draft";
 import {
+  pickedOf,
   reasonOfError,
   type CustomerRow,
-  type ExistingCustomer,
   type PickedCustomer,
 } from "@/lib/customers";
-import { customerCall, readDuplicates } from "@/lib/customers-data";
+import { customerCall } from "@/lib/customers-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
 import {
@@ -105,7 +105,7 @@ async function customerProblem(m: Member, customerId: string): Promise<Problem |
     if (!row) return { reason: "customer_not_found" };
     if (row.anonymised_at) return { reason: "customer_anonymised" };
     if (!row.merged_into_id)
-      return hop === 0 ? null : { reason: "customer_merged", mergedInto: hitOf(row) };
+      return hop === 0 ? null : { reason: "customer_merged", mergedInto: pickedOf(row) };
     id = row.merged_into_id;
   }
   return { reason: "customer_not_found" };
@@ -199,22 +199,6 @@ export async function priceDraft(
 /** A customer as New order picks one (lib/customers.ts). */
 export type CustomerHit = PickedCustomer;
 
-const hitOf = (row: {
-  id: string;
-  full_name: string;
-  phone: string | null;
-  email: string | null;
-  do_not_rent?: boolean;
-  do_not_rent_reason?: string | null;
-}): CustomerHit => ({
-  id: row.id,
-  name: row.full_name,
-  phone: row.phone,
-  email: row.email,
-  doNotRent: row.do_not_rent ?? false,
-  reason: row.do_not_rent_reason ?? null,
-});
-
 /**
  * Customers by name, phone, email or LINE id, as the Customers list finds
  * them (customer_list()): "081 234 5678" finds +66812345678. On a database
@@ -232,7 +216,7 @@ export async function findCustomers(
     p_tenant_id: m.membership.tenant.id,
     p_filters: { q, archived: "no", page_size: 8 },
   });
-  if (found.ok) return found.rows.map(hitOf);
+  if (found.ok) return found.rows.map(pickedOf);
   return found.reason === "not_available" ? findCustomersBefore(m, q) : [];
 }
 
@@ -252,47 +236,7 @@ async function findCustomersBefore(m: Member, q: string): Promise<CustomerHit[]>
     reasonOfError(error, "customer search");
     return [];
   }
-  return data.map(hitOf);
-}
-
-/**
- * Customers who may be the one being typed into New order's quick add: a
- * hint, never a block, so any failure is no hint. Each comes with "Do not
- * rent" and its reason, so using them warns as picking them does; one whose
- * flag can't be read is left out rather than offered without its warning.
- */
-export async function findExisting(
-  slug: string,
-  typed: { name: string; phone: string; email: string },
-): Promise<ExistingCustomer[]> {
-  const m = await member(slug);
-  if (!m) return [];
-  const [name, phone, email] = [
-    typed.name.trim().slice(0, 200),
-    typed.phone.trim().slice(0, 40),
-    typed.email.trim().slice(0, 320),
-  ];
-  if (!name && !phone && !email) return [];
-  const tenantId = m.membership.tenant.id;
-  const found = await readDuplicates(m.db, tenantId, { full_name: name, phone, email });
-  if (!found.ok || found.rows.length === 0) return [];
-  // At most five (customer_duplicates()).
-  const flags = await m.db
-    .from("customers")
-    .select("id, do_not_rent, do_not_rent_reason")
-    .eq("tenant_id", tenantId)
-    .in("id", found.rows.map((row) => row.id));
-  if (flags.error) {
-    reasonOfError(flags.error, "duplicate flags");
-    return [];
-  }
-  const flagOf = new Map(flags.data.map((row) => [row.id, row]));
-  return found.rows.flatMap((row) => {
-    const flag = flagOf.get(row.id);
-    return flag
-      ? [{ ...hitOf({ ...row, ...flag }), archived: row.archived, matches: row.matches }]
-      : [];
-  });
+  return data.map(pickedOf);
 }
 
 /** A new customer through save_customer(): name, phone and email as typed. */

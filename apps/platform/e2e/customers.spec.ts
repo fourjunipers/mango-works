@@ -118,10 +118,12 @@ test("adding a customer shows a possible duplicate, and still saves", async ({ p
   await page.getByLabel("Name", { exact: true }).fill(`Second ${first.digits} Demo`);
   // The same number as it is said in Thailand.
   await page.getByLabel("Phone", { exact: true }).fill(`08${first.digits}`);
-  const hint = page.getByTestId("duplicates");
+  const hint = page.getByTestId("existing-customers");
   await expect(hint).toContainText(first.name);
   await expect(hint).toContainText("Same phone");
   await expect(hint.getByRole("link")).toHaveAttribute("target", "_blank");
+  await expect(hint.getByRole("button", { name: `Use ${first.name}`, exact: true })).toBeVisible();
+  await expect(hint.getByRole("button", { name: "Add as a new customer" })).toBeVisible();
   // The rest by keyboard: a tag with Enter, then Enter saves.
   await page.getByLabel("Tags").focus();
   await page.keyboard.type("Long stay");
@@ -308,7 +310,7 @@ test("New order's quick add shows a possible duplicate: one tap uses them, warni
   await expect(hint).toHaveCount(0);
   await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
   // By keyboard: Save, Cancel, then the customer's button.
-  const use = hint.getByRole("button", { name: `Use ${who.name}` });
+  const use = hint.getByRole("button", { name: `Use ${who.name}`, exact: true });
   await expect(use).toBeVisible();
   await save.focus();
   await page.keyboard.press("Tab");
@@ -320,10 +322,99 @@ test("New order's quick add shows a possible duplicate: one tap uses them, warni
 
   // A hint, never a block: the same number is saved as a new customer.
   await quickAdd(`Other ${who.digits} Demo`);
-  await expect(hint).toContainText(who.name);
-  await save.click();
+  await hint.getByRole("button", { name: "Add as a new customer" }).click();
   await expect(picked).toHaveText(`Other ${who.digits} Demo`);
   seen.clean([who.digits]);
+});
+
+test("the same phone: these details go only where there is nothing yet, shown first, from New order and from Customers", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const seen = watch(page);
+  const who = person("Saved");
+  await signInAs(page, demo.bsrStaff, LIST);
+  const profile = await addCustomer(page, who);
+  const hint = page.getByTestId("existing-customers");
+  const adds = hint.getByTestId("will-be-added");
+  const add = hint.getByRole("button", { name: `Use ${who.name} and add these details` });
+  const mail = `saved${who.digits}@demo.test`;
+
+  // New order: there is no email yet, so it is added; the name typed is not.
+  await page.goto(`/${BSR}/new-order`);
+  await page.getByRole("button", { name: "Add a new customer" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(`Typed ${who.digits}`);
+  await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
+  await expect(hint).toContainText(who.name);
+  await expect(add).toHaveCount(0);
+  await page.getByLabel("Email", { exact: true }).fill(mail);
+  await expect(adds).toContainText(mail);
+  await expect(adds).not.toContainText("Typed");
+  expect(await fits(page)).toBe(true);
+  await add.click();
+  await expect(page.getByTestId("new-customer")).toHaveText(who.name);
+  await expect(page.getByText(mail)).toBeVisible();
+
+  // Customers: they have an email now, so another one is not offered.
+  await page.goto(`${LIST}/new`);
+  await page.getByLabel("Name", { exact: true }).fill(`Typed ${who.digits}`);
+  await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
+  await page.getByLabel("Email", { exact: true }).fill(`other${who.digits}@demo.test`);
+  await page.getByLabel("LINE ID").fill(`line${who.digits}`);
+  await page.getByLabel("Notes").fill("Likes the blue one");
+  await expect(adds).toContainText(`line${who.digits}`);
+  await expect(adds).toContainText("Likes the blue one");
+  await expect(adds).not.toContainText("other");
+
+  // Someone writes a note on them meanwhile: nothing is saved over it.
+  const other = await context.newPage();
+  await other.goto(`${profile}/edit`);
+  await other.getByLabel("Notes").fill("Their own note");
+  await other.getByRole("button", { name: "Save customer" }).click();
+  await expect(other.getByText("Their own note").first()).toBeVisible();
+  await other.close();
+  await add.click();
+  await expect(reason(page, "stale")).toBeVisible();
+  await expect(page.getByLabel("LINE ID")).toHaveValue(`line${who.digits}`);
+  // Read again: the note is no longer one of the details.
+  await expect(adds).toContainText(`line${who.digits}`);
+  await expect(adds).not.toContainText("blue");
+  expect(await fits(page)).toBe(true);
+  await add.click();
+  await expect(page).toHaveURL(profile);
+  const main = page.getByRole("main");
+  await expect(page.getByRole("heading", { level: 1, name: who.name })).toBeVisible();
+  await expect(main).toContainText(`line${who.digits}`);
+  await expect(main).toContainText(mail);
+  await expect(main).toContainText("Their own note");
+  await expect(main).not.toContainText("blue");
+  await expect(main).not.toContainText(`other${who.digits}`);
+  seen.clean([who.digits]);
+});
+
+test("on Customers, Save offers the choices first when they were not on screen yet; the same name alone does not stop it", async ({
+  page,
+}) => {
+  const who = person("Quick");
+  await signInAs(page, demo.bsrStaff, LIST);
+  const profile = await addCustomer(page, who);
+  const hint = page.getByTestId("existing-customers");
+  const type = async (name: string, phone: string) => {
+    await page.goto(`${LIST}/new`);
+    await page.getByLabel("Name", { exact: true }).fill(name);
+    if (phone) await page.getByLabel("Phone", { exact: true }).fill(phone);
+    // At once: before the check that runs while typing.
+    await page.getByRole("button", { name: "Save customer" }).click();
+  };
+  await type(`Other ${who.digits} Demo`, `08${who.digits}`);
+  await expect(hint).toContainText(who.name);
+  await expect(page).toHaveURL(/\/customers\/new$/);
+  await hint.getByRole("button", { name: `Use ${who.name}`, exact: true }).click();
+  await expect(page).toHaveURL(profile);
+  await type(who.name, "");
+  await expect(page.getByRole("heading", { level: 1, name: who.name })).toBeVisible();
+  expect(page.url()).not.toBe(profile);
 });
 
 test("an archived customer is in the Do not rent list, which says so, and can't be used on New order", async ({

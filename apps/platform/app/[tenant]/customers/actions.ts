@@ -5,18 +5,25 @@ import { getLocale } from "next-intl/server";
 import { createClient } from "@mango/db/platform-server";
 import {
   canSeeCustomers,
+  detailFields,
+  detailsToAdd,
+  emptyDetails,
   isCustomerId,
   listShows,
   managesCustomers,
+  pickedOf,
+  reasonOfError,
   textFields,
   type CustomerDuplicate,
   type CustomerListPage,
   type CustomerOrdersPage,
   type CustomerRefusal,
   type CustomerValues,
+  type ExistingCustomer,
   type ListCursor,
   type ListQuery,
   type OrdersCursor,
+  type PickedCustomer,
 } from "@/lib/customers";
 import {
   customerCall,
@@ -87,6 +94,103 @@ export async function findDuplicates(
     phone: text(typed.phone).slice(0, 200),
     email: text(typed.email).slice(0, 320),
   });
+}
+
+const detailColumns =
+  "id, full_name, phone, email, line_id, nationality, language, local_address, notes, tags, do_not_rent, do_not_rent_reason, updated_at, merged_into_id, anonymised_at";
+
+/**
+ * Customers who may be the new one being typed, on New order's quick add
+ * and on Customers: never a block, so any failure is no hint. Each comes
+ * with "Do not rent" and its reason, so using them warns as picking them
+ * does; one that can't be read is left out rather than offered without its
+ * warning.
+ */
+export async function findExisting(
+  slug: string,
+  typed: { full_name: string; phone: string; email: string },
+): Promise<ExistingCustomer[]> {
+  const m = await member(slug);
+  if (!m) return [];
+  const asked = {
+    full_name: text(typed.full_name).trim().slice(0, 200),
+    phone: text(typed.phone).trim().slice(0, 200),
+    email: text(typed.email).trim().slice(0, 320),
+  };
+  if (!asked.full_name && !asked.phone && !asked.email) return [];
+  const found = await readDuplicates(m.db, m.tenantId, asked);
+  if (!found.ok || found.rows.length === 0) return [];
+  // At most five (customer_duplicates()).
+  const { data, error } = await m.db
+    .from("customers")
+    .select(detailColumns)
+    .eq("tenant_id", m.tenantId)
+    .in("id", found.rows.map((row) => row.id));
+  if (error) {
+    reasonOfError(error, "possible duplicates");
+    return [];
+  }
+  const byId = new Map(data.map((row) => [row.id, row]));
+  return found.rows.flatMap(({ id, archived, matches }) => {
+    const row = byId.get(id);
+    return row
+      ? [{ ...pickedOf(row), archived, matches, updatedAt: row.updated_at, empty: emptyDetails(row) }]
+      : [];
+  });
+}
+
+/**
+ * Adds what was typed to a customer there already is, only where they have
+ * nothing yet. The person saw what would be added on the copy named by
+ * updated_at: if that copy has changed, or a field has a value, nothing is
+ * saved and the answer is stale. save_customer() holds the copy to that
+ * same updated_at under its lock, so nothing can be filled in between.
+ */
+export async function addCustomerDetails(
+  slug: string,
+  input: { id: string; expectedUpdatedAt: string; details: Partial<CustomerValues> },
+): Promise<{ ok: true; customer: PickedCustomer } | CustomerRefusal> {
+  const m = await member(slug);
+  if (!m) return notAllowed;
+  if (!isCustomerId(input.id) || !input.expectedUpdatedAt) return invalid;
+  const { data, error } = await m.db
+    .from("customers")
+    .select(detailColumns)
+    .eq("tenant_id", m.tenantId)
+    .eq("id", input.id);
+  if (error) return { ok: false, reason: reasonOfError(error, "customer details") };
+  const row = data[0];
+  if (!row) return { ok: false, reason: "not_found" };
+  if (row.anonymised_at) return { ok: false, reason: "anonymised" };
+  if (row.merged_into_id) return { ok: false, reason: "merged", mergedInto: row.merged_into_id };
+  const typed: Partial<CustomerValues> = {};
+  for (const field of textFields) {
+    const value = input.details?.[field];
+    if (typeof value === "string") typed[field] = value;
+  }
+  if (Array.isArray(input.details?.tags)) typed.tags = input.details.tags;
+  const asked = detailsToAdd(typed, detailFields);
+  if (Object.keys(asked).length === 0) return invalid;
+  const details = detailsToAdd(typed, emptyDetails(row));
+  if (
+    row.updated_at !== input.expectedUpdatedAt ||
+    Object.keys(details).length !== Object.keys(asked).length
+  )
+    return { ok: false, reason: "stale" };
+  const saved = await customerCall(m.db, "save_customer", {
+    p_tenant_id: m.tenantId,
+    p_customer: { id: input.id, expected_updated_at: input.expectedUpdatedAt, ...details },
+  });
+  if (!saved.ok) return saved;
+  changed(slug);
+  return {
+    ok: true,
+    customer: {
+      ...pickedOf(row),
+      phone: details.phone ?? row.phone,
+      email: details.email ?? row.email,
+    },
+  };
 }
 
 /**

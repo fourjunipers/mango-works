@@ -12,6 +12,9 @@ import {
   shownValues,
   valuesOf,
   type CustomerValues,
+  detailsToAdd,
+  emptyDetails,
+  sameContact,
 } from "./customers";
 import en from "../messages/en.json";
 import th from "../messages/th.json";
@@ -180,4 +183,33 @@ it("the Customers words have the same keys in English and Thai, none empty", () 
       return keys(v as object, `${at}${k}.`);
     });
   expect(keys(th.Customers)).toEqual(keys(en.Customers));
+});
+
+describe("details for a customer there already is", () => {
+  it("a field is empty when there is nothing in it but spaces; the name never counts", () => {
+    expect(
+      emptyDetails({
+        full_name: "", phone: "+66812345678", email: null, line_id: " ", nationality: "TH",
+        language: "", local_address: null, notes: "x", tags: [],
+      }),
+    ).toEqual(["email", "line_id", "language", "local_address", "tags"]);
+  });
+
+  it("only what was typed and is empty there: a value there is never replaced, an empty one never sent", () => {
+    expect(
+      detailsToAdd(
+        { full_name: "B", phone: "1234567", email: " a@b.c ", line_id: " ", notes: " two\nlines ", tags: [] },
+        ["email", "line_id", "notes", "tags"],
+      ),
+    ).toEqual({ email: "a@b.c", notes: " two\nlines " });
+    expect(detailsToAdd({ tags: ["vip"] }, ["tags"])).toEqual({ tags: ["vip"] });
+    expect(detailsToAdd({ tags: ["vip"] }, [])).toEqual({});
+    expect(detailsToAdd({ full_name: "B" }, ["full_name" as never])).toEqual({});
+  });
+
+  it("a phone or an email is a match to act on; a name alone is a hint", () => {
+    expect(sameContact({ matches: ["phone"] })).toBe(true);
+    expect(sameContact({ matches: ["name", "email"] })).toBe(true);
+    expect(sameContact({ matches: ["name"] })).toBe(false);
+  });
 });

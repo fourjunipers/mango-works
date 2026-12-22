@@ -222,12 +222,32 @@ export type PickedCustomer = {
   reason: string | null;
 };
 
-/** A customer who may be the one being added on New order, and why. */
+/** A customer who may be the one being added, why, and what is empty there. */
 export type ExistingCustomer = PickedCustomer & {
   /** Archived: the database takes them on no order until they are brought back. */
   archived: boolean;
   matches: DuplicateMatch[];
+  /** As the database sent it: text, never a Date. */
+  updatedAt: string;
+  empty: DetailField[];
 };
+
+/** A customers row as New order picks one. */
+export const pickedOf = (row: {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  do_not_rent?: boolean;
+  do_not_rent_reason?: string | null;
+}): PickedCustomer => ({
+  id: row.id,
+  name: row.full_name,
+  phone: row.phone,
+  email: row.email,
+  doNotRent: row.do_not_rent ?? false,
+  reason: row.do_not_rent_reason ?? null,
+});
 
 // ------------------------------------------------------------ the form
 
@@ -265,6 +285,39 @@ export function valuesOf(c: CustomerFields): CustomerValues {
   ) as Record<TextField, string>;
   return { ...texts, tags: [...c.tags] };
 }
+
+/** What can be added to a customer there already is: never the name. */
+export type DetailField = Exclude<CustomerField, "full_name">;
+export const detailFields = [
+  ...textFields.filter((field) => field !== "full_name"),
+  "tags",
+] as DetailField[];
+
+/** The fields with nothing in them: the only ones details are added to. */
+export const emptyDetails = (c: CustomerFields): DetailField[] =>
+  detailFields.filter((field) =>
+    field === "tags" ? c.tags.length === 0 : !(c[field] ?? "").trim(),
+  );
+
+/** What was typed and is empty there: a value there is never replaced. */
+export function detailsToAdd(
+  typed: Partial<CustomerValues>,
+  empty: readonly DetailField[],
+): Partial<CustomerValues> {
+  const details: Partial<CustomerValues> = {};
+  for (const field of detailFields) {
+    if (!empty.includes(field)) continue;
+    if (field === "tags") {
+      if (typed.tags?.length) details.tags = typed.tags;
+    } else if (typed[field]?.trim())
+      details[field] = field === "notes" ? typed.notes : typed[field].trim();
+  }
+  return details;
+}
+
+/** The same phone or email: a choice to make. The same name alone is a hint. */
+export const sameContact = ({ matches }: Pick<ExistingCustomer, "matches">) =>
+  matches.some((match) => match !== "name");
 
 /** What the form shows: what was typed, over the copy it was opened with. */
 export function shownValues(
