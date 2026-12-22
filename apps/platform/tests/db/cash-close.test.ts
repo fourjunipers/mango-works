@@ -1480,6 +1480,11 @@ describe("what the close tables refuse by themselves", () => {
         { collection_id: collection, bucket: "cash_in", amount: 1 },
         "cash_close_items_bucket_source",
       ],
+      // A collection there is not.
+      [
+        { collection_id: randomUUID(), bucket: "cash_collected", amount: -1 },
+        "cash_close_items_collection_fkey",
+      ],
       // Neither: the bucket's own check names it first (a bucket needs its
       // source), so one_source is pinned by the case above.
       [{ bucket: "cash_in", amount: 1 }, "cash_close_items_bucket_source"],

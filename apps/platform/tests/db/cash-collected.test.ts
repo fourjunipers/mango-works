@@ -596,6 +596,39 @@ describe("one live close at most", () => {
   });
 });
 
+describe("a collection's place in cash_moves()", () => {
+  it("entered_at is when it was written or its own time, whichever is later, and p_since is a bound on that; written by hand, as the function dates every one now", async () => {
+    await onFriday(async (day) => {
+      const by = shop.members.owner.id;
+      // Dated 1 January and written on the 8th; dated the 10th, written the 8th.
+      const ids = (
+        await day.run(
+          `with made as (
+             insert into platform.cash_collections (tenant_id, location_id, amount, currency,
+               collected_by, recorded_by, at, created_at, idempotency_key)
+             select '${shop.id}', '${shop.locationId}', 100, 'THB', '${by}', '${by}',
+               t.at, '2038-01-08T05:00:00Z', gen_random_uuid()
+             from (values ('2038-01-01T05:00:00Z'::timestamptz),
+               ('2038-01-10T05:00:00Z')) t(at)
+             returning id, at)
+           select string_agg(id::text, ' ' order by at) from made;`,
+        )
+      ).split(" ");
+      const since = (bound: string) =>
+        day.run(
+          `select coalesce(string_agg(to_char(m.entered_at at time zone 'UTC', 'DD'), ' '
+             order by m.at), 'none')
+           from platform_private.cash_moves('${shop.id}', '${shop.locationId}', false, ${bound}) m
+           where m.id in ('${ids.join("', '")}');`,
+        );
+      expect(await since("null")).toBe("08 10");
+      expect(await since("'2038-01-08T05:00:00Z'")).toBe("08 10");
+      expect(await since("'2038-01-08T05:00:00.000001Z'")).toBe("10");
+      expect(await since("'2038-01-10T05:00:00.000001Z'")).toBe("none");
+    });
+  });
+});
+
 // ------------------------------------------------------- the calls themselves
 
 type Answer = {
@@ -790,7 +823,11 @@ describe("record_cash_collection()", () => {
         p_tenant_id: shop.id,
         p_collection: notAnObject as never,
       });
-      expect(error?.code, JSON.stringify(notAnObject)).toBe("22023");
+      // The message too: reading the keys of a list is a 22023 of Postgres's.
+      expect(error, JSON.stringify(notAnObject)).toMatchObject({
+        code: "22023",
+        message: "invalid_request",
+      });
     }
     expect(count()).toBe(before);
     // The edges that are fine.
@@ -852,6 +889,10 @@ describe("void_cash_collection()", () => {
     expect((await voided(manager.db, id, "x".repeat(501))).error?.code).toBe(
       "22023",
     );
+    expect((await voided(manager.db, null as never)).error).toMatchObject({
+      code: "22023",
+      message: "invalid_request",
+    });
     const missing = { ok: false, reason: "not_found" };
     expect((await voided(manager.db, randomUUID())).answer).toEqual(missing);
     // Not through another shop either.
@@ -895,6 +936,8 @@ describe("the table by itself", () => {
     const whole = `voided_at = now(), voided_by = '${by}', void_reason = 'x'`;
     for (const columns of [
       "amount = 1",
+      // Not even an update that changes nothing.
+      "amount = amount",
       `collected_by = '${shop.members.staff.id}'`,
       "note = 'Hijacked'",
       "at = now()",
@@ -904,8 +947,9 @@ describe("the table by itself", () => {
     expect(
       run(`delete from platform.cash_collections where id = '${id}';`),
     ).toContain("append_only");
+    // By its own trigger: the cascade reaches the items', which refuses too.
     expect(run("truncate platform.cash_collections cascade;")).toContain(
-      "append_only",
+      "platform.cash_collections is append-only",
     );
     expect(set("voided_at = now()")).toContain(
       "cash_collections_void_together",
