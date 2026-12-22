@@ -581,3 +581,20 @@ Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid ou
 - **`close_cash()` locks the location's row in one statement and reads `cash_moves()` in a later one.** A statement sees the database as it was when it began, so a read in the statement that waits for the lock would miss what committed during the wait.
 - **A past close is shown from `cash_close_items`**, never from `cash_moves(..., false, ...)`, which gives today's answer and not what the close counted.
 - **`close_cash()` alone holds what no table check can:** each figure is the sum of the close's items in that bucket; `business_date` is the date of `at` in the stored zone; the zone's name is a valid one; `cash_removed_before` is no more than the reopened close took out.
+
+## 12. Customer profiles: notes for the PRs after PR 1
+
+Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review of 22 Dec 2026. Fleet care does not depend on any of it.
+
+**The customer screens PR**
+
+- `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit, a canceled order with a credit and an order in a second currency. Then bring the limit back to 1,500 ms or lower. CI's own speed varies by about 40% from run to run, so the limit that comes back needs that much room above the figure CI measures. Not `order_balances()`: it reads the whole shop.
+
+**The merge and anonymise PR**
+
+- **The audit keeps what the anonymise blanks.** Earlier audit events keep the name, notes, tags and "Do not rent" reason of an anonymised customer, and the blanking update writes them once more as "before". The scrub runs after that update and covers its event too.
+- **A chain of merges.** `customers_guard` has no way past, so A into B, then B into C, leaves A naming B, a merged row that can't be re-pointed. Either the reads follow the chain to its end, or the merge re-points A under a transaction-local marker the guard accepts.
+- **The flag's reason** (with "Do not rent" itself, its time and who set it) is cleared in the same update that sets `anonymised_at`: the guard refuses a second one.
+- **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Today only the form that names one is stopped, by `save_customer()` and `set_customer_flag()`.
+- **`marketplace_account_id` moves in the emptying update.** It is unique in a shop (`customers_marketplace_account_key`), so the merged row gives it up in the one update that empties it, and only then can the kept row take it; the guard refuses a later update of the merged row.
+- **The target of a merge can't be deleted.** The key on `merged_into_id` (`customers_tenant_id_merged_into_id_fkey`) refuses the delete of a customer another one was merged into.

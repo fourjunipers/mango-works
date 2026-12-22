@@ -8,7 +8,7 @@ import en from "../../../../messages/en.json";
 import th from "../../../../messages/th.json";
 
 const state = vi.hoisted(() => ({
-  signInAgain: false,
+  signInAgain: false as boolean | "unavailable",
   role: "owner",
   /** What was asked, in order. */
   calls: [] as string[],
@@ -59,6 +59,14 @@ describe("saveStaffPermissionsAction()", () => {
     state.signInAgain = true;
     expect(await saveStaffPermissionsAction({}, form())).toEqual({
       errors: { form: "errors.signInAgain" },
+    });
+    expect(state.calls).toEqual(["fresh"]);
+  });
+
+  it("the sign-in provider is down: try again, nothing read or changed", async () => {
+    state.signInAgain = "unavailable";
+    expect(await saveStaffPermissionsAction({}, form())).toEqual({
+      errors: { form: "errors.saveFailed" },
     });
     expect(state.calls).toEqual(["fresh"]);
   });

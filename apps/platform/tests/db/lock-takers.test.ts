@@ -141,6 +141,10 @@ const REVIEWED: Record<string, string> = {
     "The shop's row, its places', its vehicles' (root CLAUDE.md).",
   "platform.save_customer":
     "Its one customer row `for no key update` (root CLAUDE.md, lock order 3.6).",
+  // ---- Customers (customer profiles, 20270101001600)
+  "platform.set_customer_flag":
+    "Its one customer row `for no key update`, as save_customer() takes it, and nothing else (root CLAUDE.md, lock order 3.6).",
+  // ---- end of Customers
   "platform.save_location_hours":
     "The place's row while its hours are rewritten (Phase 2).",
   "platform.void_cash_expense":
