@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search, X } from "lucide-react";
+import { FocusedAlert } from "@/components/focused-alert";
 import { inputClass } from "@/components/form";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import { NewOrderCouponCard } from "./coupon-card";
@@ -161,6 +162,16 @@ export function NewOrderForm({
   const current = price?.key === key;
   const shownPrice = lines.length > 0 && price ? price.answer : null;
   const prices: PricedDraft | null = shownPrice?.ok ? shownPrice.priced : null;
+  // The customer picked was merged into another since the page was opened:
+  // said with a button that takes the other, and the draft is priced again.
+  const merged: CustomerHit | null =
+    (current && shownPrice && !shownPrice.ok ? shownPrice.mergedInto : null) ??
+    (failed?.refusal.mergedInto as CustomerHit | undefined) ??
+    null;
+  const pickCustomer = (next: CustomerHit | null) => {
+    setFailed(null);
+    setCustomer(next);
+  };
   const saveable = lines.length > 0 && shownForSave(price, key) !== null;
   const priceAgain = lines.length > 0 && showsPriceAgain(price, key);
 
@@ -276,7 +287,21 @@ export function NewOrderForm({
         </div>
       </header>
 
-      {failed && (
+      {merged && (
+        <FocusedAlert
+          answer={merged}
+          as="div"
+          className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          <p className="break-words" data-testid="customer-merged">
+            {t("customer.merged", { name: merged.name })}
+          </p>
+          <Button className="mt-2 h-11" onClick={() => pickCustomer(merged)}>
+            {t("customer.useMerged", { name: merged.name })}
+          </Button>
+        </FocusedAlert>
+      )}
+      {failed && !merged && (
         <div className="mb-4">
           <RefusalMessage
             refusal={failed.refusal}
@@ -289,7 +314,7 @@ export function NewOrderForm({
 
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_19rem] @4xl:gap-4">
         <div className="flex min-w-0 flex-col gap-3 @4xl:gap-4">
-          <CustomerPicker slug={slug} customer={customer} onChange={setCustomer} />
+          <CustomerPicker slug={slug} customer={customer} onChange={pickCustomer} />
 
           <OrderCard title={tP("lines.title")}>
             <ProductSearch
@@ -524,7 +549,7 @@ export function NewOrderForm({
             </OrderCard>
             </div>
           )}
-          {shownPrice && !shownPrice.ok && current && (
+          {shownPrice && !shownPrice.ok && current && !merged && (
             <RefusalMessage
               refusal={{ ok: false, reason: shownPrice.reason }}
               currency={currency}
@@ -739,12 +764,24 @@ function CustomerPicker({
           </Button>
         }
       >
-        <p className="font-semibold" data-testid="new-customer">
+        <p className="font-semibold break-words" data-testid="new-customer">
           {customer.name}
         </p>
         <p className="text-sm text-muted-foreground">
           {[customer.phone, customer.email].filter(Boolean).join(" · ")}
         </p>
+        {/* A warning, read out when the customer is picked; it blocks nothing. */}
+        {customer.doNotRent && (
+          <div
+            role="alert"
+            data-testid="do-not-rent"
+            className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+          >
+            <p className="font-semibold text-destructive">{t("doNotRent")}</p>
+            <p className="break-words whitespace-pre-line">{customer.reason}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t("warnOnly")}</p>
+          </div>
+        )}
       </OrderCard>
     );
 
@@ -783,7 +820,10 @@ function CustomerPicker({
                     className="flex min-h-11 w-full flex-col items-start px-3 py-1.5 text-left text-sm hover:bg-muted"
                     onClick={() => onChange(c)}
                   >
-                    <span className="font-medium">{c.name}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 font-medium">
+                      {c.name}
+                      {c.doNotRent && <Chip tone="bad">{t("doNotRent")}</Chip>}
+                    </span>
                     <span className="text-xs text-muted-foreground">
                       {[c.phone, c.email].filter(Boolean).join(" · ")}
                     </span>
