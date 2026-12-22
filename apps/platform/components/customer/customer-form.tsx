@@ -12,7 +12,6 @@ import {
   addTag,
   changedFields,
   customerProblems,
-  sameContact,
   savedElsewhere,
   shownValues,
   type CustomerDuplicate,
@@ -25,6 +24,7 @@ import {
 } from "@/lib/customers";
 import { answered } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
+import { FocusedAlert } from "@/components/focused-alert";
 import { DuplicateList, ExistingCustomers } from "./duplicates";
 import { CustomerRefusalMessage } from "./refusal";
 import { useExisting } from "./use-existing";
@@ -83,12 +83,8 @@ export function CustomerForm({
   // while typing once the name, phone or email differs from the saved copy.
   const { full_name, phone, email } = values;
   const existing = useExisting(slug, customer ? null : { full_name, phone, email });
-  const [stopped, setStopped] = useState<object | null>(null);
+  const [checkFailed, setCheckFailed] = useState<object | null>(null);
   const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
-  // Save pressed before the choices were on screen: the keyboard goes to them.
-  useEffect(() => {
-    if (stopped) document.getElementById("existing-customers")?.focus();
-  }, [stopped]);
   const id = customer?.id;
   const asked =
     customer &&
@@ -133,6 +129,7 @@ export function CustomerForm({
 
   const submit = (asNew = false) => {
     setRefusal(null);
+    setCheckFailed(null);
     setDetailsRefusal(null);
     // A tag typed and not yet added is saved too.
     const tags = addTyped();
@@ -153,12 +150,10 @@ export function CustomerForm({
       return;
     }
     start(async () => {
-      if (!customer && !asNew && !existing.known && (phone.trim() || email.trim())) {
-        const rows = await existing.look();
-        if (rows.some(sameContact)) {
-          setStopped({});
-          return;
-        }
+      if (!customer && !asNew) {
+        const next = await existing.beforeSave();
+        if (next === "failed") setCheckFailed({});
+        if (next !== "save") return;
       }
       const answer = await answered(
         () =>
@@ -179,6 +174,7 @@ export function CustomerForm({
   const addDetails = (row: ExistingCustomer, details: Partial<CustomerValues>) => {
     setRefusal(null);
     setDetailsRefusal(null);
+    setCheckFailed(null);
     const wrong = Object.fromEntries(
       Object.entries(customerProblems(typedNow)).filter(([field]) => field in details),
     );
@@ -371,6 +367,14 @@ export function CustomerForm({
         </>,
       )}
       {area("notes", 4)}
+      {checkFailed && (
+        <FocusedAlert
+          answer={checkFailed}
+          className="rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+        >
+          {t("duplicates.tryAgain")}
+        </FocusedAlert>
+      )}
       {refusal && (
         <CustomerRefusalMessage
           refusal={refusal}

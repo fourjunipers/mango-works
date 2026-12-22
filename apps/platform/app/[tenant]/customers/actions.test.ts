@@ -240,6 +240,34 @@ describe("adding someone who may be a customer already", () => {
     log.mockRestore();
   });
 
+  it("the check before Save: who it found, or that it failed, never an empty answer for a failure", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.rows = [row()];
+    answer({ ok: true, rows: [twin()] });
+    expect(await actions.checkExisting("bsr", typed)).toMatchObject({ ok: true, rows: [{ id: ID, matches: ["phone"] }] });
+    answer({ ok: true, rows: [] });
+    expect(await actions.checkExisting("bsr", typed)).toEqual({ ok: true, rows: [] });
+    // The database refuses, the customer can't be read, or is not there to read.
+    raise("57014");
+    expect(await actions.checkExisting("bsr", typed)).toMatchObject({ ok: false });
+    answer({ ok: true, rows: [twin()] });
+    state.readFails = true;
+    expect(await actions.checkExisting("bsr", typed)).toMatchObject({ ok: false });
+    state.readFails = false;
+    state.rows = [];
+    answer({ ok: true, rows: [twin()] });
+    expect(await actions.checkExisting("bsr", typed)).toMatchObject({ ok: false });
+    state.role = "mechanic";
+    expect(await actions.checkExisting("bsr", typed)).toEqual({ ok: false, reason: "not_allowed" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Ann");
+    log.mockRestore();
+  });
+
+  it("a database without the check yet: New order saves as it did before", async () => {
+    raise("PGRST202");
+    expect(await actions.checkExisting("bsr", typed)).toEqual({ ok: true, rows: [] });
+  });
+
   const add = (details: Record<string, unknown>, expectedUpdatedAt = AT) =>
     actions.addCustomerDetails("bsr", { id: ID, expectedUpdatedAt, details: details as never });
 

@@ -758,6 +758,7 @@ function CustomerPicker({
   }, [slug, query]);
 
   // Quick add: who they may be already, with the choices.
+  const tC = useTranslations("Customers");
   const existing = useExisting(slug, adding && !customer ? { full_name: name, phone, email } : null);
   const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -765,10 +766,15 @@ function CustomerPicker({
     setAdding(false);
     onChange(next);
   };
-  const saveNew = () => {
+  const saveNew = (asNew = false) => {
     setError(null);
     setDetailsRefusal(null);
     start(async () => {
+      if (!asNew) {
+        const next = await existing.beforeSave();
+        if (next === "failed") setError("check_failed");
+        if (next !== "save") return;
+      }
       const answer = await answered(() => addCustomer(slug, { name, phone, email }), NO_ANSWER);
       if (answer.ok) use(answer.customer);
       else setError(answer.refusal.reason);
@@ -915,7 +921,9 @@ function CustomerPicker({
           ))}
           {error && (
             <p role="alert" className="text-sm text-destructive">
-              {t(error === "invalid_customer" ? "invalid" : "failed")}
+              {error === "check_failed"
+                ? tC("duplicates.tryAgain")
+                : t(error === "invalid_customer" ? "invalid" : "failed")}
             </p>
           )}
           <div className="flex gap-2">
@@ -948,7 +956,7 @@ function CustomerPicker({
                 onAdd={addDetails}
                 onNew={() => {
                   // The browser's own check: a name is needed.
-                  if (form.current?.reportValidity()) saveNew();
+                  if (form.current?.reportValidity()) saveNew(true);
                 }}
               />
             )}

@@ -417,6 +417,85 @@ test("on Customers, Save offers the choices first when they were not on screen y
   expect(page.url()).not.toBe(profile);
 });
 
+/** New order's quick add, typed and saved at once: before the check that runs while typing. */
+async function saveAtOnce(page: Page, name: string, phone: string) {
+  await page.goto(`/${BSR}/new-order`);
+  await page.getByRole("button", { name: "Add a new customer" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("Phone", { exact: true }).fill(phone);
+  await page.getByRole("button", { name: "Save customer" }).click();
+}
+
+/** The customers a search on Customers finds. */
+async function found(page: Page, q: string, count: string) {
+  await page.goto(LIST);
+  await page.getByLabel("Search customers").fill(q);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(count, { exact: true })).toBeVisible();
+}
+
+test("New order: a known phone saved at once gives the choices, and no second customer", async ({ page }) => {
+  test.setTimeout(90_000);
+  const seen = watch(page);
+  const who = person("Once");
+  await signInAs(page, demo.bsrStaff, LIST);
+  await addCustomer(page, who);
+  const hint = page.getByTestId("existing-customers");
+  const picked = page.getByTestId("new-customer");
+
+  await saveAtOnce(page, `Other ${who.digits} Demo`, `08${who.digits}`);
+  await expect(hint).toContainText(who.name);
+  await expect(hint.getByRole("button", { name: `Use ${who.name}`, exact: true })).toBeVisible();
+  await expect(hint.getByRole("button", { name: "Add as a new customer" })).toBeVisible();
+  // The keyboard and a screen reader are taken to them.
+  await expect(hint).toBeFocused();
+  await expect(picked).toHaveCount(0);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(`Other ${who.digits} Demo`);
+  expect(await fits(page)).toBe(true);
+  // The typed name has the same digits: a second one would be found too.
+  await found(page, who.digits, "1 customer");
+
+  // Added as new on purpose: then there are two.
+  await saveAtOnce(page, `Other ${who.digits} Demo`, `08${who.digits}`);
+  await hint.getByRole("button", { name: "Add as a new customer" }).click();
+  await expect(picked).toHaveText(`Other ${who.digits} Demo`);
+  await found(page, who.digits, "2 customers");
+  seen.clean([who.digits]);
+});
+
+for (const place of ["New order", "Customers"] as const)
+  test(`${place}: when the check before Save fails or takes too long, it says so, keeps what was typed and saves nothing`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const who = person("Unsure");
+    const phone = `08${who.digits}`;
+    await signInAs(page, demo.bsrStaff, LIST);
+    const again = page.getByRole("alert").filter({ hasText: "Please try again" });
+    const save = page.getByRole("button", { name: "Save customer" });
+    for (const how of ["fails", "takes too long"]) {
+      await page.goto(place === "New order" ? `/${BSR}/new-order` : `${LIST}/new`);
+      if (place === "New order") await page.getByRole("button", { name: "Add a new customer" }).click();
+      const held: (() => Promise<void>)[] = [];
+      await page.route("**/*", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        if (how === "fails") return route.abort();
+        held.push(() => route.abort());
+      });
+      await page.getByLabel("Name", { exact: true }).fill(who.name);
+      await page.getByLabel("Phone", { exact: true }).fill(phone);
+      await save.click();
+      await expect(again).toBeVisible();
+      await expect(page.getByLabel("Name", { exact: true })).toHaveValue(who.name);
+      await expect(page.getByLabel("Phone", { exact: true })).toHaveValue(phone);
+      await expect(save).toBeEnabled();
+      expect(await fits(page)).toBe(true);
+      await page.unroute("**/*");
+      for (const drop of held) await drop();
+    }
+    await found(page, who.digits, "No customer matches.");
+  });
+
 test("an archived customer is in the Do not rent list, which says so, and can't be used on New order", async ({
   page,
 }) => {

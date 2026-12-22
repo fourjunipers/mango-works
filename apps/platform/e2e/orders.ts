@@ -90,13 +90,21 @@ export async function addProduct(page: Page, name: string) {
     .click();
 }
 
-/** Adds a new customer on New order. */
+/**
+ * Adds a new customer on New order. The phone is the same each time, so once
+ * it is saved, Save shows the choices first: this one is added as new.
+ */
 export async function newCustomer(page: Page, name: string) {
   await page.getByRole("button", { name: "Add a new customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Phone", { exact: true }).fill("+66 81 234 5678");
   await page.getByRole("button", { name: "Save customer" }).click();
-  await expect(page.getByTestId("new-customer")).toHaveText(name, {
+  const saved = page.getByTestId("new-customer");
+  // Enabled: while a save is on its way the choices can't be pressed.
+  const addNew = page.getByRole("button", { name: "Add as a new customer", disabled: false });
+  await expect(saved.or(addNew)).toBeVisible({ timeout: 15_000 });
+  if (await addNew.isVisible()) await addNew.click();
+  await expect(saved).toHaveText(name, {
     timeout: 15_000,
   });
 }
