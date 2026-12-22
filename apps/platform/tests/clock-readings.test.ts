@@ -30,8 +30,6 @@ const DAY = 86_400_000;
  * raise a number: write one reading.
  */
 const LEFT: Record<string, number> = {
-  // New in PR 345: its day() wants one reading (change_rental_dates counts).
-  "security-fixes-1.test.ts": 7,
   // Orders and holds with a fixed amount or none: nothing counts their days.
   "board-wording.test.ts": 2,
   "order-display-333.test.ts": 5,
@@ -52,6 +50,24 @@ const LEFT: Record<string, number> = {
   "products-stage-b.test.ts": 2,
   "unit-lock-rules.test.ts": 2,
 };
+
+/** What a failure says, to somebody who has never seen this test. */
+const howToFix = (found: Record<string, string[]>) =>
+  [
+    "Two separate readings of the clock, a whole number of days apart.",
+    "They can fall a millisecond apart, and the rental is then charged one more day.",
+    "",
+    ...Object.entries(found).flatMap(([name, pairs]) => [
+      `apps/platform/tests/db/${name}: ${pairs.length} found, ${LEFT[name] ?? 0} allowed. By line:`,
+      ...pairs.map((pair) => `  line ${pair}`),
+    ]),
+    "",
+    "What to do: take both ends from one reading of the clock. Either",
+    "  between(from, to), in minutes from now, from tests/db/order-status.ts; or",
+    "  const now = Date.now(), then minutes(a, now) and minutes(b, now).",
+    "If some are allowed in that file, the new one is the pair you wrote.",
+    "Never raise a number in LEFT (tests/clock-readings.test.ts), and never add a file to it to pass.",
+  ].join("\n");
 
 /** A number of ms, from `reading` of the clock when it has one. */
 type Value = { ms: number; reading: ts.Node | null };
@@ -276,7 +292,7 @@ describe("two readings of the clock, a whole number of days apart", () => {
       const pairs = pairsIn(load(resolve(DB, name)));
       if (pairs.length > (LEFT[name] ?? 0)) found[name] = pairs;
     }
-    expect(found).toEqual({});
+    if (Object.keys(found).length) expect.fail(howToFix(found));
   }, 60_000);
 
   const helpers = `import { between, minutes } from "./order-status";
