@@ -33,7 +33,6 @@ import {
   type DepositSource,
 } from "@/lib/order-page";
 import { isOnlineChannel, type RefusalContext } from "@/lib/order-refusals";
-import type { TeamNames } from "@/lib/member-name";
 import type { OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
@@ -96,7 +95,6 @@ export function OrderPageClient({
   order,
   renewals,
   history,
-  team,
   nowIso,
   depositSources,
   payments,
@@ -107,8 +105,6 @@ export function OrderPageClient({
   /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
   renewals: Renewal[];
   history: HistoryEntry[];
-  /** Today's team, for who has left it since; null when it could not be read. */
-  team: TeamNames | null;
   nowIso: string;
   depositSources: DepositSource[];
   payments: { id: string; amount: number; receivedAt: string }[];
@@ -193,7 +189,6 @@ export function OrderPageClient({
         asideEnd={
           <HistoryCard
             events={history}
-            team={team}
             currency={order.currency}
             timeZone={order.timeZone}
           />

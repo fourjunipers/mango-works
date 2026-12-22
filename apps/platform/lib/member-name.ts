@@ -28,19 +28,6 @@ export function compareMembers(a: NamedMember, b: NamedMember): number {
 }
 
 /**
- * What the order reads call today's team (they give a profile's name, never
- * the email or an id): the names, and whether anyone in the team has none.
- */
-export type TeamNames = { names: string[]; nameless: boolean };
-
-export function teamNames(
-  members: readonly Pick<NamedMember, "name">[],
-): TeamNames {
-  const names = members.flatMap((m) => m.name?.trim() || []);
-  return { names, nameless: names.length < members.length };
-}
-
-/**
  * A person as a database read names them, where it gives a name and no
  * email: the name, "" for a person with none (shown as "No name yet", see
  * components/person-name.ts), or null when no person did it.

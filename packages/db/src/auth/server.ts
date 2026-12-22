@@ -80,15 +80,15 @@ async function askSupabase(): Promise<{
 }
 
 /**
- * Supabase Auth could not be reached, or answered 5xx: that says nothing
- * about the session. supabase-js names the first, and the usual 5xx ones,
- * AuthRetryableFetchError.
+ * Supabase Auth could not be reached, or answered 5xx or 429 (too many
+ * requests): that says nothing about the session. supabase-js names the
+ * first, and the usual 5xx ones, AuthRetryableFetchError.
  */
 function isUnavailable(error: unknown): boolean {
   const e = error as { name?: unknown; status?: unknown } | null;
   return (
     e?.name === "AuthRetryableFetchError" ||
-    (typeof e?.status === "number" && e.status >= 500)
+    (typeof e?.status === "number" && (e.status >= 500 || e.status === 429))
   );
 }
 
@@ -110,8 +110,9 @@ export class SignInUnavailable extends Error {
 
 /**
  * A fresh session, or refuse: throws FreshSessionRequired when there is
- * none, SignInUnavailable when Supabase Auth is down and can't say. (Better
- * Auth's session is a database read, whose failure is thrown as it is.)
+ * none, SignInUnavailable when Supabase Auth is down or limiting requests
+ * and can't say. (Better Auth's session is a database read, whose failure is
+ * thrown as it is.)
  */
 export async function requireFreshSession(): Promise<CheckedSession> {
   if (onBetterAuth()) {
