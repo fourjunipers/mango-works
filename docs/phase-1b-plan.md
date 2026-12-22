@@ -594,6 +594,12 @@ Cash collected (`20270101001900`) is the owner taking cash from the drawer betwe
   - staff can't reopen, so they see **"Taken before the count? Ask the owner or a manager to reopen today's close."**
 - Once that day has passed, a reopen answers `not_today`, and a hint tied to "today is closed" is gone. The advice is then to record it now and explain it in the next close's note. Example: ฿8,000 was taken on Friday and not recorded. Friday is ฿8,000 short; on Saturday, with ฿3,000 in and the ฿8,000 recorded, expected is ฿2,000, counted ฿10,000, ฿8,000 over. The two cancel and the next float is right.
 
+Three rules for the form:
+
+- **It takes a new idempotency key each time it is opened.** An "already recorded" answer (`repeat`) can mean a row that was voided since, so the list is read again after every save.
+- **Two people can type the same ฿8,000.** Before saving, the form lists today's collections that no close has counted yet (amount, who took it, who recorded it, when), from the preview's own `rows`.
+- **Money taken to pay for something is "cash paid out", never a collection as well.** Example: ฿500 for fuel entered as both makes the close ฿500 over.
+
 **Closing:** "Cash collected" is a line of its own between cash paid out and deposits, opening to each time, person and amount. "Cash taken out now" stays with the count, with a hint **not to enter collected cash again**. The database can't see that mistake: with ฿3,000 collected and recorded and ฿12,000 in the drawer, entering the ฿3,000 as taken out too gives a difference of 0, but a next float of ฿9,000, and the next close is ฿3,000 over.
 
 **After a close:** "After the close: −฿5,000 collected", counted by the next one.
