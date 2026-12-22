@@ -3,6 +3,7 @@
  * can give neither), rendered to HTML (no DOM test setup in apps/platform:
  * react-dom/server).
  */
+import { Children, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,7 +50,7 @@ vi.mock("next-intl/server", () => ({
 }));
 
 const { default: TeamPage } = await import("./page");
-const { removeQuestion } = await import("./member-row");
+const { MemberRow, removeQuestion } = await import("./member-row");
 
 const row = (
   id: string,
@@ -120,6 +121,44 @@ describe("the Team page", () => {
     const first = await render();
     state.rows = [...state.rows].reverse();
     expect(await render()).toBe(first);
+  });
+});
+
+/** What the page hands each member's row, top to bottom. */
+function rowsIn(node: ReactNode): React.ComponentProps<typeof MemberRow>[] {
+  return Children.toArray(node).flatMap((child) => {
+    if (!isValidElement<{ children?: ReactNode }>(child)) return [];
+    return child.type === MemberRow
+      ? [child.props as React.ComponentProps<typeof MemberRow>]
+      : rowsIn(child.props.children);
+  });
+}
+
+describe("what each row is told", () => {
+  const page = () =>
+    TeamPage({
+      params: Promise.resolve({ tenant: "shop" }),
+      searchParams: Promise.resolve({}),
+    });
+
+  it("unnamed: only someone with neither a name nor an email", async () => {
+    const told = rowsIn(await page()).map(({ member }) => [
+      member.membershipId,
+      member.unnamed,
+    ]);
+    expect(told).toEqual([
+      ["m-6", true],
+      ["m-1", false],
+      ["m-2", false],
+      ["m-3", false],
+      ["m-4", true],
+      ["m-5", true],
+    ]);
+  });
+
+  it("Thai names are in Thai order", async () => {
+    state.rows = ["ขวัญ", "เก่ง", "กานต์"].map((name) => row(name, name, null));
+    expect(names(await render())).toEqual(["กานต์", "เก่ง", "ขวัญ"]);
   });
 });
 

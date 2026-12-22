@@ -5,13 +5,30 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../messages/en.json";
 
 const state = vi.hoisted(() => ({
   email: undefined as string | undefined,
   name: null as string | null,
   reads: 0,
+  read: "ok" as "ok" | "refused" | "throws" | "hangs",
+  /** What React's cache() holds for one request. */
+  request: new Map<unknown, Map<string, unknown>>(),
+}));
+
+// React's cache() remembers only inside a server request, which a test has none of.
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  cache:
+    <A extends unknown[], T>(fn: (...args: A) => T) =>
+    (...args: A): T => {
+      const calls = state.request.get(fn) ?? new Map<string, unknown>();
+      state.request.set(fn, calls);
+      const key = JSON.stringify(args);
+      if (!calls.has(key)) calls.set(key, fn(...args));
+      return calls.get(key) as T;
+    },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -75,6 +92,10 @@ vi.mock("@mango/db/platform-server", () => ({
     }),
     rpc: async () => {
       state.reads++;
+      if (state.read === "hangs") return new Promise(() => {});
+      if (state.read === "throws") throw new Error("connection lost");
+      if (state.read === "refused")
+        return { data: null, error: { code: "57014", message: "secret" } };
       return {
         data: [{ user_id: "u-1", name: state.name, email: null }],
         error: null,
@@ -107,6 +128,13 @@ beforeEach(() => {
   state.email = undefined;
   state.name = null;
   state.reads = 0;
+  state.read = "ok";
+  state.request.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("your own email", () => {
@@ -129,6 +157,36 @@ describe("your own email", () => {
   it("neither: No name yet", async () => {
     expect(await me()).toContain("Signed in as No name yet");
     expect(await shell()).toContain("No name yet");
+  });
+
+  it("the names are read once for the whole page", async () => {
+    state.name = "Somchai";
+    await Promise.all([shell(), me()]);
+    expect(state.reads).toBe(1);
+  });
+
+  it.each(["refused", "throws"] as const)(
+    "a read that fails (%s): No name yet, and the page still shows",
+    async (read) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.name = "Somchai";
+      state.read = read;
+      expect(await shell()).toContain("No name yet");
+      expect(await me()).toContain("Signed in as No name yet");
+      expect(log).toHaveBeenCalledOnce();
+      expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
+    },
+  );
+
+  it("a read that never answers: the page goes on after a second", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    state.read = "hangs";
+    const page = Promise.all([shell(), me()]);
+    await vi.advanceTimersByTimeAsync(1000);
+    const [sidebar, own] = await page;
+    expect(sidebar).toContain("No name yet");
+    expect(own).toContain("Signed in as No name yet");
   });
 
   it("no shop and no email: a sentence with no gap in it", async () => {

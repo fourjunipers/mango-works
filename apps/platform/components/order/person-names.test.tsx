@@ -92,6 +92,86 @@ describe("History", () => {
   });
 });
 
+describe("History: someone no longer in the team", () => {
+  type Events = React.ComponentProps<typeof HistoryCard>["events"];
+  const at = "2026-12-04T03:00:00Z";
+  const made = (channel: string): Events[number] => ({
+    at,
+    event: "reserve",
+    by: "Ploy",
+    detail: { channel },
+  });
+  const left = "by Someone no longer in the team";
+  /** The last event's words, on an order made through the channel. */
+  const who = (
+    event: string,
+    by: string | null,
+    {
+      detail = {},
+      channel = "walk_in",
+      team = { names: ["Ploy", "Som"], nameless: false },
+      locale = "en",
+    }: {
+      detail?: Record<string, unknown>;
+      channel?: string;
+      team?: React.ComponentProps<typeof HistoryCard>["team"];
+      locale?: "en" | "th";
+    } = {},
+  ) => {
+    const all = text(
+      <HistoryCard
+        events={[made(channel), { at, event, by, detail }]}
+        team={team}
+        currency="THB"
+        timeZone="UTC"
+      />,
+      locale,
+    );
+    // Newest first: what comes before the order's own first event.
+    return all.slice(0, all.lastIndexOf(locale === "en" ? "by " : "โดย "));
+  };
+
+  it("a name nobody in the team has", () => {
+    expect(who("pick_up", "Nok")).toContain(left);
+    expect(who("pick_up", "Nok")).not.toContain("Nok");
+    expect(who("archive", "Nok")).toContain(left);
+    expect(who("payment", "Nok", { detail: { source: "staff" } })).toContain(left);
+    expect(who("pick_up", "Nok", { locale: "th" })).toContain(
+      "โดย ผู้ที่ไม่ได้อยู่ในทีมแล้ว",
+    );
+  });
+
+  it("a name someone in the team has is shown", () => {
+    expect(who("pick_up", "Som")).toContain("by Som ");
+  });
+
+  it("no name: they left when everyone in the team has one, else No name yet", () => {
+    expect(who("pick_up", null)).toContain(left);
+    const nameless = { names: ["Ploy"], nameless: true };
+    expect(who("pick_up", null, { team: nameless })).toContain("by No name yet");
+  });
+
+  it("the system stays the system", () => {
+    for (const event of ["hold_expired", "expire", "archive"])
+      expect(who(event, null)).toContain("by the system");
+    expect(who("cancel", null, { detail: { cancelled_by: "system" } })).toContain(
+      "by the system",
+    );
+  });
+
+  it("the team could not be read: as the read names them", () => {
+    expect(who("pick_up", "Nok", { team: null })).toContain("by Nok");
+    expect(who("pick_up", null, { team: null })).toContain("by No name yet");
+  });
+
+  it("an order made online: its names may be a customer's, so they are left as they are", () => {
+    expect(who("confirm", "Nok", { channel: "marketplace" })).toContain("by Nok");
+    expect(who("confirm", null, { channel: "booking_page" })).toContain(
+      "by No name yet",
+    );
+  });
+});
+
 // "" is a person with no name; null is no person (lib/member-name.ts).
 describe("the header, the cancellation and the payments", () => {
   const page = (order: typeof reservedOrder) =>

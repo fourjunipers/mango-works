@@ -3,7 +3,12 @@
  * neither a name nor an email.
  */
 import { describe, expect, it } from "vitest";
-import { compareMembers, memberName, type NamedMember } from "./member-name";
+import {
+  compareMembers,
+  memberName,
+  teamNames,
+  type NamedMember,
+} from "./member-name";
 
 const member = (
   membership_id: string,
@@ -41,10 +46,29 @@ describe("compareMembers()", () => {
     expect(ids(people)).toEqual(["1", "2", "3", "4", "5"]);
   });
 
+  it("Thai names in Thai order, a leading vowel sorted by its consonant", () => {
+    const thai = ["ขวัญ", "เก่ง", "Zoe", "กานต์"].map((name) =>
+      member(name, name, null),
+    );
+    expect(ids(thai)).toEqual(["Zoe", "กานต์", "เก่ง", "ขวัญ"]);
+  });
+
   it("the same order however the rows arrive, for equal names too", () => {
     expect(ids([...people].reverse())).toEqual(ids(people));
     const twins = [member("b", "Nok", null), member("a", "Nok", null)];
     expect(ids(twins)).toEqual(["a", "b"]);
     expect(ids([...twins].reverse())).toEqual(["a", "b"]);
+  });
+});
+
+describe("teamNames()", () => {
+  it("the names a database read gives, and whether anyone has none", () => {
+    const named = [member("1", " Ploy ", null), member("2", "Som", null)];
+    expect(teamNames(named)).toEqual({ names: ["Ploy", "Som"], nameless: false });
+    // An email is no name there: the order reads never give one.
+    expect(teamNames([...named, member("3", " ", "nok@shop.test")])).toEqual({
+      names: ["Ploy", "Som"],
+      nameless: true,
+    });
   });
 });
