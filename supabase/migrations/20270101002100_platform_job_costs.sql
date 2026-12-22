@@ -298,7 +298,7 @@ create table platform.maintenance_job_costs (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint maintenance_job_costs_an_amount check (
-    num_nonnulls(parts_cost, labour_cost, first_parts_cost, first_labour_cost) > 0),
+    num_nonnulls(parts_cost, labour_cost, first_parts_cost, first_labour_cost) >= 1),
   constraint maintenance_job_costs_job_fkey foreign key (tenant_id, job_id)
     references platform.maintenance_jobs (tenant_id, id) on delete cascade,
   constraint maintenance_job_costs_currency_fkey foreign key (tenant_id, currency)
@@ -306,11 +306,11 @@ create table platform.maintenance_job_costs (
 );
 
 comment on table platform.maintenance_job_costs is
-  'What a maintenance job cost. Apart from the job because fewer people may read it. Nothing writes it until fleet care 5b''s job functions.';
+  'What a maintenance job cost. Apart from the job because fewer people may read it. Both current amounts null means "no cost"; such a row still keeps the shop''s currency locked. Nothing writes it until fleet care 5b''s job functions.';
 comment on column platform.maintenance_job_costs.first_parts_cost is
-  'As sent with the job''s first save, never changed: a repeat of that call is compared with it. Null when that save gave none.';
+  'The amounts sent by the call that made the job. Written once, by open_job() and log_job()';
 comment on column platform.maintenance_job_costs.first_labour_cost is
-  'As sent with the job''s first save, never changed: a repeat of that call is compared with it. Null when that save gave none.';
+  'The amounts sent by the call that made the job. Written once, by open_job() and log_job()';
 
 create index maintenance_job_costs_job on platform.maintenance_job_costs (tenant_id, job_id);
 

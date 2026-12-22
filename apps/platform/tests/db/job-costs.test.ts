@@ -374,6 +374,26 @@ describe("maintenance_job_costs: its own rules, for the database's owner too", (
     ).toBe("0");
   });
 
+  it("its comments say what the first amounts are, and that both amounts null means no cost", () => {
+    expect(
+      sqlValue(
+        `select string_agg(attname || ': ' || col_description(attrelid, attnum), E'\\n' order by attnum) from pg_attribute where attrelid = 'platform.maintenance_job_costs'::regclass and attname like 'first_%';`,
+      ).split("\n"),
+    ).toEqual(
+      ["first_parts_cost", "first_labour_cost"].map(
+        (column) =>
+          `${column}: The amounts sent by the call that made the job. Written once, by open_job() and log_job()`,
+      ),
+    );
+    expect(
+      sqlValue(
+        `select obj_description('platform.maintenance_job_costs'::regclass);`,
+      ),
+    ).toContain(
+      'Both current amounts null means "no cost"; such a row still keeps the shop\'s currency locked.',
+    );
+  });
+
   it("nobody writes it directly: the owner of the shop and the service role are refused (42501)", async () => {
     for (const db of [bangkok.members.owner.db, service]) {
       const row = {
@@ -455,6 +475,17 @@ describe("a job's cost fixes the shop's currency", () => {
         "maintenance_job_costs_currency_fkey",
       );
       expect(isCurrencyLocked(refused.error!)).toBe(true);
+      // Both amounts taken away: the row stays for its first amount, and so
+      // does the lock.
+      asOwner(
+        `delete from platform.maintenance_job_costs where job_id = '${job}';
+         ${costRow(shop, job, { parts_cost: 65_000, first_parts_cost: 65_000 })};
+         update platform.maintenance_job_costs set parts_cost = null where job_id = '${job}';`,
+      );
+      expect(await locked()).toBe(true);
+      expect((await change()).error?.message).toContain(
+        "maintenance_job_costs_currency_fkey",
+      );
       asOwner(
         `delete from platform.maintenance_job_costs where job_id = '${job}';`,
       );
