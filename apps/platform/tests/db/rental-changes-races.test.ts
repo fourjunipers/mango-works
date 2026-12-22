@@ -803,7 +803,12 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
               to: day(3),
               unit: old.units[0],
             },
-            { product: old.id, from: second.start, to: second.end, unit: old.units[1] },
+            {
+              product: old.id,
+              from: second.start,
+              to: second.end,
+              unit: old.units[1],
+            },
           ],
           { charge: 1000 },
         );
