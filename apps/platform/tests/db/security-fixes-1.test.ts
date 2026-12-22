@@ -144,10 +144,9 @@ describe("M2: a block's unit is looked up in the block's own shop only", () => {
     expect(seen(overlapping.error)).toEqual(NOT_THIS_SHOPS_UNIT);
   });
 
-  it("RED the answer names the key to the unit in its CONSTRAINT field", () => {
-    // The booking cores read "unit taken, pick again" from that field alone.
-    const read = sqlValue(`
-      do $$
+  /** A block insert whose refusal is read field by field (psql, a DO block). */
+  const refusalRead = (unitId: string, marker: string) => `
+      do $$ /* ${marker} */
       declare
         v_constraint text;
         v_table text;
@@ -156,7 +155,7 @@ describe("M2: a block's unit is looked up in the block's own shop only", () => {
       begin
         begin
           insert into platform.unit_blocks (tenant_id, unit_id, kind, period)
-          values ('${shop.id}', '${theirSold}', 'downtime',
+          values ('${shop.id}', '${unitId}', 'downtime',
             tstzrange(now() + interval '50 days', now() + interval '51 days'));
         exception when foreign_key_violation then
           get stacked diagnostics v_constraint = constraint_name,
@@ -166,10 +165,37 @@ describe("M2: a block's unit is looked up in the block's own shop only", () => {
         perform set_config('sec1.read',
           concat_ws('|', v_schema, v_table, v_constraint, '[' || v_detail || ']'), false);
       end $$;
-      select current_setting('sec1.read');`)
-      .split("\n")
-      .at(-1);
-    expect(read).toBe("platform|unit_blocks|unit_blocks_tenant_id_unit_id_fkey|[]");
+      select current_setting('sec1.read');`;
+  const GUARDS_OWN = "platform|unit_blocks|unit_blocks_tenant_id_unit_id_fkey|[]";
+
+  it("RED the answer names the key to the unit in its CONSTRAINT field, also for a unit deleted while the insert waited for its lock", async () => {
+    // The booking cores read "unit taken, pick again" from that field alone.
+    const read = sqlValue(refusalRead(theirSold, `sec1 m2 read ${tag}`));
+    expect(read.split("\n").at(-1)).toBe(GUARDS_OWN);
+
+    // The shop's own unit, there when the insert looks it up and gone when
+    // it has the unit's lock: the guard's own answer again, with no detail.
+    const leaving = await vehicle(shop, 1);
+    const gate = await closedGate();
+    const marker = `sec1 m2 leaving ${tag}`;
+    const holder = sqlBackground(`
+      begin;
+      select pg_advisory_xact_lock(x'1a01'::int, hashtext('${leaving.units[0]}'));
+      delete from platform.units where id = '${leaving.units[0]}';
+      ${gate.wait(marker)}
+      commit;`);
+    await holding(marker, holder);
+    const waiting = `sec1 m2 gone ${tag}`;
+    const insert = sqlBackground(refusalRead(leaving.units[0], waiting));
+    try {
+      await seenWaitingForLock(waiting);
+    } finally {
+      await gate.open();
+      expect((await holder).failed).toBe("");
+    }
+    const answered = await insert;
+    expect(answered.failed).toBe("");
+    expect(answered.out.split("\n").at(-1)).toBe(GUARDS_OWN);
   });
 
   it("RED it answers at once while another session holds that unit's lock", async () => {
