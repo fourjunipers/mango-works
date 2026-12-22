@@ -49,6 +49,138 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"cash_close_items": {
+                  Row: {
+                    "amount": number,"bucket": string,"business_date": string,"close_id": string,"expense_id": string | null,"id": string,"late": boolean,"live": boolean,"payment_id": string | null,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"bucket": string,"business_date": string,"close_id": string,"expense_id"?: string | null,"id"?: string,"late": boolean,"live"?: boolean,"payment_id"?: string | null,"tenant_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"bucket"?: string,"business_date"?: string,"close_id"?: string,"expense_id"?: string | null,"id"?: string,"late"?: boolean,"live"?: boolean,"payment_id"?: string | null,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cash_close_items_close_fkey"
+      columns: ["tenant_id","close_id"]
+isOneToOne: false
+      referencedRelation: "cash_closes"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "cash_close_items_expense_fkey"
+      columns: ["tenant_id","expense_id"]
+isOneToOne: false
+      referencedRelation: "cash_expenses"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "cash_close_items_payment_fkey"
+      columns: ["tenant_id","payment_id"]
+isOneToOne: false
+      referencedRelation: "payments"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "cash_close_items_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cash_closes": {
+                  Row: {
+                    "at": string,"business_date": string,"cash_in": number,"cash_paid_out": number,"cash_refunds": number,"cash_removed": number,"cash_removed_before": number,"closed_by": string,"counted_cash": number,"created_at": string,"currency": string,"deposit_cash_in": number,"deposit_cash_out": number,"difference": number,"expected_cash": number,"float_carried": number | null,"id": string,"idempotency_key": string,"location_id": string,"note": string | null,"opening_float": number,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"status": string,"tenant_id": string,"timezone": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at": string,"business_date": string,"cash_in": number,"cash_paid_out": number,"cash_refunds": number,"cash_removed"?: number,"cash_removed_before"?: number,"closed_by": string,"counted_cash": number,"created_at"?: string,"currency": string,"deposit_cash_in": number,"deposit_cash_out": number,"difference": number,"expected_cash": number,"float_carried"?: number | null,"id"?: string,"idempotency_key": string,"location_id": string,"note"?: string | null,"opening_float": number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"status"?: string,"tenant_id": string,"timezone": string
+                  }
+                  Update: {
+                    "at"?: string,"business_date"?: string,"cash_in"?: number,"cash_paid_out"?: number,"cash_refunds"?: number,"cash_removed"?: number,"cash_removed_before"?: number,"closed_by"?: string,"counted_cash"?: number,"created_at"?: string,"currency"?: string,"deposit_cash_in"?: number,"deposit_cash_out"?: number,"difference"?: number,"expected_cash"?: number,"float_carried"?: number | null,"id"?: string,"idempotency_key"?: string,"location_id"?: string,"note"?: string | null,"opening_float"?: number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"status"?: string,"tenant_id"?: string,"timezone"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cash_closes_closed_by_fkey"
+      columns: ["closed_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_closes_currency_fkey"
+      columns: ["tenant_id","currency"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id","currency"]
+    },{
+      foreignKeyName: "cash_closes_location_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "cash_closes_reopened_by_fkey"
+      columns: ["reopened_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_closes_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cash_expenses": {
+                  Row: {
+                    "amount": number,"at": string,"business_date": string,"category": string,"created_at": string,"currency": string,"description": string,"id": string,"idempotency_key": string,"location_id": string,"paid_by": string,"recorded_by": string,"tenant_id": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"at": string,"business_date": string,"category": string,"created_at"?: string,"currency": string,"description": string,"id"?: string,"idempotency_key": string,"location_id": string,"paid_by": string,"recorded_by": string,"tenant_id": string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"at"?: string,"business_date"?: string,"category"?: string,"created_at"?: string,"currency"?: string,"description"?: string,"id"?: string,"idempotency_key"?: string,"location_id"?: string,"paid_by"?: string,"recorded_by"?: string,"tenant_id"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cash_expenses_currency_fkey"
+      columns: ["tenant_id","currency"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id","currency"]
+    },{
+      foreignKeyName: "cash_expenses_location_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "cash_expenses_paid_by_fkey"
+      columns: ["paid_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_expenses_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_expenses_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_expenses_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"coupon_products": {
                   Row: {
                     "coupon_id": string,"product_id": string,"tenant_id": string
@@ -1584,6 +1716,9 @@ isOneToOne: false
 "queue_renewal_notifications":
 { Args: { "p_now"?: string }; Returns: number
                            },
+"record_cash_expense":
+{ Args: { "p_expense": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "record_chargeback":
 { Args: { "p_chargeback": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -1732,6 +1867,9 @@ isOneToOne: false
                            },
 "update_unit_problem":
 { Args: { "p_expected_back"?: string,"p_happened_on": string,"p_notes"?: string,"p_unit_id": string }; Returns: Json
+                           },
+"void_cash_expense":
+{ Args: { "p_expense_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
                            },
 "write_off_credit":
 { Args: { "p_note"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json

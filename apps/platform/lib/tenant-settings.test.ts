@@ -122,6 +122,8 @@ describe('isCurrencyLocked: what the Settings action reads as "the currency is f
     }
     expect(CURRENCY_KEYS).toContain("payments_currency_fkey");
     expect(CURRENCY_KEYS).toContain("orders_currency_fkey");
+    expect(CURRENCY_KEYS).toContain("cash_closes_currency_fkey");
+    expect(CURRENCY_KEYS).toContain("cash_expenses_currency_fkey");
   });
 
   it("not any constraint that merely ends in _currency_fkey, and not another kind of error", () => {
