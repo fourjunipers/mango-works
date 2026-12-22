@@ -328,7 +328,7 @@ export function CustomerForm({
         </Button>
         <Link
           href={customer ? `/${slug}/customers/${customer.id}` : `/${slug}/customers`}
-          className={buttonVariants({ variant: "outline", className: "h-11 px-4" })}
+          className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}
         >
           {t("form.cancel")}
         </Link>
