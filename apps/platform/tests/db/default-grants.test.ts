@@ -1209,7 +1209,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     ]);
   });
 
-  it("the six staff permissions and the time step are read as the shop's row is, and written by no signed-in person directly", () => {
+  it("the seven staff permissions and the time step are read as the shop's row is, and written by no signed-in person directly", () => {
     const rows = lines(`
       select a.attname || ' '
         || has_column_privilege('anon', a.attrelid, a.attnum, 'select') || ' '
@@ -1226,6 +1226,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "staff_can_edit_return_time false true false",
       "staff_can_refund false true false",
       "staff_can_revert false true false",
+      "staff_can_see_job_costs false true false",
       "staff_can_waive_late_charge false true false",
       "staff_can_write_off_credit false true false",
       "time_step_minutes false true false",
@@ -1641,6 +1642,66 @@ describe("fleet care 4: tasks, schedules, jobs (20270101001200)", () => {
       `platform_private.service_schedules_guard false false false false | true v ${config}`,
       `platform_private.service_tasks_guard false false false false | true v ${config}`,
       `platform_private.tenants_add_service_tasks false false false false | true v ${config}`,
+    ]);
+  });
+});
+
+describe("fleet care 5a: job costs, renewals and the reminder queue (20270101002100)", () => {
+  it("maintenance_job_costs: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; one policy, through job_cost_tenant_ids()", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.maintenance_job_costs', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' rls ' || c.relrowsecurity
+        from pg_class c where c.oid = 'platform.maintenance_job_costs'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.maintenance_job_costs'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false rls true",
+      "Those who may see job costs read them | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.job_cost_tenant_ids() AS job_cost_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("its functions: who may call each, whose rights it runs with, its search path and lock timeout", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'update_renewal', 'save_staff_permissions'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'job_cost_tenant_ids', 'maintenance_job_costs_guard', 'renewal_message_key',
+           'unit_renewals_cancel_messages', 'queue_renewal_notifications', 'staff_may'))
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.save_staff_permissions false true false false | true v ${config}`,
+      // As its caller: the renewals' own policies apply.
+      `platform.update_renewal false true false false | false v ${config}`,
+      // The policy calls it as the member reading.
+      `platform_private.job_cost_tenant_ids false true false false | true s ${config}`,
+      `platform_private.maintenance_job_costs_guard false false false false | true v ${config}`,
+      // From cron: no lock timeout, as before.
+      'platform_private.queue_renewal_notifications false false true false | true v search_path=""',
+      `platform_private.renewal_message_key false false false false | false s ${config}`,
+      'platform_private.staff_may false true false false | true s search_path=""',
+      `platform_private.unit_renewals_cancel_messages false false false false | true v ${config}`,
     ]);
   });
 });

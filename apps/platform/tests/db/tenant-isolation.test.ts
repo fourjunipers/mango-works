@@ -518,6 +518,11 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (lastDone.error) throw new Error(lastDone.error.message);
   const careJob = lastDone.data as { ok: boolean; job_id: string };
   if (!careJob.ok) throw new Error(JSON.stringify(careJob));
+  // Fleet care 5a: the job's costs, as the database's owner (nobody is
+  // granted a write; 5b's job functions will write them).
+  sqlValue(`
+    insert into platform.maintenance_job_costs (job_id, tenant_id, currency, parts_cost)
+    values ('${careJob.job_id}', '${tenant.id}', '${tenant.currency}', 65000);`);
   // audit_events: written by the triggers on the rows above.
   return {
     ...tenant,
@@ -679,6 +684,12 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     job_id: t.careJobId,
     unit_id: t.unitId,
     task_id: t.brakesTaskId,
+  }),
+  maintenance_job_costs: (t) => ({
+    job_id: t.careJobId,
+    tenant_id: t.id,
+    currency: t.currency,
+    parts_cost: 1,
   }),
   // The fixture row is the first reading the unit's insert wrote.
   odometer_readings: (t) => ({
@@ -870,6 +881,7 @@ const changes: Record<string, Row> = {
   service_schedules: { every_km: 1 },
   maintenance_jobs: { notes: "Hijacked" },
   maintenance_job_tasks: { note: "Hijacked" },
+  maintenance_job_costs: { parts_cost: 1 },
   stock_movements: { note: "Hijacked" },
   product_listings: { lead_time_hours: 99 },
   reservations: { state: "cancelled" },
@@ -953,6 +965,7 @@ describe("every tenant table", () => {
       "location_closures",
       "location_hours",
       "locations",
+      "maintenance_job_costs",
       "maintenance_job_tasks",
       "maintenance_jobs",
       "memberships",
@@ -1260,7 +1273,7 @@ describe("a row can't point at another tenant's parent (service role, so this is
     await serviceClient().from("units").delete().eq("id", unit!.id);
   });
 
-  it("fleet care: schedule → task, product and vehicle; job → vehicle; job task → job and task; reading → job (as the database's owner: nobody is granted a write there)", () => {
+  it("fleet care: schedule → task, product and vehicle; job → vehicle; job task → job and task; job cost → job; reading → job (as the database's owner: nobody is granted a write there)", () => {
     const starts = "'2026-01-01T03:00:00Z'";
     for (const [statement, key] of [
       [
@@ -1291,6 +1304,12 @@ describe("a row can't point at another tenant's parent (service role, so this is
         `insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id)
          values ('${a.id}', '${a.careJobId}', '${a.unitId}', '${b.brakesTaskId}')`,
         "maintenance_job_tasks_task_fkey",
+      ],
+      [
+        `insert into platform.maintenance_job_costs (job_id, tenant_id, currency, parts_cost)
+         select j.id, '${a.id}', '${a.currency}', 1 from platform.maintenance_jobs j
+         where j.id = '${b.careJobId}'`,
+        "maintenance_job_costs_job_fkey",
       ],
       [
         `insert into platform.odometer_readings (tenant_id, unit_id, km, source, at, job_id)

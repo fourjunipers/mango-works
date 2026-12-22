@@ -1013,7 +1013,7 @@ describe("the shop's two default warnings: the table's own rules, under the func
   });
 });
 
-describe("each of the four tables goes with its shop", () => {
+describe("each of the five tables goes with its shop", () => {
   it("each has its own key to the shop, and the key deletes with it", () => {
     expect(
       sqlValue(`
@@ -1023,9 +1023,12 @@ describe("each of the four tables goes with its shop", () => {
         where c.contype = 'f' and c.confrelid = 'platform.tenants'::regclass
           and c.conrelid in (
             'platform.service_tasks'::regclass, 'platform.service_schedules'::regclass,
-            'platform.maintenance_jobs'::regclass, 'platform.maintenance_job_tasks'::regclass);`),
+            'platform.maintenance_jobs'::regclass, 'platform.maintenance_job_tasks'::regclass,
+            'platform.maintenance_job_costs'::regclass)
+          and c.conname not like '%_currency_fkey';`),
     ).toBe(
-      "platform.maintenance_job_tasks maintenance_job_tasks_tenant_id_fkey c, " +
+      "platform.maintenance_job_costs maintenance_job_costs_tenant_id_fkey c, " +
+        "platform.maintenance_job_tasks maintenance_job_tasks_tenant_id_fkey c, " +
         "platform.maintenance_jobs maintenance_jobs_tenant_id_fkey c, " +
         "platform.service_schedules service_schedules_tenant_id_fkey c, " +
         "platform.service_tasks service_tasks_tenant_id_fkey c",
@@ -1059,7 +1062,7 @@ describe("the migration's own locks", () => {
 });
 
 describe("what this migration leaves as it was (pins that can't be red)", () => {
-  it("the odometer's writer, its two callers, the guards, and the functions fleet care 5 will re-create", () => {
+  it("the odometer's writer, its two callers, the guards, and the functions fleet care 5 re-creates (5a's two as 5a left them)", () => {
     const rows = sqlValue(`
       select string_agg(p.oid::regprocedure || ' ' || md5(p.prosrc), E'\\n' order by p.oid::regprocedure::text)
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -1077,9 +1080,9 @@ describe("what this migration leaves as it was (pins that can't be red)", () => 
       "platform.pick_up(uuid,uuid,jsonb) 95f4e991528d19bdcfbf4bf00d439853",
       "platform.pickup_blockers(uuid,uuid,uuid[]) 2ce2bb0a41e18bff35033c136bcf3b82",
       "platform.record_odometer(uuid,uuid,numeric,timestamp with time zone,boolean,text) c4126d506550b5069bf0a98423af9301",
-      "platform.save_staff_permissions(uuid,jsonb) c01abcb1cc76297c17fb6f25bc643309",
+      "platform.save_staff_permissions(uuid,jsonb) b5d9ef7c32881910c18748a3a92f43e0",
       "platform_private.odometer_readings_guard() 7f16fd7c5942c950315a1f80809531ac",
-      "platform_private.staff_may(uuid,text) 1c9cbe0e31dfb615ba30cdccddef3af2",
+      "platform_private.staff_may(uuid,text) f3b0efe50d6f20f0c94b75e13bad4f8e",
       "platform_private.units_first_reading() 760df2ced41960607e7932c780aafe91",
       "platform_private.units_guard() 8006a8b85822834ffacd04d2d6930800",
       "platform_private.write_odometer(uuid,uuid,numeric,text,timestamp with time zone,uuid,uuid,boolean,text) c3593640775d4468e17a062776ac3494",

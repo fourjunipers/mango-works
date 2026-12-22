@@ -86,6 +86,11 @@ const REVIEWED: Record<string, string> = {
     "The shop's task rows for no key update, all of them, in id order, then its writes. Root CLAUDE.md, the care writers.",
   "platform.save_service_schedule":
     "The product's or the vehicle's row for key share, then that target's schedule rows for no key update in task-id order. Root CLAUDE.md, the care writers.",
+  // ---- Fleet care 5a (20270101002100): the renewals.
+  "platform_private.unit_renewals_cancel_messages":
+    "After a renewal is changed or deleted, its row held by the statement: that renewal's queued outbox rows for update, in id order. The sender takes outbox rows only, skip locked, and holds nothing else. Root CLAUDE.md, the renewals.",
+  "platform_private.queue_renewal_notifications":
+    "The renewals it has a message for, for share, each after its shop's row for key share, all skip locked (never waits), then outbox rows in key order. Root CLAUDE.md, the renewals.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
   "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement, only after the unit is found in the block's own shop; a unit that is not there is refused with no lock (security fixes 1).`,
   "platform_private.units_busy_on_delete":
