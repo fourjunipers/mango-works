@@ -49,7 +49,8 @@
     "locations": "Locations",
     "products": "Products",
     "price-check": "Price check",
-    "calendar": "Calendar"
+    "calendar": "Calendar",
+    "cash": "Cash"
   },
   "Roles": {
     "owner": "Owner",
@@ -2878,6 +2879,201 @@
       "intro": "Follow this link to sign in to Mango Works. It works once, for a few minutes:",
       "button": "Sign in",
       "ignore": "If you did not ask for this, you can ignore this email."
+    }
+  },
+  "Cash": {
+    "title": "Cash drawer",
+    "intro": "What should be in the drawer, and the daily close.",
+    "place": "Location",
+    "show": "Show",
+    "unavailableTitle": "Not available yet",
+    "unavailable": "The cash close is not available yet. It arrives with the next update of this shop's data.",
+    "failed": "The cash figures could not be read. Refresh the page to try again.",
+    "status": {
+      "open": "Not closed yet today",
+      "closed": "Closed {time} by {who}: {difference}",
+      "yesterday": "Yesterday was not closed. The next close covers it."
+    },
+    "difference": {
+      "short": "{amount} short",
+      "over": "{amount} over",
+      "exact": "No difference"
+    },
+    "drawerNow": "Should be in the drawer now",
+    "noFloat": "Not known before the first close: type the float when you close the day.",
+    "sinceClose": "Since the last close",
+    "afterClose": "After today's close",
+    "afterCloseHelp": "Counted by the next close.",
+    "lines": {
+      "float": "Opening float",
+      "cash_in": "Cash received",
+      "cash_refunds": "Cash refunds",
+      "cash_paid_out": "Cash paid out",
+      "cash_collected": "Cash collected",
+      "deposits": "Deposits (not takings)",
+      "deposit_cash_in": "Cash deposits taken",
+      "deposit_cash_out": "Cash deposits given back",
+      "removed_before": "Already taken out at closing",
+      "expected": "Expected in the drawer",
+      "counted": "Counted",
+      "removed": "Taken out at closing",
+      "nextFloat": "Left as the next float"
+    },
+    "showRows": "{count, plural, one {# entry} other {# entries}}",
+    "groups": {
+      "today": "Today",
+      "afterClose": "After today's close",
+      "notClosed": "{day}, not closed",
+      "late": "{day}, recorded after its close"
+    },
+    "alsoCounts": "The next close also counts:",
+    "ahead": "Dated tomorrow, not in today's close",
+    "otherTakings": "Not in the drawer: today's other takings",
+    "received": "Received",
+    "refunded": "Refunded",
+    "row": {
+      "order": "Order #{number}",
+      "takenBy": "Taken by {who}",
+      "paidBy": "Paid by {who}",
+      "recordedBy": "recorded by {who}"
+    },
+    "formerMember": "Someone no longer in the team",
+    "voided": {
+      "title": "Voided today (counted in nothing)",
+      "by": "Voided {time} by {who}: {reason}"
+    },
+    "actions": {
+      "expense": "Cash paid out",
+      "collect": "Collect cash",
+      "close": "Close the day",
+      "reopen": "Reopen today's close",
+      "void": "Void",
+      "past": "Past closes"
+    },
+    "reopenAsk": "Something wrong with today's close? Ask the owner or a manager to reopen it.",
+    "form": {
+      "amount": "Amount",
+      "category": "What for",
+      "description": "What was bought or paid",
+      "paidBy": "Paid by",
+      "collectedBy": "Who took the cash",
+      "choose": "Choose a person",
+      "me": "{name} (you)",
+      "collectNote": "Note (optional)",
+      "collectNoteHelp": "Someone outside the team took it? Name them here.",
+      "dated": "It is dated now.",
+      "record": "Record",
+      "working": "Saving…",
+      "voidReason": "Why is it voided?",
+      "voidTitle": "Void {amount}?",
+      "voidHelp": "Recorded by mistake, or all the cash was put back: void it. Only a part was put back: void it and record the smaller amount.",
+      "voidConfirm": "Void it",
+      "reopenReason": "Why is it reopened?",
+      "reopenHelp": "The close is kept and marked reopened. Its cash is counted again when you close the day again.",
+      "reopenConfirm": "Reopen"
+    },
+    "category": {
+      "fuel": "Fuel",
+      "parts": "Parts",
+      "supplies": "Supplies",
+      "repair": "Repair",
+      "delivery": "Delivery",
+      "other": "Other"
+    },
+    "hint": {
+      "over": "More than the {amount} expected in the drawer.",
+      "closedAsk": "Was it already entered as taken out at closing? Then don't record it.",
+      "closedReopen": "Taken before the count? Reopen today's close first.",
+      "closedStaff": "Taken before the count? Ask the owner or a manager to reopen today's close.",
+      "closedConfirm": "Not entered yet: record it",
+      "dayPassed": "Taken before the close of {day} and never recorded? That close can't be reopened any more: record it now and explain it in the next close's note.",
+      "takenOut": "{amount} of collected cash is already recorded. Is this the same money? Then leave this empty.",
+      "takenOutConfirm": "Not the same money: close the day"
+    },
+    "close": {
+      "title": "Close {day}",
+      "back": "Cash drawer",
+      "firstFloat": "First close: type the cash the drawer started the day with.",
+      "floatLeft": "Left at the last close, {day}.",
+      "floatReopened": "The float of the close that was reopened.",
+      "floatLess": "{amount} less than was left on {day}.",
+      "floatMore": "{amount} more than was left on {day}.",
+      "countHelp": "Count all the cash in the drawer, before you take any out.",
+      "count": "Cash counted in the drawer",
+      "before": "Already taken out",
+      "beforeHelp": "Taken out at the close that was reopened. Put back? Lower it and say so in the note.",
+      "takenNow": "Taken out now (optional)",
+      "takenNowHelp": "To the bank or the owner, after the count. Don't enter collected cash again.",
+      "countedAll": "Counted, with what was already taken out",
+      "note": "Note",
+      "noteOptional": "Note (optional)",
+      "noteHelp": "Say what may explain it.",
+      "submit": "Close the day",
+      "before_figure": "Before",
+      "now_figure": "Now",
+      "typeCount": "Type the count to see the difference.",
+      "alreadyClosed": "Today is already closed."
+    },
+    "problem": {
+      "required": "Type an amount; 0 is fine.",
+      "invalid": "Type an amount like {example}.",
+      "aboveZero": "Type an amount above 0.",
+      "beforeTooMuch": "Not more than the {amount} that was taken out. More taken out now goes in \"Taken out now\".",
+      "takenTooMuch": "Not more than was counted in the drawer.",
+      "note": "A note is needed.",
+      "text": "Fill this in.",
+      "person": "Choose who took it."
+    },
+    "done": {
+      "recorded": "Recorded.",
+      "repeat": "Already recorded at {time}. It was not recorded twice.",
+      "repeatVoided": "Already recorded at {time}, and voided since. If the cash did leave the drawer, record it again.",
+      "voided": "Voided.",
+      "reopened": "Reopened. Close the day again when you have counted."
+    },
+    "refusal": {
+      "try_again": "Please try again. Nothing was saved, and what you typed is still here.",
+      "no_answer": "No answer came back. Try again: it is never saved twice.",
+      "failed": "Something went wrong and nothing was saved. Try again.",
+      "unavailable": "Not available yet.",
+      "not_allowed": "Your role can't do this.",
+      "invalid_request": "Something typed was not accepted. Check the form.",
+      "key_reused": "An earlier try from this form was saved with other details. Go back and look at the list before you record anything more.",
+      "not_found": "It is not there any more. Go back and refresh.",
+      "invalid_payer": "That person is no longer in the team. Choose someone else.",
+      "invalid_collector": "That person is no longer in the team. Choose someone else.",
+      "reason_needed": "Say why.",
+      "already_voided": "It was voided already.",
+      "expense_closed": "A close has counted it, so it can't be voided. If it was today's close, reopen that first.",
+      "collection_closed": "A close has counted it, so it can't be voided. If it was today's close, reopen that first.",
+      "closed_since": "The day was closed while this form was open. Nothing was saved. Read the question above, then record it if it still applies.",
+      "figures_changed": "The cash moved while you were counting. Nothing was saved. Look at the new figures, then close again.",
+      "note_needed": "A note is needed. Nothing was saved.",
+      "date_changed": "It is past midnight: this close is now for {day}. Nothing was saved. Check it, then close again.",
+      "already_closed": "The day was already closed. Nothing was saved.",
+      "alreadyClosedBy": "Closed at {time} by {who}. Nothing was saved.",
+      "earlier_than_last_close": "A later day is closed already, so this day can't be closed.",
+      "already_reopened": "It was reopened already.",
+      "not_today": "Only today's close can be reopened. Explain it in the next close's note.",
+      "not_latest": "A later close started from this one, so it can't be reopened."
+    },
+    "past": {
+      "title": "Past closes",
+      "none": "No day has been closed yet.",
+      "older": "Older",
+      "newest": "Newest",
+      "by": "Closed {time} by {who}",
+      "reopened": "Reopened",
+      "reopenedBy": "Reopened {time} by {who}: {reason}",
+      "counts": "What it counted",
+      "nothing": "No cash moved.",
+      "late": "recorded after its close",
+      "note": "Note",
+      "detailTitle": "Close of {day}"
+    },
+    "card": {
+      "title": "Cash drawer",
+      "open": "Open the cash page"
     }
   }
 }
