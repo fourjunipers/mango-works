@@ -262,6 +262,25 @@ describe("the shape", () => {
         await update(shop.members.owner.db, shop.id, { ...VALID, id }),
       ).toBe("P0001 renewal_not_found");
     expect(rowOf(theirs)).toBe(before);
+    // Also for someone who is an owner of both, asking through the wrong one.
+    const both = shop.members.owner;
+    sql(
+      `insert into platform.memberships (tenant_id, user_id, role) values ('${newYork.id}', '${both.id}', 'manager');`,
+    );
+    try {
+      expect(
+        (await both.db.from("unit_renewals").select("id").eq("id", theirs))
+          .data,
+      ).toHaveLength(1);
+      expect(await update(both.db, shop.id, { ...VALID, id: theirs })).toBe(
+        "P0001 renewal_not_found",
+      );
+    } finally {
+      sql(
+        `delete from platform.memberships where tenant_id = '${newYork.id}' and user_id = '${both.id}';`,
+      );
+    }
+    expect(rowOf(theirs)).toBe(before);
   });
 });
 

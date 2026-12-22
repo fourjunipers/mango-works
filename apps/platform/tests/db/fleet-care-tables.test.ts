@@ -252,7 +252,10 @@ describe("service_tasks: its own rules, for the database's owner too", () => {
   });
 });
 
-describe("nobody writes the four tables directly", () => {
+/** The four, and a job's costs (fleet care 5a), whose readers are fewer. */
+const WRITTEN_BY_FUNCTIONS = [...TABLES, "maintenance_job_costs"] as const;
+
+describe("nobody writes the five tables directly", () => {
   let unit: string;
 
   beforeAll(async () => {
@@ -266,7 +269,7 @@ describe("nobody writes the four tables directly", () => {
     await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 100));
   });
 
-  const payloads = (): Record<(typeof TABLES)[number], object> => ({
+  const payloads = (): Record<(typeof WRITTEN_BY_FUNCTIONS)[number], object> => ({
     service_tasks: { tenant_id: shop.id, name: "Forged", position: 9 },
     service_schedules: {
       tenant_id: shop.id,
@@ -282,9 +285,15 @@ describe("nobody writes the four tables directly", () => {
       unit_id: unit,
       task_id: tasks.belt,
     },
+    maintenance_job_costs: {
+      tenant_id: shop.id,
+      job_id: NO_SUCH,
+      currency: shop.currency,
+      parts_cost: 1,
+    },
   });
 
-  it.each(TABLES)(
+  it.each(WRITTEN_BY_FUNCTIONS)(
     "%s: an owner's insert, update and delete are refused (42501), and so are the service role's",
     async (table) => {
       const before = careCounts(shop.id);
@@ -907,7 +916,7 @@ describe("the odometer log refuses delete and truncate", () => {
     ).toBe("P0001 odometer_readings_append_only");
   });
 
-  it("deleting a vehicle still takes all its readings: typed, corrected and a job's, with its job, task rows and schedule rows", async () => {
+  it("deleting a vehicle still takes all its readings: typed, corrected and a job's, with its job, the job's cost, task rows and schedule rows", async () => {
     const gone = await addUnit(shop, modelId, { current_odometer_km: 500 });
     await reading(shop.id, gone, 900);
     await reading(shop.id, gone, 800, { confirm: true });
@@ -922,6 +931,8 @@ describe("the odometer log refuses delete and truncate", () => {
     asOwner(`
       insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id)
       values ('${shop.id}', '${job}', '${gone}', '${tasks.belt}');
+      insert into platform.maintenance_job_costs (tenant_id, job_id, currency, parts_cost)
+      values ('${shop.id}', '${job}', '${shop.currency}', 65000);
       begin;
       select set_config('request.jwt.claims', '{"role":"service_role"}', true);
       select platform_private.write_odometer(
@@ -933,8 +944,9 @@ describe("the odometer log refuses delete and truncate", () => {
           || ' readings, ' || (select count(*) from platform.maintenance_jobs where unit_id = '${gone}')
           || ' jobs, ' || (select count(*) from platform.maintenance_job_tasks where unit_id = '${gone}')
           || ' job tasks, ' || (select count(*) from platform.service_schedules where unit_id = '${gone}')
-          || ' schedules';`);
-    expect(left()).toBe("4 readings, 2 jobs, 2 job tasks, 1 schedules");
+          || ' schedules, ' || (select count(*) from platform.maintenance_job_costs where job_id = '${job}')
+          || ' costs';`);
+    expect(left()).toBe("4 readings, 2 jobs, 2 job tasks, 1 schedules, 1 costs");
     const { data, error } = await shop.members.owner.db
       .from("units")
       .delete()
@@ -942,10 +954,10 @@ describe("the odometer log refuses delete and truncate", () => {
       .select("id");
     expect(error).toBeNull();
     expect(data).toHaveLength(1);
-    expect(left()).toBe("0 readings, 0 jobs, 0 job tasks, 0 schedules");
+    expect(left()).toBe("0 readings, 0 jobs, 0 job tasks, 0 schedules, 0 costs");
   });
 
-  it("deleting a shop takes everything: its tasks, schedules, jobs, task rows and readings", async () => {
+  it("deleting a shop takes everything: its tasks, schedules, jobs, costs, task rows and readings", async () => {
     const leaving = await createTenant("care-tables-gone");
     const model = await addModel(leaving);
     const vehicle = await addUnit(leaving, model, { current_odometer_km: 500 });
@@ -982,7 +994,15 @@ describe("the odometer log refuses delete and truncate", () => {
         '${leaving.id}', '${vehicle}', 950, 'service', null,
         (select id from platform.maintenance_jobs where unit_id = '${vehicle}' and not is_history),
         null, false, null);
+      insert into platform.maintenance_job_costs (tenant_id, job_id, currency, labour_cost)
+      select tenant_id, id, '${leaving.currency}', 20000 from platform.maintenance_jobs
+      where unit_id = '${vehicle}' and not is_history;
       commit;`);
+    const costs = () =>
+      sqlValue(
+        `select count(*) from platform.maintenance_job_costs where tenant_id = '${leaving.id}';`,
+      );
+    expect(costs()).toBe("1");
     expect(careCounts(leaving.id)).toBe(
       "8 tasks, 1 schedules, 2 jobs, 2 job tasks, 3 readings",
     );
@@ -990,6 +1010,7 @@ describe("the odometer log refuses delete and truncate", () => {
     expect(careCounts(leaving.id)).toBe(
       "0 tasks, 0 schedules, 0 jobs, 0 job tasks, 0 readings",
     );
+    expect(costs()).toBe("0");
   });
 });
 
