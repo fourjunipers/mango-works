@@ -1249,7 +1249,7 @@ describe("every row once (P10)", () => {
   };
 
   it.each([11, 22, 33])(
-    "ten days of payments, refunds, deposits and expenses with closes, skipped days, late rows and reopens (seed %i): bucket by bucket, live items plus uncounted rows are every movement since the start; after a last close each is in exactly one",
+    "ten days of payments, refunds, deposits and expenses with closes, skipped days, late rows and reopens (seed %i): bucket by bucket, live items plus uncounted rows are every movement since the start, each close's five figures are its items', the preview's are the uncounted rows'; after a last close each is in exactly one",
     async (seed) => {
       const random = seeded(seed);
       const upTo = (n: number) => 1 + Math.floor(random() * n);
@@ -1295,11 +1295,33 @@ describe("every row once (P10)", () => {
                       select 1 from live i where m.id in (i.payment_id, i.expense_id))) y group by 1) x),
                 'uncounted', (select count(*) from moves m where not exists (
                   select 1 from live i where m.id in (i.payment_id, i.expense_id))),
+                -- What the drawer figures of the uncounted rows must be.
+                'left', (select jsonb_build_object(
+                    'cash_in', coalesce(sum(m.amount) filter (where m.bucket = 'cash_in'), 0),
+                    'cash_refunds', coalesce(-sum(m.amount) filter (where m.bucket = 'cash_refunds'), 0),
+                    'cash_paid_out', coalesce(-sum(m.amount) filter (where m.bucket = 'cash_paid_out'), 0),
+                    'deposit_cash_in', coalesce(sum(m.amount) filter (where m.bucket = 'deposit_cash_in'), 0),
+                    'deposit_cash_out', coalesce(-sum(m.amount) filter (where m.bucket = 'deposit_cash_out'), 0))
+                  from moves m where not exists (
+                    select 1 from live i where m.id in (i.payment_id, i.expense_id))),
+                -- Closes, reopened ones too, whose five figures are not their items'.
+                'unlike', (select count(*) from platform.cash_closes c
+                  where c.tenant_id = '${shop.id}' and c.location_id = '${shop.locationId}'
+                    and array[c.cash_in, -c.cash_refunds, -c.cash_paid_out, c.deposit_cash_in, -c.deposit_cash_out]
+                      is distinct from (
+                        select array[coalesce(sum(i.amount) filter (where i.bucket = 'cash_in'), 0)::bigint,
+                          coalesce(sum(i.amount) filter (where i.bucket = 'cash_refunds'), 0)::bigint,
+                          coalesce(sum(i.amount) filter (where i.bucket = 'cash_paid_out'), 0)::bigint,
+                          coalesce(sum(i.amount) filter (where i.bucket = 'deposit_cash_in'), 0)::bigint,
+                          coalesce(sum(i.amount) filter (where i.bucket = 'deposit_cash_out'), 0)::bigint]
+                        from platform.cash_close_items i where i.close_id = c.id)),
                 'twice', (select count(*) from (select 1 from live group by coalesce(payment_id, expense_id) having count(*) > 1) x));`),
           ) as {
             all: unknown;
             split: unknown;
             uncounted: number;
+            left: Record<string, number>;
+            unlike: number;
             twice: number;
           };
         for (let d = 4; d <= 13; d++) {
@@ -1339,10 +1361,18 @@ describe("every row once (P10)", () => {
           const now = await sums();
           expect(now.split, `day ${d}`).toEqual(now.all);
           expect(now.twice).toBe(0);
+          expect(now.unlike, `day ${d}`).toBe(0);
+          expect((await day.preview()).figures, `day ${d}`).toMatchObject(
+            now.left,
+          );
         }
         await day.clock(jan(14, "20:00"));
         await closeDay();
-        expect(await sums()).toMatchObject({ uncounted: 0, twice: 0 });
+        expect(await sums()).toMatchObject({
+          uncounted: 0,
+          unlike: 0,
+          twice: 0,
+        });
       });
     },
     60_000,
