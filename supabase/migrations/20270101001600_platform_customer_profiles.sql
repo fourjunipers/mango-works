@@ -6,7 +6,7 @@
 --  2. What this migration expects to find (md5 of the two bodies it re-creates).
 --  3. platform_private.phone_digits() and customer_tags_valid().
 --  4. The new columns of platform.customers and their checks.
---  5. Three indexes.
+--  5. Two indexes.
 --  6. customers_guard: a merged or anonymised row can't be changed.
 --  7. customers_audit(), re-created: a local address is a contact too.
 --  8. save_customer(), re-created: local_address, tags; merged and
@@ -29,7 +29,12 @@
 -- and platform.users in share row exclusive mode (the three new keys to it),
 -- both at the top, so the migration either has them at once or fails with
 -- nothing changed. The new columns need no rewrite (constant defaults); the
--- three indexes are built under the same lock (a shop's customers are few).
+-- two indexes are built under the same lock (a shop's customers are few).
+--
+-- A phone is read by the search and the duplicate hint with save_customer()'s
+-- own two rules: a leading 00 is the international prefix, and a bracketed
+-- zero after a country code ("+66 (0)81 ...") is dropped. Known limit: a
+-- stored number with an extension is not found by its international form.
 
 -- 1. lock_timeout and the locks ---------------------------------------------------------------
 do $$
@@ -78,12 +83,6 @@ where p.oid in (
 -- A phone's digits and nothing else: what the search and the duplicate hint
 -- compare. Empty when the phone holds no digit ("ask LINE").
 --
--- ITS BODY MAY NEVER CHANGE WITHOUT REBUILDING ITS INDEX
--- (customers_phone_digits_idx, below): the index stores what this body
--- answered when each row was written, and Postgres does not notice a new
--- body. A migration that changes it must `reindex index
--- platform.customers_phone_digits_idx` in the same transaction.
---
 -- Digits are named ([^0-9]), never asked of a class: a class answers by the
 -- database's locale provider (packages/db/baseline/posix-classes.mts).
 create function platform_private.phone_digits(p_phone text)
@@ -96,15 +95,10 @@ as $function$
   select nullif(regexp_replace(p_phone, '[^0-9]', '', 'g'), '');
 $function$;
 
-comment on function platform_private.phone_digits(text) is
-  'Its body may never change without rebuilding platform.customers_phone_digits_idx in the same migration.';
-
--- Whoever writes a customers row evaluates the index's expression, and
--- Postgres asks that role for EXECUTE: the functions run as their owner, and
--- the server writes the table directly (scripts, tests).
+-- Only this migration's own functions call it, and they run as their owner:
+-- nobody else needs EXECUTE.
 revoke all on function platform_private.phone_digits(text)
   from public, anon, authenticated, service_role;
-grant execute on function platform_private.phone_digits(text) to service_role;
 
 -- A customer's tags as the table takes them: one plain list of at most 20,
 -- each 1 to 40 characters with no space at either end, none twice. Its body
@@ -125,6 +119,9 @@ as $function$
     and (select count(distinct t.tag) from unnest(p_tags) t(tag)) = cardinality(p_tags);
 $function$;
 
+-- Whoever writes a customers row evaluates the check, and Postgres asks that
+-- role for EXECUTE: the functions run as their owner, and the server writes
+-- the table directly (scripts, tests).
 revoke all on function platform_private.customer_tags_valid(text[])
   from public, anon, authenticated, service_role;
 grant execute on function platform_private.customer_tags_valid(text[]) to service_role;
@@ -178,10 +175,8 @@ alter table platform.customers
     (merged_into_id is null and anonymised_at is null) or archived_at is not null);
 
 -- 5. Indexes ----------------------------------------------------------------------------------
--- The phone search's and the duplicate hint's digits (section 3's warning).
-create index customers_phone_digits_idx
-  on platform.customers (tenant_id, platform_private.phone_digits(phone))
-  where phone is not null;
+-- None on a phone's digits: both reads look at every customer of the shop (a
+-- number is found by any part of it), so no query would use one.
 -- The list's order and its cursor: the name in lower case, compared byte by
 -- byte (collate "C"), so the order is the same on every database, then the id.
 create index customers_name_key_idx
@@ -647,16 +642,19 @@ grant execute on function platform.set_customer_flag(uuid, jsonb) to authenticat
 --                the email or the LINE id contains it (any case; %, _ and \
 --                are themselves), or when it is a phone and matches as one:
 --                it is a phone only if it holds nothing but digits, spaces
---                and + - . ( ). Its digits are tried as typed, and without a
---                leading 00, or else without a leading 0; a form is used
---                only if 3 digits or more are left. A stored phone matches
+--                and + - . ( ). Its digits are tried as typed, and as
+--                save_customer() reads them: without a bracketed zero
+--                after a country code, then without a leading 00, or else
+--                without a leading 0; a form is used only if 3 digits or
+--                more are left. A stored phone matches
 --                when its digits contain a form, or when its own digits
 --                without their leading 0 (7 or more) are the end of what
 --                was typed ("081 234 5678" stored, "+66812345678" typed);
 --   do_not_rent  true or false;
 --   archived     'no' (default), 'yes' or 'all';
 --   tag          a tag, exactly;
---   after        { name_key, id }: the `next` of the page before;
+--   after        { name_key, id }: the `next` of the page before (a
+--                name_key of at most 400 characters);
 --   page_size    1 to 100 (default 50).
 -- Answers { ok, rows, next }: rows in the order (name in lower case, byte
 -- by byte; then id), next the cursor of the following page or null. A row:
@@ -670,13 +668,16 @@ security definer
 set search_path = ''
 as $function$
 declare
+  -- The spaces save_customer() names, for its rule on a bracketed zero.
+  c_spaces constant text := E'\u0009-\u000d\u001c-\u001f\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
   v_filters jsonb := coalesce(p_filters, '{}'::jsonb);
   v_key text;
   v_q text;
   v_like text;
+  v_typed text;
   v_digits text;
   v_form_typed text;
-  v_form_local text;
+  v_form_read text;
   v_flag boolean;
   v_archived text := 'no';
   v_tag text;
@@ -738,7 +739,8 @@ begin
       or jsonb_typeof(v_filters -> 'after' -> 'name_key') is distinct from 'string'
       or jsonb_typeof(v_filters -> 'after' -> 'id') is distinct from 'string'
       or v_filters -> 'after' ->> 'id' !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-      or length(v_filters -> 'after' ->> 'name_key') > 200
+      -- lower() can lengthen a name: 200 letters may give a key of 400.
+      or length(v_filters -> 'after' ->> 'name_key') > 400
     then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
@@ -750,16 +752,21 @@ begin
   if v_q is not null then
     v_like := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
     if v_q ~ '^[0-9 +().-]+$' then
-      v_digits := platform_private.phone_digits(v_q);
-      if length(v_digits) >= 3 then
-        v_form_typed := v_digits;
+      v_typed := platform_private.phone_digits(v_q);
+      if length(v_typed) >= 3 then
+        v_form_typed := v_typed;
       end if;
-      v_form_local := case
+      -- "+66 (0)81 ...": the zero dialled inside the country is dropped, as
+      -- save_customer() drops it (the same expression).
+      v_digits := platform_private.phone_digits(regexp_replace(
+        v_q, '^((\+|00)[' || c_spaces || ']*[1-9][0-9]{0,2})[' || c_spaces || ']*\(0\)', '\1'));
+      v_form_read := case
         when left(v_digits, 2) = '00' then substr(v_digits, 3)
         when left(v_digits, 1) = '0' then substr(v_digits, 2)
+        when v_digits <> v_typed then v_digits
       end;
-      if length(v_form_local) < 3 then
-        v_form_local := null;
+      if length(v_form_read) < 3 then
+        v_form_read := null;
       end if;
     end if;
   end if;
@@ -790,7 +797,7 @@ begin
         or c.email::text ilike v_like
         or c.line_id ilike v_like
         or (v_form_typed is not null and d.digits like '%' || v_form_typed || '%')
-        or (v_form_local is not null and d.digits like '%' || v_form_local || '%')
+        or (v_form_read is not null and d.digits like '%' || v_form_read || '%')
         or (v_digits is not null and left(d.digits, 1) = '0' and length(d.digits) >= 8
           and right(v_digits, length(d.digits) - 1) = substr(d.digits, 2)))
     order by lower(c.full_name) collate "C", c.id
@@ -1101,7 +1108,9 @@ grant execute on function platform.customer_orders(uuid, uuid, jsonb)
 --   full_name  the same name, whatever its case;
 --   phone      7 digits or more on both sides, and the digits equal, or one
 --              side's digits without its leading 0 are the end of the other's
---              ("081 234 5678" and "+66812345678");
+--              ("081 234 5678" and "+66812345678"). What is typed is read as
+--              typed and as save_customer() reads it ("0066 81 ..." and
+--              "+66 (0)81 ..." are "+6681...");
 --   email      the same address, whatever its case.
 -- Answers { ok, rows }: at most 5, a phone match first, then an email match,
 -- then a name match; each row id, full_name, phone, email, archived and
@@ -1114,11 +1123,14 @@ security definer
 set search_path = ''
 as $function$
 declare
+  -- The spaces save_customer() names, for its rule on a bracketed zero.
+  c_spaces constant text := E'\u0009-\u000d\u001c-\u001f\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
   v_customer jsonb := coalesce(p_customer, '{}'::jsonb);
   v_key text;
   v_id uuid;
   v_name text;
   v_email text;
+  v_typed text;
   v_digits text;
   v_local text;
   v_rows jsonb;
@@ -1147,7 +1159,15 @@ begin
   v_id := (v_customer ->> 'id')::uuid;
   v_name := lower(nullif(btrim(v_customer ->> 'full_name'), ''));
   v_email := nullif(btrim(v_customer ->> 'email'), '');
-  v_digits := platform_private.phone_digits(v_customer ->> 'phone');
+  -- The digits as typed, and as save_customer() reads them: a bracketed zero
+  -- after a country code dropped, then a leading 00 (the same expressions).
+  v_typed := platform_private.phone_digits(v_customer ->> 'phone');
+  v_digits := platform_private.phone_digits(regexp_replace(
+    btrim(v_customer ->> 'phone'),
+    '^((\+|00)[' || c_spaces || ']*[1-9][0-9]{0,2})[' || c_spaces || ']*\(0\)', '\1'));
+  if v_digits ~ '^00[1-9][0-9]{6,14}$' then
+    v_digits := substr(v_digits, 3);
+  end if;
   if length(v_digits) < 7 then
     v_digits := null;
   end if;
@@ -1172,8 +1192,9 @@ begin
     from (
       select c.id, c.full_name, c.phone, c.email, c.archived_at is not null as archived,
         lower(c.full_name) collate "C" as name_key,
-        coalesce(v_digits is not null and length(d.digits) >= 7 and (
-          d.digits = v_digits
+        coalesce(length(d.digits) >= 7 and (
+          d.digits = v_typed
+          or d.digits = v_digits
           or (v_local is not null and right(d.digits, length(v_local)) = v_local)
           or (left(d.digits, 1) = '0'
             and right(v_digits, length(d.digits) - 1) = substr(d.digits, 2))), false)
@@ -1183,7 +1204,7 @@ begin
       from platform.customers c
       left join lateral (
         select platform_private.phone_digits(c.phone) as digits
-        where v_digits is not null
+        where v_typed is not null
         offset 0
       ) d on true
       where c.tenant_id = p_tenant_id
@@ -1217,7 +1238,7 @@ begin
   for v in
     select * from (values
       ('platform_private.phone_digits(text)', 'i',
-        array['search_path=""'], array['service_role']),
+        array['search_path=""'], array[]::text[]),
       ('platform_private.customer_tags_valid(text[])', 'i',
         array['search_path=""'], array['service_role']),
       ('platform_private.customers_guard()', 'v',
