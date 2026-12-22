@@ -35,6 +35,7 @@ export default async function TeamPage({
     .map((m) => ({
       membershipId: m.membership_id,
       name: memberName(m) ?? t("noName"),
+      unnamed: memberName(m) === null,
       email: m.email,
       role: m.role,
       isYou: m.user_id === user.id,

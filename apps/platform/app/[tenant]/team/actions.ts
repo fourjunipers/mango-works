@@ -3,12 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { memberChangeErrorKey } from "@/lib/team-errors";
 import { z } from "zod";
+import { mustSignInAgain } from "@/lib/fresh-session";
 import { roles } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
-import {
-  FreshSessionRequired,
-  requireFreshSession,
-} from "@mango/db/auth/server";
 import { createClient } from "@mango/db/platform-server";
 
 export type TeamActionState = {
@@ -38,13 +35,7 @@ export async function changeMember(
   if (!parsed.success) return { error: "errorGeneric" };
   const { slug, membershipId, intent, role } = parsed.data;
 
-  try {
-    await requireFreshSession();
-  } catch (error) {
-    if (error instanceof FreshSessionRequired)
-      return { error: "errorSignInAgain" };
-    throw error;
-  }
+  if (await mustSignInAgain()) return { error: "errorSignInAgain" };
 
   await requireMembership(slug);
   const supabase = await createClient();

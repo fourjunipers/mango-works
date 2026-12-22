@@ -26,3 +26,15 @@ export function compareMembers(a: NamedMember, b: NamedMember): number {
       : Number(nameA === null) - Number(nameB === null);
   return byName || a.membership_id.localeCompare(b.membership_id);
 }
+
+/**
+ * A person as a database read names them, where it gives a name and no
+ * email: the name, "" for a person with none (shown as "No name yet", see
+ * components/person-name.ts), or null when no person did it.
+ */
+export function personIn(
+  name: string | null,
+  isPerson: boolean,
+): string | null {
+  return name?.trim() || (isPerson ? "" : null);
+}

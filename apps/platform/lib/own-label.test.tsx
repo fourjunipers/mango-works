@@ -40,7 +40,9 @@ vi.mock("next-intl", async (original) => {
       ),
   };
 });
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/shop/me",
   useRouter: () => ({}),

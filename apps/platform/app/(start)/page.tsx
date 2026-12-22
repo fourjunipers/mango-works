@@ -45,7 +45,9 @@ export default async function StartPage() {
         <>
           <h1 className="text-2xl font-semibold">{t("noShopTitle")}</h1>
           <p className="text-muted-foreground">
-            {t("noShopBody", { email: user.email ?? "" })}
+            {user.email
+              ? t("noShopBody", { email: user.email })
+              : t("noShopBodyNoEmail")}
           </p>
         </>
       ) : (
