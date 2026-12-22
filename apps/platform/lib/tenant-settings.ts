@@ -28,8 +28,16 @@ export function isCurrency(code: string): boolean {
   );
 }
 
+/**
+ * A named zone: UTC, or Area/Place. An offset or an abbreviation is not one.
+ * The database's check_timezone() has the same pattern (20270101002000), and
+ * tests/db/guards-ids-shops-zones.test.ts holds the two together.
+ */
+const NAMED_ZONE = /^(UTC|[A-Z][A-Za-z]+(\/[A-Z][A-Za-z_-]+)+)$/;
+
+/** A named time zone the runtime knows. */
 export function isTimeZone(zone: string): boolean {
-  if (!zone) return false;
+  if (!NAMED_ZONE.test(zone)) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone });
     return true;
