@@ -28,6 +28,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Test-only fix still to do. Open with #336.
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291; and 20 Dec on PR 341's run, now at lines 793 and 809, "mechanics and drivers can't open an order or New order"; it passed a targeted re-run). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+- **Explained, fix still to do (tests only): `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. The fix is to freeze the clock in that test.
 
 ## 22 Dec 2026: PRs 345-352, security fixes, fleet care 4, cash close 1, customer profiles 1
 
@@ -83,18 +84,35 @@ PR 344 (`3e7dc78`, the 21 Dec docs) came first.
   - New columns on `customers`; `customers_guard`; `set_customer_flag()` (owner, manager); reads `customer_list`, `customer_view`, `customer_orders`, `customer_duplicates`.
   - Phones are compared by their digits; search ignores the spaces a pasted number may hold.
   - Decisions: a reason when clearing "Do not rent" is refused; duplicate tags are kept once; `do_not_rent_by` is empty when the server sets the flag.
-  - **Known:** a stored number with an extension is not found by its international form. `customer_view()` with 500 orders takes about 1.2 s locally (asserted limit 3,000 ms); the customer screens PR is to bring it down.
+  - **Known:** a stored number with an extension is not found by its international form, and the duplicate hint doesn't find it by its local form either.
+  - **Speed:** `customer_view()` with 500 orders took 1,039 to 1,797 ms in CI (medians; about 1.2 s locally), asserted under 3,000 ms (limit approved by Mark); the customer screens PR is to bring it down. The four reads stay under their limits beside 60 small shops, after ten calls on one connection.
 
 ### B. Staging push (22 Dec 2026)
 
-- Pushed `20270101001200`, `20270101001300` and `20270101001400` in one go (PR 347's push went with PR 345's). **Staging records 117 migrations; none of these is missing.** Live untouched.
-- Standard check: **355 functions**, aggregate `970ef4739803b348f42363c139c4c454`, the same on staging and on a local new stack from the same tree. `move_unit` `afdffcbf3fed4a19d30efedc2c0ac161`.
-- **Not yet on staging when this was written:** `20270101001500`, `20270101001550` and `20270101001600`.
-- `main`'s last migration is `20270101001600`.
+Two pushes. The figures under each are staging's after that push.
+
+**First push:**
+
+- Pushed `20270101001200`, `20270101001300` and `20270101001400` in one go (PR 347's push went with PR 345's). **After this push staging recorded 117 migrations; none of these was missing.** Live untouched.
+- Standard check after this push: **355 functions**, aggregate `970ef4739803b348f42363c139c4c454`, the same on staging and on a local new stack from the same tree. `move_unit` `afdffcbf3fed4a19d30efedc2c0ac161`.
+
+**Second push (22 Dec 2026, 23:09 Bangkok):**
+
+- Pushed `20270101001500`, `20270101001550` and `20270101001600`, from `main` at `83bd70aaba1a45291afc37112d8f13bf6092b568`, on Mark's word. The dry run listed exactly the three. Live untouched.
+- **Staging now records 120 migrations**, newest `20270101001600`, which is also `main`'s last.
+- Standard check: **372 functions**, aggregate `5dc6fce124988b3c060ab3d166f073ae`, line by line the same as a local new stack at `83bd70a`.
+- One customer on staging; none flagged, merged or anonymised.
 
 ### C. Fleet care ([#337](https://github.com/fourjunipers/mango-works/issues/337), [#343](https://github.com/fourjunipers/mango-works/issues/343))
 
 PRs 1 to 4 are done. #343 points 2 and 3 were done by PR 347, and `job_id` (in point 5) now has its key.
+
+### D. `main`'s counts at `83bd70a` (after PR 349)
+
+- Platform database tests: 125 files, 3,751 passed / 12 skipped on the new stack; 3,745 / 18 in RLS. Playwright: 314 / 26 / 0 flaky.
+- Unit: platform 1,970; `@mango/db` 1,763; marketplace 578; core 1,115; booking 127.
+- Marketplace database tests: 234, and 221 / 13.
+- Playwright 2/2 took 12.5 minutes, 260 seconds of it the browser download; accepted by Mark.
 
 ## 21 Dec 2026: PRs 339-342, staging push, fleet care PRs 1-3
 
