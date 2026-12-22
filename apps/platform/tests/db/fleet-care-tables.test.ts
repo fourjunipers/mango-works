@@ -505,6 +505,20 @@ describe("maintenance_jobs: its own rules, for the database's owner too", () => 
     }
   });
 
+  it("a day done is 1 January 2000 or later, and a real day: the table refuses any other by itself", () => {
+    for (const on of [
+      "0026-12-01",
+      "0044-03-15 BC",
+      "-infinity",
+      "infinity",
+      "1999-12-31",
+    ])
+      expect(tried(job({ ...DONE, done_on: `'${on}'` })), on).toMatch(
+        /^23514 .*\[maintenance_jobs_done_on\]$/,
+      );
+    expect(tried(job({ ...DONE, done_on: "'2000-01-01'" }))).toBe("passed");
+  });
+
   it("an open job has no day done; a void job names who voided it", () => {
     expect(tried(job({ done_on: "'2026-03-01'" }))).toMatch(
       /\[maintenance_jobs_open_not_done\]$/,

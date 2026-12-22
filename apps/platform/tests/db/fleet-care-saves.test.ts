@@ -379,6 +379,45 @@ describe("set_last_done: each refusal, alone", () => {
     expect(careCounts(shop.id)).toBe(before);
   });
 
+  it.each([
+    ["a year typed as 26", "0026-12-01"],
+    ["a BC date", "0044-03-15 BC"],
+    ["-infinity", "-infinity"],
+    ["infinity", "infinity"],
+    ["the last day of 1999", "1999-12-31"],
+  ])(
+    "a day the read can't use, %s: invalid_request (22023), before any row is read, and nothing is written",
+    async (_what, on) => {
+      const mine = await vehicle();
+      const before = careCounts(shop.id);
+      await refused(set({ unit: mine, on }), "invalid_request", "22023");
+      // A shape check: it comes before the vehicle is looked for.
+      await refused(set({ unit: NO_SUCH, on }), "invalid_request", "22023");
+      expect(careCounts(shop.id)).toBe(before);
+      // The entry there is stays as it was.
+      await ok(set({ unit: mine }));
+      await refused(set({ unit: mine, on }), "invalid_request", "22023");
+      expect(history(mine)).toEqual([`${tasks.oil} 2026-03-01 10000.0`]);
+    },
+  );
+
+  it("the first day taken is 1 January 2000, and the read works with it", async () => {
+    const mine = await vehicle();
+    await ok(set({ unit: mine, on: "2000-01-01" }));
+    expect(history(mine)).toEqual([`${tasks.oil} 2000-01-01 10000.0`]);
+    await ok(
+      saveSchedule(service, shop.id, {
+        unit_id: mine,
+        tasks: [{ task_id: tasks.oil, ...OIL }],
+      }),
+    );
+    const [state] = serviceStatesFromBasis(
+      await basisOf(service, shop.id, [mine]),
+      new Date("2026-04-01T05:00:00Z"),
+    );
+    expect(state!.state).toMatchObject({ state: "overdue" });
+  });
+
   it("the edges of a km that is taken: 0, one decimal, and 99,999,999.9 on a vehicle at that reading", async () => {
     await ok(set({ km: 0 }));
     await ok(set({ km: 10000.1 }));
@@ -1249,6 +1288,70 @@ describe("save_service_schedule: when a row starts counting", () => {
       Date.parse(before),
     );
   });
+
+  /** A product row saved, then a vehicle's own first row: both starts. */
+  const ownAfter = async (productRows: object[], ownRow: object) => {
+    const model = await addModel(shop);
+    const unit = await addUnit(shop, model);
+    for (const row of productRows) await save({ product_id: model }, row);
+    const productStart = await startOf({ product_id: model });
+    const before = dbNow();
+    await save({ unit_id: unit }, ownRow);
+    return { productStart, before, start: await startOf({ unit_id: unit }) };
+  };
+
+  it("a vehicle's own new row starts now when its product row is switched off", async () => {
+    const { productStart, before, start } = await ownAfter(
+      [OIL, { ...OIL, enabled: false }],
+      OIL,
+    );
+    expect(start).not.toBe(productStart);
+    expect(Date.parse(start)).toBeGreaterThanOrEqual(Date.parse(before));
+  });
+
+  it.each([
+    [
+      "km, on a product row with days only",
+      { enabled: true, every_days: 90 },
+      OIL,
+    ],
+    [
+      "days, on a product row with km only",
+      { enabled: true, every_km: 3000 },
+      OIL,
+    ],
+    [
+      "months, on a product row with km only",
+      { enabled: true, every_km: 3000 },
+      { enabled: true, every_months: 3 },
+    ],
+  ])(
+    "a vehicle's own new row starts now when it adds a kind of limit its product row lacks: %s",
+    async (_what, productRow, ownRow) => {
+      const { productStart, before, start } = await ownAfter(
+        [productRow],
+        ownRow,
+      );
+      expect(start).not.toBe(productStart);
+      expect(Date.parse(start)).toBeGreaterThanOrEqual(Date.parse(before));
+    },
+  );
+
+  it.each([
+    ["km only, on km and days", OIL, { enabled: true, every_km: 3000 }],
+    ["days only, on km and days", OIL, { enabled: true, every_days: 90 }],
+    [
+      "km and months, on km and days (both are time)",
+      OIL,
+      { enabled: true, every_km: 3000, every_months: 3 },
+    ],
+  ])(
+    "a vehicle's own new row keeps its product row's start when that row is on and has every kind of limit it has: %s",
+    async (_what, productRow, ownRow) => {
+      const { productStart, start } = await ownAfter([productRow], ownRow);
+      expect(start).toBe(productStart);
+    },
+  );
 });
 
 // -------------------------------------------------- save_fleet_care_settings

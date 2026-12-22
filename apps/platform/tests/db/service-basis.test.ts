@@ -892,6 +892,18 @@ describe("the start: a vehicle with no job and no entry for the task", () => {
     });
   });
 
+  it("a vehicle's own row saved after its product's row was switched off counts from its reading then: 0 km used, not 9,000 over", async () => {
+    const model = await addModel(shop);
+    const unit = await addUnit(shop, model, { current_odometer_km: 10000 });
+    await template(model, [{ every_days: null }]);
+    await template(model, [{ every_days: null, enabled: false }]);
+    await reading(shop.id, unit, 22000);
+    await own(unit, [{ enabled: true, every_km: 3000 }]);
+    const [state] = serviceStatesFromBasis(await of(unit), new Date());
+    expect(state!.countedFrom).toMatchObject({ km: 22000, kind: "start" });
+    expect(state!.state).toMatchObject({ state: "fine", kmUsed: 0 });
+  });
+
   it("switched off and on again: it counts from the reading when it went back on, so nothing is overdue", async () => {
     const model = await addModel(shop);
     const unit = await addUnit(shop, model, { current_odometer_km: 1000 });
