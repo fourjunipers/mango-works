@@ -22,6 +22,7 @@ type Row = {
 const state = vi.hoisted(() => ({
   locale: "en" as "en" | "th",
   rows: [] as unknown[],
+  error: null as { code: string; message: string } | null,
 }));
 
 vi.mock("@/lib/access", () => ({
@@ -36,7 +37,10 @@ vi.mock("@/lib/access", () => ({
 }));
 vi.mock("@mango/db/platform-server", () => ({
   createClient: async () => ({
-    rpc: async () => ({ data: state.rows, error: null }),
+    rpc: async () => ({
+      data: state.error ? null : state.rows,
+      error: state.error,
+    }),
   }),
 }));
 vi.mock("./actions", () => ({ changeMember: async () => ({}) }));
@@ -90,6 +94,7 @@ const names = (html: string) =>
 
 beforeEach(() => {
   state.locale = "en";
+  state.error = null;
   state.rows = [
     row("m-5", null, null),
     row("m-4", "", null),
@@ -121,6 +126,11 @@ describe("the Team page", () => {
     const first = await render();
     state.rows = [...state.rows].reverse();
     expect(await render()).toBe(first);
+  });
+
+  it("a failed team read fails the page: never an empty or partial team", async () => {
+    state.error = { code: "57014", message: "statement timeout" };
+    await expect(render()).rejects.toBe(state.error);
   });
 });
 

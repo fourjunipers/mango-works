@@ -3,12 +3,7 @@
  * neither a name nor an email.
  */
 import { describe, expect, it } from "vitest";
-import {
-  compareMembers,
-  memberName,
-  teamNames,
-  type NamedMember,
-} from "./member-name";
+import { compareMembers, memberName, type NamedMember } from "./member-name";
 
 const member = (
   membership_id: string,
@@ -58,17 +53,5 @@ describe("compareMembers()", () => {
     const twins = [member("b", "Nok", null), member("a", "Nok", null)];
     expect(ids(twins)).toEqual(["a", "b"]);
     expect(ids([...twins].reverse())).toEqual(["a", "b"]);
-  });
-});
-
-describe("teamNames()", () => {
-  it("the names a database read gives, and whether anyone has none", () => {
-    const named = [member("1", " Ploy ", null), member("2", "Som", null)];
-    expect(teamNames(named)).toEqual({ names: ["Ploy", "Som"], nameless: false });
-    // An email is no name there: the order reads never give one.
-    expect(teamNames([...named, member("3", " ", "nok@shop.test")])).toEqual({
-      names: ["Ploy", "Som"],
-      nameless: true,
-    });
   });
 });

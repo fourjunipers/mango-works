@@ -143,6 +143,10 @@ describe("requireFreshSession", () => {
     ["answers 503", new AuthRetryableFetchError("unavailable", 503)],
     ["answers 500", new AuthRetryableFetchError("error", 500)],
     ["answers a 5xx of another kind", new AuthApiError("error", 598, undefined)],
+    [
+      "answers 429",
+      new AuthApiError("too many", 429, "over_request_rate_limit"),
+    ],
   ])("Auth %s: unavailable, never a missing session", async (_, error) => {
     answers(error);
     await expect(server.requireFreshSession()).rejects.toMatchObject({
