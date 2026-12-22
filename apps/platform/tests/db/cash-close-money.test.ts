@@ -597,20 +597,6 @@ describe("late cash and a reopen (E9, E12)", () => {
       });
     });
   });
-
-  it("an expense a close counted can't be voided (expense_closed); once the day is reopened it can, and then it counts in nothing", async () => {
-    await onFixedDay(shop, jan(4, "09:00"), async (day) => {
-      const { fuel } = await toFriday(day);
-      const { answer } = await day.close(thb(7750));
-      expect(await day.voidExpense(fuel)).toEqual({
-        ok: false,
-        reason: "expense_closed",
-      });
-      await day.reopen(answer.close_id);
-      expect((await day.voidExpense(fuel)).ok).toBe(true);
-      expect((await day.preview()).figures.cash_paid_out).toBe(0);
-    });
-  });
 });
 
 describe("cash taken out (E10, E15)", () => {

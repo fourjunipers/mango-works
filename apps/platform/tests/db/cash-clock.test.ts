@@ -67,11 +67,17 @@ describe("swapClock()", () => {
       "statement_timestamp()",
       "'today'::date",
       "'now'::timestamptz",
+      "cast('today' as date)",
+      "date 'yesterday'",
+      "'today'",
     ])
       expect(() => swapClock(`${one} v := ${other};`), other).toThrow(
         "another clock",
       );
-    // A comment that says "now" is no clock.
+    // A comment that says "now" is no clock, nor is a key of an answer.
+    expect(() =>
+      swapClock(`${one} return jsonb_build_object('today', v_today);`),
+    ).not.toThrow();
     expect(() =>
       swapClock(`-- Dated now (not back-dated).\n${one}`),
     ).not.toThrow();

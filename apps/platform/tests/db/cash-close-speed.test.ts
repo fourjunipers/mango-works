@@ -9,7 +9,7 @@
  *
  * Cash close 2: the preview itself (cash_close_preview()), on that same
  * shop, with 10,000 transfer payments beside the cash: under 250 ms. It
- * runs on a fixed day (cash-clock.ts), 14 March 2035, the day of the 50.
+ * runs on a fixed day (cash-clock.ts), 15 March 2035, the day of the 50.
  *
  * Its own shop: 10,000 orders with 20,000 cash payments, written by hand as
  * the database's owner, dated on fixed days in March 2035 (ahead of when they
@@ -158,8 +158,9 @@ describe("cash_close_preview() on that shop, with 10,000 transfers beside the ca
         timestamptz '2035-03-01T00:00:00Z' + make_interval(mins => (2 * (o.number - 2000000000))::int)
       from platform.orders o where o.tenant_id = '${shop.id}';
       analyze platform.payments;`);
-    // The last cash row is 20,001 minutes after 1 March 00:00 UTC.
-    await onFixedDay(shop, "2035-03-14T23:00:00+07:00", async (day) => {
+    // The last cash row is 20,001 minutes after 1 March 00:00 UTC: 04:21 on
+    // 15 March in Bangkok.
+    await onFixedDay(shop, "2035-03-15T23:00:00+07:00", async (day) => {
       await day.run(
         `do $$ begin perform set_config('request.jwt.claims', '{"sub":"${shop.members.staff.id}","role":"authenticated"}', true); end $$;`,
       );

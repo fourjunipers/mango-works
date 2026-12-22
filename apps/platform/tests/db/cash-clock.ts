@@ -39,9 +39,21 @@ export const CLOCK_READ = "clock_timestamp()";
 export const CLOCK_SETTING =
   "(current_setting('cash_test.clock')::timestamp with time zone)";
 
-/** Any other way to read the time: none may be in a function's code. */
-const OTHER_CLOCKS =
-  /\b(now|transaction_timestamp|statement_timestamp|timeofday)\s*\(|\b(current_date|current_time|current_timestamp|localtime|localtimestamp)\b|'(now|today|tomorrow|yesterday)'/i;
+const WORD = "'(now|today|tomorrow|yesterday)'";
+/**
+ * Any other way to read the time: none may be in a function's code. The
+ * words 'now' and 'today' are clocks only as a date or a time (cast, typed or
+ * assigned); as a key of an answer they are text.
+ */
+const OTHER_CLOCKS = new RegExp(
+  [
+    "\\b(now|transaction_timestamp|statement_timestamp|timeofday)\\s*\\(",
+    "\\b(current_date|current_time|current_timestamp|localtime|localtimestamp)\\b",
+    `${WORD}\\s*(::|as\\b)`,
+    `(\\b(date|time|timestamp|timestamptz|zone)|:=)\\s*${WORD}`,
+  ].join("|"),
+  "i",
+);
 
 /**
  * A function's text with its one clock read swapped for the test's setting.
