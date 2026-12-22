@@ -31,7 +31,6 @@ import {
   thb,
   type CloseAnswer,
   type Figures,
-  type Preview,
 } from "./cash-clock";
 import {
   createTenant,
