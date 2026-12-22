@@ -256,7 +256,7 @@ describe("a product's id and shop", () => {
       }
   });
 
-  it("retire-reads-old-row, tracking-reads-old-row: an update that names another id says nothing about that product", async () => {
+  it("retire-reads-old-row, tracking-reads-old-row, catalog-reads-old-row: an update that names another id says nothing about that product", async () => {
     const theirVehicle = (await vehicle(other, 1)).id;
     const theirGear = (await trackedGear(other, true)).id;
     const mine = (await vehicle(shop, 0)).id;
@@ -273,6 +273,19 @@ describe("a product's id and shop", () => {
       .eq("id", myGear);
     expect(counted.error).not.toBeNull();
     expect(counted.error?.message).not.toContain("tracked_units_have_records");
+    const linked = (
+      await service
+        .from("products")
+        .insert({ tenant_id: shop.id, catalog_id: catalogId, name: name("Linked") })
+        .select("id")
+        .throwOnError()
+    ).data![0].id;
+    const unlinked = await owner(shop)
+      .from("products")
+      .update({ id: await listed(other), catalog_id: null })
+      .eq("id", linked);
+    expect(unlinked.error).not.toBeNull();
+    expect(unlinked.error?.message).not.toContain("not_listable");
   });
 
   it("control: members and the server add products, with an id of their own too", async () => {
