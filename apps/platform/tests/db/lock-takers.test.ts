@@ -87,7 +87,7 @@ const REVIEWED: Record<string, string> = {
   "platform.save_service_schedule":
     "The product's or the vehicle's row for key share, then that target's schedule rows for no key update in task-id order. Root CLAUDE.md, the care writers.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
-  "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement.`,
+  "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement, only after the unit is found in the block's own shop; a unit that is not there is refused with no lock (security fixes 1).`,
   "platform_private.units_busy_on_delete":
     "A unit's lock without waiting, or unit_busy (root CLAUDE.md).",
   "platform_private.units_counts_after_update":
@@ -95,7 +95,7 @@ const REVIEWED: Record<string, string> = {
   "platform_private.units_counts_after_delete":
     "Every affected product row once, in id order (root CLAUDE.md, stage 1).",
   "platform_private.units_product_not_retired":
-    "The new product's row `for share` (Phase 2; stage 1 §4.1).",
+    "The new product's row `for share`, in the unit's own shop only (Phase 2; stage 1 §4.1; security fixes 1).",
   "platform_private.clamp_product_counts":
     "A product's row and its listing, as the counts triggers take them (Phase 2).",
   "platform_private.stock_movements_guard":
@@ -181,7 +181,7 @@ const REVIEWED: Record<string, string> = {
   "platform_private.link_user":
     "Neon step 4.2, the link (root CLAUDE.md, lock order: the `platform.users` line): the user's row (inserted, or `for no key update`), then the profile's row (the upsert). No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's.",
   "platform_private.disable_user":
-    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row.",
+    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row. The profile's role is set under the row it already holds (security fixes 1).",
   "platform_private.wipe_user":
     "Neon step 4.2, the wipe (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path): the user's row `for no key update`, then the profile's row `for update`, then memberships, platform_admins and shop_members rows, then their finished Moto Mangos bookings, then the user's own Better Auth rows (verification, then user, whose delete takes its account and session rows by cascade). No advisory lock, no unit, product, listing, coupon or order row.",
 
