@@ -250,6 +250,14 @@ describe("L1: the units in repair are the shop's own number", () => {
     expect(out.trim()).toBe("2");
   });
 
+  it("RED claims with a user id and no role are no server's: a user of no shop gets 0", async () => {
+    const { out, failed } = await psql(`
+      select set_config('request.jwt.claims', '{"sub":"${stranger.id}"}', false);
+      select public.units_in_repair('${model}', '${bangkokDay(-1)}');`);
+    expect(failed).toBe("");
+    expect(out.trim().split("\n").at(-1)).toBe("0");
+  });
+
   it("a signed-out visitor's offer still leaves the unit in repair out", async () => {
     expect(before).toBeGreaterThanOrEqual(1);
     expect(await free(anon)).toBe(before - 1);
