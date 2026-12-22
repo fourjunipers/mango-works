@@ -760,21 +760,22 @@ function CustomerPicker({
   // Quick add: who they may be already, with the choices.
   const tC = useTranslations("Customers");
   const existing = useExisting(slug, adding && !customer ? { full_name: name, phone, email } : null);
+  const busy = pending || existing.checking;
   const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const use = (next: CustomerHit) => {
     setAdding(false);
     onChange(next);
   };
-  const saveNew = (asNew = false) => {
+  const saveNew = async (asNew = false) => {
     setError(null);
     setDetailsRefusal(null);
+    if (!asNew) {
+      const next = await existing.beforeSave();
+      if (next === "failed") setError("check_failed");
+      if (next !== "save") return;
+    }
     start(async () => {
-      if (!asNew) {
-        const next = await existing.beforeSave();
-        if (next === "failed") setError("check_failed");
-        if (next !== "save") return;
-      }
       const answer = await answered(() => addCustomer(slug, { name, phone, email }), NO_ANSWER);
       if (answer.ok) use(answer.customer);
       else setError(answer.refusal.reason);
@@ -894,7 +895,7 @@ function CustomerPicker({
           ref={form}
           onSubmit={(e) => {
             e.preventDefault();
-            saveNew();
+            void saveNew();
           }}
           className="flex flex-col gap-2"
         >
@@ -927,7 +928,7 @@ function CustomerPicker({
             </p>
           )}
           <div className="flex gap-2">
-            <Button type="submit" className="h-11 sm:h-9" disabled={pending}>
+            <Button type="submit" className="h-11 sm:h-9" disabled={busy}>
               {t("save")}
             </Button>
             <Button
@@ -951,12 +952,12 @@ function CustomerPicker({
                 slug={slug}
                 place="order"
                 typed={{ full_name: name, phone, email }}
-                pending={pending}
+                pending={busy}
                 onUse={use}
                 onAdd={addDetails}
                 onNew={() => {
                   // The browser's own check: a name is needed.
-                  if (form.current?.reportValidity()) saveNew(true);
+                  if (form.current?.reportValidity()) void saveNew(true);
                 }}
               />
             )}

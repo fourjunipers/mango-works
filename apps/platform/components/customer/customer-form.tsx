@@ -83,6 +83,7 @@ export function CustomerForm({
   // while typing once the name, phone or email differs from the saved copy.
   const { full_name, phone, email } = values;
   const existing = useExisting(slug, customer ? null : { full_name, phone, email });
+  const busy = pending || existing.checking;
   const [checkFailed, setCheckFailed] = useState<object | null>(null);
   const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
   const id = customer?.id;
@@ -127,7 +128,7 @@ export function CustomerForm({
     return added.tags;
   };
 
-  const submit = (asNew = false) => {
+  const submit = async (asNew = false) => {
     setRefusal(null);
     setCheckFailed(null);
     setDetailsRefusal(null);
@@ -149,12 +150,12 @@ export function CustomerForm({
       router.push(`/${slug}/customers/${customer.id}`);
       return;
     }
+    if (!customer && !asNew) {
+      const next = await existing.beforeSave();
+      if (next === "failed") setCheckFailed({});
+      if (next !== "save") return;
+    }
     start(async () => {
-      if (!customer && !asNew) {
-        const next = await existing.beforeSave();
-        if (next === "failed") setCheckFailed({});
-        if (next !== "save") return;
-      }
       const answer = await answered(
         () =>
           saveCustomer(slug, {
@@ -277,7 +278,7 @@ export function CustomerForm({
       data-testid="customer-form"
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        void submit();
       }}
     >
       {input("full_name", { "aria-required": true })}
@@ -303,10 +304,10 @@ export function CustomerForm({
                 (choice) => choice.value === value,
               )?.label ?? value
             }
-            pending={pending}
+            pending={busy}
             onUse={(row) => router.push(`/${slug}/customers/${row.id}`)}
             onAdd={addDetails}
-            onNew={() => submit(true)}
+            onNew={() => void submit(true)}
           />
         )}
       </div>
@@ -392,8 +393,8 @@ export function CustomerForm({
         </p>
       )}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" className="h-11 px-6" disabled={pending}>
-          {t(pending ? "form.saving" : "form.save")}
+        <Button type="submit" className="h-11 px-6" disabled={busy}>
+          {t(busy ? "form.saving" : "form.save")}
         </Button>
         <Link
           href={customer ? `/${slug}/customers/${customer.id}` : `/${slug}/customers`}
