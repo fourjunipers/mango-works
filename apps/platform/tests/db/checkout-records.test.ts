@@ -18,7 +18,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { exactlyOne } from "@mango/db/rows";
 import { toKm } from "@/lib/distance";
 import {
   audited,
@@ -40,7 +39,7 @@ import {
   reserved,
   shifted,
 } from "./checkout";
-import { tried, triedAsServer } from "./fleet-care";
+import { addGear, tried, triedAsServer } from "./fleet-care";
 import {
   anonClient,
   closedGate,
@@ -102,11 +101,17 @@ const returned = async (
   return done;
 };
 
-/** One vehicle at `start` km, reserved and ready to hand over. */
+/** One vehicle at `start` km, reserved and ready to hand over, and a spare like it. */
 async function ready(start: number) {
-  const b = await bikes(shop, start);
+  const b = await bikes(shop, start, start);
   const o = await reserved(shop, [{ product: b.product, unit: b.units[0] }]);
-  return { ...o, product: b.product, unit: b.units[0], rental: o.rentalIds[0] };
+  return {
+    ...o,
+    product: b.product,
+    unit: b.units[0]!,
+    spare: b.units[1]!,
+    rental: o.rentalIds[0]!,
+  };
 }
 
 beforeAll(async () => {
@@ -829,31 +834,7 @@ describe("the refusals, each alone and in order, with nothing written", () => {
   });
 
   it("the vehicle's row held by someone else: try_again when it gets a reading, before blocked and lower_reading; 'No reading', gear and a call with no check don't mind", async () => {
-    const helmets = await exactlyOne(
-      service
-        .from("products")
-        .insert({
-          tenant_id: shop.id,
-          type: "gear",
-          tracking: "units",
-          name: `Tracked helmet ${Date.now()}`,
-        })
-        .select("id")
-        .throwOnError(),
-    );
-    const hat = await exactlyOne(
-      service
-        .from("units")
-        .insert({
-          tenant_id: shop.id,
-          product_id: helmets.data!.id,
-          product_type: "gear",
-          location_id: shop.locationId,
-          label: `CKH-${Date.now()}`,
-        })
-        .select("id")
-        .throwOnError(),
-    );
+    const { productId: helmets, unitIds: hats } = await addGear(shop);
     const b = await bikes(shop, 100, 200);
     const now = Date.now();
     const span = {
@@ -864,9 +845,8 @@ describe("the refusals, each alone and in order, with nothing written", () => {
       { product: b.product, unit: b.units[0], ...span },
       { product: b.product, unit: b.units[1], ...span },
       {
-        product: helmets.data!.id,
+        product: helmets,
         type: "gear",
-        unit: hat.data!.id,
         ...span,
       },
     ]);
@@ -911,7 +891,7 @@ describe("the refusals, each alone and in order, with nothing written", () => {
     // The gear's row and the "No reading" vehicle's, held: no matter.
     expect(
       await whileHeld(
-        [hat.data!.id, b.units[1]!],
+        [...hats, b.units[1]!],
         send({ checks: [{ ...reads, ...km(100) }, none] }),
       ),
     ).toMatchObject({ ok: true });
@@ -1232,7 +1212,8 @@ describe("undo", () => {
     );
     const rental = o.rentalIds[0]!;
     await picked(o.orderId, { checks: [{ rental_id: rental, ...km(5_000) }] });
-    const at = new Date();
+    // By the database's clock: after the pickup it has just stamped.
+    const at = new Date(moment("0 seconds"));
     const swapped = await answer(
       swapUnit(staff(), shop, o.orderId, rental, {
         unit_id: b.units[0],
@@ -1303,13 +1284,10 @@ describe("undo", () => {
 
 describe("platform.inspections", () => {
   const refused = "42501 append_only";
-  const undoAndCancel = async (o: Awaited<ReturnType<typeof ready>>) => {
+  const undo = async (o: Awaited<ReturnType<typeof ready>>) => {
     expect(await answer(revertPickup(owner(), shop, o.orderId))).toMatchObject({
       ok: true,
     });
-    expect(
-      await answer(cancel(owner(), shop, o.orderId, "shop")),
-    ).toMatchObject({ ok: true });
   };
 
   it("a direct update, delete and truncate are refused, for the database's owner and the server; voiding goes through once, whole", async () => {
@@ -1509,7 +1487,15 @@ describe("platform.inspections", () => {
     await picked(undone.orderId, {
       checks: [{ rental_id: undone.rental, ...km(110) }],
     });
-    await undoAndCancel(undone);
+    await undo(undone);
+    // The wrong one was handed over: another takes the booking.
+    const freed = await owner().rpc("assign_order_units", {
+      p_tenant_id: shop.id,
+      p_order_id: undone.orderId,
+      p_rental_id: undone.rental,
+      p_unit_ids: [undone.spare],
+    });
+    expect(freed.data).toMatchObject({ ok: true });
     expect(briefs(undone.orderId)).toEqual([
       "out/pickup, 110 km, typed 110 km, no fuel, -, voided",
     ]);
@@ -1518,6 +1504,16 @@ describe("platform.inspections", () => {
     expect(went.data).toHaveLength(1);
     expect(inspections(undone.orderId)).toEqual([]);
     expect(readings(undone.unit)).toEqual([]);
+
+    // Cancelled after it began, the booking keeps the time it had: the
+    // vehicle is "in use" as before, whatever its records say.
+    const cancelled = await ready(100);
+    await picked(cancelled.orderId);
+    await undo(cancelled);
+    expect(
+      await answer(cancel(owner(), shop, cancelled.orderId, "shop")),
+    ).toMatchObject({ ok: true });
+    expect((await remove(cancelled.unit)).error?.code).toBe("23503");
   });
 
   it("a live record keeps its vehicle by itself: with the booking's block gone, the delete is refused all the same", async () => {

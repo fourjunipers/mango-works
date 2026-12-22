@@ -171,6 +171,74 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"inspections": {
+                  Row: {
+                    "at": string,"corrects_id": string | null,"created_at": string,"fuel_eighths": number | null,"id": string,"kind": string,"no_reading_reason": string | null,"odometer_km": number | null,"odometer_typed": number | null,"odometer_unit": string | null,"order_id": string,"reading_id": string | null,"recorded_by": string | null,"rental_id": string,"reservation_id": string,"seq": number,"tenant_id": string,"unit_id": string,"via": string,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at": string,"corrects_id"?: string | null,"created_at"?: string,"fuel_eighths"?: number | null,"id"?: string,"kind": string,"no_reading_reason"?: string | null,"odometer_km"?: number | null,"odometer_typed"?: number | null,"odometer_unit"?: string | null,"order_id": string,"reading_id"?: string | null,"recorded_by"?: string | null,"rental_id": string,"reservation_id": string,"seq"?: never,"tenant_id": string,"unit_id": string,"via": string,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "at"?: string,"corrects_id"?: string | null,"created_at"?: string,"fuel_eighths"?: number | null,"id"?: string,"kind"?: string,"no_reading_reason"?: string | null,"odometer_km"?: number | null,"odometer_typed"?: number | null,"odometer_unit"?: string | null,"order_id"?: string,"reading_id"?: string | null,"recorded_by"?: string | null,"rental_id"?: string,"reservation_id"?: string,"seq"?: never,"tenant_id"?: string,"unit_id"?: string,"via"?: string,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inspections_corrects_fkey"
+      columns: ["tenant_id","corrects_id"]
+isOneToOne: false
+      referencedRelation: "inspections"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_order_fkey"
+      columns: ["tenant_id","order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_reading_fkey"
+      columns: ["tenant_id","reading_id"]
+isOneToOne: false
+      referencedRelation: "odometer_readings"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inspections_rental_fkey"
+      columns: ["tenant_id","order_id","rental_id"]
+isOneToOne: false
+      referencedRelation: "rentals"
+      referencedColumns: ["tenant_id","order_id","id"]
+    },{
+      foreignKeyName: "inspections_reservation_fkey"
+      columns: ["tenant_id","reservation_id"]
+isOneToOne: false
+      referencedRelation: "reservations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inspections_unit_fkey"
+      columns: ["tenant_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"location_closures": {
                   Row: {
                     "created_at": string,"end_date": string,"id": string,"location_id": string,"note": string | null,"repeats_yearly": boolean,"start_date": string,"tenant_id": string
