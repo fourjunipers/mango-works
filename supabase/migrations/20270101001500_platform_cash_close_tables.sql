@@ -28,8 +28,11 @@
 --   platform_private.cash_location(tenant, order) where an order's cash
 --                               belongs: its first rental's location, else
 --                               the shop's default location.
---   platform_private.cash_moves(tenant, location) every cash movement of a
---                               location, counted or not, with its bucket.
+--   platform_private.cash_moves(tenant, location, uncounted, since) the cash
+--                               movements of a location, with their bucket:
+--                               all of them, or only those no live close has
+--                               counted, and only those entered at or after
+--                               `since` when one is given.
 --   platform.record_cash_expense(tenant, expense)   owner, manager, staff.
 --   platform.void_cash_expense(tenant, id, reason)  owner, manager.
 --
@@ -466,11 +469,31 @@ $function$;
 revoke all on function platform_private.cash_location(uuid, uuid)
   from public, anon, authenticated, service_role;
 
--- Every cash movement of a location, counted or not. `entered_at` is the
--- later of the movement's own time and its created_at: what the start line
--- is tested on (a time sent by the caller can lie in the past; created_at
--- cannot be sent).
-create function platform_private.cash_moves(p_tenant_id uuid, p_location_id uuid)
+-- The cash movements of a location, each with its bucket and its day.
+-- `entered_at` is the later of the movement's own time and its created_at:
+-- what the start line is tested on (a time sent by the caller can lie in the
+-- past; created_at cannot be sent).
+--
+-- Every argument is given by the caller; none has a default.
+--   p_uncounted  true: only movements with no live row in cash_close_items,
+--                in any location (counted is judged by the movement's id
+--                alone). false: all of them. Anything but false reads as
+--                true.
+--   p_since      not null: only movements whose entered_at is at or after
+--                it. A COARSE bound, there to save work: the close passes an
+--                instant safely before the location's start line and still
+--                tests the start line itself, on the date
+--                (cash_business_date(entered_at, the first close's zone) >=
+--                that close's date). null: no bound.
+-- Both are applied BEFORE an order's location is looked up: the candidates
+-- are materialized first, then cash_location() is called once per order
+-- among them, never once per row of the shop's history.
+create function platform_private.cash_moves(
+  p_tenant_id uuid,
+  p_location_id uuid,
+  p_uncounted boolean,
+  p_since timestamp with time zone
+)
 returns table (
   source text,
   id uuid,
@@ -487,35 +510,61 @@ stable
 security definer
 set search_path = ''
 as $function$
-  select 'payment'::text, p.id,
-    platform_private.cash_business_date(p.received_at, l.timezone),
-    case p.kind
+  with place as materialized (
+    select l.timezone
+    from platform.locations l
+    where l.tenant_id = p_tenant_id and l.id = p_location_id
+  ),
+  candidates as materialized (
+    select p.id, p.kind, p.amount, p.received_at,
+      greatest(p.received_at, p.created_at) as entered_at, p.order_id, p.recorded_by
+    from platform.payments p
+    -- At most one row: a payment is in one live close at most
+    -- (cash_close_items_payment_live).
+    left join platform.cash_close_items i
+      on i.tenant_id = p_tenant_id and i.payment_id = p.id and i.live
+    where p.tenant_id = p_tenant_id
+      and p.method = 'cash'
+      and p.kind in ('payment', 'refund', 'deposit_in', 'deposit_out')
+      and exists (select 1 from place)
+      and (p_since is null or greatest(p.received_at, p.created_at) >= p_since)
+      and (p_uncounted is false or i.id is null)
+  ),
+  here as materialized (
+    select o.order_id
+    from (select distinct c.order_id from candidates c) o
+    where platform_private.cash_location(p_tenant_id, o.order_id) = p_location_id
+  )
+  select 'payment'::text, c.id,
+    platform_private.cash_business_date(c.received_at, z.timezone),
+    case c.kind
       when 'payment' then 'cash_in'
       when 'refund' then 'cash_refunds'
       when 'deposit_in' then 'deposit_cash_in'
       else 'deposit_cash_out'
     end,
-    case when p.kind in ('payment', 'deposit_in') then p.amount else -p.amount end,
-    p.received_at, greatest(p.received_at, p.created_at), p.order_id, p.recorded_by
-  from platform.payments p
-  join platform.locations l on l.tenant_id = p_tenant_id and l.id = p_location_id
-  where p.tenant_id = p_tenant_id
-    and p.method = 'cash'
-    and p.kind in ('payment', 'refund', 'deposit_in', 'deposit_out')
-    and platform_private.cash_location(p_tenant_id, p.order_id) = p_location_id
+    case when c.kind in ('payment', 'deposit_in') then c.amount else -c.amount end,
+    c.received_at, c.entered_at, c.order_id, c.recorded_by
+  from candidates c
+  join here h on h.order_id = c.order_id
+  cross join place z
   union all
   select 'expense'::text, e.id,
-    platform_private.cash_business_date(e.at, l.timezone),
+    platform_private.cash_business_date(e.at, z.timezone),
     'cash_paid_out'::text, -e.amount,
     e.at, greatest(e.at, e.created_at), null::uuid, e.recorded_by
   from platform.cash_expenses e
-  join platform.locations l on l.tenant_id = p_tenant_id and l.id = p_location_id
+  cross join place z
+  left join platform.cash_close_items i
+    on i.tenant_id = p_tenant_id and i.expense_id = e.id and i.live
   where e.tenant_id = p_tenant_id
     and e.location_id = p_location_id
-    and e.voided_at is null;
+    and e.voided_at is null
+    and (p_since is null or greatest(e.at, e.created_at) >= p_since)
+    and (p_uncounted is false or i.id is null);
 $function$;
 
-revoke all on function platform_private.cash_moves(uuid, uuid)
+revoke all on function platform_private.cash_moves(uuid, uuid, boolean, timestamp with time zone)
   from public, anon, authenticated, service_role;
 
 -- 8. Cash paid out: record (MONEY) --------------------------------------------------------------
@@ -774,8 +823,8 @@ begin
         array['search_path=""'], false, 's', array[]::text[]),
       ('platform_private.cash_location(uuid,uuid)', array['search_path=""'], true, 's',
         array[]::text[]),
-      ('platform_private.cash_moves(uuid,uuid)', array['search_path=""'], true, 's',
-        array[]::text[]),
+      ('platform_private.cash_moves(uuid,uuid,boolean,timestamp with time zone)',
+        array['search_path=""'], true, 's', array[]::text[]),
       ('platform.record_cash_expense(uuid,jsonb)',
         array['lock_timeout=6s', 'search_path=""'], true, 'v', array['authenticated']),
       ('platform.void_cash_expense(uuid,uuid,text)',
