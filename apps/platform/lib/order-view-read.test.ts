@@ -734,6 +734,64 @@ describe("orderViewFrom", () => {
   });
 });
 
+// "" is a person with no name, null is no person (lib/member-name.ts).
+describe("the people an order names", () => {
+  const order = (more: object) =>
+    orderViewFrom(read({ order: { ...read().order, ...more } }), NOW);
+
+  it("the maker: a name, a person with none, or no person", () => {
+    expect(order({ created_by: "u-1" }).createdBy).toBe("Nok");
+    const none = { created_by_name: null };
+    expect(order({ ...none, created_by: "u-1" }).createdBy).toBe("");
+    expect(order({ ...none, created_by: null }).createdBy).toBeNull();
+    expect(
+      order({ ...none, created_by: "u-1", channel: "marketplace" }).createdBy,
+    ).toBeNull();
+  });
+
+  it("who recorded a cancellation: the system's own is no person's", () => {
+    const canceled = {
+      status: "canceled",
+      state: "canceled",
+      canceled_at: "2026-11-26T02:00:00Z",
+      cancel_recorded_by_name: null,
+    };
+    expect(
+      order({ ...canceled, cancelled_by: "shop", cancel_reason: "other" })
+        .cancel?.recordedBy,
+    ).toBe("");
+    expect(
+      order({ ...canceled, cancelled_by: "system", cancel_reason: "expired" })
+        .cancel?.recordedBy,
+    ).toBeNull();
+  });
+
+  it("who took a payment: staff are people, a provider and the system are not", () => {
+    const taken = (source: string, recorded_by_name: string | null) =>
+      orderViewFrom(
+        read({
+          payments: [
+            {
+              id: "p1",
+              kind: "payment",
+              method: "cash",
+              amount: 100,
+              received_at: "2026-11-25T03:00:00Z",
+              source,
+              recorded_by_name,
+              vat: null,
+            } as OrderViewRead["payments"][number],
+          ],
+        }),
+        NOW,
+      ).payments.entries[0].recordedBy;
+    expect(taken("staff", "Nok")).toBe("Nok");
+    expect(taken("staff", null)).toBe("");
+    expect(taken("provider", null)).toBeNull();
+    expect(taken("system", null)).toBeNull();
+  });
+});
+
 describe("stage 9: the menu's coupon and unarchive entries", () => {
   it("offers the coupon only on a held or draft order", () => {
     const of = (status: string) =>

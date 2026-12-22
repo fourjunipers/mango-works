@@ -31,6 +31,7 @@
     "intro": "You work in more than one shop. Which one now?",
     "noShopTitle": "You're not in a shop yet",
     "noShopBody": "You're signed in as {email}, but no shop has added you to its team. Ask the shop owner to add you, then sign in again.",
+    "noShopBodyNoEmail": "You're signed in, but no shop has added you to its team. Ask the shop owner to add you, then sign in again.",
     "signOut": "Sign out",
     "admin": "Platform admin: catalog requests"
   },
@@ -276,12 +277,15 @@
     "role": "Role",
     "actions": "Actions",
     "you": "you",
+    "noName": "No name yet",
     "changeRole": "Role for {name}",
     "remove": "Remove",
     "removeConfirm": "Remove {name} from the team?",
+    "removeConfirmNoName": "Remove this person from the team?",
     "inviteLater": "Inviting new people comes in a later update. Until then, ask Mango Works to add them.",
     "errorLastOwner": "A shop needs at least one owner. Make someone else an owner first.",
     "errorNotAllowed": "You can't make that change.",
+    "errorSignInAgain": "Please sign in again.",
     "errorGeneric": "That didn't work. Please try again."
   },
   "Settings": {
@@ -715,6 +719,7 @@
         "swapDefault": "The choice picked first must be one of those ticked.",
         "leftoverNone": "Keep at least one choice for the difference.",
         "leftoverDefault": "The choice picked first must be one of those ticked.",
+        "signInAgain": "Please sign in again.",
         "ownerOrManager": "Only an owner or a manager can change the order settings.",
         "tryAgain": "Someone else is saving at the same moment. Nothing was saved: try again.",
         "saveFailed": "Could not save. Nothing was changed: try again.",

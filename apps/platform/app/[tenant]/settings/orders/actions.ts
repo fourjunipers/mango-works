@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/action-form";
 import { canBooking } from "@/lib/booking-permissions";
+import { mustSignInAgain } from "@/lib/fresh-session";
 import {
   saveOrderSettings,
   saveStaffPermissions,
@@ -49,10 +50,13 @@ export async function saveOrderSettingsAction(
   return { ok: true };
 }
 
+/** Changes what staff may do, so it asks for a fresh session before any database call. */
 export async function saveStaffPermissionsAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
+  if (await mustSignInAgain())
+    return { errors: { form: "errors.signInAgain" } };
   const { slug, membership } = await member(formData);
   if (!canBooking(membership.role, "order_settings"))
     return { errors: { form: "errors.ownerOrManager" } };

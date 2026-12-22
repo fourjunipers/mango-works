@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { usePersonName } from "@/components/person-name";
 import type {
   CancelView,
   MainAction,
@@ -36,6 +37,7 @@ export function CanceledNotice({
   timeZone: string;
 }) {
   const t = useTranslations("OrderPage.canceled");
+  const recordedBy = usePersonName()(cancel.recordedBy);
   const f = useOrderFormat(currency, timeZone);
   return (
     <p
@@ -48,7 +50,7 @@ export function CanceledNotice({
         reason: t(`reason.${cancel.reason}`),
       })}
       {cancel.note && ` (${cancel.note})`}
-      {cancel.recordedBy && ` ${t("recordedBy", { name: cancel.recordedBy })}`}
+      {recordedBy && ` ${t("recordedBy", { name: recordedBy })}`}
       {cancel.credit > 0 &&
         ` ${t("credit", { amount: f.money(cancel.credit) })}`}
     </p>
