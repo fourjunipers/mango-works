@@ -1755,6 +1755,28 @@ describe("platform.inspections", () => {
  * bodies this migration md5-checks before it replaces them. The other way
  * round (this database, an app that sends no new key) is the first describe.
  */
+it("the seven functions of this migration are the bodies reviewed (md5): a later migration that re-creates one starts from here", () => {
+  expect(
+    sqlValue(`
+      select string_agg(p.proname || ' ' || md5(p.prosrc), E'\\n' order by p.proname collate "C")
+      from pg_proc p
+      where (p.pronamespace = 'platform'::regnamespace and p.proname in (
+               'pick_up', 'return_rental', 'revert_pickup', 'revert_return'))
+         or (p.pronamespace = 'platform_private'::regnamespace and p.proname in (
+               'check_request', 'inspections_guard', 'write_checks'));`).split(
+      "\n",
+    ),
+  ).toEqual([
+    "check_request fe55aa9d21382b05f0b67085914a19eb",
+    "inspections_guard badb0328dd5bf21d3751e614b8811c79",
+    "pick_up c0c6d0005c6dc3a797355ca9a8810e66",
+    "return_rental 1d569b097d05e603cb9efbf48f9cdb49",
+    "revert_pickup c6e58491d5ee161619935df0c33e5d4b",
+    "revert_return b4e4d8d47c3198b8a35a3127059bae00",
+    "write_checks eb15feb52226fac982b7eb32fd89260c",
+  ]);
+});
+
 describe("the reverse mix: an app that sends the new keys, on the functions of before", () => {
   const MIGRATIONS = join(__dirname, "../../../../supabase/migrations");
   const MAIN = {
