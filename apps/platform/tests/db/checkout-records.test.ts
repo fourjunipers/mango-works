@@ -957,6 +957,8 @@ describe("the shape is checked before any lock", () => {
       ["km and typed differ", { ...good, odometer_typed: 100.1 }],
       ["miles that don't match", mi(10_000, 16_093.5)],
       ["miles as km", mi(100, 100)],
+      // 1.25 mi is 2.0 km all the same: refused for its own two decimals.
+      ["miles with two decimals", mi(1.25, 2)],
       ["below zero", km(-0.1)],
       ["too large", km(100_000_000)],
       ["miles too large in km", mi(99_999_999.9, 160_934_399.8)],
@@ -1035,14 +1037,18 @@ describe("the shape is checked before any lock", () => {
         checks,
       });
       expect(data, `pick_up, ${what}`).toBeNull();
-      expect(error?.code, `pick_up, ${what}`).toBe("22023");
+      expect(`${error?.code} ${error?.message}`, `pick_up, ${what}`).toBe(
+        "22023 invalid_request",
+      );
     }
     for (const [what, check_in] of returns) {
       const { data, error } = await returnRental(staff(), shop, o.orderId, r, {
         check_in,
       });
       expect(data, `return_rental, ${what}`).toBeNull();
-      expect(error?.code, `return_rental, ${what}`).toBe("22023");
+      expect(`${error?.code} ${error?.message}`, `return_rental, ${what}`).toBe(
+        "22023 invalid_request",
+      );
     }
     // Another order's rental: answered before the locks as well.
     expect(
@@ -1072,6 +1078,15 @@ describe("the shape is checked before any lock", () => {
     expect(shape(read("1e400"))).toBe("22023 invalid_request");
     expect(shape(`{"no_reading_reason": "${"x".repeat(200)}"}`)).toBe("passed");
     expect(shape(read("5"), "check_out")).toBe("22023 invalid_request");
+    // What it answers: the rental in lower case, the reason trimmed.
+    const rental = crypto.randomUUID();
+    expect(
+      JSON.parse(
+        sqlValue(
+          `select platform_private.check_request('[{"rental_id": "${rental.toUpperCase()}", "no_reading_reason": " broken "}]', 'checks');`,
+        ),
+      ),
+    ).toEqual([{ rental_id: rental, no_reading_reason: "broken" }]);
     // An unknown key name means nobody's shape, never everybody's.
     expect(
       tried(
@@ -1182,6 +1197,102 @@ describe("undo", () => {
     ]);
     // The voided rows did not move again.
     expect(inspections(o.orderId).slice(0, 2)).toEqual(rows);
+
+    // A second time round, beside rows voided before.
+    await returned(o.orderId, o.rental, { check_in: km(1_300) });
+    expect(
+      await answer(revertReturn(owner(), shop, o.orderId, o.rental)),
+    ).toMatchObject({ ok: true });
+    await returned(o.orderId, o.rental, { check_in: km(1_300) });
+    expect(
+      await answer(revertReturn(owner(), shop, o.orderId, o.rental)),
+    ).toMatchObject({ ok: true });
+    expect(await answer(revertPickup(owner(), shop, o.orderId))).toMatchObject({
+      ok: true,
+    });
+    const all = inspections(o.orderId);
+    expect(all).toHaveLength(5);
+    expect(all.every((r) => r.voided_at !== null)).toBe(true);
+    expect(all.slice(0, 2)).toEqual(rows);
+  });
+
+  it("revert_return() of one rental leaves the other's check-in, and revert_pickup() voids check-out records only", async () => {
+    const b = await bikes(shop, 10, 20);
+    const o = await reserved(
+      shop,
+      b.units.map((unit) => ({ product: b.product, unit })),
+    );
+    await picked(o.orderId);
+    for (const rental of o.rentalIds) await returned(o.orderId, rental);
+    const live = () =>
+      inspections(o.orderId)
+        .filter((i) => i.voided_at === null)
+        .map((i) => `${i.kind} ${o.rentalIds.indexOf(i.rental_id)}`)
+        .sort();
+    expect(
+      await answer(revertReturn(owner(), shop, o.orderId, o.rentalIds[0]!)),
+    ).toMatchObject({ ok: true });
+    expect(live()).toEqual(["in 1", "out 0", "out 1"]);
+    // A live check-in on a vehicle that is out: no function leaves one, so it
+    // is put there by hand.
+    const put = sql(`
+      insert into platform.inspections
+        (tenant_id, order_id, rental_id, reservation_id, unit_id, kind, via, at)
+      select tenant_id, order_id, rental_id, reservation_id, unit_id, 'in', 'correction', at
+      from platform.inspections
+      where rental_id = '${o.rentalIds[0]}' and kind = 'out';`);
+    expect(put.failed).toBe("");
+    expect(
+      await answer(revertPickup(owner(), shop, o.orderId, [o.rentalIds[0]!])),
+    ).toMatchObject({ ok: true });
+    expect(live()).toEqual(["in 0", "in 1", "out 1"]);
+  });
+
+  it("write_checks(): an answer of the odometer's writer that is not ok is raised, and nothing is written", async () => {
+    const o = await ready(1_000);
+    await picked(o.orderId);
+    const reservation = inspections(o.orderId)[0]!.reservation_id;
+    expect(
+      triedAsServer(`perform platform_private.write_checks(
+        '${shop.id}', '${o.orderId}', array['${reservation}']::uuid[],
+        '[{"rental_id": "${o.rental}", "odometer_km": 900, "odometer_typed": 900, "odometer_unit": "km"}]',
+        'in', 'return', clock_timestamp())`),
+    ).toBe("P0001 lower_reading");
+  });
+
+  it("revert_return() takes back a difference's amounts by [0-9]: the same values as \\d before, but not another script's digits, which the cast would have refused", () => {
+    const pattern = /\(k\.value #>> '\{\}'\) ~ '([^']+)'/.exec(
+      sqlValue(
+        "select prosrc from pg_proc where oid = 'platform.revert_return(uuid,uuid,uuid)'::regprocedure;",
+      ),
+    )?.[1];
+    expect(pattern).toBe("^-?[0-9]+$");
+    const takes = (value: string, by: string) =>
+      sqlValue(`select ('${value}' ~ '${by}')::text;`) === "true";
+    for (const [value, yes] of [
+      ["0", true],
+      ["5", true],
+      ["-5", true],
+      ["007", true],
+      ["922337203685477", true],
+      ["", false],
+      ["-", false],
+      ["--5", false],
+      ["+5", false],
+      [" 5", false],
+      ["5 ", false],
+      ["5.0", false],
+      ["5a", false],
+      ["1e3", false],
+    ] as [string, boolean][]) {
+      expect(takes(value, pattern!), `"${value}"`).toBe(yes);
+      expect(takes(value, "^-?\\d+$"), `"${value}" before`).toBe(yes);
+    }
+    // Thai, Arabic-Indic and full-width: never a number to a cast.
+    for (const value of ["๕", "-๕", "5๕", "٥", "５"]) {
+      expect(takes(value, pattern!), value).toBe(false);
+      expect(tried(`perform '${value}'::bigint`), value).toMatch(/^22P02 /);
+    }
   });
 
   it("revert_pickup() of one rental leaves the other's record", async () => {
@@ -1321,6 +1432,17 @@ describe("platform.inspections", () => {
     expect(tried(`delete from platform.inspections ${row}`)).toBe(refused);
     expect(tried("truncate platform.inspections")).toBe(refused);
     expect(tried("truncate platform.inspections cascade")).toBe(refused);
+    // Its own guard answers, for a service role given the right too.
+    for (const statement of [
+      "truncate platform.inspections",
+      "truncate platform.inspections cascade",
+    ])
+      expect(
+        tried(
+          statement,
+          "grant truncate on platform.inspections to service_role; set local role service_role;",
+        ),
+      ).toBe(refused);
     // The service role holds no right to write it at all.
     for (const statement of [
       set("fuel_eighths = 1"),
@@ -1409,6 +1531,14 @@ describe("platform.inspections", () => {
       [{ via: "'return_early'", kind: "'out'" }, "kind_via"],
       [{ kind: "'both'", via: "'swap'" }, "kind"],
       [{ via: "'found'" }, "via"],
+      [
+        {
+          via: "'correction'",
+          id: "'00000000-0000-4000-8000-000000000001'",
+          corrects_id: "'00000000-0000-4000-8000-000000000001'",
+        },
+        "not_its_own",
+      ],
     ] as [Record<string, string>, string][])
       expect(insert(more), JSON.stringify(more)).toMatch(
         new RegExp(`^23514 .*\\[inspections_${name}\\]$`),
