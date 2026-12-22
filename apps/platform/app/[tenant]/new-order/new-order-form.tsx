@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search, X } from "lucide-react";
+import { ExistingCustomers } from "@/components/customer/duplicates";
 import { FocusedAlert } from "@/components/focused-alert";
 import { inputClass } from "@/components/form";
 import { isPilotHidden } from "@/lib/pilot-hide";
@@ -23,6 +24,7 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
+import type { ExistingCustomer } from "@/lib/customers";
 import { searchKeys } from "@/lib/list-keys";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
@@ -37,6 +39,7 @@ import { cn } from "@/lib/utils";
 import {
   addCustomer,
   findCustomers,
+  findExisting,
   freeCounts,
   placeOrder,
   priceDraft,
@@ -752,6 +755,29 @@ function CustomerPicker({
     };
   }, [slug, query]);
 
+  // Quick add: who may be this customer already, asked while typing. Only the
+  // answer for what is typed now is shown: a tap uses that customer.
+  const [existing, setExisting] = useState<{ asked: string; rows: ExistingCustomer[] } | null>(
+    null,
+  );
+  const asked = adding && !customer ? JSON.stringify([name, phone, email]) : null;
+  useEffect(() => {
+    if (!asked) return;
+    let live = true;
+    const [askedName, askedPhone, askedEmail] = JSON.parse(asked) as string[];
+    const id = setTimeout(() => {
+      void answered(
+        () => findExisting(slug, { name: askedName, phone: askedPhone, email: askedEmail }),
+        [],
+      ).then((rows) => live && setExisting({ asked, rows }));
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+  }, [slug, asked]);
+  const matches = asked && existing?.asked === asked ? existing.rows : [];
+
   const shownHits = query.trim().length >= 2 ? hits : [];
   const customerKeys = searchKeys("customer-results");
   if (customer)
@@ -901,6 +927,20 @@ function CustomerPicker({
             >
               {t("cancel")}
             </Button>
+          </div>
+          {/* Under the buttons, so Save never moves from under a finger. Read out
+              when it appears. */}
+          <div role="status">
+            {matches.length > 0 && (
+              <ExistingCustomers
+                rows={matches}
+                slug={slug}
+                onUse={(existingCustomer) => {
+                  setAdding(false);
+                  onChange(existingCustomer);
+                }}
+              />
+            )}
           </div>
         </form>
       )}

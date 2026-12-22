@@ -222,6 +222,13 @@ export type PickedCustomer = {
   reason: string | null;
 };
 
+/** A customer who may be the one being added on New order, and why. */
+export type ExistingCustomer = PickedCustomer & {
+  /** Archived: the database takes them on no order until they are brought back. */
+  archived: boolean;
+  matches: DuplicateMatch[];
+};
+
 // ------------------------------------------------------------ the form
 
 export const textFields = [

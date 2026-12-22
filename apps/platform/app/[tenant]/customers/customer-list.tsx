@@ -201,6 +201,9 @@ export function CustomerList({ slug, first }: { slug: string; first: CustomerLis
             ? ""
             : t(page.next ? "list.countMore" : "list.count", { count })}
       </p>
+      {query.show === "do_not_rent" && (
+        <p className="-mt-1 mb-2 text-sm text-muted-foreground">{t("list.archivedToo")}</p>
+      )}
       {failed && (
         <div
           role="alert"

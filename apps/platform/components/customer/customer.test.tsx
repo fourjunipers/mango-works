@@ -19,6 +19,7 @@ vi.mock("../../app/[tenant]/customers/actions", () => ({}));
 const { CustomerItem, CustomerList } = await import("@/app/[tenant]/customers/customer-list");
 const { CustomersClosed } = await import("./closed");
 const { CustomerForm } = await import("./customer-form");
+const { ExistingCustomers } = await import("./duplicates");
 const { FlagActions, FlagNotice } = await import("./flag-card");
 const { ChangesCard, TotalsCards } = await import("./profile-cards");
 const { CustomerRefusalMessage } = await import("./refusal");
@@ -158,4 +159,45 @@ it("every page's components render in Thai with every word translated", () => {
   render(<CustomerForm slug="bsr" customer={{ id: "c1", updatedAt: "x" }} initial={emptyCustomer} countries={[]} languages={[]} />, "th");
   render(<CustomerList slug="bsr" first={{ ok: true, rows: [], next: { name_key: "a", id: "b" } }} />, "th");
   render(<TotalsCards totals={[]} completedRentals={0} />, "th");
+});
+
+describe("New order's quick add: possible duplicates", () => {
+  const match = {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    name: "Ann Demo",
+    phone: "+66812345678",
+    email: null,
+    doNotRent: false,
+    reason: null,
+    archived: false,
+    matches: ["phone" as const],
+  };
+  const draw = (more: Partial<typeof match> | { doNotRent: true; reason: string } = {}, locale: "en" | "th" = "en") =>
+    render(
+      <ExistingCustomers rows={[{ ...match, ...more }]} slug="bsr" onUse={() => {}} />,
+      locale,
+    );
+
+  it("says why it matches and offers that customer with one button; saving a new one stays possible", () => {
+    const html = draw();
+    expect(text(html)).toContain("Same phone");
+    expect(text(html)).toContain("You can still save a new customer.");
+    expect(html).toMatch(/<button type="button"[^>]*>Use Ann Demo<\/button>/);
+  });
+
+  it("Do not rent is on the hint, before the customer is used", () => {
+    expect(text(draw({ doNotRent: true, reason: "Unpaid" }))).toContain("Do not rent");
+  });
+
+  it("an archived customer can't go on an order: no button, a link to the profile and how to bring them back", () => {
+    const html = draw({ archived: true });
+    expect(html).not.toContain("<button");
+    expect(html).toContain(`href="/bsr/customers/${match.id}"`);
+    expect(text(html)).toContain("Bring them back on their profile");
+  });
+
+  it("a name is text, and Thai has its own words", () => {
+    expect(draw({ name: HTML })).not.toContain("<img");
+    expect(text(draw({}, "th"))).toContain("ใช้ Ann Demo");
+  });
 });

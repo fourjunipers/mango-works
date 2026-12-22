@@ -2632,7 +2632,9 @@
       "doNotRent": "Do not rent",
       "warnOnly": "This is a warning. You can still make the order.",
       "merged": "This customer was merged into {name}. Use {name}?",
-      "useMerged": "Use {name}"
+      "useMerged": "Use {name}",
+      "existingHelp": "They may already be a customer. You can still save a new customer.",
+      "existingArchived": "Archived. Bring them back on their profile, then search for them here."
     },
     "results": "Products to add",
     "monthOf": "{name}: Month {n}",
@@ -2921,7 +2923,8 @@
       "noMatch": "No customer matches.",
       "more": "Load more",
       "loading": "Loading…",
-      "noContact": "No phone or email"
+      "noContact": "No phone or email",
+      "archivedToo": "Archived customers are shown here too."
     },
     "field": {
       "full_name": "Name",
