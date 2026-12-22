@@ -84,8 +84,10 @@
 --
 -- This migration's own locks: SHARE ROW EXCLUSIVE on every table the new
 -- table has a key to, all in the opening block, with no upgrade later, under
--- a 3-second lock timeout. A wait fails with 55P03 and nothing kept; the
--- push can be sent again. No row is written.
+-- a 3-second lock timeout. platform.units comes after rentals, reservations
+-- and odometer_readings, the order the app writes them in (a swap, a move
+-- and the odometer's writer; 20270101001100 did the same). A wait fails with
+-- 55P03 and nothing kept; the push can be sent again. No row is written.
 --
 -- Written once for Supabase and Neon: no auth.*, no extension, no role
 -- setting. `create or replace` keeps each function's grantees, which differ
@@ -97,10 +99,10 @@ begin
   perform set_config('lock_timeout', '3s', true);
   lock table platform.tenants in share row exclusive mode;
   lock table platform.orders in share row exclusive mode;
-  lock table platform.units in share row exclusive mode;
   lock table platform.rentals in share row exclusive mode;
   lock table platform.reservations in share row exclusive mode;
   lock table platform.odometer_readings in share row exclusive mode;
+  lock table platform.units in share row exclusive mode;
   lock table platform.users in share row exclusive mode;
 end
 $$;
@@ -223,8 +225,12 @@ comment on constraint odometer_readings_rental_fkey on platform.odometer_reading
 -- A row changes once: voided_at and voided_by get their values, and nothing
 -- else moves. It is deleted only with its shop, or, when voided, with its
 -- vehicle: by then that row is gone, and this lets the key's own cascade
--- through. A live record keeps its vehicle. Anything else is refused, for
--- the service role and the database's owner too.
+-- through. A live record keeps its vehicle: that delete is refused with
+-- 23503 (unit_in_use), the code the vehicle's bookings refuse it with, so
+-- the answer is the same whichever key Postgres checks first (the app
+-- offers "retire instead" for that code). Anything else is refused with
+-- 42501 (append_only), a direct delete of a live record included, for the
+-- service role and the database's owner too.
 create function platform_private.inspections_guard()
 returns trigger
 language plpgsql
@@ -242,9 +248,11 @@ begin
     end if;
   elsif not exists (select 1 from platform.tenants t where t.id = old.tenant_id) then
     return old;
-  elsif old.voided_at is not null
-    and not exists (select 1 from platform.units u where u.id = old.unit_id)
-  then
+  elsif not exists (select 1 from platform.units u where u.id = old.unit_id) then
+    if old.voided_at is null then
+      raise exception 'unit_in_use' using errcode = '23503',
+        detail = 'a live hand-over record names this vehicle';
+    end if;
     return old;
   end if;
   raise exception 'append_only' using errcode = '42501',
