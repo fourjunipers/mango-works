@@ -23,12 +23,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/cash-close-money.test.ts": 68,
   // Cash collected: whole file timed locally beside coupon-booked in one sitting (41.2 s : 106.7 s, 33 tests), scaled to its 96.
   "tests/db/cash-close-races.test.ts": 37,
-  // Cash collected: whole file timed locally beside coupon-booked in one sitting (20.0 s : 106.7 s, 5 tests), scaled to its 96.
-  "tests/db/cash-close-speed.test.ts": 18,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (34.6 s : 61.0 s, 5 tests), scaled to its 68.
+  "tests/db/cash-close-speed.test.ts": 39,
   // Cash collected: whole file timed locally beside coupon-booked in one sitting (24.4 s : 106.7 s, 36 tests), scaled to its 96.
   "tests/db/cash-close.test.ts": 22,
-  // Cash collected: whole file timed locally beside coupon-booked in one sitting (25.1 s : 106.7 s, 32 tests), scaled to its 96.
-  "tests/db/cash-collected.test.ts": 23,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (24.5 s : 61.0 s, 34 tests), scaled to its 68.
+  "tests/db/cash-collected.test.ts": 27,
   // Run 50468901626: the 139 moved tests (318.7 s) plus the whole file's setup and hooks (87.2 s), the original's figure.
   "tests/db/charge-rules-callers-2.test.ts": 406,
   // Run 50468901626 (its slowest, 459.9 s): the 48 tests that stay (54.0 s) plus the whole file's setup and hooks (87.2 s).
