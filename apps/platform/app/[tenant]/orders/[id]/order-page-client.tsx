@@ -8,6 +8,7 @@ import {
   type ChangeKind,
   type ChangeOpen,
 } from "@/components/order/change-dialogs";
+import type { CustomerCardProfile } from "@/components/order/customer-card";
 import { useOrderFormat } from "@/components/order/format";
 import {
   HistoryCard,
@@ -93,6 +94,7 @@ export function OrderPageClient({
   slug,
   read,
   order,
+  customerProfile,
   renewals,
   history,
   nowIso,
@@ -102,6 +104,8 @@ export function OrderPageClient({
   slug: string;
   read: OrderViewRead;
   order: OrderView;
+  /** The customer's profile and "Do not rent"; null when it can't be read. */
+  customerProfile: CustomerCardProfile | null;
   /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
   renewals: Renewal[];
   history: HistoryEntry[];
@@ -156,6 +160,7 @@ export function OrderPageClient({
         timeStepMinutes={timeStep}
         otherOrders={others}
         orderHref={(id) => `/${slug}/orders/${id}`}
+        customerProfile={customerProfile}
         banner={
           <>
             {failed && (
