@@ -555,6 +555,18 @@ describe("maintenance_jobs: its own rules, for the database's owner too", () => 
     );
   });
 
+  it("who made, did and voided a job are users there are", () => {
+    for (const column of ["created_by", "done_by_user", "voided_by"]) {
+      expect(
+        tried(job({ [column]: "'00000000-0000-4000-8000-00000000dead'" })),
+        column,
+      ).toMatch(new RegExp(`^23503 .*\\[maintenance_jobs_${column}_fkey\\]$`));
+    }
+    expect(tried(job({ done_by_user: `'${shop.members.mechanic.id}'` }))).toBe(
+      "passed",
+    );
+  });
+
   it("a job's vehicle, shop and kind never change", async () => {
     const second = await addUnit(shop, modelId);
     const id = ownerJob(unit);
@@ -653,6 +665,28 @@ describe("a job's task rows carry copies of the job's day and reading", () => {
       `update platform.maintenance_jobs set status = 'void', voided_by = '${shop.members.owner.id}' where id = '${id}';`,
     );
     expect(copies(id)).toBe("- - false, - - false");
+  });
+
+  it("a row's note is 500 characters at most; its two copies come as a pair, a rule that stands under the triggers", () => {
+    const id = ownerJob(unit);
+    const noted = (length: number) =>
+      `insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id, note) values ('${shop.id}', '${id}', '${unit}', '${tasks.oil}', '${"x".repeat(length)}')`;
+    expect(tried(noted(501))).toMatch(/\[maintenance_job_tasks_note\]$/);
+    expect(tried(noted(500))).toBe("passed");
+    // The fill trigger always writes both or neither, so the rule is only
+    // reachable with the triggers off.
+    for (const [column, value] of [
+      ["done_on", "'2026-03-01'"],
+      ["done_km", "10"],
+    ]) {
+      expect(
+        tried(
+          `insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id, ${column}) values ('${shop.id}', '${id}', '${unit}', '${tasks.oil}', ${value})`,
+          "set local session_replication_role = replica;",
+        ),
+        column,
+      ).toMatch(/\[maintenance_job_tasks_done_pair\]$/);
+    }
   });
 
   it("a done job's day or reading changed: its rows follow; a row added to a done job has them at once", () => {
@@ -941,6 +975,26 @@ describe("the odometer log refuses delete and truncate", () => {
     await deleteTenant(leaving);
     expect(careCounts(leaving.id)).toBe(
       "0 tasks, 0 schedules, 0 jobs, 0 job tasks, 0 readings",
+    );
+  });
+});
+
+describe("each of the four tables goes with its shop", () => {
+  it("each has its own key to the shop, and the key deletes with it", () => {
+    expect(
+      sqlValue(`
+        select string_agg(c.conrelid::regclass::text || ' ' || c.conname || ' ' || c.confdeltype::text,
+          ', ' order by c.conrelid::regclass::text)
+        from pg_constraint c
+        where c.contype = 'f' and c.confrelid = 'platform.tenants'::regclass
+          and c.conrelid in (
+            'platform.service_tasks'::regclass, 'platform.service_schedules'::regclass,
+            'platform.maintenance_jobs'::regclass, 'platform.maintenance_job_tasks'::regclass);`),
+    ).toBe(
+      "platform.maintenance_job_tasks maintenance_job_tasks_tenant_id_fkey c, " +
+        "platform.maintenance_jobs maintenance_jobs_tenant_id_fkey c, " +
+        "platform.service_schedules service_schedules_tenant_id_fkey c, " +
+        "platform.service_tasks service_tasks_tenant_id_fkey c",
     );
   });
 });
