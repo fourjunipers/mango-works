@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import type { CustomerView } from "@/lib/order-view";
 import { Chip, OrderCard } from "./bits";
@@ -11,8 +12,29 @@ function countryName(code: string, locale: string): string {
   }
 }
 
-/** The customer card, top left (§9.1): name, contacts, earlier orders. */
-export function CustomerCard({ customer }: { customer: CustomerView | null }) {
+/**
+ * What the customer card adds from the customer's profile (customer profiles
+ * PR 2): the address the name opens, and "Do not rent" with its reason.
+ */
+export type CustomerCardProfile = {
+  href: string;
+  doNotRent: boolean;
+  reason: string | null;
+};
+
+/**
+ * The customer card, top left (§9.1): name, contacts, earlier orders. With a
+ * profile, the name opens it and a red "Do not rent" chip shows the reason:
+ * a warning, nothing on the order is blocked. Without one (the database has
+ * no profiles yet), the card is as it was.
+ */
+export function CustomerCard({
+  customer,
+  profile = null,
+}: {
+  customer: CustomerView | null;
+  profile?: CustomerCardProfile | null;
+}) {
   const t = useTranslations("OrderPage.customer");
   const locale = useLocale();
   return (
@@ -24,7 +46,24 @@ export function CustomerCard({ customer }: { customer: CustomerView | null }) {
         </>
       ) : (
         <div>
-          <p className="text-[1.05rem] font-semibold">{customer.name}</p>
+          <p className="text-[1.05rem] font-semibold break-words">
+            {profile ? (
+              <Link
+                href={profile.href}
+                className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-0"
+              >
+                {customer.name}
+              </Link>
+            ) : (
+              customer.name
+            )}
+          </p>
+          {profile?.doNotRent && (
+            <p data-testid="do-not-rent" className="mt-1 text-sm">
+              <Chip tone="bad">{t("doNotRent")}</Chip>{" "}
+              <span className="break-words">{profile.reason}</span>
+            </p>
+          )}
           <dl className="mt-1.5 mb-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
             {customer.phone && (
               <>

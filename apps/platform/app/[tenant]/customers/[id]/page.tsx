@@ -1,0 +1,163 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getLocale, getTranslations } from "next-intl/server";
+import { createClient } from "@mango/db/platform-server";
+import { BackLink } from "@/components/back-link";
+import { ArchiveButton } from "@/components/customer/archive-button";
+import { CustomersClosed } from "@/components/customer/closed";
+import { CustomerOrders } from "@/components/customer/customer-orders";
+import { DuplicateList } from "@/components/customer/duplicates";
+import { FlagActions, FlagNotice } from "@/components/customer/flag-card";
+import { ChangesCard, ContactCard, TotalsCards } from "@/components/customer/profile-cards";
+import { Chip, OrderCard } from "@/components/order/bits";
+import { buttonVariants } from "@/components/ui/button";
+import { nameOf } from "@/lib/customer-choices";
+import { customerHistory } from "@/lib/customer-history";
+import { customerForPage } from "@/lib/customer-page";
+import { managesCustomers } from "@/lib/customers";
+import {
+  readCustomerAudit,
+  readCustomerOrders,
+  readDuplicates,
+} from "@/lib/customers-data";
+import { getMemberNames } from "@/lib/fleet-data";
+
+// The person's name is not put in the page's title: titles are kept in the
+// browser's history.
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("OrderPage.customer");
+  return { title: t("title") };
+}
+
+/**
+ * One customer (customer profiles, plan 1.3): contact, notes, tags, "Do not
+ * rent", totals by currency as the database answers them, and the orders.
+ * Owners and managers also set the flag and see the possible duplicates and
+ * the changes.
+ */
+export default async function CustomerPage({
+  params,
+}: PageProps<"/[tenant]/customers/[id]">) {
+  const { tenant: slug, id } = await params;
+  const { membership, read } = await customerForPage(slug, id);
+  const [t, locale] = await Promise.all([getTranslations("Customers"), getLocale()]);
+  const back = <BackLink href={`/${slug}/customers`} label={t("back")} />;
+  if (!read.ok)
+    return (
+      <>
+        {back}
+        <CustomersClosed reason={read.reason} />
+      </>
+    );
+  const { customer, flag } = read;
+  const { tenant, role } = membership;
+  const manages = managesCustomers(role);
+  const db = await createClient();
+  const [orders, duplicates, audit, members] = await Promise.all([
+    readCustomerOrders(db, tenant.id, customer.id, null),
+    manages
+      ? readDuplicates(db, tenant.id, {
+          id: customer.id,
+          full_name: customer.full_name,
+          ...(customer.phone ? { phone: customer.phone } : {}),
+          ...(customer.email ? { email: customer.email } : {}),
+        })
+      : null,
+    manages ? readCustomerAudit(tenant.id, customer.id) : null,
+    manages ? getMemberNames(tenant.id) : null,
+  ]);
+  const archived = customer.archived_at !== null;
+
+  return (
+    <>
+      {back}
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight break-words">
+            {customer.full_name}
+          </h1>
+          {(flag.do_not_rent || archived || customer.tags.length > 0) && (
+            <p className="flex flex-wrap gap-1.5" data-testid="customer-chips">
+              {flag.do_not_rent && <Chip tone="bad">{t("doNotRent")}</Chip>}
+              {archived && <Chip>{t("archived")}</Chip>}
+              {customer.tags.map((tag) => (
+                <Chip key={tag} tone="info" className="max-w-full">
+                  <span className="truncate">{tag}</span>
+                </Chip>
+              ))}
+            </p>
+          )}
+          {archived && (
+            <p className="text-sm text-muted-foreground">{t("profile.archivedNote")}</p>
+          )}
+        </div>
+        <Link
+          href={`/${slug}/customers/${customer.id}/edit`}
+          className={buttonVariants({ variant: "outline", className: "h-11 px-4" })}
+        >
+          {t("profile.edit")}
+        </Link>
+      </div>
+      <div className="space-y-3">
+        <FlagNotice flag={flag} timeZone={tenant.timezone} />
+        <div className="grid gap-3 lg:grid-cols-2">
+          <ContactCard
+            customer={customer}
+            country={nameOf(customer.nationality, "region", locale)}
+            language={nameOf(customer.language, "language", locale)}
+          />
+          <TotalsCards totals={read.totals} completedRentals={read.completed_rentals} />
+        </div>
+        {customer.notes && (
+          <OrderCard title={t("field.notes")}>
+            <p className="text-sm break-words whitespace-pre-line">{customer.notes}</p>
+          </OrderCard>
+        )}
+        {duplicates?.ok && duplicates.rows.length > 0 && (
+          <OrderCard title={t("duplicates.title")}>
+            <p className="mb-2 text-sm text-muted-foreground">{t("duplicates.profileHelp")}</p>
+            <DuplicateList rows={duplicates.rows} slug={slug} />
+          </OrderCard>
+        )}
+        <OrderCard title={t("profile.history")}>
+          {orders.ok ? (
+            <CustomerOrders
+              slug={slug}
+              customerId={customer.id}
+              first={orders}
+              nowIso={new Date().toISOString()}
+              timeZone={tenant.timezone}
+            />
+          ) : (
+            <p role="alert" className="text-sm text-destructive">
+              {t("profile.ordersFailed")}
+            </p>
+          )}
+        </OrderCard>
+        {manages && (
+          <ChangesCard
+            lines={audit && customerHistory(audit)}
+            names={members ?? new Map()}
+            timeZone={tenant.timezone}
+          />
+        )}
+        <div className="flex flex-wrap gap-2">
+          {manages && (
+            <FlagActions
+              slug={slug}
+              customerId={customer.id}
+              updatedAt={customer.updated_at}
+              flag={flag}
+            />
+          )}
+          <ArchiveButton
+            slug={slug}
+            customerId={customer.id}
+            updatedAt={customer.updated_at}
+            archived={archived}
+          />
+        </div>
+      </div>
+    </>
+  );
+}

@@ -6,6 +6,7 @@ import { ArrowLeftRight, UserCircle } from "lucide-react";
 import { SidebarLink, TabLink } from "@/components/shell/nav-link";
 import type { NavItem } from "@/components/shell/nav";
 import { SignOutButton } from "@/components/sign-out-button";
+import { canSeeCustomers } from "@/lib/customers";
 import { parseTabBar, tabBarCookie } from "@/lib/preferences";
 import { tabsFor } from "@/lib/roles";
 import { menuAreasFor } from "@/lib/settings-access";
@@ -51,6 +52,12 @@ export default async function TenantLayout({
     label: t("calendar"),
   };
 
+  // Customers (customer profiles PR 2), for the roles that see them: beside
+  // the calendar in the sidebar, and on Me on a phone.
+  const customers: NavItem | null = canSeeCustomers(role)
+    ? { key: "customers", href: `${base}/customers`, label: t("customers") }
+    : null;
+
   const tabBarNav = (
     <nav
       aria-label={t("tabs")}
@@ -95,6 +102,7 @@ export default async function TenantLayout({
                 <SidebarLink key={item.key} item={item} />
               ))}
               <SidebarLink item={calendar} />
+              {customers && <SidebarLink item={customers} />}
             </div>
             {areas.length > 0 && (
               <div className="flex flex-col gap-1">

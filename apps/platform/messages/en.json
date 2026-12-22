@@ -49,7 +49,8 @@
     "locations": "Locations",
     "products": "Products",
     "price-check": "Price check",
-    "calendar": "Calendar"
+    "calendar": "Calendar",
+    "customers": "Customers"
   },
   "Roles": {
     "owner": "Owner",
@@ -2094,7 +2095,9 @@
       "email": "Email",
       "country": "Country",
       "earlierOrders": "{count, plural, =0 {First order} one {# earlier order} other {# earlier orders}}",
-      "depositWaived": "Deposit waived"
+      "depositWaived": "Deposit waived",
+      "doNotRent": "Do not rent",
+      "openProfile": "Open the profile of {name}"
     },
     "lines": {
       "title": "Lines",
@@ -2625,7 +2628,11 @@
       "save": "Save customer",
       "cancel": "Cancel",
       "invalid": "Check the phone and email.",
-      "failed": "The customer couldn't be saved. Try again."
+      "failed": "The customer couldn't be saved. Try again.",
+      "doNotRent": "Do not rent",
+      "warnOnly": "This is a warning. You can still make the order.",
+      "merged": "This customer was merged into {name}. Use {name}?",
+      "useMerged": "Use {name}"
     },
     "results": "Products to add",
     "monthOf": "{name}: Month {n}",
@@ -2880,6 +2887,160 @@
       "intro": "Follow this link to sign in to Mango Works. It works once, for a few minutes:",
       "button": "Sign in",
       "ignore": "If you did not ask for this, you can ignore this email."
+    }
+  },
+  "Customers": {
+    "title": "Customers",
+    "add": "Add customer",
+    "back": "Customers",
+    "doNotRent": "Do not rent",
+    "archived": "Archived",
+    "reload": "Reload",
+    "tryAgain": "Try again",
+    "openMerged": "Open that customer",
+    "notAllowed": "Customers are for owners, managers and staff. Your role can't see this.",
+    "notAvailable": "Customers is not available yet. It opens after the next system update; orders work as usual.",
+    "notFound": "This customer isn't in this shop.",
+    "anonymised": "This customer was deleted.",
+    "readFailed": "The customer couldn't be read. Reload the page to try again.",
+    "list": {
+      "search": "Search customers",
+      "searchHelp": "Name, phone, email or LINE ID",
+      "filters": "Filters",
+      "show": {
+        "all": "All",
+        "do_not_rent": "Do not rent",
+        "archived": "Archived"
+      },
+      "tag": "Tag",
+      "tagHelp": "The whole tag, as it is written",
+      "searching": "Searching…",
+      "count": "{count, plural, =0 {No customers} one {# customer} other {# customers}}",
+      "countMore": "The first {count} customers",
+      "noneYet": "No customers yet. Add the first one.",
+      "noMatch": "No customer matches.",
+      "more": "Load more",
+      "loading": "Loading…",
+      "noContact": "No phone or email"
+    },
+    "field": {
+      "full_name": "Name",
+      "phone": "Phone",
+      "email": "Email",
+      "line_id": "LINE ID",
+      "nationality": "Nationality",
+      "language": "Language",
+      "local_address": "Local address",
+      "notes": "Notes",
+      "tags": "Tags"
+    },
+    "form": {
+      "addTitle": "Add customer",
+      "editTitle": "Edit customer",
+      "save": "Save customer",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "notSet": "Not set",
+      "nameHelp": "As on the passport. A second spelling can go in brackets.",
+      "phoneHelp": "With the country code, for example +66 81 234 5678",
+      "addressHelp": "Hotel and room, or where they stay while renting",
+      "notesHelp": "Don't type phone or document numbers here; use the fields.",
+      "tagsHelp": "Up to 20 tags of 40 characters. Press Enter to add one.",
+      "addTag": "Add tag",
+      "removeTag": "Remove tag {tag}",
+      "savedElsewhere": "Someone else saved: {value}",
+      "savedEmpty": "Someone else emptied this.",
+      "reloaded": "This is the latest copy. What you typed is still here: check it, then save.",
+      "problem": {
+        "nameNeeded": "Type a name.",
+        "tooLong": "This is too long.",
+        "emailInvalid": "Check the email address.",
+        "tagTooLong": "A tag can have 40 characters at most.",
+        "tooManyTags": "A customer can have 20 tags at most."
+      }
+    },
+    "duplicates": {
+      "title": "Possible duplicates",
+      "help": "Check before you save. You can still save.",
+      "profileHelp": "These may be the same person.",
+      "match": {
+        "phone": "Same phone",
+        "email": "Same email",
+        "name": "Same name"
+      },
+      "newTab": "opens in a new tab"
+    },
+    "profile": {
+      "edit": "Edit",
+      "contact": "Contact",
+      "noContact": "No contact details yet.",
+      "archive": "Archive customer",
+      "unarchive": "Bring customer back",
+      "archivedNote": "Archived: not in the list or in New order's search.",
+      "totals": "Totals",
+      "totalsIn": "Totals in {currency}",
+      "totalsHelp": "Drafts are left out. Deposits are not counted.",
+      "noTotals": "Nothing charged yet.",
+      "completed": "{count, plural, =0 {No completed rentals} one {# completed rental} other {# completed rentals}}",
+      "orders": "Orders",
+      "charged": "Charged",
+      "paid": "Paid",
+      "owed": "Owed",
+      "credit": "Credit",
+      "history": "Rental history",
+      "noOrders": "No orders yet.",
+      "ordersFailed": "The orders couldn't be read. Reload the page to try again."
+    },
+    "flag": {
+      "explain": "A warning only: the customer can still be put on an order.",
+      "reason": "Reason",
+      "setBy": "Set by {name}, {when}",
+      "setAt": "Set {when}",
+      "set": "Set Do not rent",
+      "change": "Change reason",
+      "clear": "Clear Do not rent",
+      "reasonHelp": "Staff see this. Write what happened, for example: returned the bike damaged, didn't pay.",
+      "reasonNeeded": "Write a reason.",
+      "reasonTooLong": "The reason can have 500 characters at most.",
+      "save": "Save",
+      "confirmClear": "Clear the warning? The reason stays in the customer's changes."
+    },
+    "changes": {
+      "title": "Changes",
+      "none": "No changes yet.",
+      "failed": "The changes couldn't be read.",
+      "system": "System",
+      "created": "Customer added",
+      "archived": "Archived",
+      "unarchived": "Brought back",
+      "flagSet": "Do not rent set: {reason}",
+      "flagReason": "Do not rent, new reason: {reason}",
+      "flagCleared": "Do not rent cleared",
+      "contact": {
+        "added": "{field} added",
+        "changed": "{field} changed",
+        "removed": "{field} removed"
+      },
+      "fieldSet": "{field}: {to}",
+      "fieldChanged": "{field}: {from} → {to}",
+      "fieldRemoved": "{field} removed (was: {from})"
+    },
+    "refusal": {
+      "not_allowed": "Your role can't do this.",
+      "not_available": "This is not available yet. Nothing was saved.",
+      "not_found": "This customer isn't in this shop.",
+      "merged": "This customer was merged into another customer. Nothing was saved.",
+      "anonymised": "This customer was deleted and can't be changed. Nothing was saved.",
+      "stale": "Someone else changed this customer. Reload. What you typed stays here.",
+      "invalid": "Something here can't be saved. Check the fields; nothing was saved.",
+      "reason_needed": "Write a reason.",
+      "try_again": "Someone else was changing this customer. Nothing was saved: try again.",
+      "server_error": "The shop's system couldn't do this. Nothing was changed; what you typed is kept. Try again.",
+      "no_answer": "No answer came back (the connection dropped). It may have been saved: check before sending it again. What you typed is kept."
+    },
+    "readRefusal": {
+      "again": "The customers couldn't be read. Try again.",
+      "no_answer": "No answer came back (the connection dropped). Try again."
     }
   }
 }
