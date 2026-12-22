@@ -217,10 +217,10 @@ const FUNCTIONS = [
   'platform.availability(uuid, jsonb) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 0c8d3fca05a700591669d85e30ac4c97',
   'platform.booking_inputs(uuid, uuid, uuid[]) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 11d9e0edbbcfe47e43592b51ee33f304',
   'platform_private.assert_can_change(platform.memberships, platform.platform_role) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres} | - | body 55dd3a1487d203ccd231f3b1acbe0644',
-  // 20270101002000 gave it a body of its own: who counts as the server.
+  // 20270101001650 gave it a body of its own: who counts as the server.
   'platform_private.audit(uuid, text, text, text, jsonb, jsonb) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body ca29fdb4abd9c799742cc96f489e0f55',
   'platform_private.audit_row() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 030a2c9854d2d6f4e1ab5c9be90e943e',
-  // 20270101002000 gave it a body of its own: named zones only.
+  // 20270101001650 gave it a body of its own: named zones only.
   'platform_private.check_timezone() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body eb4048e222a3fd21b216754024811b9e',
   'platform_private.has_role(uuid, platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body f3eb4bf4474fa6d59142fa31e23182d9',
   'platform_private.is_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 83c7fb13a2499b93745b2a3133091fe8',
@@ -229,7 +229,7 @@ const FUNCTIONS = [
   'platform_private.my_tenant_ids(platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | uuid[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 18ba8c44cf6a59ae2a9a43e512242641',
   'platform_private.platform_admins_audit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2d22154a50c116eac9e14643515a3ffe',
   'platform_private.product_listings_switch_event() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2cb3efaf879fbd6129f28c453bd4cdde',
-  // 20270101002000 gave it a body of its own: the caller, the product and the place first.
+  // 20270101001650 gave it a body of its own: the caller, the product and the place first.
   'platform_private.stock_movements_guard() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body bb959c27fbb5d995671cdc1193ffadf2',
   // PR 2b (20261217000100) re-pointed its read of auth.users at
   // platform.users: the md5 is 2a's body (eba78c99dc475388ce1d5a9aa256f294)
@@ -246,7 +246,7 @@ const FUNCTIONS = [
   'public.is_admin() | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 8ee7bc1322c9a3c48358675873d8839f',
   'public.is_shop_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 013f9f3271f0b7c1f00f9ced3386ac7c',
   'public.is_shop_owner(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 30e7c573bd88501b0135a5d34c4c8959',
-  // 20270101002000 gave it a body of its own: who counts as the server.
+  // 20270101001650 gave it a body of its own: who counts as the server.
   'public.shop_numbers_readable(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres} | - | body be2cf08980ca46c9bbc053ddddaac05b',
   'public.shop_readiness(uuid) | plpgsql s definer called not-leakproof u 100 0 | text[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 6bdd022c713b041c02b0402dbeea74a8',
 ];

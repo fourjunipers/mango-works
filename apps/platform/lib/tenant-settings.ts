@@ -30,7 +30,7 @@ export function isCurrency(code: string): boolean {
 
 /**
  * A named zone: UTC, or Area/Place. An offset or an abbreviation is not one.
- * The database's check_timezone() has the same pattern (20270101002000), and
+ * The database's check_timezone() has the same pattern (20270101001650), and
  * tests/db/guards-ids-shops-zones.test.ts holds the two together.
  */
 const NAMED_ZONE = /^(UTC|[A-Z][A-Za-z]+(\/[A-Z][A-Za-z_-]+)+)$/;

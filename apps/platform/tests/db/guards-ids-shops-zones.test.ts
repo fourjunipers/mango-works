@@ -1,6 +1,6 @@
 /**
  * Database guards: ids, shops and time zones
- * (20270101002000_platform_guards_ids_shops_zones.sql).
+ * (20270101001650_platform_guards_ids_shops_zones.sql).
  *
  *  - A product's and a unit's id and shop are fixed once it is created.
  *  - A product is added only by a member of its shop or by the server; a
