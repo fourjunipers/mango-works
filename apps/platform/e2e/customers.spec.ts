@@ -1,0 +1,335 @@
+import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { demo, mainNav } from "./helpers";
+import {
+  addProduct,
+  BSR,
+  dayAfter,
+  farDay,
+  placeOrder,
+  releaseMade,
+  service,
+  setWhen,
+  signInAs,
+} from "./orders";
+import { ownVehicle, retireOwned } from "./own-fleet";
+
+/**
+ * Customer profiles, the screens
+ * (PR 2 of the plan), at 375 and 1280 px. Every customer changed here is made by the test
+ * itself; the seed's own (Anna Demo) is only opened.
+ */
+
+// Each step waits on the server: more than the 5-second default when the
+// machine is busy.
+const expect = baseExpect.configure({ timeout: 15_000 });
+
+const isPhone = (project: string) => project.startsWith("phone");
+const LIST = `/${BSR}/customers`;
+
+/** A name and a phone no other test or run uses. */
+function person(what: string) {
+  const digits = `${Date.now()}`.slice(-5) + `${Math.floor(Math.random() * 1000)}`.padStart(3, "0");
+  return { name: `${what} ${digits} Demo`, phone: `+66 8${digits}`, digits };
+}
+
+const fits = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 1);
+
+/**
+ * What must hold on every page a test opens: no console error, and nothing
+ * that was typed in any address the browser asked for.
+ */
+function watch(page: Page) {
+  const errors: string[] = [];
+  const addresses: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(String(error)));
+  page.on("request", (request) => addresses.push(decodeURIComponent(request.url())));
+  return {
+    clean(typed: string[]) {
+      expect(errors).toEqual([]);
+      for (const text of typed)
+        expect(addresses.filter((address) => address.includes(text))).toEqual([]);
+    },
+  };
+}
+
+const reason = (page: Page, value: string) =>
+  page.locator(`[data-testid="customer-refusal"][data-reason="${value}"]`);
+
+/** Adds a customer through the form and waits for the profile. */
+async function addCustomer(page: Page, who: { name: string; phone: string }) {
+  await page.goto(`${LIST}/new`);
+  await page.getByLabel("Name", { exact: true }).fill(who.name);
+  await page.getByLabel("Phone", { exact: true }).fill(who.phone);
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: who.name })).toBeVisible();
+  return page.url();
+}
+
+async function flag(page: Page, why: string) {
+  await page.getByRole("button", { name: "Set Do not rent" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Reason").fill(why);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByTestId("flag-notice")).toContainText(why);
+}
+
+test.afterEach(async () => {
+  try {
+    await releaseMade();
+  } finally {
+    await retireOwned();
+  }
+});
+
+test("a customer is found by phone, typed another way, and Back finds the search as it was left", async ({
+  page,
+}) => {
+  const seen = watch(page);
+  await signInAs(page, demo.bsrStaff, LIST);
+  const search = page.getByLabel("Search customers").first();
+  // The seed has +66 81 000 0001: the national number finds it.
+  await search.fill("081 000 0001");
+  const anna = page.getByTestId("customer-row").filter({ hasText: "Anna Demo" });
+  await expect(anna).toHaveCount(1);
+  await expect(page.getByTestId("customer-row")).toHaveCount(1);
+  await expect(page.getByTestId("customer-count")).toHaveText("1 customer");
+  expect(await fits(page)).toBe(true);
+  await anna.getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Anna Demo" })).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("081 000 0001");
+  await expect(page.getByTestId("customer-row")).toHaveCount(1);
+  expect(new URL(page.url()).search).toBe("");
+  seen.clean(["0001"]);
+});
+
+test("adding a customer shows a possible duplicate, and still saves", async ({ page }) => {
+  const seen = watch(page);
+  const first = person("First");
+  await signInAs(page, demo.bsrStaff, LIST);
+  await addCustomer(page, first);
+
+  await page.goto(LIST);
+  await page.getByRole("link", { name: "Add customer" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(`Second ${first.digits} Demo`);
+  // The same number as it is said in Thailand.
+  await page.getByLabel("Phone", { exact: true }).fill(`08${first.digits}`);
+  const hint = page.getByTestId("duplicates");
+  await expect(hint).toContainText(first.name);
+  await expect(hint).toContainText("Same phone");
+  await expect(hint.getByRole("link")).toHaveAttribute("target", "_blank");
+  // The rest by keyboard: a tag with Enter, then Enter saves.
+  await page.getByLabel("Tags").focus();
+  await page.keyboard.type("Long stay");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("form-tags")).toContainText("Long stay");
+  expect(await fits(page)).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Second ${first.digits} Demo` }),
+  ).toBeVisible();
+  await expect(page.getByTestId("customer-chips")).toContainText("Long stay");
+  seen.clean([first.digits, "Long stay"]);
+});
+
+test("editing: a copy saved elsewhere is reloaded under what was typed, a lost connection keeps it, and text stays text", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const who = person("Edit");
+  await signInAs(page, demo.bsrManager, LIST);
+  const profile = await addCustomer(page, who);
+  await page.getByRole("link", { name: "Edit" }).click();
+  const markup = `<img src=x onerror=alert(1)> <b>bold</b>`;
+  await page.getByLabel("Notes").fill(markup);
+
+  // Someone else changes the address meanwhile.
+  const other = await context.newPage();
+  await other.goto(`${profile}/edit`);
+  await other.getByLabel("Local address").fill("Hotel Demo, room 5");
+  await other.getByRole("button", { name: "Save customer" }).click();
+  await expect(other.getByText("Hotel Demo, room 5").first()).toBeVisible();
+  await other.close();
+
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(reason(page, "stale")).toBeVisible();
+  await expect(page.getByLabel("Notes")).toHaveValue(markup);
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(page.getByLabel("Local address")).toHaveValue("Hotel Demo, room 5");
+  await expect(page.getByLabel("Notes")).toHaveValue(markup);
+
+  // The connection drops as it is sent.
+  await page.route("**/customers/**", (route) =>
+    route.request().method() === "POST" ? route.abort() : route.continue(),
+  );
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(reason(page, "no_answer")).toBeVisible();
+  await expect(page.getByLabel("Notes")).toHaveValue(markup);
+  expect(await fits(page)).toBe(true);
+  await page.unroute("**/customers/**");
+
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(page).toHaveURL(profile);
+  // Both changes are there, and the note is text.
+  await expect(page.getByText("Hotel Demo, room 5").first()).toBeVisible();
+  await expect(page.getByText(markup).first()).toBeVisible();
+  await expect(page.locator("main img[src=x]")).toHaveCount(0);
+});
+
+test("Do not rent: a manager sets it with a reason, staff see it and can't change it, a manager clears it", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const seen = watch(page);
+  const who = person("Flag");
+  await signInAs(page, demo.bsrManager, LIST);
+  const profile = await addCustomer(page, who);
+  // No reason: nothing is sent.
+  await page.getByRole("button", { name: "Set Do not rent" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByText("Write a reason.")).toBeVisible();
+  await expect(dialog.getByLabel("Reason")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  const why = `Bent the front wheel ${who.digits}`;
+  await flag(page, why);
+  expect(await fits(page)).toBe(true);
+
+  const staff = await (await browser.newContext({ viewport: page.viewportSize() })).newPage();
+  await signInAs(staff, demo.bsrStaff, new URL(profile).pathname);
+  await expect(staff.getByTestId("flag-notice")).toContainText(why);
+  await expect(staff.getByRole("link", { name: "Edit" })).toBeVisible();
+  await expect(staff.getByRole("button", { name: /Do not rent|Change reason/ })).toHaveCount(0);
+  await staff.context().close();
+
+  await page.goto(LIST);
+  await page.getByRole("button", { name: "Do not rent" }).click();
+  await page.getByLabel("Search customers").first().fill(who.digits);
+  const row = page.getByTestId("customer-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Do not rent");
+  await row.getByRole("link").click();
+  await page.getByRole("button", { name: "Clear Do not rent" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Clear Do not rent" }).click();
+  await expect(page.getByTestId("flag-notice")).toHaveCount(0);
+  // The reason stays in the changes.
+  await expect(page.getByTestId("customer-changes")).toContainText(why);
+  seen.clean([who.digits]);
+});
+
+test("an order opens from the profile, and its customer card opens the profile", async ({ page }) => {
+  const seen = watch(page);
+  await signInAs(page, demo.bsrStaff, LIST);
+  await page.getByLabel("Search customers").first().fill("Anna Demo");
+  await page.getByTestId("customer-row").filter({ hasText: "Anna Demo" }).getByRole("link").click();
+  await expect(page.getByTestId("totals-THB")).toHaveCount(1);
+  const order = page.getByTestId("customer-orders").getByTestId("order-row").first();
+  const number = await order.getAttribute("data-number");
+  await order.getByRole("link").first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(number!);
+  await page.getByRole("link", { name: "Anna Demo" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Anna Demo" })).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  seen.clean(["Anna"]);
+});
+
+test("New order with a flagged customer: warned with the reason, reserved all the same, and the order page shows it", async ({
+  page,
+}) => {
+  service(); // skipped against a deploy preview: the vehicle is made through the API
+  test.setTimeout(120_000);
+  const seen = watch(page);
+  const who = person("Warned");
+  const why = `Kept the bike two days ${who.digits}`;
+  const own = await ownVehicle("flagged customer", { prefix: "CUS" });
+  await signInAs(page, demo.bsrManager, LIST);
+  await addCustomer(page, who);
+  await flag(page, why);
+
+  await page.goto(`/${BSR}/new-order`);
+  await page.getByLabel("Find a customer").fill(`08${who.digits}`);
+  const hit = page.locator("#customer-results").getByRole("button", { name: new RegExp(who.name) });
+  await expect(hit).toContainText("Do not rent");
+  await hit.click();
+  const warning = page.getByTestId("do-not-rent");
+  await expect(warning).toHaveAttribute("role", "alert");
+  await expect(warning).toContainText(why);
+  await expect(warning).toContainText("You can still make the order.");
+  await addProduct(page, own.name);
+  const day = farDay();
+  await setWhen(page, "Pickup", day, "10:00");
+  await setWhen(page, "Return", dayAfter(day), "10:00");
+  expect(await fits(page)).toBe(true);
+  await placeOrder(page, "Reserve");
+  await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await expect(page.getByTestId("do-not-rent")).toContainText(why);
+  expect(await fits(page)).toBe(true);
+  seen.clean([who.digits]);
+});
+
+for (const [role, email] of [
+  ["owner", demo.bsrOwner],
+  ["manager", demo.bsrManager],
+  ["staff", demo.bsrStaff],
+] as const)
+  test(`${role}: Customers opens from the menu`, async ({ page }, info) => {
+    const phone = isPhone(info.project.name);
+    await signInAs(page, email, phone ? `/${BSR}/me` : `/${BSR}`);
+    const place = phone ? page.getByRole("main") : mainNav(page, false);
+    await place.getByRole("link", { name: "Customers", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Customers" })).toBeVisible();
+    await expect(page.getByTestId("customer-list")).toBeVisible();
+  });
+
+for (const [role, email] of [
+  ["mechanic", demo.bsrMechanic],
+  ["driver", demo.bsrDriver],
+] as const)
+  test(`${role}: no Customers in the menu, and every address refuses`, async ({ page }) => {
+    await signInAs(page, email, `/${BSR}/me`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator(`a[href*="${LIST}"]`)).toHaveCount(0);
+    const nobody = "00000000-0000-4000-8000-000000000000";
+    for (const path of ["", "/new", `/${nobody}`, `/${nobody}/edit`]) {
+      await page.goto(`${LIST}${path}`);
+      await expect(page.getByTestId("customers-closed")).toHaveAttribute(
+        "data-reason",
+        "not_allowed",
+      );
+      await expect(page.getByLabel("Search customers")).toHaveCount(0);
+      await expect(page.getByTestId("customer-form")).toHaveCount(0);
+    }
+  });
+
+test("in Thai the list, a profile, the form and the flag fit the screen", async ({
+  page,
+  context,
+}) => {
+  const seen = watch(page);
+  const who = person("Thai");
+  await signInAs(page, demo.bsrManager, LIST);
+  const profile = await addCustomer(page, who);
+  await flag(page, "คืนรถช้าสองวัน ไม่ยอมจ่ายค่าปรับ");
+  await context.addCookies([
+    { name: "mw_locale", value: "th", url: new URL(page.url()).origin },
+  ]);
+  for (const address of [LIST, `${LIST}/new`, `${profile}/edit`, profile]) {
+    await page.goto(address);
+    await expect(page.locator("html")).toHaveAttribute("lang", "th");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // No English words left, and no message key shown.
+    await expect(page.getByRole("main")).not.toContainText(/Customers\.|Do not rent|Save customer/);
+    expect(await fits(page), address).toBe(true);
+  }
+  await page.getByRole("button", { name: "แก้เหตุผล" }).click();
+  await expect(page.getByRole("dialog").getByLabel("เหตุผล")).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  seen.clean([]);
+});
