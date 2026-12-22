@@ -12,7 +12,11 @@
  * Cash close 2: the preview itself (cash_close_preview()), on that same shop
  * with 20,003 transfer payments beside the cash, for A and for B: under
  * 250 ms each. It runs on a fixed day (cash-clock.ts), 16 March 2035, the
- * day after the last cash.
+ * day after the last cash. Beside it, 60 small shops, every table the preview
+ * reads analyzed, and ten calls on the one connection before the timed ones:
+ * after five Postgres may keep one general plan, made for the AVERAGE shop,
+ * and among many small shops that is the wrong plan for a large one (the
+ * care read's lesson, 20270101001550).
  *
  * Its own shop, written by hand as the database's owner, in two locations:
  *  - A, the default location, closes daily: 10,000 orders with no rental and
@@ -33,6 +37,7 @@ import { onFixedDay } from "./cash-clock";
 import {
   createTenant,
   deleteTenant,
+  sql,
   sqlValue,
   type TestTenant,
 } from "./helpers";
@@ -165,8 +170,111 @@ beforeAll(async () => {
 }, 600_000);
 
 afterAll(async () => {
+  removeSmallShops();
   await deleteTenant(shop);
 }, 600_000);
+
+const SMALL_SHOPS = 60;
+/** The small shops' ids, made and removed by SQL: nobody signs in to them. */
+let others: string[] = [];
+
+/**
+ * SMALL_SHOPS shops, each with one location, 6 orders (half with a rental),
+ * 12 cash payments, 6 transfers, 2 expenses, and one close that counted 10 of
+ * the payments and one of the expenses. Written with the triggers and foreign
+ * keys off, so the rentals name no real product.
+ */
+function addSmallShops() {
+  others = sqlValue(`
+    with made as (
+      insert into platform.tenants (name, slug, country, currency, locale)
+      select 'Small shop ' || g, 'cash-speed-small-' || g || '-${tag}', 'TH', '${shop.currency}', 'th-TH'
+      from generate_series(1, ${SMALL_SHOPS}) g
+      returning id
+    )
+    insert into platform.locations (tenant_id, name, timezone, is_default)
+    select id, 'Shop', 'Asia/Bangkok', true from made
+    returning tenant_id;`)
+    .split("\n")
+    .filter((line) => /^[0-9a-f-]{36}$/.test(line));
+  expect(others).toHaveLength(SMALL_SHOPS);
+  const owner = `'${shop.members.owner.id}'::uuid`;
+  sqlValue(`
+    begin;
+    set local session_replication_role = replica;
+    create temporary table small on commit drop as
+    select tenant_id as id, id as location, gen_random_uuid() as close
+    from platform.locations where tenant_id in (${others.map((id) => `'${id}'`).join(", ")});
+    insert into platform.orders (tenant_id, number, code, status, channel, mode, currency)
+    select s.id, g, 'SMALL' || (g + 1), 'booked', 'walk_in', 'staff', '${shop.currency}'
+    from small s, generate_series(1, 6) g;
+    insert into platform.rentals (
+      tenant_id, order_id, product_id, product_type, location_id, quantity,
+      starts_at, ends_at, status, position)
+    select s.id, o.id, gen_random_uuid(), 'vehicle', s.location, 1,
+      timestamptz '2035-03-01T03:00:00Z', timestamptz '2035-03-02T03:00:00Z', 'booked', 0
+    from small s join platform.orders o on o.tenant_id = s.id and o.number <= 3;
+    insert into platform.payments (
+      tenant_id, order_id, kind, method, amount, currency, source, received_at)
+    select s.id, o.id, 'payment', case when n = 2 then 'transfer' else 'cash' end, 10000,
+      '${shop.currency}', 'system', timestamptz '2035-03-14T03:00:00Z' + make_interval(hours => (6 * o.number + n)::int)
+    from small s join platform.orders o on o.tenant_id = s.id, generate_series(0, 2) n;
+    insert into platform.cash_expenses (
+      tenant_id, location_id, business_date, amount, currency, category, description,
+      paid_by, recorded_by, at, idempotency_key)
+    select s.id, s.location, date '2035-03-14' + g, 5000, '${shop.currency}', 'fuel', 'Fuel',
+      ${owner}, ${owner}, timestamptz '2035-03-14T05:00:00Z' + make_interval(days => g), gen_random_uuid()
+    from small s, generate_series(0, 1) g;
+    insert into platform.cash_closes (
+      id, tenant_id, location_id, business_date, timezone, currency, opening_float,
+      cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
+      expected_cash, counted_cash, difference, cash_removed, closed_by, at, idempotency_key)
+    select close, id, location, '2035-03-15', 'Asia/Bangkok', '${shop.currency}', 0,
+      100000, 0, 5000, 0, 0, 95000, 95000, 0, 95000, ${owner}, '2035-03-15T16:00:00Z', gen_random_uuid()
+    from small;
+    insert into platform.cash_close_items (
+      tenant_id, close_id, payment_id, business_date, bucket, amount, late)
+    select p.tenant_id, p.close, p.id, '2035-03-15', 'cash_in', p.amount, false
+    from (
+      select p.*, s.close, row_number() over (partition by p.tenant_id order by p.received_at, p.id) as n
+      from small s join platform.payments p on p.tenant_id = s.id and p.method = 'cash') p
+    where p.n <= 10;
+    insert into platform.cash_close_items (
+      tenant_id, close_id, expense_id, business_date, bucket, amount, late)
+    select s.id, s.close, e.id, e.business_date, 'cash_paid_out', -e.amount, false
+    from small s join platform.cash_expenses e on e.tenant_id = s.id and e.business_date = '2035-03-14';
+    commit;`);
+}
+
+/** As deleteTenant() does it, for shops with no members. */
+function removeSmallShops() {
+  if (others.length === 0) return;
+  const ids = `(${others.map((id) => `'${id}'`).join(", ")})`;
+  const done = sql(`
+    begin;
+    set local lock_timeout = '5s';
+    set local session_replication_role = replica;
+    delete from platform.audit_events where tenant_id in ${ids};
+    set local session_replication_role = origin;
+    delete from platform.tenants where id in ${ids};
+    commit;`);
+  if (done.failed) throw new Error(done.failed);
+}
+
+/** Every table the preview reads, as autovacuum leaves them. */
+const ANALYZE = [
+  "tenants",
+  "memberships",
+  "locations",
+  "orders",
+  "rentals",
+  "payments",
+  "cash_expenses",
+  "cash_closes",
+  "cash_close_items",
+]
+  .map((table) => `analyze platform.${table};`)
+  .join("\n");
 
 /** One call: [rows, milliseconds], timed inside the database. */
 function timed(uncounted: boolean, since: string): [number, number] {
@@ -245,18 +353,21 @@ describe("cash_moves() for a location that closes daily, beside one that never h
   });
 });
 
-describe("cash_close_preview() on that shop, with 20,003 transfers beside the cash", () => {
+describe("cash_close_preview() on that shop, with 20,003 transfers beside the cash and 60 small shops beside it", () => {
   const PREVIEW_LIMIT_MS = 250;
+  /** Past the five after which a plan may be kept for the connection. */
+  const CALLS_BEFORE = 10;
 
-  it(`for A (51 uncounted rows after its daily closes) and for B (never closed), with the day's transfers, in under ${PREVIEW_LIMIT_MS} ms each`, async () => {
+  it(`for A (51 uncounted rows after its daily closes) and for B (never closed), with the day's transfers, in under ${PREVIEW_LIMIT_MS} ms each after ${CALLS_BEFORE} calls on the same connection`, async () => {
     // One an order, spread over 28 days, so most are not today's.
     sqlValue(`
       insert into platform.payments (
         tenant_id, order_id, kind, method, amount, currency, source, received_at)
       select '${shop.id}', o.id, 'payment', 'transfer', 100, '${shop.currency}', 'system',
         timestamptz '2035-03-01T00:00:00Z' + make_interval(mins => (4 * ((o.number - ${BASE}) % ${ORDERS}))::int)
-      from platform.orders o where o.tenant_id = '${shop.id}';
-      analyze platform.payments;`);
+      from platform.orders o where o.tenant_id = '${shop.id}';`);
+    addSmallShops();
+    sqlValue(ANALYZE);
     // A's last cash row is 20,001 minutes after 1 March 00:00 UTC, on 15
     // March in Bangkok, and its last close is that day's.
     await onFixedDay(shop, "2035-03-16T10:00:00+07:00", async (day) => {
@@ -283,13 +394,13 @@ describe("cash_close_preview() on that shop, with 20,003 transfers beside the ca
         // B's first day is today, and its cash was all before it.
         ["B", kiosk, 0],
       ] as const) {
-        await once(location);
+        for (let i = 0; i < CALLS_BEFORE; i++) await once(location);
         const runs = [];
         for (let i = 0; i < RUNS; i++) runs.push(await once(location));
         const ms = runs.map((r) => r.ms).sort((x, y) => x - y);
         const median = ms[Math.floor(RUNS / 2)];
         console.log(
-          `cash_close_preview speed, ${name}: ${median} ms ${JSON.stringify(ms)}`,
+          `cash_close_preview speed, ${name}, after ${CALLS_BEFORE} calls: ${median} ms ${JSON.stringify(ms)}`,
         );
         expect(runs[0].rows, name).toBe(rows);
         expect(runs[0].takings, name).toBeGreaterThan(0);
