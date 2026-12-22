@@ -269,7 +269,10 @@ describe("nobody writes the five tables directly", () => {
     await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 100));
   });
 
-  const payloads = (): Record<(typeof WRITTEN_BY_FUNCTIONS)[number], object> => ({
+  const payloads = (): Record<
+    (typeof WRITTEN_BY_FUNCTIONS)[number],
+    object
+  > => ({
     service_tasks: { tenant_id: shop.id, name: "Forged", position: 9 },
     service_schedules: {
       tenant_id: shop.id,
@@ -946,7 +949,9 @@ describe("the odometer log refuses delete and truncate", () => {
           || ' job tasks, ' || (select count(*) from platform.service_schedules where unit_id = '${gone}')
           || ' schedules, ' || (select count(*) from platform.maintenance_job_costs where job_id = '${job}')
           || ' costs';`);
-    expect(left()).toBe("4 readings, 2 jobs, 2 job tasks, 1 schedules, 1 costs");
+    expect(left()).toBe(
+      "4 readings, 2 jobs, 2 job tasks, 1 schedules, 1 costs",
+    );
     const { data, error } = await shop.members.owner.db
       .from("units")
       .delete()
@@ -954,7 +959,9 @@ describe("the odometer log refuses delete and truncate", () => {
       .select("id");
     expect(error).toBeNull();
     expect(data).toHaveLength(1);
-    expect(left()).toBe("0 readings, 0 jobs, 0 job tasks, 0 schedules, 0 costs");
+    expect(left()).toBe(
+      "0 readings, 0 jobs, 0 job tasks, 0 schedules, 0 costs",
+    );
   });
 
   it("deleting a shop takes everything: its tasks, schedules, jobs, costs, task rows and readings", async () => {

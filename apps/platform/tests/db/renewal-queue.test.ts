@@ -200,7 +200,9 @@ describe("a corrected expiry date", () => {
     await correct(id, "2028-01-10");
     await correct(id, "2027-01-10");
     expect(messages(id)).toEqual(["road_tax 2027-01-10 30 cancelled"]);
-    asOwner(`update platform.units set plate = 'NEW-${tag}' where id = '${unit}';`);
+    asOwner(
+      `update platform.units set plate = 'NEW-${tag}' where id = '${unit}';`,
+    );
     await run(noon("2026-12-12"));
     await run(noon("2026-12-12"));
     expect(messages(id)).toEqual(["road_tax 2027-01-10 30 queued"]);
@@ -235,7 +237,9 @@ describe("the other changes, and the other paths", () => {
     setStatus(id, SENT);
     await correct(id, "2027-01-10", "voluntary_insurance");
     await run(noon("2026-12-11"));
-    expect(messages(id).at(-1)).toBe("voluntary_insurance 2027-01-10 30 queued");
+    expect(messages(id).at(-1)).toBe(
+      "voluntary_insurance 2027-01-10 30 queued",
+    );
   });
 
   it.each(["staff", "mechanic"] as const)(

@@ -985,6 +985,7 @@ describe("review follow-ups: the stage 10 table and functions", () => {
       "platform_admins_audit platform_private.platform_admins_audit",
       "platform_admins_no_truncate platform_private.platform_admins_no_truncate",
       "unit_renewals_audit platform_private.audit_row",
+      "unit_renewals_cancel_messages platform_private.unit_renewals_cancel_messages",
       "unit_renewals_set_recorded_by platform_private.unit_renewals_set_recorded_by",
       "unit_renewals_set_updated_at platform_private.set_updated_at",
     ]);

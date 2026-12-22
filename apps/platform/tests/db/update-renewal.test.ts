@@ -55,16 +55,17 @@ const VALID = {
 
 /** A renewal as recorded by staff, with a cost the owner added if given. */
 async function record(tenant: TestTenant, cost?: string): Promise<string> {
-  const { data, error } = await tenant.members[
-    cost ? "owner" : "staff"
-  ].db.rpc("record_renewal", {
-    p_tenant_id: tenant.id,
-    p_renewal: {
-      ...VALID,
-      unit_id: unitOf.get(tenant.id)!,
-      ...(cost ? { cost } : {}),
+  const { data, error } = await tenant.members[cost ? "owner" : "staff"].db.rpc(
+    "record_renewal",
+    {
+      p_tenant_id: tenant.id,
+      p_renewal: {
+        ...VALID,
+        unit_id: unitOf.get(tenant.id)!,
+        ...(cost ? { cost } : {}),
+      },
     },
-  });
+  );
   if (error) throw error;
   return (data as { id: string }).id;
 }
@@ -293,7 +294,11 @@ describe("the cost", () => {
     ] as const) {
       const id = await record(tenant);
       const save = (extra: object) =>
-        update(tenant.members.manager.db, tenant.id, { ...VALID, id, ...extra });
+        update(tenant.members.manager.db, tenant.id, {
+          ...VALID,
+          id,
+          ...extra,
+        });
       expect(await save({})).toEqual({ id });
       expect(costOf(id)).toBe("none");
       expect(await save({ cost: first })).toEqual({ id });
