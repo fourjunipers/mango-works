@@ -21,7 +21,14 @@ vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({ cookie: [...web.cookies].map(([k, v]) => `${k}=${v}`).join("; ") }),
   cookies: async () => ({
-    getAll: () => [...web.cookies].map(([name, value]) => ({ name, value })),
+    // As Next.js's store: what this request has set already is there too.
+    getAll: () =>
+      [
+        ...new Map([
+          ...web.cookies,
+          ...web.written.map((c) => [c.name, c.value] as const),
+        ]),
+      ].map(([name, value]) => ({ name, value })),
     set: (name: string, value: string, options: Record<string, unknown>) =>
       web.written.push({ name, value, options }),
   }),
@@ -130,19 +137,6 @@ describe("the session is over", () => {
     web.cookies.clear();
     expect(await signOut()).toEqual({ ok: true });
   });
-
-  it("the row deleted by someone else during the read-back: ok", async () => {
-    const auth = await signIn();
-    current.auth = {
-      api: {
-        signOut: auth.api.signOut,
-        getSession: async () => {
-          throw APIError.from("UNAUTHORIZED", { code: "FAILED_TO_GET_SESSION", message: "x" });
-        },
-      },
-    };
-    expect(await signOut()).toEqual({ ok: true });
-  });
 });
 
 describe("not known to be over: not ok, and the cookies are cleared", () => {
@@ -188,6 +182,51 @@ describe("not known to be over: not ok, and the cookies are cleared", () => {
     };
     expect(await signOut()).toEqual({ ok: false });
     expect(left()).toEqual([]);
+  });
+
+  it("the read-back is refused with any error: not ok", async () => {
+    const auth = await signIn();
+    current.auth = {
+      api: {
+        signOut: auth.api.signOut,
+        getSession: async () => {
+          throw APIError.from("UNAUTHORIZED", { code: "FAILED_TO_GET_SESSION", message: "x" });
+        },
+      },
+    };
+    expect(await signOut()).toEqual({ ok: false });
+    expect(left()).toEqual([]);
+  });
+
+  it("a cookie renewed during the request is cleared too", async () => {
+    await signIn();
+    current.auth = {
+      api: {
+        signOut: async () => ({
+          headers: new Headers([
+            ["set-cookie", "mw-platform.session_data.0=new; Path=/; HttpOnly; SameSite=Lax"],
+            ["set-cookie", "mw-platform.session_data.1=new; Path=/; HttpOnly; SameSite=Lax"],
+          ]),
+        }),
+        getSession: async () => ({ user: { id: "u1" } }),
+      },
+    };
+    expect(await signOut()).toEqual({ ok: false });
+    // They really were set, by this request alone.
+    expect(web.written.filter((c) => c.value === "new")).toHaveLength(2);
+    expect([...web.cookies.keys()].some((n) => /\.\d$/.test(n))).toBe(false);
+    expect(left()).toEqual([]);
+  });
+
+  it("the read-back renews nothing: a session due for renewal keeps its end", async () => {
+    await signIn();
+    // 7 days long, renewed after 1: with 2 left it is due.
+    const end = new Date(Date.now() + 2 * 24 * 3600_000);
+    tables.session[0].expiresAt = end;
+    down.delete = true;
+    expect(await signOut()).toEqual({ ok: false });
+    expect(tables.session[0].expiresAt).toEqual(end);
+    expect(web.written.every((c) => c.value === "")).toBe(true);
   });
 
   it("the instance can't be built", async () => {

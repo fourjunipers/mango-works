@@ -16,7 +16,14 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   cookies: async () => ({
-    getAll: () => [...web.cookies].map(([name, value]) => ({ name, value })),
+    // As Next.js's store: what this request has set already is there too.
+    getAll: () =>
+      [
+        ...new Map([
+          ...web.cookies,
+          ...web.written.map((c) => [c.name, c.value] as const),
+        ]),
+      ].map(([name, value]) => ({ name, value })),
     set: (name: string, value: string, options: Record<string, unknown>) =>
       web.written.push({ name, value, options }),
   }),
@@ -111,6 +118,8 @@ describe("the session is over", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // session_not_found arrives as supabase-js's own "no session" error,
+  // without a code: the library itself takes it as signed out.
   it.each(["refresh_token_not_found", "session_not_found", "session_expired"])(
     "it had ended already (%s): ok, cookies cleared",
     async (code) => {
@@ -157,6 +166,26 @@ describe("not known to be over: not ok, and the cookies are cleared", () => {
     signedIn({ expired: true });
     fetchMock.mockImplementation(async () => json(400, { code, msg: "Session not found" }));
     expect(await run()).toEqual({ ok: false });
+    expect(left()).toEqual([]);
+  });
+
+  it("a cookie renewed during the request is cleared too", async () => {
+    const { access_token } = signedIn();
+    signedIn({ expired: true });
+    fetchMock.mockImplementation(async (url) =>
+      String(url).includes("/token")
+        ? json(200, {
+            access_token,
+            refresh_token: "renewed",
+            token_type: "bearer",
+            expires_in: 3600,
+            // Long enough to be split where the old one was not.
+            user: { id: "u1", email: EMAIL, app_metadata: { x: "x".repeat(6000) } },
+          })
+        : json(429, { code: "over_request_rate_limit", msg: "x" }),
+    );
+    expect(await run()).toEqual({ ok: false });
+    expect(asked()).toEqual(["/auth/v1/token", "/auth/v1/logout"]);
     expect(left()).toEqual([]);
   });
 
