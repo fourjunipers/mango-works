@@ -69,8 +69,10 @@ import {
   type Answer,
   answer,
   cancel,
+  lateCharge,
   order,
   pickUp,
+  reservationStates,
   returnRental,
   revertPickup,
   revertReturn,
@@ -760,6 +762,84 @@ describe("the refusals, each alone and in order, with nothing written", () => {
         { rental_id: o.rental, unit_id: o.unit, reason: "unit_not_active" },
       ],
     });
+  });
+
+  it("return_rental(): a late charge beside a lower check-in: asked with no charge stored; confirmed, one charge, one record, the reading saved", async () => {
+    const b = await bikes(shop, 12_000);
+    const unit = b.units[0]!;
+    const o = await reserved(shop, [{ product: b.product, unit }], {
+      from: -5,
+      to: -2,
+    });
+    const rental = o.rentalIds[0]!;
+    await picked(o.orderId, { checks: [{ rental_id: rental, ...km(12_000) }] });
+    movePickupBack(rental, unit, 1);
+    const endsAt = new Date(
+      sqlValue(
+        `select to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from platform.rentals where id = '${rental}';`,
+      ),
+    );
+    const at = new Date(Date.now() - 1000);
+    /** ฿300, in satang. The confirmed call sends the same request again. */
+    const back = (more = {}) =>
+      answer(
+        returnRental(staff(), shop, o.orderId, rental, {
+          returned_at: at.toISOString(),
+          priced_at: at.toISOString(),
+          late_charge: lateCharge(
+            [{ index: 0, productId: b.product, endsAt }],
+            at,
+            30_000,
+          ),
+          check_in: km(11_950, more),
+        }),
+      );
+    const charges = () =>
+      JSON.parse(
+        sqlValue(
+          `select coalesce(json_agg(json_build_object('id', id, 'kind', kind, 'total', total, 'status', status)), '[]') from platform.order_charges where order_id = '${o.orderId}';`,
+        ),
+      ) as { id: string }[];
+    const returnCharge = () =>
+      sqlValue(
+        `select coalesce(return_charge_id::text, '-') from platform.rentals where id = '${rental}';`,
+      );
+
+    const before = everything(shop, o.orderId, [unit]);
+    expect(await back()).toEqual({
+      ok: false,
+      reason: "lower_reading",
+      rental_id: rental,
+      unit_id: unit,
+      current: 12_000,
+    });
+    expect(charges()).toEqual([]);
+    expect(returnCharge()).toBe("-");
+    expect(reservationStates(o.orderId)).toBe("out");
+    expect(everything(shop, o.orderId, [unit])).toBe(before);
+
+    const done = await back({ confirm_lower: true });
+    expect(done, JSON.stringify(done)).toMatchObject({ ok: true, late: true });
+    expect(charges()).toEqual([
+      {
+        id: done.charge_id,
+        kind: "late_return",
+        total: 30_000,
+        status: "open",
+      },
+    ]);
+    expect(returnCharge()).toBe(done.charge_id);
+    expect(reservationStates(o.orderId)).toBe("returned");
+    expect(briefs(o.orderId)).toEqual([
+      "out/pickup, 12000 km, typed 12000 km, no fuel, -, live",
+      "in/return, 11950 km, typed 11950 km, no fuel, -, live",
+    ]);
+    expect(log(unit)).toEqual([
+      "12000 first superseded",
+      "12000 check_out superseded",
+      "11950 check_in corrects",
+    ]);
+    expect(odometer(unit)).toBe(11_950);
   });
 
   it("return_rental(): its own refusals first, then check_mismatch for gear; never check_missing", async () => {
@@ -1608,7 +1688,7 @@ describe("platform.inspections", () => {
     expect(b.units.flatMap(readings)).toEqual([]);
   });
 
-  it("a vehicle's delete: never handed over, it goes with its readings; with a live record it is refused by the key of its booking (23503), as before; with voided records only, it goes and takes them", async () => {
+  it("a vehicle's delete: never handed over, it goes with its readings; with a live record it is refused (23503), as before; with voided records only, it goes and takes them", async () => {
     const remove = (unit: string) =>
       owner().from("units").delete().eq("id", unit).select("id");
     const fresh = await bikes(shop, 10);
@@ -1619,9 +1699,8 @@ describe("platform.inspections", () => {
     await picked(live.orderId, {
       checks: [{ rental_id: live.rental, ...km(110) }],
     });
-    const out = await remove(live.unit);
-    expect(out.error?.code).toBe("23503");
-    expect(out.error?.message).toMatch(/unit_blocks/);
+    // By its booking's key or by its record, whichever Postgres checks first.
+    expect((await remove(live.unit)).error?.code).toBe("23503");
     await returned(live.orderId, live.rental, { check_in: km(120) });
     expect((await remove(live.unit)).error?.code).toBe("23503");
     expect(inspections(live.orderId)).toHaveLength(2);
@@ -1667,9 +1746,14 @@ describe("platform.inspections", () => {
         `delete from platform.unit_blocks where reservation_id = '${o.reservationIds[0]}';`,
       ).failed,
     ).toBe("");
+    // The code the app offers "retire instead" for.
     expect(tried(`delete from platform.units where id = '${o.unit}'`)).toBe(
-      refused,
+      "23503 unit_in_use",
     );
+    // Its vehicle still there, the record itself is not deleted by hand.
+    expect(
+      tried(`delete from platform.inspections where unit_id = '${o.unit}'`),
+    ).toBe(refused);
     expect(inspections(o.orderId)).toHaveLength(1);
   });
 
@@ -1768,7 +1852,7 @@ it("the seven functions of this migration are the bodies reviewed (md5): a later
     ),
   ).toEqual([
     "check_request fe55aa9d21382b05f0b67085914a19eb",
-    "inspections_guard badb0328dd5bf21d3751e614b8811c79",
+    "inspections_guard ecdb3bac907dca3abf4e2a2bbef8582e",
     "pick_up c0c6d0005c6dc3a797355ca9a8810e66",
     "return_rental 1d569b097d05e603cb9efbf48f9cdb49",
     "revert_pickup c6e58491d5ee161619935df0c33e5d4b",

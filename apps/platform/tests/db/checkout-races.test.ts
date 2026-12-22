@@ -390,7 +390,7 @@ describe("a pickup with a reading against the vehicle's delete", () => {
     expect(odometer(s.unit)).toBe(1_600);
   });
 
-  it("the pickup has written: the delete waits for the row, then is refused by the booking's key", async () => {
+  it("the pickup has written: the delete waits for the row, then is refused (23503)", async () => {
     const s = await scene(shop, "pickup");
     const gate = await closedGate();
     const marker = mark("over");
@@ -401,11 +401,15 @@ describe("a pickup with a reading against the vehicle's delete", () => {
     );
     await holding(marker, over);
     const waiting = mark("delete");
-    const gone = session(shop.members.owner.id, remove(s, waiting));
+    // The code, not a key's name: which one Postgres checks first may differ.
+    const gone = session(
+      shop.members.owner.id,
+      ["\\set VERBOSITY verbose", remove(s, waiting)].join("\n"),
+    );
     await seenWaitingForLock(waiting);
     await gate.open();
     expect((await over).failed).toBe("");
-    expect((await gone).failed).toMatch(/unit_blocks_tenant_id_unit_id_fkey/);
+    expect((await gone).failed).toMatch(/ERROR: +23503:/);
     expect(records(s, "pickup")).toHaveLength(1);
     expect(odometer(s.unit)).toBe(1_600);
   });
