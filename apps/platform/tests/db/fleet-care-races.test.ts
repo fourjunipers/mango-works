@@ -114,7 +114,14 @@ describe("set_last_done against its twin", () => {
     const unit = await vehicle();
     const before = deadlocks();
     const first = await held(lastDone(unit, "2026-03-01", 10000));
-    const second = setLastDone(service, shop.id, unit, tasks.oil, "2026-03-02", 10002);
+    const second = setLastDone(
+      service,
+      shop.id,
+      unit,
+      tasks.oil,
+      "2026-03-02",
+      10002,
+    );
     await seenWaitingForLock("set_last_done");
     expect(await first.release()).toContain('"replaced": false');
     expect(await ok(second)).toMatchObject({ ok: true, replaced: true });
@@ -125,10 +132,19 @@ describe("set_last_done against its twin", () => {
 
   it("two replacements: the second waits at the entry's job row and is applied after the first", async () => {
     const unit = await vehicle();
-    await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-02-28", 9000));
+    await ok(
+      setLastDone(service, shop.id, unit, tasks.oil, "2026-02-28", 9000),
+    );
     const before = deadlocks();
     const first = await held(lastDone(unit, "2026-03-01", 10000));
-    const second = setLastDone(service, shop.id, unit, tasks.oil, "2026-03-02", 10002);
+    const second = setLastDone(
+      service,
+      shop.id,
+      unit,
+      tasks.oil,
+      "2026-03-02",
+      10002,
+    );
     await seenWaitingForLock("set_last_done");
     expect(await first.release()).toContain('"replaced": true');
     expect(await ok(second)).toMatchObject({ ok: true, replaced: true });
@@ -139,7 +155,9 @@ describe("set_last_done against its twin", () => {
 
   it("two removals: the second waits, finds nothing left and answers removed: false", async () => {
     const unit = await vehicle();
-    await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 10000));
+    await ok(
+      setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 10000),
+    );
     const before = deadlocks();
     const first = await held(lastDone(unit, null, null));
     const second = setLastDone(service, shop.id, unit, tasks.oil, null, null);
@@ -158,7 +176,14 @@ describe("set_last_done against its twin", () => {
     );
     const before = deadlocks();
     const first = await held(lastDone(unit, null, null));
-    const second = setLastDone(service, shop.id, unit, tasks.oil, "2026-03-02", 10002);
+    const second = setLastDone(
+      service,
+      shop.id,
+      unit,
+      tasks.oil,
+      "2026-03-02",
+      10002,
+    );
     await seenWaitingForLock("set_last_done");
     await first.release();
     const set = await ok(second);
@@ -173,8 +198,17 @@ describe("set_last_done against the vehicle's delete", () => {
   it("the delete first, a first entry second: the entry waits at the vehicle's row and is answered unit_not_found (P0001), never a raw key violation", async () => {
     const unit = await vehicle();
     const before = deadlocks();
-    const first = await held(`delete from platform.units where id = '${unit}';`);
-    const second = setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 10000);
+    const first = await held(
+      `delete from platform.units where id = '${unit}';`,
+    );
+    const second = setLastDone(
+      service,
+      shop.id,
+      unit,
+      tasks.oil,
+      "2026-03-01",
+      10000,
+    );
     await seenWaitingForLock("set_last_done");
     await first.release();
     await refused(second, "unit_not_found", "P0001");
@@ -184,10 +218,21 @@ describe("set_last_done against the vehicle's delete", () => {
 
   it("the delete first, a replacement second: it waits at the entry's job row, finds it gone with the vehicle, and is answered unit_not_found (P0001)", async () => {
     const unit = await vehicle();
-    await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-02-28", 9000));
+    await ok(
+      setLastDone(service, shop.id, unit, tasks.oil, "2026-02-28", 9000),
+    );
     const before = deadlocks();
-    const first = await held(`delete from platform.units where id = '${unit}';`);
-    const second = setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 10000);
+    const first = await held(
+      `delete from platform.units where id = '${unit}';`,
+    );
+    const second = setLastDone(
+      service,
+      shop.id,
+      unit,
+      tasks.oil,
+      "2026-03-01",
+      10000,
+    );
     await seenWaitingForLock("set_last_done");
     await first.release();
     await refused(second, "unit_not_found", "P0001");
@@ -226,7 +271,9 @@ describe("save_service_schedule against its twin and against a delete", () => {
       }),
     );
     const before = deadlocks();
-    const first = await held(schedule({ product_id: model }, { ...OIL, every_km: 2500 }));
+    const first = await held(
+      schedule({ product_id: model }, { ...OIL, every_km: 2500 }),
+    );
     const second = saveSchedule(service, shop.id, {
       product_id: model,
       tasks: [{ task_id: tasks.oil, ...OIL, every_km: 2000 }],
@@ -243,7 +290,9 @@ describe("save_service_schedule against its twin and against a delete", () => {
   it("two saves of a row there is not yet: the second waits at the unique index and then changes the first's row. One row", async () => {
     const model = await addModel(shop);
     const before = deadlocks();
-    const first = await held(schedule({ product_id: model }, { ...OIL, every_km: 2500 }));
+    const first = await held(
+      schedule({ product_id: model }, { ...OIL, every_km: 2500 }),
+    );
     const second = saveSchedule(service, shop.id, {
       product_id: model,
       tasks: [{ task_id: tasks.oil, ...OIL, every_km: 2000 }],
@@ -292,7 +341,9 @@ describe("save_service_schedule against its twin and against a delete", () => {
   it("a product's delete first, a save second: the save waits at the product's row and is answered product_not_found (P0001)", async () => {
     const model = await addModel(shop);
     const before = deadlocks();
-    const first = await held(`delete from platform.products where id = '${model}';`);
+    const first = await held(
+      `delete from platform.products where id = '${model}';`,
+    );
     const second = saveSchedule(service, shop.id, {
       product_id: model,
       tasks: [{ task_id: tasks.oil, ...OIL }],
@@ -326,7 +377,9 @@ describe("save_service_schedule against its twin and against a delete", () => {
   it("a vehicle's delete first, a save of its own row second: unit_not_found (P0001)", async () => {
     const unit = await vehicle();
     const before = deadlocks();
-    const first = await held(`delete from platform.units where id = '${unit}';`);
+    const first = await held(
+      `delete from platform.units where id = '${unit}';`,
+    );
     const second = saveSchedule(service, shop.id, {
       unit_id: unit,
       tasks: [{ task_id: tasks.oil, ...OIL }],
@@ -398,13 +451,15 @@ describe("a vehicle's delete against a typed odometer reading", () => {
   it("the delete first: the reading waits for the vehicle's row, then is answered unit_not_found (P0001), and nothing of the vehicle is left", async () => {
     const unit = await vehicle();
     const before = deadlocks();
-    const first = await held(`delete from platform.units where id = '${unit}';`);
+    const first = await held(
+      `delete from platform.units where id = '${unit}';`,
+    );
     // A request is sent only once it is awaited or given a then().
     const second = service
       .rpc("record_odometer", {
         p_tenant_id: shop.id,
         p_unit_id: unit,
-      p_km: 20500,
+        p_km: 20500,
       })
       .then((answer) => answer);
     await seenWaitingForLock("record_odometer");

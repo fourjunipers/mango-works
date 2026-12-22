@@ -142,9 +142,9 @@ describe("the 8 built-in tasks", () => {
     expect(data!.map((e) => `${e.action} ${e.actor}`)).toEqual(
       Array(8).fill("insert null"),
     );
-    expect(
-      data!.map((e) => (e.after as { code: string }).code).sort(),
-    ).toEqual([...TASK_CODES].sort());
+    expect(data!.map((e) => (e.after as { code: string }).code).sort()).toEqual(
+      [...TASK_CODES].sort(),
+    );
   });
 
   it("every shop in the database has exactly its 8, the seeded ones too", () => {
@@ -216,9 +216,9 @@ describe("service_tasks: its own rules, for the database's owner too", () => {
     expect(tried(insert(""))).toMatch(/\[service_tasks_name\]$/);
     expect(tried(insert("x".repeat(81)))).toMatch(/\[service_tasks_name\]$/);
     expect(tried(insert("x".repeat(80)))).toBe("passed");
-    expect(
-      tried(insert("CHAIN"), `${insert("Chain")};`),
-    ).toMatch(/^23505 .*\[service_tasks_name_key\]$/);
+    expect(tried(insert("CHAIN"), `${insert("Chain")};`)).toMatch(
+      /^23505 .*\[service_tasks_name_key\]$/,
+    );
     expect(tried(insert("CHAIN"), `${insert("Chain", ", now()")};`)).toBe(
       "passed",
     );
@@ -513,9 +513,7 @@ describe("maintenance_jobs: its own rules, for the database's owner too", () => 
       /\[maintenance_jobs_void_by\]$/,
     );
     expect(
-      tried(
-        job({ status: "'void'", voided_by: `'${shop.members.owner.id}'` }),
-      ),
+      tried(job({ status: "'void'", voided_by: `'${shop.members.owner.id}'` })),
     ).toBe("passed");
     expect(tried(job({ status: "'paused'" }))).toMatch(
       /\[maintenance_jobs_status\]$/,
@@ -912,9 +910,23 @@ describe("the odometer log refuses delete and truncate", () => {
       }),
     );
     await ok(
-      setLastDone(service, leaving.id, vehicle, theirTasks.oil, "2026-03-01", 600),
+      setLastDone(
+        service,
+        leaving.id,
+        vehicle,
+        theirTasks.oil,
+        "2026-03-01",
+        600,
+      ),
     );
-    ownerLastDone(leaving.id, vehicle, theirTasks.belt, "2026-03-02", 700, false);
+    ownerLastDone(
+      leaving.id,
+      vehicle,
+      theirTasks.belt,
+      "2026-03-02",
+      700,
+      false,
+    );
     asOwner(`
       begin;
       select set_config('request.jwt.claims', '{"role":"service_role"}', true);

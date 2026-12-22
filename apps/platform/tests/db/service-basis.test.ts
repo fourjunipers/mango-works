@@ -328,9 +328,19 @@ describe("its shape", () => {
     const before = dbNow();
     const b = await of(unit);
     expect(Object.keys(b).sort()).toEqual(
-      ["as_of", "defaults", "locations", "ok", "schedules", "tasks", "units"].sort(),
+      [
+        "as_of",
+        "defaults",
+        "locations",
+        "ok",
+        "schedules",
+        "tasks",
+        "units",
+      ].sort(),
     );
-    expect(Date.parse(b.as_of)).toBeGreaterThanOrEqual(Date.parse(before) - 1000);
+    expect(Date.parse(b.as_of)).toBeGreaterThanOrEqual(
+      Date.parse(before) - 1000,
+    );
     expect(b.locations).toEqual({
       [shop.locationId]: { time_zone: "Asia/Bangkok" },
     });
@@ -371,7 +381,11 @@ describe("its shape", () => {
     const gone = await ok(saveTask(service, shop.id, { name: "Old task" }));
     await ok(saveTask(service, shop.id, { id: gone.task_id, archived: true }));
     const b = await basisOf(service, shop.id, []);
-    expect(b.tasks[tasks.oil]).toEqual({ code: "oil", name: null, position: 1 });
+    expect(b.tasks[tasks.oil]).toEqual({
+      code: "oil",
+      name: null,
+      position: 1,
+    });
     expect(b.tasks[added.task_id as string]).toEqual({
       code: null,
       name: "Chain",
@@ -545,7 +559,9 @@ describe("which vehicles are in it", () => {
     async (status) => {
       const unit = await addUnit(shop, model, { current_odometer_km: 500 });
       await own(unit, [{ enabled: true, every_km: 1000 }]);
-      await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 400));
+      await ok(
+        setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 400),
+      );
       expect((await of(unit)).units).toHaveLength(1);
       const changed = await shop.members.owner.db
         .from("units")
@@ -676,7 +692,9 @@ describe("what a task counts from", () => {
 
   it("a last-done entry counts as a job does, and says what it is; the newer of the two wins", async () => {
     const unit = await addUnit(shop, model, { current_odometer_km: 9000 });
-    await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 3000));
+    await ok(
+      setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 3000),
+    );
     expect(await countedFrom(unit)).toEqual({
       on: "2026-03-01",
       km: 3000,
@@ -684,7 +702,9 @@ describe("what a task counts from", () => {
     });
     ownerLastDone(shop.id, unit, tasks.oil, "2026-04-01", 4000, false);
     expect(await countedFrom(unit)).toMatchObject({ km: 4000, kind: "job" });
-    await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-05-01", 5000));
+    await ok(
+      setLastDone(service, shop.id, unit, tasks.oil, "2026-05-01", 5000),
+    );
     expect(await countedFrom(unit)).toMatchObject({
       km: 5000,
       kind: "last_done",
@@ -813,7 +833,9 @@ describe("the start: a vehicle with no job and no entry for the task", () => {
     });
     const [state] = serviceStatesFromBasis(b, new Date());
     expect(state!.state).toMatchObject({ kmUsed: 0, kmLeft: 3000 });
-    await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 11000));
+    await ok(
+      setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 11000),
+    );
     expect(await countedFrom(unit)).toMatchObject({
       km: 11000,
       kind: "last_done",
@@ -842,7 +864,16 @@ describe("the start: a vehicle with no job and no entry for the task", () => {
     });
     const [state] = serviceStatesFromBasis(b, new Date());
     expect(state!.state).toMatchObject({ state: "overdue", kmLeft: -1000 });
-    await ok(setLastDone(service, shop.id, unit, tasks.oil, dayAt("Asia/Bangkok"), 5000));
+    await ok(
+      setLastDone(
+        service,
+        shop.id,
+        unit,
+        tasks.oil,
+        dayAt("Asia/Bangkok"),
+        5000,
+      ),
+    );
     const [cured] = serviceStatesFromBasis(await of(unit), new Date());
     expect(cured!.state).toMatchObject({ state: "fine", kmUsed: 0 });
   });

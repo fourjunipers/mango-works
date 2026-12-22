@@ -1,7 +1,4 @@
-import {
-  serviceState,
-  type ServiceState,
-} from "@mango/core/service-state";
+import { serviceState, type ServiceState } from "@mango/core/service-state";
 
 /**
  * What platform.service_basis() answers (migration

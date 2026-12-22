@@ -113,7 +113,9 @@ describe("who may do what: the database's rule and the app's mirror", () => {
       "\n",
     );
     expect(rows).toEqual([
-      ...careActions.map((action) => `${action} [${careRoles(action).join(",")}]`),
+      ...careActions.map(
+        (action) => `${action} [${careRoles(action).join(",")}]`,
+      ),
       "anything []",
     ]);
   });
@@ -135,7 +137,9 @@ describe("set_last_done: who may", () => {
         replaced: false,
       });
       expect(
-        await ok(setLastDone(db, shop.id, unit, tasks.oil, "2026-03-02", 10001)),
+        await ok(
+          setLastDone(db, shop.id, unit, tasks.oil, "2026-03-02", 10001),
+        ),
       ).toEqual({ ok: true, job_id: first.job_id, replaced: true });
       expect(history(unit)).toEqual([`${tasks.oil} 2026-03-02 10001.0`]);
       expect(
@@ -239,9 +243,14 @@ describe("set_last_done: what an entry is", () => {
   it("an entry per task: setting the belt leaves the oil's as it is", async () => {
     const unit = await vehicle();
     await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 100));
-    await ok(setLastDone(service, shop.id, unit, tasks.belt, "2026-03-02", 200));
+    await ok(
+      setLastDone(service, shop.id, unit, tasks.belt, "2026-03-02", 200),
+    );
     expect(history(unit).sort()).toEqual(
-      [`${tasks.oil} 2026-03-01 100.0`, `${tasks.belt} 2026-03-02 200.0`].sort(),
+      [
+        `${tasks.oil} 2026-03-01 100.0`,
+        `${tasks.belt} 2026-03-02 200.0`,
+      ].sort(),
     );
     expect(
       await ok(setLastDone(service, shop.id, unit, tasks.belt, null, null)),
@@ -436,9 +445,7 @@ describe("set_last_done: a twin on each state boundary", () => {
     await ok(
       saveSchedule(service, shop.id, {
         product_id: model,
-        tasks: [
-          { task_id: tasks.oil, ...OIL, warn_km: 300, warn_days: 7 },
-        ],
+        tasks: [{ task_id: tasks.oil, ...OIL, warn_km: 300, warn_days: 7 }],
       }),
     );
   });
@@ -627,7 +634,9 @@ describe("save_service_task", () => {
   it("an archived task frees its name; bringing it back while the name is taken again is name_taken", async () => {
     const first = await ok(saveTask(service, mine.id, { name: "Spark plug" }));
     expect(
-      await ok(saveTask(service, mine.id, { id: first.task_id, archived: true })),
+      await ok(
+        saveTask(service, mine.id, { id: first.task_id, archived: true }),
+      ),
     ).toMatchObject({ archived: true });
     const second = await ok(saveTask(service, mine.id, { name: "spark plug" }));
     await refused(
@@ -635,9 +644,13 @@ describe("save_service_task", () => {
       "name_taken",
       "P0001",
     );
-    await ok(saveTask(service, mine.id, { id: second.task_id, archived: true }));
+    await ok(
+      saveTask(service, mine.id, { id: second.task_id, archived: true }),
+    );
     expect(
-      await ok(saveTask(service, mine.id, { id: first.task_id, archived: false })),
+      await ok(
+        saveTask(service, mine.id, { id: first.task_id, archived: false }),
+      ),
     ).toMatchObject({ archived: false });
   });
 
@@ -646,12 +659,18 @@ describe("save_service_task", () => {
       sqlValue(
         `select coalesce(archived_at::text, 'in use') from platform.service_tasks where id = '${myTasks.gps_battery}';`,
       );
-    await ok(saveTask(service, mine.id, { id: myTasks.gps_battery, archived: true }));
+    await ok(
+      saveTask(service, mine.id, { id: myTasks.gps_battery, archived: true }),
+    );
     const first = at();
     expect(first).not.toBe("in use");
-    await ok(saveTask(service, mine.id, { id: myTasks.gps_battery, archived: true }));
+    await ok(
+      saveTask(service, mine.id, { id: myTasks.gps_battery, archived: true }),
+    );
     expect(at()).toBe(first);
-    await ok(saveTask(service, mine.id, { id: myTasks.gps_battery, archived: false }));
+    await ok(
+      saveTask(service, mine.id, { id: myTasks.gps_battery, archived: false }),
+    );
     expect(at()).toBe("in use");
   });
 
@@ -671,7 +690,9 @@ describe("save_service_task", () => {
         "belt oil tyre_front tyre_rear brakes battery gps_battery smart_key_battery | 1,2,3,4,5,6,7,8",
       );
       expect(
-        await ok(saveTask(service, fresh.id, { id: theirs.belt, position: 99 })),
+        await ok(
+          saveTask(service, fresh.id, { id: theirs.belt, position: 99 }),
+        ),
       ).toMatchObject({ position: 8 });
       expect(list()).toBe(
         "oil tyre_front tyre_rear brakes battery gps_battery smart_key_battery belt | 1,2,3,4,5,6,7,8",
@@ -690,7 +711,9 @@ describe("save_service_task", () => {
   it("each change is in the audit log with who made it", async () => {
     const owner = mine.members.owner;
     const added = await ok(saveTask(owner.db, mine.id, { name: "Audited" }));
-    await ok(saveTask(owner.db, mine.id, { id: added.task_id, name: "Audited 2" }));
+    await ok(
+      saveTask(owner.db, mine.id, { id: added.task_id, name: "Audited 2" }),
+    );
     const { data, error } = await owner.db
       .from("audit_events")
       .select("action, actor, after")
@@ -717,7 +740,12 @@ describe("save_service_schedule: who may, and what is stored", () => {
           product_id: model,
           tasks: [
             { task_id: tasks.oil, ...OIL, warn_km: 0, warn_days: null },
-            { task_id: tasks.battery, enabled: true, every_months: 12, warn_days: 14 },
+            {
+              task_id: tasks.battery,
+              enabled: true,
+              every_months: 12,
+              warn_days: 14,
+            },
           ],
         }),
       ),
@@ -745,7 +773,9 @@ describe("save_service_schedule: who may, and what is stored", () => {
       expect(Date.parse(row.starts_at)).toBeGreaterThanOrEqual(
         Date.parse(before),
       );
-      expect(Date.parse(row.starts_at)).toBeLessThanOrEqual(Date.parse(dbNow()));
+      expect(Date.parse(row.starts_at)).toBeLessThanOrEqual(
+        Date.parse(dbNow()),
+      );
     }
     await ok(
       saveSchedule(shop.members.manager.db, shop.id, {
@@ -885,7 +915,10 @@ describe("save_service_schedule: each refusal, alone", () => {
     ["a task id that is no uuid", () => one({ task_id: "oil" })],
     [
       "a task twice",
-      () => ({ product_id: model, tasks: [...one({}).tasks, ...one({}).tasks] }),
+      () => ({
+        product_id: model,
+        tasks: [...one({}).tasks, ...one({}).tasks],
+      }),
     ],
     ["enabled as a text", () => one({ enabled: "true" })],
     ["enabled as a number", () => one({ enabled: 1 })],
@@ -924,7 +957,12 @@ describe("save_service_schedule: each refusal, alone", () => {
   it("the edges that are taken: 0.1 km, 1 and 3,660 days, 1 and 120 months, warnings of 0, exactly 50 rows", async () => {
     for (const row of [
       { every_km: 0.1, every_days: 1, warn_km: 0, warn_days: 0 },
-      { every_km: 9_999_999.9, every_days: 3660, warn_km: 9_999_999.9, warn_days: 3660 },
+      {
+        every_km: 9_999_999.9,
+        every_days: 3660,
+        warn_km: 9_999_999.9,
+        warn_days: 3660,
+      },
       { every_km: null, every_days: null, every_months: 1 },
       { every_km: null, every_days: null, every_months: 120 },
     ]) {
@@ -972,7 +1010,10 @@ describe("save_service_schedule: each refusal, alone", () => {
 
   it("a gear product and a gear unit: not_a_vehicle (22023)", async () => {
     await refused(
-      saveSchedule(service, shop.id, { ...one({}), product_id: gear.productId }),
+      saveSchedule(service, shop.id, {
+        ...one({}),
+        product_id: gear.productId,
+      }),
       "not_a_vehicle",
       "22023",
     );
@@ -1026,8 +1067,11 @@ describe("save_service_schedule: each refusal, alone", () => {
 });
 
 describe("save_service_schedule: when a row starts counting", () => {
-  const startOf = async (target: { product_id: string } | { unit_id: string }) =>
-    (await scheduleRows(target)).find((r) => r.task_id === tasks.oil)!.starts_at;
+  const startOf = async (
+    target: { product_id: string } | { unit_id: string },
+  ) =>
+    (await scheduleRows(target)).find((r) => r.task_id === tasks.oil)!
+      .starts_at;
   const save = (target: object, row: object) =>
     ok(
       saveSchedule(service, shop.id, {
