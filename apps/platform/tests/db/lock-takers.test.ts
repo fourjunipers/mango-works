@@ -81,7 +81,7 @@ const REVIEWED: Record<string, string> = {
     "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, later pick_up and return_rental). Root CLAUDE.md, the odometer.",
   // ---- Fleet care 4 (20270101001200): rows only, no advisory lock.
   "platform.set_last_done":
-    "The vehicle's row for key share, then its one history job's row for no key update (a first entry: the insert, which waits at the unique index and is tried once more). Holds nothing else. Root CLAUDE.md, the care writers.",
+    "The entry's one history job's row for no key update, then its writes; a first entry is an insert (its key takes the vehicle's row for key share), which waits at the unique index and is tried once more. Holds nothing else. Root CLAUDE.md, the care writers.",
   "platform.save_service_task":
     "The shop's task rows for no key update, all of them, in id order, then its writes. Root CLAUDE.md, the care writers.",
   "platform.save_service_schedule":
