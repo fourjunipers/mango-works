@@ -1,5 +1,5 @@
--- Security fixes 1: M2, M3, L1 to L5, L7, L16 and the first item of L17, from
--- a private review. What each change enforces:
+-- Security fixes 1: M2, M3, L1 to L5, L7, L16 and L17 (signed-in users lose
+-- MAINTAIN on two tables), from a private review. What each change enforces:
 --
 --   M2   The insert guards look up rows in the caller's own shop only.
 --        unit_blocks_guard() finds the block's unit in the block's shop
@@ -307,8 +307,13 @@ security definer
 set search_path = ''
 as $function$
   select case
-    -- platform_private.app_role() is null for a job inside the database.
-    when coalesce((select platform_private.app_role()), 'service_role') = 'service_role'
+    -- The server: the service role, or a job inside the database, which has
+    -- no role and no user id. Claims with a user id and no role are a user's.
+    when (select platform_private.app_role()) is not distinct from 'service_role'
+      or (
+        (select platform_private.app_role()) is null
+        and (select platform_private.app_uid()) is null
+      )
       or public.is_shop_member(public.bike_model_shop_id(p_bike_model_id))
     then (
       select coalesce(sum(d.units), 0)::int

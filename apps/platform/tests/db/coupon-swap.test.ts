@@ -1079,7 +1079,9 @@ describe("after the swap: the later readers", () => {
   }
   it("L3 then confirmed and picked up: A extended a day (฿300 less the coupon's 20%: ฿240), B returned: ฿1,860, the coupon ฿180 as swapped, A's booking charge ฿720 and B's addition ฿900 as the swap left them (not ฿1,680)", async () => {
     const c = await ten();
-    const [start, end, later] = [minutes(-60), minutes(3 * 24 * 60 - 60), minutes(4 * 24 * 60 - 60)];
+    // One reading of the clock: an exact number of days stays exact.
+    const now = Date.now();
+    const [start, end, later] = [minutes(-60, now), minutes(3 * 24 * 60 - 60, now), minutes(4 * 24 * 60 - 60, now)];
     const o = await withAddition({ start, end, coupon: c });
     expect(orderTotal(o.orderId)).toBe(thb(1710));
     const n = await twenty();
