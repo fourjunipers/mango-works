@@ -575,3 +575,8 @@ Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid ou
 - **`close_cash()` locks the location's row in one statement and reads `cash_moves()` in a later one.** A statement sees the database as it was when it began, so a read in the statement that waits for the lock would miss what committed during the wait.
 - **A past close is shown from `cash_close_items`**, never from `cash_moves(..., false, ...)`, which gives today's answer and not what the close counted.
 - **`close_cash()` alone holds what no table check can:** each figure is the sum of the close's items in that bucket; `business_date` is the date of `at` in the stored zone; the zone's name is a valid one; `cash_removed_before` is no more than the reopened close took out.
+
+## 12. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
+
+- **The screens answer 40P01 (deadlock) and 55P03 (the lock's 6 seconds ran out) with "try again"**, as they do the functions' own `try_again`. Nothing was written in either case.
+- **`cash_close_preview()` reads every cash payment of the shop since the location's first close**, so its cost grows with the shop's history. Timed on 22 Dec 2026 on a shop with 50,006 payments, 30,003 of them cash: 42 ms, limit 250 ms (`cash-close-speed.test.ts`). An index on payments by time comes in a later PR.
