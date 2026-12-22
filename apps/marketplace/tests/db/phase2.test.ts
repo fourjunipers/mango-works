@@ -289,7 +289,7 @@ describe("shop setup", () => {
     expect(joined).toBe(seed.bsrShop);
 
     const { error: again } = await vendorCall(newcomerId, accept);
-    expect(again).not.toBeNull();
+    expect(again).toContain("invalid or expired invite");
   });
 
   it("staff don't see invites", async () => {

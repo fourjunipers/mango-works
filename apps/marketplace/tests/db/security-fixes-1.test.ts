@@ -242,6 +242,14 @@ describe("L1: the units in repair are the shop's own number", () => {
     expect((await inRepair(service, bangkokDay(0))).data).toBe(1);
   });
 
+  it("RED a caller with no claims at all (a job inside the database) gets the count, as the server does", async () => {
+    const { out, failed } = await psql(
+      `select public.units_in_repair('${model}', '${bangkokDay(-1)}');`,
+    );
+    expect(failed).toBe("");
+    expect(out.trim()).toBe("2");
+  });
+
   it("a signed-out visitor's offer still leaves the unit in repair out", async () => {
     expect(before).toBeGreaterThanOrEqual(1);
     expect(await free(anon)).toBe(before - 1);

@@ -25,7 +25,17 @@ import {
   type TestTenant,
 } from "./helpers";
 import { addToOrder, changeDates, chargesOf, plainCharge, periodLine } from "./order-edits";
-import { answer, minutes, name, order, service, vehicle } from "./order-status";
+import {
+  answer,
+  minutes,
+  name,
+  order,
+  pickUp,
+  returnRental,
+  service,
+  vehicle,
+} from "./order-status";
+import { swapCharge, swapUnit } from "./rental-changes";
 
 // Gate tests: sized for a busy machine (helpers.ts, GATE_TIMEOUTS).
 vi.setConfig(GATE_TIMEOUTS);
@@ -377,6 +387,204 @@ describe("M2: a unit's product is looked up in the unit's own shop only", () => 
     expect(tracked.error).toBeNull();
     const counted = await service.from("units").insert(unit(await make(false), gear));
     expect(counted.error?.message).toBe("label_needs_tracking");
+  });
+});
+
+describe("M2: the caller comes first, the server or a member of the row's own shop", () => {
+  /** The row policy's own answer, which the guards give a caller of another shop. */
+  const notYours = (table: string) => ({
+    code: "42501",
+    message: `new row violates row-level security policy for table "${table}"`,
+    details: null,
+  });
+  /** The shop's own people, sending the other shop's id. */
+  const mechanic = () => shop.members.mechanic.db;
+  const owner = () => shop.members.owner.db;
+  const unit = (productId: string, more: Record<string, unknown> = {}) => ({
+    tenant_id: other.id,
+    product_id: productId,
+    location_id: other.locationId,
+    plate: name("SEC1"),
+    ...more,
+  });
+  let theirRetired: string;
+  let theirTracked: string;
+
+  beforeAll(async () => {
+    const retired = await vehicle(other, 0);
+    theirRetired = retired.id;
+    const done = await service
+      .from("products")
+      .update({ retired_at: new Date().toISOString() })
+      .eq("id", theirRetired)
+      .select("id");
+    if (done.error || done.data.length !== 1)
+      throw new Error(`The retired product: ${done.error?.message}`);
+    const tracked = await other.members.owner.db.rpc("create_general_product", {
+      p_tenant_id: other.id,
+      p_type: "gear",
+      p_name: name("Camera"),
+      p_track_units: true,
+      p_quantities: [{ location_id: other.locationId, quantity: 1 }],
+    });
+    if (tracked.error) throw new Error(tracked.error.message);
+    theirTracked = tracked.data;
+  });
+
+  it("RED a block sent with another shop's id gets one answer, whatever its unit: an id nobody has, the caller's own unit, that shop's unit in the fleet, its sold unit", async () => {
+    for (const [what, unitId] of [
+      ["an id nobody has", unknown()],
+      ["the caller's own unit", mine.units[0]],
+      ["that shop's unit in the fleet", theirs.units[0]],
+      ["that shop's sold unit", theirSold],
+    ] as const) {
+      const { error } = await mechanic()
+        .from("unit_blocks")
+        .insert(block(unitId, 2000, other));
+      expect(seen(error), what).toEqual(notYours("unit_blocks"));
+    }
+  });
+
+  it("RED and the same at once while another session holds that shop's unit's lock", async () => {
+    const marker = `sec1 caller lock ${tag}`;
+    const held = await unitLockHeld(theirs.units[0], marker);
+    try {
+      const { error } = await mechanic()
+        .from("unit_blocks")
+        .insert(block(theirs.units[0], 2010, other));
+      expect(seen(error)).toEqual(notYours("unit_blocks"));
+      await stillHolding(marker);
+    } finally {
+      await held.release();
+    }
+  });
+
+  it("RED a unit sent with another shop's id gets one answer, whatever its product: an id nobody has (with a label too), that shop's live product, its retired product, its tracked product with a label", async () => {
+    for (const [what, row] of [
+      ["an id nobody has", unit(unknown())],
+      ["an id nobody has, with a label", unit(unknown(), { label: "A-1" })],
+      ["that shop's live product", unit(theirs.id)],
+      ["that shop's retired product", unit(theirRetired)],
+      ["that shop's tracked product, with a label", unit(theirTracked, { label: "A-2", plate: null })],
+    ] as const) {
+      const { error } = await owner().from("units").insert(row);
+      expect(seen(error), what).toEqual(notYours("units"));
+    }
+  });
+
+  it("RED and the same at once while another session holds that shop's retired product's row", async () => {
+    const marker = `sec1 caller product ${tag}`;
+    const held = await productRowHeld(theirRetired, "for update", marker);
+    try {
+      const { error } = await owner().from("units").insert(unit(theirRetired));
+      expect(seen(error)).toEqual(notYours("units"));
+      await stillHolding(marker);
+    } finally {
+      await held.release();
+    }
+  });
+
+  it("RED the product guard's own check, with the label guard out of the way (a temporary table that only it guards)", () => {
+    // On platform.units the label guard runs first and answers; this reads
+    // units_product_not_retired() alone, as a member of the one shop sending
+    // the other's id and its retired product.
+    const claims = JSON.stringify({ sub: shop.members.owner.id, role: "authenticated" });
+    const read = sqlValue(`
+      begin;
+      create temp table sec1_units_${tag}
+        (like platform.units including defaults including generated) on commit drop;
+      create trigger only_this before insert on sec1_units_${tag}
+        for each row execute function platform_private.units_product_not_retired();
+      select set_config('request.jwt.claims', '${claims}', true);
+      do $$
+      declare
+        v_read text := 'inserted';
+      begin
+        begin
+          insert into sec1_units_${tag} (tenant_id, product_id, location_id)
+          values ('${other.id}', '${theirRetired}', '${other.locationId}');
+        exception when others then
+          v_read := sqlstate || '|' || sqlerrm;
+        end;
+        perform set_config('sec1.read', v_read, false);
+      end $$;
+      commit;
+      select current_setting('sec1.read');`);
+    expect(read.split("\n").at(-1)).toBe(
+      '42501|new row violates row-level security policy for table "units"',
+    );
+  });
+
+  it("the shop's mechanic still adds downtime; the server, and the database's owner with no claims, still write a block", async () => {
+    const byMechanic = await mechanic().from("unit_blocks").insert(block(mine.units[0], 2100));
+    expect(byMechanic.error).toBeNull();
+    const byServer = await service.from("unit_blocks").insert(block(mine.units[0], 2110));
+    expect(byServer.error).toBeNull();
+    // A job inside the database carries no claims at all.
+    const byJob = sql(`
+      insert into platform.unit_blocks (tenant_id, unit_id, kind, period)
+      values ('${shop.id}', '${mine.units[0]}', 'downtime',
+        tstzrange(now() + interval '90 days', now() + interval '91 days'));`);
+    expect(byJob.failed).toBe("");
+  });
+
+  it("staff still reserve, swap and return", async () => {
+    const [a, b] = await Promise.all([vehicle(shop), vehicle(shop)]);
+    const staff = shop.members.staff.db;
+    const booked = await order(
+      shop,
+      [{ product: a.id, from: minutes(-60), to: day(3), unit: a.units[0] }],
+      { charge: 3000 },
+    );
+    const picked = await answer(pickUp(staff, shop, booked.orderId));
+    expect(picked.ok, JSON.stringify(picked)).toBe(true);
+    // Picked up when the rental began, so any time since can be used.
+    const ends = sqlValue(`
+      update platform.rentals set picked_up_at = starts_at where order_id = '${booked.orderId}';
+      select to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+      from platform.rentals where id = '${booked.rentalIds[0]}';`);
+    const at = new Date(Date.now() - 1000);
+    const swapped = await answer(
+      swapUnit(staff, shop, booked.orderId, booked.rentalIds[0], {
+        unit_id: b.units[0],
+        was_unit_id: a.units[0],
+        at: at.toISOString(),
+        charge: swapCharge(b.id, a.id, at, new Date(ends.split("\n").pop()!), 1800, 1500),
+      }),
+    );
+    expect(swapped, JSON.stringify(swapped)).toMatchObject({ ok: true, unit_id: b.units[0] });
+    const back = await answer(returnRental(staff, shop, booked.orderId, booked.rentalIds[0]));
+    expect(back.ok, JSON.stringify(back)).toBe(true);
+  });
+
+  it("import_fleet and set_stock_quantity still add the shop's own units", async () => {
+    const imported = await shop.members.manager.db.rpc("import_fleet", {
+      p_tenant_id: shop.id,
+      p_models: [],
+      p_units: [{ product_id: mine.id, location_id: shop.locationId, plate: name("IMP") }],
+    });
+    expect(imported.error).toBeNull();
+    expect(imported.data).toEqual({ products: 0, units: 1 });
+
+    const gear = await owner().rpc("create_general_product", {
+      p_tenant_id: shop.id,
+      p_type: "gear",
+      p_name: name("Helmet"),
+      p_track_units: false,
+      p_quantities: [{ location_id: shop.locationId, quantity: 2 }],
+    });
+    expect(gear.error).toBeNull();
+    const more = await owner().rpc("set_stock_quantity", {
+      p_product_id: gear.data!,
+      p_location_id: shop.locationId,
+      p_quantity: 5,
+    });
+    expect(more.error).toBeNull();
+    const { count } = await service
+      .from("units")
+      .select("*", { count: "exact", head: true })
+      .eq("product_id", gear.data!);
+    expect(count).toBe(5);
   });
 });
 
