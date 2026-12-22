@@ -3082,6 +3082,8 @@
     "method": {
       "transfer": "Transfer",
       "card": "Card",
+      "promptpay": "PromptPay",
+      "deposit": "Kept from deposits",
       "other": "Other"
     }
   }

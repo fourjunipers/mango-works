@@ -17,7 +17,8 @@ import { CloseStatus } from "./cash-card-view";
 import { Hint, Line, bigButton, useCashText, useWho } from "./bits";
 import { MovementRow, Movements, useGroupTitle } from "./movements";
 
-const methods = ["transfer", "card", "other"] as const;
+/** payments_method_check's methods, without cash. */
+const methods = ["transfer", "card", "promptpay", "deposit", "other"] as const;
 
 type Props = {
   slug: string;

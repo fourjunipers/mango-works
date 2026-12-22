@@ -233,6 +233,18 @@ describe("the Cash page", () => {
     expect(page).toContain("Voided today");
     expect(page).toContain("Voided 12:00 by Nok: typed twice");
   });
+  it("names every other method, a kept deposit too", () => {
+    const page = text(
+      today({
+        other_takings: [
+          { method: "transfer", received: thb(2000), refunded: thb(100) },
+          { method: "deposit", received: thb(500), refunded: 0 },
+        ],
+      }),
+    );
+    expect(page).toContain("Transfer Received ฿2,000 · Refunded ฿100");
+    expect(page).toContain("Kept from deposits Received ฿500");
+  });
   it("reads in Thai", () => {
     expect(text(today(), "th")).toContain("ตอนนี้ควรมีเงินในลิ้นชัก ฿7,000");
   });
