@@ -279,6 +279,7 @@ export type PaymentEntry = {
   method: PaymentMethod;
   amount: number;
   receivedAt: string;
+  /** "" for a person with no name; null when no person took it. */
   recordedBy: string | null;
   /** The VAT on this payment's own tax invoice (`rate_groups`), if any. */
   vat: number | null;
@@ -410,6 +411,7 @@ export type CancelView = {
   by: CancelledBy;
   reason: CancelReason;
   note: string | null;
+  /** "" for a person with no name; null when no person did it. */
   recordedBy: string | null;
   /** What was paid and stays on the order as credit. */
   credit: number;
@@ -502,7 +504,7 @@ export type OrderView = {
   /** Set only when vehicles go back somewhere else. */
   returnLocationName: string | null;
   createdAt: string;
-  /** Null for an order made online. */
+  /** Null for an order made online; "" for a person with no name. */
   createdBy: string | null;
   /** The header's dates: the first pickup and the last return (§9.2 › Layout). */
   firstPickupAt: string;

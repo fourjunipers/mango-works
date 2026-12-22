@@ -3,12 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { memberChangeErrorKey } from "@/lib/team-errors";
 import { z } from "zod";
+import { mustSignInAgain } from "@/lib/fresh-session";
 import { roles } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
 import { createClient } from "@mango/db/platform-server";
 
 export type TeamActionState = {
-  error?: "errorLastOwner" | "errorNotAllowed" | "errorGeneric";
+  error?:
+    "errorLastOwner" | "errorNotAllowed" | "errorSignInAgain" | "errorGeneric";
   ok?: boolean;
 };
 
@@ -22,7 +24,8 @@ const input = z.object({
 /**
  * Changes a member's role or removes them. The database functions decide who
  * may do what (platform_private.assert_can_change); this maps their answer to
- * a message.
+ * a message. It changes who has access, so the sign-in provider is asked for
+ * a fresh session first, before any database call (neon-move-plan.md §8b.5).
  */
 export async function changeMember(
   _prev: TeamActionState,
@@ -31,6 +34,8 @@ export async function changeMember(
   const parsed = input.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "errorGeneric" };
   const { slug, membershipId, intent, role } = parsed.data;
+
+  if (await mustSignInAgain()) return { error: "errorSignInAgain" };
 
   await requireMembership(slug);
   const supabase = await createClient();

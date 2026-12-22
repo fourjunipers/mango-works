@@ -1621,7 +1621,8 @@ describe("fleet care 4: tasks, schedules, jobs (20270101001200)", () => {
       `platform.save_fleet_care_settings false true true false | true v ${config}`,
       `platform.save_service_schedule false true true false | true v ${config}`,
       `platform.save_service_task false true true false | true v ${config}`,
-      `platform.service_basis false true true false | true s ${config}`,
+      // And a plan made for every call (20270101001550).
+      `platform.service_basis false true true false | true s ${config},plan_cache_mode=force_custom_plan`,
       `platform.set_last_done false true true false | true v ${config}`,
       // The policies call it as the member reading.
       `platform_private.care_roles false true false false | false i ${config}`,

@@ -12,12 +12,25 @@ import { changeMember, type TeamActionState } from "./actions";
 export type MemberView = {
   membershipId: string;
   name: string;
-  email: string;
+  /** Neither a name nor an email: `name` is then "No name yet". */
+  unnamed: boolean;
+  /** Null for someone who signed in without one (LINE). */
+  email: string | null;
   role: Role;
   isYou: boolean;
   roleOptions: { value: Role; label: string }[];
   canRemove: boolean;
 };
+
+/** The question before a removal; "No name yet" is no name to ask about. */
+export function removeQuestion(
+  t: ReturnType<typeof useTranslations<"Team">>,
+  member: Pick<MemberView, "name" | "unnamed">,
+): string {
+  return member.unnamed
+    ? t("removeConfirmNoName")
+    : t("removeConfirm", { name: member.name });
+}
 
 /**
  * One team member: a card on phones, a table row from md up. The role is a
@@ -99,7 +112,7 @@ export function MemberRow({
                 className="h-10"
                 disabled={pending}
                 onClick={(event) => {
-                  if (!confirm(t("removeConfirm", { name: member.name })))
+                  if (!confirm(removeQuestion(t, member)))
                     event.preventDefault();
                 }}
               >
