@@ -67,7 +67,10 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 async function everything() {
   seen.calls = [];
@@ -103,6 +106,9 @@ describe.each(["", "supabase"])("the sign-in switch off (%j)", (value) => {
     "http://localhost:3200",
     "::not an address::",
   ])("MW_SITE_URL=%s changes nothing in sign-in, the proxy or the cookies", async (address) => {
+    // A cookie's Expires is read off the clock: hold the date still, or the two
+    // answers differ when the second changes between them.
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", value);
     vi.stubEnv("MW_SITE_URL", undefined);
     const unset = await everything();
