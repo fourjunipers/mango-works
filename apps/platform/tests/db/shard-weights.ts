@@ -116,7 +116,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/scheduled-jobs-held.test.ts": 1,
   "tests/db/scripts-dry-run.test.ts": 2,
   "tests/db/security-audit.test.ts": 8,
-  // Security fixes 1: timed locally beside coupon-booked in one sitting (10.0 s : 90.8 s, 29 tests), scaled to its 96.
+  // Security fixes 1: timed locally beside coupon-booked in one sitting (10.9 s : 97.8 s, 37 tests), scaled to its 96.
   "tests/db/security-fixes-1.test.ts": 11,
   "tests/db/smoke-cancel-rental.test.ts": 1,
   "tests/db/sql-helpers.test.ts": 1,
