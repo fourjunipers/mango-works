@@ -372,8 +372,7 @@ export function collectHints(
       : canCash(role, "reopen")
         ? "reopen"
         : "ask",
-    dayPassed:
-      !closed_today && last_close ? last_close.business_date : null,
+    dayPassed: !closed_today && last_close ? last_close.business_date : null,
   };
 }
 

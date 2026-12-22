@@ -3022,7 +3022,8 @@
       "takenTooMuch": "Not more than was counted in the drawer.",
       "note": "A note is needed.",
       "text": "Fill this in.",
-      "person": "Choose who took it."
+      "person": "Choose who took it.",
+      "category": "Choose what it was for."
     },
     "done": {
       "recorded": "Recorded.",
@@ -3046,7 +3047,7 @@
       "already_voided": "It was voided already.",
       "expense_closed": "A close has counted it, so it can't be voided. If it was today's close, reopen that first.",
       "collection_closed": "A close has counted it, so it can't be voided. If it was today's close, reopen that first.",
-      "closed_since": "The day was closed while this form was open. Nothing was saved. Read the question above, then record it if it still applies.",
+      "closed_since": "The day was closed while this form was open. Read the question above, then record it if it still applies.",
       "figures_changed": "The cash moved while you were counting. Nothing was saved. Look at the new figures, then close again.",
       "note_needed": "A note is needed. Nothing was saved.",
       "date_changed": "It is past midnight: this close is now for {day}. Nothing was saved. Check it, then close again.",
@@ -3069,11 +3070,19 @@
       "nothing": "No cash moved.",
       "late": "recorded after its close",
       "note": "Note",
-      "detailTitle": "Close of {day}"
+      "detailTitle": "Close of {day}",
+      "floatLess": "{amount} less float than the last close had left.",
+      "floatMore": "{amount} more float than the last close had left."
     },
     "card": {
       "title": "Cash drawer",
-      "open": "Open the cash page"
+      "open": "Open the cash page",
+      "failed": "The cash figures can't be shown right now."
+    },
+    "method": {
+      "transfer": "Transfer",
+      "card": "Card",
+      "other": "Other"
     }
   }
 }

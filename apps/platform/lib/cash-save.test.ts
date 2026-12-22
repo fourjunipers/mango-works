@@ -41,7 +41,9 @@ describe("cashCall", () => {
       ok: false,
       reason: "invalid_request",
     });
-    expect(await cashCall(db(err("P0001", "try_again")), "close_cash", {})).toEqual({
+    expect(
+      await cashCall(db(err("P0001", "try_again")), "close_cash", {}),
+    ).toEqual({
       ok: false,
       reason: "failed",
     });
@@ -49,9 +51,15 @@ describe("cashCall", () => {
   });
   it("passes the arguments and the database's own answers on, untouched", async () => {
     const calls: unknown[] = [];
-    const answer = { ok: false, reason: "figures_changed", figures: { cash_in: 1 } };
+    const answer = {
+      ok: false,
+      reason: "figures_changed",
+      figures: { cash_in: 1 },
+    };
     const args = { p_tenant_id: "t", p_close: { seen: { cash_in: 0 } } };
-    expect(await cashCall(db({ data: answer }, calls), "close_cash", args)).toBe(answer);
+    expect(
+      await cashCall(db({ data: answer }, calls), "close_cash", args),
+    ).toBe(answer);
     expect(calls).toEqual([["close_cash", args]]);
     expect(await cashCall(db({ data: null }), "close_cash", {})).toEqual({
       ok: false,
@@ -63,9 +71,27 @@ describe("cashCall", () => {
 describe("readPreview", () => {
   it("before the migrations the page is told it is not available; another error is a failed read", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await readPreview(db(err("PGRST202")), "t", "l")).toEqual({ kind: "unavailable" });
-    expect(await readPreview(db(err("42883")), "t", "l")).toEqual({ kind: "unavailable" });
-    expect(await readPreview(db(err("XX000")), "t", "l")).toEqual({ kind: "failed" });
+    expect(await readPreview(db(err("PGRST202")), "t", "l")).toEqual({
+      kind: "unavailable",
+    });
+    expect(await readPreview(db(err("42883")), "t", "l")).toEqual({
+      kind: "unavailable",
+    });
+    expect(await readPreview(db(err("XX000")), "t", "l")).toEqual({
+      kind: "failed",
+    });
     expect(log).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a call that never came back", () => {
+  it("is 'no answer', never 'nothing was saved'", async () => {
+    const db = {
+      rpc: async () => ({ data: null, error: { code: "", message: "fetch" } }),
+    };
+    expect(await cashCall(db, "record_cash_expense", {})).toEqual({
+      ok: false,
+      reason: "no_answer",
+    });
   });
 });

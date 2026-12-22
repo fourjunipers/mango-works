@@ -1,0 +1,120 @@
+import { canCash } from "./cash-permissions";
+import type { CashPreview } from "./cash-close";
+import {
+  cashCall,
+  readPreview,
+  type CashAnswer,
+  type CashDb,
+} from "./cash-save";
+import type { Role } from "./roles";
+
+/**
+ * What the Cash page sends and does with the answer, apart from Next.js so
+ * that each rule is tested (docs/phase-1b-plan.md §12).
+ */
+export type EntryKind = "expense" | "collection";
+export type Entry =
+  | { kind: "expense"; request: Record<string, unknown> }
+  | {
+      kind: "collection";
+      request: Record<string, unknown> & { location_id: string };
+      /** The form was already asking the "today is closed" question. */
+      asked: boolean;
+    };
+
+export type RecordAnswer =
+  | { ok: true; repeat: boolean; at: string; voided: boolean }
+  | ({ ok: false; reason: string } & Record<string, unknown>);
+
+/**
+ * Records cash paid out or collected. A collection reads the drawer first:
+ * when the day was closed while the form was open, the person has not seen
+ * the question "was it already entered as taken out at closing?", so
+ * nothing is sent until they have (`closed_since`).
+ */
+export async function recordEntry(
+  db: CashDb,
+  tenantId: string,
+  entry: Entry,
+  isVoided: (kind: EntryKind, id: string) => Promise<boolean>,
+): Promise<RecordAnswer> {
+  if (entry.kind === "collection" && !entry.asked) {
+    const read = await readPreview(db, tenantId, entry.request.location_id);
+    if (read.kind === "ready" && read.preview.closed_today)
+      return { ok: false, reason: "closed_since" };
+  }
+  const answer: CashAnswer =
+    entry.kind === "expense"
+      ? await cashCall(db, "record_cash_expense", {
+          p_tenant_id: tenantId,
+          p_expense: entry.request,
+        })
+      : await cashCall(db, "record_cash_collection", {
+          p_tenant_id: tenantId,
+          p_collection: entry.request,
+        });
+  if (!answer.ok) return answer;
+  const id =
+    entry.kind === "expense" ? answer.expense_id : answer.collection_id;
+  return {
+    ok: true,
+    repeat: answer.repeat === true,
+    at: String(answer.at),
+    voided: answer.repeat === true && (await isVoided(entry.kind, String(id))),
+  };
+}
+
+export type Notice = "recorded" | "repeat" | "repeatVoided";
+
+/**
+ * After an answer: whether the form closes, and whether the page is read
+ * again. It is, whenever the entry may be on the list already, so that one
+ * voided since is seen as voided.
+ */
+export function outcomeOf(answer: RecordAnswer): {
+  close: boolean;
+  refresh: boolean;
+  notice: Notice | null;
+} {
+  if (answer.ok)
+    return {
+      close: true,
+      refresh: true,
+      notice: !answer.repeat
+        ? "recorded"
+        : answer.voided
+          ? "repeatVoided"
+          : "repeat",
+    };
+  return {
+    close: false,
+    refresh: ["no_answer", "key_reused", "closed_since"].includes(
+      answer.reason,
+    ),
+    notice: null,
+  };
+}
+
+export type CashCardData =
+  { kind: "ready"; preview: CashPreview } | { kind: "failed" };
+
+/**
+ * The Dashboard's cash card. A role with no way in is not even asked for,
+ * and before the migrations there is no card: the Dashboard is as it was.
+ * A read that fails never takes the Dashboard with it.
+ */
+export async function loadCard(
+  db: CashDb,
+  role: Role,
+  tenantId: string,
+  place: { id: string } | undefined,
+): Promise<CashCardData | null> {
+  if (!canCash(role, "read") || !place) return null;
+  try {
+    const read = await readPreview(db, tenantId, place.id);
+    if (read.kind === "ready" || read.kind === "failed") return read;
+    return null;
+  } catch {
+    return { kind: "failed" };
+  }
+}

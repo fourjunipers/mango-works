@@ -28,6 +28,9 @@ export type CashDb = {
   }>;
 };
 
+/** The typed client, asked by a function's name (as lib/order-calls.ts does). */
+export const asCashDb = (client: object) => client as CashDb;
+
 export type CashAnswer =
   | ({ ok: true } & Record<string, unknown>)
   | ({ ok: false; reason: string } & Record<string, unknown>);
@@ -58,7 +61,11 @@ export async function cashCall(
   if (error) {
     if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
     if (isNotThere(error)) return { ok: false, reason: "unavailable" };
-    if (error.code === "22023") return { ok: false, reason: "invalid_request" };
+    // Refused as not a valid request; a malformed id or number likewise.
+    if (["22023", "22P02", "22003"].includes(error.code ?? ""))
+      return { ok: false, reason: "invalid_request" };
+    // No code: the call never came back, so it may have been saved.
+    if (!error.code) return { ok: false, reason: "no_answer" };
     console.error("cash function error", fn, error.code);
     return { ok: false, reason: "failed" };
   }

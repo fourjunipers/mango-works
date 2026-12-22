@@ -127,25 +127,44 @@ describe("an amount typed", () => {
 describe("the sums a person needs while typing", () => {
   it("float 2,000, cash in 9,000, collected 8,000, cash in 4,000: expected 7,000", () => {
     expect(
-      expectedCash(thb(2000), figures({ cash_in: 13_000, cash_collected: 8000 })),
+      expectedCash(
+        thb(2000),
+        figures({ cash_in: 13_000, cash_collected: 8000 }),
+      ),
     ).toBe(thb(7000));
   });
 
   it("every figure has its own sign, and what a reopened close took out is no movement", () => {
     expect(
-      expectedCash(thb(7200), figures({ cash_in: 1200, cash_refunds: 400, cash_paid_out: 250 })),
+      expectedCash(
+        thb(7200),
+        figures({ cash_in: 1200, cash_refunds: 400, cash_paid_out: 250 }),
+      ),
     ).toBe(thb(7750));
     expect(
-      expectedCash(thb(5100), figures({ cash_in: 600, deposit_cash_in: 3000, deposit_cash_out: 1500 })),
+      expectedCash(
+        thb(5100),
+        figures({
+          cash_in: 600,
+          deposit_cash_in: 3000,
+          deposit_cash_out: 1500,
+        }),
+      ),
     ).toBe(thb(7200));
-    expect(expectedCash(thb(100), figures({ removed_before: 6000 }))).toBe(thb(100));
+    expect(expectedCash(thb(100), figures({ removed_before: 6000 }))).toBe(
+      thb(100),
+    );
   });
 
   it("E7: 7,730 counted against 7,750 is 20 short and needs a note; E10: 6,000 out leaves 1,730", () => {
     const open = openClose(
       preview({
         float_carried: thb(7200),
-        figures: figures({ cash_in: 1200, cash_refunds: 400, cash_paid_out: 250 }),
+        figures: figures({
+          cash_in: 1200,
+          cash_refunds: 400,
+          cash_paid_out: 250,
+        }),
       }),
       "k",
     );
@@ -159,7 +178,11 @@ describe("the sums a person needs while typing", () => {
       problems: { note: "needed" },
     });
     const noted = readClose(
-      typed(open, { drawer: "7730", takenNow: "6000", note: "Wrong change given" }),
+      typed(open, {
+        drawer: "7730",
+        takenNow: "6000",
+        note: "Wrong change given",
+      }),
     );
     expect(noted.problems).toEqual({});
     expect(readClose(typed(open, { drawer: "7750" }))).toMatchObject({
@@ -171,7 +194,11 @@ describe("the sums a person needs while typing", () => {
 
   it("E11: expected below 0, counted 0, is over 300.50", () => {
     const open = openClose(
-      preview({ last_close: null, float_carried: null, figures: figures({ cash_refunds: 300.5 }) }),
+      preview({
+        last_close: null,
+        float_carried: null,
+        figures: figures({ cash_refunds: 300.5 }),
+      }),
       "k",
     );
     expect(readClose(typed(open, { float: "0", drawer: "0" }))).toMatchObject({
@@ -190,7 +217,9 @@ describe("the sums a person needs while typing", () => {
       "k",
     );
     expect(open.typed.float).toBe("2000");
-    expect(readClose(typed(open, { drawer: "6980", takenNow: "5000", note: "x" }))).toMatchObject({
+    expect(
+      readClose(typed(open, { drawer: "6980", takenNow: "5000", note: "x" })),
+    ).toMatchObject({
       expected: 7000,
       difference: -20,
       nextFloat: 1980,
@@ -201,7 +230,12 @@ describe("the sums a person needs while typing", () => {
     const open = openClose(
       preview({
         float_carried: thb(7200),
-        figures: figures({ cash_in: 1500, cash_refunds: 400, cash_paid_out: 250, removed_before: 6000 }),
+        figures: figures({
+          cash_in: 1500,
+          cash_refunds: 400,
+          cash_paid_out: 250,
+          removed_before: 6000,
+        }),
       }),
       "k",
     );
@@ -219,7 +253,9 @@ describe("the sums a person needs while typing", () => {
       nextFloat: thb(1530),
     });
     // Put back: lowered to 0 with a note; the count is the drawer alone.
-    expect(readClose(typed(again, { before: "0", drawer: "8030" }))).toMatchObject({
+    expect(
+      readClose(typed(again, { before: "0", drawer: "8030" })),
+    ).toMatchObject({
       counted: thb(8030),
       difference: thb(-20),
       nextFloat: thb(8030),
@@ -232,26 +268,36 @@ describe("the sums a person needs while typing", () => {
       preview({ figures: figures({ removed_before: 6000 }) }),
       "k",
     );
-    expect(readClose(typed(open, { before: "0", drawer: "2000" }))).toMatchObject({
+    expect(
+      readClose(typed(open, { before: "0", drawer: "2000" })),
+    ).toMatchObject({
       difference: 0,
       noteNeeded: true,
       problems: { note: "needed" },
     });
-    expect(readClose(typed(open, { before: "6001", drawer: "0" })).problems).toMatchObject({
+    expect(
+      readClose(typed(open, { before: "6001", drawer: "0" })).problems,
+    ).toMatchObject({
       before: "tooMuch",
     });
   });
 
   it("no more can be taken out now than is in the drawer", () => {
     const open = openClose(preview(), "k");
-    expect(readClose(typed(open, { drawer: "2000", takenNow: "2000" })).problems).toEqual({});
+    expect(
+      readClose(typed(open, { drawer: "2000", takenNow: "2000" })).problems,
+    ).toEqual({});
     expect(
       readClose(typed(open, { drawer: "2000", takenNow: "2000.01" })).problems,
     ).toEqual({ takenNow: "tooMuch" });
     // What a reopened close took out is not in the drawer either.
-    const reopened = openClose(preview({ figures: figures({ removed_before: 6000 }) }), "k");
+    const reopened = openClose(
+      preview({ figures: figures({ removed_before: 6000 }) }),
+      "k",
+    );
     expect(
-      readClose(typed(reopened, { drawer: "100", takenNow: "101", note: "x" })).problems,
+      readClose(typed(reopened, { drawer: "100", takenNow: "101", note: "x" }))
+        .problems,
     ).toEqual({ takenNow: "tooMuch" });
   });
 
@@ -263,19 +309,31 @@ describe("the sums a person needs while typing", () => {
       nextFloat: null,
       problems: { drawer: "required" },
     });
-    expect(readClose(typed(open, { drawer: "2,00" })).problems).toEqual({ drawer: "invalid" });
+    expect(readClose(typed(open, { drawer: "2,00" })).problems).toEqual({
+      drawer: "invalid",
+    });
   });
 });
 
 describe("the float", () => {
   it("is filled in from the last close; on a first close it is typed; after every close was reopened it is the reopened one's", () => {
     expect(openClose(preview(), "k").typed.float).toBe("2000");
-    const first = openClose(preview({ last_close: null, float_carried: null }), "k");
+    const first = openClose(
+      preview({ last_close: null, float_carried: null }),
+      "k",
+    );
     expect(first.typed.float).toBe("");
-    expect(readClose(first)).toMatchObject({ expected: null, problems: { float: "required" } });
+    expect(readClose(first)).toMatchObject({
+      expected: null,
+      problems: { float: "required" },
+    });
     expect(
       openClose(
-        preview({ last_close: null, float_carried: null, reopened_float: thb(3000) }),
+        preview({
+          last_close: null,
+          float_carried: null,
+          reopened_float: thb(3000),
+        }),
         "k",
       ).typed.float,
     ).toBe("3000");
@@ -288,8 +346,14 @@ describe("the float", () => {
       by: thb(-30),
       date: "2027-01-07",
     });
-    expect(floatFlag(typed(open, { float: "1750" }))).toEqual({ by: thb(20), date: "2027-01-07" });
-    const first = openClose(preview({ last_close: null, float_carried: null }), "k");
+    expect(floatFlag(typed(open, { float: "1750" }))).toEqual({
+      by: thb(20),
+      date: "2027-01-07",
+    });
+    const first = openClose(
+      preview({ last_close: null, float_carried: null }),
+      "k",
+    );
     expect(floatFlag(typed(first, { float: "1" }))).toBeNull();
   });
 });
@@ -297,11 +361,14 @@ describe("the float", () => {
 describe("what is sent", () => {
   it("hands 'seen' back as the very object received, the date as shown, and drawer_now nowhere", () => {
     const seen = figures({ cash_in: 13_000, cash_collected: 8000 });
-    const state = typed(openClose(preview({ figures: seen, drawer_now: thb(7000) }), "key-1"), {
-      drawer: "7000",
-      takenNow: "5000",
-      note: "  ",
-    });
+    const state = typed(
+      openClose(preview({ figures: seen, drawer_now: thb(7000) }), "key-1"),
+      {
+        drawer: "7000",
+        takenNow: "5000",
+        note: "  ",
+      },
+    );
     const request = closeRequest(state, "place");
     expect(request?.seen).toBe(seen);
     expect(request).toEqual({
@@ -331,7 +398,11 @@ describe("a refused close keeps what was typed", () => {
 
   it("figures_changed: the new figures beside the old, everything typed kept, the same key, and the new ones sent next", () => {
     const now = figures({ cash_in: 1200, cash_collected: 50 });
-    const next = afterAnswer(start, { ok: false, reason: "figures_changed", figures: now });
+    const next = afterAnswer(start, {
+      ok: false,
+      reason: "figures_changed",
+      figures: now,
+    });
     expect(next.was).toBe(start.seen);
     expect(next.seen).toBe(now);
     expect(next.typed).toEqual(start.typed);
@@ -343,36 +414,59 @@ describe("a refused close keeps what was typed", () => {
   it("'already taken out' follows the new figure unless it was typed", () => {
     const now = figures({ removed_before: 500 });
     expect(
-      afterAnswer(start, { ok: false, reason: "figures_changed", figures: now }).typed.before,
+      afterAnswer(start, { ok: false, reason: "figures_changed", figures: now })
+        .typed.before,
     ).toBe("500");
-    const lowered = typed(openClose(preview({ figures: figures({ removed_before: 600 }) }), "k"), {
-      before: "200",
-    });
+    const lowered = typed(
+      openClose(preview({ figures: figures({ removed_before: 600 }) }), "k"),
+      {
+        before: "200",
+      },
+    );
     expect(
-      afterAnswer(lowered, { ok: false, reason: "figures_changed", figures: now }).typed.before,
+      afterAnswer(lowered, {
+        ok: false,
+        reason: "figures_changed",
+        figures: now,
+      }).typed.before,
     ).toBe("200");
     // Nothing is taken out any more: the box is gone and counts for nothing.
-    const gone = afterAnswer(lowered, { ok: false, reason: "figures_changed", figures: NONE });
+    const gone = afterAnswer(lowered, {
+      ok: false,
+      reason: "figures_changed",
+      figures: NONE,
+    });
     expect(readClose(gone).removed).toBe(0);
   });
 
   it("date_changed: the new day is taken, the rest kept", () => {
-    const next = afterAnswer(start, { ok: false, reason: "date_changed", today: "2027-01-09" });
+    const next = afterAnswer(start, {
+      ok: false,
+      reason: "date_changed",
+      today: "2027-01-09",
+    });
     expect(next.date).toBe("2027-01-09");
     expect(next.typed).toEqual(start.typed);
     expect(next.key).toBe(start.key);
   });
 
-  it.each(["try_again", "no_answer", "failed", "note_needed", "already_closed"])(
-    "%s: nothing is lost and the key stays",
-    (reason) => {
-      const next = afterAnswer(start, { ok: false, reason });
-      expect(next).toEqual({ ...start, problem: reason });
-    },
-  );
+  it.each([
+    "try_again",
+    "no_answer",
+    "failed",
+    "note_needed",
+    "already_closed",
+  ])("%s: nothing is lost and the key stays", (reason) => {
+    const next = afterAnswer(start, { ok: false, reason });
+    expect(next).toEqual({ ...start, problem: reason });
+  });
 
   it("typing again clears the message, not the figures shown beside each other", () => {
-    const next = afterAnswer(start, { ok: false, reason: "figures_changed", figures: NONE });
+    const next = afterAnswer(start, {
+      ok: false,
+      reason: "figures_changed",
+      figures: NONE,
+    });
     const after = typeInto(next, "drawer", "2901");
     expect(after.problem).toBeNull();
     expect(after.was).toBe(start.seen);
@@ -384,15 +478,25 @@ describe("the hints before cash is collected", () => {
     // C: after a reopen expected says 7,300 and the drawer holds 2,300.
     const c = preview({
       drawer_now: thb(2300),
-      figures: figures({ cash_in: 13_300, cash_collected: 8000, removed_before: 5000 }),
+      figures: figures({
+        cash_in: 13_300,
+        cash_collected: 8000,
+        removed_before: 5000,
+      }),
     });
     expect(collectHints(c, thb(3000), "staff").over).toBe(thb(2300));
     expect(collectHints(c, thb(2300), "staff").over).toBeNull();
     expect(collectHints(c, null, "staff").over).toBeNull();
     expect(
-      collectHints(preview({ last_close: null, drawer_now: null }), thb(3000), "staff").over,
+      collectHints(
+        preview({ last_close: null, drawer_now: null }),
+        thb(3000),
+        "staff",
+      ).over,
     ).toBeNull();
-    expect(collectHints(preview({ drawer_now: thb(-5) }), 1, "staff").over).toBe(thb(-5));
+    expect(
+      collectHints(preview({ drawer_now: thb(-5) }), 1, "staff").over,
+    ).toBe(thb(-5));
   });
 
   it("after today's close it asks whether the money was entered; who can't reopen is told whom to ask", () => {
@@ -408,11 +512,16 @@ describe("the hints before cash is collected", () => {
       closedToday: null,
       dayPassed: "2027-01-07",
     });
-    expect(collectHints(preview({ last_close: null }), null, "owner").dayPassed).toBeNull();
+    expect(
+      collectHints(preview({ last_close: null }), null, "owner").dayPassed,
+    ).toBeNull();
   });
 
   it("taken out now, with cash collected already recorded: asks whether it is the same money", () => {
-    const open = openClose(preview({ figures: figures({ cash_in: 7000, cash_collected: 3000 }) }), "k");
+    const open = openClose(
+      preview({ figures: figures({ cash_in: 7000, cash_collected: 3000 }) }),
+      "k",
+    );
     expect(takenOutAsk(open)).toBeNull();
     expect(takenOutAsk(typed(open, { takenNow: "0" }))).toBeNull();
     expect(takenOutAsk(typed(open, { takenNow: "3000" }))).toBe(thb(3000));
@@ -429,7 +538,13 @@ describe("the days a close covers", () => {
       row({ id: "a" }),
       row({ id: "b" }),
     ];
-    expect(rowGroups(preview({ rows })).map((g) => [g.kind, g.date, g.rows.map((r) => r.id)])).toEqual([
+    expect(
+      rowGroups(preview({ rows })).map((g) => [
+        g.kind,
+        g.date,
+        g.rows.map((r) => r.id),
+      ]),
+    ).toEqual([
       ["today", "2027-01-08", ["a", "b"]],
       ["late", "2027-01-06", ["late"]],
       ["notClosed", "2027-01-07", ["thu"]],
@@ -438,7 +553,8 @@ describe("the days a close covers", () => {
 
   it("after today's close, today's rows are 'after the close'", () => {
     expect(
-      rowGroups(preview({ closed_today: true, rows: [row({ late: true })] }))[0].kind,
+      rowGroups(preview({ closed_today: true, rows: [row({ late: true })] }))[0]
+        .kind,
     ).toBe("afterClose");
   });
 
@@ -459,7 +575,9 @@ describe("the days a close covers", () => {
     ).toBe(false);
     const never = preview({ last_close: null, start_date: "2027-01-08" });
     expect(yesterdayNotClosed(never)).toBe(false);
-    expect(yesterdayNotClosed({ ...never, start_date: "2027-01-07" })).toBe(true);
+    expect(yesterdayNotClosed({ ...never, start_date: "2027-01-07" })).toBe(
+      true,
+    );
     expect(yesterdayNotClosed(preview({ closed_today: true }))).toBe(false);
   });
 });
@@ -468,12 +586,16 @@ describe("the preview as answered", () => {
   it("is passed on as it is", () => {
     const data = preview();
     expect(previewFrom(data)).toEqual({ kind: "ready", preview: data });
-    expect((previewFrom(data) as { preview: CashPreview }).preview.figures).toBe(data.figures);
+    expect(
+      (previewFrom(data) as { preview: CashPreview }).preview.figures,
+    ).toBe(data.figures);
   });
   it("an older one, without cash collected or drawer_now, is not available yet", () => {
     const { cash_collected: _, ...six } = NONE;
     void _;
-    expect(previewFrom({ ...preview(), figures: six })).toEqual({ kind: "unavailable" });
+    expect(previewFrom({ ...preview(), figures: six })).toEqual({
+      kind: "unavailable",
+    });
     const { drawer_now: __, ...old } = preview();
     void __;
     expect(previewFrom(old)).toEqual({ kind: "unavailable" });
