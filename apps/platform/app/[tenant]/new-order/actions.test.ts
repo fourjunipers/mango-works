@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, unknown>>,
   /** The database is on main's columns: 42703 for a column of 20270101001600. */
   oldColumns: false,
+  /** The read of the flags fails. */
+  flagsFail: false,
   rpc: vi.fn(),
   booked: vi.fn(),
   planned: vi.fn(),
@@ -46,12 +48,17 @@ vi.mock("@/lib/new-order-data", () => ({
 function table(name: string) {
   const filters: Record<string, string> = {};
   let columns = "";
+  let ids: string[] | null = null;
   const builder = {
     select: (asked = "") => {
       columns = asked;
       return builder;
     },
     is: () => builder,
+    in: (column: string, values: string[]) => {
+      ids = values;
+      return builder;
+    },
     or: () => builder,
     order: () => builder,
     limit: () => builder,
@@ -64,6 +71,12 @@ function table(name: string) {
         return resolve({ data: [{ timezone: state.timeZone }], error: null });
       if (name === "customers" && state.oldColumns && /merged|anonymised|do_not_rent/.test(columns))
         return resolve({ data: null, error: { code: "42703", message: "no such column" } });
+      if (name === "customers" && ids)
+        return resolve(
+          state.flagsFail
+            ? { data: null, error: { code: "57014", message: "timeout Ann" } }
+            : { data: ids.flatMap((id) => state.rows[id] ?? []), error: null },
+        );
       if (name === "customers" && !filters.id)
         return resolve({
           data: [{ id: "old", full_name: "Old Search", phone: null, email: null }],
@@ -91,7 +104,7 @@ vi.mock("@/lib/staff-booking", () => ({
   staffCaller: (db: object) => ({ staffCallerOf: db }),
 }));
 
-const { addCustomer, findCustomers, placeOrder, priceDraft } = await import("./actions");
+const { addCustomer, findCustomers, findExisting, placeOrder, priceDraft } = await import("./actions");
 
 const KEY = "00000000-0000-4000-8000-0000000000aa";
 /**
@@ -136,6 +149,7 @@ beforeEach(() => {
   state.staffCanChangePrice = true;
   state.rows = {};
   state.oldColumns = false;
+  state.flagsFail = false;
   state.rpc.mockReset();
   state.booked.mockReset();
   state.planned.mockReset();
@@ -458,6 +472,61 @@ describe("customer profiles: the customer on New order", () => {
     expect(
       await placeOrder("bsr", draft({ customerId: A }), "reserve", KEY, SHOWN),
     ).toMatchObject({ refusal: { reason: "customer_not_found" } });
+  });
+
+  const twin = (id: string, more: Record<string, unknown> = {}) => ({
+    id,
+    full_name: "John Smith Demo",
+    phone: "+66812345678",
+    email: null,
+    archived: false,
+    matches: ["phone"],
+    ...more,
+  });
+
+  it("quick add: possible duplicates come with their flag and reason, in the database's order", async () => {
+    state.rows = {
+      [A]: row(A, { do_not_rent: true, do_not_rent_reason: "Unpaid damage" }),
+      [B]: row(B),
+    };
+    state.rpc.mockResolvedValue({
+      data: { ok: true, rows: [twin(B, { archived: true, matches: ["name"] }), twin(A)] },
+      error: null,
+    });
+    expect(
+      await findExisting("bsr", { name: "John", phone: "081 234 5678", email: "" }),
+    ).toEqual([
+      { ...kept, id: B, doNotRent: false, reason: null, archived: true, matches: ["name"] },
+      { ...kept, archived: false, matches: ["phone"] },
+    ]);
+    expect(state.rpc).toHaveBeenCalledExactlyOnceWith("customer_duplicates", {
+      p_tenant_id: "t1",
+      p_customer: { full_name: "John", phone: "081 234 5678", email: "" },
+    });
+  });
+
+  it("quick add: nothing typed, a mechanic or driver, or a database without the function: no hint", async () => {
+    expect(await findExisting("bsr", { name: " ", phone: "", email: "" })).toEqual([]);
+    for (const role of ["mechanic", "driver"]) {
+      state.role = role;
+      expect(await findExisting("bsr", { name: "John", phone: "", email: "" })).toEqual([]);
+    }
+    expect(state.rpc).not.toHaveBeenCalled();
+    state.role = "staff";
+    state.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "none" } });
+    expect(await findExisting("bsr", { name: "John", phone: "", email: "" })).toEqual([]);
+  });
+
+  it("quick add: a customer whose flag can't be read is not offered, so no warning is lost", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.rpc.mockResolvedValue({ data: { ok: true, rows: [twin(A)] }, error: null });
+    state.flagsFail = true;
+    expect(await findExisting("bsr", { name: "John", phone: "", email: "" })).toEqual([]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Ann");
+    // Read, but this one is gone from the answer: left out too.
+    state.flagsFail = false;
+    expect(await findExisting("bsr", { name: "John", phone: "", email: "" })).toEqual([]);
+    log.mockRestore();
   });
 
   it("adding a customer sends what it sent before, and a failure is an answer, never thrown with what was typed", async () => {

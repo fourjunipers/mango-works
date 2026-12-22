@@ -274,6 +274,95 @@ test("New order with a flagged customer: warned with the reason, reserved all th
   seen.clean([who.digits]);
 });
 
+test("New order's quick add shows a possible duplicate: one tap uses them, warning and all; saving a new one still works", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const seen = watch(page);
+  const who = person("Known");
+  const why = `Lost the key twice ${who.digits}`;
+  await signInAs(page, demo.bsrManager, LIST);
+  await addCustomer(page, who);
+  await flag(page, why);
+
+  const quickAdd = async (name: string) => {
+    await page.goto(`/${BSR}/new-order`);
+    await page.getByRole("button", { name: "Add a new customer" }).click();
+    await page.getByLabel("Name", { exact: true }).fill(name);
+    await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
+  };
+  const hint = page.getByTestId("existing-customers");
+  const save = page.getByRole("button", { name: "Save customer" });
+  const picked = page.getByTestId("new-customer");
+
+  await quickAdd(`Other ${who.digits} Demo`);
+  // The hint must not move Save under a finger.
+  const before = await save.boundingBox();
+  await expect(hint).toContainText(who.name);
+  await expect(hint).toContainText("Same phone");
+  await expect(hint).toContainText("Do not rent");
+  expect(await save.boundingBox()).toEqual(before);
+  expect(await fits(page)).toBe(true);
+  // Once the phone is another, the hint for the old one is gone.
+  await page.getByLabel("Phone", { exact: true }).fill("");
+  await expect(hint).toHaveCount(0);
+  await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
+  // By keyboard: Save, Cancel, then the customer's button.
+  const use = hint.getByRole("button", { name: `Use ${who.name}` });
+  await expect(use).toBeVisible();
+  await save.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(use).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(picked).toHaveText(who.name);
+  await expect(page.getByTestId("do-not-rent")).toContainText(why);
+
+  // A hint, never a block: the same number is saved as a new customer.
+  await quickAdd(`Other ${who.digits} Demo`);
+  await expect(hint).toContainText(who.name);
+  await save.click();
+  await expect(picked).toHaveText(`Other ${who.digits} Demo`);
+  seen.clean([who.digits]);
+});
+
+test("an archived customer is in the Do not rent list, which says so, and can't be used on New order", async ({
+  page,
+}) => {
+  const seen = watch(page);
+  const who = person("Archived");
+  await signInAs(page, demo.bsrManager, LIST);
+  await addCustomer(page, who);
+  await flag(page, `Never paid ${who.digits}`);
+  await page.getByRole("button", { name: "Archive customer" }).click();
+  await expect(page.getByRole("button", { name: "Bring customer back" })).toBeVisible();
+
+  await page.goto(LIST);
+  const note = page.getByText("Archived customers are shown here too.");
+  await expect(note).toHaveCount(0);
+  await page.getByRole("button", { name: "Do not rent" }).click();
+  await expect(note).toBeVisible();
+  await page.getByLabel("Search customers").first().fill(who.digits);
+  const row = page.getByTestId("customer-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Do not rent");
+  await expect(row).toContainText("Archived");
+  expect(await fits(page)).toBe(true);
+
+  await page.goto(`/${BSR}/new-order`);
+  await page.getByRole("button", { name: "Add a new customer" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(who.name);
+  const hint = page.getByTestId("existing-customers");
+  await expect(hint).toContainText("Archived");
+  await expect(hint.getByRole("button")).toHaveCount(0);
+  await expect(hint.getByRole("link", { name: new RegExp(who.name) })).toHaveAttribute(
+    "href",
+    /\/customers\//,
+  );
+  expect(await fits(page)).toBe(true);
+  seen.clean([who.digits]);
+});
+
 for (const [role, email] of [
   ["owner", demo.bsrOwner],
   ["manager", demo.bsrManager],
