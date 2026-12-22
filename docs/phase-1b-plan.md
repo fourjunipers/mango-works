@@ -203,6 +203,8 @@ Two differences from the spec's data model, both for the lock order: keys are a 
   - takes the job's downtime block before the job's row;
   - checks for itself that the unit is a vehicle: the job tables do not.
 
+  `pick_up()` is re-created by check-out PR 1 (`20270101001800`, to take what each vehicle's odometer and fuel gauge showed), so fleet care 5 starts from that body.
+
 ### 2.5 The service block at pickup, and renewals as reminders
 
 **Decided (4, 5, 6):** only a task the shop has marked "block when overdue" can block a pickup. Expired tax, insurance and inspection never do. Availability never depends on service state.
