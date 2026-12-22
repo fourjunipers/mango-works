@@ -49,6 +49,7 @@ vi.mock("next-intl/server", () => ({
 }));
 
 const { default: TeamPage } = await import("./page");
+const { removeQuestion } = await import("./member-row");
 
 const row = (
   id: string,
@@ -119,5 +120,25 @@ describe("the Team page", () => {
     const first = await render();
     state.rows = [...state.rows].reverse();
     expect(await render()).toBe(first);
+  });
+});
+
+describe("the remove question", () => {
+  const ask = (locale: "en" | "th", name: string, unnamed: boolean) =>
+    removeQuestion(
+      createTranslator({
+        locale,
+        messages: locale === "en" ? en : th,
+        namespace: "Team",
+      }),
+      { name, unnamed },
+    );
+
+  it("names the person, or says this person when they have no name", () => {
+    expect(ask("en", "Som", false)).toBe("Remove Som from the team?");
+    expect(ask("en", "No name yet", true)).toBe(
+      "Remove this person from the team?",
+    );
+    expect(ask("th", "ยังไม่มีชื่อ", true)).toBe("นำบุคคลนี้ออกจากทีม?");
   });
 });
