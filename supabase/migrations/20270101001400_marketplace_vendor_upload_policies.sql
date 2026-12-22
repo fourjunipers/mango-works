@@ -50,15 +50,15 @@ begin
   ) <> 2 then
     raise exception 'the two delete policies of the vendor area are not both there';
   end if;
-  -- No insert policy is left for the two buckets, under any name.
+  -- No insert or update policy is left for the two buckets, under any name.
   if exists (
     select from pg_policies p
     where p.schemaname = 'storage' and p.tablename = 'objects'
-      and p.cmd in ('INSERT', 'ALL')
+      and p.cmd in ('INSERT', 'UPDATE', 'ALL')
       and (p.with_check like '%shop-photos%' or p.with_check like '%model-photos%'
         or p.qual like '%shop-photos%' or p.qual like '%model-photos%')
   ) then
-    raise exception 'an insert policy for shop-photos or model-photos is still there';
+    raise exception 'an insert or update policy for shop-photos or model-photos is still there';
   end if;
 end
 $check$;

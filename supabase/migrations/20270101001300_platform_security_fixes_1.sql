@@ -5,7 +5,10 @@
 --        unit_blocks_guard() finds the block's unit in the block's shop
 --        before any lock, and refuses a unit that is not there itself;
 --        units_product_not_retired() and units_label_guard() read the
---        unit's product in the unit's shop.
+--        unit's product in the unit's shop. All three first check the
+--        caller: the server or a member of the row's shop; anyone else gets
+--        the row policy's own answer (42501) before any row is read or
+--        locked.
 --   M3   The four functions of the hidden vendor area (create_shop,
 --        submit_shop, create_shop_invite, accept_shop_invite) are no longer
 --        executable by signed-in users. Their bodies are untouched and the
@@ -43,7 +46,8 @@
 --
 -- Locks. No new lock taker and no new order (root CLAUDE.md › Lock order).
 -- unit_blocks_guard() takes the same unit lock as before, only for a unit
--- it found; a unit that is not in the block's shop is refused with no lock.
+-- it found; a unit that is not in the block's shop is refused with no lock,
+-- and so is a caller who is neither the server nor a member of that shop.
 -- disable_user() takes the same rows in the same order and writes the
 -- profile under the row it already holds. units_label_guard() takes none.
 -- This migration's own locks: CREATE OR REPLACE FUNCTION and REVOKE take no
@@ -136,6 +140,21 @@ declare
   v_moved boolean := tg_op = 'UPDATE' and new.unit_id <> old.unit_id;
   v_status text;
 begin
+  -- The caller first, before any row is read or locked: the server (the
+  -- service role, or a job or the owner with no claims at all) or a member
+  -- of the row's shop. Anyone else gets the row policy's own answer.
+  if not (
+    (select platform_private.app_role()) is not distinct from 'service_role'
+    or (
+      (select platform_private.app_role()) is null
+      and (select platform_private.app_uid()) is null
+    )
+    or platform_private.is_member(new.tenant_id)
+  ) then
+    raise exception 'new row violates row-level security policy for table "unit_blocks"'
+      using errcode = '42501';
+  end if;
+
   if tg_op = 'INSERT' then
     -- Whoever is signed in, never what was sent. Empty for the service role.
     new.created_by := platform_private.app_uid();
@@ -209,6 +228,21 @@ as $function$
 declare
   v_retired_at timestamptz;
 begin
+  -- The caller first, before any row is read or locked: the server (the
+  -- service role, or a job or the owner with no claims at all) or a member
+  -- of the row's shop. Anyone else gets the row policy's own answer.
+  if not (
+    (select platform_private.app_role()) is not distinct from 'service_role'
+    or (
+      (select platform_private.app_role()) is null
+      and (select platform_private.app_uid()) is null
+    )
+    or platform_private.is_member(new.tenant_id)
+  ) then
+    raise exception 'new row violates row-level security policy for table "units"'
+      using errcode = '42501';
+  end if;
+
   if new.status in ('active', 'maintenance') and (
     tg_op = 'INSERT'
     or old.status in ('sold', 'retired')
@@ -237,6 +271,21 @@ security definer
 set search_path = ''
 as $function$
 begin
+  -- The caller first, before any row is read or locked: the server (the
+  -- service role, or a job or the owner with no claims at all) or a member
+  -- of the row's shop. Anyone else gets the row policy's own answer.
+  if not (
+    (select platform_private.app_role()) is not distinct from 'service_role'
+    or (
+      (select platform_private.app_role()) is null
+      and (select platform_private.app_uid()) is null
+    )
+    or platform_private.is_member(new.tenant_id)
+  ) then
+    raise exception 'new row violates row-level security policy for table "units"'
+      using errcode = '42501';
+  end if;
+
   if new.label is not null and not exists (
     select 1 from platform.products p
     where p.id = new.product_id and p.tenant_id = new.tenant_id
@@ -258,7 +307,8 @@ security definer
 set search_path = ''
 as $function$
   select case
-    when (select platform_private.app_role()) is not distinct from 'service_role'
+    -- platform_private.app_role() is null for a job inside the database.
+    when coalesce((select platform_private.app_role()), 'service_role') = 'service_role'
       or public.is_shop_member(public.bike_model_shop_id(p_bike_model_id))
     then (
       select coalesce(sum(d.units), 0)::int
