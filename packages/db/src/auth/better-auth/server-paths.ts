@@ -6,7 +6,9 @@
 import { APIError } from "better-auth/api";
 import { cookies, headers } from "next/headers";
 import { checkedSession, type CheckedSession } from "../checked";
-import type { SignInOutcome, SignedInUser } from "../types";
+import { errorCode, signOutNotConfirmed, type OwnCookies } from "../sign-out";
+import type { SignInOutcome, SignOutResult, SignedInUser } from "../types";
+import { registeredBrand } from "./brand-registry";
 import { applySetCookies } from "./cookies";
 import { isPlaceholderEmail } from "./placeholder";
 import { betterAuthInstance, signInPools } from "./registry";
@@ -125,17 +127,63 @@ export async function completeEmailLink(
   }
 }
 
-export async function signOut(): Promise<void> {
-  const auth = betterAuthInstance();
+/**
+ * Better Auth's sign-out answers success even when it could not delete the
+ * session (better-auth 1.7.28, dist/api/routes/sign-out.mjs), so its word is
+ * not enough: the session is read back with the cookies the request came
+ * with, from the database and never the cookie cache. Gone: ok. Still there,
+ * or the read fails: not confirmed. The read-back renews nothing and its
+ * cookies are not passed on.
+ */
+export async function signOut(): Promise<SignOutResult> {
+  let code: string | null;
   try {
+    const auth = betterAuthInstance();
+    const asked = new Headers(await headers());
     const result = await auth.api.signOut({
-      headers: await headers(),
+      headers: asked,
       returnHeaders: true,
     });
     await setCookies(result.headers);
-  } catch {
-    // No session to end.
+    const left = await auth.api.getSession({
+      headers: asked,
+      query: { disableCookieCache: true, disableRefresh: true },
+    });
+    if (!left) return { ok: true };
+    code = "session_still_there";
+  } catch (error) {
+    if (isDeletedDuringRefresh(error)) return { ok: true };
+    code = errorCode(error);
   }
+  return signOutNotConfirmed(code, ownCookies());
+}
+
+/**
+ * This app's Better Auth session cookies: its prefix, with or without
+ * __Secure- (an https site), split ones (.0, .1, …) too, and the attributes
+ * the library sets them with. Null when no brand is registered.
+ */
+function ownCookies(): OwnCookies | null {
+  const prefix = registeredBrand()?.cookiePrefix;
+  if (!prefix) return null;
+  const secure = (name: string) => name.startsWith("__Secure-");
+  return {
+    isOwn: (name) => {
+      const plain = secure(name) ? name.slice("__Secure-".length) : name;
+      return (
+        plain.startsWith(`${prefix}.`) &&
+        /^(session_token|dont_remember|(session_data|account_data)(\.\d+)?)$/.test(
+          plain.slice(prefix.length + 1),
+        )
+      );
+    },
+    options: (name) => ({
+      path: "/",
+      sameSite: "lax",
+      httpOnly: true,
+      secure: secure(name),
+    }),
+  };
 }
 
 /**

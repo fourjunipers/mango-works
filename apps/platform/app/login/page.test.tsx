@@ -83,15 +83,17 @@ describe("/login?error=signout", () => {
 });
 
 describe("as before", () => {
-  it.each([{}, { error: "signin" }, { error: "link" }, { error: "other" }])(
-    "signed in, %j: goes on to next",
-    async (query) => {
-      session.user = { id: "u1", email: "a@b.test" };
-      await expect(page({ ...query, next: "/bsr" })).rejects.toThrow(
-        "REDIRECT /bsr",
-      );
-    },
-  );
+  it.each<Record<string, string>>([
+    {},
+    { error: "signin" },
+    { error: "link" },
+    { error: "other" },
+  ])("signed in, %j: goes on to next", async (query) => {
+    session.user = { id: "u1", email: "a@b.test" };
+    await expect(page({ ...query, next: "/bsr" })).rejects.toThrow(
+      "REDIRECT /bsr",
+    );
+  });
 
   it("signed out, no error: no message", async () => {
     expect(await page({})).not.toContain('role="alert"');

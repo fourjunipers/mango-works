@@ -29,10 +29,14 @@ const EMAIL = "someone@example.test";
 const fetchMock = vi.fn<typeof fetch>();
 let errors: ReturnType<typeof vi.spyOn>;
 
+/** As Supabase Auth answers: with its API version, which `code` goes with. */
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      "x-supabase-api-version": "2024-01-01",
+    },
   });
 const asked = () => fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname);
 
@@ -166,11 +170,11 @@ describe("not known to be over: not ok, and the cookies are cleared", () => {
   it("the log line holds a code only: no token, no email", async () => {
     const session = signedIn();
     fetchMock.mockImplementation(async () =>
-      json(500, { code: "unexpected_failure", msg: `failed for ${EMAIL}` }),
+      json(429, { code: "over_request_rate_limit", msg: `failed for ${EMAIL}` }),
     );
     await run();
     expect(errors.mock.calls).toEqual([
-      ["auth: sign-out not confirmed (unexpected_failure)"],
+      ["auth: sign-out not confirmed (over_request_rate_limit)"],
     ]);
     const line = String(errors.mock.calls[0][0]);
     for (const secret of [session.access_token, session.refresh_token, EMAIL])
@@ -179,7 +183,7 @@ describe("not known to be over: not ok, and the cookies are cleared", () => {
 
   it("a code that isn't a plain identifier is logged as unknown", async () => {
     signedIn();
-    fetchMock.mockImplementation(async () => json(500, { code: `x ${EMAIL}`, msg: "x" }));
+    fetchMock.mockImplementation(async () => json(400, { code: `x ${EMAIL}`, msg: "x" }));
     await run();
     expect(errors.mock.calls).toEqual([["auth: sign-out not confirmed (unknown)"]]);
   });

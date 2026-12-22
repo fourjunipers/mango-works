@@ -4,7 +4,7 @@
  * never from the cookie cache. Anything else is not ok, and this app's own
  * session cookies are cleared either way.
  */
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,7 +53,7 @@ function build(baseURL: string) {
     emailAndPassword: { enabled: true },
     advanced: { cookiePrefix: "mw-platform" },
     session: { cookieCache: { enabled: true, maxAge: 300 } },
-    database: (options) => {
+    database: (options: BetterAuthOptions) => {
       const real = base(options);
       const fail = () => {
         throw Object.assign(new Error(`connect refused for ${EMAIL}`), { code: "ECONNREFUSED" });
