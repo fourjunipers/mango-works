@@ -33,6 +33,8 @@ export const CLOCKED = [
   "platform.reopen_cash_close(uuid,uuid,text)",
   "platform.record_cash_expense(uuid,jsonb)",
   "platform.void_cash_expense(uuid,uuid,text)",
+  "platform.record_cash_collection(uuid,jsonb)",
+  "platform.void_cash_collection(uuid,uuid,text)",
 ] as const;
 
 export const CLOCK_READ = "clock_timestamp()";
@@ -97,6 +99,7 @@ export type Figures = {
   cash_in: number;
   cash_refunds: number;
   cash_paid_out: number;
+  cash_collected: number;
   deposit_cash_in: number;
   deposit_cash_out: number;
   removed_before: number;
@@ -111,6 +114,8 @@ export type PreviewRow = {
   order_id: string | null;
   order_number: number | null;
   who: string | null;
+  /** Who took a collection; null on every other row. */
+  collected_by: string | null;
   late: boolean;
 };
 export type Preview = {
@@ -134,6 +139,8 @@ export type Preview = {
   float_carried: number | null;
   reopened_float: number | null;
   figures: Figures;
+  /** What should be in the drawer now; null with no close at all. */
+  drawer_now: number | null;
   rows: PreviewRow[];
   dated_ahead: PreviewRow[];
   other_takings: { method: string; received: number; refunded: number }[];
@@ -158,7 +165,7 @@ export type Raised = { code: string; message: string };
 
 /**
  * The body of a close_cash() request from what the screen was shown: the
- * six figures handed back as seen, the carried float, what was already
+ * seven figures handed back as seen, the carried float, what was already
  * taken out unless `more` lowers it. `drawer` is what staff count in it.
  */
 export function closeRequest(
@@ -439,6 +446,37 @@ export class FixedDay {
     );
   }
 
+  /**
+   * Cash collected, through record_cash_collection() at the clock, taken by
+   * whoever records it unless `more` says who.
+   */
+  async collected(
+    amount: number,
+    who: Role = "staff",
+    more: Record<string, unknown> = {},
+  ): Promise<string> {
+    const answer = await this.answered<{ ok: boolean; collection_id: string }>(
+      who,
+      `platform.record_cash_collection('${this.shop.id}', ${literal(
+        JSON.stringify({
+          location_id: this.locationId,
+          amount,
+          idempotency_key: randomUUID(),
+          ...more,
+        }),
+      )}::jsonb)`,
+    );
+    if (!answer.ok) throw new Error(JSON.stringify(answer));
+    return answer.collection_id;
+  }
+
+  voidCollection(collectionId: string, who: Role = "owner") {
+    return this.answered<CloseAnswer>(
+      who,
+      `platform.void_cash_collection('${this.shop.id}', '${collectionId}', 'Typed twice')`,
+    );
+  }
+
   /** The location's zone, as its owner corrects it. */
   async zone(timezone: string) {
     await this.run(
@@ -457,7 +495,7 @@ export async function onFixedDay(
   test: (day: FixedDay) => Promise<void>,
 ): Promise<void> {
   const day = new FixedDay(shop, shop.locationId);
-  // Every function's text in one question (one psql, not five).
+  // Every function's text in one question (one psql, not one each).
   const stored = JSON.parse(
     sqlValue(
       `select json_agg(pg_get_functiondef(n::regprocedure)) from unnest(array[${CLOCKED.map((n) => `'${n}'`).join(", ")}]) n;`,

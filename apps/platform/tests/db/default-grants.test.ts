@@ -1618,6 +1618,54 @@ describe("cash close 1: the tables and cash paid out (20270101001500)", () => {
   });
 });
 
+describe("cash collected (20270101001900)", () => {
+  it("cash_collections: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; row level security is on, with the cash tables' one policy", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.cash_collections', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' | ' || c.relrowsecurity || ' ' || c.relforcerowsecurity
+        from pg_class c where c.oid = 'platform.cash_collections'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.cash_collections'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false | true false",
+      "Owners, managers and staff read cash collections | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.my_tenant_ids(platform_private.cash_roles('read'::text)) AS my_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("record_cash_collection() and void_cash_collection() are members' only, with the 6-second lock timeout; the guard is granted to nobody; each runs as its owner with its search path pinned", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('record_cash_collection', 'void_cash_collection', 'cash_collections_guard')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.record_cash_collection false true false false | true v search_path="",lock_timeout=6s',
+      'platform.void_cash_collection false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.cash_collections_guard false false false false | true v search_path=""',
+    ]);
+  });
+});
+
 describe("cash close 2: the close (20270101001700)", () => {
   it("cash_close_preview(), close_cash() and reopen_cash_close() are members' only; each runs as its owner with its search path pinned; the preview is stable (it can write nothing), the two that write have the 6-second lock timeout", () => {
     expect(

@@ -14,6 +14,11 @@
  * 250 ms each. It runs on a fixed day (cash-clock.ts), 16 March 2035, the
  * day after the last cash.
  *
+ * Cash collected (*_platform_cash_collected): both again, last, on that same
+ * shop with 20,000 collections beside the 40,003 payments: 10,000 at A, all but
+ * the last 50 counted by the closes of their days, and 10,000 at B, none
+ * counted.
+ *
  * Its own shop, written by hand as the database's owner, in two locations:
  *  - A, the default location, closes daily: 10,000 orders with no rental and
  *    20,000 cash payments, each day's counted by that day's close, all but
@@ -293,6 +298,95 @@ describe("cash_close_preview() on that shop, with 20,003 transfers beside the ca
         );
         expect(runs[0].rows, name).toBe(rows);
         expect(runs[0].takings, name).toBeGreaterThan(0);
+        expect(median, name).toBeLessThan(PREVIEW_LIMIT_MS);
+      }
+    });
+  });
+});
+
+describe("both again, with 20,000 collections beside the 40,003 payments", () => {
+  const COLLECTIONS = 10_000;
+  const MOVES_LIMIT_MS = 150;
+  const PREVIEW_LIMIT_MS = 250;
+  const WANTED = A_UNCOUNTED + UNCOUNTED;
+
+  beforeAll(() => {
+    // Written by hand, two minutes apart at each location over the payments'
+    // days. The closes' own cash_collected stays 0 (they are append-only);
+    // nothing here reads it.
+    sqlValue(`
+      begin;
+      insert into platform.cash_collections (
+        tenant_id, location_id, amount, currency, collected_by, recorded_by, at, idempotency_key)
+      select '${shop.id}', l.id, 100, '${shop.currency}', '${shop.members.owner.id}',
+        '${shop.members.staff.id}', timestamptz '2035-03-01T00:00:00Z' + make_interval(mins => 2 * g),
+        gen_random_uuid()
+      from (values ('${shop.locationId}'::uuid), ('${kiosk}'::uuid)) l(id),
+        generate_series(1, ${COLLECTIONS}) g;
+      analyze platform.cash_collections;
+      insert into platform.cash_close_items (
+        tenant_id, close_id, collection_id, business_date, bucket, amount, late)
+      select '${shop.id}', c.id, k.id, c.business_date, 'cash_collected', -k.amount, false
+      from (
+        select x.* from platform.cash_collections x
+        where x.tenant_id = '${shop.id}' and x.location_id = '${shop.locationId}'
+        order by x.at limit ${COLLECTIONS - UNCOUNTED}) k
+      join platform.cash_closes c on c.tenant_id = '${shop.id}'
+        and c.location_id = '${shop.locationId}'
+        and c.business_date = (k.at at time zone 'Asia/Bangkok')::date;
+      commit;
+      analyze platform.cash_close_items;`);
+    expect(
+      sqlValue(
+        `select count(*) from platform.cash_close_items where tenant_id = '${shop.id}' and collection_id is not null;`,
+      ),
+    ).toBe(String(COLLECTIONS - UNCOUNTED));
+  }, 300_000);
+
+  it(`cash_moves() answers A's ${WANTED} uncounted rows in under ${MOVES_LIMIT_MS} ms`, () => {
+    for (const since of ["null", START]) {
+      const m = measured(true, since);
+      console.log(
+        `cash_moves speed with collections (true, ${since === "null" ? since : "start line"}): ${m.median} ms ${JSON.stringify(m.ms)}, rows ${m.rows}`,
+      );
+      expect(m.rows).toBe(WANTED);
+      expect(m.median).toBeLessThan(MOVES_LIMIT_MS);
+    }
+  });
+
+  it(`cash_close_preview() answers for A and for B in under ${PREVIEW_LIMIT_MS} ms each`, async () => {
+    await onFixedDay(shop, "2035-03-16T10:00:00+07:00", async (day) => {
+      await day.run(
+        `do $$ begin perform set_config('request.jwt.claims', '{"sub":"${shop.members.staff.id}","role":"authenticated"}', true); end $$;`,
+      );
+      const once = async (location: string) => {
+        const [rows, ms] = (
+          await day.run(`
+            select jsonb_array_length(b.p -> 'rows')
+              || ' ' || round(extract(epoch from (clock_timestamp() - a.t0)) * 1000, 1)
+            from (select clock_timestamp() as t0 offset 0) a,
+              lateral (
+                select platform.cash_close_preview('${shop.id}', '${location}') as p
+                where a.t0 is not null offset 0
+              ) b;`)
+        )
+          .split(" ")
+          .map(Number);
+        return { rows, ms };
+      };
+      for (const [name, location, rows] of [
+        ["A", shop.locationId, WANTED],
+        ["B", kiosk, 0],
+      ] as const) {
+        await once(location);
+        const runs = [];
+        for (let i = 0; i < RUNS; i++) runs.push(await once(location));
+        const ms = runs.map((r) => r.ms).sort((x, y) => x - y);
+        const median = ms[Math.floor(RUNS / 2)];
+        console.log(
+          `cash_close_preview speed with collections, ${name}: ${median} ms ${JSON.stringify(ms)}`,
+        );
+        expect(runs[0].rows, name).toBe(rows);
         expect(median, name).toBeLessThan(PREVIEW_LIMIT_MS);
       }
     });

@@ -57,6 +57,7 @@ const NONE: Figures = {
   cash_in: 0,
   cash_refunds: 0,
   cash_paid_out: 0,
+  cash_collected: 0,
   deposit_cash_in: 0,
   deposit_cash_out: 0,
   removed_before: 0,
@@ -77,6 +78,7 @@ async function stored(day: FixedDay, answer: CloseAnswer) {
       "cash_in",
       "cash_refunds",
       "cash_paid_out",
+      "cash_collected",
       "deposit_cash_in",
       "deposit_cash_out",
       "expected_cash",
@@ -169,6 +171,7 @@ describe("a normal week (E1 to E7)", () => {
         cash_in: 2400,
         cash_refunds: 300,
         cash_paid_out: 0,
+        cash_collected: 0,
         deposit_cash_in: 0,
         deposit_cash_out: 0,
         expected_cash: 5100,
@@ -224,7 +227,7 @@ describe("a normal week (E1 to E7)", () => {
     });
   });
 
-  it("E3, a day when nothing moved closes with five zeros and no items", async () => {
+  it("E3, a day when nothing moved closes with six zeros and no items", async () => {
     await onFixedDay(shop, jan(4, "09:00"), async (day) => {
       const { wed } = await toWednesday(day);
       expect(wed.shown.figures).toEqual(NONE);
@@ -233,6 +236,7 @@ describe("a normal week (E1 to E7)", () => {
         cash_in: 0,
         cash_refunds: 0,
         cash_paid_out: 0,
+        cash_collected: 0,
         deposit_cash_in: 0,
         deposit_cash_out: 0,
         expected_cash: 7200,
@@ -260,6 +264,7 @@ describe("a normal week (E1 to E7)", () => {
         cash_in: 1200,
         cash_refunds: 400,
         cash_paid_out: 250,
+        cash_collected: 0,
         deposit_cash_in: 0,
         deposit_cash_out: 0,
         expected_cash: 7750,
@@ -973,7 +978,7 @@ describe("the date and the zone (P22, D3)", () => {
 });
 
 describe("the figures the caller saw (P11)", () => {
-  it("each of the five moved alone is figures_changed, with the new six, and so is a pair that leaves expected the same; nothing is written; then the new figures go through", async () => {
+  it("each of the six moved alone is figures_changed, with the new seven, and so is a pair that leaves expected the same; nothing is written; then the new figures go through", async () => {
     const moved: [
       string,
       (day: FixedDay, deposit: string) => Promise<unknown>,
@@ -995,6 +1000,19 @@ describe("the figures the caller saw (P11)", () => {
         { cash_refunds: 10 },
       ],
       ["cash_paid_out", (day) => day.spent(thb(20)), { cash_paid_out: 20 }],
+      [
+        "cash_collected",
+        (day) => day.collected(thb(25)),
+        { cash_collected: 25 },
+      ],
+      [
+        "20 collected, not paid out: the same drawer, another figure",
+        async (day) => {
+          await day.paid(thb(20), jan(5, "19:00"));
+          await day.collected(thb(20));
+        },
+        { cash_in: 20, cash_collected: 20 },
+      ],
       [
         "deposit_cash_in",
         (day) => day.depositIn(thb(30), jan(5, "19:00")),
@@ -1275,7 +1293,7 @@ describe("every row once (P10)", () => {
   };
 
   it.each([11, 22, 33])(
-    "ten days of payments, refunds, deposits and expenses with closes, skipped days, late rows and reopens (seed %i): bucket by bucket, live items plus uncounted rows are every movement since the start, each close's five figures are its items', the preview's are the uncounted rows'; after a last close each is in exactly one",
+    "ten days of payments, refunds, deposits, expenses and collections with closes, skipped days, late rows and reopens (seed %i): bucket by bucket, live items plus uncounted rows are every movement since the start, each close's six figures are its items', the preview's are the uncounted rows'; after a last close each is in exactly one",
     async (seed) => {
       const random = seeded(seed);
       const upTo = (n: number) => 1 + Math.floor(random() * n);
@@ -1292,9 +1310,16 @@ describe("every row once (P10)", () => {
             float +
             f.cash_in -
             f.cash_refunds -
-            f.cash_paid_out +
+            f.cash_paid_out -
+            f.cash_collected +
             f.deposit_cash_in -
             f.deposit_cash_out;
+          // With a float known, the preview says what the drawer holds.
+          expect(shown.drawer_now).toBe(
+            (shown.float_carried ?? shown.reopened_float) === null
+              ? null
+              : expected - f.removed_before,
+          );
           const drawer = Math.max(0, expected - f.removed_before);
           const { answer } = await day.close(drawer, {
             opening_float: float,
@@ -1318,32 +1343,34 @@ describe("every row once (P10)", () => {
                     select bucket, amount from live
                     union all
                     select m.bucket, m.amount from moves m where not exists (
-                      select 1 from live i where m.id in (i.payment_id, i.expense_id))) y group by 1) x),
+                      select 1 from live i where m.id in (i.payment_id, i.expense_id, i.collection_id))) y group by 1) x),
                 'uncounted', (select count(*) from moves m where not exists (
-                  select 1 from live i where m.id in (i.payment_id, i.expense_id))),
+                  select 1 from live i where m.id in (i.payment_id, i.expense_id, i.collection_id))),
                 -- What the drawer figures of the uncounted rows must be.
                 'left', (select jsonb_build_object(
                     'cash_in', coalesce(sum(m.amount) filter (where m.bucket = 'cash_in'), 0),
                     'cash_refunds', coalesce(-sum(m.amount) filter (where m.bucket = 'cash_refunds'), 0),
                     'cash_paid_out', coalesce(-sum(m.amount) filter (where m.bucket = 'cash_paid_out'), 0),
+                    'cash_collected', coalesce(-sum(m.amount) filter (where m.bucket = 'cash_collected'), 0),
                     'deposit_cash_in', coalesce(sum(m.amount) filter (where m.bucket = 'deposit_cash_in'), 0),
                     'deposit_cash_out', coalesce(-sum(m.amount) filter (where m.bucket = 'deposit_cash_out'), 0))
                   from moves m where not exists (
-                    select 1 from live i where m.id in (i.payment_id, i.expense_id))),
-                -- Closes, reopened ones too, whose five figures are not their items'.
+                    select 1 from live i where m.id in (i.payment_id, i.expense_id, i.collection_id))),
+                -- Closes, reopened ones too, whose six figures are not their items'.
                 'unlike', (select count(*) from platform.cash_closes c
                   where c.tenant_id = '${shop.id}' and c.location_id = '${shop.locationId}'
-                    and array[c.cash_in, -c.cash_refunds, -c.cash_paid_out, c.deposit_cash_in, -c.deposit_cash_out]
+                    and array[c.cash_in, -c.cash_refunds, -c.cash_paid_out, -c.cash_collected, c.deposit_cash_in, -c.deposit_cash_out]
                       is distinct from (
                         select array[coalesce(sum(i.amount) filter (where i.bucket = 'cash_in'), 0)::bigint,
                           coalesce(sum(i.amount) filter (where i.bucket = 'cash_refunds'), 0)::bigint,
                           coalesce(sum(i.amount) filter (where i.bucket = 'cash_paid_out'), 0)::bigint,
+                          coalesce(sum(i.amount) filter (where i.bucket = 'cash_collected'), 0)::bigint,
                           coalesce(sum(i.amount) filter (where i.bucket = 'deposit_cash_in'), 0)::bigint,
                           coalesce(sum(i.amount) filter (where i.bucket = 'deposit_cash_out'), 0)::bigint]
                         from platform.cash_close_items i where i.close_id = c.id)),
-                'twice', (select count(*) from (select 1 from live group by coalesce(payment_id, expense_id) having count(*) > 1) x));`),
+                'twice', (select count(*) from (select 1 from live group by coalesce(payment_id, expense_id, collection_id) having count(*) > 1) x));`),
           ) as {
-            all: unknown;
+            all: Record<string, number>;
             split: unknown;
             uncounted: number;
             left: Record<string, number>;
@@ -1371,7 +1398,8 @@ describe("every row once (P10)", () => {
                 upTo(4000),
                 at,
               );
-            else await day.spent(upTo(30000));
+            else if (what < 0.92) await day.spent(upTo(30000));
+            else await day.collected(upTo(30000));
           }
           await day.clock(jan(d, "20:00"));
           // The first day is closed; after it, about one day in three is not.
@@ -1388,13 +1416,16 @@ describe("every row once (P10)", () => {
           expect(now.split, `day ${d}`).toEqual(now.all);
           expect(now.twice).toBe(0);
           expect(now.unlike, `day ${d}`).toBe(0);
-          expect((await day.preview()).figures, `day ${d}`).toMatchObject(
-            now.left,
-          );
+          expect((await day.preview()).figures, `day ${d}`).toEqual({
+            ...now.left,
+            removed_before: expect.any(Number),
+          });
         }
         await day.clock(jan(14, "20:00"));
         await closeDay();
-        expect(await sums()).toMatchObject({
+        const last = await sums();
+        expect(last.all.cash_collected).toBeLessThan(0);
+        expect(last).toMatchObject({
           uncounted: 0,
           unlike: 0,
           twice: 0,

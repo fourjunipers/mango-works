@@ -105,8 +105,9 @@ export function settingsOptions(displayLocale: string) {
  * The keys that hold a row's currency to its shop's (a foreign key on
  * `(tenant_id, currency)` to `tenants (id, currency)`, no cascade on update
  * except the coupons' key, which follows the shop's currency): a shop with
- * such a row can't change its currency. On delete all twelve go with the shop
- * (ten since 20261219000100, the cash close's two since 20270101001500).
+ * such a row can't change its currency. On delete all thirteen go with the shop
+ * (ten since 20261219000100, the cash close's two since 20270101001500, cash
+ * collected's since 20270101001900).
  * Named one by one, not matched
  * by a suffix: another key that merely ends in `_currency_fkey` is not
  * "the currency is fixed". tests/db/payments.test.ts holds this list equal
@@ -114,6 +115,7 @@ export function settingsOptions(displayLocale: string) {
  */
 export const CURRENCY_KEYS: readonly string[] = [
   "cash_closes_currency_fkey",
+  "cash_collections_currency_fkey",
   "cash_expenses_currency_fkey",
   "coupons_currency_fkey",
   "order_charges_currency_fkey",

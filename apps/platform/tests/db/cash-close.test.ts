@@ -1211,7 +1211,7 @@ describe("the three tables are append-only but for one change each (P15)", () =>
 // ------------------------------------------------------ the tables' own rules
 
 describe("what the close tables refuse by themselves", () => {
-  it("the figures must add up: expected is the float plus the five figures (deposits on their own two lines), the difference is counted less expected, and expected may be below 0 (E7, E11)", () => {
+  it("the figures must add up: expected is the float plus the six figures (deposits on their own two lines), the difference is counted less expected, and expected may be below 0 (E7, E11)", () => {
     // E7: float 7,200; cash in 1,200; refunds 400; paid out 250; counted 7,730.
     const e7 = {
       business_date: "2027-01-08",
@@ -1237,6 +1237,16 @@ describe("what the close tables refuse by themselves", () => {
         counted_cash: thb(7200),
       }).failed,
     ).toBe("");
+    // Cash collected comes off: 2,000 + 13,000 - 8,000 = 7,000.
+    const collected = {
+      business_date: "2027-01-06",
+      opening_float: thb(2000),
+      cash_in: thb(13000),
+      cash_collected: thb(8000),
+      expected_cash: thb(7000),
+      counted_cash: thb(7000),
+    };
+    expect(insertClose(other, collected).failed).toBe("");
     // E11: a refund of 300.50 from an empty drawer.
     expect(
       insertClose(other, {
@@ -1266,6 +1276,13 @@ describe("what the close tables refuse by themselves", () => {
         },
         "cash_closes_expected_check",
       ],
+      // Cash collected left out of the sum, and added to it.
+      ...[thb(15000), thb(23000)].map(
+        (sum): [Record<string, number | string | null>, string] => [
+          { ...collected, expected_cash: sum, counted_cash: sum },
+          "cash_closes_expected_check",
+        ],
+      ),
       [{ ...e7, difference: thb(20) }, "cash_closes_difference_check"],
       [{ ...e7, note: null }, "cash_closes_note_needed"],
       [{ ...e7, cash_refunds: -1 }, "cash_closes_cash_refunds_check"],
@@ -1281,12 +1298,13 @@ describe("what the close tables refuse by themselves", () => {
     }
   });
 
-  it("each of the six figures is 0 or more by its own check, with every sum kept true to it", () => {
+  it("each of the seven figures is 0 or more by its own check, with every sum kept true to it", () => {
     for (const [figure, sign] of [
       ["opening_float", 1],
       ["cash_in", 1],
       ["cash_refunds", -1],
       ["cash_paid_out", -1],
+      ["cash_collected", -1],
       ["deposit_cash_in", 1],
       ["deposit_cash_out", -1],
     ] as const) {
@@ -1378,7 +1396,7 @@ describe("what the close tables refuse by themselves", () => {
     expect(insertClose(other, { business_date: "2027-01-25" }).failed).toBe("");
   });
 
-  it("an item names a payment or an expense, never both or neither, with the sign its bucket has; a payment or an expense is in one live close at most, in any location", async () => {
+  it("an item names a payment, an expense or a collection: exactly one, the one its bucket is for, with the sign its bucket has; each is in one live close at most, in any location", async () => {
     const close = insertClose(other, { business_date: "2027-01-26" });
     const second = insertClose(other, { business_date: "2027-01-27" });
     expect(close.failed + second.failed).toBe("");
@@ -1394,6 +1412,17 @@ describe("what the close tables refuse by themselves", () => {
       other,
     );
     const expense = made.answer!.expense_id!;
+    const taking = await other.members.owner.db.rpc("record_cash_collection", {
+      p_tenant_id: other.id,
+      p_collection: {
+        location_id: other.locationId,
+        amount: thb(80),
+        idempotency_key: randomUUID(),
+      },
+    });
+    expect(taking.error).toBeNull();
+    const collection = (taking.data as { collection_id: string }).collection_id;
+    const payment_id = paid.payment_id;
     const refused: [Record<string, string | number | null>, string][] = [
       [
         {
@@ -1403,6 +1432,53 @@ describe("what the close tables refuse by themselves", () => {
           amount: 1,
         },
         "cash_close_items_one_source",
+      ],
+      // The other two pairs, and all three at once (a chain of <> lets three
+      // through). The first source is the bucket's own, so only this check
+      // can refuse them.
+      [
+        { payment_id, collection_id: collection, bucket: "cash_in", amount: 1 },
+        "cash_close_items_one_source",
+      ],
+      [
+        {
+          expense_id: expense,
+          collection_id: collection,
+          bucket: "cash_paid_out",
+          amount: -1,
+        },
+        "cash_close_items_one_source",
+      ],
+      [
+        {
+          payment_id,
+          expense_id: expense,
+          collection_id: collection,
+          bucket: "cash_in",
+          amount: 1,
+        },
+        "cash_close_items_one_source",
+      ],
+      // A collection's bucket is a collection's alone, and it takes cash out.
+      [
+        { expense_id: expense, bucket: "cash_collected", amount: -1 },
+        "cash_close_items_bucket_source",
+      ],
+      [
+        { payment_id, bucket: "cash_collected", amount: -1 },
+        "cash_close_items_bucket_source",
+      ],
+      [
+        { collection_id: collection, bucket: "cash_collected", amount: 1 },
+        "cash_close_items_bucket_source",
+      ],
+      [
+        { collection_id: collection, bucket: "cash_paid_out", amount: -1 },
+        "cash_close_items_bucket_source",
+      ],
+      [
+        { collection_id: collection, bucket: "cash_in", amount: 1 },
+        "cash_close_items_bucket_source",
       ],
       // Neither: the bucket's own check names it first (a bucket needs its
       // source), so one_source is pinned by the case above.
@@ -1452,14 +1528,23 @@ describe("what the close tables refuse by themselves", () => {
       bucket: "cash_paid_out",
       amount: -thb(250),
     };
+    const takenOut = {
+      collection_id: collection,
+      bucket: "cash_collected",
+      amount: -thb(80),
+    };
     const first = insertItem(other, close.id, payment);
     expect(first.failed).toBe("");
     expect(insertItem(other, close.id, paidOut).failed).toBe("");
+    expect(insertItem(other, close.id, takenOut).failed).toBe("");
     expect(insertItem(other, second.id, payment).failed).toContain(
       "cash_close_items_payment_live",
     );
     expect(insertItem(other, second.id, paidOut).failed).toContain(
       "cash_close_items_expense_live",
+    );
+    expect(insertItem(other, second.id, takenOut).failed).toContain(
+      "cash_close_items_collection_live",
     );
     // No longer live in the first close: the second may count it.
     expect(
@@ -1524,6 +1609,33 @@ describe("a cash row fixes the shop's currency (platform.currency_locked)", () =
     }
   });
 
+  it("a shop with one cash collection and nothing else answers true, and Settings says the same", async () => {
+    const fresh = await createTenant(`cash-cur-k-${tag}`, BANGKOK);
+    try {
+      expect(await locked(fresh)).toBe(false);
+      const { data, error } = await fresh.members.owner.db.rpc(
+        "record_cash_collection",
+        {
+          p_tenant_id: fresh.id,
+          p_collection: {
+            location_id: fresh.locationId,
+            amount: thb(100),
+            idempotency_key: randomUUID(),
+          },
+        },
+      );
+      expect(error).toBeNull();
+      expect(data).toMatchObject({ ok: true });
+      expect(await locked(fresh)).toBe(true);
+      expect(await saveCurrency(fresh, "EUR")).toEqual({
+        errors: { currency: "currencyLocked" },
+      });
+      expect(currencyOf(fresh)).toBe("THB");
+    } finally {
+      await deleteTenant(fresh);
+    }
+  });
+
   it("a shop with one close and nothing else answers true, and Settings says the same", async () => {
     const fresh = await createTenant(`cash-cur-c-${tag}`, BANGKOK);
     try {
@@ -1543,14 +1655,27 @@ describe("a cash row fixes the shop's currency (platform.currency_locked)", () =
 // -------------------------------------------------------------------- roles
 
 describe("who reads (P12)", () => {
-  it("owner, manager and staff read the three tables of their shop; a mechanic and a driver read no row; another shop's owner reads none of this shop's", async () => {
+  it("owner, manager and staff read the four tables of their shop; a mechanic and a driver read no row; another shop's owner reads none of this shop's", async () => {
     await closedPlace();
+    const taking = await bangkok.members.owner.db.rpc(
+      "record_cash_collection",
+      {
+        p_tenant_id: bangkok.id,
+        p_collection: {
+          location_id: bangkok.locationId,
+          amount: thb(80),
+          idempotency_key: randomUUID(),
+        },
+      },
+    );
+    expect(taking.data).toMatchObject({ ok: true });
     const seen = async (db: Db) => {
       const counts: number[] = [];
       for (const table of [
         "cash_expenses",
         "cash_closes",
         "cash_close_items",
+        "cash_collections",
       ] as const) {
         const { data, error } = await db
           .from(table)
@@ -1570,7 +1695,7 @@ describe("who reads (P12)", () => {
       bangkok.members.driver.db,
       other.members.owner.db,
     ]) {
-      expect(await seen(db)).toEqual([0, 0, 0]);
+      expect(await seen(db)).toEqual([0, 0, 0, 0]);
     }
   });
 

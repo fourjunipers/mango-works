@@ -657,6 +657,270 @@ describe("the close's races", () => {
       if (n === "c") await answered("owner", reopenSql(one.close_id));
     },
   );
+
+  // ------------------------------------------------------ cash collected
+
+  const collectSql = (
+    locationId: string,
+    amount: number,
+    marker = "",
+    key: string = randomUUID(),
+  ) =>
+    `select platform.record_cash_collection('${bangkok.id}', '${JSON.stringify({ location_id: locationId, amount, idempotency_key: key })}'::jsonb)${marker && ` /* ${marker} */`};`;
+  const voidCollectionSql = (id: string, marker = "") =>
+    `select platform.void_cash_collection('${bangkok.id}', '${id}', 'Typed twice')${marker && ` /* ${marker} */`};`;
+  /** withCash(), with 200 of the 500 collected, and what its preview shows. */
+  async function withCollection() {
+    const at = await place();
+    await answered("staff", paySql(at.order, thb(500)));
+    const made = await answered("staff", collectSql(at.id, thb(200)));
+    const shown = await preview(at.id);
+    expect(shown.figures.cash_collected).toBe(thb(200));
+    return {
+      ...at,
+      shown,
+      collection: made.collection_id as string,
+      request: closeRequest(shown, at.id, thb(300)),
+    };
+  }
+  /** Each close of the location: its status, cash collected and live items. */
+  const collectedRows = (locationId: string) =>
+    sqlValue(
+      `select coalesce(string_agg(c.status || ' ' || c.cash_collected / 100
+         || ' ' || (select count(*) from platform.cash_close_items i where i.close_id = c.id and i.live), ', ' order by c.at), 'none')
+       from platform.cash_closes c where c.location_id = '${locationId}';`,
+    );
+  const isVoided = (id: string) =>
+    sqlValue(
+      `select voided_at is not null from platform.cash_collections where id = '${id}';`,
+    );
+
+  it("C1: a close written and not committed: the void of a collection waits for it, then is collection_closed", async () => {
+    const at = await withCollection();
+    const closing = await held("staff", closeSql(at.request), mark("c1a"));
+    const voiding = answered(
+      "owner",
+      voidCollectionSql(at.collection, mark("c1b")),
+    );
+    await seenWaitingForLock(mark("c1b"));
+    expect((await closing.done()).ok).toBe(true);
+    expect(await voiding).toEqual({ ok: false, reason: "collection_closed" });
+    expect(isVoided(at.collection)).toBe("f");
+    expect(collectedRows(at.id)).toBe("closed 200 2");
+  });
+
+  it("C2: a void of a collection written and not committed: the close waits for it, then does not count the collection", async () => {
+    const at = await withCollection();
+    const voiding = await held(
+      "owner",
+      voidCollectionSql(at.collection),
+      mark("c2a"),
+    );
+    const seen: Figures = { ...at.shown.figures, cash_collected: 0 };
+    const closing = answered(
+      "staff",
+      closeSql(
+        closeRequest({ ...at.shown, figures: seen }, at.id, thb(500)),
+        mark("c2b"),
+      ),
+    );
+    await seenWaitingForLock(mark("c2b"));
+    expect((await voiding.done()).ok).toBe(true);
+    expect(await closing).toMatchObject({ ok: true });
+    expect(collectedRows(at.id)).toBe("closed 0 1");
+  });
+
+  it("C3: a reopen written and not committed: the void of a collection its close counted waits for it, then succeeds, timed from when it had the row", async () => {
+    const at = await withCollection();
+    const closed = await answered("staff", closeSql(at.request));
+    const reopening = await held(
+      "owner",
+      reopenSql(closed.close_id),
+      mark("c3a"),
+    );
+    const voiding = answered(
+      "owner",
+      voidCollectionSql(at.collection, mark("c3b")),
+    );
+    await seenWaitingForLock(mark("c3b"));
+    const waited = now();
+    expect((await reopening.done()).ok).toBe(true);
+    const done = await voiding;
+    expect(done.ok).toBe(true);
+    expect(after(done.voided_at, waited)).toBe("t");
+    expect((await preview(at.id)).figures.cash_collected).toBe(0);
+  });
+
+  it("C4: a collection written and not committed: the close does not wait for it and does not count it; the next one will", async () => {
+    const at = await withCash();
+    const collecting = await held(
+      "staff",
+      collectSql(at.id, thb(200)),
+      mark("c4"),
+    );
+    expect((await answered("staff", closeSql(at.request))).ok).toBe(true);
+    await stillHolding(mark("c4"));
+    expect((await collecting.done()).ok).toBe(true);
+    expect(collectedRows(at.id)).toBe("closed 0 1");
+    expect((await preview(at.id)).figures.cash_collected).toBe(thb(200));
+  });
+
+  it("C5: a close written and not committed: a collection is recorded without waiting; it is uncounted after both, for the next close", async () => {
+    const at = await withCash();
+    const closing = await held("staff", closeSql(at.request), mark("c5"));
+    expect((await answered("staff", collectSql(at.id, thb(200)))).ok).toBe(
+      true,
+    );
+    await stillHolding(mark("c5"));
+    expect((await closing.done()).ok).toBe(true);
+    expect(collectedRows(at.id)).toBe("closed 0 1");
+    expect((await preview(at.id)).figures.cash_collected).toBe(thb(200));
+  });
+
+  it("C6: a collection saved while a close waits for the location's row, before it reads: figures_changed, nothing written", async () => {
+    const at = await withCash();
+    const gate = await closedGate();
+    const saving = sqlBackground(
+      [
+        "begin;",
+        `select 1 from platform.locations where id = '${at.id}' for no key update;`,
+        gate.wait(mark("c6a")),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(mark("c6a"), saving);
+    const closing = answered("staff", closeSql(at.request, mark("c6b")));
+    await seenWaitingForLock(mark("c6b"));
+    expect((await answered("staff", collectSql(at.id, thb(200)))).ok).toBe(
+      true,
+    );
+    await gate.open();
+    expect((await saving).failed).toBe("");
+    expect(await closing).toMatchObject({
+      ok: false,
+      reason: "figures_changed",
+      figures: { cash_in: thb(500), cash_collected: thb(200) },
+    });
+    expect(collectedRows(at.id)).toBe("none");
+  });
+
+  it("C7: two voids of one collection: the second waits and is already_voided", async () => {
+    const at = await withCollection();
+    const one = await held(
+      "owner",
+      voidCollectionSql(at.collection),
+      mark("c7a"),
+    );
+    const two = answered(
+      "owner",
+      voidCollectionSql(at.collection, mark("c7b")),
+    );
+    await seenWaitingForLock(mark("c7b"));
+    expect((await one.done()).ok).toBe(true);
+    expect(await two).toEqual({ ok: false, reason: "already_voided" });
+  });
+
+  it.each([
+    [
+      "the same request, and the first commits: a repeat of its row",
+      200,
+      "commit;",
+      { ok: true, repeat: true },
+      "200",
+    ],
+    [
+      "another amount, and the first commits: key_reused",
+      2000,
+      "commit;",
+      { ok: false, reason: "key_reused" },
+      "200",
+    ],
+    [
+      "another amount, and the first rolls back: it writes the row itself",
+      2000,
+      "rollback;",
+      { ok: true, repeat: false },
+      "2000",
+    ],
+  ])(
+    "C8: two record_cash_collection() calls with one key at once; the second waits at the key. %s; one row",
+    async (_, amount, end, answer, left) => {
+      const at = await place();
+      const key = randomUUID();
+      const n = `${amount}${end.slice(0, 1)}`;
+      const first = await held(
+        "staff",
+        collectSql(at.id, thb(200), "", key),
+        mark(`c8a${n}`),
+        end,
+      );
+      const second = answered(
+        "staff",
+        collectSql(at.id, thb(amount), mark(`c8b${n}`), key),
+      );
+      await seenWaitingForLock(mark(`c8b${n}`));
+      const made = await first.done();
+      const got = await second;
+      expect(got).toMatchObject(answer);
+      if (got.repeat) expect(got.collection_id).toBe(made.collection_id);
+      expect(
+        sqlValue(
+          `select string_agg((amount / 100)::text, ',') from platform.cash_collections where idempotency_key = '${key}';`,
+        ),
+      ).toBe(left);
+    },
+  );
+
+  it("C9: a save of the location that keeps its row past 6 seconds: the void of a collection gives up with 55P03 before the API's 8, and nothing is written", async () => {
+    const at = await withCollection();
+    const gate = await closedGate();
+    const saving = sqlBackground(
+      [
+        "begin;",
+        `update platform.locations set address = 'Moved' where id = '${at.id}';`,
+        gate.wait(mark("c9")),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(mark("c9"), saving);
+    const { data, error } = await bangkok.members.owner.db.rpc(
+      "void_cash_collection",
+      {
+        p_tenant_id: bangkok.id,
+        p_collection_id: at.collection,
+        p_reason: "Typed twice",
+      },
+    );
+    expect(data).toBeNull();
+    expect(error?.code).toBe("55P03");
+    await stillHolding(mark("c9"));
+    await gate.open();
+    expect((await saving).failed).toBe("");
+    expect(isVoided(at.collection)).toBe("f");
+  });
+
+  it("C10: a live item of the collection written at the same moment by something that did not take the location's row (by hand: no function does): the close waits at the item, then is try_again, and nothing is written", async () => {
+    const at = await withCollection();
+    const elsewhere = await withCash();
+    const there = await answered("staff", closeSql(elsewhere.request));
+    const gate = await closedGate();
+    const writing = sqlBackground(
+      [
+        "begin;",
+        `insert into platform.cash_close_items (tenant_id, close_id, collection_id, business_date, bucket, amount, late)
+         values ('${bangkok.id}', '${there.close_id}', '${at.collection}', '2027-01-04', 'cash_collected', -20000, false);`,
+        gate.wait(mark("c10a")),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(mark("c10a"), writing);
+    const closing = answered("staff", closeSql(at.request, mark("c10b")));
+    await seenWaitingForLock(mark("c10b"));
+    await gate.open();
+    expect((await writing).failed).toBe("");
+    expect(await closing).toEqual({ ok: false, reason: "try_again" });
+    expect(collectedRows(at.id)).toBe("none");
+  });
 });
 
 // Last: it leaves a live close dated 4 January 2027 at the shop's default

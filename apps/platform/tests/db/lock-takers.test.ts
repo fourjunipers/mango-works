@@ -138,6 +138,8 @@ const REVIEWED: Record<string, string> = {
     "The place's row while its hours are rewritten (Phase 2).",
   "platform.void_cash_expense":
     "Cash close 1 (20270101001500): ONE waitable lock, the expense's location row `for no key update`, with nothing else in hand, then the expense's own row. Root CLAUDE.md, the cash close.",
+  "platform.void_cash_collection":
+    "Cash collected (20270101001900): ONE waitable lock, the collection's location row `for no key update`, with nothing else in hand, then the collection's own row. Root CLAUDE.md, the cash close.",
   "platform.close_cash":
     "Cash close 2 (20270101001700): ONE waitable row lock, the location's row `for no key update`, first and with nothing in hand; then the insert of the close and its items. Root CLAUDE.md, the cash close.",
   "platform.reopen_cash_close":
