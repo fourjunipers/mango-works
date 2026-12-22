@@ -6,9 +6,9 @@
  * supabase/migrations as the WHOLE message (raisedReason() compares the
  * message exactly), under exactly the codes the table lists; no raise adds
  * other text around a reason (a template or a longer literal holding it);
- * and each constraint name is in the baseline's schema, of the kind its
- * code belongs to (unique 23505, check 23514, exclusion 23P01, foreign key
- * 23503). A migration that changes a reason's code or wording fails here
+ * and each constraint name is in the schema, the baseline's or a later
+ * migration's, of the kind its code belongs to (unique 23505, check 23514,
+ * exclusion 23P01, foreign key 23503), and not dropped again since. A migration that changes a reason's code or wording fails here
  * before a screen quietly stops recognising it.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -167,6 +167,103 @@ describe("the scan counts every raise at the exception level", () => {
   });
 });
 
+/** The baseline's schema, then every migration it does not already hold. */
+function schemaTexts(): string[] {
+  const { superseded } = JSON.parse(readFileSync(join(ROOT, "supabase/baseline/baseline.json"), "utf8")) as {
+    superseded: { version: string }[];
+  };
+  const held = new Set(superseded.map((m) => m.version));
+  return [
+    readFileSync(join(ROOT, "supabase/baseline/schema.sql"), "utf8").replace(/--[^\n]*/g, ""),
+    ...migrations()
+      .filter(({ file }) => !held.has(file.split("_")[0]))
+      .map(({ sql }) => sql),
+  ];
+}
+
+/**
+ * The code a constraint or unique index raises under, as `texts` (in the
+ * order they run) leave it: null when none of that name is created, or when
+ * the last thing done to it, or to its table, is a drop or a rename. A
+ * constraint lost with a dropped column is not seen.
+ */
+function constraintKind(texts: string[], name: string): string | null {
+  const sql = texts.join("\n");
+  const own = `(?:"?\\w+"?\\.)?"?${name}"?(?!\\w)`;
+  const events: { at: number; code: string | null }[] = [];
+  const find = (pattern: string, code: string | null) => {
+    for (const m of sql.matchAll(new RegExp(pattern, "gi"))) events.push({ at: m.index, code });
+  };
+  find(`\\bunique\\s+index\\s+(?:concurrently\\s+)?(?:if\\s+not\\s+exists\\s+)?${own}\\s`, "23505");
+  find(`\\bconstraint\\s+${own}\\s+unique\\b`, "23505");
+  find(`\\bconstraint\\s+${own}\\s+check\\b`, "23514");
+  find(`\\bconstraint\\s+${own}\\s+exclude\\b`, "23P01");
+  find(`\\bconstraint\\s+${own}\\s+foreign\\s+key\\b`, "23503");
+  const created = events.reduce<number>((last, e) => Math.max(last, e.at), -1);
+  if (created < 0) return null;
+  find(`\\bdrop\\s+constraint\\s+(?:if\\s+exists\\s+)?${own}`, null);
+  find(`\\bdrop\\s+index\\s+(?:concurrently\\s+)?(?:if\\s+exists\\s+)?${own}`, null);
+  find(`\\brename\\s+constraint\\s+${own}`, null);
+  find(`\\balter\\s+index\\s+(?:if\\s+exists\\s+)?${own}\\s+rename\\b`, null);
+  // Its table: the one an index names after it, else the one being made or
+  // altered where it was last created.
+  const table =
+    /^unique\s+index\s[^;(]*?\son\s+(?:only\s+)?([\w."]+)/i.exec(sql.slice(created))?.[1] ??
+    [
+      ...sql
+        .slice(0, created)
+        .matchAll(/\b(?:create\s+table\s+(?:if\s+not\s+exists\s+)?|alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?)([\w."]+)/gi),
+    ].at(-1)?.[1];
+  if (table)
+    find(`\\bdrop\\s+table\\s+(?:if\\s+exists\\s+)?${table.replace(/"/g, "").replace(/\./g, "\\.")}(?![\\w.])`, null);
+  return events.sort((a, b) => a.at - b.at).at(-1)!.code;
+}
+
+describe("constraintKind: created, of the right kind, and still there", () => {
+  const made = `create table platform.a (id uuid, constraint a_key foreign key (id) references platform.b (id));`;
+
+  it("each kind is read under its code, in the baseline's spelling and in a migration's", () => {
+    for (const [sql, code] of [
+      [made, "23503"],
+      [`ALTER TABLE ONLY platform.a\n    ADD CONSTRAINT a_key FOREIGN KEY (id) REFERENCES platform.b(id);`, "23503"],
+      [`alter table platform.a add constraint a_key check (n > 0);`, "23514"],
+      [`alter table platform.a add constraint a_key unique (n);`, "23505"],
+      [`create unique index a_key on platform.a (n);`, "23505"],
+      [`alter table platform.a add constraint a_key exclude using gist (n with =);`, "23P01"],
+    ] as const)
+      expect(constraintKind([sql], "a_key"), sql).toBe(code);
+  });
+
+  it("a made-up name is not there, in the real schema either; nor is a plain index, a longer name or one only mentioned", () => {
+    expect(constraintKind(schemaTexts(), "made_up_currency_fkey")).toBeNull();
+    for (const sql of [
+      `create index a_key on platform.a (n);`,
+      made.replace("a_key", "a_key_2"),
+      made.replace("a_key", "x_a_key"),
+      `select 'a_key';`,
+      `alter table platform.a drop constraint a_key;`,
+    ])
+      expect(constraintKind([sql], "a_key"), sql).toBeNull();
+  });
+
+  it("dropped or renamed by a later migration, or gone with its table, it is not there; dropped and made again it is", () => {
+    for (const later of [
+      `alter table platform.a drop constraint a_key;`,
+      `alter table platform.a drop constraint if exists a_key, add constraint b_key check (true);`,
+      `alter table platform.a rename constraint a_key to c_key;`,
+      `drop table platform.a;`,
+    ])
+      expect(constraintKind([made, later], "a_key"), later).toBeNull();
+    const index = `create unique index a_key on platform.a (n);`;
+    for (const later of [`drop index platform.a_key;`, `alter index platform.a_key rename to c_key;`, `drop table platform.a;`])
+      expect(constraintKind([index, later], "a_key"), later).toBeNull();
+    expect(constraintKind([made, `drop table platform.ab;`], "a_key")).toBe("23503");
+    expect(
+      constraintKind([made, `alter table platform.a drop constraint a_key, add constraint a_key check (true);`], "a_key"),
+    ).toBe("23514");
+  });
+});
+
 const reasonTables: Record<string, ReasonCodes> = {
   "tenant-settings CURRENCY_LOCKED_REASONS": CURRENCY_LOCKED_REASONS,
   "team-errors LAST_OWNER_REASONS": LAST_OWNER_REASONS,
@@ -212,16 +309,9 @@ describe("the tables against the migrations", () => {
       }
     });
 
-  const baseline = readFileSync(join(ROOT, "supabase/baseline/schema.sql"), "utf8");
-  const kind = (name: string) => {
-    if (new RegExp(`UNIQUE INDEX "?${name}"? `, "i").test(baseline) || new RegExp(`CONSTRAINT "?${name}"? UNIQUE`, "i").test(baseline)) return "23505";
-    if (new RegExp(`CONSTRAINT "?${name}"? CHECK`, "i").test(baseline)) return "23514";
-    if (new RegExp(`CONSTRAINT "?${name}"? EXCLUDE`, "i").test(baseline)) return "23P01";
-    if (new RegExp(`CONSTRAINT "?${name}"? FOREIGN KEY`, "i").test(baseline)) return "23503";
-    return null;
-  };
+  const schema = schemaTexts();
   for (const [table, names] of Object.entries(constraintTables))
-    it(`${table}: each name is in the baseline, of the kind its code belongs to`, () => {
-      for (const [name, code] of Object.entries(names)) expect(kind(name), name).toBe(code);
+    it(`${table}: each name is in the baseline or a migration after it, of the kind its code belongs to`, () => {
+      for (const [name, code] of Object.entries(names)) expect(constraintKind(schema, name), name).toBe(code);
     });
 });

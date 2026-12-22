@@ -22,19 +22,34 @@
  * (Asia/Bangkok, UTC+7) or on the fixed days named in the case.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createTenant,
   deleteTenant,
   orderWithRental,
   serviceClient,
   sql,
+  sqlAs,
   sqlValue,
   type Db,
   type TestTenant,
 } from "./helpers";
 import { addCharge, ledger, makeOrder, taken } from "./ledger";
 import { exactlyOne } from "@mango/db/rows";
+
+// The Settings action as one shop's owner: its session and its client are
+// set by the case. Everything else in it is the real thing.
+const signedIn = vi.hoisted(() => ({
+  db: null as unknown,
+  membership: null as unknown,
+}));
+vi.mock("@mango/db/platform-server", () => ({
+  createClient: async () => signedIn.db,
+}));
+vi.mock("@/lib/session", () => ({
+  requireMembership: async () => ({ membership: signedIn.membership }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 let bangkok: TestTenant;
 let other: TestTenant;
@@ -453,6 +468,22 @@ describe("which rows move cash (platform_private.cash_moves)", () => {
       .eq("order_id", order)
       .eq("kind", "withholding");
     expect(kinds.data!.map((r) => r.method).sort()).toEqual(["cash", null]);
+    expect(movesOf(bangkok, [order])).toEqual([]);
+  });
+
+  it("a server-written deposit_hold with method cash moves nothing: a hold is not money in the drawer", async () => {
+    const order = await makeOrder(bangkok);
+    await server("record_deposit", bangkok, {
+      order_id: order,
+      kind: "deposit_hold",
+      amount: thb(5000),
+      method: "cash",
+    });
+    const rows = await service
+      .from("payments")
+      .select("kind, method")
+      .eq("order_id", order);
+    expect(rows.data).toEqual([{ kind: "deposit_hold", method: "cash" }]);
     expect(movesOf(bangkok, [order])).toEqual([]);
   });
 
@@ -1024,7 +1055,7 @@ describe("cash paid out", () => {
     ).toMatchObject({ ok: true });
   });
 
-  it("a location with a cash expense can't be deleted: the key refuses (23503), and the location is still there (P23)", async () => {
+  it("an expense is its own location's movement and no other's; a location with one can't be deleted: the key refuses (23503), and the location is still there (P23)", async () => {
     const made = await exactlyOne(
       service
         .from("locations")
@@ -1037,7 +1068,15 @@ describe("cash paid out", () => {
     );
     expect(made.error).toBeNull();
     const kiosk = made.data!.id as string;
-    await recorded(bangkok.members.owner.db, { location_id: kiosk });
+    const spent = await recorded(bangkok.members.owner.db, {
+      location_id: kiosk,
+    });
+    // The kiosk's drawer paid it: it is in the kiosk's movements and never in
+    // the main shop's.
+    expect(moves(bangkok, kiosk).map((m) => [m.id, m.amount])).toEqual([
+      [spent.expense_id, -thb(250)],
+    ]);
+    expect(moves(bangkok).map((m) => m.id)).not.toContain(spent.expense_id);
     const gone = await bangkok.members.owner.db
       .from("locations")
       .delete()
@@ -1238,6 +1277,30 @@ describe("what the close tables refuse by themselves", () => {
     }
   });
 
+  it("each of the six figures is 0 or more by its own check, with every sum kept true to it", () => {
+    for (const [figure, sign] of [
+      ["opening_float", 1],
+      ["cash_in", 1],
+      ["cash_refunds", -1],
+      ["cash_paid_out", -1],
+      ["deposit_cash_in", 1],
+      ["deposit_cash_out", -1],
+    ] as const) {
+      const expected = sign * -1;
+      expect(
+        insertClose(other, {
+          business_date: "2027-01-14",
+          [figure]: -1,
+          expected_cash: expected,
+          counted_cash: 1,
+          difference: 1 - expected,
+          note: "x",
+        }).failed,
+        figure,
+      ).toContain(`"cash_closes_${figure}_check"`);
+    }
+  });
+
   it("cash taken out is never more than the count and never less than what a reopened close had already taken out, which is kept on the row and is 0 unless said", () => {
     const friday = {
       business_date: "2027-01-15",
@@ -1391,6 +1454,79 @@ describe("what the close tables refuse by themselves", () => {
   });
 });
 
+// ------------------------------------------------------------ the currency
+
+describe("a cash row fixes the shop's currency (platform.currency_locked)", () => {
+  const locked = async (tenant: TestTenant) => {
+    const { data, error } = await tenant.members.owner.db.rpc(
+      "currency_locked",
+      { p_tenant_id: tenant.id },
+    );
+    expect(error).toBeNull();
+    return data;
+  };
+  /** Settings › Save, by the shop's owner, with another currency. */
+  const saveCurrency = async (tenant: TestTenant, currency: string) => {
+    signedIn.db = tenant.members.owner.db;
+    signedIn.membership = { role: "owner", tenant: { id: tenant.id } };
+    const { saveSettings } = await import("@/app/[tenant]/settings/actions");
+    const form = new FormData();
+    for (const [name, value] of Object.entries({
+      slug: "cash",
+      name: "Cash only",
+      country: "TH",
+      currency,
+      distance_unit: "km",
+      locale: "th-TH",
+    }))
+      form.set(name, value);
+    return saveSettings({}, form);
+  };
+  const currencyOf = (tenant: TestTenant) =>
+    sqlValue(
+      `select currency from platform.tenants where id = '${tenant.id}';`,
+    );
+
+  it("a shop with neither answers false; with one cash expense and nothing else it answers true, and Settings says the currency is fixed", async () => {
+    const fresh = await createTenant(`cash-cur-e-${tag}`, BANGKOK);
+    try {
+      expect(await locked(fresh)).toBe(false);
+      const { answer, error } = await record(
+        fresh.members.owner.db,
+        {},
+        fresh,
+      );
+      expect(error).toBeNull();
+      expect(answer).toMatchObject({ ok: true });
+      expect(await locked(fresh)).toBe(true);
+      // Refused by the expense's own key (23503), read by the action.
+      expect(await saveCurrency(fresh, "EUR")).toEqual({
+        errors: { currency: "currencyLocked" },
+      });
+      expect(currencyOf(fresh)).toBe("THB");
+      // The same form with the shop's own currency saves.
+      expect(await saveCurrency(fresh, "THB")).toEqual({ ok: true });
+    } finally {
+      await deleteTenant(fresh);
+    }
+  });
+
+  it("a shop with one close and nothing else answers true, and Settings says the same", async () => {
+    const fresh = await createTenant(`cash-cur-c-${tag}`, BANGKOK);
+    try {
+      expect(await locked(fresh)).toBe(false);
+      expect(insertClose(fresh).failed).toBe("");
+      expect(await locked(fresh)).toBe(true);
+      expect(await saveCurrency(fresh, "EUR")).toEqual({
+        errors: { currency: "currencyLocked" },
+      });
+      expect(currencyOf(fresh)).toBe("THB");
+    } finally {
+      await deleteTenant(fresh);
+    }
+  });
+});
+
 // -------------------------------------------------------------------- roles
 
 describe("who reads (P12)", () => {
@@ -1441,11 +1577,11 @@ describe("who reads (P12)", () => {
     }
   });
 
-  it("cash_roles(): owner, manager and staff read, record and close; only owner and manager void and reopen; an unknown action is nobody", () => {
+  it("cash_roles(): owner, manager and staff read, record and close; only owner and manager void and reopen; an unknown action is an empty list, never null: my_tenant_ids(null) would mean every role", () => {
     expect(
       sqlValue(
-        `select a || ' ' || coalesce(platform_private.cash_roles(a)::text, 'nobody')
-         from unnest(array['read', 'record', 'close', 'void', 'reopen', 'delete']) a;`,
+        `select coalesce(a, 'no action') || ' ' || coalesce(platform_private.cash_roles(a)::text, 'null')
+         from unnest(array['read', 'record', 'close', 'void', 'reopen', 'delete', null]) a;`,
       ).split("\n"),
     ).toEqual([
       "read {owner,manager,staff}",
@@ -1453,7 +1589,27 @@ describe("who reads (P12)", () => {
       "close {owner,manager,staff}",
       "void {owner,manager}",
       "reopen {owner,manager}",
-      "delete nobody",
+      "delete {}",
+      "no action {}",
     ]);
+  });
+
+  it("an unknown action reads no rows through my_tenant_ids(): the shop's owner, who reads them with 'read', gets none", async () => {
+    await recorded(bangkok.members.owner.db);
+    const { out, failed } = sqlAs(
+      bangkok.members.owner.id,
+      `select a || ' ' || count(e.id)::text
+         || ' ' || cardinality(platform_private.my_tenant_ids(platform_private.cash_roles(a)))
+       from unnest(array['delete', 'read']) a
+       left join platform.cash_expenses e
+         on e.tenant_id = any (platform_private.my_tenant_ids(platform_private.cash_roles(a)))
+       group by a order by a;`,
+    );
+    expect(failed).toBe("");
+    const [unknown, read] = out
+      .split("\n")
+      .filter((line) => /^(delete|read) /.test(line));
+    expect(unknown).toBe("delete 0 0");
+    expect(read).toMatch(/^read [1-9][0-9]* 1$/);
   });
 });

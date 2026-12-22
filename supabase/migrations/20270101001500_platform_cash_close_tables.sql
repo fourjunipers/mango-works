@@ -35,6 +35,16 @@
 --                               `since` when one is given.
 --   platform.record_cash_expense(tenant, expense)   owner, manager, staff.
 --   platform.void_cash_expense(tenant, id, reason)  owner, manager.
+-- and re-creates one function:
+--   platform.currency_locked(tenant)  as 20261125000100 left it, plus two
+--                               lines: a cash expense or a close fixes the
+--                               shop's currency. The two tables' own keys to
+--                               the shop's currency refuse the change
+--                               (23503), as an order's does; this read is
+--                               what Settings shows before anyone tries. The
+--                               trigger function tenants_lock_currency() is
+--                               not changed. A guard stops the migration
+--                               when the body is not the one expected.
 --
 -- The close itself (cash_close_preview(), close_cash(), reopen_cash_close())
 -- comes with cash close 2 and is the only writer of cash_closes and
@@ -55,6 +65,8 @@
 --   apps/platform/tests/db/cash-close.test.ts pins payments_kind_check and
 --   payments_method_check to the text this was written against, so a new
 --   kind or method fails there until this list is reviewed.
+--
+-- Known limit: if a location's time zone is moved west after a close, the same date can come round again, and its second close is refused until the next date.
 --
 -- No ledger function is re-created and platform.payments is not touched.
 --
@@ -89,6 +101,21 @@ begin
 end
 $$;
 
+-- 0. The function re-created below is the one its latest migration left --------------------------
+do $guard$
+declare
+  v_md5 text;
+begin
+  select md5(p.prosrc) into v_md5 from pg_proc p
+  where p.oid = to_regprocedure('platform.currency_locked(uuid)');
+  if v_md5 is distinct from '3ce89008d957779e367b59e69ac64bf9' then
+    raise exception '% is not the body its latest migration left (md5 %, expected %)',
+      'platform.currency_locked(uuid)', coalesce(v_md5, 'none: it is missing'),
+      '3ce89008d957779e367b59e69ac64bf9';
+  end if;
+end;
+$guard$;
+
 -- 1. Who may do what ----------------------------------------------------------------------------
 -- apps/platform/lib/cash-permissions.ts mirrors this (cash close 3).
 create function platform_private.cash_roles(p_action text)
@@ -103,6 +130,9 @@ as $function$
     when 'close' then '{owner,manager,staff}'::platform.platform_role[]
     when 'void' then '{owner,manager}'::platform.platform_role[]
     when 'reopen' then '{owner,manager}'::platform.platform_role[]
+    -- An unknown action is nobody's. Never null: my_tenant_ids(null) means
+    -- every role.
+    else '{}'::platform.platform_role[]
   end;
 $function$;
 
@@ -766,7 +796,37 @@ revoke all on function platform.void_cash_expense(uuid, uuid, text)
   from public, anon, authenticated, service_role;
 grant execute on function platform.void_cash_expense(uuid, uuid, text) to authenticated;
 
--- 10. End check ---------------------------------------------------------------------------------
+-- 10. The currency lock knows about cash -------------------------------------------------------
+-- As it stood (20261125000100), plus the last two lines.
+
+create or replace function platform.currency_locked(p_tenant_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select platform_private.is_member(p_tenant_id) and (
+    exists (select 1 from platform.product_pricing where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.price_templates where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.pricing_settings where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.unit_financials where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.unit_renewal_costs where tenant_id = p_tenant_id)
+    or exists (
+      select 1 from platform.coupons
+      where tenant_id = p_tenant_id and (kind = 'fixed' or min_spend is not null)
+    )
+    or exists (select 1 from platform.coupon_redemptions where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.orders where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.cash_expenses where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.cash_closes where tenant_id = p_tenant_id)
+  );
+$function$;
+
+revoke all on function platform.currency_locked(uuid) from public, anon;
+grant execute on function platform.currency_locked(uuid) to authenticated, service_role;
+
+-- 11. End check ---------------------------------------------------------------------------------
 do $check$
 declare
   v record;
@@ -834,7 +894,9 @@ begin
       ('platform_private.cash_closes_guard()', array['search_path=""'], true, 'v',
         array[]::text[]),
       ('platform_private.cash_close_items_guard()', array['search_path=""'], true, 'v',
-        array[]::text[])
+        array[]::text[]),
+      ('platform.currency_locked(uuid)', array['search_path=""'], true, 's',
+        array['authenticated', 'service_role'])
     ) as t(name, config, definer, volatility, grantees)
   loop
     v_oid := to_regprocedure(v.name);

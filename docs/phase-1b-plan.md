@@ -566,3 +566,12 @@ Order: 1 before 2 (the read needs the odometer) and 3 (a job writes a reading); 
 | 12 | No `registration` kind | §1.2 |
 | 13 | "About N days" estimates removed from the Service section, the bike card and the due list; the average appears only in the Odometer log | §2.2, §3.1, §4 |
 | 14 | Default recipients staff, mechanics, owners; managers off | §2.1, §3.3, §4.5 |
+
+## 11. Notes for cash close 2 (from the review of cash close 1, 22 Dec 2026)
+
+Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid out. The close itself (`cash_close_preview()`, `close_cash()`, `reopen_cash_close()`) follows these:
+
+- **`cash_removed` goes in the close's insert.** `cash_closes` is append-only, so it can't be added to a close afterwards.
+- **`close_cash()` locks the location's row in one statement and reads `cash_moves()` in a later one.** A statement sees the database as it was when it began, so a read in the statement that waits for the lock would miss what committed during the wait.
+- **A past close is shown from `cash_close_items`**, never from `cash_moves(..., false, ...)`, which gives today's answer and not what the close counted.
+- **`close_cash()` alone holds what no table check can:** each figure is the sum of the close's items in that bucket; `business_date` is the date of `at` in the stored zone; the zone's name is a valid one; `cash_removed_before` is no more than the reopened close took out.

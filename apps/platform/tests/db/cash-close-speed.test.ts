@@ -7,12 +7,19 @@
  * rows, not the shop's whole history: the counted filter and the `since`
  * bound are applied before an order's location is looked up.
  *
- * Its own shop: 10,000 orders with 20,000 cash payments, written by hand as
- * the database's owner, dated on fixed days in March 2035 (ahead of when they
- * are written for as long as this runs, so each row's entered_at is its own
- * time and the `since` bound means the same on any day), all counted by one
- * close but the last 50. The limit below is the coordinator's (22 Dec 2026): do
- * not raise it; a miss is reported with the figures.
+ * Its own shop, written by hand as the database's owner, in two locations:
+ *  - A, the default location, closes daily: 10,000 orders with no rental and
+ *    20,000 cash payments, each day's counted by that day's close, all but
+ *    the last 50.
+ *  - B has never closed: 10,000 orders, each with a rental there and one cash
+ *    payment, none counted. They are uncounted rows of the SHOP, so asking
+ *    for A must look every one of their locations up and drop them.
+ *  - Three orders with several rentals: first at B then A, first at A then B,
+ *    and two at one position (the smaller id is B's).
+ * Every payment is dated in March 2035 (ahead of when it is written for as
+ * long as this runs, so each row's entered_at is its own time and the `since`
+ * bound means the same on any day). The limit below is the coordinator's
+ * (22 Dec 2026): do not raise it; a miss is reported with the figures.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -21,16 +28,32 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
+import { vehicle } from "./order-status";
 
 let shop: TestTenant;
+/** Location B. A is the shop's own, shop.locationId. */
+let kiosk: string;
 let setUpSeconds = 0;
 const tag = Math.random().toString(36).slice(2, 8);
 
 const ORDERS = 10_000;
 const PAYMENTS = 2 * ORDERS;
 const UNCOUNTED = 50;
+/** Of the three orders with several rentals, one is A's. */
+const A_UNCOUNTED = UNCOUNTED + 1;
 const LIMIT_MS = 150;
 const RUNS = 5;
+/** Orders' numbers: A's from 1, B's from ORDERS + 1, then the three. */
+const BASE = 2_000_000_000;
+const SEVERAL = 2 * ORDERS;
+
+/**
+ * What the Dashboard's preview and the close itself pass as the `since`
+ * bound: safely before A's first close's day (1 Mar 2035).
+ */
+const START = "timestamptz '2035-02-27T00:00:00Z'";
+/** The first of A's 50: payment number PAYMENTS - UNCOUNTED, by the minute. */
+const RECENT = `timestamptz '2035-03-01T00:00:00Z' + make_interval(mins => ${PAYMENTS - UNCOUNTED + 2})`;
 
 beforeAll(async () => {
   shop = await createTenant(`cash-speed-${tag}`, {
@@ -39,49 +62,90 @@ beforeAll(async () => {
     locale: "th-TH",
     timezone: "Asia/Bangkok",
   });
+  const bike = await vehicle(shop);
   const started = Date.now();
+  kiosk = sqlValue(
+    `insert into platform.locations (tenant_id, name, timezone)
+     values ('${shop.id}', 'Kiosk', 'Asia/Bangkok') returning id;`,
+  ).split("\n")[0];
+  const rental = (order: string, location: string, position: string, id = "gen_random_uuid()") =>
+    `select ${id}, '${shop.id}'::uuid, ${order}, '${bike.id}'::uuid, 'vehicle', ${location}::uuid, 1,
+       timestamptz '2035-03-01T03:00:00Z', timestamptz '2035-03-02T03:00:00Z', 'booked', ${position}`;
+  const A = `'${shop.locationId}'`;
+  const B = `'${kiosk}'`;
+  // Each big table is analyzed before the next is filled from it: on a fresh
+  // database the foreign keys' and triggers' plans would otherwise be made
+  // for empty tables (64 s instead of seconds).
   sqlValue(`
     begin;
     -- Orders: a code of six letters from the order's number, a number of
     -- its own.
     insert into platform.orders (tenant_id, number, code, status, channel, mode, currency)
-    select '${shop.id}', 2000000000 + g,
+    select '${shop.id}', ${BASE} + g,
       (select string_agg(
          substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 1 + ((g >> (5 * k)) & 31), 1), ''
          order by k)
        from generate_series(0, 5) k),
       'booked', 'walk_in', 'staff', '${shop.currency}'
-    from generate_series(1, ${ORDERS}) g;
-    -- Two cash payments an order, a minute apart from 1 Mar 2035.
+    from generate_series(1, ${SEVERAL + 3}) g;
+    analyze platform.orders;
+    insert into platform.rentals (
+      id, tenant_id, order_id, product_id, product_type, location_id, quantity,
+      starts_at, ends_at, status, position)
+    ${rental("o.id", B, "0")}
+    from platform.orders o
+    where o.tenant_id = '${shop.id}'
+      and o.number between ${BASE + ORDERS + 1} and ${BASE + 2 * ORDERS}
+    union all
+    ${rental("o.id", `case when (o.number - ${BASE + SEVERAL}) + n.position = 1 then ${B} else ${A} end`, "n.position")}
+    from platform.orders o, generate_series(0, 1) n(position)
+    where o.tenant_id = '${shop.id}' and o.number in (${BASE + SEVERAL + 1}, ${BASE + SEVERAL + 2});
+    insert into platform.rentals (
+      id, tenant_id, order_id, product_id, product_type, location_id, quantity,
+      starts_at, ends_at, status, position)
+    ${rental("o.id", "x.location", "0", "x.id")}
+    from platform.orders o,
+      (select gen_random_uuid() as one, gen_random_uuid() as two offset 0) u,
+      lateral (values (least(u.one, u.two), ${B}), (greatest(u.one, u.two), ${A})) x(id, location)
+    where o.tenant_id = '${shop.id}' and o.number = ${BASE + SEVERAL + 3};
+    analyze platform.rentals;
+    -- A: two cash payments an order, a minute apart from 1 Mar 2035.
+    -- B: one an order over the same days. The three: at the end of them.
     insert into platform.payments (
       tenant_id, order_id, kind, method, amount, currency, source, received_at)
     select '${shop.id}', o.id, 'payment', 'cash', 10000, '${shop.currency}', 'system',
-      timestamptz '2035-03-01T00:00:00Z' + make_interval(mins => (2 * (o.number - 2000000000) + n)::int)
+      timestamptz '2035-03-01T00:00:00Z' + make_interval(mins => case
+        when o.number <= ${BASE + ORDERS} then 2 * (o.number - ${BASE}) + n
+        when o.number <= ${BASE + SEVERAL} then 2 * (o.number - ${BASE + ORDERS})
+        else ${PAYMENTS} end::int)
     from platform.orders o, generate_series(0, 1) n
-    where o.tenant_id = '${shop.id}';
-    -- One close that counted all but the last ${UNCOUNTED}.
+    where o.tenant_id = '${shop.id}' and (n = 0 or o.number <= ${BASE + ORDERS});
+    analyze platform.payments;
+    -- What A's closes counted: all its payments but the last ${UNCOUNTED}.
+    create temporary table counted on commit drop as
+    select p.id, p.amount, (p.received_at at time zone 'Asia/Bangkok')::date as day
+    from platform.payments p
+    join platform.orders o on o.id = p.order_id
+    where p.tenant_id = '${shop.id}' and o.number <= ${BASE + ORDERS}
+    order by p.received_at
+    limit ${PAYMENTS - UNCOUNTED};
+    -- One close a day, its cash taken out, so the next float is 0.
     insert into platform.cash_closes (
       tenant_id, location_id, business_date, timezone, currency, opening_float,
       cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
-      expected_cash, counted_cash, difference, closed_by, at, idempotency_key)
-    values (
-      '${shop.id}', '${shop.locationId}', '2035-03-31', 'Asia/Bangkok', '${shop.currency}', 0,
-      ${(PAYMENTS - UNCOUNTED) * 10000}, 0, 0, 0, 0,
-      ${(PAYMENTS - UNCOUNTED) * 10000}, ${(PAYMENTS - UNCOUNTED) * 10000}, 0,
-      '${shop.members.owner.id}', '2035-03-31T13:00:00Z', gen_random_uuid());
+      expected_cash, counted_cash, difference, cash_removed, closed_by, at, idempotency_key)
+    select '${shop.id}', ${A}, c.day, 'Asia/Bangkok', '${shop.currency}', 0,
+      sum(c.amount), 0, 0, 0, 0, sum(c.amount), sum(c.amount), 0, sum(c.amount),
+      '${shop.members.owner.id}', (c.day + time '23:59') at time zone 'Asia/Bangkok',
+      gen_random_uuid()
+    from counted c group by c.day;
+    analyze platform.cash_closes;
     insert into platform.cash_close_items (
       tenant_id, close_id, payment_id, business_date, bucket, amount, late)
-    select '${shop.id}', c.id, p.id, '2035-03-01', 'cash_in', p.amount, false
-    from platform.cash_closes c,
-      (select p.id, p.amount from platform.payments p
-       where p.tenant_id = '${shop.id}'
-       order by p.received_at
-       limit ${PAYMENTS - UNCOUNTED}) p
-    where c.tenant_id = '${shop.id}';
+    select '${shop.id}', k.id, c.id, c.day, 'cash_in', c.amount, false
+    from counted c
+    join platform.cash_closes k on k.tenant_id = '${shop.id}' and k.business_date = c.day;
     commit;
-    analyze platform.orders;
-    analyze platform.payments;
-    analyze platform.cash_closes;
     analyze platform.cash_close_items;
   `);
   setUpSeconds = (Date.now() - started) / 1000;
@@ -113,30 +177,53 @@ function measured(uncounted: boolean, since: string) {
   return { rows: runs[0][0], median: ms[Math.floor(RUNS / 2)], ms };
 }
 
-describe("cash_moves() on a shop with 20,000 cash payments over 10,000 orders, all counted but 50", () => {
-  it(`asked for the uncounted rows, it answers the 50 in under ${LIMIT_MS} ms; the figures for the three ways of asking are printed`, () => {
-    const uncounted = measured(true, "null");
-    // A recent instant: the first of the 50 uncounted rows' own times. Every
-    // counted row is dated before it.
-    const recent = measured(
-      true,
-      `(select min(x.received_at) from (
-          select p.received_at from platform.payments p
-          where p.tenant_id = '${shop.id}'
-          order by p.received_at desc limit ${UNCOUNTED}) x)`,
-    );
-    const all = measured(false, "null");
+describe("cash_moves() for a location that closes daily, beside one that never has: 40,000 rows' worth of shop, 51 of them wanted", () => {
+  it(`asked as the Dashboard and the close ask, it answers A's uncounted rows in under ${LIMIT_MS} ms; the figures for every way of asking are printed`, () => {
+    const ways = {
+      "(true, null)": measured(true, "null"),
+      "(true, start line)": measured(true, START),
+      "(true, recent)": measured(true, RECENT),
+      "(false, null)": measured(false, "null"),
+    };
     console.log(
       [
         `cash_moves speed (set-up ${setUpSeconds.toFixed(1)} s; median of ${RUNS}, ms):`,
-        `  (true, null):    ${uncounted.median}  ${JSON.stringify(uncounted.ms)}  rows ${uncounted.rows}`,
-        `  (true, recent):  ${recent.median}  ${JSON.stringify(recent.ms)}  rows ${recent.rows}`,
-        `  (false, null):   ${all.median}  ${JSON.stringify(all.ms)}  rows ${all.rows}`,
+        ...Object.entries(ways).map(
+          ([way, m]) =>
+            `  ${way.padEnd(19)} ${m.median}  ${JSON.stringify(m.ms)}  rows ${m.rows}`,
+        ),
       ].join("\n"),
     );
-    expect(uncounted.rows).toBe(UNCOUNTED);
-    expect(recent.rows).toBe(UNCOUNTED);
-    expect(all.rows).toBe(PAYMENTS);
-    expect(uncounted.median).toBeLessThan(LIMIT_MS);
+    expect(ways["(true, null)"].rows).toBe(A_UNCOUNTED);
+    expect(ways["(true, start line)"].rows).toBe(A_UNCOUNTED);
+    expect(ways["(true, recent)"].rows).toBe(A_UNCOUNTED);
+    expect(ways["(false, null)"].rows).toBe(PAYMENTS + 1);
+    expect(ways["(true, null)"].median).toBeLessThan(LIMIT_MS);
+    expect(ways["(true, start line)"].median).toBeLessThan(LIMIT_MS);
+  });
+
+  it("every order's cash is at the location cash_location() gives, and only there: with no rental, with one, and with several (the first by position, then by id)", () => {
+    expect(
+      sqlValue(`
+        with moved as (
+          select distinct l.id as location_id, m.order_id
+          from (values ('${shop.locationId}'::uuid), ('${kiosk}'::uuid)) l(id),
+            lateral platform_private.cash_moves('${shop.id}', l.id, false, null) m
+        )
+        select count(*) || ' ' || count(distinct order_id) || ' '
+          || count(*) filter (
+            where location_id = platform_private.cash_location('${shop.id}', order_id))
+        from moved;`),
+    ).toBe(Array(3).fill(SEVERAL + 3).join(" "));
+    expect(
+      sqlValue(`
+        select string_agg(
+          case platform_private.cash_location('${shop.id}', o.id)
+            when '${kiosk}' then 'B' when '${shop.locationId}' then 'A' end, ' ' order by o.number)
+        from platform.orders o
+        where o.tenant_id = '${shop.id}'
+          and o.number in (${BASE + 1}, ${BASE + ORDERS + 1}, ${BASE + SEVERAL + 1},
+            ${BASE + SEVERAL + 2}, ${BASE + SEVERAL + 3});`),
+    ).toBe("A B B A B");
   });
 });
