@@ -22,7 +22,9 @@
     "sendFailed": "We couldn't send the link. Try again in a minute.",
     "errorSignin": "Sign-in didn't finish. Please try again.",
     "errorLink": "That link has expired or was already used. Ask for a new one.",
-    "errorEmailChange": "That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link."
+    "errorEmailChange": "That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link.",
+    "errorSignout": "You're signed out on this device, but we couldn't confirm it on our side. If you think someone else has used your account, contact us.",
+    "stillSignedIn": "You may still be signed in on this device. Please sign out again."
   },
   "Picker": {
     "title": "Choose a shop",
@@ -1084,7 +1086,8 @@
       "selectAll": "{count, plural, one {Select the # vehicle listed} other {Select all # listed}}",
       "selected": "{count} selected",
       "sortRecent": "Most recently added",
-      "nothingToPrint": "There are no vehicles in the fleet to print stickers for. Sold and retired vehicles get no sticker. Add a vehicle first."
+      "nothingToPrint": "There are no vehicles in the fleet to print stickers for. Sold and retired vehicles get no sticker. Add a vehicle first.",
+      "noAddress": "Stickers can't be printed here: this site's address isn't set."
     },
     "importCsv": "Import CSV",
     "printStickers": "Print stickers",

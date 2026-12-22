@@ -17,6 +17,15 @@ const providerLabel = {
   google: "google",
 } as const satisfies Record<OAuthProvider, string>;
 
+const errorMessages = {
+  signin: "errorSignin",
+  link: "errorLink",
+  // A refused email-change link (Neon step 4.7, rule 1).
+  "email-change": "errorEmailChange",
+  // Signed out here, but the provider's side could not be confirmed.
+  signout: "errorSignout",
+} as const;
+
 type Mode = "password" | "link";
 type Status = "idle" | "busy" | "sent" | "wrongPassword" | "sendFailed";
 
@@ -27,7 +36,7 @@ export function LoginForm({
 }: {
   providers: OAuthProvider[];
   next: string;
-  error: "signin" | "link" | "email-change" | null;
+  error: keyof typeof errorMessages | null;
 }) {
   const t = useTranslations("Login");
   const router = useRouter();
@@ -83,13 +92,7 @@ export function LoginForm({
           role="alert"
           className="rounded-md border border-destructive/40 p-3 text-sm"
         >
-          {t(
-            error === "signin"
-              ? "errorSignin"
-              : error === "email-change"
-                ? "errorEmailChange"
-                : "errorLink",
-          )}
+          {t(errorMessages[error])}
         </p>
       )}
 

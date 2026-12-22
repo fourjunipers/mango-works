@@ -25,6 +25,12 @@ export type SignedInUser = SessionUser & {
 export type SignInResult = { ok: boolean };
 
 /**
+ * A sign-out. `ok`: the session is known to be over on the provider's side.
+ * Not ok: this device's cookies are cleared, but that could not be confirmed.
+ */
+export type SignOutResult = { ok: boolean };
+
+/**
  * A sign-in finished on the server. `ok` is the provider's answer; `user`
  * is who it is for, when the provider says (it may say ok and give none).
  */

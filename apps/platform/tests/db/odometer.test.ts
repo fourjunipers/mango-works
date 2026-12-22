@@ -353,7 +353,7 @@ describe("the table", () => {
     ]);
   });
 
-  it("a job can't be named yet: the key comes with the jobs table", async () => {
+  it("a reading names only a job there is: one that does not exist is refused by the key (fleet care 4)", async () => {
     const unit = await addUnit();
     const { failed } = sql(`
       begin;
@@ -363,7 +363,8 @@ describe("the table", () => {
         '00000000-0000-4000-8000-000000000001', null, false, null);
       commit;
     `);
-    expect(failed).toMatch(/odometer_readings_job_later/);
+    expect(failed).toMatch(/odometer_readings_job_fkey/);
+    expect(failed).not.toMatch(/odometer_readings_job_later/);
     expect(await log(unit)).toEqual(["0 first"]);
   });
 });
@@ -1047,13 +1048,16 @@ describe("move_unit() and the Details form's odometer", () => {
     ]);
   });
 
-  it("a wrongly typed confirmation is refused before any lock: at once, while another session holds the unit's lock", async () => {
+  it("a wrongly typed confirmation is refused before any lock: at once, while another session holds the product's stock lock and the unit's lock", async () => {
     const unit = await addUnit({ current_odometer_km: 900 });
     const gate = await closedGate();
     const marker = `odo-typed-${tag}`;
     const holder = sqlBackground(
       [
         "begin;",
+        // Both of move_unit()'s advisory locks, in the lock order: the
+        // product-and-location lock, then the unit's (issue 343, point 2).
+        `select platform_private.lock_product_stock('${modelId}', array['${shop.locationId}']::uuid[]);`,
         `select platform_private.lock_units(array['${unit}']::uuid[]);`,
         gate.wait(marker),
         "commit;",
@@ -1085,8 +1089,11 @@ describe("move_unit() and the Details form's odometer", () => {
       sqlValue(
         `select md5(u::text) from platform.units u where u.id = '${unit}';`,
       );
+    // This vehicle's readings, not every shop's (issue 343, point 3).
     const count = () =>
-      sqlValue(`select count(*) from platform.odometer_readings;`);
+      sqlValue(
+        `select count(*) from platform.odometer_readings where unit_id = '${unit}';`,
+      );
     const before = { unit: md5(), readings: count() };
     const audit = await unitAudit(unit);
     const { data, error } = await shop.members.owner.db.rpc(
@@ -1400,7 +1407,11 @@ describe("the back-fill", () => {
 
     const { out, failed } = sql(`
       begin;
+      -- The log refuses delete (fleet care 4), so the triggers are off for
+      -- this one statement and back on before the back-fill block runs.
+      set local session_replication_role = replica;
       delete from platform.odometer_readings;
+      set local session_replication_role = origin;
       ${block![0]}
       select json_agg(json_build_object(
           'unit', r.unit_id, 'km', r.km, 'source', r.source,
@@ -1429,7 +1440,7 @@ describe("the back-fill", () => {
     expect(failed).toBe("");
     const printed = out
       .split("\n")
-      .filter((l) => !/^(BEGIN|ROLLBACK|DO|DELETE \d+)$/.test(l));
+      .filter((l) => !/^(BEGIN|ROLLBACK|DO|SET|DELETE \d+)$/.test(l));
     const rows = JSON.parse(printed[0]!) as Record<string, unknown>[];
     const of = (unit: string) => rows.filter((r) => r.unit === unit);
     expect(of(untouched)).toEqual([
