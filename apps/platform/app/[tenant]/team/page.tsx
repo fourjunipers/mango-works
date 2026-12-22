@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PageHeader } from "@/components/page";
 import { requireArea } from "@/lib/access";
+import { compareMembers, memberName } from "@/lib/member-name";
 import { assignableRoles, canChangeMember, roles } from "@/lib/roles";
 import { createClient } from "@mango/db/platform-server";
 import { MemberRow, type MemberView } from "./member-row";
@@ -29,12 +30,11 @@ export default async function TeamPage({
   const members: MemberView[] = (data ?? [])
     .sort(
       (a, b) =>
-        roles.indexOf(a.role) - roles.indexOf(b.role) ||
-        (a.name ?? a.email).localeCompare(b.name ?? b.email),
+        roles.indexOf(a.role) - roles.indexOf(b.role) || compareMembers(a, b),
     )
     .map((m) => ({
       membershipId: m.membership_id,
-      name: m.name || m.email,
+      name: memberName(m) ?? t("noName"),
       email: m.email,
       role: m.role,
       isYou: m.user_id === user.id,

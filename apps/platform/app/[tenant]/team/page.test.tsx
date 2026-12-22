@@ -26,7 +26,11 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/access", () => ({
   requireArea: async () => ({
     user: { id: "u-owner", email: undefined },
-    membership: { id: "m-0", role: "owner", tenant: { id: "t-1", name: "Shop" } },
+    membership: {
+      id: "m-0",
+      role: "owner",
+      tenant: { id: "t-1", name: "Shop" },
+    },
   }),
 }));
 vi.mock("@mango/db/platform-server", () => ({

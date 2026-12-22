@@ -276,12 +276,14 @@
     "role": "Role",
     "actions": "Actions",
     "you": "you",
+    "noName": "No name yet",
     "changeRole": "Role for {name}",
     "remove": "Remove",
     "removeConfirm": "Remove {name} from the team?",
     "inviteLater": "Inviting new people comes in a later update. Until then, ask Mango Works to add them.",
     "errorLastOwner": "A shop needs at least one owner. Make someone else an owner first.",
     "errorNotAllowed": "You can't make that change.",
+    "errorSignInAgain": "Please sign in again.",
     "errorGeneric": "That didn't work. Please try again."
   },
   "Settings": {

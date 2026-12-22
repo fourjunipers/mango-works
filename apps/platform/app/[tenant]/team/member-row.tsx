@@ -12,7 +12,8 @@ import { changeMember, type TeamActionState } from "./actions";
 export type MemberView = {
   membershipId: string;
   name: string;
-  email: string;
+  /** Null for someone who signed in without one (LINE). */
+  email: string | null;
   role: Role;
   isYou: boolean;
   roleOptions: { value: Role; label: string }[];

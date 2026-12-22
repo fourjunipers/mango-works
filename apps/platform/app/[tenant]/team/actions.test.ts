@@ -51,7 +51,12 @@ const form = (fields: Record<string, string>) => {
   for (const [name, value] of Object.entries(fields)) data.set(name, value);
   return data;
 };
-const toStaff = { slug: "shop", membershipId: id, intent: "role", role: "staff" };
+const toStaff = {
+  slug: "shop",
+  membershipId: id,
+  intent: "role",
+  role: "staff",
+};
 const remove = { slug: "shop", membershipId: id, intent: "remove" };
 
 beforeEach(() => {
@@ -64,13 +69,16 @@ describe("changeMember()", () => {
   it.each([
     ["a new role", toStaff],
     ["a removal", remove],
-  ])("%s with no fresh session: sign in again, nothing read or changed", async (_, fields) => {
-    state.fresh = "none";
-    expect(await changeMember({}, form(fields))).toEqual({
-      error: "errorSignInAgain",
-    });
-    expect(state.calls).toEqual(["fresh"]);
-  });
+  ])(
+    "%s with no fresh session: sign in again, nothing read or changed",
+    async (_, fields) => {
+      state.fresh = "none";
+      expect(await changeMember({}, form(fields))).toEqual({
+        error: "errorSignInAgain",
+      });
+      expect(state.calls).toEqual(["fresh"]);
+    },
+  );
 
   it("the answer has words in both languages", () => {
     expect(en.Team).toHaveProperty("errorSignInAgain", "Please sign in again.");
@@ -104,7 +112,9 @@ describe("changeMember()", () => {
 
   it("any other failure of the check is not called a missing session, and changes nothing", async () => {
     state.fresh = "broken";
-    await expect(changeMember({}, form(toStaff))).rejects.toThrow("connection lost");
+    await expect(changeMember({}, form(toStaff))).rejects.toThrow(
+      "connection lost",
+    );
     expect(state.calls).toEqual(["fresh"]);
   });
 
