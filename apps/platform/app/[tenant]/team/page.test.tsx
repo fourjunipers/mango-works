@@ -1,0 +1,119 @@
+/**
+ * The Team page with members who have no name and no email (a LINE sign-in
+ * can give neither), rendered to HTML (no DOM test setup in apps/platform:
+ * react-dom/server).
+ */
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextIntlClientProvider, createTranslator } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import en from "../../../messages/en.json";
+import th from "../../../messages/th.json";
+
+type Row = {
+  membership_id: string;
+  user_id: string;
+  role: string;
+  name: string | null;
+  email: string | null;
+  created_at: string;
+};
+
+const state = vi.hoisted(() => ({
+  locale: "en" as "en" | "th",
+  rows: [] as unknown[],
+}));
+
+vi.mock("@/lib/access", () => ({
+  requireArea: async () => ({
+    user: { id: "u-owner", email: undefined },
+    membership: { id: "m-0", role: "owner", tenant: { id: "t-1", name: "Shop" } },
+  }),
+}));
+vi.mock("@mango/db/platform-server", () => ({
+  createClient: async () => ({
+    rpc: async () => ({ data: state.rows, error: null }),
+  }),
+}));
+vi.mock("./actions", () => ({ changeMember: async () => ({}) }));
+vi.mock("next-intl/server", () => ({
+  getTranslations: async (namespace: string) =>
+    createTranslator({
+      locale: state.locale,
+      messages: state.locale === "en" ? en : th,
+      namespace: namespace as never,
+    }),
+}));
+
+const { default: TeamPage } = await import("./page");
+
+const row = (
+  id: string,
+  name: string | null,
+  email: string | null,
+  role = "staff",
+): Row => ({
+  membership_id: id,
+  user_id: `u-${id}`,
+  role,
+  name,
+  email,
+  created_at: "2026-12-01T00:00:00Z",
+});
+
+async function render() {
+  const page = await TeamPage({
+    params: Promise.resolve({ tenant: "shop" }),
+    searchParams: Promise.resolve({}),
+  });
+  return renderToStaticMarkup(
+    <NextIntlClientProvider
+      locale={state.locale}
+      messages={state.locale === "en" ? en : th}
+      timeZone="UTC"
+    >
+      {page}
+    </NextIntlClientProvider>,
+  );
+}
+
+/** The names shown, top to bottom. */
+const names = (html: string) =>
+  [...html.matchAll(/<p class="truncate font-medium">([^<]*)/g)].map(
+    (m) => m[1],
+  );
+
+beforeEach(() => {
+  state.locale = "en";
+  state.rows = [
+    row("m-5", null, null),
+    row("m-4", "", null),
+    row("m-3", "Som", null),
+    row("m-2", "", "nok@shop.test"),
+    row("m-1", "Anan", "anan@shop.test"),
+    row("m-6", null, null, "owner"),
+  ];
+});
+
+describe("the Team page", () => {
+  it("members with no name and no email: shown as No name yet, last in their role", async () => {
+    expect(names(await render())).toEqual([
+      "No name yet",
+      "Anan",
+      "nok@shop.test",
+      "Som",
+      "No name yet",
+      "No name yet",
+    ]);
+  });
+
+  it("in Thai", async () => {
+    state.locale = "th";
+    expect(names(await render()).at(-1)).toBe("ยังไม่มีชื่อ");
+  });
+
+  it("the same page however the database orders them", async () => {
+    const first = await render();
+    state.rows = [...state.rows].reverse();
+    expect(await render()).toBe(first);
+  });
+});
