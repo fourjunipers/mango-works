@@ -3,13 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Printer, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { ActionForm, Panel } from "@/components/action-form";
 import { BackLink } from "@/components/back-link";
 import { StatusBadge } from "@/components/fleet/unit-bits";
+import { UnitSticker } from "@/components/fleet/unit-sticker";
 import { PageHeader } from "@/components/page";
 import { ScrollTo } from "@/components/scroll-to";
-import { buttonVariants } from "@/components/ui/button";
 import { requireArea } from "@/lib/access";
 import { formatDistance, fromKm } from "@/lib/distance";
 import { hasLeftFleet, type RenewalKind } from "@/lib/fleet";
@@ -26,7 +26,6 @@ import {
 } from "@/lib/fleet-data";
 import { inventoryModelOptions } from "@/lib/model-options";
 import { formatMoney, moneyInputValue } from "@/lib/money";
-import { qrSvg, siteOrigin, stickerUrl } from "@/lib/qr";
 import {
   currentRenewals,
   daysUntil,
@@ -87,7 +86,6 @@ export default async function UnitPage({
     renewals,
     reminders,
     money,
-    origin,
     upcomingBookings,
     bookings,
     orderSettings,
@@ -102,7 +100,6 @@ export default async function UnitPage({
     getUnitRenewals(tenant.id, id),
     getReminderSettings(tenant.id),
     manage ? getUnitFinancials(tenant.id, id) : null,
-    siteOrigin(),
     manage ? countUnitUpcomingBookings(tenant.id, id) : 0,
     getUnitBookings(tenant.id, id, new Date()),
     readShopOrderSettings(tenant.id),
@@ -111,15 +108,12 @@ export default async function UnitPage({
   const model = fleet.find((m) => m.id === unit.product_id);
   const location = locations.find((l) => l.id === unit.location_id);
   const zone = location?.timezone ?? tenant.timezone;
-  const [svg, costs] = await Promise.all([
-    qrSvg(stickerUrl(origin, unit.qr_token)),
-    manage
-      ? getRenewalCosts(
-          tenant.id,
-          renewals.map((r) => r.id),
-        )
-      : new Map<string, number>(),
-  ]);
+  const costs = manage
+    ? await getRenewalCosts(
+        tenant.id,
+        renewals.map((r) => r.id),
+      )
+    : new Map<string, number>();
   const base = `/${slug}/fleet`;
   const now = new Date();
   const today = dateInZone(now, zone);
@@ -541,23 +535,10 @@ export default async function UnitPage({
 
         <div className="space-y-6">
           <Panel title={t("sticker.title")} intro={t("sticker.help")}>
-            {/* The code is a link: the same address a phone camera opens. */}
-            <a
-              href={stickerUrl(origin, unit.qr_token)}
-              aria-label={t("sticker.title")}
-              className="mx-auto block w-44 rounded-md border bg-white p-2"
-              dangerouslySetInnerHTML={{ __html: svg }}
+            <UnitSticker
+              token={unit.qr_token}
+              printHref={`${base}/stickers?unit=${unit.id}`}
             />
-            <Link
-              href={`${base}/stickers?unit=${unit.id}`}
-              className={cn(
-                buttonVariants({ variant: "outline" }),
-                "mt-4 h-11 w-full",
-              )}
-            >
-              <Printer aria-hidden />
-              {t("sticker.print")}
-            </Link>
           </Panel>
         </div>
       </div>

@@ -1,9 +1,11 @@
 import "server-only";
 import type { EmailOtpType, User } from "@supabase/supabase-js";
+import { supabaseUrl } from "../env";
 import { createClient } from "../server";
 import { checkedSession, type CheckedSession } from "./checked";
+import { errorCode, signOutNotConfirmed, type OwnCookies } from "./sign-out";
 import { onBetterAuth } from "./switch";
-import type { SignInOutcome, SignedInUser } from "./types";
+import type { SignInOutcome, SignOutResult, SignedInUser } from "./types";
 
 /**
  * Sign-in on the server (Server Components, Server Functions and Route
@@ -16,7 +18,12 @@ import type { SignInOutcome, SignedInUser } from "./types";
  */
 const betterAuth = () => import("./better-auth/server-paths");
 
-export type { SessionUser, SignInOutcome, SignedInUser } from "./types";
+export type {
+  SessionUser,
+  SignInOutcome,
+  SignOutResult,
+  SignedInUser,
+} from "./types";
 export type { CheckedSession } from "./checked";
 
 /**
@@ -131,11 +138,54 @@ export async function completeEmailLink(
   return failed;
 }
 
-/** Ends the session and clears its cookies. */
-export async function signOut(): Promise<void> {
+/**
+ * Supabase's codes for a session that had already ended. Matched by code,
+ * never by message; any other code, an unknown one included, means the
+ * session may still be alive. Two answers never get here, because
+ * supabase-js itself takes them as ended: session_not_found, and a 401, 403
+ * or 404 from its sign-out address.
+ */
+const ENDED = new Set(["session_expired", "refresh_token_not_found"]);
+
+/**
+ * Ends the session and clears its cookies. `ok` is true only when the
+ * session is known to be over; when it isn't, this app's own session cookies
+ * are cleared all the same, and the caller tells the person. A provider's
+ * failure never throws.
+ */
+export async function signOut(): Promise<SignOutResult> {
   if (onBetterAuth()) return (await betterAuth()).signOut();
-  const supabase = await createClient();
-  await supabase.auth.signOut();
+  let code: string | null;
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.signOut();
+    code = errorCode(error);
+    if (!error || (code && ENDED.has(code))) return { ok: true };
+  } catch (error) {
+    code = errorCode(error);
+  }
+  return signOutNotConfirmed(code, supabaseCookies());
+}
+
+/**
+ * This project's session cookie as @supabase/ssr names it (sb-<first label
+ * of the project's host>-auth-token, split into .0, .1, … when long) and
+ * sets it. Null when the project's address isn't set.
+ */
+function supabaseCookies(): OwnCookies | null {
+  let name: string;
+  try {
+    name = `sb-${new URL(supabaseUrl()).hostname.split(".")[0]}-auth-token`;
+  } catch {
+    return null;
+  }
+  return {
+    isOwn: (cookie) =>
+      cookie === name ||
+      (cookie.startsWith(`${name}.`) &&
+        /^\d+$/.test(cookie.slice(name.length + 1))),
+    options: () => ({ path: "/", sameSite: "lax", httpOnly: false }),
+  };
 }
 
 const failed: SignInOutcome = { ok: false, user: null };
