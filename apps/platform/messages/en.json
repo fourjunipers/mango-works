@@ -2350,6 +2350,8 @@
       "too_many_lines": "Too many lines on one order (200 at most).",
       "customer_needed": "A customer is needed for this.",
       "customer_not_found": "That customer no longer exists.",
+      "customer_merged": "This customer was merged into another customer. Reload and pick the customer again.",
+      "customer_anonymised": "This customer was deleted and can't be used on an order.",
       "coupon_not_valid": "The coupon no longer applies to this order.",
       "coupon_not_valid_dates": "The coupon no longer applies to this order. Take it off with Change coupon, then change the dates.",
       "coupon_used_up": "The coupon's last use went to another booking.",

@@ -141,19 +141,31 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "archived_at": string | null,"created_at": string,"created_by": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"marketplace_account_id": string | null,"nationality": string | null,"notes": string | null,"phone": string | null,"tenant_id": string,"updated_at": string
+                    "anonymised_at": string | null,"anonymised_by": string | null,"archived_at": string | null,"created_at": string,"created_by": string | null,"do_not_rent": boolean,"do_not_rent_at": string | null,"do_not_rent_by": string | null,"do_not_rent_reason": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"local_address": string | null,"marketplace_account_id": string | null,"merged_at": string | null,"merged_by": string | null,"merged_into_id": string | null,"nationality": string | null,"notes": string | null,"phone": string | null,"tags": (string)[],"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"marketplace_account_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tenant_id": string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"marketplace_account_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "customers_anonymised_by_fkey"
+      columns: ["anonymised_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "customers_created_by_fkey"
       columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customers_do_not_rent_by_fkey"
+      columns: ["do_not_rent_by"]
 isOneToOne: false
       referencedRelation: "users"
       referencedColumns: ["id"]
@@ -164,11 +176,23 @@ isOneToOne: false
       referencedRelation: "users"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "customers_merged_by_fkey"
+      columns: ["merged_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "customers_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customers_tenant_id_merged_into_id_fkey"
+      columns: ["tenant_id","merged_into_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["tenant_id","id"]
     }
                   ]
                 },"location_closures": {
@@ -1350,6 +1374,18 @@ isOneToOne: false
 "customer_completed_rentals":
 { Args: { "p_customer_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"customer_duplicates":
+{ Args: { "p_customer": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"customer_list":
+{ Args: { "p_filters"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"customer_orders":
+{ Args: { "p_customer_id": string,"p_page"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"customer_view":
+{ Args: { "p_customer_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "delete_price_template":
 { Args: { "p_template_id": string }; Returns: undefined
                            },
@@ -1536,6 +1572,9 @@ isOneToOne: false
                            },
 "save_tax_profile":
 { Args: { "p_profile": Json,"p_tenant_id": string }; Returns: string
+                           },
+"set_customer_flag":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "set_member_role":
 { Args: { "p_membership_id": string,"p_role": Database["platform"]['Enums']["platform_role"] }; Returns: undefined

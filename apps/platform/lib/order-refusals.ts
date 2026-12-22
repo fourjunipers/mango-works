@@ -35,6 +35,11 @@ export const refusalReasons = [
   "too_many_lines",
   "customer_needed",
   "customer_not_found",
+  // Customer profiles (20270101001600): raised by customers_guard, and from
+  // PR 3 by the guards on orders and coupon uses, when a customer was merged
+  // away or deleted since the screen read them
+  "customer_merged",
+  "customer_anonymised",
   "coupon_not_valid",
   "coupon_used_up",
   "coupon_refused",
