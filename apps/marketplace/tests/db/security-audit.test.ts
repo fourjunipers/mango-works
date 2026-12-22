@@ -8,6 +8,8 @@ import {
   seed,
   serviceClient,
   signedInClient,
+  userIdOf,
+  vendorCall,
   type Db,
 } from "./helpers";
 import { KEPT_MAPS_URLS, REFUSED_MAPS_URLS } from "../../lib/maps-url.cases";
@@ -118,9 +120,12 @@ describe("M1: nobody adds a shop member by writing the table", () => {
   });
 
   it("create_shop() still makes its caller the owner", async () => {
-    const client = await signedInClient(newcomer.email);
-    const { data: shopId, error } = await client.rpc("create_shop", {
-      p_name: "Audit Test Rentals",
+    // As the database's owner with the user's claims: the hidden vendor
+    // area's functions are no signed-in user's to execute (helpers.ts,
+    // vendorCall()).
+    const { data: shopId, error } = await vendorCall(newcomer.id, {
+      fn: "create_shop",
+      args: { p_name: "Audit Test Rentals" },
     });
     expect(error).toBeNull();
     madeShops.push(shopId!);
@@ -132,16 +137,16 @@ describe("M1: nobody adds a shop member by writing the table", () => {
   });
 
   it("accept_shop_invite() still adds the invited person as staff", async () => {
-    const { data: token, error: inviteError } = await bsrOwner.rpc(
-      "create_shop_invite",
-      { p_shop_id: seed.bsrShop },
+    const { data: token, error: inviteError } = await vendorCall(
+      await userIdOf(seed.users.bsrOwner),
+      { fn: "create_shop_invite", args: { p_shop_id: seed.bsrShop } },
     );
     expect(inviteError).toBeNull();
     const invited = await createUser("audit-invited");
     madeUsers.push(invited.id);
-    const client = await signedInClient(invited.email);
-    const { data: joined, error } = await client.rpc("accept_shop_invite", {
-      p_token: token!,
+    const { data: joined, error } = await vendorCall(invited.id, {
+      fn: "accept_shop_invite",
+      args: { p_token: token! },
     });
     expect(error).toBeNull();
     expect(joined).toBe(seed.bsrShop);

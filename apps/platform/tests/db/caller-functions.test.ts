@@ -231,9 +231,11 @@ const FUNCTIONS = [
   // platform.users: the md5 is 2a's body (eba78c99dc475388ce1d5a9aa256f294)
   // with that one name changed (users-table.test.ts checks it).
   'platform_private.unit_renewals_set_recorded_by() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body ffedf09d84cf477dcb481e77fcb9b233',
-  'public.accept_shop_invite(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 7cfb5460c531a3bf24f13ecbea351501',
-  'public.create_shop(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body e82dde8a5f7a5dbdcf5bb3b33f007c96',
-  'public.create_shop_invite(uuid) | plpgsql v definer called not-leakproof u 100 0 | text | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 8acaa72f73bd51900fc621b686ffe972',
+  // Security fixes 1 (20270101001300): the hidden vendor area's three here are
+  // the service role's alone; their bodies are 2a's still.
+  'public.accept_shop_invite(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres} | - | body 7cfb5460c531a3bf24f13ecbea351501',
+  'public.create_shop(text) | plpgsql v definer called not-leakproof u 100 0 | uuid | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres} | - | body e82dde8a5f7a5dbdcf5bb3b33f007c96',
+  'public.create_shop_invite(uuid) | plpgsql v definer called not-leakproof u 100 0 | text | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres} | - | body 8acaa72f73bd51900fc621b686ffe972',
   'public.flag_bike_model_edit() | plpgsql v invoker called not-leakproof u 100 0 | trigger | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 503aaa2f459337bf75576f0466b2df70',
   'public.flag_model_child_edit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 6f1d3f563e60c3036a392fb2dfae34e5',
   'public.flag_shop_edit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {=X/postgres,postgres=X/postgres,anon=X/postgres,authenticated=X/postgres,service_role=X/postgres} | - | body 97a315c61ebabcdef4bb6e37dae2e47f',
