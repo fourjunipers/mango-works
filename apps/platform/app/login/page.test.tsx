@@ -1,7 +1,9 @@
 /**
  * The login page after a sign-out that could not be confirmed: the person
- * stays on it and reads the message, even when a cookie that is still there
- * would count as signed in. Any other visit while signed in goes on as before.
+ * stays on it and reads what is true of this device. With no session left,
+ * that they are signed out here; with one, that they may still be signed in,
+ * and a button to sign out again. Any other visit while signed in goes on as
+ * before.
  */
 import { NextRequest } from "next/server";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
@@ -12,6 +14,7 @@ import th from "@/messages/th.json";
 
 const session = vi.hoisted(() => ({
   user: null as null | { id: string; email: string },
+  read: null as null | (() => Promise<unknown>),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -29,7 +32,9 @@ vi.mock("next-intl/server", () => ({
       namespace: namespace as never,
     }),
 }));
-vi.mock("@/lib/session", () => ({ getUser: async () => session.user }));
+vi.mock("@/lib/session", () => ({
+  getUser: async () => (session.read ? session.read() : session.user),
+}));
 vi.mock("@/lib/auth/providers", () => ({ enabledProviders: () => [] }));
 vi.mock("@mango/db/auth/browser", () => ({}));
 vi.mock("@mango/db/auth/proxy", async () => {
@@ -61,25 +66,53 @@ const MESSAGE =
 
 beforeEach(() => {
   session.user = null;
+  session.read = null;
 });
 
+const STILL =
+  "You may still be signed in on this device. Please sign out again.";
+const passedOn = async () =>
+  (
+    await proxy(new NextRequest("https://site.test/login?error=signout"))
+  ).headers.get("location");
+
 describe("/login?error=signout", () => {
-  it.each([
-    ["no session left", null],
-    [
-      "a cookie that still counts as signed in",
-      { id: "u1", email: "a@b.test" },
-    ],
-  ])("%s: the message, and no way back in", async (_, user) => {
-    session.user = user;
-    const passed = await proxy(
-      new NextRequest("https://site.test/login?error=signout"),
-    );
-    expect(passed.headers.get("location")).toBeNull();
+  it("no session left: signed out here, with the form to sign in", async () => {
+    expect(await passedOn()).toBeNull();
     const html = await page({ error: "signout", next: "/bsr/orders" });
     expect(html).toContain(MESSAGE);
     expect(html).toContain('role="alert"');
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain(STILL);
+    expect(html).not.toContain("/auth/signout");
   });
+
+  it.each([
+    ["still a session", async () => ({ id: "u1", email: "a@b.test" })],
+    [
+      "the session can't be read",
+      async () => {
+        throw new Error("no answer");
+      },
+    ],
+  ])(
+    "%s: says so, with a button to sign out again and no way on to the shop",
+    async (_, read) => {
+      session.user = { id: "u1", email: "a@b.test" };
+      session.read = read;
+      expect(await passedOn()).toBeNull();
+      const html = await page({ error: "signout", next: "/bsr/orders" });
+      expect(html).toContain(STILL);
+      expect(html).toContain('role="alert"');
+      expect(html).toMatch(
+        /<form action="\/auth\/signout" method="post"[^>]*><button[^>]*type="submit"/,
+      );
+      expect(html).toContain("Sign out</button>");
+      expect(html).not.toContain(MESSAGE);
+      expect(html).not.toContain('type="password"');
+      expect(html).not.toContain("/bsr/orders");
+    },
+  );
 });
 
 describe("as before", () => {
@@ -100,10 +133,13 @@ describe("as before", () => {
   });
 });
 
-it("the message is in both languages", () => {
-  const of = (m: { Login: object }) =>
-    (m.Login as Record<string, string>).errorSignout;
-  expect(of(en)).toBeTruthy();
-  expect(of(th)).toBeTruthy();
-  expect(of(th)).not.toBe(of(en));
-});
+it.each(["errorSignout", "stillSignedIn"])(
+  "the message (%s) is in both languages",
+  (key) => {
+    const of = (m: { Login: object }) =>
+      (m.Login as Record<string, string>)[key];
+    expect(of(en)).toBeTruthy();
+    expect(of(th)).toBeTruthy();
+    expect(of(th)).not.toBe(of(en));
+  },
+);
