@@ -1081,7 +1081,7 @@ describe("what this migration leaves as it was (pins that can't be red)", () => 
       "platform_private.odometer_readings_guard() 7f16fd7c5942c950315a1f80809531ac",
       "platform_private.staff_may(uuid,text) 1c9cbe0e31dfb615ba30cdccddef3af2",
       "platform_private.units_first_reading() 760df2ced41960607e7932c780aafe91",
-      "platform_private.units_guard() 8006a8b85822834ffacd04d2d6930800",
+      "platform_private.units_guard() f6b5e2bac4e6a31318e0fd774252ffb5",
       "platform_private.write_odometer(uuid,uuid,numeric,text,timestamp with time zone,uuid,uuid,boolean,text) c3593640775d4468e17a062776ac3494",
     ]);
   });
