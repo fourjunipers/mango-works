@@ -34,7 +34,8 @@
 -- A phone is read by the search and the duplicate hint with save_customer()'s
 -- own two rules: a leading 00 is the international prefix, and a bracketed
 -- zero after a country code ("+66 (0)81 ...") is dropped. Known limit: a
--- stored number with an extension is not found by its international form.
+-- stored number with an extension is not found by its international form;
+-- the hint doesn't find it by its local form either, the list does.
 
 -- 1. lock_timeout and the locks ---------------------------------------------------------------
 do $$
@@ -642,7 +643,7 @@ grant execute on function platform.set_customer_flag(uuid, jsonb) to authenticat
 --                the email or the LINE id contains it (any case; %, _ and \
 --                are themselves), or when it is a phone and matches as one:
 --                it is a phone only if it holds nothing but digits, spaces
---                and + - . ( ). Its digits are tried as typed, and as
+--                (any save_customer() names) and + - . ( ). Its digits are tried as typed, and as
 --                save_customer() reads them: without a bracketed zero
 --                after a country code, then without a leading 00, or else
 --                without a leading 0; a form is used only if 3 digits or
@@ -668,7 +669,8 @@ security definer
 set search_path = ''
 as $function$
 declare
-  -- The spaces save_customer() names, for its rule on a bracketed zero.
+  -- The spaces save_customer() names: what a phone may hold, and its rule on
+  -- a bracketed zero.
   c_spaces constant text := E'\u0009-\u000d\u001c-\u001f\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
   v_filters jsonb := coalesce(p_filters, '{}'::jsonb);
   v_key text;
@@ -751,7 +753,7 @@ begin
   v_q := nullif(btrim(v_filters ->> 'q'), '');
   if v_q is not null then
     v_like := '%' || replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
-    if v_q ~ '^[0-9 +().-]+$' then
+    if v_q ~ ('^[0-9+().' || c_spaces || '-]+$') then
       v_typed := platform_private.phone_digits(v_q);
       if length(v_typed) >= 3 then
         v_form_typed := v_typed;

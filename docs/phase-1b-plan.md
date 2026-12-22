@@ -567,13 +567,13 @@ Order: 1 before 2 (the read needs the odometer) and 3 (a job writes a reading); 
 | 13 | "About N days" estimates removed from the Service section, the bike card and the due list; the average appears only in the Odometer log | §2.2, §3.1, §4 |
 | 14 | Default recipients staff, mechanics, owners; managers off | §2.1, §3.3, §4.5 |
 
-## 11. Customer profiles: notes for the PRs after PR 1
+## 12. Customer profiles: notes for the PRs after PR 1
 
 Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review of 22 Dec 2026. Fleet care does not depend on any of it.
 
 **The customer screens PR**
 
-- `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit and a canceled order with a credit. Then bring the limit back to 1,500 ms or lower. Not `order_balances()`: it reads the whole shop.
+- `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit, a canceled order with a credit and an order in a second currency. Then bring the limit back to 1,500 ms or lower. CI's own speed varies by about 40% from run to run, so the limit that comes back needs that much room above the figure CI measures. Not `order_balances()`: it reads the whole shop.
 
 **The merge and anonymise PR**
 
@@ -582,3 +582,4 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 - **The flag's reason** (with "Do not rent" itself, its time and who set it) is cleared in the same update that sets `anonymised_at`: the guard refuses a second one.
 - **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Today only the form that names one is stopped, by `save_customer()` and `set_customer_flag()`.
 - **`marketplace_account_id` moves in the emptying update.** It is unique in a shop (`customers_marketplace_account_key`), so the merged row gives it up in the one update that empties it, and only then can the kept row take it; the guard refuses a later update of the merged row.
+- **The target of a merge can't be deleted.** The key on `merged_into_id` (`customers_tenant_id_merged_into_id_fkey`) refuses the delete of a customer another one was merged into.
