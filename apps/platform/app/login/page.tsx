@@ -59,18 +59,18 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <SignOutButton label={tNav("signOut")} />
         </div>
       ) : (
-      <LoginForm
-        providers={enabledProviders()}
-        next={next}
-        error={
-          error === "signin" ||
-          error === "link" ||
-          error === "email-change" ||
-          error === "signout"
-            ? error
-            : null
-        }
-      />
+        <LoginForm
+          providers={enabledProviders()}
+          next={next}
+          error={
+            error === "signin" ||
+            error === "link" ||
+            error === "email-change" ||
+            error === "signout"
+              ? error
+              : null
+          }
+        />
       )}
     </main>
   );
