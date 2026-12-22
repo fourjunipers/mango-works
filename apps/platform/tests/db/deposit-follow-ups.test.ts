@@ -37,6 +37,7 @@ import {
 } from "./order-edits";
 import {
   answer,
+  between,
   archiveOrder,
   cancel,
   customer,
@@ -82,8 +83,8 @@ async function book(
 ): Promise<Made> {
   const bike = await vehicle(shop, deposits.length);
   const who = await customer(shop);
-  const start = minutes(from);
-  const end = minutes(to);
+  // One reading of the clock: the page counts the rental's days.
+  const { start, end } = between(from, to);
   const lines: Record<string, unknown>[] = deposits.map((deposit, rental) => ({
     rental,
     kind: "period",
