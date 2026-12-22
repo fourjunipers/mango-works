@@ -21,6 +21,7 @@ import {
   readDuplicates,
 } from "@/lib/customers-data";
 import { getMemberNames } from "@/lib/fleet-data";
+import { cn } from "@/lib/utils";
 
 // The person's name is not put in the page's title: titles are kept in the
 // browser's history.
@@ -93,7 +94,7 @@ export default async function CustomerPage({
         </div>
         <Link
           href={`/${slug}/customers/${customer.id}/edit`}
-          className={buttonVariants({ variant: "outline", className: "h-11 px-4" })}
+          className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}
         >
           {t("profile.edit")}
         </Link>
