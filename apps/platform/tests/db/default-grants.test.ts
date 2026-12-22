@@ -1617,3 +1617,28 @@ describe("cash close 1: the tables and cash paid out (20270101001500)", () => {
     ]);
   });
 });
+
+describe("cash close 2: the close (20270101001700)", () => {
+  it("cash_close_preview(), close_cash() and reopen_cash_close() are members' only; each runs as its owner with its search path pinned; the preview is stable (it can write nothing), the two that write have the 6-second lock timeout", () => {
+    expect(
+      lines(`
+        select p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'platform'
+          and p.proname in ('cash_close_preview', 'close_cash', 'reopen_cash_close')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'cash_close_preview false true false false | true s search_path=""',
+      'close_cash false true false false | true v search_path="",lock_timeout=6s',
+      'reopen_cash_close false true false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+});

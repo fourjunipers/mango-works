@@ -7,6 +7,10 @@
  * rows, not the shop's whole history: the counted filter and the `since`
  * bound are applied before an order's location is looked up.
  *
+ * Cash close 2: the preview itself (cash_close_preview()), on that same
+ * shop, with 10,000 transfer payments beside the cash: under 250 ms. It
+ * runs on a fixed day (cash-clock.ts), 14 March 2035, the day of the 50.
+ *
  * Its own shop: 10,000 orders with 20,000 cash payments, written by hand as
  * the database's owner, dated on fixed days in March 2035 (ahead of when they
  * are written for as long as this runs, so each row's entered_at is its own
@@ -15,6 +19,7 @@
  * not raise it; a miss is reported with the figures.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { onFixedDay } from "./cash-clock";
 import {
   createTenant,
   deleteTenant,
@@ -65,10 +70,10 @@ beforeAll(async () => {
       cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
       expected_cash, counted_cash, difference, closed_by, at, idempotency_key)
     values (
-      '${shop.id}', '${shop.locationId}', '2035-03-31', 'Asia/Bangkok', '${shop.currency}', 0,
+      '${shop.id}', '${shop.locationId}', '2035-03-01', 'Asia/Bangkok', '${shop.currency}', 0,
       ${(PAYMENTS - UNCOUNTED) * 10000}, 0, 0, 0, 0,
       ${(PAYMENTS - UNCOUNTED) * 10000}, ${(PAYMENTS - UNCOUNTED) * 10000}, 0,
-      '${shop.members.owner.id}', '2035-03-31T13:00:00Z', gen_random_uuid());
+      '${shop.members.owner.id}', '2035-03-01T13:00:00Z', gen_random_uuid());
     insert into platform.cash_close_items (
       tenant_id, close_id, payment_id, business_date, bucket, amount, late)
     select '${shop.id}', c.id, p.id, '2035-03-01', 'cash_in', p.amount, false
@@ -138,5 +143,51 @@ describe("cash_moves() on a shop with 20,000 cash payments over 10,000 orders, a
     expect(recent.rows).toBe(UNCOUNTED);
     expect(all.rows).toBe(PAYMENTS);
     expect(uncounted.median).toBeLessThan(LIMIT_MS);
+  });
+});
+
+describe("cash_close_preview() on that shop, with 10,000 transfers beside the cash", () => {
+  const PREVIEW_LIMIT_MS = 250;
+
+  it(`the 50 uncounted rows, one earlier close and the day's transfers, in under ${PREVIEW_LIMIT_MS} ms`, async () => {
+    // Dated over the same days, so most are not today's.
+    sqlValue(`
+      insert into platform.payments (
+        tenant_id, order_id, kind, method, amount, currency, source, received_at)
+      select '${shop.id}', o.id, 'payment', 'transfer', 100, '${shop.currency}', 'system',
+        timestamptz '2035-03-01T00:00:00Z' + make_interval(mins => (2 * (o.number - 2000000000))::int)
+      from platform.orders o where o.tenant_id = '${shop.id}';
+      analyze platform.payments;`);
+    // The last cash row is 20,001 minutes after 1 March 00:00 UTC.
+    await onFixedDay(shop, "2035-03-14T23:00:00+07:00", async (day) => {
+      await day.run(
+        `do $$ begin perform set_config('request.jwt.claims', '{"sub":"${shop.members.staff.id}","role":"authenticated"}', true); end $$;`,
+      );
+      const once = async () => {
+        const [rows, takings, ms] = (
+          await day.run(`
+            select jsonb_array_length(b.p -> 'rows') || ' ' || (b.p -> 'other_takings' -> 0 ->> 'received')
+              || ' ' || round(extract(epoch from (clock_timestamp() - a.t0)) * 1000, 1)
+            from (select clock_timestamp() as t0 offset 0) a,
+              lateral (
+                select platform.cash_close_preview('${shop.id}', '${shop.locationId}') as p
+                where a.t0 is not null offset 0
+              ) b;`)
+        )
+          .split(" ")
+          .map(Number);
+        return { rows, takings, ms };
+      };
+      await once();
+      const runs = [];
+      for (let i = 0; i < RUNS; i++) runs.push(await once());
+      const ms = runs.map((r) => r.ms).sort((x, y) => x - y);
+      console.log(
+        `cash_close_preview speed: ${ms[Math.floor(RUNS / 2)]} ms ${JSON.stringify(ms)}`,
+      );
+      expect(runs[0].rows).toBe(UNCOUNTED);
+      expect(runs[0].takings).toBeGreaterThan(0);
+      expect(ms[Math.floor(RUNS / 2)]).toBeLessThan(PREVIEW_LIMIT_MS);
+    });
   });
 });
