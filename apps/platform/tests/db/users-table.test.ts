@@ -279,6 +279,11 @@ describe("the feeders keep platform.users equal to auth.users", () => {
 /** Every foreign key from public, platform and platform_private to platform.users or auth.*. */
 const USER_KEYS = [
   "platform.audit_events.actor no action",
+  "platform.cash_closes.closed_by no action",
+  "platform.cash_closes.reopened_by no action",
+  "platform.cash_expenses.paid_by no action",
+  "platform.cash_expenses.recorded_by no action",
+  "platform.cash_expenses.voided_by no action",
   "platform.customers.created_by no action",
   "platform.customers.marketplace_account_id no action",
   "platform.maintenance_jobs.created_by no action",
