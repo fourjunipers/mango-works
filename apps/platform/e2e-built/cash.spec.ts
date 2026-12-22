@@ -1,0 +1,339 @@
+// The Cash page and the daily close in a browser (SPEC › Daily close;
+// docs/phase-1b-plan.md §11, §12), at 375 and 1280 px, on the app built with
+// the switch on against the local new stack. Every test has a shop of its
+// own (cash-shop.ts), so none meets another's drawer. The arithmetic of
+// every example is in tests/db/cash-screens.test.ts; here a person does it.
+import { expect as baseExpect, test, type Page } from "@playwright/test";
+import {
+  CashShop,
+  makePeople,
+  removePeople,
+  thb,
+  type People,
+} from "./cash-shop";
+
+const expect = baseExpect.configure({ timeout: 15_000 });
+
+let people: People | undefined;
+let shop: CashShop;
+test.beforeAll(async ({ browser }, { project }) => {
+  people = await makePeople(browser, project.use.baseURL!);
+});
+test.afterAll(async () => {
+  await removePeople(people);
+});
+test.beforeEach(async () => {
+  shop = await CashShop.make(people!);
+});
+test.afterEach(async () => {
+  await shop?.remove();
+});
+
+const box = (page: Page, name: string | RegExp) =>
+  page.getByRole("textbox", { name });
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const drawer = (page: Page) => page.getByTestId("drawer-now");
+const main = (page: Page) => page.getByRole("main");
+
+async function fits(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+    "nothing runs off the side",
+  ).toBeLessThanOrEqual(0);
+}
+async function cash(page: Page) {
+  await page.goto(`/${shop.slug}/cash`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Cash drawer" }),
+  ).toBeVisible();
+}
+async function startClose(page: Page) {
+  await page.getByRole("link", { name: "Close the day" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^Close / }),
+  ).toBeVisible();
+}
+async function collect(page: Page, baht: string, by?: string) {
+  await button(page, "Collect cash").click();
+  await box(page, "Amount").fill(baht);
+  if (by)
+    await page.getByLabel("Who took the cash").selectOption({ label: by });
+}
+
+for (const width of [375, 1280])
+  test.describe(`${width} px`, () => {
+    test("the first close ever: the float is typed, the transfer is not in the drawer", async ({
+      browser,
+    }) => {
+      const first = await shop.paid(900);
+      await shop.paid(1500);
+      await shop.paid(2000, "transfer");
+      await shop.refunded(first, 300);
+      const { page, errors } = await shop.open(browser, "staff", width);
+      await cash(page);
+      await expect(main(page)).toContainText(
+        "Not known before the first close",
+      );
+      await expect(main(page)).toContainText("Transfer");
+      await fits(page);
+      await startClose(page);
+      // Nothing typed: the first empty box is asked for, and has the focus.
+      await button(page, "Close the day").click();
+      await expect(box(page, "Opening float")).toBeFocused();
+      await box(page, "Opening float").fill("3000");
+      await expect(main(page)).toContainText(/Expected in the drawer\s*฿5,100/);
+      await box(page, "Cash counted in the drawer").fill("5100");
+      await expect(page.getByTestId("difference")).toHaveText("No difference");
+      await fits(page);
+      await button(page, "Close the day").click();
+      await expect(page).toHaveURL(/\/cash\/closes\/[0-9a-f-]{36}$/);
+      await expect(page.getByTestId("close-difference")).toHaveText(
+        "No difference",
+      );
+      await expect(main(page)).toContainText(/Cash refunds.*−฿300/);
+      await fits(page);
+      expect(errors).toEqual([]);
+      expect(
+        await shop.one(
+          "select expected_cash::int v from platform.cash_closes where tenant_id = $1",
+        ),
+      ).toBe(thb(5100));
+    });
+
+    test("a difference needs a note, and is said in words", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(7200);
+      const paid = await shop.paid(1200);
+      await shop.refunded(paid, 400);
+      const { page, errors } = await shop.open(browser, "staff", width);
+      await cash(page);
+      await button(page, "Cash paid out").click();
+      await box(page, "Amount").fill("250");
+      await page.getByText("Fuel", { exact: true }).click();
+      await box(page, "What was bought or paid").fill("Van fuel");
+      await button(page, "Record").click();
+      await expect(page.getByTestId("cash-notice")).toHaveText("Recorded.");
+      await expect(drawer(page)).toHaveText("฿7,750");
+      await startClose(page);
+      await box(page, "Cash counted in the drawer").fill("7730");
+      await expect(page.getByTestId("difference")).toHaveText("฿20 short");
+      await button(page, "Close the day").click();
+      await expect(main(page)).toContainText("A note is needed.");
+      await expect(box(page, /^Note/)).toBeFocused();
+      // Cash comes in while Nok is counting: nothing typed is lost.
+      await shop.paid(50);
+      await box(page, /^Note/).fill("Wrong change given");
+      await button(page, "Close the day").click();
+      const moved = page.getByTestId("figures-changed");
+      await expect(moved).toContainText(/Cash received\s*฿1,200\s*฿1,250/);
+      await expect(box(page, "Cash counted in the drawer")).toHaveValue("7730");
+      await expect(page.getByTestId("difference")).toHaveText("฿70 short");
+      await fits(page);
+      await box(page, "Cash counted in the drawer").fill("7780");
+      await button(page, "Close the day").click();
+      await expect(page.getByTestId("close-difference")).toHaveText(
+        "฿20 short",
+      );
+      await expect(main(page)).toContainText("Wrong change given");
+      await expect(main(page)).toContainText(/Expected in the drawer\s*฿7,800/);
+      await page.getByRole("link", { name: "Past closes" }).click();
+      await expect(main(page).getByRole("listitem")).toHaveCount(2);
+      await fits(page);
+      expect(errors).toEqual([]);
+    });
+
+    test("collect and close: 2,000 + 9,000 − 8,000 + 4,000 = 7,000", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(2000);
+      await shop.paid(9000);
+      const { page, errors } = await shop.open(browser, "staff", width);
+      await cash(page);
+      await expect(drawer(page)).toHaveText("฿11,000");
+      await collect(page, "11001");
+      await expect(page.getByRole("dialog")).toContainText(
+        "More than the ฿11,000 expected in the drawer.",
+      );
+      await box(page, "Amount").fill("8000");
+      await button(page, "Record").click();
+      await expect(page.getByRole("dialog")).toContainText(
+        "Choose who took it.",
+      );
+      await page
+        .getByLabel("Who took the cash")
+        .selectOption({ label: "Mark" });
+      await fits(page);
+      await button(page, "Record").click();
+      await expect(drawer(page)).toHaveText("฿3,000");
+      await shop.paid(4000);
+      await button(page, "Refresh").click();
+      await expect(drawer(page)).toHaveText("฿7,000");
+      await page.getByText("Cash collected", { exact: false }).first().click();
+      await expect(main(page)).toContainText("Taken by Mark");
+      await startClose(page);
+      await expect(main(page)).toContainText(/Expected in the drawer\s*฿7,000/);
+      await box(page, "Cash counted in the drawer").fill("7000");
+      await box(page, "Taken out now (optional)").fill("5000");
+      await expect(main(page)).toContainText(
+        "฿8,000 of collected cash is already recorded.",
+      );
+      await expect(main(page)).toContainText(/Left as the next float\s*฿2,000/);
+      await button(page, "Not the same money: close the day").click();
+      await expect(page.getByTestId("close-difference")).toHaveText(
+        "No difference",
+      );
+      // After the close: is it the 5,000 again? Staff ask the owner.
+      await cash(page);
+      await expect(drawer(page)).toHaveText("฿2,000");
+      await collect(page, "500", "Mark");
+      await expect(page.getByRole("dialog")).toContainText(
+        "Was it already entered as taken out at closing?",
+      );
+      await expect(page.getByRole("dialog")).toContainText(
+        "Ask the owner or a manager to reopen today's close.",
+      );
+      await button(page, "Not entered yet: record it").click();
+      await expect(drawer(page)).toHaveText("฿1,500");
+      expect(errors).toEqual([]);
+    });
+
+    test("paid out and voided; a second tap after no answer finds it voided", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(2000);
+      const { page } = await shop.open(browser, "owner", width);
+      await cash(page);
+      // The answer to the first tap is lost on the way back.
+      let lost = false;
+      await page.route(`**/${shop.slug}/cash*`, async (route) => {
+        if (route.request().method() === "POST" && !lost) {
+          lost = true;
+          await route.fetch();
+          return route.abort();
+        }
+        return route.continue();
+      });
+      await collect(page, "500");
+      await button(page, "Record").click();
+      await expect(page.getByRole("dialog")).toContainText(
+        "No answer came back",
+      );
+      await expect(box(page, "Amount")).toHaveValue("500");
+      expect(
+        await shop.one(
+          "select count(*)::int v from platform.cash_collections where tenant_id = $1",
+        ),
+      ).toBe(1);
+      // Meanwhile someone else voids it.
+      const other = await shop.open(browser, "manager", width);
+      await cash(other.page);
+      await expect(drawer(other.page)).toHaveText("฿1,500");
+      await other.page
+        .getByText("Cash collected", { exact: false })
+        .first()
+        .click();
+      await button(other.page, "Void").click();
+      await button(other.page, "Void it").click();
+      await expect(other.page.getByRole("dialog")).toContainText(
+        "Fill this in.",
+      );
+      await box(other.page, "Why is it voided?").fill("Put back");
+      await button(other.page, "Void it").click();
+      await expect(other.page.getByTestId("cash-notice")).toHaveText("Voided.");
+      await expect(drawer(other.page)).toHaveText("฿2,000");
+
+      await button(page, "Record").click();
+      await expect(page.getByTestId("cash-notice")).toContainText(
+        /Already recorded at \d\d:\d\d, and voided since/,
+      );
+      await expect(main(page)).toContainText("Voided today");
+      await expect(main(page)).toContainText(/by Ploy: Put back/);
+      await expect(drawer(page)).toHaveText("฿2,000");
+      expect(
+        await shop.one(
+          "select count(*)::int v from platform.cash_collections where tenant_id = $1",
+        ),
+      ).toBe(1);
+      await fits(page);
+    });
+
+    test("reopen and close again: what was taken out is counted once", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(7750);
+      const { page, errors } = await shop.open(browser, "owner", width);
+      await page.goto(`/${shop.slug}/cash/close?place=${shop.place}`);
+      await box(page, "Cash counted in the drawer").fill("7730");
+      await box(page, /^Note/).fill("Wrong change given");
+      await box(page, "Taken out now (optional)").fill("6000");
+      await button(page, "Close the day").click();
+      await expect(page.getByTestId("close-difference")).toHaveText(
+        "฿20 short",
+      );
+      await shop.paid(300);
+      await cash(page);
+      await expect(main(page)).toContainText(
+        /Closed \d\d:\d\d by Mark: ฿20 short/,
+      );
+      await expect(drawer(page)).toHaveText("฿2,030");
+      await button(page, "Reopen today's close").click();
+      await box(page, "Why is it reopened?").fill("Late cash");
+      await button(page, "Reopen").click();
+      await expect(page.getByTestId("cash-notice")).toContainText("Reopened.");
+      await expect(drawer(page)).toHaveText("฿2,050");
+      await startClose(page);
+      await expect(box(page, "Already taken out")).toHaveValue("6000");
+      await box(page, "Already taken out").fill("6001");
+      await expect(main(page)).toContainText("Not more than the ฿6,000");
+      await box(page, "Already taken out").fill("6000");
+      await box(page, "Cash counted in the drawer").fill("2030");
+      await expect(page.getByTestId("difference")).toHaveText("฿20 short");
+      await box(page, /^Note/).fill("Wrong change given");
+      await fits(page);
+      await button(page, "Close the day").click();
+      await expect(main(page)).toContainText(/Counted\s*฿8,030/);
+      await expect(main(page)).toContainText(/Left as the next float\s*฿2,030/);
+      await page.getByRole("link", { name: "Past closes" }).click();
+      await expect(main(page)).toContainText(
+        /Reopened \d\d:\d\d by Mark: Late cash/,
+      );
+      expect(errors).toEqual([]);
+    });
+
+    test("each role: owner, manager and staff have a way in, a mechanic and a driver none", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(2000);
+      for (const role of ["owner", "manager", "staff"] as const) {
+        const { page, errors } = await shop.open(browser, role, width);
+        await page.goto(`/${shop.slug}/dashboard`);
+        const card = page.getByTestId("cash-card");
+        await expect(card).toContainText("฿2,000");
+        await expect(card).toContainText("Not closed yet today");
+        await card.getByRole("link").click();
+        await expect(drawer(page)).toHaveText("฿2,000");
+        for (const name of ["Cash paid out", "Collect cash"])
+          await expect(button(page, name)).toBeVisible();
+        expect(errors, role).toEqual([]);
+        await page.context().close();
+      }
+      for (const role of ["mechanic", "driver"] as const) {
+        const { page } = await shop.open(browser, role, width);
+        await page.goto(`/${shop.slug}/dashboard`);
+        await expect(
+          page.getByRole("heading", { level: 1, name: "What's coming up" }),
+        ).toBeVisible();
+        await expect(page.getByTestId("cash-card")).toHaveCount(0);
+        await expect(page.locator('a[href*="/cash"]')).toHaveCount(0);
+        for (const path of ["cash", "cash/close", "cash/closes"]) {
+          await page.goto(`/${shop.slug}/${path}`);
+          await expect(page).toHaveURL(/\/(dashboard|maintenance)$/);
+        }
+        await page.context().close();
+      }
+    });
+  });
