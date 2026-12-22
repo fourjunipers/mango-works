@@ -358,6 +358,16 @@ describe("set_last_done: each refusal, alone", () => {
     expect(history(otherUnit)).toEqual([]);
   });
 
+  it("removing an entry of a vehicle that does not exist, or another shop's, is unit_not_found too, never removed: false", async () => {
+    for (const unit of [NO_SUCH, otherUnit]) {
+      await refused(
+        set({ unit, on: null, km: null }),
+        "unit_not_found",
+        "P0001",
+      );
+    }
+  });
+
   it("a gear unit: not_a_vehicle (22023)", async () => {
     await refused(set({ unit: gear.unitIds[0]! }), "not_a_vehicle", "22023");
   });
@@ -1021,6 +1031,36 @@ describe("save_service_schedule: each refusal, alone", () => {
       saveSchedule(service, shop.id, {
         unit_id: gear.unitIds[0],
         tasks: one({}).tasks,
+      }),
+      "not_a_vehicle",
+      "22023",
+    );
+  });
+
+  it("the target is judged before the tasks: a missing product, a missing vehicle and gear are each named even when a task does not exist either", async () => {
+    const tasksGone = [{ task_id: NO_SUCH, ...OIL }];
+    await refused(
+      saveSchedule(service, shop.id, { product_id: NO_SUCH, tasks: tasksGone }),
+      "product_not_found",
+      "P0001",
+    );
+    await refused(
+      saveSchedule(service, shop.id, { unit_id: NO_SUCH, tasks: tasksGone }),
+      "unit_not_found",
+      "P0001",
+    );
+    await refused(
+      saveSchedule(service, shop.id, {
+        product_id: gear.productId,
+        tasks: tasksGone,
+      }),
+      "not_a_vehicle",
+      "22023",
+    );
+    await refused(
+      saveSchedule(service, shop.id, {
+        unit_id: gear.unitIds[0],
+        tasks: tasksGone,
       }),
       "not_a_vehicle",
       "22023",
