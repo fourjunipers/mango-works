@@ -20,12 +20,14 @@ const providerLabels = {
 
 const errorMessages: Record<
   string,
-  "errorSignin" | "errorLink" | "errorEmailChange"
+  "errorSignin" | "errorLink" | "errorEmailChange" | "errorSignout"
 > = {
   signin: "errorSignin",
   link: "errorLink",
   // A refused email-change link (Neon step 4.7, rule 1).
   "email-change": "errorEmailChange",
+  // Signed out here, but the provider's side could not be confirmed.
+  signout: "errorSignout",
 };
 
 export function LoginForm({ providers }: { providers: OAuthProvider[] }) {

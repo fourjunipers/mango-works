@@ -79,6 +79,13 @@ const REVIEWED: Record<string, string> = {
   "platform.move_unit": `${ROOT}: one unit per transaction, the marker (stage 1).`,
   "platform_private.write_odometer":
     "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, later pick_up and return_rental). Root CLAUDE.md, the odometer.",
+  // ---- Fleet care 4 (20270101001200): rows only, no advisory lock.
+  "platform.set_last_done":
+    "The entry's one history job's row for no key update, then its writes; a first entry is an insert (its key takes the vehicle's row for key share), which waits at the unique index and is tried once more. Holds nothing else. Root CLAUDE.md, the care writers.",
+  "platform.save_service_task":
+    "The shop's task rows for no key update, all of them, in id order, then its writes. Root CLAUDE.md, the care writers.",
+  "platform.save_service_schedule":
+    "The product's or the vehicle's row for key share, then that target's schedule rows for no key update in task-id order. Root CLAUDE.md, the care writers.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
   "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement, only after the unit is found in the block's own shop; a unit that is not there is refused with no lock (security fixes 1).`,
   "platform_private.units_busy_on_delete":

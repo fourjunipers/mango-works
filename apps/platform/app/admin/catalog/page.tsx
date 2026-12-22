@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { PageHeader } from "@/components/page";
@@ -7,10 +6,9 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { suggestCatalog } from "@/lib/catalog-match";
 import { catalogName, getCatalog, type CatalogEntry } from "@/lib/fleet-data";
 import { getCatalogRequests } from "@/lib/admin-catalog-data";
-import { getUser } from "@/lib/session";
+import { requirePlatformAdmin } from "@/lib/platform-admin";
 import { createClient } from "@mango/db/platform-server";
 import { ReviewForm } from "./review-form";
-import { atMostOne } from "@mango/db/rows";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Admin");
@@ -26,14 +24,8 @@ export default async function AdminCatalogPage({
   searchParams,
 }: PageProps<"/admin/catalog">) {
   const kept = Number((await searchParams).kept) || 0;
-  const user = await getUser();
-  if (!user) redirect("/login?next=%2Fadmin%2Fcatalog");
+  await requirePlatformAdmin("/admin/catalog");
   const supabase = await createClient();
-  // RLS shows a user only their own row, so any row means "admin".
-  const { data: admin } = await atMostOne(
-    supabase.from("platform_admins").select("user_id"),
-  );
-  if (!admin) notFound();
 
   const [t, tFleet, tNav, requests] = await Promise.all([
     getTranslations("Admin"),

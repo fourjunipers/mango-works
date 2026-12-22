@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { parseYear } from "@/lib/number-input";
+import { requirePlatformAdmin } from "@/lib/platform-admin";
 import { createClient } from "@mango/db/platform-server";
 
 export type ReviewState = { failed?: boolean };
@@ -18,13 +19,15 @@ const year = (value: FormDataEntryValue | null) => {
 // shop keeps its own model, unlisted.
 
 /**
- * Approves or rejects a catalog request. The database function is the guard:
- * it refuses anyone who isn't in platform.platform_admins.
+ * Approves or rejects a catalog request, for platform admins only: checked
+ * here first (an action is a POST anyone can send), and again by the database
+ * function, which refuses anyone who isn't in platform.platform_admins.
  */
 export async function reviewRequest(
   _prev: ReviewState,
   formData: FormData,
 ): Promise<ReviewState> {
+  await requirePlatformAdmin("/admin/catalog");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("review_catalog_request", {
     p_catalog_id: String(formData.get("id") ?? ""),

@@ -239,7 +239,7 @@ describe("completeEmailLink", () => {
 
 describe("signOut", () => {
   it("signs out through Auth", async () => {
-    await signOut();
+    await expect(signOut()).resolves.toEqual({ ok: true });
     expect(auth.signOut).toHaveBeenCalledExactlyOnceWith();
   });
 });
