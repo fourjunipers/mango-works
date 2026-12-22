@@ -51,7 +51,7 @@ const recordSql = (expense: Record<string, unknown>, marker = "") =>
 const answers = (out: string) =>
   out
     .split("\n")
-    .filter((line) => line.startsWith('{"'))
+    .filter((line) => line.startsWith("{") && line.includes('"ok":'))
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 
 const rowsWithKey = (key: string) =>

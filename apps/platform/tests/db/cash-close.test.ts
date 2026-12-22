@@ -209,7 +209,11 @@ function insertClose(
   };
   const columns = Object.keys(row);
   const literal = (v: string | number | null) =>
-    v === null ? "null" : typeof v === "number" ? String(v) : `'${v}'`;
+    v === null
+      ? "null"
+      : typeof v === "number"
+        ? String(v)
+        : `'${v.replaceAll("'", "''")}'`;
   const { failed } = sql(
     `insert into platform.cash_closes (${columns.join(", ")})
      values (${columns.map((c) => literal(row[c])).join(", ")});`,
@@ -1202,7 +1206,11 @@ describe("what the close tables refuse by themselves", () => {
       }).failed,
     ).toBe("");
     const refused: [Record<string, number | string | null>, string][] = [
-      [{ ...e7, expected_cash: thb(7751) }, "cash_closes_expected_check"],
+      // Expected one baht out, the difference kept true to it.
+      [
+        { ...e7, expected_cash: thb(7751), difference: -thb(21) },
+        "cash_closes_expected_check",
+      ],
       // Deposits netted into expected the wrong way round.
       [
         {
@@ -1218,7 +1226,9 @@ describe("what the close tables refuse by themselves", () => {
       [{ ...e7, difference: thb(20) }, "cash_closes_difference_check"],
       [{ ...e7, note: null }, "cash_closes_note_needed"],
       [{ ...e7, cash_refunds: -1 }, "cash_closes_cash_refunds_check"],
-      [{ ...e7, counted_cash: -1 }, "cash_closes_counted_cash_check"],
+      // A count below 0 is named by the cash-taken-out check first (taken
+      // out is at least 0 and never more than the count).
+      [{ ...e7, counted_cash: -1 }, "cash_closes_cash_removed_check"],
     ];
     for (const [values, constraint] of refused) {
       expect(
@@ -1322,7 +1332,9 @@ describe("what the close tables refuse by themselves", () => {
         { payment_id: paid.payment_id, expense_id: expense, bucket: "cash_in", amount: 1 },
         "cash_close_items_one_source",
       ],
-      [{ bucket: "cash_in", amount: 1 }, "cash_close_items_one_source"],
+      // Neither: the bucket's own check names it first (a bucket needs its
+      // source), so one_source is pinned by the case above.
+      [{ bucket: "cash_in", amount: 1 }, "cash_close_items_bucket_source"],
       [
         { payment_id: paid.payment_id, bucket: "cash_in", amount: -1 },
         "cash_close_items_bucket_source",
