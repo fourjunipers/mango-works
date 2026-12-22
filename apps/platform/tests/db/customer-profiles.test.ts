@@ -37,7 +37,7 @@ import {
 } from "./helpers";
 import { addCharge, ledger, money, RECEIVED, serverPays, setChargeStatus, taken } from "./ledger";
 import { orderList, read, setUnitStatus } from "./order-reads";
-import { answer, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
+import { answer, between, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
 
 const service = serviceClient();
 const THB = {
@@ -1338,19 +1338,21 @@ describe("customer_orders(): the history, a page at a time", () => {
       from: number,
       to: number,
       more: { action?: "draft"; charge?: number } = {},
-    ) =>
-      order(
+    ) => {
+      const time = between(from, to);
+      return order(
         m,
         [
           {
             product: bikes.id,
-            from: minutes(from),
-            to: minutes(to),
+            from: time.start,
+            to: time.end,
             ...(more.action ? {} : { unit: bikes.units[i] }),
           },
         ],
         { customer: who, charge: baht(1000), ...more },
       );
+    };
     const draft = await make(0, 1440, 2880, { action: "draft" });
     const booked = await make(1, 1440, 2880);
     const refunded = await make(2, 1440, 2880);
@@ -1386,7 +1388,8 @@ describe("customer_orders(): the history, a page at a time", () => {
     const setOverbooking = (on: boolean) =>
       service.from("tenants").update({ allow_overbooking: on }).eq("id", m.id).throwOnError();
     const single = await vehicle(m, 1);
-    const at = { product: single.id, from: minutes(1440), to: minutes(2880) };
+    const time = between(1440, 2880);
+    const at = { product: single.id, from: time.start, to: time.end };
     await order(m, [{ ...at, unit: single.units[0] }], { customer: null });
     await setOverbooking(true);
     const short = await order(m, [at], { customer: who, charge: baht(1000) });
