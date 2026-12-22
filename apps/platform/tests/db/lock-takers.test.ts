@@ -136,6 +136,8 @@ const REVIEWED: Record<string, string> = {
     "Its one customer row `for no key update` (root CLAUDE.md, lock order 3.6).",
   "platform.save_location_hours":
     "The place's row while its hours are rewritten (Phase 2).",
+  "platform.void_cash_expense":
+    "Cash close 1 (20270101001500): ONE waitable lock, the expense's location row `for no key update`, with nothing else in hand, then the expense's own row. Root CLAUDE.md, the cash close.",
   "platform.save_price_rule": "Its price list's rows (Phase 2 pricing).",
   "platform.save_price_template": "Its price list's rows (Phase 2 pricing).",
   "platform.delete_price_template": "Its price list's rows (Phase 2 pricing).",

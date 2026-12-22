@@ -9,6 +9,7 @@
  * The table list comes from the database (platform_rls_report), so a new table
  * with a tenant_id fails here until it has a fixture, a payload and a change.
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { roles } from "@/lib/roles";
 import {
@@ -24,6 +25,7 @@ import {
   period,
   removeCatalogEntry,
   serviceClient,
+  sqlValue,
   type Db,
   type TestTenant,
   type TestUser,
@@ -37,6 +39,9 @@ type Fixture = TestTenant & {
   renewalId: string;
   /** A payment on the order, for the payments ledger. */
   paymentId: string;
+  /** Cash close 1: an expense, and a close that counted it. */
+  expenseId: string;
+  closeId: string;
   /** An item for sale, for the stock ledger. */
   itemId: string;
   /** Pricing (stage D4): a shared price list, a tax profile and a season. */
@@ -446,12 +451,45 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (paid.error) throw new Error(paid.error.message);
   const payment = paid.data as { ok: boolean; payment_id: string };
   if (!payment.ok) throw new Error(JSON.stringify(payment));
+  // Cash close 1: an expense through its function, as the shop's owner. The
+  // close and its item are written by hand as the database's owner, because
+  // close_cash() comes with cash close 2 and nothing else may write them.
+  const spent = await tenant.members.owner.db.rpc("record_cash_expense", {
+    p_tenant_id: tenant.id,
+    p_expense: {
+      location_id: tenant.locationId,
+      amount: 250,
+      category: "fuel",
+      description: "Fuel",
+      idempotency_key: randomUUID(),
+    },
+  });
+  if (spent.error) throw new Error(spent.error.message);
+  const expense = spent.data as { ok: boolean; expense_id: string };
+  if (!expense.ok) throw new Error(JSON.stringify(expense));
+  const closeId = randomUUID();
+  sqlValue(`
+    insert into platform.cash_closes (
+      id, tenant_id, location_id, business_date, timezone, currency, opening_float,
+      cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
+      expected_cash, counted_cash, difference, closed_by, at, idempotency_key)
+    values (
+      '${closeId}', '${tenant.id}', '${tenant.locationId}', '2027-04-01', 'UTC',
+      '${tenant.currency}', 250, 0, 0, 250, 0, 0, 0, 0, 0,
+      '${tenant.members.owner.id}', '2027-04-01T12:00:00Z', gen_random_uuid());
+    insert into platform.cash_close_items (
+      tenant_id, close_id, expense_id, business_date, bucket, amount, late)
+    values (
+      '${tenant.id}', '${closeId}', '${expense.expense_id}', '2027-04-01',
+      'cash_paid_out', -250, false);`);
   // audit_events: written by the triggers on the rows above.
   return {
     ...tenant,
     modelId: model.id,
     unitId: unit.id,
     renewalId: renewal.id,
+    expenseId: expense.expense_id,
+    closeId,
     itemId: item.id,
     templateId: template.id,
     taxProfileId: taxProfile.id,
@@ -545,6 +583,47 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     kind: "renewal_digest",
     dedupe_key: "forged",
     payload: {},
+  }),
+  cash_expenses: (t, userId) => ({
+    tenant_id: t.id,
+    location_id: t.locationId,
+    business_date: "2027-04-02",
+    amount: 100,
+    currency: t.currency,
+    category: "other",
+    description: "Forged",
+    paid_by: userId,
+    recorded_by: userId,
+    at: "2027-04-02T03:00:00Z",
+    idempotency_key: randomUUID(),
+  }),
+  cash_closes: (t, userId) => ({
+    tenant_id: t.id,
+    location_id: t.locationId,
+    business_date: "2027-04-02",
+    timezone: "UTC",
+    currency: t.currency,
+    opening_float: 0,
+    cash_in: 0,
+    cash_refunds: 0,
+    cash_paid_out: 0,
+    deposit_cash_in: 0,
+    deposit_cash_out: 0,
+    expected_cash: 0,
+    counted_cash: 0,
+    difference: 0,
+    closed_by: userId,
+    at: "2027-04-02T12:00:00Z",
+    idempotency_key: randomUUID(),
+  }),
+  cash_close_items: (t) => ({
+    tenant_id: t.id,
+    close_id: t.closeId,
+    payment_id: t.paymentId,
+    business_date: "2027-04-01",
+    bucket: "cash_in",
+    amount: 500,
+    late: false,
   }),
   // The fixture row is the first reading the unit's insert wrote.
   odometer_readings: (t) => ({
@@ -728,6 +807,9 @@ const changes: Record<string, Row> = {
   unit_renewals: { provider: "Hijacked" },
   unit_renewal_costs: { cost: 999 },
   notification_outbox: { status: "cancelled" },
+  cash_expenses: { amount: 1 },
+  cash_closes: { counted_cash: 999 },
+  cash_close_items: { amount: 1 },
   odometer_readings: { note: "Hijacked" },
   stock_movements: { note: "Hijacked" },
   product_listings: { lead_time_hours: 99 },
@@ -802,6 +884,9 @@ describe("every tenant table", () => {
   it("is found by the report", () => {
     expect(tables.map((t) => t.table_name)).toEqual([
       "audit_events",
+      "cash_close_items",
+      "cash_closes",
+      "cash_expenses",
       "coupon_products",
       "coupon_redemptions",
       "coupons",
