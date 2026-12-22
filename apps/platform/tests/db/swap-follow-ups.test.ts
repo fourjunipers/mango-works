@@ -61,7 +61,7 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
-import { customer, minutes, name, vehicle } from "./order-status";
+import { between, customer, minutes, name, vehicle } from "./order-status";
 import { orderView } from "./order-reads";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
@@ -1724,7 +1724,7 @@ describe("issue 265, round 2 (Fable's review of PR 287): only the pairs before t
       await payAll(o.orderId);
       const added = await additionFor(await ctxOf(o.orderId), shop.locationId, [
         // A day from an hour ago: due at its start, before the swap, and not over.
-        { productId: helmet, quantity: 1, start: minutes(-60), end: minutes(-60 + 24 * 60) },
+        { productId: helmet, quantity: 1, ...between(-60, -60 + 24 * 60) },
       ]);
       if (!added.ok) throw new Error(JSON.stringify(added));
       expect(

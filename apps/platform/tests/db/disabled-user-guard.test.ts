@@ -140,6 +140,28 @@ async function wipedUser(label: string): Promise<TestUser> {
 }
 
 /** A Moto Mangos shop with one unused invite; answers the shop and the token. */
+/**
+ * One of the hidden vendor area's functions, run as the database's owner
+ * with the user's claims: no signed-in user may execute them while that
+ * area is hidden (security fixes 1), so through the API the grant would
+ * answer before the guard. The body reads who is calling from the claims,
+ * as for a request. `failed` carries the error's code (VERBOSITY verbose).
+ */
+function vendorCall(userId: string, call: string): { value: string; failed: string } {
+  const claims = JSON.stringify({ sub: uuid(userId), role: "authenticated" });
+  const { out, failed } = sql(
+    [
+      "\\set VERBOSITY verbose",
+      "begin;",
+      `select set_config('request.jwt.claims', '${claims}', true);`,
+      `select ${call};`,
+      "commit;",
+    ].join("\n"),
+  );
+  // BEGIN, the claims, the answer, COMMIT.
+  return { value: failed ? "" : (out.split("\n").at(-2) ?? ""), failed };
+}
+
 function shopWithInvite(label: string): { shopId: string; token: string } {
   const shopId = returned(`
     insert into public.shops (name, slug)
@@ -281,12 +303,8 @@ describe("a wiped user with a token from before the delete", () => {
 
   it("can't make a shop with create_shop(), and nothing is written", async () => {
     const user = await wipedUser("guard2b-create");
-    const { data, error } = await user.db
-      .schema("public")
-      .rpc("create_shop", { p_name: `Ghost ${tag}` });
-    expect(error?.code).toBe("42501");
-    expect(error?.message).toContain("user_disabled");
-    expect(data).toBeNull();
+    const { failed } = vendorCall(user.id, `public.create_shop('Ghost ${tag}')`);
+    expect(failed).toMatch(/ERROR: +42501: user_disabled/);
     expect(
       sqlValue(
         `select count(*) from public.shops where name = 'Ghost ${tag}';`,
@@ -318,12 +336,8 @@ describe("a wiped user with a token from before the delete", () => {
   it("can't accept an invite, and the invite stays unused", async () => {
     const user = await wipedUser("guard2b-invite");
     const { shopId, token } = shopWithInvite("guard2b-invite");
-    const { data, error } = await user.db
-      .schema("public")
-      .rpc("accept_shop_invite", { p_token: token });
-    expect(error?.code).toBe("42501");
-    expect(error?.message).toContain("user_disabled");
-    expect(data).toBeNull();
+    const { failed } = vendorCall(user.id, `public.accept_shop_invite('${token}')`);
+    expect(failed).toMatch(/ERROR: +42501: user_disabled/);
     expect(
       sqlValue(
         `select count(*) filter (where used_at is null) || ' ' || count(*)
@@ -438,22 +452,18 @@ describe("the guard refuses nothing else", () => {
       expect(updated.error).toBeNull();
       expect(updated.data).toEqual([{ name: "Normal Person" }]);
 
-      const made = await user.db
-        .schema("public")
-        .rpc("create_shop", { p_name: `Real ${tag}` });
-      expect(made.error).toBeNull();
+      const made = vendorCall(user.id, `public.create_shop('Real ${tag}')`);
+      expect(made.failed).toBe("");
       expect(
         sqlValue(
-          `select role from public.shop_members where shop_id = '${uuid(String(made.data))}' and user_id = '${user.id}';`,
+          `select role from public.shop_members where shop_id = '${uuid(made.value)}' and user_id = '${user.id}';`,
         ),
       ).toBe("owner");
 
       const { shopId, token } = shopWithInvite("guard2b-normal");
-      const accepted = await user.db
-        .schema("public")
-        .rpc("accept_shop_invite", { p_token: token });
-      expect(accepted.error).toBeNull();
-      expect(accepted.data).toBe(shopId);
+      const accepted = vendorCall(user.id, `public.accept_shop_invite('${token}')`);
+      expect(accepted.failed).toBe("");
+      expect(accepted.value).toBe(shopId);
       expect(
         sqlValue(
           `select role from public.shop_members where shop_id = '${shopId}' and user_id = '${user.id}';`,
