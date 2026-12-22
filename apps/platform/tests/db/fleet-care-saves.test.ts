@@ -28,7 +28,6 @@ import {
   deleteTenant,
   deleteUser,
   sqlValue,
-  type Db,
   type TestTenant,
   type TestUser,
 } from "./helpers";
@@ -109,13 +108,13 @@ afterAll(async () => {
 describe("who may do what: the database's rule and the app's mirror", () => {
   it("care_roles() answers what lib/care-permissions.ts does, for every action, and nobody for an action it does not know", () => {
     const rows = sqlValue(`
-      select string_agg(a || ' ' || array_to_string(platform_private.care_roles(a), ','), E'\\n' order by n)
+      select string_agg(a || ' [' || array_to_string(platform_private.care_roles(a), ',') || ']', E'\\n' order by n)
       from unnest(array['${careActions.join("', '")}', 'anything']) with ordinality as t(a, n);`).split(
       "\n",
     );
     expect(rows).toEqual([
-      ...careActions.map((action) => `${action} ${careRoles(action).join(",")}`),
-      "anything ",
+      ...careActions.map((action) => `${action} [${careRoles(action).join(",")}]`),
+      "anything []",
     ]);
   });
 });

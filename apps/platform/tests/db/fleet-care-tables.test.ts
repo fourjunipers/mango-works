@@ -531,7 +531,7 @@ describe("maintenance_jobs: its own rules, for the database's owner too", () => 
       { done_by_user: `'${shop.members.mechanic.id}'` },
       { garage_name: "'Somchai'" },
       { notes: "'x'" },
-    ]) {
+    ] as Record<string, string>[]) {
       expect(
         tried(job({ ...history, ...extra })),
         JSON.stringify(extra),

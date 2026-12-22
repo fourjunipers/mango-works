@@ -1583,7 +1583,7 @@ describe("fleet care 4: tasks, schedules, jobs (20270101001200)", () => {
       select 'care_roles read ' || array_to_string(platform_private.care_roles('read'), ',');
     `);
     const using =
-      "(tenant_id = ANY (( SELECT platform_private.my_tenant_ids((platform_private.care_roles('read'::text))::platform.platform_role[]) AS my_tenant_ids)::uuid[]))";
+      "(tenant_id = ANY (( SELECT platform_private.my_tenant_ids(platform_private.care_roles('read'::text)) AS my_tenant_ids)::uuid[]))";
     expect(rows).toEqual([
       ...TABLES.map((t) => `${t} true false 1`),
       `Shop staff read maintenance job tasks | r | {authenticated} | ${using}`,
