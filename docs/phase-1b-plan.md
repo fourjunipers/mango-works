@@ -575,3 +575,34 @@ Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid ou
 - **`close_cash()` locks the location's row in one statement and reads `cash_moves()` in a later one.** A statement sees the database as it was when it began, so a read in the statement that waits for the lock would miss what committed during the wait.
 - **A past close is shown from `cash_close_items`**, never from `cash_moves(..., false, ...)`, which gives today's answer and not what the close counted.
 - **`close_cash()` alone holds what no table check can:** each figure is the sum of the close's items in that bucket; `business_date` is the date of `at` in the stored zone; the zone's name is a valid one; `cash_removed_before` is no more than the reopened close took out.
+
+## 12. Notes for the cash screens (from cash collected and its check, 22 Dec 2026)
+
+Cash collected (`20270101001900`) is the owner taking cash from the drawer between closes. The database is built; these are for cash close 3, the screens. All text in English and Thai together.
+
+**The preview** (`cash_close_preview()`):
+
+- `figures` goes back to `close_cash()` whole, as `seen`: seven keys, `cash_collected` among them, and no other. `drawer_now` is beside `figures`, never in it: sent back in `seen`, every close would fail with `invalid_request`.
+- `drawer_now` is what should be in the drawer now. After a reopen it is less than expected cash by what was taken out at closing, so the warning below uses it and never expected cash. It is null only when the location has no close at all: no float is known, so no warning.
+- On a collection's row, `collected_by` is who took it and `who` is who recorded it. Show the first; the second belongs in the details.
+
+**Recording** ("Collect cash", beside "Cash paid out"; owner, manager and staff): the amount, who took it (a member of the shop; anyone else goes in the note) and a note. Two warnings, never refusals:
+
+- Above `drawer_now`: "More than the ฿2,300 expected in the drawer."
+- **Today is already closed.** The hint first asks: **"Was it already entered as taken out at closing? Then don't record it."** Recorded as well, the same ฿5,000 makes the next close ฿5,000 over. If it was not, and it was taken before the count, today's close has to be reopened first:
+  - the owner or a manager sees **"Taken before the count? Reopen today's close first."**
+  - staff can't reopen, so they see **"Taken before the count? Ask the owner or a manager to reopen today's close."**
+- Once that day has passed, a reopen answers `not_today`, and a hint tied to "today is closed" is gone. The advice is then to record it now and explain it in the next close's note. Example: ฿8,000 was taken on Friday and not recorded. Friday is ฿8,000 short; on Saturday, with ฿3,000 in and the ฿8,000 recorded, expected is ฿2,000, counted ฿10,000, ฿8,000 over. The two cancel and the next float is right.
+
+**Closing:** "Cash collected" is a line of its own between cash paid out and deposits, opening to each time, person and amount. "Cash taken out now" stays with the count, with a hint **not to enter collected cash again**. The database can't see that mistake: with ฿3,000 collected and recorded and ฿12,000 in the drawer, entering the ฿3,000 as taken out too gives a difference of 0, but a next float of ฿9,000, and the next close is ฿3,000 over.
+
+**After a close:** "After the close: −฿5,000 collected", counted by the next one.
+
+**Voiding** (owner and manager, with a reason, while no live close has counted it; `collection_closed` after that, until a reopen):
+
+- Recorded by mistake, or the cash was put back in full: void it. Put back in part: void it and record the smaller amount.
+- Entered both as taken out at closing and as collected: void the collection. If it is to stay a collection, lower "already taken out" to 0 when closing again, with a note.
+
+**Evening summary:** collected during the day (who and when), taken out at closing, and the two added together. Never under spending.
+
+**Answers to handle:** `record_cash_collection()`: `not_allowed`, `idempotency_key_required`, `key_reused`, `not_found`, `invalid_collector`. `void_cash_collection()`: `not_allowed`, `reason_needed`, `not_found`, `already_voided`, `collection_closed`. Both: "try again" for `55P03`, `57014` and `40P01`.
