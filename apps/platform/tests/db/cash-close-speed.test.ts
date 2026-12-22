@@ -5,7 +5,9 @@
  * The close's preview will run it on every Dashboard load, asking only for
  * what no live close has counted. So the work must follow the uncounted
  * rows, not the shop's whole history: the counted filter and the `since`
- * bound are applied before an order's location is looked up.
+ * bound are applied before an order's location is looked up, and the
+ * locations are looked up in one step, by cash_location()'s rule (compared
+ * below for every order).
  *
  * Its own shop, written by hand as the database's owner, in two locations:
  *  - A, the default location, closes daily: 10,000 orders with no rental and

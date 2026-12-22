@@ -516,8 +516,12 @@ revoke all on function platform_private.cash_location(uuid, uuid)
 --                (cash_business_date(entered_at, the first close's zone) >=
 --                that close's date). null: no bound.
 -- Both are applied BEFORE an order's location is looked up: the candidates
--- are materialized first, then cash_location() is called once per order
--- among them, never once per row of the shop's history.
+-- are materialized first, then the locations of their orders are looked up
+-- in one step. Not one cash_location() call per order: a location that has
+-- never closed leaves all its orders uncounted, and each would be a call
+-- whenever another location is asked for. The rule is cash_location()'s and
+-- the two must stay the same: cash-close-speed.test.ts compares them for
+-- every order it makes.
 create function platform_private.cash_moves(
   p_tenant_id uuid,
   p_location_id uuid,
@@ -560,10 +564,25 @@ as $function$
       and (p_since is null or greatest(p.received_at, p.created_at) >= p_since)
       and (p_uncounted is false or i.id is null)
   ),
+  orders as materialized (
+    select distinct c.order_id from candidates c
+  ),
+  -- Where each belongs, as cash_location() says it, for all of them at once:
+  -- the first rental's location, else the shop's default.
+  first_rentals as materialized (
+    select distinct on (n.order_id) n.order_id, n.location_id
+    from platform.rentals n
+    where n.tenant_id = p_tenant_id
+      and n.order_id in (select o.order_id from orders o)
+    order by n.order_id, n.position, n.id
+  ),
   here as materialized (
     select o.order_id
-    from (select distinct c.order_id from candidates c) o
-    where platform_private.cash_location(p_tenant_id, o.order_id) = p_location_id
+    from orders o
+    left join first_rentals f on f.order_id = o.order_id
+    where coalesce(f.location_id,
+      (select l.id from platform.locations l
+       where l.tenant_id = p_tenant_id and l.is_default limit 1)) = p_location_id
   )
   select 'payment'::text, c.id,
     platform_private.cash_business_date(c.received_at, z.timezone),
