@@ -8,7 +8,7 @@ import en from "../../../messages/en.json";
 import th from "../../../messages/th.json";
 
 const state = vi.hoisted(() => ({
-  fresh: "yes" as "yes" | "none" | "broken",
+  fresh: "yes" as "yes" | "none" | "down" | "broken",
   rpcError: null as null | { code: string; message: string },
   /** What was asked, in order. */
   calls: [] as unknown[],
@@ -16,11 +16,14 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@mango/db/auth/server", () => {
   class FreshSessionRequired extends Error {}
+  class SignInUnavailable extends Error {}
   return {
     FreshSessionRequired,
+    SignInUnavailable,
     requireFreshSession: async () => {
       state.calls.push("fresh");
       if (state.fresh === "none") throw new FreshSessionRequired();
+      if (state.fresh === "down") throw new SignInUnavailable();
       if (state.fresh === "broken") throw new Error("connection lost");
       return { id: "u-1", email: null };
     },
@@ -77,6 +80,21 @@ describe("changeMember()", () => {
         error: "errorSignInAgain",
       });
       expect(state.calls).toEqual(["fresh"]);
+    },
+  );
+
+  it.each([
+    ["a new role", toStaff],
+    ["a removal", remove],
+  ])(
+    "%s while the sign-in provider is down: please try again, nothing read or changed",
+    async (_, fields) => {
+      state.fresh = "down";
+      expect(await changeMember({}, form(fields))).toEqual({
+        error: "errorGeneric",
+      });
+      expect(state.calls).toEqual(["fresh"]);
+      expect(en.Team.errorGeneric).toContain("Please try again");
     },
   );
 
