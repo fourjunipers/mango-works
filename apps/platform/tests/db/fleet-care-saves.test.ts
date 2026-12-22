@@ -425,12 +425,12 @@ describe("set_last_done: each refusal, alone", () => {
     ).toEqual({ ok: true, removed: true });
   });
 
-  it("a day after today at the vehicle's place: date_in_future (22023); today is taken", async () => {
+  it("a day after today at the vehicle's place: date_in_future (P0001, the code the fleet's other functions raise it under); today is taken", async () => {
     await ok(set({ on: dayAt("Asia/Bangkok") }));
     await refused(
       set({ on: dayAt("Asia/Bangkok", 1) }),
       "date_in_future",
-      "22023",
+      "P0001",
     );
     expect(history(unit)).toEqual([
       `${tasks.oil} ${dayAt("Asia/Bangkok")} 10000.0`,
@@ -450,7 +450,7 @@ describe("set_last_done: each refusal, alone", () => {
     const today = dayAt("Pacific/Kiritimati");
     expect(today > dayAt("Pacific/Pago_Pago")).toBe(true);
     await ok(set({ unit: early, on: today }));
-    await refused(set({ unit: late, on: today }), "date_in_future", "22023");
+    await refused(set({ unit: late, on: today }), "date_in_future", "P0001");
     await ok(set({ unit: late, on: dayAt("Pacific/Pago_Pago") }));
   });
 

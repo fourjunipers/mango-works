@@ -773,7 +773,7 @@ begin
     select (v_now at time zone l.timezone)::date into v_today
     from platform.locations l where l.id = v_unit.location_id;
     if p_done_on > v_today then
-      raise exception 'date_in_future' using errcode = '22023';
+      raise exception 'date_in_future' using errcode = 'P0001';
     end if;
     if p_km > v_unit.current_odometer_km then
       return jsonb_build_object(
