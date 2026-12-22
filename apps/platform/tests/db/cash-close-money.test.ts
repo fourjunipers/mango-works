@@ -1382,7 +1382,8 @@ describe("every row once (P10)", () => {
             const at = jan(d, `${10 + n}:00`);
             const what = random();
             await day.clock(at);
-            if (what < 0.45)
+            if (what < 0.08) await day.collected(upTo(30000));
+            else if (what < 0.45)
               payments.push(await day.paid(100 * upTo(900) + 50, at));
             else if (what < 0.6 && payments.length)
               await day.refunded(
@@ -1398,8 +1399,7 @@ describe("every row once (P10)", () => {
                 upTo(4000),
                 at,
               );
-            else if (what < 0.92) await day.spent(upTo(30000));
-            else await day.collected(upTo(30000));
+            else await day.spent(upTo(30000));
           }
           await day.clock(jan(d, "20:00"));
           // The first day is closed; after it, about one day in three is not.

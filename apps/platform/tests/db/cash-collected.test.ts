@@ -1014,6 +1014,8 @@ describe("a close saved before the migration", () => {
     expect(ours).toBeGreaterThan(0);
     await onFriday(async (day) => {
       await day.run(`
+        -- What a drop takes with it is a notice, which psql prints as an error.
+        set local client_min_messages = warning;
         drop table platform.cash_collections cascade;
         drop function platform_private.cash_collections_guard();
         drop function platform.record_cash_collection(uuid, jsonb);
@@ -1052,7 +1054,8 @@ describe("a close saved before the migration", () => {
         `select id from platform.cash_closes where tenant_id = '${shop.id}';`,
       );
       await day.reopen(reopened);
-      await thursday(day);
+      await day.clock(jan(7, "20:10"));
+      expect((await day.close(thb(2000))).answer.ok).toBe(true);
       await day.paid(thb(1000), jan(8, "10:00"));
       await day.clock(jan(8, "11:00"));
       await day.spent(thb(250));
