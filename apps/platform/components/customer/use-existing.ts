@@ -19,6 +19,7 @@ export function useExisting(slug: string, typed: Typed | null) {
   const [found, setFound] = useState<{ asked: string; rows: ExistingCustomer[] } | null>(null);
   const [round, setRound] = useState(0);
   const [stopped, setStopped] = useState<object | null>(null);
+  const [checking, setChecking] = useState(false);
   const asked =
     typed && (typed.full_name.trim() || typed.phone.trim() || typed.email.trim())
       ? JSON.stringify([typed.full_name, typed.phone, typed.email])
@@ -51,20 +52,26 @@ export function useExisting(slug: string, typed: Typed | null) {
   const rows = asked !== null && found?.asked === asked ? found.rows : [];
   return {
     rows,
+    /** The check before Save is on its way. */
+    checking,
     /**
      * Before Save adds a customer: "save" when the phone and email are
      * nobody's, or the choices were on screen already; "choose" when they are
      * now; "failed" when it isn't known (no answer, too long, or typed over
-     * meanwhile); "gone" when the form was closed meanwhile.
+     * meanwhile); "gone" when the form was closed meanwhile. Not for inside
+     * a transition: that stays pending as long as a hung request does, and
+     * Save could not be pressed again.
      */
     beforeSave: async (): Promise<"save" | "choose" | "failed" | "gone"> => {
       if (!asked || !typed || !(typed.phone.trim() || typed.email.trim())) return "save";
       if (rows.some(sameContact)) return "save";
+      setChecking(true);
       const answer = await answered<{ ok: true; rows: ExistingCustomer[] } | CustomerRefusal>(
         () => checkExisting(slug, typedIn(asked)),
         { ok: false, reason: "no_answer" },
         CHECK_WITHIN_MS,
       );
+      setChecking(false);
       if (now.current === null) return "gone";
       if (!answer.ok || now.current !== asked) return "failed";
       setFound({ asked, rows: answer.rows });

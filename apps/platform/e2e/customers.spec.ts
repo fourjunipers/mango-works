@@ -429,7 +429,7 @@ async function saveAtOnce(page: Page, name: string, phone: string) {
 /** The customers a search on Customers finds. */
 async function found(page: Page, q: string, count: string) {
   await page.goto(LIST);
-  await page.getByLabel("Search customers").fill(q);
+  await page.getByRole("searchbox", { name: "Search customers" }).fill(q);
   await page.keyboard.press("Enter");
   await expect(page.getByText(count, { exact: true })).toBeVisible();
 }
@@ -466,6 +466,7 @@ test("New order: a known phone saved at once gives the choices, and no second cu
 for (const place of ["New order", "Customers"] as const)
   test(`${place}: when the check before Save fails or takes too long, it says so, keeps what was typed and saves nothing`, async ({
     page,
+    context,
   }) => {
     test.setTimeout(120_000);
     const who = person("Unsure");
@@ -476,11 +477,10 @@ for (const place of ["New order", "Customers"] as const)
     for (const how of ["fails", "takes too long"]) {
       await page.goto(place === "New order" ? `/${BSR}/new-order` : `${LIST}/new`);
       if (place === "New order") await page.getByRole("button", { name: "Add a new customer" }).click();
-      const held: (() => Promise<void>)[] = [];
       await page.route("**/*", async (route) => {
         if (route.request().method() !== "POST") return route.fallback();
         if (how === "fails") return route.abort();
-        held.push(() => route.abort());
+        // No answer, until unroute() below lets it go.
       });
       await page.getByLabel("Name", { exact: true }).fill(who.name);
       await page.getByLabel("Phone", { exact: true }).fill(phone);
@@ -491,9 +491,17 @@ for (const place of ["New order", "Customers"] as const)
       await expect(save).toBeEnabled();
       expect(await fits(page)).toBe(true);
       await page.unroute("**/*");
-      for (const drop of held) await drop();
     }
-    await found(page, who.digits, "No customer matches.");
+    const other = await context.newPage();
+    await found(other, who.digits, "No customer matches.");
+    // The connection is back: the same press saves, once.
+    await save.click();
+    await expect(
+      place === "New order"
+        ? page.getByTestId("new-customer")
+        : page.getByRole("heading", { level: 1 }),
+    ).toHaveText(who.name);
+    await found(other, who.digits, "1 customer");
   });
 
 test("an archived customer is in the Do not rent list, which says so, and can't be used on New order", async ({
