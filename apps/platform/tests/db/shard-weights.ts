@@ -17,16 +17,16 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/board-wording.test.ts": 1,
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 6,
-  // Cash close 2: timed locally beside coupon-booked in one sitting (2.9 s : 81.7 s, 10 tests), scaled to its 96.
-  "tests/db/cash-clock.test.ts": 3,
-  // Cash close 2: timed locally beside coupon-booked in one sitting (61.7 s : 81.7 s, 43 tests), scaled to its 96.
-  "tests/db/cash-close-money.test.ts": 72,
-  // Cash close 2: timed locally beside coupon-booked in one sitting (24.1 s : 81.7 s, 20 tests), scaled to its 96.
-  "tests/db/cash-close-races.test.ts": 28,
-  // Cash close 2: timed locally beside coupon-booked in one sitting (4.3 s : 81.7 s, 2 tests), scaled to its 96.
-  "tests/db/cash-close-speed.test.ts": 5,
-  // Cash close 2: timed locally beside coupon-booked in one sitting (15.2 s : 81.7 s, 30 tests), scaled to its 96.
-  "tests/db/cash-close.test.ts": 18,
+  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (4.6 s : 112.0 s, 10 tests), scaled to its 96.
+  "tests/db/cash-clock.test.ts": 4,
+  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (66.4 s : 112.0 s, 48 tests), scaled to its 96.
+  "tests/db/cash-close-money.test.ts": 57,
+  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (28.6 s : 112.0 s, 21 tests), scaled to its 96.
+  "tests/db/cash-close-races.test.ts": 25,
+  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (16.2 s : 112.0 s, 3 tests), scaled to its 96.
+  "tests/db/cash-close-speed.test.ts": 14,
+  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (22.3 s : 112.0 s, 35 tests), scaled to its 96.
+  "tests/db/cash-close.test.ts": 19,
   // Run 50468901626: the 139 moved tests (318.7 s) plus the whole file's setup and hooks (87.2 s), the original's figure.
   "tests/db/charge-rules-callers-2.test.ts": 406,
   // Run 50468901626 (its slowest, 459.9 s): the 48 tests that stay (54.0 s) plus the whole file's setup and hooks (87.2 s).
