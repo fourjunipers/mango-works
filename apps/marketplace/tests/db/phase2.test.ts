@@ -7,6 +7,8 @@ import {
   seed,
   serviceClient,
   signedInClient,
+  userIdOf,
+  vendorCall,
   type Db,
 } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
@@ -227,10 +229,14 @@ describe("review flags", () => {
   });
 });
 
+// The hidden vendor area's functions are no signed-in user's to execute
+// (security fixes 1). What they do for their caller is run as the
+// database's owner with that user's claims: vendorCall() in helpers.ts.
 describe("shop setup", () => {
   it("anyone signed in can create a draft shop and becomes its owner", async () => {
-    const { data: shopId, error } = await newcomer.rpc("create_shop", {
-      p_name: "Test Phase Two Rentals",
+    const { data: shopId, error } = await vendorCall(newcomerId, {
+      fn: "create_shop",
+      args: { p_name: "Test Phase Two Rentals" },
     });
     expect(error).toBeNull();
     const { data: shop } = await exactlyOne(
@@ -240,15 +246,15 @@ describe("shop setup", () => {
     expect(shop!.slug).toMatch(/^test-phase-two-rentals/);
 
     // The terms are required; the setup steps aren't (2026-11-06).
-    const { data: noTerms } = await newcomer.rpc("submit_shop", {
-      p_shop_id: shopId!,
-      p_accept_terms: false,
+    const { data: noTerms } = await vendorCall<string[]>(newcomerId, {
+      fn: "submit_shop",
+      args: { p_shop_id: shopId!, p_accept_terms: false },
     });
     expect(noTerms).toEqual(["terms"]);
 
-    const { data: missing } = await newcomer.rpc("submit_shop", {
-      p_shop_id: shopId!,
-      p_accept_terms: true,
+    const { data: missing } = await vendorCall<string[]>(newcomerId, {
+      fn: "submit_shop",
+      args: { p_shop_id: shopId!, p_accept_terms: true },
     });
     expect(missing).toEqual(
       expect.arrayContaining(["about", "shop_photo", "hours", "model"]),
@@ -266,24 +272,24 @@ describe("shop setup", () => {
   });
 
   it("staff can't invite; an owner's invite works once", async () => {
-    const { error: staffError } = await bsrStaff.rpc("create_shop_invite", {
-      p_shop_id: seed.bsrShop,
-    });
-    expect(staffError).not.toBeNull();
+    const [staffId, ownerId] = await Promise.all([
+      userIdOf(seed.users.bsrStaff),
+      userIdOf(seed.users.bsrOwner),
+    ]);
+    const invite = { fn: "create_shop_invite", args: { p_shop_id: seed.bsrShop } } as const;
+    // Refused by the function's own rule, not by a missing grant.
+    const { error: staffError } = await vendorCall(staffId, invite);
+    expect(staffError).toContain("only the shop owner can invite");
 
-    const { data: token } = await bsrOwner.rpc("create_shop_invite", {
-      p_shop_id: seed.bsrShop,
-    });
-    const { data: joined, error } = await newcomer.rpc("accept_shop_invite", {
-      p_token: token!,
-    });
+    const { data: token, error: inviteError } = await vendorCall(ownerId, invite);
+    expect(inviteError).toBeNull();
+    const accept = { fn: "accept_shop_invite", args: { p_token: token! } } as const;
+    const { data: joined, error } = await vendorCall(newcomerId, accept);
     expect(error).toBeNull();
     expect(joined).toBe(seed.bsrShop);
 
-    const { error: again } = await newcomer.rpc("accept_shop_invite", {
-      p_token: token!,
-    });
-    expect(again).not.toBeNull();
+    const { error: again } = await vendorCall(newcomerId, accept);
+    expect(again).toContain("invalid or expired invite");
   });
 
   it("staff don't see invites", async () => {

@@ -1,0 +1,37 @@
+import type { Role } from "./roles";
+
+/**
+ * Who may do what in fleet care. The one place in the app: every screen and
+ * every server action asks canCare(). It mirrors
+ * platform_private.care_roles() in the database, which is the real rule
+ * (tests/db/fleet-care-saves.test.ts holds the two together).
+ */
+export const careActions = [
+  "read",
+  "job",
+  "last_done",
+  "void",
+  "setup",
+] as const;
+export type CareAction = (typeof careActions)[number];
+
+const allowed: Record<CareAction, readonly Role[]> = {
+  /** See tasks, schedules, jobs and what is due. */
+  read: ["owner", "manager", "staff", "mechanic"],
+  /** Open a job, edit it and mark it done. */
+  job: ["owner", "manager", "staff", "mechanic"],
+  /** Set, replace or remove a vehicle's "last done" entry. */
+  last_done: ["owner", "manager", "mechanic"],
+  /** Void a job. */
+  void: ["owner", "manager"],
+  /** Tasks, schedules and the Fleet care settings. */
+  setup: ["owner", "manager"],
+};
+
+export function careRoles(action: CareAction): readonly Role[] {
+  return allowed[action];
+}
+
+export function canCare(role: Role, action: CareAction): boolean {
+  return allowed[action].includes(role);
+}

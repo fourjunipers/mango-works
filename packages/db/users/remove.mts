@@ -6,7 +6,8 @@
  *
  *   disable  disabled_at set, their access gone (memberships,
  *            platform_admins, shop_members), their Better Auth sessions
- *            deleted. The row stays, with their details.
+ *            deleted, and their profile's role back to customer. The row stays,
+ *            with their details.
  *   wipe     as the disable, and their personal details wiped (our email;
  *            the profile's name, email, WhatsApp and LINE id; a finished
  *            booking's delivery address), Better Auth's user deleted with

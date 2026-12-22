@@ -664,12 +664,18 @@ describe("the close's races", () => {
 describe("a void against a close of the same location", () => {
   it("the close holds the location's row and has counted the ฿250 expense, not committed; the void sent meanwhile waits there, then answers expense_closed; the expense is not voided", async () => {
     const owner = bangkok.members.owner.id;
+    // Its own location, so the close it leaves is in no other test's way:
+    // cash close 2's races close the default location.
+    const kiosk = sqlValue(
+      `insert into platform.locations (tenant_id, name, timezone)
+       values ('${bangkok.id}', 'Kiosk', 'Asia/Bangkok') returning id;`,
+    ).split("\n")[0];
     const recorded = sql(
       [
         "begin;",
         actingAs(owner),
         recordSql({
-          location_id: bangkok.locationId,
+          location_id: kiosk,
           amount: 25000,
           category: "fuel",
           description: "Fuel",
@@ -686,13 +692,13 @@ describe("a void against a close of the same location", () => {
     const closing = sqlBackground(
       [
         "begin;",
-        `select 1 from platform.locations where id = '${bangkok.locationId}' for no key update;`,
+        `select 1 from platform.locations where id = '${kiosk}' for no key update;`,
         `insert into platform.cash_closes (
            id, tenant_id, location_id, business_date, timezone, currency, opening_float,
            cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
            expected_cash, counted_cash, difference, note, closed_by, at, idempotency_key)
          values (
-           '${close}', '${bangkok.id}', '${bangkok.locationId}', '2027-01-04', 'Asia/Bangkok',
+           '${close}', '${bangkok.id}', '${kiosk}', '2027-01-04', 'Asia/Bangkok',
            '${bangkok.currency}', 25000, 0, 0, 25000, 0, 0, 0, 0, 0, null,
            '${owner}', '2027-01-04T13:00:00Z', gen_random_uuid());`,
         `insert into platform.cash_close_items (

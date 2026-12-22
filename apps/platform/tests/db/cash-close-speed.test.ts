@@ -110,7 +110,7 @@ beforeAll(async () => {
     where o.tenant_id = '${shop.id}'
       and o.number between ${BASE + ORDERS + 1} and ${BASE + 2 * ORDERS}
     union all
-    ${rental("o.id", `case when (o.number - ${BASE + SEVERAL}) + n.position = 1 then ${B} else ${A} end`, "n.position")}
+    ${rental("o.id", `case when (o.number - ${BASE + SEVERAL} + n.position) % 2 = 1 then ${B} else ${A} end`, "n.position")}
     from platform.orders o, generate_series(0, 1) n(position)
     where o.tenant_id = '${shop.id}' and o.number in (${BASE + SEVERAL + 1}, ${BASE + SEVERAL + 2});
     insert into platform.rentals (

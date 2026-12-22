@@ -1526,6 +1526,118 @@ describe("fleet care 1: the odometer readings log (20270101001100)", () => {
   });
 });
 
+describe("fleet care 4: tasks, schedules, jobs (20270101001200)", () => {
+  const TABLES = [
+    "maintenance_job_tasks",
+    "maintenance_jobs",
+    "service_schedules",
+    "service_tasks",
+  ];
+
+  it("the four tables: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; the three new settings are no column a member may update", () => {
+    expect(
+      lines(`
+        select t || ' ' || r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.' || t, p)), 'none')
+        from unnest(array['${TABLES.join("', '")}']) t,
+             unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by t, r order by t, r;
+        select c.relname || ' PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+        from pg_class c
+        where c.relnamespace = 'platform'::regnamespace and c.relname in ('${TABLES.join("', '")}')
+        order by 1;
+        select 'tenants.' || col || ' ' || r || ' ' || has_column_privilege(r, 'platform.tenants', col, 'update')
+        from unnest(array['track_maintenance_costs', 'service_warn_km', 'service_warn_days']) col,
+             unnest(array['anon', 'authenticated']) r
+        order by 1;
+      `),
+    ).toEqual([
+      ...TABLES.flatMap((t) => [
+        `${t} anon none`,
+        `${t} authenticated select`,
+        `${t} service_role select`,
+      ]),
+      ...TABLES.map((t) => `${t} PUBLIC false`),
+      "tenants.service_warn_days anon false",
+      "tenants.service_warn_days authenticated false",
+      "tenants.service_warn_km anon false",
+      "tenants.service_warn_km authenticated false",
+      "tenants.track_maintenance_costs anon false",
+      "tenants.track_maintenance_costs authenticated false",
+    ]);
+  });
+
+  it("row level security is on for each, with one policy: owners, managers, staff and mechanics of the shop read, through the helpers and not auth.uid()", () => {
+    const rows = lines(`
+      select c.relname || ' ' || c.relrowsecurity || ' ' || c.relforcerowsecurity
+        || ' ' || (select count(*) from pg_policy p where p.polrelid = c.oid)
+      from pg_class c
+      where c.relnamespace = 'platform'::regnamespace and c.relname in ('${TABLES.join("', '")}')
+      order by 1;
+      select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+        || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+      from pg_policy p join pg_class c on c.oid = p.polrelid
+      where c.relnamespace = 'platform'::regnamespace and c.relname in ('${TABLES.join("', '")}')
+      order by c.relname;
+      select 'care_roles read ' || array_to_string(platform_private.care_roles('read'), ',');
+    `);
+    const using =
+      "(tenant_id = ANY (( SELECT platform_private.my_tenant_ids(platform_private.care_roles('read'::text)) AS my_tenant_ids)::uuid[]))";
+    expect(rows).toEqual([
+      ...TABLES.map((t) => `${t} true false 1`),
+      `Shop staff read maintenance job tasks | r | {authenticated} | ${using}`,
+      `Shop staff read maintenance jobs | r | {authenticated} | ${using}`,
+      `Shop staff read service schedules | r | {authenticated} | ${using}`,
+      `Shop staff read service tasks | r | {authenticated} | ${using}`,
+      "care_roles read owner,manager,staff,mechanic",
+    ]);
+    for (const row of rows) expect(row).not.toMatch(/auth\.uid|auth\.role/);
+  });
+
+  it("the 14 new functions: the five callable ones are members' and the server's, care_roles() is members' only, the eight trigger functions are nobody's; each has its search path pinned and the 6-second lock timeout", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'set_last_done', 'save_service_task', 'save_service_schedule',
+           'save_fleet_care_settings', 'service_basis'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'care_roles', 'service_tasks_guard', 'service_schedules_guard',
+           'maintenance_jobs_guard', 'maintenance_job_tasks_fill',
+           'maintenance_jobs_copy_done', 'tenants_add_service_tasks',
+           'odometer_readings_no_delete', 'odometer_readings_no_truncate'))
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.save_fleet_care_settings false true true false | true v ${config}`,
+      `platform.save_service_schedule false true true false | true v ${config}`,
+      `platform.save_service_task false true true false | true v ${config}`,
+      `platform.service_basis false true true false | true s ${config}`,
+      `platform.set_last_done false true true false | true v ${config}`,
+      // The policies call it as the member reading.
+      `platform_private.care_roles false true false false | false i ${config}`,
+      // A trigger fires without EXECUTE on its function.
+      `platform_private.maintenance_job_tasks_fill false false false false | true v ${config}`,
+      `platform_private.maintenance_jobs_copy_done false false false false | true v ${config}`,
+      `platform_private.maintenance_jobs_guard false false false false | true v ${config}`,
+      `platform_private.odometer_readings_no_delete false false false false | true v ${config}`,
+      `platform_private.odometer_readings_no_truncate false false false false | true v ${config}`,
+      `platform_private.service_schedules_guard false false false false | true v ${config}`,
+      `platform_private.service_tasks_guard false false false false | true v ${config}`,
+      `platform_private.tenants_add_service_tasks false false false false | true v ${config}`,
+    ]);
+  });
+});
+
 describe("cash close 1: the tables and cash paid out (20270101001500)", () => {
   it("cash_expenses, cash_closes and cash_close_items: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing", () => {
     expect(
