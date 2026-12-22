@@ -1455,7 +1455,8 @@ end;
 $function$;
 
 -- 9. revert_return(): voids the check-in records ---------------------------------------------------
--- As 20261208000100 left it, but for the one update of platform.inspections.
+-- As 20261208000100 left it, but for the one update of platform.inspections and
+-- a digit class spelled [0-9] (a migration names no class that reads the locale).
 create or replace function platform.revert_return(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -1670,7 +1671,7 @@ begin
               (select jsonb_object_agg(k.key, case
                   when k.key = 'rate_bp' then k.value
                   when jsonb_typeof(k.value) = 'number' then to_jsonb(-(k.value #>> '{}')::numeric)
-                  when jsonb_typeof(k.value) = 'string' and (k.value #>> '{}') ~ '^-?\d+$'
+                  when jsonb_typeof(k.value) = 'string' and (k.value #>> '{}') ~ '^-?[0-9]+$'
                     then to_jsonb((-(k.value #>> '{}')::bigint)::text)
                   else k.value end)
                from jsonb_each(g.value) k))
