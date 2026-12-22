@@ -979,6 +979,26 @@ describe("the odometer log refuses delete and truncate", () => {
   });
 });
 
+describe("the shop's two default warnings: the table's own rules, under the function's", () => {
+  it("km is 0 or more; days are 0 to 3,660", () => {
+    const set = (column: string, value: number) =>
+      tried(
+        `update platform.tenants set ${column} = ${value} where id = '${shop.id}'`,
+      );
+    expect(set("service_warn_km", -0.1)).toMatch(
+      /\[tenants_service_warn_km_check\]$/,
+    );
+    expect(set("service_warn_km", 0)).toBe("passed");
+    expect(set("service_warn_days", -1)).toMatch(
+      /\[tenants_service_warn_days_check\]$/,
+    );
+    expect(set("service_warn_days", 3661)).toMatch(
+      /\[tenants_service_warn_days_check\]$/,
+    );
+    expect(set("service_warn_days", 3660)).toBe("passed");
+  });
+});
+
 describe("each of the four tables goes with its shop", () => {
   it("each has its own key to the shop, and the key deletes with it", () => {
     expect(

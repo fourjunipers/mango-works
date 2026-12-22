@@ -240,6 +240,41 @@ describe("set_last_done: what an entry is", () => {
     );
   });
 
+  it("setting, replacing and removing are each in the audit log, for the job and for its task row, with who did it", async () => {
+    const unit = await vehicle();
+    const mechanic = shop.members.mechanic;
+    const set = await ok(
+      setLastDone(mechanic.db, shop.id, unit, tasks.oil, "2026-03-01", 10000),
+    );
+    const taskRow = sqlValue(
+      `select id from platform.maintenance_job_tasks where job_id = '${set.job_id}';`,
+    );
+    await ok(
+      setLastDone(mechanic.db, shop.id, unit, tasks.oil, "2026-03-02", 10001),
+    );
+    await ok(setLastDone(mechanic.db, shop.id, unit, tasks.oil, null, null));
+    const trail = async (entity: string, id: string) => {
+      const { data, error } = await shop.members.owner.db
+        .from("audit_events")
+        .select("action, actor")
+        .eq("entity", entity)
+        .eq("entity_id", id)
+        .order("id");
+      expect(error).toBeNull();
+      return data!.map((e) => `${e.action} ${e.actor === mechanic.id}`);
+    };
+    expect(await trail("maintenance_jobs", set.job_id as string)).toEqual([
+      "insert true",
+      "update true",
+      "delete true",
+    ]);
+    expect(await trail("maintenance_job_tasks", taskRow)).toEqual([
+      "insert true",
+      "update true",
+      "delete true",
+    ]);
+  });
+
   it("an entry per task: setting the belt leaves the oil's as it is", async () => {
     const unit = await vehicle();
     await ok(setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 100));
