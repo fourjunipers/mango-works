@@ -609,6 +609,9 @@ describe("availability: the stage 2 functions and the shop's two settings", () =
       "platform_private.booking_roles(text)",
       // Behind coupon_inputs(), which runs as its caller (stage 8).
       "platform_private.coupon_uses(uuid,uuid,uuid)",
+      // In a check on customers (customer profiles, 20270101001600), so
+      // every writer of a customer's row evaluates it.
+      "platform_private.customer_tags_valid(text[])",
       "platform_private.free_units(uuid,uuid,tstzrange)",
       "platform_private.json_time(jsonb,text,text)",
       "platform_private.json_uuid(jsonb,text,text)",
@@ -617,6 +620,9 @@ describe("availability: the stage 2 functions and the shop's two settings", () =
       "platform_private.norm(text)",
       // The coupon code as stored, for coupon_inputs() (stage 8).
       "platform_private.normalize_coupon_code(text)",
+      // In an index on customers (customer profiles, 20270101001600), so
+      // every writer of a customer's row evaluates it.
+      "platform_private.phone_digits(text)",
       // Behind platform.queue_renewal_notifications(), since Phase 1a.
       "platform_private.queue_renewal_notifications(timestamp with time zone)",
       "platform_private.shortage_demand(uuid,uuid,tstzrange)",
@@ -1169,6 +1175,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     `);
     expect(rows).toEqual([
       "customers customers_audit platform_private.customers_audit",
+      // Customer profiles (20270101001600): a merged or anonymised row is
+      // never changed again.
+      "customers customers_guard platform_private.customers_guard",
       "customers customers_set_updated_at platform_private.set_updated_at",
       "order_charges order_charges_audit platform_private.audit_row",
       // Issue 139 (20261213000100): each charge's batch, the call that
@@ -1523,5 +1532,62 @@ describe("fleet care 1: the odometer readings log (20270101001100)", () => {
       // The one writer: reached only through record_odometer() and move_unit().
       'platform_private.write_odometer false false false false | true v search_path="",lock_timeout=6s',
     ]);
+  });
+});
+
+/**
+ * Customer profiles, PR 1 (20270101001600): the flag, the four reads, the
+ * guard and the two helpers. No new table: platform.customers keeps its one
+ * select policy and no right for a signed-in person to write it.
+ */
+describe("customer profiles: the flag, the four reads, the guard and the helpers", () => {
+  it("the flag is owners' and managers' call (checked inside), not the server's, with the 6-second lock timeout; the four reads are members' and the server's and stable; the guard is granted to nobody; the two helpers only to the server, which writes the table; every one is closed to signed-out visitors and to PUBLIC and runs as its owner with the search path pinned", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+          'set_customer_flag', 'customer_list', 'customer_view', 'customer_orders',
+          'customer_duplicates', 'save_customer'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'customers_guard', 'customers_audit', 'phone_digits', 'customer_tags_valid'))
+      order by 1;
+    `);
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.customer_duplicates false true true false | true s search_path=""',
+      // A plan for the filters sent, every time, as order_list() has it.
+      'platform.customer_list false true true false | true s search_path="",plan_cache_mode=force_custom_plan',
+      'platform.customer_orders false true true false | true s search_path=""',
+      'platform.customer_view false true true false | true s search_path=""',
+      // Re-created with the new fields; grants and timeout as before.
+      'platform.save_customer false true false false | true v search_path="",lock_timeout=6s',
+      // Owners and managers (checked inside). Not the server's.
+      'platform.set_customer_flag false true false false | true v search_path="",lock_timeout=6s',
+      // In a check on customers, so every writer of a row evaluates it.
+      'platform_private.customer_tags_valid false false true false | true i search_path=""',
+      // Trigger functions: nobody calls them.
+      'platform_private.customers_audit false false false false | true v search_path=""',
+      'platform_private.customers_guard false false false false | true v search_path=""',
+      // In an index on customers, so every writer of a row evaluates it.
+      'platform_private.phone_digits false false true false | true i search_path=""',
+    ]);
+  });
+
+  it("customers still has row level security with its one select policy; a signed-in person has no right to write it, a signed-out visitor none at all", () => {
+    const rows = lines(`
+      select c.relrowsecurity || ' ' || (select count(*) from pg_policy p where p.polrelid = c.oid)
+        || ' ' || has_table_privilege('authenticated', c.oid, 'select')
+        || ' ' || has_table_privilege('authenticated', c.oid, 'insert, update, delete, truncate')
+        || ' ' || has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate')
+        || ' ' || has_table_privilege('service_role', c.oid, 'truncate')
+      from pg_class c where c.oid = 'platform.customers'::regclass;
+    `);
+    expect(rows).toEqual(["true 1 true false false false"]);
   });
 });
