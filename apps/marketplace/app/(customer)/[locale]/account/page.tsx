@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { SignOutButton } from "@/components/sign-out-button";
-import { isCustomerLocale, localePath } from "@/i18n/config";
+import {
+  isCustomerLocale,
+  localePath,
+  type CustomerLocale,
+} from "@/i18n/config";
 import { getMyProfile, requireUser } from "@/lib/auth/session";
 import { ProfileForm } from "./profile-form";
 
@@ -35,6 +39,7 @@ export default async function AccountPage({
               : "/account"
           }
           signOutLabel={t("signOut")}
+          locale={isCustomerLocale(locale) ? locale : undefined}
         />
       </Suspense>
     </section>
@@ -44,9 +49,11 @@ export default async function AccountPage({
 async function Account({
   next,
   signOutLabel,
+  locale,
 }: {
   next: string;
   signOutLabel: string;
+  locale: CustomerLocale | undefined;
 }) {
   const user = await requireUser(next);
   const profile = await getMyProfile();
@@ -63,7 +70,7 @@ async function Account({
             : "email"
         }
       />
-      <SignOutButton label={signOutLabel} />
+      <SignOutButton label={signOutLabel} locale={locale} />
     </>
   );
 }
