@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search, X } from "lucide-react";
+import { addCustomerDetails } from "@/app/[tenant]/customers/actions";
 import { ExistingCustomers } from "@/components/customer/duplicates";
+import { CustomerRefusalMessage } from "@/components/customer/refusal";
+import { useExisting } from "@/components/customer/use-existing";
 import { FocusedAlert } from "@/components/focused-alert";
 import { inputClass } from "@/components/form";
 import { isPilotHidden } from "@/lib/pilot-hide";
@@ -24,7 +27,7 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
-import type { ExistingCustomer } from "@/lib/customers";
+import type { CustomerRefusal, CustomerValues, ExistingCustomer } from "@/lib/customers";
 import { searchKeys } from "@/lib/list-keys";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
@@ -39,7 +42,6 @@ import { cn } from "@/lib/utils";
 import {
   addCustomer,
   findCustomers,
-  findExisting,
   freeCounts,
   placeOrder,
   priceDraft,
@@ -755,28 +757,38 @@ function CustomerPicker({
     };
   }, [slug, query]);
 
-  // Quick add: who may be this customer already, asked while typing. Only the
-  // answer for what is typed now is shown: a tap uses that customer.
-  const [existing, setExisting] = useState<{ asked: string; rows: ExistingCustomer[] } | null>(
-    null,
-  );
-  const asked = adding && !customer ? JSON.stringify([name, phone, email]) : null;
-  useEffect(() => {
-    if (!asked) return;
-    let live = true;
-    const [askedName, askedPhone, askedEmail] = JSON.parse(asked) as string[];
-    const id = setTimeout(() => {
-      void answered(
-        () => findExisting(slug, { name: askedName, phone: askedPhone, email: askedEmail }),
-        [],
-      ).then((rows) => live && setExisting({ asked, rows }));
-    }, 400);
-    return () => {
-      live = false;
-      clearTimeout(id);
-    };
-  }, [slug, asked]);
-  const matches = asked && existing?.asked === asked ? existing.rows : [];
+  // Quick add: who they may be already, with the choices.
+  const existing = useExisting(slug, adding && !customer ? { full_name: name, phone, email } : null);
+  const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const use = (next: CustomerHit) => {
+    setAdding(false);
+    onChange(next);
+  };
+  const saveNew = () => {
+    setError(null);
+    setDetailsRefusal(null);
+    start(async () => {
+      const answer = await answered(() => addCustomer(slug, { name, phone, email }), NO_ANSWER);
+      if (answer.ok) use(answer.customer);
+      else setError(answer.refusal.reason);
+    });
+  };
+  const addDetails = (row: ExistingCustomer, details: Partial<CustomerValues>) => {
+    setError(null);
+    setDetailsRefusal(null);
+    start(async () => {
+      const answer = await answered(
+        () => addCustomerDetails(slug, { id: row.id, expectedUpdatedAt: row.updatedAt, details }),
+        { ok: false, reason: "no_answer" } as CustomerRefusal,
+      );
+      if (answer.ok) use(answer.customer);
+      else {
+        setDetailsRefusal(answer);
+        existing.again();
+      }
+    });
+  };
 
   const shownHits = query.trim().length >= 2 ? hits : [];
   const customerKeys = searchKeys("customer-results");
@@ -873,19 +885,10 @@ function CustomerPicker({
         </>
       ) : (
         <form
+          ref={form}
           onSubmit={(e) => {
             e.preventDefault();
-            setError(null);
-            start(async () => {
-              const answer = await answered(
-                () => addCustomer(slug, { name, phone, email }),
-                NO_ANSWER,
-              );
-              if (answer.ok) {
-                setAdding(false);
-                onChange(answer.customer);
-              } else setError(answer.refusal.reason);
-            });
+            saveNew();
           }}
           className="flex flex-col gap-2"
         >
@@ -930,14 +933,22 @@ function CustomerPicker({
           </div>
           {/* Under the buttons, so Save never moves from under a finger. Read out
               when it appears. */}
+          {detailsRefusal && (
+            <CustomerRefusalMessage refusal={detailsRefusal} slug={slug} details />
+          )}
           <div role="status">
-            {matches.length > 0 && (
+            {existing.rows.length > 0 && (
               <ExistingCustomers
-                rows={matches}
+                rows={existing.rows}
                 slug={slug}
-                onUse={(existingCustomer) => {
-                  setAdding(false);
-                  onChange(existingCustomer);
+                place="order"
+                typed={{ full_name: name, phone, email }}
+                pending={pending}
+                onUse={use}
+                onAdd={addDetails}
+                onNew={() => {
+                  // The browser's own check: a name is needed.
+                  if (form.current?.reportValidity()) saveNew();
                 }}
               />
             )}

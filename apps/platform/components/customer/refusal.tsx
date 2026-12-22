@@ -15,10 +15,13 @@ export function CustomerRefusalMessage({
   refusal,
   slug,
   onReload,
+  details = false,
 }: {
   refusal: CustomerRefusal;
   slug: string;
   onReload?: () => void;
+  /** While adding details to them: they are read again without a button. */
+  details?: boolean;
 }) {
   const t = useTranslations("Customers");
   return (
@@ -28,7 +31,7 @@ export function CustomerRefusalMessage({
       className="space-y-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
     >
       <p data-testid="customer-refusal" data-reason={refusal.reason}>
-        {t(`refusal.${refusal.reason}`)}
+        {t(details && refusal.reason === "stale" ? "duplicates.changed" : `refusal.${refusal.reason}`)}
       </p>
       {refusal.reason === "stale" && onReload && (
         <Button type="button" variant="outline" className="h-11 text-foreground" onClick={onReload}>

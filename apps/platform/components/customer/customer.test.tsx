@@ -10,6 +10,7 @@ import {
   emptyCustomer,
   type CustomerListRow,
   type CustomerTotals,
+  type ExistingCustomer,
 } from "@/lib/customers";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }) }));
@@ -161,8 +162,8 @@ it("every page's components render in Thai with every word translated", () => {
   render(<TotalsCards totals={[]} completedRentals={0} />, "th");
 });
 
-describe("New order's quick add: possible duplicates", () => {
-  const match = {
+describe("someone who may be a customer already", () => {
+  const match: ExistingCustomer = {
     id: "00000000-0000-4000-8000-0000000000a1",
     name: "Ann Demo",
     phone: "+66812345678",
@@ -170,34 +171,74 @@ describe("New order's quick add: possible duplicates", () => {
     doNotRent: false,
     reason: null,
     archived: false,
-    matches: ["phone" as const],
+    matches: ["phone"],
+    updatedAt: "2026-12-22T03:00:00.123456+00:00",
+    empty: ["email", "notes", "tags"],
   };
-  const draw = (more: Partial<typeof match> | { doNotRent: true; reason: string } = {}, locale: "en" | "th" = "en") =>
+  const typed = { full_name: "Ann D.", phone: "081 234 5678", email: "ann@demo.test", line_id: "ann-line", tags: ["vip", "long"] };
+  const draw = (
+    more: Partial<ExistingCustomer> = {},
+    { place = "order", locale = "en", values = typed }: { place?: "order" | "customers"; locale?: "en" | "th"; values?: Partial<typeof typed> } = {},
+  ) =>
     render(
-      <ExistingCustomers rows={[{ ...match, ...more }]} slug="bsr" onUse={() => {}} />,
+      <ExistingCustomers
+        rows={[{ ...match, ...more }]} slug="bsr" place={place} typed={values}
+        onUse={() => {}} onAdd={() => {}} onNew={() => {}}
+      />,
       locale,
     );
+  const buttons = (html: string) =>
+    [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]);
 
-  it("says why it matches and offers that customer with one button; saving a new one stays possible", () => {
+  it("a phone or an email already saved offers three choices, on New order and on Customers", () => {
+    for (const place of ["order", "customers"] as const)
+      for (const matches of [["phone"], ["email"], ["phone", "name"]] as ExistingCustomer["matches"][])
+        expect(buttons(draw({ matches }, { place }))).toEqual([
+          "Use Ann Demo",
+          "Use Ann Demo and add these details",
+          "Add as a new customer",
+        ]);
+  });
+
+  it("what will be added is shown first: only what is typed here and empty there", () => {
     const html = draw();
-    expect(text(html)).toContain("Same phone");
-    expect(text(html)).toContain("You can still save a new customer.");
-    expect(html).toMatch(/<button type="button"[^>]*>Use Ann Demo<\/button>/);
+    const shown = text(html);
+    expect(shown).toContain("Will be added to Ann Demo: Email ann@demo.test Tags vip, long");
+    // They have a LINE ID and a phone: those typed here are not added.
+    expect(html).not.toContain("ann-line");
+    expect(html).not.toContain("081 234 5678");
+    expect(html.indexOf("ann@demo.test")).toBeLessThan(html.indexOf("and add these details"));
+  });
+
+  it("nothing to add: no such button", () => {
+    expect(buttons(draw({}, { values: { full_name: "Ann", phone: "081 234 5678" } }))).toEqual([
+      "Use Ann Demo",
+      "Add as a new customer",
+    ]);
+  });
+
+  it("the same name alone stays a hint: nothing to add, no third choice", () => {
+    expect(buttons(draw({ matches: ["name"] }))).toEqual(["Use Ann Demo"]);
+    const html = draw({ matches: ["name"] }, { place: "customers" });
+    expect(buttons(html)).toEqual([]);
+    expect(html).toContain(`href="/bsr/customers/${match.id}"`);
+    expect(text(html)).toContain("You can still save");
   });
 
   it("Do not rent is on the hint, before the customer is used", () => {
     expect(text(draw({ doNotRent: true, reason: "Unpaid" }))).toContain("Do not rent");
   });
 
-  it("an archived customer can't go on an order: no button, a link to the profile and how to bring them back", () => {
+  it("an archived customer can't go on an order: their profile instead; on Customers they can be used", () => {
     const html = draw({ archived: true });
-    expect(html).not.toContain("<button");
+    expect(buttons(html)).toEqual(["Add as a new customer"]);
     expect(html).toContain(`href="/bsr/customers/${match.id}"`);
     expect(text(html)).toContain("Bring them back on their profile");
+    expect(buttons(draw({ archived: true }, { place: "customers" }))).toHaveLength(3);
   });
 
-  it("a name is text, and Thai has its own words", () => {
-    expect(draw({ name: HTML })).not.toContain("<img");
-    expect(text(draw({}, "th"))).toContain("ใช้ Ann Demo");
+  it("what was typed is text, and Thai has its own words", () => {
+    expect(draw({ name: HTML }, { values: { ...typed, email: HTML } })).not.toContain("<img");
+    expect(buttons(draw({}, { locale: "th" }))[0]).toBe("ใช้ Ann Demo");
   });
 });

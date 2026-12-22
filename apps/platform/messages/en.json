@@ -2979,7 +2979,13 @@
         "email": "Same email",
         "name": "Same name"
       },
-      "newTab": "opens in a new tab"
+      "newTab": "opens in a new tab",
+      "contact": "This phone or email is already saved. Choose one:",
+      "use": "Use {name}",
+      "useAndAdd": "Use {name} and add these details",
+      "addNew": "Add as a new customer",
+      "willAdd": "Will be added to {name}:",
+      "changed": "Someone else changed this customer, so nothing was added. Check what will be added now, then try again."
     },
     "profile": {
       "edit": "Edit",
