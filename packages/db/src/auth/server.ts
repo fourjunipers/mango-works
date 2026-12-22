@@ -141,14 +141,11 @@ export async function completeEmailLink(
 /**
  * Supabase's codes for a session that had already ended. Matched by code,
  * never by message; any other code, an unknown one included, means the
- * session may still be alive. (A 401, 403 or 404 from its sign-out address
- * is taken as ended by supabase-js itself.)
+ * session may still be alive. Two answers never get here, because
+ * supabase-js itself takes them as ended: session_not_found, and a 401, 403
+ * or 404 from its sign-out address.
  */
-const ENDED = new Set([
-  "session_not_found",
-  "session_expired",
-  "refresh_token_not_found",
-]);
+const ENDED = new Set(["session_expired", "refresh_token_not_found"]);
 
 /**
  * Ends the session and clears its cookies. `ok` is true only when the

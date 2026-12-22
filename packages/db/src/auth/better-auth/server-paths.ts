@@ -152,7 +152,6 @@ export async function signOut(): Promise<SignOutResult> {
     if (!left) return { ok: true };
     code = "session_still_there";
   } catch (error) {
-    if (isDeletedDuringRefresh(error)) return { ok: true };
     code = errorCode(error);
   }
   return signOutNotConfirmed(code, ownCookies());
