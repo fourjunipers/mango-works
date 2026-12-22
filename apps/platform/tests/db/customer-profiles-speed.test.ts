@@ -12,7 +12,7 @@
  *     order by order_money_core(), so that the profile is the sum of its
  *     order pages; this is the pin that says that is fast enough. The
  *     customer screens PR replaces the per-order call and brings the limit
- *     down again (docs/phase-1b-plan.md, section 11).
+ *     down again (docs/phase-1b-plan.md, section 12).
  *
  * The shop is written straight into the tables by SQL (as the database's
  * owner, with the row triggers off for the load, which only this test's own

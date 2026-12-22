@@ -36,7 +36,7 @@ import {
   type TestUser,
 } from "./helpers";
 import { addCharge, ledger, money, RECEIVED, serverPays, setChargeStatus, taken } from "./ledger";
-import { orderList, read } from "./order-reads";
+import { orderList, read, setUnitStatus } from "./order-reads";
 import { answer, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
 
 const service = serviceClient();
@@ -784,6 +784,9 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     expect(await found("+66(0)812345678")).toEqual(["John Smith"]);
     expect(await found("0066 (0)81 234 5678")).toEqual(["John Smith"]);
     expect(await found("+66 (0)81 234")).toEqual(["John Smith"]);
+    // Pasted from a web page, with no-break spaces.
+    expect(await found("+66\u00a081\u00a0234\u00a05678")).toEqual(["John Smith"]);
+    expect(await found("081\u00a0234\u00a05678")).toEqual(["John Smith"]);
     expect(await found("5678")).toEqual(["John Smith"]);
     expect(await found("56")).toEqual([]);
     expect(await found("012")).toEqual([]);
@@ -832,7 +835,7 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     await service.from("customers").delete().eq("id", id).throwOnError();
   });
 
-  it("the two rules are save_customer()'s own: the three bodies hold the same expression for the bracketed zero and the same list of spaces", () => {
+  it("the two rules are save_customer()'s own: the three bodies hold the same expression for the bracketed zero and the same list of spaces; save_customer() and customer_duplicates() the same pattern for a leading 00", () => {
     const bodies = ["save_customer", "customer_list", "customer_duplicates"].map((fn) =>
       sqlValue(`
         select replace(p.prosrc, E'\n', ' ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -846,6 +849,9 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     expect(rule[0]).toBeTruthy();
     expect(new Set(spaces).size).toBe(1);
     expect(new Set(rule).size).toBe(1);
+    const prefix = [bodies[0]!, bodies[2]!].map((body) => /~ ('\^00[^']*')/.exec(body)?.[1]);
+    expect(prefix[0]).toBeTruthy();
+    expect(prefix[1]).toBe(prefix[0]);
   });
 
   it("%, _ and \\ match themselves and nothing else", async () => {
@@ -985,7 +991,7 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
         p_filters: { after: { name_key: "x".repeat(400), id: NOBODY } },
       })).error,
     ).toBeNull();
-    // A dotted capital I is one letter, and two in lower case.
+    // A dotted capital I is one letter, and may be two in lower case.
     const long = "İ".repeat(200);
     const made = [
       await serverCustomer(s, { full_name: long }),
@@ -993,7 +999,10 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     ].sort();
     const first = await list(db, s, { q: long, page_size: 1 });
     expect(first.rows.map((r) => r.id)).toEqual([made[0]]);
-    expect(first.next!.name_key).toHaveLength(400);
+    // As long as this database's own lower() makes it.
+    const lowered = Number(sqlValue(`select length(lower('${long}'));`));
+    expect(lowered).toBeGreaterThanOrEqual(200);
+    expect(first.next!.name_key).toHaveLength(lowered);
     const second = await list(db, s, { q: long, page_size: 1, after: first.next });
     expect(second.rows.map((r) => r.id)).toEqual([made[1]]);
     expect(second.next).toBeNull();
@@ -1320,10 +1329,10 @@ describe("the totals (plan 2.6 and 4.6), in a baht shop", () => {
 });
 
 describe("customer_orders(): the history, a page at a time", () => {
-  it("each row is order_list()'s row for that order, key for key: a draft, a booked, a refunded, a canceled, one out and overdue and one returned", async () => {
+  it("each row is order_list()'s row for that order, key for key: a draft, a booked, a refunded, a canceled, one out and overdue, one returned, one short, one at risk, one with credit and one unpaid", async () => {
     const who = await serverCustomer(m, { full_name: "Same Row Suda" });
     const staff = m.members.staff.db;
-    const bikes = await vehicle(m, 6);
+    const bikes = await vehicle(m, 9);
     const make = (
       i: number,
       from: number,
@@ -1367,16 +1376,32 @@ describe("customer_orders(): the history, a page at a time", () => {
       await answer(returnRental(staff, m, returned.orderId, returned.rentalIds[0])),
     ).toMatchObject({ ok: true });
 
+    // At risk: its bike went into repair.
+    const risky = await make(6, 1440, 2880);
+    setUnitStatus(bikes.units[6]!, "maintenance");
+    const credit = await make(7, 1440, 2880);
+    await serverPays(m, credit.orderId, baht(1300));
+    const unpaid = await make(8, 1440, 2880);
+    // Short: overbooking on, the product's one unit taken at that time.
+    const setOverbooking = (on: boolean) =>
+      service.from("tenants").update({ allow_overbooking: on }).eq("id", m.id).throwOnError();
+    const single = await vehicle(m, 1);
+    const at = { product: single.id, from: minutes(1440), to: minutes(2880) };
+    await order(m, [{ ...at, unit: single.units[0] }], { customer: null });
+    await setOverbooking(true);
+    const short = await order(m, [at], { customer: who, charge: baht(1000) });
+    await setOverbooking(false);
+
     const byId = (rows: { id: string }[]) => [...rows].sort((x, y) => (x.id < y.id ? -1 : 1));
     for (const db of [m.members.owner.db, staff, service]) {
       const history = await ordersOf(db, m, who);
       const listed = await orderList(db, m, { q: "Same Row Suda", page_size: 100 });
-      expect(history.rows).toHaveLength(6);
+      expect(history.rows).toHaveLength(10);
       expect(byId(history.rows)).toEqual(byId(listed.rows));
       for (const row of history.rows)
         expect(Object.keys(row).sort()).toEqual(Object.keys(listed.rows[0]!).sort());
     }
-    // The six are what they are named for, so the comparison is of real rows.
+    // The ten are what they are named for, so the comparison is of real rows.
     const rows = new Map((await ordersOf(staff, m, who)).rows.map((r) => [r.id, r]));
     expect(rows.get(draft.orderId)).toMatchObject({ status: "draft" });
     expect(rows.get(booked.orderId)).toMatchObject({ status: "reserved", payment_status: "partly_paid" });
@@ -1384,6 +1409,10 @@ describe("customer_orders(): the history, a page at a time", () => {
     expect(rows.get(canceled.orderId)).toMatchObject({ status: "canceled" });
     expect(rows.get(out.orderId)).toMatchObject({ status: "picked_up", overdue: true });
     expect(rows.get(returned.orderId)).toMatchObject({ status: "returned" });
+    expect(rows.get(short.orderId)).toMatchObject({ shortage: true, at_risk: false });
+    expect(rows.get(risky.orderId)).toMatchObject({ shortage: false, at_risk: true });
+    expect(rows.get(credit.orderId)).toMatchObject({ payment_status: "credit" });
+    expect(rows.get(unpaid.orderId)).toMatchObject({ payment_status: "unpaid" });
     expect(rows.get(booked.orderId)!.plates).toHaveLength(1);
     expect(rows.get(booked.orderId)!.products).toHaveLength(1);
   }, 60_000);
