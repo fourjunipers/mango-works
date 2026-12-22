@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { usePersonName } from "@/components/person-name";
 import { Button } from "@/components/ui/button";
 import type { ChargeView, PaymentKind, PaymentsView } from "@/lib/order-view";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ export function PaymentsCard({
   onRefund?: () => void;
 }) {
   const t = useTranslations("OrderPage.payments");
+  const personName = usePersonName();
   const f = useOrderFormat(currency, timeZone);
   const open = payments.dueNow + payments.dueLater > 0;
   return (
@@ -102,7 +104,7 @@ export function PaymentsCard({
                   <span className="block text-xs text-muted-foreground">
                     {[
                       f.when(p.receivedAt),
-                      p.recordedBy,
+                      personName(p.recordedBy),
                       p.vat !== null
                         ? t("vat", { amount: f.money(p.vat) })
                         : null,

@@ -160,8 +160,10 @@ describe("M1: nobody adds a shop member by writing the table", () => {
 });
 
 describe("the search functions answer for live shops only", () => {
-  const start = new Date(Date.now() + 3 * 86_400_000).toISOString();
-  const end = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  // One reading of the clock: an exact number of days stays exact.
+  const now = Date.now();
+  const start = new Date(now + 3 * 86_400_000).toISOString();
+  const end = new Date(now + 5 * 86_400_000).toISOString();
 
   it("a signed-out visitor gets a live shop's numbers", async () => {
     const price = await anon.rpc("rental_price", {
