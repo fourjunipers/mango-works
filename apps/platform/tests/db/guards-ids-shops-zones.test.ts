@@ -45,6 +45,7 @@ import {
   revertPickup,
   saleItem,
   service,
+  setStaff,
   stockOf,
   vehicle,
 } from "./order-status";
@@ -195,17 +196,20 @@ describe("a product's id and shop", () => {
   it("retire-insert-leaves-other-listing: a new product changes no listing and writes nothing in another shop", async () => {
     const theirs = await listed(other);
     const before = auditOf(other);
-    await owner(shop)
+    const { error } = await owner(shop)
       .from("products")
       .upsert(
         {
           id: theirs,
           tenant_id: shop.id,
           name: name("New"),
+          vehicle_type: "motorbike",
           retired_at: new Date().toISOString(),
         },
         { onConflict: "id", ignoreDuplicates: true },
       );
+    // A complete row: the id is taken, so nothing is added and nothing raised.
+    expect(error).toBeNull();
     expect((await listingOf(theirs)).marketplace_listed).toBe(true);
     expect(auditOf(other)).toBe(before);
   });
@@ -251,7 +255,7 @@ describe("a product's id and shop", () => {
       for (const catalog_id of [waiting, catalogId, unknown(), null]) {
         const { error } = await db
           .from("products")
-          .insert({ tenant_id: other.id, name: name("Not mine"), catalog_id });
+          .insert({ tenant_id: other.id, name: name("Not mine"), vehicle_type: "motorbike", catalog_id });
         expect(seen(error)).toEqual(POLICY("products"));
       }
   });
@@ -299,7 +303,7 @@ describe("a product's id and shop", () => {
     expect((await vehicle(shop, 0)).id).toBeTruthy();
     const job = withClaims(
       null,
-      `insert into platform.products (tenant_id, name) values ('${shop.id}', '${name("Job")}');`,
+      `insert into platform.products (tenant_id, name, vehicle_type) values ('${shop.id}', '${name("Job")}', 'motorbike');`,
     );
     expect(job.failed).toBe("");
   });
@@ -519,6 +523,7 @@ describe("a stock movement", () => {
     const picked = await answer(pickUp(staff, shop, booked.orderId));
     expect(picked.ok, JSON.stringify(picked)).toBe(true);
     expect(stockOf(item)).toBe(1);
+    setStaff(shop, "staff_can_revert", true);
     const back = await answer(revertPickup(staff, shop, booked.orderId));
     expect(back.ok, JSON.stringify(back)).toBe(true);
     expect(stockOf(item)).toBe(4);
