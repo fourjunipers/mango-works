@@ -25,6 +25,14 @@ const publicPaths =
 const keySetPath = /^\/\.well-known\/jwks(\/|$)/;
 
 /**
+ * Signing out: passed straight through, with no session read and its cookies
+ * untouched. The route (app/auth/signout) asks the sign-in provider itself
+ * and tells the person what it answered, so it must get the session the
+ * browser sent. Only this path; every other one is read as below.
+ */
+const signOutPath = "/auth/signout";
+
+/**
  * Refreshes the session cookie before pages render, and sends signed-out
  * visitors to sign in. This is only an optimistic check: pages verify access
  * again (lib/session.ts), and RLS guards the data. With the switch on it
@@ -33,6 +41,7 @@ const keySetPath = /^\/\.well-known\/jwks(\/|$)/;
  */
 export async function proxy(request: NextRequest) {
   if (keySetPath.test(request.nextUrl.pathname)) return NextResponse.next();
+  if (request.nextUrl.pathname === signOutPath) return NextResponse.next();
 
   const { response, signedIn, refresh } = await refreshSession(request, () =>
     NextResponse.next({ request }),

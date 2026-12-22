@@ -62,12 +62,13 @@ export default async function StickersPage({
         : b.created_at.localeCompare(a.created_at) ||
           (a.plate ?? "").localeCompare(b.plate ?? ""),
     );
+  // No address to print (lib/qr.ts): the sheet says so and draws nothing.
   const items = await Promise.all(
-    units.map(async (unit) => ({
+    (origin ? units : []).map(async (unit) => ({
       id: unit.id,
       plate: unit.plate ?? tFleet("platePending"),
       detail: [unit.modelName, unit.model_year].filter(Boolean).join(" · "),
-      svg: await qrSvg(stickerUrl(origin, unit.qr_token)),
+      svg: await qrSvg(stickerUrl(origin!, unit.qr_token)),
     })),
   );
   const base = `/${slug}/fleet`;
@@ -83,6 +84,23 @@ export default async function StickersPage({
         <PageHeader title={t("sheetTitle")} />
         <p className="rounded-lg border bg-card p-5 text-muted-foreground">
           {t("nothingToPrint")}
+        </p>
+      </>
+    );
+
+  if (!origin)
+    return (
+      <>
+        <BackLink
+          href={only ? `${base}/units/${only}` : base}
+          label={tFleet("title")}
+        />
+        <PageHeader title={t("sheetTitle")} />
+        <p
+          role="status"
+          className="rounded-lg border bg-card p-5 text-muted-foreground"
+        >
+          {t("noAddress")}
         </p>
       </>
     );

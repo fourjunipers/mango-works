@@ -17,6 +17,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/board-wording.test.ts": 1,
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 6,
+  // Cash close 1: timed locally beside coupon-booked in one sitting (3.7 s : 84.9 s, 4 tests), scaled to its 96.
+  "tests/db/cash-close-races.test.ts": 4,
+  // Cash close 1: timed locally beside coupon-booked in one sitting (10.5 s : 84.9 s, 2 tests), scaled to its 96.
+  "tests/db/cash-close-speed.test.ts": 12,
+  // Cash close 1: timed locally beside coupon-booked in one sitting (17.3 s : 84.9 s, 35 tests), scaled to its 96.
+  "tests/db/cash-close.test.ts": 20,
   // Run 50468901626: the 139 moved tests (318.7 s) plus the whole file's setup and hooks (87.2 s), the original's figure.
   "tests/db/charge-rules-callers-2.test.ts": 406,
   // Run 50468901626 (its slowest, 459.9 s): the 48 tests that stay (54.0 s) plus the whole file's setup and hooks (87.2 s).
@@ -50,6 +56,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/disabled-user-guard.test.ts": 8,
   "tests/db/extend-add-shown-total.test.ts": 19,
   "tests/db/extras-screens.test.ts": 15,
+  // Issue 337: timed locally beside coupon-booked in one sitting (34 s : 86 s, 17 tests), scaled to its 96.
+  "tests/db/fleet-care-races.test.ts": 38,
+  // Issue 337: timed locally beside coupon-booked in one sitting (19 s : 86 s, 146 tests), scaled to its 96.
+  "tests/db/fleet-care-saves.test.ts": 21,
+  // Issue 337: timed locally beside coupon-booked in one sitting (20 s : 86 s, 69 tests), scaled to its 96.
+  "tests/db/fleet-care-tables.test.ts": 22,
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 9,
   "tests/db/gear-stock-rework.test.ts": 8,
@@ -121,6 +133,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/scheduled-jobs-held.test.ts": 1,
   "tests/db/scripts-dry-run.test.ts": 2,
   "tests/db/security-audit.test.ts": 8,
+  // Security fixes 1: timed locally beside coupon-booked in one sitting (10.9 s : 97.8 s, 37 tests), scaled to its 96.
+  "tests/db/security-fixes-1.test.ts": 11,
+  // Issue 337: timed locally beside coupon-booked in one sitting (14 s : 86 s, 5 tests), scaled to its 96.
+  "tests/db/service-basis-speed.test.ts": 16,
+  // Issue 337: timed locally beside coupon-booked in one sitting (12 s : 86 s, 70 tests), scaled to its 96.
+  "tests/db/service-basis.test.ts": 13,
   "tests/db/smoke-cancel-rental.test.ts": 1,
   "tests/db/sql-helpers.test.ts": 1,
   "tests/db/swap-buffer.test.ts": 4,

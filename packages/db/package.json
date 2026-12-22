@@ -27,6 +27,7 @@
     "./storage": "./src/storage.ts",
     "./types": "./src/types.ts",
     "./signer": "./src/signer/index.ts",
+    "./site-address": "./src/site-address.ts",
     "./smoke": "./src/smoke/live.ts",
     "./testing": "./testing/stack.mts",
     "./testing/clients": "./testing/clients.mts",

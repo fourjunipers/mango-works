@@ -17,6 +17,7 @@
     "errorSignin": "No se completó el inicio de sesión. Inténtalo de nuevo.",
     "errorLink": "Este enlace de acceso no es válido o ha caducado. Solicita uno nuevo abajo.",
     "errorEmailChange": "Este enlace de correo no se puede usar. Puede que haya caducado o se haya modificado, o que solo funcione en el dispositivo que tiene la sesión iniciada en la cuenta a la que corresponde. Ábrelo allí o pide un enlace nuevo.",
+    "errorSignout": "Has cerrado sesión en este dispositivo, pero no hemos podido confirmarlo en nuestro sistema. Si crees que otra persona ha usado tu cuenta, ponte en contacto con nosotros.",
     "sent": "Revisa tu correo: te enviamos un enlace de acceso. Solo funciona una vez y caduca en 1 hora.",
     "email": "Correo electrónico",
     "send": "Enviarme un enlace de acceso",
