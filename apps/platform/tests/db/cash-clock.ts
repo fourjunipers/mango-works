@@ -303,21 +303,25 @@ export class FixedDay {
   }
 
   private orders = 0;
+  /** Which order each ledger row is on. */
+  private readonly orderOf = new Map<string, string>();
+  private orderSql(id: string, status: string) {
+    const n = ++this.orders;
+    const code = `${"ABCDEFGH"[n % 8]}${"ABCDEFGH"[(n >> 3) % 8]}${"ABCDEFGH"[(n >> 6) % 8]}DAY`;
+    return `insert into platform.orders (id, tenant_id, number, code, status, channel, mode, currency)
+       values ('${id}', '${this.shop.id}', ${100 + n}, '${code}', '${status}', 'walk_in', 'staff', '${this.shop.currency}');`;
+  }
   /** An order with nothing on it. */
   async order(status = "booked"): Promise<string> {
     const id = randomUUID();
-    const n = ++this.orders;
-    const code = `${"ABCDEFGH"[n % 8]}${"ABCDEFGH"[(n >> 3) % 8]}${"ABCDEFGH"[(n >> 6) % 8]}DAY`;
-    await this.run(
-      `insert into platform.orders (id, tenant_id, number, code, status, channel, mode, currency)
-       values ('${id}', '${this.shop.id}', ${100 + n}, '${code}', '${status}', 'walk_in', 'staff', '${this.shop.currency}');`,
-    );
+    await this.run(this.orderSql(id, status));
     return id;
   }
 
   /**
    * A ledger row, written by hand (cash-close.test.ts holds the real ledger
-   * functions' rows against cash_moves()). Answers its id.
+   * functions' rows against cash_moves()), on an order of its own unless
+   * said. Answers its id.
    */
   async ledgerRow(
     kind: string,
@@ -327,10 +331,10 @@ export class FixedDay {
     more: Record<string, unknown> = {},
   ): Promise<string> {
     const id = randomUUID();
+    const order_id = (more.order_id as string | undefined) ?? randomUUID();
     const row: Record<string, unknown> = {
       id,
       tenant_id: this.shop.id,
-      order_id: more.order_id ?? (await this.order()),
       kind,
       method,
       amount,
@@ -339,11 +343,14 @@ export class FixedDay {
       recorded_by: this.shop.members.staff.id,
       received_at: at,
       ...more,
+      order_id,
     };
     const columns = Object.keys(row);
     await this.run(
-      `insert into platform.payments (${columns.join(", ")}) values (${columns.map((c) => literal(row[c])).join(", ")});`,
+      `${more.order_id ? "" : this.orderSql(order_id, "booked")}
+       insert into platform.payments (${columns.join(", ")}) values (${columns.map((c) => literal(row[c])).join(", ")});`,
     );
+    this.orderOf.set(id, order_id);
     return id;
   }
 
@@ -357,12 +364,6 @@ export class FixedDay {
     return this.ledgerRow("payment", method, amount, at, more);
   }
 
-  private async orderOf(paymentId: string) {
-    return this.run(
-      `select order_id from platform.payments where id = '${paymentId}';`,
-    );
-  }
-
   /** A refund of a payment. */
   async refunded(
     paymentId: string,
@@ -371,7 +372,7 @@ export class FixedDay {
     method = "cash",
   ) {
     return this.ledgerRow("refund", method, amount, at, {
-      order_id: await this.orderOf(paymentId),
+      order_id: this.orderOf.get(paymentId),
       refunds_payment_id: paymentId,
     });
   }
@@ -392,14 +393,14 @@ export class FixedDay {
     method = "cash",
   ) {
     return this.ledgerRow("deposit_out", method, amount, at, {
-      order_id: await this.orderOf(depositId),
+      order_id: this.orderOf.get(depositId),
       deposit_source_id: depositId,
     });
   }
 
   /** A deposit kept: the capture, and its payment with method deposit. */
   async depositKept(depositId: string, amount: number, at: string) {
-    const order_id = await this.orderOf(depositId);
+    const order_id = this.orderOf.get(depositId);
     const capture_id = await this.ledgerRow(
       "deposit_capture",
       null,
@@ -456,7 +457,13 @@ export async function onFixedDay(
   test: (day: FixedDay) => Promise<void>,
 ): Promise<void> {
   const day = new FixedDay(shop, shop.locationId);
-  const swapped = CLOCKED.map((name) => `${swapClock(storedText(name))};`);
+  // Every function's text in one question (one psql, not five).
+  const stored = JSON.parse(
+    sqlValue(
+      `select json_agg(pg_get_functiondef(n::regprocedure)) from unnest(array[${CLOCKED.map((n) => `'${n}'`).join(", ")}]) n;`,
+    ),
+  ) as string[];
+  const swapped = stored.map((text) => `${swapClock(text)};`);
   // A statement that fails is undone alone, so a refusal can be looked at
   // and the day goes on; errors come with their SQLSTATE.
   await day.run("\\set ON_ERROR_ROLLBACK on\n\\set VERBOSITY verbose\nbegin;");

@@ -329,6 +329,12 @@ describe("the close's races", () => {
       },
     };
   }
+  /** The database's clock, and whether an answer's time is after it. */
+  const now = () => sqlValue("select clock_timestamp();");
+  const after = (at: unknown, before: string) =>
+    sqlValue(
+      `select '${at as string}'::timestamptz > '${before}'::timestamptz;`,
+    );
   const mark = (name: string) => `cash-${name}-${tag}`;
 
   const rows = (locationId: string) =>
@@ -394,7 +400,7 @@ describe("the close's races", () => {
     expect(rows(at.id)).toBe("none");
   });
 
-  it("R4a: a reopen written and not committed: a close waits, then counts the freed row", async () => {
+  it("R4a: a reopen written and not committed: a close waits, then counts the freed row, and is timed from when it had the row", async () => {
     const at = await withCash();
     const first = await answered("staff", closeSql(at.request));
     const reopening = await held(
@@ -407,8 +413,13 @@ describe("the close's races", () => {
       closeSql({ ...at.request, idempotency_key: randomUUID() }, mark("r4b")),
     );
     await seenWaitingForLock(mark("r4b"));
+    const waited = now();
     expect((await reopening.done()).ok).toBe(true);
-    expect(await closing).toMatchObject({ ok: true, repeat: false });
+    const closed = await closing;
+    expect(closed).toMatchObject({ ok: true, repeat: false });
+    // Its time is read once it has the row, not when the call began: near
+    // midnight that is what decides the day.
+    expect(after(closed.at, waited)).toBe("t");
     expect(rows(at.id)).toBe("reopened 500 0 0, closed 500 0 1");
   });
 
@@ -422,8 +433,11 @@ describe("the close's races", () => {
     );
     const reopening = answered("owner", reopenSql(first.close_id, mark("r4d")));
     await seenWaitingForLock(mark("r4d"));
+    const waited = now();
     expect(await refused.done()).toMatchObject({ reason: "already_closed" });
-    expect((await reopening).ok).toBe(true);
+    const reopened = await reopening;
+    expect(reopened.ok).toBe(true);
+    expect(after(reopened.reopened_at, waited)).toBe("t");
     expect(rows(at.id)).toBe("reopened 500 0 0");
   });
 
