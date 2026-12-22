@@ -36,6 +36,7 @@ import { chargesOf } from "./order-edits";
 import {
   answer,
   type Answer,
+  between,
   deadlocks,
   lateCharge,
   minutes,
@@ -790,6 +791,9 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
       for (let round = 0; round < ROUNDS; round++) {
         const old = await vehicle(shop, 2);
         const target = await vehicle(shop);
+        // One reading of the clock each: change_rental_dates counts the days.
+        const second = between(5 * 24 * 60, 6 * 24 * 60);
+        const moved = between(7 * 24 * 60, 8 * 24 * 60);
         const b = await order(
           shop,
           [
@@ -799,7 +803,7 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
               to: day(3),
               unit: old.units[0],
             },
-            { product: old.id, from: day(5), to: day(6), unit: old.units[1] },
+            { product: old.id, from: second.start, to: second.end, unit: old.units[1] },
           ],
           { charge: 1000 },
         );
@@ -825,7 +829,7 @@ describe("against the status machine, payments, the sweep and stage 5's edits", 
           },
           {
             as: shop.members.manager.id,
-            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({ rentals: [{ rental_id: b.rentalIds[1], starts_at: t(day(7)), ends_at: t(day(8)) }], priced_as: "booked" })})`,
+            call: `platform.change_rental_dates('${shop.id}', '${b.orderId}', ${json({ rentals: [{ rental_id: b.rentalIds[1], starts_at: t(moved.start), ends_at: t(moved.end) }], priced_as: "booked" })})`,
           },
         ]);
         settled(raced);
