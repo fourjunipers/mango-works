@@ -224,7 +224,7 @@ jobs:
         # could not.
         run: |
           npx playwright install chromium
-          limit=120
+          limit=1
           start=$SECONDS
           if ! sudo systemd-run --quiet --wait --pipe --collect \
             --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec=5 \
@@ -528,7 +528,7 @@ jobs:
         # could not.
         run: |
           npx playwright install chromium
-          limit=120
+          limit=1
           start=$SECONDS
           if ! sudo systemd-run --quiet --wait --pipe --collect \
             --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec=5 \
