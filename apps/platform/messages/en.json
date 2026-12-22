@@ -2985,7 +2985,8 @@
       "useAndAdd": "Use {name} and add these details",
       "addNew": "Add as a new customer",
       "willAdd": "Will be added to {name}:",
-      "changed": "Someone else changed this customer, so nothing was added. Check what will be added now, then try again."
+      "changed": "Someone else changed this customer, so nothing was added. Check what will be added now, then try again.",
+      "tryAgain": "Please try again."
     },
     "profile": {
       "edit": "Edit",

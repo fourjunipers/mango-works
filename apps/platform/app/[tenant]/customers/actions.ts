@@ -101,42 +101,51 @@ const detailColumns =
 
 /**
  * Customers who may be the new one being typed, on New order's quick add
- * and on Customers: never a block, so any failure is no hint. Each comes
- * with "Do not rent" and its reason, so using them warns as picking them
- * does; one that can't be read is left out rather than offered without its
- * warning.
+ * and on Customers, asked before Save: a failure is a failure, so nobody is
+ * saved twice unseen. Each comes with "Do not rent" and its reason, so using
+ * them warns as picking them does; when one can't be read, the check failed.
+ * A database without customer_duplicates() yet has nothing to check with:
+ * New order saves as it did before.
  */
-export async function findExisting(
+export async function checkExisting(
   slug: string,
   typed: { full_name: string; phone: string; email: string },
-): Promise<ExistingCustomer[]> {
+): Promise<{ ok: true; rows: ExistingCustomer[] } | CustomerRefusal> {
   const m = await member(slug);
-  if (!m) return [];
+  if (!m) return notAllowed;
   const asked = {
     full_name: text(typed.full_name).trim().slice(0, 200),
     phone: text(typed.phone).trim().slice(0, 200),
     email: text(typed.email).trim().slice(0, 320),
   };
-  if (!asked.full_name && !asked.phone && !asked.email) return [];
+  if (!asked.full_name && !asked.phone && !asked.email) return { ok: true, rows: [] };
   const found = await readDuplicates(m.db, m.tenantId, asked);
-  if (!found.ok || found.rows.length === 0) return [];
+  if (!found.ok) return found.reason === "not_available" ? { ok: true, rows: [] } : found;
+  if (found.rows.length === 0) return { ok: true, rows: [] };
   // At most five (customer_duplicates()).
   const { data, error } = await m.db
     .from("customers")
     .select(detailColumns)
     .eq("tenant_id", m.tenantId)
     .in("id", found.rows.map((row) => row.id));
-  if (error) {
-    reasonOfError(error, "possible duplicates");
-    return [];
-  }
+  if (error) return { ok: false, reason: reasonOfError(error, "possible duplicates") };
   const byId = new Map(data.map((row) => [row.id, row]));
-  return found.rows.flatMap(({ id, archived, matches }) => {
+  const rows = found.rows.flatMap(({ id, archived, matches }) => {
     const row = byId.get(id);
     return row
       ? [{ ...pickedOf(row), archived, matches, updatedAt: row.updated_at, empty: emptyDetails(row) }]
       : [];
   });
+  return rows.length === found.rows.length ? { ok: true, rows } : { ok: false, reason: "try_again" };
+}
+
+/** The same while typing: only a hint, so a failure is no hint. */
+export async function findExisting(
+  slug: string,
+  typed: { full_name: string; phone: string; email: string },
+): Promise<ExistingCustomer[]> {
+  const answer = await checkExisting(slug, typed);
+  return answer.ok ? answer.rows : [];
 }
 
 /**
