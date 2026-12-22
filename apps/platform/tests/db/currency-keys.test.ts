@@ -1,10 +1,11 @@
 /**
- * A tenant's ten currency keys go with the shop on delete (migration
- * 20261219000100_platform_currency_keys_cascade). Runs on both stacks.
+ * A tenant's twelve currency keys go with the shop on delete (ten since
+ * migration 20261219000100_platform_currency_keys_cascade, the cash close's
+ * two since 20270101001500). Runs on both stacks.
  *
- * Ten tables point at platform.tenants twice: by tenant_id, which deletes
+ * Twelve tables point at platform.tenants twice: by tenant_id, which deletes
  * their rows with the tenant (on delete cascade), and by (tenant_id,
- * currency), which until that migration refused the delete while a row was
+ * currency), which for the first ten until that migration refused the delete while a row was
  * left (no action). Postgres runs a parent's foreign-key checks as triggers
  * in trigger-name order, and those names follow the order the constraints
  * were created in. The Supabase replay creates them in migration order, so
@@ -14,6 +15,7 @@
  * the order is never relied on: no child table may have both a key that
  * deletes or empties its rows and a key that refuses, to the same parent.
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createTenant,
@@ -27,8 +29,10 @@ import {
 import { addCharge, serverPays } from "./ledger";
 import { vehicle } from "./order-status";
 
-/** The ten, with the key each has to platform.tenants(id, currency). */
+/** The twelve, with the key each has to platform.tenants(id, currency). */
 const CURRENCY_KEYS = [
+  ["cash_closes", "cash_closes_currency_fkey"],
+  ["cash_expenses", "cash_expenses_currency_fkey"],
   ["coupons", "coupons_currency_fkey"],
   ["order_charges", "order_charges_currency_fkey"],
   ["order_lines", "order_lines_currency_fkey"],
@@ -63,7 +67,7 @@ describe("foreign keys whose outcome depends on the order Postgres runs them", (
   });
 });
 
-describe("deleting a tenant with a row in each of the ten tables", () => {
+describe("deleting a tenant with a row in each of the twelve tables", () => {
   let tenant: TestTenant | undefined;
   let deleted = false;
 
@@ -168,13 +172,37 @@ describe("deleting a tenant with a row in each of the ten tables", () => {
         cost: 64_500,
       }),
     );
+    // Cash paid out by a member, and a close written by hand as the
+    // database's owner (close_cash() comes with cash close 2).
+    const spent = ok(
+      await manager.rpc("record_cash_expense", {
+        p_tenant_id: tenant.id,
+        p_expense: {
+          location_id: tenant.locationId,
+          amount: 25_000,
+          category: "fuel",
+          description: "Fuel",
+          idempotency_key: randomUUID(),
+        },
+      }),
+    );
+    expect(spent.data).toMatchObject({ ok: true });
+    const closed = sql(`
+      insert into platform.cash_closes (
+        tenant_id, location_id, business_date, timezone, currency, opening_float,
+        cash_in, cash_refunds, cash_paid_out, deposit_cash_in, deposit_cash_out,
+        expected_cash, counted_cash, difference, closed_by, at, idempotency_key)
+      values ('${tenant.id}', '${tenant.locationId}', '2035-04-01', 'Asia/Bangkok',
+        '${tenant.currency}', 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        '${tenant.members.owner.id}', '2035-04-01T13:00:00Z', gen_random_uuid());`);
+    expect(closed.failed).toBe("");
   }, 60_000);
 
   afterAll(async () => {
     if (!deleted) await deleteTenant(tenant);
   });
 
-  it("has at least one row in each of the ten", () => {
+  it("has at least one row in each of the twelve", () => {
     for (const pair of counts().split(" ")) {
       const [table, n] = pair.split("=");
       expect(Number(n), table).toBeGreaterThan(0);
@@ -192,7 +220,7 @@ describe("deleting a tenant with a row in each of the ten tables", () => {
     expect(counts()).toBe(before);
   });
 
-  it("as deleteTenant() does it (its audit rows first), goes with all ten tables' rows", async () => {
+  it("as deleteTenant() does it (its audit rows first), goes with all twelve tables' rows", async () => {
     await deleteTenant(tenant);
     deleted = true;
     expect(
