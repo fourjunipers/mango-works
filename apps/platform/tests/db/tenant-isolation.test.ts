@@ -1306,9 +1306,12 @@ describe("a row can't point at another tenant's parent (service role, so this is
         "maintenance_job_tasks_task_fkey",
       ],
       [
-        `insert into platform.maintenance_job_costs (job_id, tenant_id, currency, parts_cost)
-         select j.id, '${a.id}', '${a.currency}', 1 from platform.maintenance_jobs j
-         where j.id = '${b.careJobId}'`,
+        // A job of B's with no cost yet: careJobId has its one row already.
+        `with j as (
+           insert into platform.maintenance_jobs (tenant_id, unit_id)
+           values ('${b.id}', '${b.unitId}') returning id)
+         insert into platform.maintenance_job_costs (job_id, tenant_id, currency, parts_cost)
+         select id, '${a.id}', '${a.currency}', 1 from j`,
         "maintenance_job_costs_job_fkey",
       ],
       [
