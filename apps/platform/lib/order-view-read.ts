@@ -30,6 +30,7 @@
  * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
  * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
+import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
 import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
@@ -80,6 +81,8 @@ export type OrderViewRead = {
     time_zone: string | null;
     location_name: string | null;
     created_at: string;
+    /** Who made it, by id; the name beside it is null for a person with none. */
+    created_by?: string | null;
     created_by_name: string | null;
     hold_expires_at: string | null;
     notes: string | null;
@@ -193,6 +196,8 @@ export type OrderViewRead = {
     method: PaymentMethod | null;
     amount: number;
     received_at: string;
+    /** "staff" is a person's; a provider's and the system's are nobody's. */
+    source?: "staff" | "provider" | "system";
     recorded_by_name: string | null;
     vat: number | null;
   }[];
@@ -717,7 +722,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     method: p.method ?? "other",
     amount: p.amount,
     receivedAt: p.received_at,
-    recordedBy: p.recorded_by_name,
+    recordedBy: personIn(p.recorded_by_name, p.source === "staff"),
     vat: p.vat,
   }));
 
@@ -906,7 +911,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     createdAt: o.created_at,
     createdBy:
       o.channel === "walk_in" || o.channel === "phone"
-        ? o.created_by_name
+        ? personIn(o.created_by_name, !!o.created_by)
         : null,
     firstPickupAt: first,
     lastReturnAt: last,
@@ -953,7 +958,10 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             by: o.cancelled_by,
             reason: o.cancel_reason,
             note: null,
-            recordedBy: o.cancel_recorded_by_name,
+            recordedBy: personIn(
+              o.cancel_recorded_by_name,
+              o.cancelled_by !== "system",
+            ),
             credit: read.money.credit,
           }
         : null,

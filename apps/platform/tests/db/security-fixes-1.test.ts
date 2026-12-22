@@ -42,7 +42,9 @@ vi.setConfig(GATE_TIMEOUTS);
 
 const FEEDER = { via: "feeder" } as const;
 const tag = randomUUID().slice(0, 8);
-const day = (n: number) => minutes(n * 24 * 60);
+// One reading of the clock for the file: an exact number of days stays exact.
+const began = Date.now();
+const day = (n: number) => minutes(n * 24 * 60, began);
 /** An id no row has. */
 const unknown = () => randomUUID();
 

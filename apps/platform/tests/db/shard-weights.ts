@@ -50,6 +50,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/coupons.test.ts": 72,
   "tests/db/currency-keys.test.ts": 2,
   "tests/db/customer-completed-rentals.test.ts": 1,
+  // Customer profiles (20270101001600): about twice the local times of 22 Dec 2026, until a CI run is read.
+  "tests/db/customer-profiles-paging.test.ts": 15,
+  "tests/db/customer-profiles-races.test.ts": 10,
+  // 72 s locally with the 60 small shops of its second part.
+  "tests/db/customer-profiles-speed.test.ts": 78,
+  "tests/db/customer-profiles.test.ts": 30,
   "tests/db/default-grants.test.ts": 5,
   "tests/db/deposit-follow-ups.test.ts": 3,
   "tests/db/disabled-user-guard.test.ts": 8,
@@ -134,8 +140,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/security-audit.test.ts": 8,
   // Security fixes 1: timed locally beside coupon-booked in one sitting (10.9 s : 97.8 s, 37 tests), scaled to its 96.
   "tests/db/security-fixes-1.test.ts": 11,
-  // Issue 337: timed locally beside coupon-booked in one sitting (14 s : 86 s, 5 tests), scaled to its 96.
-  "tests/db/service-basis-speed.test.ts": 16,
+  // Issue 337: timed locally beside coupon-booked in one sitting (20.9 s : 100.6 s, 5 tests), scaled to its 96.
+  "tests/db/service-basis-speed.test.ts": 20,
   // Issue 337: timed locally beside coupon-booked in one sitting (12 s : 86 s, 70 tests), scaled to its 96.
   "tests/db/service-basis.test.ts": 13,
   "tests/db/smoke-cancel-rental.test.ts": 1,
