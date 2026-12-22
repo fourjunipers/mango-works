@@ -258,6 +258,7 @@ describe("constraintKind: created, of the right kind, and still there", () => {
     for (const later of [`drop index platform.a_key;`, `alter index platform.a_key rename to c_key;`, `drop table platform.a;`])
       expect(constraintKind([index, later], "a_key"), later).toBeNull();
     expect(constraintKind([made, `drop table platform.ab;`], "a_key")).toBe("23503");
+    expect(constraintKind([made, `alter table platform.a drop constraint a_key_2;`], "a_key")).toBe("23503");
     expect(
       constraintKind([made, `alter table platform.a drop constraint a_key, add constraint a_key check (true);`], "a_key"),
     ).toBe("23514");
