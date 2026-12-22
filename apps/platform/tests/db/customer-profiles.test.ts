@@ -37,7 +37,7 @@ import {
 } from "./helpers";
 import { addCharge, ledger, money, RECEIVED, serverPays, setChargeStatus, taken } from "./ledger";
 import { orderList, read } from "./order-reads";
-import { answer, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
+import { answer, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
 
 const service = serviceClient();
 const THB = {
@@ -779,6 +779,11 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     expect(await found("0066 81 234 5678")).toEqual(["John Smith"]);
     expect(await found("(081) 234-5678")).toEqual(["John Smith"]);
     expect(await found("081.234.5678")).toEqual(["John Smith"]);
+    // The bracketed zero after a country code, as save_customer() reads it.
+    expect(await found("+66 (0)81 234 5678")).toEqual(["John Smith"]);
+    expect(await found("+66(0)812345678")).toEqual(["John Smith"]);
+    expect(await found("0066 (0)81 234 5678")).toEqual(["John Smith"]);
+    expect(await found("+66 (0)81 234")).toEqual(["John Smith"]);
     expect(await found("5678")).toEqual(["John Smith"]);
     expect(await found("56")).toEqual([]);
     expect(await found("012")).toEqual([]);
@@ -793,6 +798,7 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     expect(await found("+66897654321")).toEqual(["Mali Typed"]);
     expect(await found("+66 89 765 4321")).toEqual(["Mali Typed"]);
     expect(await found("+66 89 765")).toEqual([]);
+    expect(await found("+66 (0)89 765 4321")).toEqual(["Mali Typed"]);
   });
 
   it("a phone with no digits is never a phone match; text in the phone column is not searched", async () => {
@@ -808,6 +814,38 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     expect(await found("+66 71 2345")).toEqual([]);
     await service.from("customers").delete().eq("id", short).throwOnError();
     expect(await found("Nodigits")).toEqual(["Niran Nodigits"]);
+  });
+
+  it("a stored number with an extension: found by the text as it was typed, not by its international form (known limit), in the search and the hint", async () => {
+    const typed = "+66 (0)82 555 0199 ext 5";
+    const saved = await save(s.members.staff.db, s, { full_name: "Extension Ed", phone: typed });
+    expect(saved.data).toMatchObject({ ok: true });
+    const id = saved.data!.id as string;
+    // Not a number save_customer() can read: stored as typed.
+    expect((await rowOf(id)).phone).toBe(typed);
+    expect(await found("+66 (0)82 555 0199")).toEqual(["Extension Ed"]);
+    expect(await found("+66825550199")).toEqual([]);
+    const hinted = async (phone: string) =>
+      (await duplicates(s.members.staff.db, s, { phone })).rows.map((r) => r.full_name);
+    expect(await hinted(typed)).toEqual(["Extension Ed"]);
+    expect(await hinted("+66825550199")).toEqual([]);
+    await service.from("customers").delete().eq("id", id).throwOnError();
+  });
+
+  it("the two rules are save_customer()'s own: the three bodies hold the same expression for the bracketed zero and the same list of spaces", () => {
+    const bodies = ["save_customer", "customer_list", "customer_duplicates"].map((fn) =>
+      sqlValue(`
+        select replace(p.prosrc, E'\n', ' ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'platform' and p.proname = '${fn}';`),
+    );
+    const spaces = bodies.map((body) => /c_spaces constant text := (E'[^']+');/.exec(body)?.[1]);
+    const rule = bodies.map(
+      (body) => /'\^\(\(\\\+\|00\)\[' \|\| c_spaces .*?\\\(0\\\)', '\\1'/.exec(body)?.[0],
+    );
+    expect(spaces[0]).toBeTruthy();
+    expect(rule[0]).toBeTruthy();
+    expect(new Set(spaces).size).toBe(1);
+    expect(new Set(rule).size).toBe(1);
   });
 
   it("%, _ and \\ match themselves and nothing else", async () => {
@@ -903,7 +941,7 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
       { shoe_size: 42 },
       // An unknown key is refused for its name, whatever it holds.
       { shoe_size: "42" },
-      { after: { name_key: "x".repeat(201), id: NOBODY } },
+      { after: { name_key: "x".repeat(401), id: NOBODY } },
       { after: { name_key: "john smith", id: 5 } },
       { q: 12 },
       { q: "x".repeat(201) },
@@ -939,6 +977,29 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     }
   });
 
+  it("the cursor's name_key may be 400 characters: a name of 200 letters that lower() lengthens is read past like any other", async () => {
+    const db = s.members.staff.db;
+    expect(
+      (await call(db, "customer_list", {
+        p_tenant_id: s.id,
+        p_filters: { after: { name_key: "x".repeat(400), id: NOBODY } },
+      })).error,
+    ).toBeNull();
+    // A dotted capital I is one letter, and two in lower case.
+    const long = "İ".repeat(200);
+    const made = [
+      await serverCustomer(s, { full_name: long }),
+      await serverCustomer(s, { full_name: long }),
+    ].sort();
+    const first = await list(db, s, { q: long, page_size: 1 });
+    expect(first.rows.map((r) => r.id)).toEqual([made[0]]);
+    expect(first.next!.name_key).toHaveLength(400);
+    const second = await list(db, s, { q: long, page_size: 1, after: first.next });
+    expect(second.rows.map((r) => r.id)).toEqual([made[1]]);
+    expect(second.next).toBeNull();
+    for (const id of made) await service.from("customers").delete().eq("id", id).throwOnError();
+  });
+
   describe("customer_duplicates(): the hint", () => {
     const hint = async (customer: Fields) =>
       (await duplicates(s.members.staff.db, s, customer)).rows.map((r) => [
@@ -949,6 +1010,15 @@ describe("customer_list(): the search (plan 4.3 and 4.4)", () => {
     it("a phone: the same number written another way, at home or abroad, on either side; never under 7 digits, never a phone with no digits", async () => {
       expect(await hint({ phone: "+66 81 234 5678" })).toEqual([["John Smith", ["phone"]]]);
       expect(await hint({ phone: "081 234 5678" })).toEqual([["John Smith", ["phone"]]]);
+      expect(await hint({ phone: "(081) 234 5678" })).toEqual([["John Smith", ["phone"]]]);
+      expect(await hint({ phone: "012" })).toEqual([]);
+      // As save_customer() reads them: 00 is the international prefix, and a
+      // bracketed zero after a country code is dropped, whatever the space.
+      expect(await hint({ phone: "0066 81 234 5678" })).toEqual([["John Smith", ["phone"]]]);
+      expect(await hint({ phone: "+66 (0)81 234 5678" })).toEqual([["John Smith", ["phone"]]]);
+      expect(await hint({ phone: " +66\u00a0(0)81 234 5678" })).toEqual([["John Smith", ["phone"]]]);
+      expect(await hint({ phone: "0066 (0)81 234 5678" })).toEqual([["John Smith", ["phone"]]]);
+      expect(await hint({ phone: "0066 89 765 4321" })).toEqual([["Mali Typed", ["phone"]]]);
       expect(await hint({ phone: "+66897654321" })).toEqual([["Mali Typed", ["phone"]]]);
       expect(await hint({ phone: "089-765-4321" })).toEqual([["Mali Typed", ["phone"]]]);
       expect(await hint({ phone: "345678" })).toEqual([]);
@@ -1250,6 +1320,74 @@ describe("the totals (plan 2.6 and 4.6), in a baht shop", () => {
 });
 
 describe("customer_orders(): the history, a page at a time", () => {
+  it("each row is order_list()'s row for that order, key for key: a draft, a booked, a refunded, a canceled, one out and overdue and one returned", async () => {
+    const who = await serverCustomer(m, { full_name: "Same Row Suda" });
+    const staff = m.members.staff.db;
+    const bikes = await vehicle(m, 6);
+    const make = (
+      i: number,
+      from: number,
+      to: number,
+      more: { action?: "draft"; charge?: number } = {},
+    ) =>
+      order(
+        m,
+        [
+          {
+            product: bikes.id,
+            from: minutes(from),
+            to: minutes(to),
+            ...(more.action ? {} : { unit: bikes.units[i] }),
+          },
+        ],
+        { customer: who, charge: baht(1000), ...more },
+      );
+    const draft = await make(0, 1440, 2880, { action: "draft" });
+    const booked = await make(1, 1440, 2880);
+    const refunded = await make(2, 1440, 2880);
+    const canceled = await make(3, 1440, 2880);
+    const out = await make(4, -240, -60);
+    const returned = await make(5, -120, 60);
+    await serverPays(m, booked.orderId, baht(400));
+    const paid = await serverPays(m, refunded.orderId, baht(1500));
+    taken(
+      await ledger(service, "record_refund", m, {
+        order_id: refunded.orderId,
+        amount: baht(500),
+        method: "transfer",
+        source: "system",
+        received_at: RECEIVED,
+        payment_id: paid.payment_id,
+      }),
+    );
+    expect(await answer(cancel(staff, m, canceled.orderId))).toMatchObject({ ok: true });
+    expect(await answer(pickUp(staff, m, out.orderId))).toMatchObject({ ok: true });
+    expect(await answer(pickUp(staff, m, returned.orderId))).toMatchObject({ ok: true });
+    expect(
+      await answer(returnRental(staff, m, returned.orderId, returned.rentalIds[0])),
+    ).toMatchObject({ ok: true });
+
+    const byId = (rows: { id: string }[]) => [...rows].sort((x, y) => (x.id < y.id ? -1 : 1));
+    for (const db of [m.members.owner.db, staff, service]) {
+      const history = await ordersOf(db, m, who);
+      const listed = await orderList(db, m, { q: "Same Row Suda", page_size: 100 });
+      expect(history.rows).toHaveLength(6);
+      expect(byId(history.rows)).toEqual(byId(listed.rows));
+      for (const row of history.rows)
+        expect(Object.keys(row).sort()).toEqual(Object.keys(listed.rows[0]!).sort());
+    }
+    // The six are what they are named for, so the comparison is of real rows.
+    const rows = new Map((await ordersOf(staff, m, who)).rows.map((r) => [r.id, r]));
+    expect(rows.get(draft.orderId)).toMatchObject({ status: "draft" });
+    expect(rows.get(booked.orderId)).toMatchObject({ status: "reserved", payment_status: "partly_paid" });
+    expect(rows.get(refunded.orderId)).toMatchObject({ status: "reserved", payment_status: "paid" });
+    expect(rows.get(canceled.orderId)).toMatchObject({ status: "canceled" });
+    expect(rows.get(out.orderId)).toMatchObject({ status: "picked_up", overdue: true });
+    expect(rows.get(returned.orderId)).toMatchObject({ status: "returned" });
+    expect(rows.get(booked.orderId)!.plates).toHaveLength(1);
+    expect(rows.get(booked.orderId)!.products).toHaveLength(1);
+  }, 60_000);
+
   it("newest first, 2 at a time to the end, no order twice; the cursor of a page is its last row; a request that can't be read raises invalid_request", async () => {
     const who = await serverCustomer(m, { full_name: "History Hal" });
     const made: string[] = [];
@@ -1576,7 +1714,7 @@ describe("the reverse mix: the new form against main's save_customer()", () => {
 
 // ==================================================================== what the reads are
 
-describe("the reads are reads, and the helpers are what the index and the check need", () => {
+describe("the reads are reads, and the helpers are what they and the tags check need", () => {
   it("each read is stable and takes no lock; the flag has the 6-second lock timeout; every one runs as its owner with the search path pinned", () => {
     const { out, failed } = sql(`
       select p.proname || ' ' || p.provolatile::text || ' ' || p.prosecdef || ' '
@@ -1612,20 +1750,32 @@ describe("the reads are reads, and the helpers are what the index and the check 
     expect(out.split("\n")).toEqual(["660812345678", "<null>", "<null>", "<null>", "45", "9"]);
   });
 
-  it("the three indexes are there: the phone's digits, the name key with collate C, the flag", () => {
+  it("the two indexes are there, the name key with collate C and the flag; none on a phone's digits, which no query would use", () => {
     const { out, failed } = sql(`
       select indexdef from pg_indexes
       where schemaname = 'platform' and tablename = 'customers'
-        and indexname in ('customers_phone_digits_idx', 'customers_name_key_idx', 'customers_do_not_rent_idx')
+        and (indexname in ('customers_name_key_idx', 'customers_do_not_rent_idx')
+          or indexdef like '%phone_digits%')
       order by indexname;`);
     expect(failed).toBe("");
-    const [flagged, byName, byDigits] = out.split("\n");
+    const [flagged, byName] = out.split("\n");
     expect(flagged).toMatch(/\(tenant_id\) WHERE \(?do_not_rent\)?$/);
     expect(byName).toMatch(/\(tenant_id, lower\(full_name\) COLLATE "C", id\)$/);
-    expect(byDigits).toMatch(
-      /\(tenant_id, platform_private\.phone_digits\(phone\)\) WHERE \(phone IS NOT NULL\)$/,
-    );
-    expect(out.split("\n")).toHaveLength(3);
+    expect(out.split("\n")).toHaveLength(2);
+  });
+
+  it("nobody but its owner may execute phone_digits(), and the server still adds a customer and changes a phone straight in the table", async () => {
+    expect(
+      sqlValue(`
+        select string_agg(r.rolname, ',') from pg_roles r
+        where r.rolname in ('anon', 'authenticated', 'service_role')
+          and has_function_privilege(r.oid, 'platform_private.phone_digits(text)', 'execute');`),
+    ).toBe("");
+    const id = await serverCustomer(a, { full_name: "Direct Di", phone: "+66855500909", tags: ["vip"] });
+    await service.from("customers").update({ phone: "085 550 0910" }).eq("id", id).throwOnError();
+    expect((await rowOf(id)).phone).toBe("085 550 0910");
+    expect((await list(a.members.staff.db, a, { q: "+66855500910" })).rows.map((r) => r.id)).toEqual([id]);
+    await service.from("customers").delete().eq("id", id).throwOnError();
   });
 
   it("customer_view() and customer_list() write nothing: the shop's rows and audit are as they were", async () => {

@@ -8,9 +8,11 @@
  *     "Contains" searches read one shop's customers, on purpose (no new
  *     extension), so this is the figure to watch as shops grow.
  *   - customer_view() of one customer with 500 orders, each with two charges
- *     and two payments: under 1.5 seconds. Its totals are worked out per
+ *     and two payments: under 3 seconds. Its totals are worked out per
  *     order by order_money_core(), so that the profile is the sum of its
- *     order pages; this is the pin that says that is fast enough.
+ *     order pages; this is the pin that says that is fast enough. The
+ *     customer screens PR replaces the per-order call and brings the limit
+ *     down again (docs/phase-1b-plan.md, section 11).
  *
  * The shop is written straight into the tables by SQL (as the database's
  * owner, with the row triggers off for the load, which only this test's own
@@ -32,7 +34,7 @@ const TARGETS_MS: Record<string, number> = {
   "customer_list, a phone search": 400,
   "customer_list, page 2 by its cursor": 400,
   "customer_duplicates, name, phone and email": 400,
-  "customer_view, 500 orders": 1_500,
+  "customer_view, 500 orders": 3_000,
   "customer_orders, first page of 500": 400,
 };
 

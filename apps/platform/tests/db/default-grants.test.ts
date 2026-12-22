@@ -620,9 +620,6 @@ describe("availability: the stage 2 functions and the shop's two settings", () =
       "platform_private.norm(text)",
       // The coupon code as stored, for coupon_inputs() (stage 8).
       "platform_private.normalize_coupon_code(text)",
-      // In an index on customers (customer profiles, 20270101001600), so
-      // every writer of a customer's row evaluates it.
-      "platform_private.phone_digits(text)",
       // Behind platform.queue_renewal_notifications(), since Phase 1a.
       "platform_private.queue_renewal_notifications(timestamp with time zone)",
       "platform_private.shortage_demand(uuid,uuid,tstzrange)",
@@ -1541,7 +1538,7 @@ describe("fleet care 1: the odometer readings log (20270101001100)", () => {
  * select policy and no right for a signed-in person to write it.
  */
 describe("customer profiles: the flag, the four reads, the guard and the helpers", () => {
-  it("the flag is owners' and managers' call (checked inside), not the server's, with the 6-second lock timeout; the four reads are members' and the server's and stable; the guard is granted to nobody; the two helpers only to the server, which writes the table; every one is closed to signed-out visitors and to PUBLIC and runs as its owner with the search path pinned", () => {
+  it("the flag is owners' and managers' call (checked inside), not the server's, with the 6-second lock timeout; the four reads are members' and the server's and stable; the guard and phone_digits() are granted to nobody; the tags helper only to the server, which writes the table; every one is closed to signed-out visitors and to PUBLIC and runs as its owner with the search path pinned", () => {
     const rows = lines(`
       select n.nspname || '.' || p.proname || ' '
         || has_function_privilege('anon', p.oid, 'execute') || ' '
@@ -1574,8 +1571,8 @@ describe("customer profiles: the flag, the four reads, the guard and the helpers
       // Trigger functions: nobody calls them.
       'platform_private.customers_audit false false false false | true v search_path=""',
       'platform_private.customers_guard false false false false | true v search_path=""',
-      // In an index on customers, so every writer of a row evaluates it.
-      'platform_private.phone_digits false false true false | true i search_path=""',
+      // Called only by the reads, which run as their owner.
+      'platform_private.phone_digits false false false false | true i search_path=""',
     ]);
   });
 
