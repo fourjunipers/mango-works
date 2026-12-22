@@ -583,3 +583,17 @@ Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid ou
 - **`close_cash()` locks the location's row in one statement and reads `cash_moves()` in a later one.** A statement sees the database as it was when it began, so a read in the statement that waits for the lock would miss what committed during the wait.
 - **A past close is shown from `cash_close_items`**, never from `cash_moves(..., false, ...)`, which gives today's answer and not what the close counted.
 - **`close_cash()` alone holds what no table check can:** each figure is the sum of the close's items in that bucket; `business_date` is the date of `at` in the stored zone; the zone's name is a valid one; `cash_removed_before` is no more than the reopened close took out.
+
+## 12. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
+
+Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. No page sends them yet. The dialogs follow these:
+
+- **`lower_reading` carries `rental_id`, `unit_id` and `current`**, and nothing is written. `pick_up()` names only the first lower reading (the lowest rental id), so a pickup of several vehicles may ask more than once.
+- **`lower_reading` can also come without those three.** Two rentals of one order can be on the same vehicle and picked up together, with the second reading below the first. The write itself then refuses it and is undone: the answer has only the reason and `line: null`. The dialog must not rely on `rental_id` being there. `confirm_lower` on the second entry lets it through.
+- **`try_again` with a reading has two causes of its own**, and the answer does not say which. The vehicle's row is busy: sending again works. Or the shop's distance unit changed under an open page: sending again never works until the page loads the unit again. So a retry loads the shop's unit first.
+- **Other answers:** `check_mismatch` (an entry for a rental this call does not hand over, or for one that is not a vehicle); `check_missing` (pickup only: `checks` was sent and a vehicle with a unit has no entry); `not_found` (an entry's rental is not on this order). A wrong shape is not an answer: it is raised as `invalid_request` (`22023`).
+- **In `pick_up()`, `blocked` and `before_pickup_time` come before `lower_reading`.**
+- **Never send a key as null, except `fuel`.** Each entry needs a reading (`odometer_km`, `odometer_typed` and `odometer_unit` together) or a `no_reading_reason`, never both. Fuel alone is refused.
+- **Confirming a lower reading on a late return sends the same `returned_at`, `priced_at` and `late_charge` again**, with `confirm_lower` added. The first answer stored no charge. More than 30 minutes after `priced_at` the answer is `stale_price`: price it again.
+- **"Driven" when the shop changed its unit between pickup and return:** one record is in km and one in miles (`odometer_unit`), so "Driven" falls back to km. Every reading has its `odometer_km`.
+- **A record with no reading and no reason reads "No reading".** Every hand-over made without the new keys leaves one.
