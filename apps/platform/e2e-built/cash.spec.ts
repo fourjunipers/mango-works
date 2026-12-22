@@ -361,7 +361,7 @@ for (const width of [375, 1280])
       expect(errors).toEqual([]);
     });
 
-    test("another float is said in words, and a day closed meanwhile is not closed twice", async ({
+    test("another float needs a note and is said in words, and a day closed meanwhile is not closed twice", async ({
       browser,
     }) => {
       await shop.closedYesterday(1900);
@@ -375,14 +375,28 @@ for (const width of [375, 1280])
       // The float is changed: said in words. The till still matches its own
       // count, and the difference stays "No difference".
       await box(page, "Opening float").fill("1850");
-      await expect(main(page)).toContainText(/฿50 less than was left on/);
+      await expect(main(page)).toContainText(
+        "The opening float is ฿50 less than the last close left. Add a note.",
+      );
       await box(page, "Cash counted in the drawer").fill("1850");
       await expect(page.getByTestId("difference")).toHaveText("No difference");
+      await button(page, "Close the day").click();
+      await expect(main(page)).toContainText("A note is needed.");
+      await expect(box(page, /^Note/)).toBeFocused();
+      await fits(page);
+      expect(
+        await shop.one(
+          "select count(*)::int v from platform.cash_closes where tenant_id = $1",
+        ),
+        "only yesterday's",
+      ).toBe(1);
+      await box(page, /^Note/).fill("Coins to the van");
       await box(other.page, "Opening float").fill("2000");
       await box(other.page, "Cash counted in the drawer").fill("2000");
       await expect(main(other.page)).toContainText(
-        /฿100 more than was left on/,
+        "The opening float is ฿100 more than the last close left. Add a note.",
       );
+      await box(other.page, /^Note/).fill("Coins added");
       await button(other.page, "Close the day").click();
       await expect(other.page.getByTestId("close-difference")).toHaveText(
         "No difference",
@@ -390,6 +404,7 @@ for (const width of [375, 1280])
       await expect(main(other.page)).toContainText(
         "฿100 more float than the last close had left.",
       );
+      await expect(main(other.page)).toContainText("Coins added");
       // Nok sends the older form: refused, with who closed it and when.
       await button(page, "Close the day").click();
       await expect(main(page)).toContainText(

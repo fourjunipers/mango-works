@@ -234,6 +234,7 @@ export type CloseReading = {
   /** Taken out in all since the last close. */
   removed: number | null;
   nextFloat: number | null;
+  /** The count is off, cash was put back, or the float isn't what was left. */
   noteNeeded: boolean;
   problems: Partial<Record<CloseField, FieldProblem>>;
 };
@@ -268,7 +269,8 @@ export function readClose(state: CloseState): CloseReading {
     counted === null || expected === null ? null : counted - expected;
   const noteNeeded =
     (difference !== null && difference !== 0) ||
-    (before !== null && before < seen.removed_before);
+    (before !== null && before < seen.removed_before) ||
+    floatFlag(state) !== null;
   if (noteNeeded && !typed.note.trim()) problems.note = "needed";
   return {
     expected,
@@ -330,6 +332,17 @@ export function afterAnswer(state: CloseState, answer: Refused): CloseState {
         : { ...state.typed, before: beforeText(seen, state.currency) },
     };
   }
+  // The last close left something else than this form knew.
+  if (
+    answer.reason === "note_needed" &&
+    typeof answer.float_carried === "number"
+  )
+    return {
+      ...next,
+      carried: answer.float_carried,
+      carriedFrom:
+        typeof answer.float_from === "string" ? answer.float_from : null,
+    };
   if (answer.reason === "date_changed" && typeof answer.today === "string")
     return { ...next, date: answer.today };
   if (answer.reason === "already_closed" && answer.closed_by)

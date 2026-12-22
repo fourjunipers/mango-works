@@ -164,13 +164,12 @@ export function CloseView({
       onChange={(value) => onType(field, value)}
     />
   );
-  const floatHelp = firstEver
-    ? t("close.firstFloat")
-    : state.carried === null
-      ? t("close.floatReopened")
-      : t("close.floatLeft", {
+  const floatHelp =
+    state.carried !== null
+      ? t("close.floatLeft", {
           day: state.carriedFrom ? day(state.carriedFrom) : "",
-        });
+        })
+      : t(firstEver ? "close.firstFloat" : "close.floatReopened");
   const changed = state.was
     ? figureKeys.filter((key) => state.was![key] !== seen[key])
     : [];
@@ -194,7 +193,6 @@ export function CloseView({
               <p>
                 {t(flag.by < 0 ? "close.floatLess" : "close.floatMore", {
                   amount: money(Math.abs(flag.by)),
-                  day: flag.date ? day(flag.date) : "",
                 })}
               </p>
             </Hint>

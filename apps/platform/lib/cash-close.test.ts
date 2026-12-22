@@ -357,6 +357,50 @@ describe("the float", () => {
     );
     expect(floatFlag(typed(first, { float: "1" }))).toBeNull();
   });
+
+  it.each([
+    ["THB", 100],
+    ["JPY", 1],
+  ])(
+    "%s: 1,850 or 1,950 typed where 1,900 was left needs a note; 1,900, or a first float, does not",
+    (currency, unit) => {
+      const shown = (float_carried: number | null) =>
+        openClose(
+          preview({
+            currency,
+            float_carried,
+            last_close: float_carried === null ? null : lastClose,
+          }),
+          "k",
+        );
+      // The count matches the float each time: there is no difference.
+      const read = (float: string, left: number | null = 1900 * unit) =>
+        typed(shown(left), { float, drawer: float });
+      for (const float of ["1850", "1950"]) {
+        const blank = read(float);
+        expect(readClose(blank)).toMatchObject({
+          difference: 0,
+          noteNeeded: true,
+          problems: { note: "needed" },
+        });
+        expect(closeRequest(blank, "p")).toBeNull();
+        expect(
+          closeRequest(typed(blank, { note: "Coins" }), "p"),
+        ).toMatchObject({ opening_float: Number(float) * unit, note: "Coins" });
+      }
+      for (const same of [read("1900"), read("1850", null)]) {
+        expect(readClose(same)).toMatchObject({
+          noteNeeded: false,
+          problems: {},
+        });
+        expect(closeRequest(same, "p")).toMatchObject({ note: null });
+      }
+      // A difference as well: the one note does for both.
+      const both = typed(shown(1900 * unit), { float: "1850", drawer: "1800" });
+      expect(readClose(both).problems).toEqual({ note: "needed" });
+      expect(closeRequest(typed(both, { note: "x" }), "p")).not.toBeNull();
+    },
+  );
 });
 
 describe("what is sent", () => {
@@ -460,6 +504,21 @@ describe("a refused close keeps what was typed", () => {
   ])("%s: nothing is lost and the key stays", (reason) => {
     const next = afterAnswer(start, { ok: false, reason });
     expect(next).toEqual({ ...start, problem: reason });
+  });
+
+  it("another float was left meanwhile: the form learns it, says so and asks for the note", () => {
+    const open = typed(openClose(preview(), "k"), { drawer: "2000" });
+    expect(floatFlag(open)).toBeNull();
+    const next = afterAnswer(open, {
+      ok: false,
+      reason: "note_needed",
+      float_carried: thb(1950),
+      float_from: "2027-01-08",
+    });
+    expect(next.typed).toEqual(open.typed);
+    expect(next.key).toBe("k");
+    expect(floatFlag(next)).toEqual({ by: thb(50), date: "2027-01-08" });
+    expect(readClose(next).problems).toEqual({ note: "needed" });
   });
 
   it("typing again clears the message, not the figures shown beside each other", () => {

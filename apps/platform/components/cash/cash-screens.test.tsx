@@ -415,8 +415,22 @@ describe("the close form", () => {
   });
   it("flags a float that isn't what was left", () => {
     expect(view(typed({ float: "1970" }))).toContain(
-      "฿30 less than was left on Thu, Jan 7.",
+      "The opening float is ฿30 less than the last close left. Add a note.",
     );
+    expect(view(typed({ float: "2050" }))).toContain(
+      "The opening float is ฿50 more than the last close left. Add a note.",
+    );
+    expect(view(typed({ float: "1970" }), false, "th")).toContain(
+      "เงินทอนตั้งต้นน้อยกว่าที่เหลือจากการปิดยอดครั้งล่าสุด ฿30 กรุณาใส่หมายเหตุ",
+    );
+    // No difference in the count, and the note is still asked for.
+    const page = view(typed({ float: "1970", drawer: "6970" }), true);
+    expect(page).toContain("No difference");
+    expect(page).toContain("A note is needed.");
+    expect(page).not.toContain("Note (optional)");
+    const same = view(typed({ drawer: "7000" }), true);
+    expect(same).not.toContain("Add a note");
+    expect(same).toContain("Note (optional)");
   });
   it("figures moved: new beside old, and the count still there", () => {
     const moved = afterAnswer(typed({ drawer: "7000" }), {

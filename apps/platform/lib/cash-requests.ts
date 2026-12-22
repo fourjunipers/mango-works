@@ -1,5 +1,10 @@
 import { canCash } from "./cash-permissions";
-import { collectedToday, type CashPreview } from "./cash-close";
+import {
+  collectedToday,
+  previewFrom,
+  type CashPreview,
+  type CloseRequest,
+} from "./cash-close";
 import {
   cashCall,
   readPreview,
@@ -70,6 +75,54 @@ export async function recordEntry(
     at: String(answer.at),
     voided: answer.repeat === true && (await isVoided(entry.kind, String(id))),
   };
+}
+
+/**
+ * Closes the day. A float that is not what the last close left needs a note
+ * (Mark, 22 Dec 2026): close_cash() asks for one only when the count is off,
+ * and another float would be a way around that. So a close with no note reads
+ * the drawer first, and compares with what the database says was left, never
+ * with what the page sent.
+ *
+ * Only for the day the drawer is on and while it is open: otherwise
+ * close_cash() writes nothing new, and it alone knows a resend of a close
+ * that was saved (what is left now is then that close's own).
+ */
+export async function sendClose(
+  db: CashDb,
+  tenantId: string,
+  request: CloseRequest,
+): Promise<CashAnswer> {
+  if (!request.note?.trim()) {
+    const answer = await cashCall(db, "cash_close_preview", {
+      p_tenant_id: tenantId,
+      p_location_id: request.location_id,
+    });
+    // Only a read went unanswered: nothing can have been saved by this try.
+    if (!answer.ok)
+      return answer.reason === "no_answer"
+        ? { ok: false, reason: "try_again" }
+        : answer;
+    const read = previewFrom(answer);
+    if (read.kind !== "ready") return { ok: false, reason: "unavailable" };
+    const { float_carried, last_close, closed_today, today } = read.preview;
+    if (
+      !closed_today &&
+      request.business_date === today &&
+      float_carried !== null &&
+      request.opening_float !== float_carried
+    )
+      return {
+        ok: false,
+        reason: "note_needed",
+        float_carried,
+        float_from: last_close?.business_date ?? null,
+      };
+  }
+  return cashCall(db, "close_cash", {
+    p_tenant_id: tenantId,
+    p_close: request,
+  });
 }
 
 export type Notice = "recorded" | "repeat" | "repeatVoided";

@@ -5,6 +5,7 @@ import type { CloseRequest } from "@/lib/cash-close";
 import { isEntryVoided } from "@/lib/cash-data";
 import {
   recordEntry,
+  sendClose,
   type Entry,
   type EntryKind,
   type RecordAnswer,
@@ -59,10 +60,7 @@ export async function closeDay(
   request: CloseRequest,
 ): Promise<CashAnswer> {
   const { db, tenantId } = await open(slug);
-  return cashCall(db, "close_cash", {
-    p_tenant_id: tenantId,
-    p_close: request,
-  });
+  return sendClose(db, tenantId, request);
 }
 
 export async function reopenDay(

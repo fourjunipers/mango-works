@@ -30,9 +30,12 @@ import {
   typeInto,
   type CashPreview,
   type CloseField,
+  type CloseRequest,
   type CloseState,
 } from "@/lib/cash-close";
 import { cashActions, cashRoles } from "@/lib/cash-permissions";
+import { sendClose } from "@/lib/cash-requests";
+import type { CashDb } from "@/lib/cash-save";
 import { FixedDay, jan, onFixedDay, type CloseAnswer } from "./cash-clock";
 import {
   createTenant,
@@ -95,6 +98,20 @@ function fill(state: CloseState, typed: Typed): CloseState {
   );
 }
 
+/** The page's own action, as staff: what it asks is asked of this day. */
+const send = (day: FixedDay, request: CloseRequest) => {
+  const db: CashDb = {
+    rpc: async (fn, args) => {
+      if (fn === "cash_close_preview")
+        return { data: await day.preview(), error: null };
+      if (fn !== "close_cash") throw new Error(fn);
+      const { answer, raised } = await day.send("staff", args.p_close);
+      return { data: answer, error: raised };
+    },
+  };
+  return sendClose(db, day.shop.id, request);
+};
+
 /** Opens the form, types, sends its request; holds screen and row together. */
 async function close(day: FixedDay, typed: Typed) {
   const preview = await look(day);
@@ -103,10 +120,9 @@ async function close(day: FixedDay, typed: Typed) {
   const request = closeRequest(state, day.locationId);
   if (!request)
     throw new Error(`the form refused: ${JSON.stringify(read.problems)}`);
-  const { answer, raised } = await day.send("staff", request);
-  expect(raised).toBeNull();
+  const answer = await send(day, request);
   expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-  const row = await day.row(answer!.close_id);
+  const row = await day.row(String(answer.close_id));
   expect(
     {
       expected: read.expected,
@@ -131,7 +147,7 @@ async function close(day: FixedDay, typed: Typed) {
   const unit = day.shop.currency === "JPY" ? 1 : 100;
   return {
     state,
-    answer: answer as CloseAnswer,
+    answer: answer as unknown as CloseAnswer,
     /** [expected, counted, difference, next float], in whole money. */
     money: [read.expected, read.counted, read.difference, read.nextFloat].map(
       (v) => v! / unit,
@@ -284,10 +300,73 @@ describe("the plan's week", () => {
     const carried = openClose(await look(day), randomUUID());
     expect(carried.typed.float).toBe("1730");
     expect(floatFlag(carried)).toBeNull();
-    const typed = await close(day, { float: "1700", drawer: "2000" });
+    const typed = await close(day, {
+      float: "1700",
+      drawer: "2000",
+      note: NOTE,
+    });
     expect(typed.money).toEqual([2000, 2000, 0, 2000]);
     expect(floatFlag(typed.state)).toEqual({ by: -m(30), date: "2038-01-08" });
   });
+  example(
+    "1,900 left: another float needs a note, the same one and a first one don't",
+    jan(7, "09:00"),
+    async (day, m) => {
+      await day.clock(jan(7, "20:00"));
+      // A first close: nothing to compare with, no note.
+      const first = await close(day, { float: "1900", drawer: "1900" });
+      expect((await day.row(first.answer.close_id)).note).toBeNull();
+      await day.clock(jan(8, "20:00"));
+      const closes = async () =>
+        Number(
+          await day.run(
+            `select count(*) from platform.cash_closes where tenant_id = '${day.shop.id}';`,
+          ),
+        );
+      const open = openClose(await look(day), randomUUID());
+      for (const float of ["1850", "1950"]) {
+        const before = await closes();
+        const blank = fill(open, { float, drawer: float });
+        // The form asks...
+        expect(readClose(blank)).toMatchObject({
+          difference: 0,
+          problems: { note: "needed" },
+        });
+        expect(closeRequest(blank, day.locationId)).toBeNull();
+        // ...and so does the action, whatever the page sent.
+        const forced = {
+          ...closeRequest(fill(blank, { note: "x" }), day.locationId)!,
+          note: null,
+        };
+        expect(await send(day, forced)).toEqual({
+          ok: false,
+          reason: "note_needed",
+          float_carried: m(1900),
+          float_from: "2038-01-07",
+        });
+        expect(await closes()).toBe(before);
+        // With a note it is closed, and the note is on the close.
+        const noted = await close(day, { float, drawer: float, note: NOTE });
+        expect(await day.row(noted.answer.close_id)).toMatchObject({
+          opening_float: m(Number(float)),
+          float_carried: m(1900),
+          difference: 0,
+          note: NOTE,
+        });
+        await day.reopen(noted.answer.close_id);
+      }
+      // The same float: no note, and a resend gets its first answer.
+      const same = await close(day, { drawer: "1900", takenNow: "400" });
+      expect((await day.row(same.answer.close_id)).note).toBeNull();
+      expect(
+        await send(day, closeRequest(same.state, day.locationId)!),
+      ).toMatchObject({
+        ok: true,
+        repeat: true,
+        close_id: same.answer.close_id,
+      });
+    },
+  );
   example("E11, below nothing", jan(4, "09:00"), async (day, m) => {
     const paid = await day.paid(m(1000), jan(2), "transfer");
     await day.refunded(paid, m(300), jan(4, "12:00"));

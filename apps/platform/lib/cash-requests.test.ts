@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadCard, outcomeOf, recordEntry } from "./cash-requests";
+import type { CloseRequest } from "./cash-close";
+import { loadCard, outcomeOf, recordEntry, sendClose } from "./cash-requests";
 import type { CashDb, CashFunction } from "./cash-save";
 import { roles } from "./roles";
 
@@ -50,6 +51,110 @@ const collection = (asked: boolean, shown: string[] = []) => ({
     note: null,
     idempotency_key: "k",
   },
+});
+
+describe("closing with another float than the last close left", () => {
+  const today = "2027-01-08";
+  const drawer = (more: Record<string, unknown> = {}) => ({
+    ...preview(false),
+    float_carried: 190_000,
+    last_close: { business_date: "2027-01-07" },
+    ...more,
+  });
+  const request = (opening_float: number, note: string | null = null) =>
+    ({
+      location_id: "l",
+      business_date: today,
+      opening_float,
+      counted_cash: opening_float,
+      cash_removed: 0,
+      cash_removed_before: 0,
+      seen: figures,
+      note,
+      idempotency_key: "k",
+    }) satisfies CloseRequest;
+  const closed = { ok: true, close_id: "c" };
+  const send = async (shown: unknown, sent: CloseRequest) => {
+    const { db, calls } = fake({
+      cash_close_preview: shown,
+      close_cash: closed,
+    });
+    return {
+      answer: await sendClose(db, "t", sent),
+      written: calls.filter((c) => c.fn === "close_cash").map((c) => c.args),
+    };
+  };
+
+  it.each([
+    ["1,850, less", 185_000],
+    ["1,950, more", 195_000],
+  ])("%s, and no note: refused, nothing written", async (_, float) => {
+    for (const note of [null, "", "   "])
+      expect(await send(drawer(), request(float, note))).toEqual({
+        answer: {
+          ok: false,
+          reason: "note_needed",
+          float_carried: 190_000,
+          float_from: "2027-01-07",
+        },
+        written: [],
+      });
+  });
+  it("with a note, or with the float that was left: sent as it is", async () => {
+    for (const sent of [
+      request(185_000, "Coins to the van"),
+      request(195_000, "Coins added"),
+      request(190_000),
+    ])
+      expect(await send(drawer(), sent)).toEqual({
+        answer: closed,
+        written: [{ p_tenant_id: "t", p_close: sent }],
+      });
+  });
+  it("a first close, or one after the only close was reopened, has nothing to compare with", async () => {
+    for (const reopened_float of [null, 190_000]) {
+      const first = drawer({
+        float_carried: null,
+        last_close: null,
+        reopened_float,
+      });
+      expect((await send(first, request(185_000))).answer).toEqual(closed);
+    }
+  });
+  it("a resend of a close that was saved is not asked for a note", async () => {
+    // Its answer was lost. The last close is now this very one: 5,000 left.
+    const after = { float_carried: 500_000 };
+    for (const shown of [
+      drawer({ ...after, closed_today: true }),
+      drawer({ ...after, today: "2027-01-09" }),
+    ])
+      expect((await send(shown, request(190_000))).answer).toEqual(closed);
+  });
+  it("when the drawer can't be read, nothing is written", async () => {
+    for (const [code, reason] of [
+      ["57014", "try_again"],
+      ["40P01", "try_again"],
+      ["", "try_again"],
+      ["PGRST202", "unavailable"],
+      ["XX000", "failed"],
+    ]) {
+      const asked: string[] = [];
+      const db: CashDb = {
+        rpc: async (fn) => {
+          asked.push(fn);
+          return { data: null, error: { code, message: "" } };
+        },
+      };
+      expect(await sendClose(db, "t", request(190_000))).toEqual({
+        ok: false,
+        reason,
+      });
+      expect(asked).toEqual(["cash_close_preview"]);
+    }
+    expect(
+      await send({ ok: false, reason: "not_allowed" }, request(190_000)),
+    ).toEqual({ answer: { ok: false, reason: "not_allowed" }, written: [] });
+  });
 });
 
 describe("recording cash collected", () => {
