@@ -4,6 +4,8 @@
 // own (cash-shop.ts), so none meets another's drawer. The arithmetic of
 // every example is in tests/db/cash-screens.test.ts; here a person does it.
 import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { localeCookie } from "../i18n/config";
+import messages from "../messages/th.json" with { type: "json" };
 import {
   CashShop,
   makePeople,
@@ -12,6 +14,7 @@ import {
   type People,
 } from "./cash-shop";
 
+const th = messages.Cash;
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 let people: People | undefined;
@@ -301,6 +304,89 @@ for (const width of [375, 1280])
       await expect(main(page)).toContainText(
         /Reopened \d\d:\d\d by Mark: Late cash/,
       );
+      expect(errors).toEqual([]);
+    });
+
+    test("another float is said in words, and a day closed meanwhile is not closed twice", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(1900);
+      const { page, errors } = await shop.open(browser, "staff", width);
+      const other = await shop.open(browser, "manager", width);
+      for (const p of [page, other.page]) {
+        await cash(p);
+        await startClose(p);
+        await expect(box(p, "Opening float")).toHaveValue("1900");
+      }
+      // The float is changed: said in words. The till still matches its own
+      // count, and the difference stays "No difference".
+      await box(page, "Opening float").fill("1850");
+      await expect(main(page)).toContainText(/฿50 less than was left on/);
+      await box(page, "Cash counted in the drawer").fill("1850");
+      await expect(page.getByTestId("difference")).toHaveText("No difference");
+      await box(other.page, "Opening float").fill("2000");
+      await box(other.page, "Cash counted in the drawer").fill("2000");
+      await expect(main(other.page)).toContainText(
+        /฿100 more than was left on/,
+      );
+      await button(other.page, "Close the day").click();
+      await expect(other.page.getByTestId("close-difference")).toHaveText(
+        "No difference",
+      );
+      await expect(main(other.page)).toContainText(
+        "฿100 more float than the last close had left.",
+      );
+      // Nok sends the older form: refused, with who closed it and when.
+      await button(page, "Close the day").click();
+      await expect(main(page)).toContainText(
+        /Closed at \d\d:\d\d by Ploy\. Nothing was saved\./,
+      );
+      expect(
+        await shop.one(
+          `select count(*)::int v from platform.cash_closes
+           where tenant_id = $1 and opening_float <> ${thb(1900)}`,
+        ),
+      ).toBe(1);
+      expect(errors).toEqual([]);
+      expect(other.errors).toEqual([]);
+    });
+
+    test("in Thai and by keyboard: collect cash, then close the day", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(2000);
+      const { page, errors } = await shop.open(browser, "owner", width);
+      await page
+        .context()
+        .addCookies([
+          { name: localeCookie, value: "th", url: new URL(page.url()).origin },
+        ]);
+      await page.goto(`/${shop.slug}/cash`);
+      await expect(drawer(page)).toHaveText("฿2,000");
+      await button(page, th.actions.collect).press("Enter");
+      // Enter in the amount never records; the button does.
+      const amount = box(page, th.form.amount);
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Tab");
+      await expect(amount).toBeFocused();
+      await page.keyboard.type("500");
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(amount).toHaveValue("500");
+      await fits(page);
+      await button(page, th.form.record).press("Enter");
+      await expect(drawer(page)).toHaveText("฿1,500");
+      await page.getByRole("link", { name: th.actions.close }).press("Enter");
+      await box(page, th.close.count).fill("1550");
+      await expect(page.getByTestId("difference")).toHaveText("เกิน ฿50");
+      await page.keyboard.press("Tab");
+      await expect(box(page, th.close.note)).toBeFocused();
+      await page.keyboard.type("ทอนเงินผิด");
+      await fits(page);
+      await button(page, th.close.submit).press("Enter");
+      await expect(page.getByTestId("close-difference")).toHaveText("เกิน ฿50");
+      await expect(main(page)).toContainText("ทอนเงินผิด");
+      await fits(page);
       expect(errors).toEqual([]);
     });
 
