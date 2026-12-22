@@ -766,6 +766,32 @@ describe("cash taken out (E10, E15)", () => {
     });
   });
 
+  it("cash_removed_before is never more than the reopened close took out: 7,000 claimed as shown and as already taken out, where it took 6,000, is figures_changed, with a note too; nothing is written; at 6,000 it goes through", async () => {
+    await onFixedDay(shop, jan(4, "09:00"), async (day) => {
+      await fridayReopened(day);
+      const before = await day.written();
+      const shown = await day.preview();
+      expect(shown.figures.removed_before).toBe(thb(6000));
+      const claimed = closeRequest(
+        { ...shown, figures: { ...shown.figures, removed_before: thb(7000) } },
+        day.locationId,
+        thb(2030),
+        { note: NOTE },
+      );
+      expect(claimed.cash_removed_before).toBe(thb(7000));
+      expect((await day.send("staff", claimed)).answer).toEqual({
+        ok: false,
+        reason: "figures_changed",
+        figures: shown.figures,
+      });
+      expect(await day.written()).toBe(before);
+      const { answer } = await day.close(thb(2030), { note: NOTE });
+      expect(await stored(day, answer)).toMatchObject({
+        cash_removed_before: 6000,
+      });
+    });
+  });
+
   it("a first close reopened after 4,000 was taken out: the preview gives back its float, 3,000 (not the 1,100 in the drawer: 'over 1,900'); 1,100 + 4,000 = 5,100, difference 0; reopened twice, still 3,000 and 4,000", async () => {
     await onFixedDay(shop, jan(4, "09:00"), async (day) => {
       const first = await monday(day, { cash_removed: thb(4000) });
@@ -1377,6 +1403,104 @@ describe("every row once (P10)", () => {
     },
     60_000,
   );
+});
+
+// ----------------------------- the notes for cash close 2 (phase-1b-plan §11)
+
+describe("what close_cash() alone holds (docs/phase-1b-plan.md, section 11)", () => {
+  it("a past close is what its items say: its order's first rental at the branch moves the cash there for cash_moves(), but the close, its items and last_close still read 700, and the branch does not count it again", async () => {
+    await onFixedDay(shop, jan(4, "09:00"), async (day) => {
+      const [branch, product, order] = [
+        randomUUID(),
+        randomUUID(),
+        await day.order(),
+      ];
+      const payment = await day.paid(thb(700), jan(4, "10:00"), "cash", {
+        order_id: order,
+      });
+      await day.clock(jan(4, "20:00"));
+      const { answer } = await day.close(thb(700), { opening_float: 0 });
+      const row = await day.row(answer.close_id);
+      const last = (await day.preview()).last_close;
+      const items = [["2038-01-04", "cash_in", thb(700), false, true]];
+      expect(await day.items(answer.close_id)).toEqual(items);
+      await day.run(`
+        insert into platform.locations (id, tenant_id, name, timezone) values ('${branch}', '${shop.id}', 'Branch', 'Asia/Bangkok');
+        insert into platform.products (id, tenant_id, name, vehicle_type) values ('${product}', '${shop.id}', 'Cash notes', 'motorbike');
+        insert into platform.rentals (tenant_id, order_id, product_id, product_type, location_id, quantity, starts_at, ends_at, status, position)
+        values ('${shop.id}', '${order}', '${product}', 'vehicle', '${branch}', 1, '${jan(5)}', '${jan(6)}', 'booked', 0);`);
+      const today = (location: string) =>
+        day.run(
+          `select count(*) from platform_private.cash_moves('${shop.id}', '${location}', false, null) where id = '${payment}';`,
+        );
+      // Asked now, the ledger says another thing than the close counted.
+      expect([await today(day.locationId), await today(branch)]).toEqual([
+        "0",
+        "1",
+      ]);
+      expect(await day.row(answer.close_id)).toEqual(row);
+      expect(await day.items(answer.close_id)).toEqual(items);
+      expect((await day.preview()).last_close).toEqual(last);
+      expect(last).toMatchObject({ expected_cash: thb(700) });
+      expect(await day.preview("staff", branch)).toMatchObject({
+        figures: NONE,
+        rows: [],
+      });
+    });
+  });
+
+  it.each([
+    // 17:30 the day before in UTC.
+    ["Asia/Bangkok", "2038-01-05T00:30:00+07:00", "2038-01-05"],
+    // 04:30 the day after in UTC, and 11:30 that day in Bangkok.
+    ["America/New_York", "2038-01-04T23:30:00-05:00", "2038-01-04"],
+  ])(
+    "business_date is the date of `at` in the zone stored on the close, and that zone is the location's: %s at %s is %s",
+    async (zone, at, date) => {
+      await onFixedDay(shop, at, async (day) => {
+        await day.zone(zone);
+        const { answer } = await day.close(0, { opening_float: 0 });
+        expect(answer).toMatchObject({ ok: true, business_date: date });
+        const row = await day.row(answer.close_id);
+        expect(row).toMatchObject({ timezone: zone, business_date: date });
+        expect(new Date(row.at as string)).toEqual(new Date(at));
+        expect(
+          await day.run(
+            `select business_date = (at at time zone timezone)::date from platform.cash_closes where id = '${answer.close_id}';`,
+          ),
+        ).toBe("t");
+      });
+    },
+  );
+
+  it("the zone's name is a known one: it is the location's, which refuses an unknown name; the request can't name one; and no date can be worked out in an unknown zone, so no close could be written with one", async () => {
+    await onFixedDay(shop, jan(4, "20:00"), async (day) => {
+      await expect(day.zone("Mars/Olympus")).rejects.toThrow(
+        /22023: Unknown time zone: Mars\/Olympus/,
+      );
+      await expect(
+        day.run(
+          "select platform_private.cash_business_date('2038-01-04T13:00:00Z', 'Mars/Olympus');",
+        ),
+      ).rejects.toThrow(/22023/);
+      const request = closeRequest(await day.preview(), day.locationId, 0, {
+        opening_float: 0,
+      });
+      expect(
+        (await day.send("staff", { ...request, timezone: "Asia/Tokyo" }))
+          .raised,
+      ).toEqual({ code: "22023", message: "invalid_request" });
+      expect(await day.written()).toBe("0 0");
+      const { answer } = await day.send("staff", request);
+      expect(
+        await day.run(
+          `select count(*) from platform.cash_closes c
+           join pg_catalog.pg_timezone_names z on z.name = c.timezone
+           where c.id = '${answer!.close_id}';`,
+        ),
+      ).toBe("1");
+    });
+  });
 });
 
 // ------------------------------------------------------------- the real clock
