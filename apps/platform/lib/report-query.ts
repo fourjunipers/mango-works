@@ -87,8 +87,8 @@ export function reportHref(
 }
 
 /** Money owed's pages: how many there are, and the ones beside this one. */
-export function owedPages(page: number, size: number, total: number) {
-  const pages = Math.max(1, Math.ceil(total / size));
+export function owedPages(page: number, size: number, orders: number) {
+  const pages = Math.max(1, Math.ceil(orders / size));
   return {
     pages,
     beyond: page > pages,
