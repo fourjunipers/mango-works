@@ -233,7 +233,7 @@ describe("with all five settings, against the pretend Drive", () => {
     const cookie = answer.headers.getSetCookie().find((c) => c.startsWith("mw_drive_connect="))!;
     expect(cookie).toMatch(/; Path=\/api\/storage\/google\/callback/);
     expect(cookie).toMatch(/; HttpOnly/);
-    expect(cookie).toMatch(/; SameSite=Lax/);
+    expect(cookie).toMatch(/; SameSite=Lax/i);
     expect(cookie).toMatch(/; Max-Age=600/);
     jar.take(answer);
     const body = (await answer.json()) as { ok: boolean; url: string };

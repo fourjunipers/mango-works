@@ -35,9 +35,15 @@ export const filesNamingAny = (root: string, files: string[], names: string[]) =
     return names.some((name) => text.includes(name));
   });
 
-/** Every file of a built app's output that names a switch, the module or its codes. */
+/**
+ * Every file of a built app's output that names a switch or the look of its
+ * codes (both stand inside the module, so a bundle that held it would hold
+ * them), or the module itself. One file may name the module: the build's
+ * type-check cache (cache/.tsbuildinfo), which lists every file TypeScript
+ * read, the tests among them; it is never served and holds no code.
+ */
 export function pretendDriveInBuild(nextDir: string): string[] {
-  const names = [...PRETEND_SWITCHES, PRETEND_MODULE, PRETEND_CODE];
+  const inside = [...PRETEND_SWITCHES, PRETEND_CODE];
   const found: string[] = [];
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -45,7 +51,9 @@ export function pretendDriveInBuild(nextDir: string): string[] {
       if (entry.isDirectory()) walk(path);
       else if (entry.isFile()) {
         const text = readFileSync(path).toString("latin1");
-        if (names.some((name) => text.includes(name))) found.push(relative(nextDir, path).replaceAll("\\", "/"));
+        const shown = relative(nextDir, path).replaceAll("\\", "/");
+        const names = shown === "cache/.tsbuildinfo" ? inside : [...inside, PRETEND_MODULE];
+        if (names.some((name) => text.includes(name))) found.push(shown);
       }
     }
   };

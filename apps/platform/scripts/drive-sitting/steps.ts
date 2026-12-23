@@ -1,0 +1,332 @@
+import { createHash, randomBytes } from "node:crypto";
+import { drive, type DriveFile, type DriveResult } from "../../lib/files/drive.ts";
+import type { Fetch } from "../../lib/files/google.ts";
+
+/**
+ * The questions of the sitting with Mark's test account (the building plan,
+ * revision 2, section 11), each as one step against Google's real Drive,
+ * through the app's own code (lib/files/drive.ts). scripts/drive-sitting.mts
+ * serves them as one button per question.
+ *
+ * What a step answers is only yes or no, numbers and our own words (a
+ * DriveFailure, an HTTP status): never a token, an id, a name or anything
+ * Google wrote. safe() holds every answer to that before it is shown or
+ * written to the results file.
+ */
+export type Plain = boolean | number | string | null;
+export type Result = Record<string, Plain>;
+
+const WORDS = new Set([
+  "ok", "not_found", "no_answer", "unauthorized", "full", "conflict", "refused", "revoked",
+  "blocked_by_admin", "bad_identity", "no_drive_access", "no_refresh_token", "not_asked", "not_connected",
+]);
+
+/** Booleans, whole or rounded numbers, null and our own words; anything else becomes "hidden". */
+export function safe(result: Record<string, unknown>): Result {
+  const out: Result = {};
+  for (const [key, value] of Object.entries(result)) {
+    if (!/^[a-z0-9_]{1,60}$/.test(key)) continue;
+    if (typeof value === "boolean" || value === null) out[key] = value;
+    else if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.round(value);
+    else if (typeof value === "string" && WORDS.has(value)) out[key] = value;
+    else out[key] = "hidden";
+  }
+  return out;
+}
+
+/** What the sitting keeps between buttons, in this process's memory only. */
+export type Sitting = {
+  fetch: Fetch;
+  accessToken: string | null;
+  /** Everything the sitting made, to remove at the end. */
+  made: string[];
+  folderId: string | null;
+  fileId: string | null;
+  fileSha: string | null;
+  movedFolderId: string | null;
+  /** The HTTP status of the last answer from Google (0: none). */
+  lastStatus: number;
+};
+
+export function newSitting(fetcher: Fetch): Sitting {
+  const sitting: Sitting = {
+    fetch: fetcher,
+    accessToken: null,
+    made: [],
+    folderId: null,
+    fileId: null,
+    fileSha: null,
+    movedFolderId: null,
+    lastStatus: 0,
+  };
+  // Every call notes its status, so a step can say "Drive answered 403".
+  const watched: Fetch = async (input, init) => {
+    sitting.lastStatus = 0;
+    const response = await fetcher(input, init);
+    sitting.lastStatus = response.status;
+    return response;
+  };
+  sitting.fetch = watched;
+  return sitting;
+}
+
+const word = <T>(result: DriveResult<T>) => (result.ok ? "ok" : result.reason);
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** A small made-up JPEG-like file: random bytes behind a JPEG's first bytes. No picture of anything. */
+export const madeUpPhoto = (size: number) =>
+  Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(Math.max(0, size - 4))]);
+
+const api = (s: Sitting) => drive(s.fetch, s.accessToken ?? "");
+
+/** One field of a file that lib/files/drive.ts does not read, straight from Drive. */
+async function rawFile(s: Sitting, id: string, fields: string): Promise<Record<string, unknown> | null> {
+  try {
+    const response = await s.fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=${fields}`,
+      { headers: { authorization: `Bearer ${s.accessToken}` }, cache: "no-store", signal: AbortSignal.timeout(8000) },
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** Into the bin or out of it, as the shop would do it in Drive. */
+async function setBinned(s: Sitting, id: string, on: boolean): Promise<boolean> {
+  try {
+    const response = await s.fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id`, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${s.accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ trashed: on }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Question 1: reserved id, folder and labels in one request; a second one refused with 409? */
+export async function oneRequest(s: Sitting): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  const d = api(s);
+  const folder = await d.createFolder("Mango Works sitting (delete me)");
+  if (!folder.ok) return safe({ folder_made: false, folder_answer: folder.reason, status: s.lastStatus });
+  s.folderId = folder.value;
+  s.made.push(folder.value);
+
+  const reserved = await d.reserveId();
+  if (!reserved.ok) return safe({ folder_made: true, id_reserved: false, reserve_answer: reserved.reason, status: s.lastStatus });
+  const bytes = madeUpPhoto(200_000);
+  const send = () =>
+    d.upload({
+      id: reserved.value,
+      name: "2026-12-24 passport.jpg",
+      mime: "image/jpeg",
+      folderId: folder.value,
+      bytes,
+      labels: { mw_file: "sitting-1" },
+    });
+  const first = await send();
+  const firstStatus = s.lastStatus;
+  if (first.ok) {
+    s.fileId = first.value.id;
+    s.fileSha = sha256(bytes);
+    s.made.push(first.value.id);
+  }
+  const labels = first.ok ? await rawFile(s, reserved.value, "appProperties") : null;
+  const second = await send();
+  const secondStatus = s.lastStatus;
+  return safe({
+    folder_made: true,
+    id_reserved: true,
+    first_send: word(first),
+    first_status: firstStatus,
+    got_the_reserved_id: first.ok && first.value.id === reserved.value,
+    in_the_folder: first.ok && first.value.parents.includes(folder.value),
+    label_kept: (labels?.appProperties as Record<string, unknown> | undefined)?.mw_file === "sitting-1",
+    second_send: word(second),
+    second_status: secondStatus,
+    second_refused_with_409: !second.ok && second.reason === "conflict" && secondStatus === 409,
+  });
+}
+
+/** Question 2: does Drive give the checksum, and "in the bin" for a file in a binned folder? */
+export async function checksumAndBin(s: Sitting): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  if (!s.fileId || !s.folderId) return safe({ question_1_first: true });
+  const d = api(s);
+  const before = await d.get(s.fileId);
+  const binned = await setBinned(s, s.folderId, true);
+  const inBin = binned ? await d.get(s.fileId) : null;
+  const own = binned ? await rawFile(s, s.fileId, "trashed,explicitlyTrashed") : null;
+  const folder = binned ? await d.get(s.folderId) : null;
+  const restored = binned ? await setBinned(s, s.folderId, false) : false;
+  const after = restored ? await d.get(s.fileId) : null;
+  const file = (r: DriveResult<DriveFile> | null) => (r?.ok ? r.value : null);
+  return safe({
+    read: word(before),
+    checksum_given: file(before)?.sha256 !== null && file(before)?.sha256 !== undefined,
+    checksum_is_ours: file(before)?.sha256 === s.fileSha,
+    size_given: typeof file(before)?.size === "number",
+    folder_binned: binned,
+    file_in_binned_folder_read: inBin ? word(inBin) : "not_asked",
+    file_says_in_the_bin: file(inBin)?.trashed === true,
+    file_says_binned_by_itself: own?.explicitlyTrashed === true,
+    folder_says_in_the_bin: file(folder)?.trashed === true,
+    folder_restored: restored,
+    file_out_of_the_bin_again: file(after)?.trashed === false,
+  });
+}
+
+/** Question 3, between: access was removed at Google. What does Drive answer with the token we still hold? */
+export async function afterRemoval(s: Sitting, refresh: () => Promise<string>): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  if (!s.fileId) return safe({ question_1_first: true });
+  const read = await api(s).get(s.fileId);
+  const readStatus = s.lastStatus;
+  const refreshed = await refresh();
+  return safe({
+    old_access_token_read: word(read),
+    old_access_token_status: readStatus,
+    refresh_answer: refreshed,
+    refresh_status: s.lastStatus,
+  });
+}
+
+/** Question 3, after reconnecting: does the old file open? */
+export async function oldFileOpens(s: Sitting, sameAccount: boolean): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  if (!s.fileId) return safe({ question_1_first: true });
+  const d = api(s);
+  const read = await d.get(s.fileId);
+  const readStatus = s.lastStatus;
+  const bytes = await d.download(s.fileId);
+  return safe({
+    same_account: sameAccount,
+    old_file_read: word(read),
+    old_file_status: readStatus,
+    old_file_opens: word(bytes),
+    open_status: s.lastStatus,
+    bytes_are_ours: bytes.ok && sha256(bytes.value) === s.fileSha,
+  });
+}
+
+/** Question 4, first: a folder for Mark to rename and move in Drive. */
+export async function folderToMove(s: Sitting): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  const made = await api(s).createFolder("Mango Works sitting: rename me and move me");
+  if (made.ok) {
+    s.movedFolderId = made.value;
+    s.made.push(made.value);
+  }
+  return safe({ folder_made: made.ok, answer: word(made), status: s.lastStatus });
+}
+
+/** Question 4, then: does sending into the renamed and moved folder still work? */
+export async function sendAfterMove(s: Sitting): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  if (!s.movedFolderId) return safe({ make_the_folder_first: true });
+  const d = api(s);
+  const now = await rawFile(s, s.movedFolderId, "name,parents,trashed");
+  const reserved = await d.reserveId();
+  if (!reserved.ok) return safe({ id_reserved: false, answer: reserved.reason });
+  const sent = await d.upload({
+    id: reserved.value,
+    name: "2026-12-24 licence.jpg",
+    mime: "image/jpeg",
+    folderId: s.movedFolderId,
+    bytes: madeUpPhoto(100_000),
+    labels: { mw_file: "sitting-4" },
+  });
+  if (sent.ok) s.made.push(sent.value.id);
+  return safe({
+    folder_read: now !== null,
+    folder_renamed: now !== null && now.name !== "Mango Works sitting: rename me and move me",
+    folder_in_another_folder: Array.isArray(now?.parents) && now.parents.length > 0,
+    folder_in_the_bin: now?.trashed === true,
+    send: word(sent),
+    status: s.lastStatus,
+    landed_in_that_folder: sent.ok && sent.value.parents.includes(s.movedFolderId),
+  });
+}
+
+/** Question 5: how long do one upload and one view take? Milliseconds, three of each size. */
+export async function timings(s: Sitting, sizes = [300_000, 1_500_000, 4_000_000], rounds = 3): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  const d = api(s);
+  const folder = s.folderId ?? undefined;
+  const out: Record<string, unknown> = {};
+  for (const size of sizes) {
+    const label = `${Math.round(size / 1000)}kb`;
+    const reserve: number[] = [];
+    const up: number[] = [];
+    const view: number[] = [];
+    let failed = 0;
+    for (let round = 0; round < rounds; round += 1) {
+      let at = performance.now();
+      const reserved = await d.reserveId();
+      reserve.push(performance.now() - at);
+      if (!reserved.ok || !folder) {
+        failed += 1;
+        continue;
+      }
+      at = performance.now();
+      const sent = await d.upload({
+        id: reserved.value,
+        name: "2026-12-24 timing.jpg",
+        mime: "image/jpeg",
+        folderId: folder,
+        bytes: madeUpPhoto(size),
+        labels: { mw_file: "sitting-5" },
+      });
+      up.push(performance.now() - at);
+      if (!sent.ok) {
+        failed += 1;
+        continue;
+      }
+      s.made.push(sent.value.id);
+      at = performance.now();
+      const got = await d.download(sent.value.id);
+      view.push(performance.now() - at);
+      if (!got.ok) failed += 1;
+    }
+    const middle = (list: number[]) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
+    out[`reserve_ms_${label}`] = middle(reserve);
+    out[`upload_ms_${label}`] = middle(up);
+    out[`upload_slowest_ms_${label}`] = up.length ? Math.max(...up) : null;
+    out[`view_ms_${label}`] = middle(view);
+    out[`view_slowest_ms_${label}`] = view.length ? Math.max(...view) : null;
+    out[`failed_${label}`] = failed;
+  }
+  out.question_1_first = !folder;
+  return safe(out);
+}
+
+/** The end: everything the sitting made is deleted for good, and Drive is asked once more. */
+export async function cleanUp(s: Sitting): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  const d = api(s);
+  let removed = 0;
+  let already_gone = 0;
+  let failed = 0;
+  // Files before their folders.
+  for (const id of [...s.made].reverse()) {
+    const done = await d.remove(id);
+    if (done.ok) removed += 1;
+    else if (done.reason === "not_found") already_gone += 1;
+    else failed += 1;
+  }
+  const gone = s.fileId ? await d.get(s.fileId) : null;
+  s.made = [];
+  return safe({
+    removed,
+    already_gone,
+    failed,
+    removed_file_then_reads: gone ? word(gone) : "not_asked",
+    removed_file_status: gone ? s.lastStatus : 0,
+  });
+}
