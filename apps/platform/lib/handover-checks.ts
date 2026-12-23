@@ -250,6 +250,15 @@ export function typedReading(entry: CheckEntry): number | null {
   return typeof value === "number" ? value : null;
 }
 
+/** Every reading typed, in km: what the question about all of them names. */
+export function typedReadings(state: ChecksState): number[] {
+  const { setup } = state;
+  return (setup?.vehicles ?? []).flatMap(({ rentalId }) => {
+    const typed = typedReading(entryOf(state, rentalId));
+    return typed === null ? [] : [toKm(typed, setup!.unit)];
+  });
+}
+
 /**
  * Is this vehicle's reading asked about? Lower than its current one, unless
  * the return is dated strictly before its latest reading (the writer's own
@@ -345,6 +354,8 @@ export type SentCheck = {
   unit: DistanceUnit;
   fuel: number | null;
   confirmLower: boolean;
+  /** With a yes: the reading in km that its question named. */
+  confirmedKm?: number;
   reason: string | null;
 };
 
@@ -355,18 +366,19 @@ export function checksToSend(
 ): SentCheck[] | null {
   const { setup } = state;
   if (!setup || setup.vehicles.length === 0) return null;
-  return setup.vehicles.map(({ rentalId }) => {
+  return setup.vehicles.map(({ rentalId, currentKm }) => {
     const entry = entryOf(state, rentalId);
     const odometer = typedReading(entry);
+    // The general question names no reading, so its yes is about none.
+    const general = state.generalAsk && state.generalYes;
+    const ticked = entry.confirmLower && lowerAsked(state, rentalId, at);
     return {
       rentalId,
       odometer,
       unit: setup.unit,
       fuel: entry.fuel,
-      confirmLower:
-        odometer !== null &&
-        ((state.generalAsk && state.generalYes) ||
-          (entry.confirmLower && lowerAsked(state, rentalId, at))),
+      confirmLower: odometer !== null && (general || ticked),
+      ...(ticked && !general ? { confirmedKm: currentKm } : null),
       reason: entry.noReading ? entry.reason.trim() : null,
     };
   });
@@ -420,6 +432,45 @@ export function checkRequest(
     odometer_unit: unit,
     ...(confirmLower ? { confirm_lower: true } : null),
   };
+}
+
+/**
+ * Sends the entries, and passes a yes on only for the reading it was about:
+ * first without it, then, when the database asks about the very reading that
+ * the question named, with it. If the vehicle shows another one by now, the
+ * database's own question comes back and nothing was written. `checks` are
+ * checkRequest()'s, in the order of `sent`.
+ */
+export async function withYes<
+  A extends { ok: boolean } & Record<string, unknown>,
+>(
+  sent: SentCheck[],
+  checks: Record<string, unknown>[],
+  send: (checks: Record<string, unknown>[]) => Promise<A>,
+): Promise<A> {
+  const held = new Set(
+    sent.flatMap((s, i) =>
+      s.confirmLower && typeof s.confirmedKm === "number" ? [i] : [],
+    ),
+  );
+  for (;;) {
+    const answer = await send(
+      checks.map((check, i) => {
+        if (!held.has(i)) return check;
+        const asks = { ...check };
+        delete asks.confirm_lower;
+        return asks;
+      }),
+    );
+    if (answer.ok || answer.reason !== "lower_reading") return answer;
+    const meant = [...held].find(
+      (i) =>
+        sent[i]!.rentalId === answer.rental_id &&
+        sent[i]!.confirmedKm === answer.current,
+    );
+    if (meant === undefined) return answer;
+    held.delete(meant);
+  }
 }
 
 const tenth = (value: number) => Math.round(value * 10) / 10;

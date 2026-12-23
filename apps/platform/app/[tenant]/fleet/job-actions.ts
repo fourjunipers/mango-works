@@ -88,6 +88,8 @@ const readAs = z.strictObject({
   unit: z.enum(["km", "mi"]),
   currency: z.string().length(3),
   job: z.unknown(),
+  /** The vehicle's reading that `lower_answer` was given about, in km. */
+  about: isDone.odometer_km.optional(),
 });
 
 async function save(
@@ -121,6 +123,7 @@ async function save(
     tenant.id,
     job,
     tenant.distanceUnit,
+    sent.data.about,
   );
   if (answer.ok) refresh(tenant.slug);
   else if (answer.reason === "task_archived") {

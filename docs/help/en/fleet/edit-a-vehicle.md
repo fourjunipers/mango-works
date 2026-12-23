@@ -4,7 +4,7 @@ summary: Edit a vehicle's plate, year, colour, frame and engine numbers, notes, 
 roles: [owner, manager]
 keywords: [edit vehicle, change plate, move vehicle, transfer location, change product, vehicle notes, accessories, move bookings, แก้ไขรถ, เปลี่ยนทะเบียน, ย้ายสาขา, บันทึก]
 screens: [/[tenant]/fleet/units/[id]]
-updated: 2026-11-26
+updated: 2026-12-23
 ---
 
 # Change a vehicle's details or move it to another location
@@ -25,7 +25,7 @@ If the vehicle has upcoming bookings and you change its **Product** or **Locatio
 
 ## A lower odometer reading
 
-If you type a lower odometer reading, you are asked "Are you sure? This is lower than the current reading ({current} {unit})." Confirm only if the new reading is right. The change is kept in the product's **History** (see [Read a product's History](../products/product-history.md)).
+If you type a lower odometer reading, you are asked "Are you sure? {typed} {unit} is lower than the current reading ({current} {unit})." Confirm only if the new reading is right. If somebody changed the odometer while you had the page open, you are asked "The odometer was changed meanwhile: it shows {current} {unit} now. Save {typed} {unit} anyway?", also for a higher number. The change is kept in the product's **History** (see [Read a product's History](../products/product-history.md)).
 
 ## Common problems
 

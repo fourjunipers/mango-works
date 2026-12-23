@@ -6,7 +6,8 @@
  * odometer to 0, then the 3,000 km countdown (or whatever mileage they use)
  * starts from there." Nobody is asked anything: while the odometer shows
  * less than the km a task counts from, the distance counts from the reading
- * that brought it below. A reading that was only logged (one with a later
+ * that brought it below; for a job above every reading, from the one that
+ * brought it below the highest. A reading that was only logged (one with a later
  * date was there when it was typed) never moved the odometer, so it neither
  * starts nor ends anything. The days go on as they were.
  *
@@ -38,7 +39,7 @@ import {
   type TaskCode,
 } from "./fleet-care";
 import { bikes, km as shown, reserved } from "./checkout";
-import { logJob } from "./maintenance-jobs";
+import { closeJob, logJob, openJob, voidJob } from "./maintenance-jobs";
 import { pickUp, returnRental } from "./order-status";
 
 const ZONE = BANGKOK_SHOP.timezone;
@@ -179,7 +180,7 @@ describe("the figures", () => {
     expect(await oil(unit)).toMatchObject({ left: -100, state: "overdue" });
   });
 
-  it("g. never done, added at 0 and at 29,000 when the schedule began: a second-hand speedometer at 2,000 counts from 2,000, not from the first 0", async () => {
+  it("i. never done, added at 0 and at 29,000 when the schedule began: a second-hand speedometer at 2,000 counts from 2,000, not from the first 0", async () => {
     const own = await addModel(shop);
     const unit = await addUnit(shop, own, { current_odometer_km: 0 });
     await to(unit, 29000);
@@ -188,6 +189,141 @@ describe("the figures", () => {
     await to(unit, 2000);
     expect(await oil(unit)).toMatchObject({
       from: { km: 2000, kind: "start", odometer_changed: true },
+      left: 3000,
+    });
+  });
+
+  it("j. never done, the schedule switched on after the new odometer: it counts from the reading at that start, and no change is named", async () => {
+    const own = await addModel(shop);
+    const unit = await addUnit(shop, own, { current_odometer_km: 29000 });
+    await to(unit, 0);
+    await to(unit, 500);
+    await every({ product_id: own });
+    const from = { on: dayAt(ZONE), km: 500, kind: "start" };
+    expect(await oil(unit)).toMatchObject({ left: 3000, due: 3500 });
+    expect((await oil(unit)).from).toEqual(from);
+    await to(unit, 700);
+    expect((await oil(unit)).from).toEqual(from);
+    expect(await left(unit)).toBe(2800);
+  });
+
+  it("k. a small correction downwards, 29,000 to 28,900, with the last job at 29,000: it counts from 28,900 until the odometer is at 29,000 again", async () => {
+    const unit = await vehicle(29000, 29000);
+    await to(unit, 28900);
+    expect(await oil(unit)).toMatchObject({
+      from: { on: jobDay, km: 28900, odometer_changed: true },
+      left: 3000,
+      due: 31900,
+    });
+    await to(unit, 29100);
+    expect((await oil(unit)).from).toEqual({ on: jobDay, km: 29000, kind: "job" });
+  });
+});
+
+describe("a job done just before the new odometer, above every reading typed on the old one", () => {
+  const owner = () => shop.members.owner.db;
+  /** 30,000 typed; a new odometer, 50 typed with the yes. */
+  async function replaced() {
+    const unit = await addUnit(shop, model, { current_odometer_km: 30000 });
+    await to(unit, 50);
+    return unit;
+  }
+  async function countsFrom50(unit: string, on: string, kind: string) {
+    expect(await oil(unit)).toEqual({
+      from: { on, km: 50, kind, odometer_changed: true },
+      left: 3000,
+      due: 3050,
+      state: "fine",
+    });
+    await to(unit, 2550);
+    expect(await left(unit)).toBe(500);
+    await to(unit, 3050);
+    expect(await oil(unit)).toMatchObject({ left: 0, state: "due" });
+  }
+
+  it("log_job(): last week's oil job at 30,100, entered with log_only", async () => {
+    const unit = await replaced();
+    const day = dayAt(ZONE, -7);
+    const job = { unit_id: unit, tasks: [{ task_id: tasks.oil }], done_on: day, odometer_km: 30100 };
+    expect((await logJob(owner(), shop.id, job)).answer).toMatchObject({
+      ok: false,
+      reason: "above_odometer",
+      answers: ["log_only"],
+    });
+    await ok(logJob(owner(), shop.id, { ...job, lower_answer: "log_only" }));
+    await countsFrom50(unit, day, "job");
+  });
+
+  it("close_job(): the same job, opened first", async () => {
+    const unit = await replaced();
+    const day = dayAt(ZONE, -7);
+    const made = await ok(
+      openJob(owner(), shop.id, { unit_id: unit, tasks: [{ task_id: tasks.oil }] }),
+    );
+    await ok(
+      closeJob(owner(), shop.id, {
+        id: made.job_id,
+        expected_updated_at: made.updated_at,
+        done_on: day,
+        odometer_km: 30100,
+        lower_answer: "log_only",
+      }),
+    );
+    await countsFrom50(unit, day, "job");
+  });
+
+  it("'last done' at 30,100, saved after the question", async () => {
+    const unit = await replaced();
+    const day = dayAt(ZONE, -7);
+    const save = (yes?: boolean) =>
+      setLastDone(owner(), shop.id, unit, tasks.oil, day, 30100, yes);
+    expect((await save()).answer).toMatchObject({ ok: false, reason: "above_odometer" });
+    await ok(save(true));
+    await countsFrom50(unit, day, "last_done");
+  });
+
+  it("accepted with it: 9,000 corrected to 8,900 and 'last done' at 15,000 counts from 8,900", async () => {
+    const unit = await addUnit(shop, model, { current_odometer_km: 9000 });
+    await to(unit, 8900);
+    await ok(setLastDone(service, shop.id, unit, tasks.oil, jobDay, 15000, true));
+    expect(await oil(unit)).toMatchObject({
+      from: { on: jobDay, km: 8900, kind: "last_done", odometer_changed: true },
+      left: 3000,
+      due: 11900,
+    });
+  });
+});
+
+describe("a voided job's mistaken high reading on a new odometer, then corrected", () => {
+  /** Figure a at 1,000; then a job of another task at `km` by mistake, voided. */
+  async function mistaken(km: number) {
+    const unit = await vehicle(29900, 30500);
+    await to(unit, 0);
+    await to(unit, 1000);
+    const wrong = await ok(
+      logJob(shop.members.owner.db, shop.id, {
+        unit_id: unit,
+        tasks: [{ task_id: tasks.brakes }],
+        odometer_km: km,
+      }),
+    );
+    await ok(voidJob(shop.members.owner.db, shop.id, wrong.job_id as string));
+    return unit;
+  }
+
+  it("10,000, below the old job's km: it counts from 0 all along", async () => {
+    const unit = await mistaken(10000);
+    expect(await oil(unit)).toMatchObject({ from: { km: 0 }, left: -7000 });
+    await to(unit, 1050);
+    expect(await oil(unit)).toMatchObject({ from: { km: 0 }, left: 1950 });
+  });
+
+  it("31,000, above it: from the old job until it is corrected, then from the 1,050 (the limit below)", async () => {
+    const unit = await mistaken(31000);
+    expect(await oil(unit)).toMatchObject({ from: { km: 29900 }, left: 1900 });
+    await to(unit, 1050);
+    expect(await oil(unit)).toMatchObject({
+      from: { km: 1050, odometer_changed: true },
       left: 3000,
     });
   });
@@ -377,7 +513,7 @@ describe("what stays as it was", () => {
     expect((await oil(unit)).from).toEqual({ on: jobDay, km: 29900, kind: "job" });
   });
 
-  it("'last done' typed above the odometer, with no such reading in the log: as it was", async () => {
+  it("'last done' typed above an odometer that was never lowered: as it was", async () => {
     const unit = await addUnit(shop, model, { current_odometer_km: 9000 });
     await ok(setLastDone(service, shop.id, unit, tasks.oil, jobDay, 15000, true));
     expect(await oil(unit)).toMatchObject({
@@ -397,6 +533,15 @@ describe("known limits, pinned (docs/phase-1b-plan.md, section 2.4)", () => {
     expect(await left(unit)).toBe(2010);
     await to(unit, 1000);
     expect(await oil(unit)).toMatchObject({ from: { km: 1000 }, left: 3000 });
+  });
+
+  it("a mistake above the old job's km on the new odometer: 29,900 job, 30,500, 0, 1,000, by mistake 31,000, then 1,050; it counts from 1,050, not from 0", async () => {
+    const unit = await vehicle(29900, 30500);
+    for (const km of [0, 1000, 31000, 1050]) await to(unit, km);
+    expect(await oil(unit)).toMatchObject({
+      from: { km: 1050, odometer_changed: true },
+      left: 3000,
+    });
   });
 
   it("never done, the start at 29,000, by mistake 1,300, then 29,050: it counts from 1,300 and is overdue", async () => {

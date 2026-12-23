@@ -91,6 +91,24 @@ describe("pickUp()", () => {
     expect(request()).toEqual({ checks: [{ rental_id: RENTAL, ...IN_KM, confirm_lower: true }] });
   });
 
+  it("a yes is about the reading its question named: passed on only when the database asks about that one", async () => {
+    const lower = (current: number) => ({
+      ok: false, reason: "lower_reading", rental_id: RENTAL, unit_id: "u", current,
+    });
+    const yes = { ...reading, confirmLower: true, confirmedKm: 13_000 };
+    const checks = () => state.call.mock.calls.map((c) => c[2].p_request.checks[0]);
+    state.call.mockResolvedValueOnce(lower(13_000));
+    expect(await pickUp(base, null, [yes])).toEqual({ ok: true });
+    expect(checks()).toEqual([
+      { rental_id: RENTAL, ...IN_KM },
+      { rental_id: RENTAL, ...IN_KM, confirm_lower: true },
+    ]);
+    // It rose to 14,000 meanwhile: asked again, and nothing was confirmed.
+    state.call.mockReset().mockResolvedValueOnce(lower(14_000));
+    expect(await pickUp(base, null, [yes])).toEqual({ ok: false, refusal: lower(14_000) });
+    expect(checks()).toEqual([{ rental_id: RENTAL, ...IN_KM }]);
+  });
+
   it("with no vehicle to read sends no key at all, as before", async () => {
     await pickUp(base, null, null);
     expect(request()).toBeNull();
@@ -127,6 +145,21 @@ describe("returnRental() with a check-in (point 5)", () => {
       late_charge: { kind: "late_return", total: "30000" },
       check_in: IN_KM,
     });
+    expect(second).toEqual({ ...first, check_in: { ...IN_KM, confirm_lower: true } });
+  });
+
+  it("a yes about 13,000 when the vehicle shows 14,000 by now: asked again; about 13,000 still: passed on", async () => {
+    const P = new Date(Date.now() - 60_000).toISOString();
+    const lower = (current: number) => ({
+      ok: false, reason: "lower_reading", rental_id: RENTAL, unit_id: "u", current,
+    });
+    const yes = { ...reading, confirmLower: true, confirmedKm: 13_000 };
+    state.call.mockResolvedValueOnce(lower(14_000));
+    expect(await back(P, yes)).toEqual({ ok: false, refusal: lower(14_000) });
+    expect(requests().map((r) => r.check_in)).toEqual([IN_KM]);
+    state.call.mockReset().mockResolvedValueOnce(lower(13_000)).mockResolvedValueOnce({ ok: true });
+    expect(await back(P, yes)).toEqual({ ok: true });
+    const [first, second] = requests();
     expect(second).toEqual({ ...first, check_in: { ...IN_KM, confirm_lower: true } });
   });
 

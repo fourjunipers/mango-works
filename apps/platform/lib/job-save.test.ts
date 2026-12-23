@@ -79,6 +79,33 @@ describe("an answer", () => {
   });
 });
 
+describe('"The odometer was wrong" is about the reading its question named', () => {
+  const job = { odometer_km: 50, lower_answer: "odometer_wrong" };
+  const answers = (rpc: ReturnType<typeof db>["rpc"]) =>
+    rpc.mock.calls.map(([, args]) => (args.p_job as typeof job).lower_answer);
+  it("still that one: passed on", async () => {
+    const { rpc, client } = db({ data: question }, { data: { ok: true } });
+    expect(await sendJob(client, "log_job", "t", job, "km", 100.5)).toEqual({ ok: true });
+    expect(answers(rpc)).toEqual([undefined, "odometer_wrong"]);
+  });
+  it("another one by now: asked again, with that", async () => {
+    const { rpc, client } = db({ data: { ...question, current: 120 } });
+    expect(await sendJob(client, "log_job", "t", job, "km", 100.5)).toMatchObject({
+      reason: "lower_reading",
+      question: { current: 120 },
+    });
+    expect(answers(rpc)).toEqual([undefined]);
+  });
+  it("sent again after its answer was lost: found with all that was sent", async () => {
+    const { rpc, client } = db(
+      { data: { ok: false, reason: "key_reused", job_id: "j" } },
+      { data: { ok: true, repeat: true } },
+    );
+    expect(await sendJob(client, "log_job", "t", job, "km", 100.5)).toEqual({ ok: true });
+    expect(answers(rpc)).toEqual([undefined, "odometer_wrong"]);
+  });
+});
+
 describe("miles", () => {
   it("the very reading on show is meant, though it converts a hair below", async () => {
     const { rpc, client } = db({ data: question }, { data: { ok: true } });
