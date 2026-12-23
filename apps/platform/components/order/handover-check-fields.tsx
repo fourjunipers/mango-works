@@ -22,6 +22,7 @@ import {
   loadsAgain,
   lowerAsked,
   maxReason,
+  odometerStays,
   startChecks,
   typedReading,
   type CheckRecord,
@@ -264,6 +265,11 @@ function VehicleFields({
           />
           {t("noReading")}
         </label>
+        {odometerStays(state, v.rentalId) && (
+          <div className="mb-3">
+            <Notice testId="odometer-stays">{t("odometerStays", { current: last })}</Notice>
+          </div>
+        )}
         {entry.noReading && (
           <>
             <label htmlFor={`${id}-why`} className="mb-1 block font-medium">

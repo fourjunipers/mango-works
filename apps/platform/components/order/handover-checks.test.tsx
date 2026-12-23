@@ -343,3 +343,26 @@ describe("a swap's two readings", () => {
     expect(text(two("th"))).not.toContain("กม.");
   });
 });
+
+describe("Correct reading: a reading turned into 'No reading'", () => {
+  const start = { odometer: "130500", noReading: false, reason: "", fuel: 8 };
+  const wrong = (more: Partial<HandoverVehicle> = {}, ...actions: ChecksAction[]) =>
+    checks([bike({ currentKm: 130_500, start, hadReading: true, ...more })], ...actions);
+  const box = (c: HandoverChecks, locale: "en" | "th" = "en") =>
+    text(render(<HandoverCheckFields kind="out" named compared={false} checks={c} />, locale));
+  const none = edit({ noReading: true });
+
+  it("says the odometer stays, with the vehicle's reading and what to do instead", () => {
+    expect(box(wrong({}, none))).toContain(
+      "This doesn't change the vehicle's odometer, now 130,500 km. To put it right, type the right reading instead.",
+    );
+    expect(box(wrong({}, none), "th")).toContain(
+      "การเลือกนี้ไม่เปลี่ยนเลขไมล์ของรถ ซึ่งตอนนี้คือ 130,500 km ถ้าต้องการแก้ให้ถูกต้อง ให้กรอกเลขไมล์ที่ถูกต้องแทน",
+    );
+  });
+
+  it("not before it is ticked, nor on a record that had no reading", () => {
+    expect(box(wrong())).not.toContain("doesn't change the vehicle's odometer");
+    expect(box(wrong({ hadReading: false }, none))).not.toContain("doesn't change the vehicle's odometer");
+  });
+});

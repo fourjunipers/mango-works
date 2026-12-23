@@ -33,7 +33,7 @@ import {
   stillHolding,
   type TestTenant,
 } from "./helpers";
-import { answer, deadlocks, order, pickUp } from "./order-status";
+import { answer, deadlocks, order, pickUp, returnRental, stateOf } from "./order-status";
 import { earlyCharge, swapCharge } from "./rental-changes";
 
 vi.setConfig(GATE_TIMEOUTS);
@@ -111,6 +111,7 @@ const unitOf = (way: Way, s: Scene) => (way === "swap, going out" ? s.b : s.a);
 const sourceOf = (way: Way) =>
   way === "return_early" || way === "swap, coming back" ? "check_in" : "check_out";
 
+// The note comes first: Postgres shows a query's first 1,024 characters.
 const swapSql = (s: Scene, more: Record<string, unknown>, note = "") => {
   const at = new Date(moment("0 seconds"));
   const request = JSON.stringify({
@@ -120,7 +121,7 @@ const swapSql = (s: Scene, more: Record<string, unknown>, note = "") => {
     charge: swapCharge(s.productB, s.productA, at, s.to, 1_000, 1_000),
     ...more,
   });
-  return `select platform.swap_rental_unit('${s.tenant.id}', '${s.orderId}', '${s.rental}', '${request}'::jsonb) /* ${note} */;`;
+  return `select /* ${note} */ platform.swap_rental_unit('${s.tenant.id}', '${s.orderId}', '${s.rental}', '${request}'::jsonb);`;
 };
 const earlySql = (s: Scene, more: Record<string, unknown>, note = "") => {
   const at = new Date(moment("0 seconds"));
@@ -129,7 +130,7 @@ const earlySql = (s: Scene, more: Record<string, unknown>, note = "") => {
     charge: earlyCharge(s.productA, at, s.to, 500),
     ...more,
   });
-  return `select platform.return_early('${s.tenant.id}', '${s.orderId}', '${s.rental}', '${request}'::jsonb) /* ${note} */;`;
+  return `select /* ${note} */ platform.return_early('${s.tenant.id}', '${s.orderId}', '${s.rental}', '${request}'::jsonb);`;
 };
 const correctSql = (s: Scene, request: Record<string, unknown>, note = "", record = s.record) =>
   `select platform.correct_check('${s.tenant.id}', '${s.orderId}', '${record}', '${JSON.stringify(request)}'::jsonb) /* ${note} */;`;
@@ -354,6 +355,77 @@ describe("Correct reading against whatever ends the record it corrects: the orde
     expect(inspections(s.orderId).every((i) => i.voided_at !== null)).toBe(true);
   });
 
+  /** Returned with 1,300 km; its check-in is the record to correct. */
+  async function returned(settled = false) {
+    const s = await scene(shop);
+    expect(
+      await answer(
+        returnRental(shop.members.staff.db, shop, s.orderId, s.rental, { check_in: km(1_300) }),
+      ),
+    ).toMatchObject({ ok: true });
+    if (settled)
+      expect(
+        (await sqlBackground(`update platform.order_charges set status = 'void' where order_id = '${s.orderId}';`)).failed,
+      ).toBe("");
+    return { ...s, back: inspections(s.orderId).find((i) => i.kind === "in")!.id };
+  }
+  const undoReturn = (s: Scene, note = "") =>
+    `select platform.revert_return('${s.tenant.id}', '${s.orderId}', '${s.rental}') /* ${note} */;`;
+  const archive = (s: Scene, note = "") =>
+    `select platform.archive_order('${s.tenant.id}', '${s.orderId}') /* ${note} */;`;
+  const checkIns = (s: Scene) => briefs(s.orderId).filter((b) => b.startsWith("in/"));
+
+  it("Undo return first: the correction of its check-in is check_voided and writes nothing", async () => {
+    const s = await returned();
+    const [one, two] = await oneAfterTheOther(
+      { who: owner(), call: undoReturn(s) },
+      { who: manager(s), call: (n) => correctSql(s, km(1_350), n, s.back) },
+    );
+    expect(one).toMatchObject({ ok: true });
+    expect(two).toEqual({ ok: false, reason: "check_voided" });
+    expect(checkIns(s)).toEqual(["in/return, 1300 km, typed 1300 km, no fuel, -, voided"]);
+    expect(log(s.a)).toEqual(["1000 first", "1300 check_in"]);
+  });
+
+  it("the correction first: Undo return waits, then voids the correction too; the odometer keeps it", async () => {
+    const s = await returned();
+    const [one, two] = await oneAfterTheOther(
+      { who: manager(s), call: correctSql(s, km(1_350), "", s.back) },
+      { who: owner(), call: (n) => undoReturn(s, n) },
+    );
+    expect(one).toMatchObject({ ok: true });
+    expect(two).toMatchObject({ ok: true });
+    expect(checkIns(s)).toEqual([
+      "in/return, 1300 km, typed 1300 km, no fuel, -, voided",
+      "in/correction, 1350 km, typed 1350 km, no fuel, -, voided",
+    ]);
+    expect(odometer(s.a)).toBe(1_350);
+  });
+
+  it("the archive first: the correction is not_booked and writes nothing", async () => {
+    const s = await returned(true);
+    const [one, two] = await oneAfterTheOther(
+      { who: owner(), call: archive(s) },
+      { who: manager(s), call: (n) => correctSql(s, km(1_350), n, s.back) },
+    );
+    expect(one).toMatchObject({ ok: true });
+    expect(two).toEqual({ ok: false, reason: "not_booked" });
+    expect(checkIns(s)).toEqual(["in/return, 1300 km, typed 1300 km, no fuel, -, live"]);
+    expect(log(s.a)).toEqual(["1000 first", "1300 check_in"]);
+  });
+
+  it("the correction first: the archive waits, then goes through with the corrected record", async () => {
+    const s = await returned(true);
+    const [one, two] = await oneAfterTheOther(
+      { who: manager(s), call: correctSql(s, km(1_350), "", s.back) },
+      { who: owner(), call: (n) => archive(s, n) },
+    );
+    expect(one).toMatchObject({ ok: true });
+    expect(two).toMatchObject({ ok: true });
+    expect(stateOf(shop, s.orderId)).toBe("archived");
+    expect(checkIns(s).at(-1)).toBe("in/correction, 1350 km, typed 1350 km, no fuel, -, live");
+  });
+
   it("a swap first: the correction of the old vehicle's check-out waits, then goes through, and is only logged", async () => {
     const s = await scene(shop);
     const [one, two] = await oneAfterTheOther(
@@ -364,6 +436,96 @@ describe("Correct reading against whatever ends the record it corrects: the orde
     expect(two).toMatchObject({ ok: true });
     expect(odometer(s.a)).toBe(1_300);
     expect(log(s.a)).toEqual(["1000 first", "1300 check_in", "1100 check_out"]);
+  });
+});
+
+describe("the vehicles' rows held by save_booking_rules(): rows of platform.products, never of platform.units", () => {
+  const rulesSql = (s: Scene) =>
+    `select platform.save_booking_rules('${s.tenant.id}', '${JSON.stringify({
+      products: [s.productA, s.productB].map((id) => ({ id, min_days_walkin: 2 })),
+    })}'::jsonb);`;
+  const none = { no_reading_reason: "Dead" };
+
+  it.each<[string, (s: Scene) => string]>([
+    ["return_early() with a reading", (s) => earlySql(s, { check_in: km(1_600) })],
+    ["return_early() without one", (s) => earlySql(s, {})],
+    ["correct_check() with a reading", (s) => correctSql(s, km(1_600))],
+    ["correct_check() without one", (s) => correctSql(s, none)],
+  ])("%s takes no such row: through at once", async (_what, call) => {
+    const s = await scene(shop);
+    const gate = await closedGate();
+    const marker = mark("rules");
+    const rules = session(manager(s), rulesSql(s), gate.wait(marker));
+    await holding(marker, rules);
+    const began = Date.now();
+    const done = await session(manager(s), call(s));
+    expect(done.failed).toBe("");
+    expect(said(done.out)).toMatchObject({ ok: true });
+    expect(Date.now() - began).toBeLessThan(AT_ONCE);
+    await stillHolding(marker);
+    await gate.open();
+    expect((await rules).failed).toBe("");
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["with both readings", { check_in: km(1_300), check_out: km(1_010) }],
+    ["without one", {}],
+  ])("a swap %s waits its turn, as any booking does, and then goes through", async (_what, more) => {
+    const s = await scene(shop);
+    const gate = await closedGate();
+    const marker = mark("rules");
+    const rules = session(manager(s), rulesSql(s), gate.wait(marker));
+    await holding(marker, rules);
+    const waiting = mark("swap");
+    const over = session(manager(s), swapSql(s, more, waiting));
+    await seenWaitingForLock(waiting);
+    await stillHolding(marker);
+    await gate.open();
+    expect((await rules).failed).toBe("");
+    const done = await over;
+    expect(done.failed).toBe("");
+    expect(said(done.out)).toMatchObject({ ok: true });
+  });
+});
+
+describe("the order's charge rules change while the call waits for the vehicle: refused by store_charges() after the records are written, so all of it is undone", () => {
+  it.each<[string, (s: Scene, note: string) => string]>([
+    ["return_early()", (s, note) => earlySql(s, { check_in: km(1_300, { fuel: 4 }) }, note)],
+    ["swap_rental_unit(), both readings", (s, note) => swapSql(s, { check_in: km(1_300), check_out: km(1_010) }, note)],
+  ])("%s: charge_rules_changed, no record, no log row, both odometers as before", async (_what, call) => {
+    const s = await scene(shop);
+    const gate = await closedGate();
+    const marker = mark("unit-lock");
+    const holder = sqlBackground(
+      [
+        "begin;",
+        `select platform_private.lock_units(array['${s.a}', '${s.b}']::uuid[]);`,
+        gate.wait(marker),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(marker, holder);
+    const waiting = mark("waiting");
+    const over = session(manager(s), call(s, waiting));
+    // Past its own check of the charge, not yet at its writes.
+    await seenWaitingForLock(waiting);
+    const changed = await sqlBackground(
+      `begin; set local session_replication_role = replica;
+       update platform.orders set charge_rules = jsonb_set(charge_rules, '{grace_minutes}', '7') where id = '${s.orderId}';
+       commit;`,
+    );
+    expect(changed.failed).toBe("");
+    const before = everything(shop, s.orderId, [s.a, s.b]);
+    await stillHolding(marker);
+    await gate.open();
+    expect((await holder).failed).toBe("");
+    const done = await over;
+    expect(done.failed).toBe("");
+    expect(said(done.out)).toEqual({ ok: false, reason: "charge_rules_changed" });
+    expect(everything(shop, s.orderId, [s.a, s.b])).toBe(before);
+    expect(briefs(s.orderId)).toEqual(["out/pickup, no reading, -, no fuel, -, live"]);
+    expect([log(s.a), log(s.b)]).toEqual([["1000 first"], ["1000 first"]]);
+    expect([odometer(s.a), odometer(s.b)]).toEqual([1_000, 1_000]);
   });
 });
 
@@ -381,6 +543,65 @@ async function sameInstant(calls: { who: string; sql: string }[]) {
   await gate.open();
   return Promise.all(runs.map(({ run }) => run));
 }
+
+describe("two swaps of the same two vehicles in opposite directions, with readings", () => {
+  /** The same rental back from B to A: `s` seen from the other side. */
+  const back = (s: Scene): Scene => ({ ...s, a: s.b, b: s.a, productA: s.productB, productB: s.productA });
+
+  it("one rental, there and back: the way back sent before the way there is saved is refused at once, nothing written; sent again, it goes through", async () => {
+    const s = await scene(shop);
+    const wayBack = () => swapSql(back(s), { check_in: km(1_020), check_out: km(1_310) });
+    const gate = await closedGate();
+    const marker = mark("there");
+    const there = session(manager(s), swapSql(s, { check_in: km(1_300), check_out: km(1_010) }), gate.wait(marker));
+    await holding(marker, there);
+    const refused = await session(manager(s), wayBack());
+    expect(refused.failed).toBe("");
+    expect(said(refused.out)).toEqual({ ok: false, reason: "try_again" });
+    await stillHolding(marker);
+    await gate.open();
+    expect(said((await there).out)).toMatchObject({ ok: true });
+    expect([log(s.a), log(s.b)]).toEqual([
+      ["1000 first", "1300 check_in"],
+      ["1000 first", "1010 check_out"],
+    ]);
+    const done = await session(manager(s), wayBack());
+    expect(said(done.out)).toMatchObject({ ok: true });
+    expect([log(s.a), log(s.b)]).toEqual([
+      ["1000 first", "1300 check_in", "1310 check_out"],
+      ["1000 first", "1010 check_out", "1020 check_in"],
+    ]);
+    expect(inspections(s.orderId).filter((i) => i.voided_at === null)).toHaveLength(5);
+  });
+
+  it(
+    `two rentals, each out on the vehicle the other wants, released at one instant: both refused, nothing written, no deadlock (${ROUNDS} rounds)`,
+    async () => {
+      const before = deadlocks();
+      // Two rentals of one shop, one on A and one on B.
+      const [one, two] = [await scene(shop), await scene(shop)];
+      const cross = (from: Scene, to: Scene): Scene => ({ ...from, b: to.a, productB: to.productA });
+      const state = () => [one, two].map((s) => everything(shop, s.orderId, [one.a, two.a]));
+      const was = state();
+      for (let round = 0; round < ROUNDS; round++) {
+        const done = await sameInstant(
+          [cross(one, two), cross(two, one)].map((s) => ({
+            who: manager(s),
+            sql: swapSql(s, { check_in: km(1_300), check_out: km(1_310) }),
+          })),
+        );
+        for (const d of done) {
+          expect(d.failed, `round ${round}`).toBe("");
+          expect(["unit_taken", "try_again"], `round ${round}`).toContain(said(d.out).reason);
+        }
+      }
+      expect(state()).toEqual(was);
+      await new Promise((r) => setTimeout(r, 1_200));
+      expect(deadlocks()).toBe(before);
+    },
+    RACE_TIMEOUT,
+  );
+});
 
 it(
   `a swap with both readings, a reading typed on each vehicle, a correction and Undo pickup, released at one instant: each finishes or is refused by a word of its own, one live record a hand-over, no deadlock (${ROUNDS} rounds, three shops)`,

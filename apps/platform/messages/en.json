@@ -2851,6 +2851,7 @@
     "refusedPrefix": "Not moved ({what}):",
     "openFailed": "The order couldn't be opened. Nothing was changed: try again.",
     "lateRefused": "The change to {what} was not made:",
+    "lateClose": "Close: the change to {what} was not made",
     "opening": "Opening the order…",
     "vehicle": "Vehicle",
     "now": "Now",
@@ -3325,6 +3326,7 @@
     "correct": "Correct reading",
     "correctExplain": "Put right what was typed at this hand-over. The price doesn't change, and the old reading stays in the vehicle's log.",
     "correctSave": "Save the correction",
+    "odometerStays": "This doesn't change the vehicle's odometer, now {current}. To put it right, type the right reading instead.",
     "recordGone": "This reading was undone or corrected meanwhile. Close this and look at the order again.",
     "correctedWhoWhen": "Corrected by {who}. Hand-over {when}"
   }

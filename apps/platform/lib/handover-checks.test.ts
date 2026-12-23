@@ -20,6 +20,7 @@ import {
   type HandoverSetup,
   type HandoverVehicle,
   lowerAsked,
+  odometerStays,
   startChecks,
   startOf,
   swapRefusalFor,
@@ -433,6 +434,15 @@ describe("Correct reading (check-out PR 3)", () => {
     expect(lowerAsked(after(state, type(1, "12000")), ID(1))).toBe(true);
     const asked = after(state, refused({ reason: "lower_reading", rental_id: ID(1), current: 130_000 }));
     expect(lowerAsked(asked, ID(1))).toBe(true);
+  });
+
+  it("a reading turned into No reading leaves the odometer where it is; a record that had none says nothing, and nor does a pickup or a return", () => {
+    const none = edit(1, { noReading: true, reason: "broken" });
+    expect(odometerStays(open({ hadReading: true }), ID(1))).toBe(false);
+    expect(odometerStays(after(open({ hadReading: true }), none), ID(1))).toBe(true);
+    expect(odometerStays(after(open({ hadReading: true }), none, edit(1, { noReading: false })), ID(1))).toBe(false);
+    expect(odometerStays(after(open({ hadReading: false }), none), ID(1))).toBe(false);
+    expect(odometerStays(after(loaded(vehicle(1)), none), ID(1))).toBe(false);
   });
 
   it("a reading in the unit the shop has left is typed again, never converted", () => {

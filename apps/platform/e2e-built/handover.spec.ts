@@ -1307,6 +1307,18 @@ test("Correct reading on a phone: the record's own values, a lower one asked abo
   await expect(form.getByTestId("odometer")).toHaveValue("80000");
   await expect(form.getByTestId("fuel-level")).toHaveText("Full");
   await expect(save).toBeDisabled();
+  // "No reading" leaves the wrong odometer on the vehicle, and says so.
+  const stays = form.getByTestId("odometer-stays");
+  await expect(stays).toHaveCount(0);
+  await form.getByTestId("no-reading").check();
+  await expect(stays).toHaveText(
+    "This doesn't change the vehicle's odometer, now 80,000 km. To put it right, type the right reading instead.",
+  );
+  await fits(page);
+  await shot(page, "correct-none-en");
+  await form.getByTestId("no-reading").uncheck();
+  await expect(stays).toHaveCount(0);
+  await expect(form.getByTestId("odometer")).toHaveValue("80000");
   await form.getByTestId("odometer").fill("8000");
   await expect(form.getByTestId("lower-reading")).toContainText("(80,000 km)");
   await expect(save).toBeDisabled();
@@ -1348,6 +1360,10 @@ test("Correct reading on a phone: the record's own values, a lower one asked abo
   await expect(form.getByTestId("odometer")).toHaveValue("8000");
   await fits(page);
   await shot(page, "correct-th");
+  await form.getByTestId("no-reading").check();
+  await expect(stays).toContainText("ซึ่งตอนนี้คือ 8,000 km");
+  await fits(page);
+  await shot(page, "correct-none-th");
   await speak("en");
 
   // The shop's one owner for a moment is none: its guard is passed by.
@@ -1440,15 +1456,17 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
   expect(await inspections(o.orderId)).toHaveLength(1);
 
   // An Extend whose answer never came: said too, beside the swap's.
-  const end = (await page.getByTestId(`bar-end-${o.rentalId}`).boundingBox())!;
-  const track = (await page
-    .getByTestId(`row-${o.plate}`)
-    .locator("[data-track]")
-    .boundingBox())!;
-  await drag(end.x + end.width / 2, end.y + end.height / 2, track.width / 14, 0);
-  await expect(sheet.getByTestId("change-extend")).toBeVisible();
-  const extend = await sendAndClose("extend-confirm", neverSent);
-  extend.go();
+  const extend = async () => {
+    const end = (await page.getByTestId(`bar-end-${o.rentalId}`).boundingBox())!;
+    const track = (await page
+      .locator("[data-track]")
+      .filter({ has: page.getByTestId(`bar-end-${o.rentalId}`) })
+      .boundingBox())!;
+    await drag(end.x + end.width / 2, end.y + end.height / 2, track.width / 14, 0);
+    await expect(sheet.getByTestId("change-extend")).toBeVisible();
+    return sendAndClose("extend-confirm", neverSent);
+  };
+  (await extend()).go();
   await expect(late).toHaveCount(2);
   await expect(late.nth(1).getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
 
@@ -1464,4 +1482,23 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
     ["in", 9_100],
     ["out", freeKm],
   ]);
+
+  // Two refusals of one change: the second was sent before the first was
+  // answered. Each is its own, and each has its own close button.
+  const first = await extend();
+  // Actions wait for each other; a link pressed meanwhile lets the next one go.
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  const second = await extend();
+  await expect(late).toHaveCount(0);
+  first.go();
+  await expect(late).toHaveCount(1);
+  second.go();
+  await expect(late).toHaveCount(2);
+  const closeLate = late.getByRole("button", { name: /^Close: the change to #\d+ was not made$/ });
+  await expect(closeLate).toHaveCount(2);
+  await closeLate.first().click();
+  await expect(late).toHaveCount(1);
+  await expect(late.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await closeLate.click();
+  await expect(late).toHaveCount(0);
 });

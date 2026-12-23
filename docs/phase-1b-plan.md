@@ -630,6 +630,9 @@ Check-out PR 3 (`20270101002600`) gave `return_early()` the key `check_in`, `swa
 - **The undo of an early return or of a pickup voids the records of the vehicle the rental has now.** The old vehicle's two records stay: a swap has no undo.
 - **`correct_check()` corrects any live record of a booked order**, for owners and managers. Its own refusals: `check_voided` (undone or corrected meanwhile), `not_booked`, `lower_reading`, `try_again`. A changed reading goes through `write_odometer()`, so the wrong one stays in the log; fuel alone writes no log row.
 - **A reading typed too high asks "lower?" when it is corrected**, because the wrong one is the vehicle's current reading.
+- **Turning a wrong reading into "No reading" leaves the odometer where it is.** The dialog says so, with the vehicle's reading, and asks for the right one instead.
+- **Known limit: a reading typed too low and confirmed takes the readings before it out of the count** (`write_odometer()` supersedes every higher one). Correcting it later puts the odometer right but does not bring those back, so a service can count from an older reading than it should. The cure is in `write_odometer()`, for a later migration.
+- **At the publish the migration goes before the app.** With the new app on the old database a vehicle can't be swapped or returned early: a clean refusal, nothing written.
 - **`order_history()` does not list a correction.** The order page's block says "Corrected by"; the audit event `correct_check` has both sides.
 
 ## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)

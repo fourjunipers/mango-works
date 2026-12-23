@@ -34,7 +34,7 @@ import {
   odometerAudit,
   readings,
 } from "./checkout";
-import { tried, triedAsServer } from "./fleet-care";
+import { basisOf, builtInTasks, ok, saveSchedule, tried, triedAsServer } from "./fleet-care";
 import {
   anonClient,
   createTenant,
@@ -48,6 +48,7 @@ import {
   type TestTenant,
   type TestUser,
 } from "./helpers";
+import { serverPays } from "./ledger";
 import {
   type Answer,
   answer,
@@ -59,8 +60,11 @@ import {
   revertReturn,
 } from "./order-status";
 import {
+  charge,
   earlyCharge,
   gear,
+  longRental,
+  periodOf,
   returnEarly,
   swapCharge,
   swapUnit,
@@ -533,6 +537,46 @@ describe("swap_rental_unit() with check_in and check_out", () => {
   });
 });
 
+// ============================================== refused after the records are written
+
+// An early return's and a swap's own late refusal, the order's rules changed
+// while the call waits, are in checkout-swap-early-races.test.ts.
+describe("a refusal raised after the records are written undoes them: no record, no log row, the odometer as before", () => {
+  const nothing = (s: Pick<Scene, "a" | "b" | "orderId">) => {
+    expect(briefs(s.orderId)).toEqual(["out/pickup, no reading, -, no fuel, -, live"]);
+    expect([log(s.a), log(s.b)]).toEqual([["12000 first"], ["8000 first"]]);
+    expect([odometer(s.a), odometer(s.b)]).toEqual([12_000, 8_000]);
+  };
+
+  it("swap_rental_unit(): charges_changed, its last check, with both readings (later months billed on top of the old ones)", async () => {
+    const [a, b] = [await bikes(shop, 12_000), await bikes(shop, 8_000)];
+    const start = Date.now() - 10 * 24 * HOUR;
+    const bounds = [0, 1, 2, 3].map((i) => new Date(start + i * 30 * 24 * HOUR));
+    const r = await longRental(shop, a.product, a.units[0]!, bounds, [3_000, 3_000, 3_000]);
+    await serverPays(shop, r.orderId, 9_000);
+    const s = { tenant: shop, orderId: r.orderId, a: a.units[0]!, b: b.units[0]!, units: [a.units[0]!, b.units[0]!] } as Scene;
+    const at = rightNow();
+    const more = (i: 1 | 2) =>
+      charge("difference", [periodOf(0, b.product, bounds[i]!, bounds[i + 1]!, 3_000)]);
+    await refused(
+      s,
+      () =>
+        swapUnit(staff(), shop, r.orderId, r.rentalId, {
+          unit_id: s.b,
+          was_unit_id: s.a,
+          at: at.toISOString(),
+          charge: swapCharge(b.product, a.product, at, bounds[1]!, 4_000, 2_000),
+          replace: [1, 2].map((i) => ({ charge_id: r.chargeIds[i], allocated: 3_000 })),
+          charges: [more(1), more(2)],
+          check_in: km(12_300),
+          check_out: km(8_100),
+        }),
+      { reason: "charges_changed" },
+    );
+    nothing(s);
+  });
+});
+
 // ============================================================= correct reading
 
 describe("correct_check(): Correct reading", () => {
@@ -666,6 +710,32 @@ describe("correct_check(): Correct reading", () => {
     ]);
     expect(log(s.a)).toEqual(["12000 first", "12020 check_out"]);
     expect(odometer(s.a)).toBe(12_020);
+  });
+
+  it("130,500 typed for 13,050, then 'No reading': the odometer and service_basis() stay as they are; the right reading puts both right", async () => {
+    const s = await out({ kmA: 13_000, check: km(130_500) });
+    const { oil } = await builtInTasks(shop);
+    await ok(
+      saveSchedule(owner(), shop.id, {
+        unit_id: s.a,
+        tasks: [{ task_id: oil, enabled: true, every_km: 3_000, every_days: 90 }],
+      }),
+    );
+    const due = async () => (await basisOf(owner(), shop.id, [s.a])).units;
+    const before = await due();
+    expect(before).toHaveLength(1);
+    expect(JSON.stringify(before)).toContain("130500");
+    const wrong = inspections(s.orderId)[0]!;
+    const { data } = await correct(s, wrong.id, { no_reading_reason: "Typed wrong" });
+    expect(data).toMatchObject({ ok: true });
+    expect(briefs(s.orderId).at(-1)).toBe("out/correction, no reading, -, no fuel, Typed wrong, live");
+    expect(odometer(s.a)).toBe(130_500);
+    expect(log(s.a)).toEqual(["13000 first", "130500 check_out"]);
+    expect(await due()).toEqual(before);
+
+    await went(correct(s, data!.inspection_id as string, km(13_050, { confirm_lower: true })));
+    expect(odometer(s.a)).toBe(13_050);
+    expect(JSON.stringify(await due())).not.toContain("130500");
   });
 
   it("after a swap: the old vehicle's and the new one's records, each on its own vehicle", async () => {

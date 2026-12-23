@@ -44,6 +44,8 @@ export type HandoverVehicle = {
   out: CheckRecord | null;
   /** What the fields start from (Correct reading: the record's own values). */
   start?: Pick<CheckEntry, "odometer" | "noReading" | "reason" | "fuel">;
+  /** The record being corrected has a reading (Correct reading). */
+  hadReading?: boolean;
 };
 
 export type HandoverSetup = { unit: DistanceUnit; vehicles: HandoverVehicle[] };
@@ -295,6 +297,15 @@ export function changesTheRecord(state: ChecksState): boolean {
       ? entry.reason.trim() !== start.reason
       : typedReading(entry) !== typedReading({ ...entry, odometer: start.odometer });
   });
+}
+
+/**
+ * Correct reading: a record's reading is being turned into "No reading". The
+ * vehicle's odometer stays where that reading put it, right or wrong.
+ */
+export function odometerStays(state: ChecksState, rentalId: string): boolean {
+  const vehicle = state.setup?.vehicles.find((v) => v.rentalId === rentalId);
+  return vehicle?.hadReading === true && entryOf(state, rentalId).noReading;
 }
 
 /**

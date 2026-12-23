@@ -250,6 +250,7 @@ export async function readRecordSetup(
           },
           unit,
         ),
+        hadReading: data.odometer_typed !== null,
       },
     ],
   };

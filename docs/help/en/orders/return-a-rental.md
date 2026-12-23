@@ -40,6 +40,8 @@ Owners and managers can put right what was typed at a pickup, a return or a swap
 2. Change the **Odometer**, the **Fuel** or the reason. If you typed a reading too high, the dialog asks whether the lower one is right.
 3. Press **Save the correction**.
 
+Ticking **No reading** takes the wrong number off the order, but the vehicle's odometer stays as it is. The dialog says so: to put the odometer right, type the right reading instead.
+
 The box then says **Corrected by** and the name. The old reading stays in the vehicle's odometer log, and the price doesn't change.
 
 The late charge becomes a **Late return** charge on the order. Take it with **Take payment** (see [Take a payment on an order](take-a-payment.md)). To change it later, see [Change a late charge](change-a-late-charge.md); to correct the time, see [Edit a recorded return time](edit-return-time.md).
