@@ -192,6 +192,15 @@ export async function sendJob(
     );
     if (meant !== undefined) return send({ ...job, odometer_km: meant });
   }
+  // Sent again after that answer was lost: the job under this key has the
+  // reading beside it. Nothing new is written under a key that is taken.
+  if (!answer.ok && answer.reason === "key_reused" && typeof km === "number")
+    for (const step of [-1, 1]) {
+      const beside = Math.round(km * 10 + step) / 10;
+      if (!showsSame(beside, km, unit)) continue;
+      const again = await send({ ...job, odometer_km: beside });
+      if (again.ok) return again;
+    }
   return answer;
 }
 

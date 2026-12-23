@@ -75,6 +75,7 @@ export async function JobsSection({
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, locale)),
     mayCost,
+    mayVoid: canCare(role, "void"),
     stepMinutes,
   };
   const at = (moment: string) => formatInstant(new Date(moment), zone, locale);
@@ -167,7 +168,7 @@ export async function JobsSection({
         {job.notes && (
           <p className="break-words whitespace-pre-line">{job.notes}</p>
         )}
-        {by && <p className="text-muted-foreground">{by}</p>}
+        {by && <p className="break-words text-muted-foreground">{by}</p>}
         {costs.length > 0 && (
           <p className="text-muted-foreground">{costs.join(" · ")}</p>
         )}

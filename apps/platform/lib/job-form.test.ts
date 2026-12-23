@@ -175,3 +175,28 @@ describe("a job that is there", () => {
     ).toEqual({ job: { done_on: "2035-03-01", odometer_km: 1 } });
   });
 });
+
+describe("costs after an answer", () => {
+  const read = (use: "log" | "edit", part: Partial<TypedJob>, costs: "both" | "none") => {
+    const was = use === "edit" ? shown : blank;
+    return readJob(use, { ...was, reading: "1", tasks: ["oil"], ...part }, was, use === "edit" ? saved : null, ctx, costs);
+  };
+  it("once sent, both keys go every time: one taken out goes as none", () => {
+    expect(read("log", {}, "both")).toMatchObject({
+      job: { parts_cost: null, labour_cost: null },
+    });
+    expect(read("edit", { tasks: shown.tasks }, "both")).toEqual({
+      job: { parts_cost: 12_050, labour_cost: null },
+    });
+  });
+  it("once refused, neither goes, whatever the boxes hold", () => {
+    expect(read("edit", { tasks: shown.tasks, parts: "", labour: "x" }, "none")).toEqual({ job: {} });
+    expect(read("log", { parts: "5" }, "none")).toEqual({
+      job: {
+        tasks: [{ task_id: "oil", note: null }],
+        done_on: "2035-03-01",
+        odometer_km: 1,
+      },
+    });
+  });
+});

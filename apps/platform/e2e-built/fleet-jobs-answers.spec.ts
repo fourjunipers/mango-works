@@ -1,0 +1,350 @@
+// Fleet care 6 (issue 337): a vehicle's job forms and Details when things
+// happen in between: a save on its way, an answer that is lost, a shop's
+// switch turned off, and an odometer that a job moved under an open page.
+//
+// The shop is made by careShop() and taken away after. Every test has a
+// vehicle of its own at 20,000 km, reached by its link from the Fleet list:
+// a page opened that way keeps what its boxes first showed, where a full
+// load of the page does not.
+import { randomUUID } from "node:crypto";
+import { test, type Page } from "@playwright/test";
+import { withLocalStackDb } from "@mango/db/testing/stack-db";
+import { careShop, expect, fitsThePhone } from "./care-shop";
+
+const { SHOP, UNIT, open, close, role } = careShop("answers");
+
+let page: Page;
+let unit: string;
+/** What the browser itself asked ("The reading is lower…"). */
+let asked: string[];
+
+const sql = <T>(query: string, ...values: unknown[]) =>
+  withLocalStackDb(async (c) => (await c.query(query, values)).rows as T[]);
+
+test.beforeAll(async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  page = await open(browser, baseURL);
+  page.on("dialog", (dialog) => void asked.push(dialog.message()));
+});
+test.afterAll(close);
+
+/** A vehicle of a product of its own, opened by its link in the Fleet list, searched for: a long list is folded. */
+async function vehicle(km = 20_000) {
+  unit = randomUUID();
+  const plate = `V-${unit.slice(0, 8)}`.toUpperCase();
+  await sql(
+    `with product as (
+       insert into platform.products (tenant_id, name, type, vehicle_type)
+       values ($1, $2, 'vehicle', 'motorbike') returning id)
+     insert into platform.units (id, tenant_id, product_id, location_id, plate, current_odometer_km)
+     select $3, $1, product.id, u.location_id, $4, $5 from product, platform.units u where u.id = $6`,
+    SHOP.id, `Bike ${plate}`, unit, plate, km, UNIT,
+  );
+  await page.goto(`/${SHOP.slug}/fleet?q=${plate}`);
+  await page.locator(`a[href$="/fleet/units/${unit}"]`).first().click();
+  await expect(page.getByRole("heading", { name: plate, level: 1 })).toBeVisible();
+}
+test.beforeEach(async () => {
+  asked = [];
+  await vehicle();
+});
+test.afterEach(async () => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+const section = () => page.getByRole("region", { name: "Maintenance", exact: true });
+const details = () => page.getByRole("region", { name: "Details", exact: true });
+const log = () => section().getByTestId("job-log").getByRole("listitem");
+const press = (name: string | RegExp) => section().getByRole("button", { name }).click();
+const sheet = (name: string) => page.getByRole("dialog", { name });
+const LOG = "Log a job that is done";
+const reading = (name = LOG) => sheet(name).getByLabel("Odometer that day (km)");
+const km = async () =>
+  Number((await sql<{ km: string }>("select current_odometer_km as km from platform.units where id = $1", unit))[0]!.km);
+const jobs = () =>
+  sql<{ id: string; status: string; parts: number | null }>(
+    `select j.id, j.status, c.parts_cost::int as parts from platform.maintenance_jobs j
+     left join platform.maintenance_job_costs c on c.job_id = j.id where j.unit_id = $1`, unit);
+
+/** Opens "Log a job" with a note and a reading typed. */
+async function logForm(note: string, typed: string) {
+  await press("Log a job");
+  await sheet(LOG).getByLabel("Note").fill(note);
+  await reading().fill(typed);
+}
+const save = () => sheet(LOG).getByRole("button", { name: "Save job" }).click();
+
+/** The next save's answer waits until it is let go. */
+async function hold() {
+  let letGo!: () => void;
+  let sent!: () => void;
+  const gate = new Promise<void>((done) => (letGo = done));
+  const onItsWay = new Promise<void>((done) => (sent = done));
+  let first = true;
+  await page.route("**/fleet/units/**", async (route) => {
+    if (route.request().method() !== "POST" || !first) return route.fallback();
+    first = false;
+    const response = await route.fetch();
+    sent();
+    await gate;
+    await route.fulfill({ response });
+  });
+  return { letGo, onItsWay };
+}
+/** The next save reaches the server; its answer never comes back. */
+async function loseAnswer() {
+  let first = true;
+  await page.route("**/fleet/units/**", async (route) => {
+    if (route.request().method() !== "POST" || !first) return route.fallback();
+    first = false;
+    await route.fetch();
+    await route.abort();
+  });
+}
+const LOST = "No answer came back, so it may have been saved.";
+
+const changeColour = async () => {
+  await details().getByLabel("Colour").fill("Red");
+  await details().getByRole("button", { name: "Save", exact: true }).click();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  expect(await sql("select colour from platform.units where id = $1", unit)).toEqual([{ colour: "Red" }]);
+};
+
+test("a job sets a wrong odometer right; Details saved after it leaves the odometer alone", async () => {
+  await vehicle(31_000);
+  await logForm("Chain", "13100");
+  await save();
+  await sheet(LOG).getByRole("button", { name: "The odometer was wrong" }).click();
+  await expect(log()).toHaveCount(1);
+  expect(await km()).toBe(13_100);
+  await expect(details().getByLabel("Odometer (km)")).toHaveValue("13100");
+  await changeColour();
+  expect(await km()).toBe(13_100);
+  expect(asked).toEqual([]);
+});
+
+test("a job moves the odometer up; Details saved after it asks nothing and leaves it", async () => {
+  await logForm("Chain", "20100");
+  await save();
+  await expect(log()).toHaveCount(1);
+  await changeColour();
+  expect(asked).toEqual([]);
+  expect(await km()).toBe(20_100);
+});
+
+test("the staff's odometer box shows what a job made of it", async () => {
+  await role("staff");
+  try {
+    await vehicle();
+    await logForm("Chain", "20100");
+    await save();
+    await expect(log()).toHaveCount(1);
+    await expect(page.getByRole("textbox", { name: "Odometer (km)", exact: true })).toHaveValue("20100");
+  } finally {
+    await role("owner");
+  }
+});
+
+test("while a save is on its way nothing typed changes the form, and the question's button saves the reading it names", async () => {
+  await logForm("Chain", "19950");
+  const { letGo, onItsWay } = await hold();
+  await reading().press("Enter");
+  await onItsWay;
+  await reading().press("ControlOrMeta+a");
+  await reading().pressSequentially("201");
+  await expect(reading()).toBeFocused();
+  await expect(reading()).toHaveValue("19950");
+  letGo();
+  await expect(sheet(LOG).getByRole("alert")).toContainText("The odometer already shows 20,000 km, more than 19,950 km.");
+  await sheet(LOG).getByRole("button", { name: "The odometer was wrong" }).click();
+  await expect(log()).toContainText("at 19,950 km");
+  expect(await km()).toBe(19_950);
+});
+
+test("a sheet stays open while its save is on its way: the refusal is always seen", async () => {
+  await press("Start a job");
+  const form = sheet("Start a job");
+  await form.getByLabel("Note").fill("Chain");
+  await form.getByRole("checkbox", { name: "Block this vehicle, so it can't be rented" }).check();
+  await sql(
+    `insert into platform.unit_blocks (tenant_id, unit_id, kind, period)
+     values ($1, $2, 'downtime', tstzrange(now(), null, '[)'))`, SHOP.id, unit);
+  const { letGo, onItsWay } = await hold();
+  await form.getByRole("button", { name: "Start job" }).click();
+  await onItsWay;
+  await form.getByRole("button", { name: "Close", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(187, 20);
+  await expect(form).toBeVisible();
+  await expect(form.getByLabel("Note")).toHaveValue("Chain");
+  letGo();
+  await expect(form.getByRole("alert")).toContainText("This vehicle has downtime from");
+  // Answered: it closes again.
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+});
+
+test("the void sheet stays open too while its save is on its way", async () => {
+  await logForm("Chain", "20000");
+  await save();
+  await press(/^Void/);
+  const form = sheet("Void this job");
+  await form.getByLabel("Why is it voided?").fill("Wrong bike");
+  const { letGo, onItsWay } = await hold();
+  await form.getByRole("button", { name: "Void job" }).click();
+  await onItsWay;
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await form.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(form).toBeVisible();
+  letGo();
+  await expect(form).toBeHidden();
+  await expect(log()).toContainText("Voided: Wrong bike");
+});
+
+test("a lost answer and the sheet closed: the list shows the job that was saved", async () => {
+  await logForm("Washed", "20000");
+  await loseAnswer();
+  await save();
+  await expect(sheet(LOG).getByRole("alert")).toContainText(LOST);
+  await expect(log()).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(log()).toHaveCount(1);
+  await expect(log()).toContainText("Washed");
+});
+
+test("a lost answer when voiding, and the sheet closed: the list shows it voided", async () => {
+  await logForm("Washed", "20000");
+  await save();
+  await press(/^Void/);
+  const form = sheet("Void this job");
+  await form.getByLabel("Why is it voided?").fill("Wrong bike");
+  await loseAnswer();
+  await form.getByRole("button", { name: "Void job" }).click();
+  await expect(form.getByRole("alert")).toContainText(LOST);
+  await form.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(log()).toContainText("Voided: Wrong bike");
+});
+
+test("the answer to a question is lost: pressing Save again saves it once, with the answer given", async () => {
+  await logForm("Chain", "19950");
+  await save();
+  await expect(sheet(LOG).getByRole("alert")).toContainText("Which is it?");
+  await loseAnswer();
+  await sheet(LOG).getByRole("button", { name: "The odometer was wrong" }).click();
+  await expect(sheet(LOG).getByRole("alert")).toContainText(LOST);
+  await save();
+  await expect(sheet(LOG)).toBeHidden();
+  expect(await jobs()).toHaveLength(1);
+  expect(await km()).toBe(19_950);
+});
+
+test("a cost taken out after a lost answer is not kept in silence", async () => {
+  await logForm("Chain", "20000");
+  const form = sheet(LOG);
+  await form.getByText("Who did it, and costs").click();
+  await form.getByLabel("Parts (SGD)").fill("500");
+  await loseAnswer();
+  await save();
+  await expect(form.getByRole("alert")).toContainText(LOST);
+  await form.getByLabel("Parts (SGD)").fill("");
+  await save();
+  await expect(form.getByRole("alert")).toHaveText(
+    "This job was saved already. Anything you changed here since was not saved. Reload the page to see the job, then edit it.",
+  );
+  expect(await jobs()).toMatchObject([{ parts: 50_000 }]);
+});
+
+test("the shop stops tracking costs while one is being changed: the rest is saved without it", async () => {
+  await logForm("Chain", "20000");
+  const first = sheet(LOG);
+  await first.getByText("Who did it, and costs").click();
+  await first.getByLabel("Parts (SGD)").fill("500");
+  await save();
+  await expect(log()).toContainText("Parts SGD 500.00");
+  await press(/^Edit/);
+  const form = sheet("Edit this job");
+  await form.getByLabel("Note").fill("Chain and cable");
+  await form.getByLabel("Parts (SGD)").fill("600");
+  await sql("update platform.tenants set track_maintenance_costs = false where id = $1", SHOP.id);
+  try {
+    await form.getByRole("button", { name: "Save changes" }).click();
+    await expect(form.getByRole("alert")).toHaveText(
+      "This shop no longer tracks what jobs cost. Nothing was saved. Save again to save the job without costs.",
+    );
+    await expect(form.getByLabel("Parts (SGD)")).toHaveCount(0);
+    await form.getByRole("button", { name: "Save changes" }).click();
+    await expect(form).toBeHidden();
+    await expect(log()).toContainText("Chain and cable");
+  } finally {
+    await sql("update platform.tenants set track_maintenance_costs = true where id = $1", SHOP.id);
+  }
+  // The cost that was there is kept as it was.
+  expect(await jobs()).toMatchObject([{ parts: 50_000 }]);
+});
+
+test("a block that ended says so, and nothing about renting", async () => {
+  await press("Start a job");
+  const form = sheet("Start a job");
+  await form.getByLabel("Note").fill("Chain");
+  await form.getByRole("checkbox", { name: "Block this vehicle, so it can't be rented" }).check();
+  await form.getByRole("button", { name: "Start job" }).click();
+  await expect(form).toBeHidden();
+  await sql(
+    "update platform.unit_blocks set period = tstzrange(now() - interval '2 hours', now() - interval '1 hour', '[)') where unit_id = $1", unit);
+  await page.reload();
+  const line = section().getByTestId("open-jobs").getByRole("listitem");
+  await expect(line).toContainText("This job's block on this vehicle ended ");
+  await expect(line).not.toContainText("can be rented");
+});
+
+test("a finished job's day: staff are told whom to ask, an owner how to do it", async () => {
+  await logForm("Chain", "20000");
+  await save();
+  await press(/^Edit/);
+  await expect(sheet("Edit this job")).toContainText("To change the day or the odometer, void this job and log it again.");
+  await role("staff");
+  try {
+    await page.reload();
+    await press(/^Edit/);
+    await expect(sheet("Edit this job")).toContainText(
+      "To change the day or the odometer, ask an owner or a manager to void this job.",
+    );
+    await expect(sheet("Edit this job")).not.toContainText("log it again");
+  } finally {
+    await role("owner");
+  }
+});
+
+test("several problems: the first box from the top takes the focus", async () => {
+  await logForm("x".repeat(2001), "");
+  await save();
+  await expect(sheet(LOG)).toContainText("Keep the note to 2,000 characters.");
+  await expect(reading()).toBeFocused();
+});
+
+test("long names without a space stay inside a phone's width", async () => {
+  await sql(
+    "insert into platform.service_tasks (tenant_id, name, position) values ($1, $2, 900)", SHOP.id, "W".repeat(60));
+  await page.reload();
+  await press("Log a job");
+  const form = sheet(LOG);
+  await form.getByRole("checkbox", { name: "W".repeat(60) }).check();
+  await reading().fill("20000");
+  await form.getByText("Who did it, and costs").click();
+  await form.getByLabel("Who did it").selectOption({ label: "A garage" });
+  await form.getByLabel("Name of the garage").fill("G".repeat(120));
+  await save();
+  await expect(log()).toContainText("G".repeat(120));
+  await fitsThePhone(page);
+  expect(await log().evaluate((line) => line.scrollWidth - line.clientWidth)).toBeLessThanOrEqual(0);
+  await press(/^Void/);
+  await expect(sheet("Void this job")).toBeVisible();
+  await fitsThePhone(page);
+  expect(
+    await sheet("Void this job").evaluate((box) =>
+      Math.max(...[...box.querySelectorAll("p")].map((line) => line.scrollWidth - line.clientWidth)),
+    ),
+  ).toBeLessThanOrEqual(0);
+});

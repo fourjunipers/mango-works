@@ -74,6 +74,7 @@ import {
 } from "@/app/[tenant]/fleet/job-actions";
 import { saveJobCostSettingAction } from "@/app/[tenant]/settings/fleet-care/actions";
 import { getJobCostSettings, getUnitJobs } from "@/lib/job-data";
+import { sendJob, type JobDb } from "@/lib/job-save";
 import { roles, type Role } from "@/lib/roles";
 
 let shop: TestTenant;
@@ -432,6 +433,22 @@ describe("the database's questions and refusals reach the screen", () => {
       await owner(() => logJobAction(shop.slug, sent({ ...job, lower_answer: "odometer_wrong" }))),
     ).toEqual(OK);
     expect(kmOf(unit)).toBe(12_000);
+  });
+  it("in miles, the reading on show sent twice, its first answer lost: one job, and no question", async () => {
+    // 100.5 km shows as 62.4 mi, which is read back as 100.4 km.
+    unit = await bike(shop, model, 100.5);
+    const send = () =>
+      sendJob(
+        member("owner").db as unknown as JobDb,
+        "log_job",
+        shop.id,
+        job,
+        "mi",
+      );
+    const job = done({ odometer_km: 100.4 });
+    expect(await send()).toEqual(OK);
+    expect(await send()).toEqual(OK);
+    expect((await jobs()).map(({ km }) => km)).toEqual([100.5]);
   });
   it("a reading left by a voided job is said to be one", async () => {
     expect(await owner(() => logJobAction(shop.slug, sent(done({ odometer_km: 31_000 }))))).toEqual(OK);

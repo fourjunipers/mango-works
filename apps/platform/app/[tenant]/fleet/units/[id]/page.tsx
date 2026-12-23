@@ -191,7 +191,7 @@ export default async function UnitPage({
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {manage ? (
             <Panel title={tUnit("details")}>
               <UnitForm

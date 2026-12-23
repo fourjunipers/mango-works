@@ -83,10 +83,19 @@ export type JobSent = {
   labour_cost?: number | null;
   done_on?: string;
   odometer_km?: number;
+  /** The answer to the question about the reading. */
+  lower_answer?: "earlier_today" | "log_only" | "odometer_wrong";
   hold?: boolean;
   hold_until?: string | null;
   hold_seen?: { block_id: string; until: string | null } | null;
 };
+
+/**
+ * What goes of the costs: what was "changed"; "both" once this form has sent
+ * any, as a job that may be saved already is compared with what is sent, and
+ * a cost taken out has to say so; "none" once they were refused.
+ */
+export type JobCosts = "changed" | "both" | "none";
 
 export type JobPlace = {
   unit: DistanceUnit;
@@ -140,6 +149,7 @@ export function readJob(
   shown: TypedJob,
   job: SavedJob | null,
   { unit, currency, zone }: JobPlace,
+  sendCosts: JobCosts = "changed",
 ): { job: JobSent } | { errors: JobProblems } {
   const errors: JobProblems = {};
   const sent: JobSent = {};
@@ -170,12 +180,17 @@ export function readJob(
   const costs = (["parts", "labour"] as const).map((field) => {
     const text = typed[field].trim();
     const amount = text === "" ? null : parseMoney(text, currency);
-    if (text !== "" && amount === null) errors[field] = "money";
+    if (text !== "" && amount === null && sendCosts !== "none")
+      errors[field] = "money";
     return { field, amount, changed: text !== shown[field].trim() };
   });
   const anyCost = costs.some(({ changed }) => changed);
   for (const { field, amount, changed } of costs)
-    if (changed || (isNew && anyCost)) sent[`${field}_cost`] = amount;
+    if (
+      sendCosts === "both" ||
+      (sendCosts === "changed" && (changed || (isNew && anyCost)))
+    )
+      sent[`${field}_cost`] = amount;
 
   if (use === "log" || use === "close") {
     const date = typed.date.trim();

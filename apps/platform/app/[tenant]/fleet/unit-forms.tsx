@@ -159,6 +159,9 @@ export function UnitForm({
           defaultValue={values.model_year}
         />
         <TextInput
+          // Drawn anew when the reading on record changes (a job was saved
+          // on this page): a box nobody touched never sends an old one.
+          key={values.odometer}
           name="odometer"
           label={t("odometer", { unit: distanceUnit })}
           help={values.id ? t("odometerHelp") : undefined}
@@ -247,6 +250,8 @@ export function OdometerForm({
       }}
     >
       <TextInput
+        // As in UnitForm: the box follows the reading on record.
+        key={odometer}
         name="odometer"
         label={t("odometer", { unit: distanceUnit })}
         inputMode="decimal"

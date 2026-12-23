@@ -16,17 +16,19 @@ import { formatDistance } from "@/lib/distance";
 import {
   readJob,
   typedJob,
+  type JobCosts,
   type JobField,
   type JobPlace,
   type JobProblems,
+  type JobSent,
   type JobUse,
   type SavedJob,
 } from "@/lib/job-form";
-import type { JobRefusal, ReadingAnswer } from "@/lib/job-save";
+import type { ReadingAnswer } from "@/lib/job-save";
 import { dateInZone } from "@/lib/shop-time";
 import { cn } from "@/lib/utils";
 import { JobRefusalMessage } from "./job-refusal";
-import { useCareSave } from "./use-care-save";
+import { useJobSave, useJobSheet, type JobSheet } from "./use-job-sheet";
 
 /** What every job form on a vehicle's page needs of the shop. */
 export type JobShop = JobPlace & {
@@ -38,6 +40,7 @@ export type JobShop = JobPlace & {
   tasks: { id: string; name: string }[];
   members: { id: string; name: string }[];
   mayCost: boolean;
+  mayVoid: boolean;
   stepMinutes: number;
 };
 /** A job with its archived tasks' names, and its day in words. */
@@ -70,8 +73,7 @@ export function JobButton({
   primary?: boolean;
 }) {
   const t = useTranslations("FleetJobs");
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const sheet = useJobSheet();
   const label = t(use);
   return (
     <>
@@ -81,12 +83,16 @@ export function JobButton({
         className="h-11 px-4"
         // Which job, for a screen reader: the same button is on every one.
         aria-label={job ? t("which", { action: label, job: job.name }) : undefined}
-        onClick={() => setOpen(true)}
+        onClick={sheet.show}
       >
         {label}
       </Button>
-      <OrderSheet open={open} onClose={close} title={t(`${use}Title`)}>
-        <JobForm use={use} shop={shop} job={job} onDone={close} />
+      <OrderSheet
+        open={sheet.open}
+        onClose={sheet.close}
+        title={t(`${use}Title`)}
+      >
+        <JobForm use={use} shop={shop} job={job} sheet={sheet} />
       </OrderSheet>
     </>
   );
@@ -96,12 +102,12 @@ function JobForm({
   use,
   shop,
   job: given,
-  onDone,
+  sheet,
 }: {
   use: JobUse;
   shop: JobShop;
   job: Job | null;
-  onDone: () => void;
+  sheet: JobSheet;
 }) {
   const t = useTranslations("FleetJobs");
   const locale = useLocale();
@@ -116,36 +122,36 @@ function JobForm({
   });
   const [typed, setTyped] = useState(shown);
   const [problems, setProblems] = useState<JobProblems>({});
-  const [sentKm, setSentKm] = useState(0);
+  // What was sent last, and the boxes it was read from.
+  const [last, setLast] = useState<{ typed: typeof typed; job: JobSent } | null>(
+    null,
+  );
+  const [costs, setCosts] = useState<JobCosts>("changed");
   const [more, setMore] = useState(
     shown.who !== "" || shown.parts !== "" || shown.labour !== "",
   );
-  const { pending, refusal, send, clear } = useCareSave<JobRefusal>();
+  const { formRef } = sheet;
+  const { pending, refusal, send, clear } = useJobSave(sheet);
+  const mayCost = shop.mayCost && costs !== "none";
 
-  // The first box with a problem gets the focus, once it is on the screen.
+  // The first box from the top with a problem gets the focus, once it is on the screen.
   useEffect(() => {
-    const [first] = Object.keys(problems);
-    if (first) document.getElementById(`job-${first}`)?.focus();
+    const boxes = Object.keys(problems).map((field) => `#job-${field}`);
+    if (boxes.length > 0)
+      document.querySelector<HTMLElement>(boxes.join())?.focus();
   }, [problems]);
 
   const change = (part: Partial<typeof typed>) => {
+    // Nothing changes under a save that is on its way.
+    if (pending) return;
     setTyped((now) => ({ ...now, ...part }));
     if (Object.keys(problems).length > 0) setProblems({});
     // An answer is about what was sent, not about what is typed now.
     if (refusal?.question) clear();
   };
-  const submit = (answer?: ReadingAnswer) => {
-    const read = readJob(use, typed, shown, job, shop);
-    if ("errors" in read) {
-      clear();
-      if (read.errors.garage || read.errors.parts || read.errors.labour)
-        setMore(true);
-      setProblems(read.errors);
-      return;
-    }
-    // Nothing was changed: nothing to save.
-    if (use === "edit" && Object.keys(read.job).length === 0) return onDone();
-    setSentKm(read.job.odometer_km ?? 0);
+  const post = (sent: JobSent) => {
+    setLast({ typed, job: sent });
+    if ("parts_cost" in sent || "labour_cost" in sent) setCosts("both");
     send(
       () =>
         actions[use](shop.slug, {
@@ -155,12 +161,37 @@ function JobForm({
             ...(job
               ? { id: job.id, expected_updated_at: job.updatedAt }
               : { unit_id: shop.unitId, idempotency_key: key }),
-            ...read.job,
-            ...(answer && { lower_answer: answer }),
+            ...sent,
           },
         }),
-      onDone,
+      sheet.done,
+      // The shop's rule changed: what is saved from here on has no costs.
+      ({ reason }) => {
+        if (reason === "costs_off" || reason === "cost_not_allowed")
+          setCosts("none");
+      },
     );
+  };
+  // The very job the question was about, with the reading its button names.
+  const answerQuestion = (lower_answer: ReadingAnswer) => {
+    if (last) post({ ...last.job, lower_answer });
+  };
+  const submit = () => {
+    // Its answer was lost and nothing was changed since: the same again,
+    // with the answer to a question that went with it.
+    if (last?.typed === typed && refusal?.reason === "no_answer")
+      return post(last.job);
+    const read = readJob(use, typed, shown, job, shop, mayCost ? costs : "none");
+    if ("errors" in read) {
+      clear();
+      if (read.errors.garage || read.errors.parts || read.errors.labour)
+        setMore(true);
+      setProblems(read.errors);
+      return;
+    }
+    // Nothing was changed: nothing to save.
+    if (use === "edit" && Object.keys(read.job).length === 0) return sheet.close();
+    post(read.job);
   };
 
   const error = (field: JobField) =>
@@ -214,6 +245,7 @@ function JobForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="space-y-4"
       data-testid="job-form"
@@ -224,7 +256,9 @@ function JobForm({
     >
       {job?.status === "done" && (
         <p className="text-sm text-muted-foreground">
-          {t("form.doneFixed", { done: job.done })}
+          {t(shop.mayVoid ? "form.doneFixed" : "form.doneFixedAsk", {
+            done: job.done,
+          })}
         </p>
       )}
       <fieldset
@@ -335,7 +369,7 @@ function JobForm({
         onToggle={(event) => setMore(event.currentTarget.open)}
       >
         <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
-          {t(shop.mayCost ? "form.moreCosts" : "form.more")}
+          {t(mayCost ? "form.moreCosts" : "form.more")}
         </summary>
         <div className="grid gap-4 pt-1 sm:grid-cols-2">
           <Field id="job-who" label={t("form.who")}>
@@ -359,7 +393,7 @@ function JobForm({
             </select>
           </Field>
           {typed.who === "garage" && box("garage", t("form.garage"), {})}
-          {shop.mayCost &&
+          {mayCost &&
             (["parts", "labour"] as const).map((field) => (
               <div key={field}>
                 {box(
@@ -378,10 +412,10 @@ function JobForm({
           slug={shop.slug}
           zone={shop.zone}
           unit={shop.unit}
-          typedKm={sentKm}
+          typedKm={last?.job.odometer_km}
           names={Object.fromEntries(tasks.map(({ id, name }) => [id, name]))}
           pending={pending}
-          onAnswer={submit}
+          onAnswer={answerQuestion}
         />
       )}
       <Button type="submit" className="h-11 px-6" disabled={pending}>
@@ -394,8 +428,7 @@ function JobForm({
 /** Voids a job, with the reason why. */
 export function VoidJobButton({ shop, job }: { shop: JobShop; job: Job }) {
   const t = useTranslations("FleetJobs");
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const sheet = useJobSheet();
   return (
     <>
       <Button
@@ -403,12 +436,16 @@ export function VoidJobButton({ shop, job }: { shop: JobShop; job: Job }) {
         variant="outline"
         className="h-11 border-destructive/40 px-4 text-destructive"
         aria-label={t("which", { action: t("void"), job: job.name })}
-        onClick={() => setOpen(true)}
+        onClick={sheet.show}
       >
         {t("void")}
       </Button>
-      <OrderSheet open={open} onClose={close} title={t("voidTitle")}>
-        <VoidForm shop={shop} job={job} onDone={close} />
+      <OrderSheet
+        open={sheet.open}
+        onClose={sheet.close}
+        title={t("voidTitle")}
+      >
+        <VoidForm shop={shop} job={job} sheet={sheet} />
       </OrderSheet>
     </>
   );
@@ -417,18 +454,20 @@ export function VoidJobButton({ shop, job }: { shop: JobShop; job: Job }) {
 function VoidForm({
   shop,
   job,
-  onDone,
+  sheet,
 }: {
   shop: JobShop;
   job: Job;
-  onDone: () => void;
+  sheet: JobSheet;
 }) {
   const t = useTranslations("FleetJobs");
   const [reason, setReason] = useState("");
   const [wrong, setWrong] = useState(false);
-  const { pending, refusal, send } = useCareSave<JobRefusal>();
+  const { formRef } = sheet;
+  const { pending, refusal, send } = useJobSave(sheet);
   return (
     <form
+      ref={formRef}
       noValidate
       className="space-y-4"
       onSubmit={(event) => {
@@ -438,10 +477,13 @@ function VoidForm({
         setWrong(bad);
         if (bad) document.getElementById("job-void-why")?.focus();
         else
-          send(() => voidJobAction(shop.slug, { id: job.id, reason }), onDone);
+          send(
+            () => voidJobAction(shop.slug, { id: job.id, reason }),
+            sheet.done,
+          );
       }}
     >
-      <p className="text-sm font-medium">{job.name}</p>
+      <p className="text-sm font-medium break-words">{job.name}</p>
       <p className="text-sm text-muted-foreground">{t("form.voidWhat")}</p>
       <Field
         id="job-void-why"
@@ -456,6 +498,7 @@ function VoidForm({
           aria-invalid={wrong ? true : undefined}
           aria-describedby={describedBy("job-void-why", { error: wrong })}
           onChange={(event) => {
+            if (pending) return;
             setReason(event.target.value);
             setWrong(false);
           }}

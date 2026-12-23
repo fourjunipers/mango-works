@@ -1461,7 +1461,7 @@
       "untilClosed": "Blocks this vehicle until the job is done.",
       "until": "Blocks this vehicle until {until}.",
       "later": "Blocks this vehicle from {from}.",
-      "ended": "Its block on this vehicle ended {until}. The vehicle can be rented."
+      "ended": "This job's block on this vehicle ended {until}."
     },
     "form": {
       "tasks": "What was done",
@@ -1487,6 +1487,7 @@
       "until": "Blocked until",
       "closeEnds": "The block on this vehicle ends now.",
       "doneFixed": "Done {done}. To change the day or the odometer, void this job and log it again.",
+      "doneFixedAsk": "Done {done}. To change the day or the odometer, ask an owner or a manager to void this job.",
       "takenOff": "A task you take off counts from the job before it again.",
       "saveLog": "Save job",
       "saveStart": "Start job",
@@ -1540,9 +1541,9 @@
     },
     "refusal": {
       "not_allowed": "Your role can't do this. Nothing was saved.",
-      "costs_off": "This shop no longer tracks what jobs cost. Nothing was saved. Take the costs out and save again.",
-      "cost_not_allowed": "You can no longer enter costs in this shop. Nothing was saved. Take the costs out and save again.",
-      "key_reused": "This job was saved already, before your last change here. The change was not saved. Reload the page to see the job, then edit it.",
+      "costs_off": "This shop no longer tracks what jobs cost. Nothing was saved. Save again to save the job without costs.",
+      "cost_not_allowed": "You can no longer enter costs in this shop. Nothing was saved. Save again to save the job without costs.",
+      "key_reused": "This job was saved already. Anything you changed here since was not saved. Reload the page to see the job, then edit it.",
       "unit_not_in_fleet": "This vehicle is sold, retired or lost, so no job can start on it and nothing can block it. Nothing was saved. Work that is done can still be logged.",
       "invalid_person": "The person chosen is no longer in the team. Nothing was saved. Choose someone else.",
       "nothing_done": "Tick a task, or write a note. Nothing was saved.",
