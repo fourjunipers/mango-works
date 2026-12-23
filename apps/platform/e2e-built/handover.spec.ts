@@ -1091,6 +1091,23 @@ async function out(page: Page, km: number, days = 1) {
 }
 const plateOf = async (unit: string) =>
   (await rows<{ plate: string }>("select plate from platform.units where id = $1", [unit]))[0].plate;
+/**
+ * Someone else's reading, dated at the order's pickup (of two at one time the
+ * later written counts): before the time a swap or a return just after it is
+ * priced and recorded at. A later one asks nothing: the hand-over's is then
+ * the older reading.
+ */
+const readAtPickup = (orderId: string, unitId: string, km: number) =>
+  db(async (c) => {
+    const { rows: got } = await c.query<{ a: { ok: boolean } }>(
+      `select platform_private.write_odometer(
+                p_tenant_id => $1, p_unit_id => $2, p_km => $3, p_source => 'manual',
+                p_at => (select max(picked_up_at) from platform.rentals where order_id = $4),
+                p_confirm_lower => true) a`,
+      [SHOP.id, unitId, km, orderId],
+    );
+    if (!got[0].a.ok) throw new Error(JSON.stringify(got[0].a));
+  });
 /** Vehicles free for a swap now, as the shop has them. */
 const spare = (count: number) =>
   rows<{ id: string; plate: string }>(
@@ -1132,11 +1149,10 @@ test("Swap on a phone: each reading beside its own vehicle, another vehicle star
   await page.setViewportSize(PHONE);
   await signIn(page, baseURL!);
   const speak = speakTo(page, baseURL!);
-  await speak("en");
   const o = await out(page, 12_000, 2);
   const [first, second] = await spare(2);
-  await readMeanwhile(first.id, 5_000);
-  await readMeanwhile(second.id, 700);
+  await readAtPickup(o.orderId, first.id, 5_000);
+  await readAtPickup(o.orderId, second.id, 700);
 
   const sheet = await openChange(page, "Swap vehicle");
   const confirm = sheet.getByTestId("swap-confirm");
@@ -1179,7 +1195,7 @@ test("Swap on a phone: each reading beside its own vehicle, another vehicle star
   await shot(page, "swap-en");
 
   // The new one's reading moved meanwhile: asked there, and only there.
-  await readMeanwhile(second.id, 750);
+  await readAtPickup(o.orderId, second.id, 750);
   await confirm.click();
   await expect(going.getByTestId("lower-reading")).toContainText("(750 km)");
   await expect(back.getByTestId("lower-reading")).toHaveCount(0);
@@ -1232,8 +1248,6 @@ test("Return early on a phone: the comparison, a reading that moved meanwhile as
   test.setTimeout(150_000);
   await page.setViewportSize(PHONE);
   await signIn(page, baseURL!);
-  const speak = speakTo(page, baseURL!);
-  await speak("en");
   const o = await out(page, 3_000, 3);
   const sheet = await openChange(page, "Return early");
   const confirm = sheet.getByTestId("early-confirm");
@@ -1249,7 +1263,7 @@ test("Return early on a phone: the comparison, a reading that moved meanwhile as
   await shot(page, "early-en");
 
   const P = await sheet.getByTestId("early-preview").getAttribute("data-priced-at");
-  await readMeanwhile(o.unit, 3_100);
+  await readAtPickup(o.orderId, o.unit, 3_100);
   await confirm.click();
   await expect(sheet.getByTestId("lower-reading")).toContainText("(3,100 km)");
   await expect(sheet.getByTestId("odometer")).toHaveValue("3080");
@@ -1280,7 +1294,6 @@ test("Correct reading on a phone: the record's own values, a lower one asked abo
   await page.setViewportSize(PHONE);
   await signIn(page, baseURL!);
   const speak = speakTo(page, baseURL!);
-  await speak("en");
   // Typed with a nought too many.
   const o = await out(page, 80_000);
   const total = await totalOf(o.orderId);
@@ -1337,12 +1350,18 @@ test("Correct reading on a phone: the record's own values, a lower one asked abo
   await shot(page, "correct-th");
   await speak("en");
 
+  // The shop's one owner for a moment is none: its guard is passed by.
   const be = (role: string) =>
-    rows("update platform.memberships set role = $3 where tenant_id = $1 and user_id = $2", [
-      SHOP.id,
-      userId,
-      role,
-    ]);
+    db(async (c) => {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update platform.memberships set role = $3 where tenant_id = $1 and user_id = $2", [
+        SHOP.id,
+        userId,
+        role,
+      ]);
+      await c.query("commit");
+    });
   await be("staff");
   try {
     await page.reload();
@@ -1359,7 +1378,6 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
 }) => {
   test.setTimeout(180_000);
   await signIn(page, baseURL!);
-  await speakTo(page, baseURL!)("en");
   await page.setViewportSize({ width: 1280, height: 1000 });
   const o = await out(page, 9_000, 3);
   const [free] = await spare(1);
