@@ -1,19 +1,23 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Notice } from "./notice";
 import { Button } from "@/components/ui/button";
 import { JOIN_PATH } from "@/lib/join";
-import { clearTokenFromAddress, tokenInAddress } from "@/lib/join-address";
+import {
+  clearTokenFromAddress,
+  reopenWithoutToken,
+  tokenInAddress,
+} from "@/lib/join-address";
 import { keepLink } from "./actions";
 
 /**
  * Moves the token from the address into its cookie, then clears the address.
  * Until that is done everything inside is off: a sign-in would leave the page
- * and lose the token. If keeping it fails, the address still has it, and
- * "Try again" is offered.
+ * and lose the token. Once it is kept the page is opened again without it,
+ * and the server draws the invitation from the cookie. If keeping it fails,
+ * the address still has it, and "Try again" is offered.
  */
 export function LinkKeeper({
   hasLink,
@@ -24,9 +28,7 @@ export function LinkKeeper({
   children: ReactNode;
 }) {
   const t = useTranslations("Join");
-  const router = useRouter();
   const [step, setStep] = useState<"looking" | "failed" | "cut" | "ready">("looking");
-  const [, startTransition] = useTransition();
 
   const look = useCallback(async () => {
     const token = tokenInAddress(window.location);
@@ -34,20 +36,16 @@ export function LinkKeeper({
     setStep("looking");
     const data = new FormData();
     data.set("token", token);
+    let ok: boolean;
     try {
-      const { ok } = await keepLink(data);
-      clearTokenFromAddress(JOIN_PATH);
-      if (!ok) return setStep("cut");
+      ({ ok } = await keepLink(data));
     } catch {
       return setStep("failed");
     }
-    // Together: the page as the server draws it with the cookie, and the end
-    // of the wait, so nothing in between is shown.
-    startTransition(() => {
-      router.refresh();
-      setStep("ready");
-    });
-  }, [router]);
+    clearTokenFromAddress(JOIN_PATH);
+    if (ok) reopenWithoutToken(JOIN_PATH);
+    else setStep("cut");
+  }, []);
 
   useEffect(() => {
     // The browser is the outside system read here, once and on each new link

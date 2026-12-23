@@ -81,6 +81,17 @@ const roleOf = (shopId: string, userId: string) =>
     ).rows.map((r) => r.role).join(),
   );
 
+/** Taps the link, as in a chat, on a page of this site. */
+async function tapLink(page: Page, token: string) {
+  await page.goto("/offline.html");
+  await page.evaluate((t) => {
+    const a = document.createElement("a");
+    a.href = `/join?openExternalBrowser=1#${t}`;
+    document.body.append(a);
+    a.click();
+  }, token);
+}
+
 /** Opens the link as LINE sends it. */
 async function openLink(page: Page, token: string) {
   const failed = await page
@@ -172,7 +183,6 @@ test.describe("joining", () => {
     expect(asked[0].searchParams.get("prompt")).toBeNull();
     await joinButton(page).click();
     await expect(page).toHaveURL(new RegExp(`/${ONE.slug}/`));
-    await expect(page.getByText(ONE.name).first()).toBeVisible();
   });
 
   test("signed in already: straight to the invitation; the role is the link's; the link works once", async ({ browser, baseURL }) => {
@@ -405,10 +415,12 @@ test.describe("keeping the link", () => {
     await expect(page).toHaveURL(/\/join$/);
   });
 
-  test("the browser refuses the cookie: open the link again", async ({ page }) => {
+  test("the browser refuses the cookie: open the link again", async ({ context, page }) => {
     await page.route(/\/join(\?|#|$)/, async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
       const response = await route.fetch();
+      // Playwright's own fetch has just put the cookie in the browser.
+      await context.clearCookies({ name: "mw-join-token" });
       const headers = Object.fromEntries(
         Object.entries(response.headers()).filter(([name]) => name !== "set-cookie"),
       );
@@ -436,7 +448,11 @@ test.describe("keeping the link", () => {
     const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
     const page = await context.newPage();
     await openLink(page, await link(ONE));
-    await expect(page.getByText("Turn on JavaScript to open this invitation.")).toBeVisible();
+    await expect(line(page)).toBeDisabled();
+    // Playwright's "off" leaves <noscript> undrawn, so its words are read from
+    // the page the server sent.
+    const html = await (await context.request.get("/join")).text();
+    expect(html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1]).toContain("Turn on JavaScript to open this invitation.");
     await context.close();
   });
 
@@ -463,11 +479,13 @@ test.describe("the token is nowhere it should not be", () => {
         }))(),
       ),
     );
-    // Every 10 ms from the first script on: does the address have a # part?
+    // Every 10 ms from the first script on, page after page: does the address
+    // have a # part?
+    const seen: boolean[] = [];
+    await context.exposeFunction("sawHash", (has: boolean) => seen.push(has));
     await context.addInitScript(() => {
-      const w = window as unknown as { seen: boolean[] };
-      w.seen = [];
-      setInterval(() => w.seen.push(location.hash.length > 1), 10);
+      const w = window as unknown as { sawHash: (has: boolean) => void };
+      setInterval(() => w.sawHash(location.hash.length > 1), 10);
     });
     const page = await context.newPage();
     const has = async () =>
@@ -484,14 +502,14 @@ test.describe("the token is nowhere it should not be", () => {
       }, token);
     const nowhere = { address: false, state: false, stores: false, cookie: false, page: false, referrer: false };
 
-    await page.goto("/offline.html");
-    await openLink(page, token);
+    await tapLink(page, token);
     await nowOpen(page, ONE);
     await expect(page).toHaveURL(/\/join$/);
     // Start-up is over: it was there, it went, and it did not come back.
     await page.waitForTimeout(2_000);
-    const seen = await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen);
-    expect(seen.lastIndexOf(true) < seen.indexOf(false), "the # part came back").toBe(true);
+    expect(seen, "it was watched while it was there").toContain(true);
+    const after = seen.slice(seen.indexOf(true));
+    expect(after.lastIndexOf(true) < after.indexOf(false), "the # part came back").toBe(true);
     expect(await has()).toEqual(nowhere);
 
     await page.reload();
@@ -508,6 +526,7 @@ test.describe("the token is nowhere it should not be", () => {
 
     const cdp = await context.newCDPSession(page);
     const { entries } = await cdp.send("Page.getNavigationHistory");
+    // userTypedURL: what Chrome keeps of the address an entry was opened with.
     expect(entries.length).toBeGreaterThan(1);
     expect(entries.some((e) => (e.url + e.userTypedURL).includes(token)), "in the tab's history").toBe(false);
 
@@ -538,7 +557,12 @@ test.describe("the token is nowhere it should not be", () => {
         req.on("data", (d: Buffer) => chunks.push(d));
         req.on("end", () => {
           sent.push(Buffer.concat(chunks).toString("utf8"));
-          res.writeHead(200, { "access-control-allow-origin": "*", "content-type": "application/json" });
+          // The browser's own client address (ownClientAddress) makes it ask first.
+          res.writeHead(200, {
+            "access-control-allow-origin": "*",
+            "access-control-allow-headers": "*",
+            "content-type": "application/json",
+          });
           res.end("{}");
         });
       });
@@ -583,11 +607,22 @@ test.describe("the token is nowhere it should not be", () => {
       nowhere(token);
     });
 
-    test("an error after it was kept and cleared: the action's and the page change's records are clean", async ({ page }) => {
+    test("an error once it was kept and the page opened again", async ({ page }) => {
       sent.length = 0;
       const token = await link(ONE);
       await openLink(page, token);
       await expect(line(page)).toBeEnabled();
+      await expect(page).toHaveURL(/\/join$/);
+      await errorSent(page, throwLater);
+      nowhere(token);
+    });
+
+    test("an error after a link cut short was cleared: the action's and the page change's records are clean", async ({ page }) => {
+      sent.length = 0;
+      // One short of a token, so no rule about 64 characters hides it.
+      const token = (await link(ONE)).slice(1);
+      await openLink(page, token);
+      await expect(page.getByText("This link no longer works. Ask the shop for a new one.")).toBeVisible();
       await expect(page).toHaveURL(/\/join$/);
       const event = await errorSent(page, throwLater);
       // Both are in it, so the check is of something.

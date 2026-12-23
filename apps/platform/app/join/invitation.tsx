@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { LoginForm } from "@/app/login/login-form";
 import { SignOutButton } from "@/components/sign-out-button";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import type { OAuthProvider } from "@/lib/auth/providers";
 import { JOIN_PATH, problemWords, type JoinAnswer } from "@/lib/join";
 import { joinShop, type JoinResult } from "./actions";
@@ -17,6 +17,13 @@ const endWords = {
   used: "used",
   no_longer: "noLonger",
 } as const;
+
+/** Which invitation, for whom: the server may draw the same one again at any time. */
+const same = (a: JoinAnswer, b: JoinAnswer) =>
+  a.state === "open" &&
+  b.state === "open" &&
+  a.invitationId === b.invitationId &&
+  a.userId === b.userId;
 
 /**
  * The invitation as the database answered it, for someone signed in: join the
@@ -37,7 +44,7 @@ export function Invitation({
   // "changed" is about the invitation that has just taken the old one's place.
   const result =
     pressed &&
-    (pressed.on === answer ||
+    (same(pressed.on, answer) ||
       ("problem" in pressed.result && pressed.result.problem === "changed"))
       ? pressed.result
       : undefined;
@@ -127,13 +134,12 @@ export function Invitation({
           {account}
         </div>
         <div className="space-y-3">
-          <Button
-            className="h-11 w-full"
-            nativeButton={false}
-            render={<Link href={`/${now.slug}`} />}
+          <Link
+            href={`/${now.slug}`}
+            className={buttonVariants({ className: "h-11 w-full" })}
           >
             {t("Join.open")}
-          </Button>
+          </Link>
           {another}
         </div>
       </>
