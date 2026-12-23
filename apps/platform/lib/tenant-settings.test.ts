@@ -81,6 +81,16 @@ describe("helpers", () => {
     expect(isTimeZone("")).toBe(false);
   });
 
+  it("takes every zone the form offers, and only named zones", () => {
+    const { timeZones } = settingsOptions("en");
+    expect(timeZones.filter((zone) => !isTimeZone(zone))).toEqual([]);
+    for (const zone of [
+      "+07:00", "-07:00", "+0700", "+07", "UTC+7", "GMT-7", "Etc/GMT-7",
+      "EST5EDT", "ICT", "GMT", "utc", "asia/bangkok", "Asia/Atlantis",
+    ])
+      expect(isTimeZone(zone), zone).toBe(false);
+  });
+
   it("canonicalises locale tags", () => {
     expect(canonicalLocale("EN-gb")).toBe("en-GB");
     expect(canonicalLocale("??")).toBeNull();
@@ -114,6 +124,7 @@ describe('isCurrencyLocked: what the Settings action reads as "the currency is f
     expect(CURRENCY_KEYS).toContain("orders_currency_fkey");
     expect(CURRENCY_KEYS).toContain("cash_closes_currency_fkey");
     expect(CURRENCY_KEYS).toContain("cash_expenses_currency_fkey");
+    expect(CURRENCY_KEYS).toContain("cash_collections_currency_fkey");
     expect(CURRENCY_KEYS).toContain("maintenance_job_costs_currency_fkey");
   });
 

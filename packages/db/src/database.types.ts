@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"cash_close_items": {
                   Row: {
-                    "amount": number,"bucket": string,"business_date": string,"close_id": string,"expense_id": string | null,"id": string,"late": boolean,"live": boolean,"payment_id": string | null,"tenant_id": string
+                    "amount": number,"bucket": string,"business_date": string,"close_id": string,"collection_id": string | null,"expense_id": string | null,"id": string,"late": boolean,"live": boolean,"payment_id": string | null,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"bucket": string,"business_date": string,"close_id": string,"expense_id"?: string | null,"id"?: string,"late": boolean,"live"?: boolean,"payment_id"?: string | null,"tenant_id": string
+                    "amount": number,"bucket": string,"business_date": string,"close_id": string,"collection_id"?: string | null,"expense_id"?: string | null,"id"?: string,"late": boolean,"live"?: boolean,"payment_id"?: string | null,"tenant_id": string
                   }
                   Update: {
-                    "amount"?: number,"bucket"?: string,"business_date"?: string,"close_id"?: string,"expense_id"?: string | null,"id"?: string,"late"?: boolean,"live"?: boolean,"payment_id"?: string | null,"tenant_id"?: string
+                    "amount"?: number,"bucket"?: string,"business_date"?: string,"close_id"?: string,"collection_id"?: string | null,"expense_id"?: string | null,"id"?: string,"late"?: boolean,"live"?: boolean,"payment_id"?: string | null,"tenant_id"?: string
                   }
                   Relationships: [
                     {
@@ -66,6 +66,12 @@ isOneToOne: false
       columns: ["tenant_id","close_id"]
 isOneToOne: false
       referencedRelation: "cash_closes"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "cash_close_items_collection_fkey"
+      columns: ["tenant_id","collection_id"]
+isOneToOne: false
+      referencedRelation: "cash_collections"
       referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "cash_close_items_expense_fkey"
@@ -89,14 +95,14 @@ isOneToOne: false
                   ]
                 },"cash_closes": {
                   Row: {
-                    "at": string,"business_date": string,"cash_in": number,"cash_paid_out": number,"cash_refunds": number,"cash_removed": number,"cash_removed_before": number,"closed_by": string,"counted_cash": number,"created_at": string,"currency": string,"deposit_cash_in": number,"deposit_cash_out": number,"difference": number,"expected_cash": number,"float_carried": number | null,"id": string,"idempotency_key": string,"location_id": string,"note": string | null,"opening_float": number,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"status": string,"tenant_id": string,"timezone": string
+                    "at": string,"business_date": string,"cash_collected": number,"cash_in": number,"cash_paid_out": number,"cash_refunds": number,"cash_removed": number,"cash_removed_before": number,"closed_by": string,"counted_cash": number,"created_at": string,"currency": string,"deposit_cash_in": number,"deposit_cash_out": number,"difference": number,"expected_cash": number,"float_carried": number | null,"id": string,"idempotency_key": string,"location_id": string,"note": string | null,"opening_float": number,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"status": string,"tenant_id": string,"timezone": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "at": string,"business_date": string,"cash_in": number,"cash_paid_out": number,"cash_refunds": number,"cash_removed"?: number,"cash_removed_before"?: number,"closed_by": string,"counted_cash": number,"created_at"?: string,"currency": string,"deposit_cash_in": number,"deposit_cash_out": number,"difference": number,"expected_cash": number,"float_carried"?: number | null,"id"?: string,"idempotency_key": string,"location_id": string,"note"?: string | null,"opening_float": number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"status"?: string,"tenant_id": string,"timezone": string
+                    "at": string,"business_date": string,"cash_collected"?: number,"cash_in": number,"cash_paid_out": number,"cash_refunds": number,"cash_removed"?: number,"cash_removed_before"?: number,"closed_by": string,"counted_cash": number,"created_at"?: string,"currency": string,"deposit_cash_in": number,"deposit_cash_out": number,"difference": number,"expected_cash": number,"float_carried"?: number | null,"id"?: string,"idempotency_key": string,"location_id": string,"note"?: string | null,"opening_float": number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"status"?: string,"tenant_id": string,"timezone": string
                   }
                   Update: {
-                    "at"?: string,"business_date"?: string,"cash_in"?: number,"cash_paid_out"?: number,"cash_refunds"?: number,"cash_removed"?: number,"cash_removed_before"?: number,"closed_by"?: string,"counted_cash"?: number,"created_at"?: string,"currency"?: string,"deposit_cash_in"?: number,"deposit_cash_out"?: number,"difference"?: number,"expected_cash"?: number,"float_carried"?: number | null,"id"?: string,"idempotency_key"?: string,"location_id"?: string,"note"?: string | null,"opening_float"?: number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"status"?: string,"tenant_id"?: string,"timezone"?: string
+                    "at"?: string,"business_date"?: string,"cash_collected"?: number,"cash_in"?: number,"cash_paid_out"?: number,"cash_refunds"?: number,"cash_removed"?: number,"cash_removed_before"?: number,"closed_by"?: string,"counted_cash"?: number,"created_at"?: string,"currency"?: string,"deposit_cash_in"?: number,"deposit_cash_out"?: number,"difference"?: number,"expected_cash"?: number,"float_carried"?: number | null,"id"?: string,"idempotency_key"?: string,"location_id"?: string,"note"?: string | null,"opening_float"?: number,"reopen_reason"?: string | null,"reopened_at"?: string | null,"reopened_by"?: string | null,"status"?: string,"tenant_id"?: string,"timezone"?: string
                   }
                   Relationships: [
                     {
@@ -128,6 +134,56 @@ isOneToOne: false
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cash_collections": {
+                  Row: {
+                    "amount": number,"at": string,"collected_by": string,"created_at": string,"currency": string,"id": string,"idempotency_key": string,"location_id": string,"note": string | null,"recorded_by": string,"tenant_id": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"at": string,"collected_by": string,"created_at"?: string,"currency": string,"id"?: string,"idempotency_key": string,"location_id": string,"note"?: string | null,"recorded_by": string,"tenant_id": string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"at"?: string,"collected_by"?: string,"created_at"?: string,"currency"?: string,"id"?: string,"idempotency_key"?: string,"location_id"?: string,"note"?: string | null,"recorded_by"?: string,"tenant_id"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cash_collections_collected_by_fkey"
+      columns: ["collected_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_collections_currency_fkey"
+      columns: ["tenant_id","currency"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id","currency"]
+    },{
+      foreignKeyName: "cash_collections_location_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "cash_collections_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_collections_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cash_collections_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "users"
       referencedColumns: ["id"]
     }
                   ]
@@ -325,6 +381,74 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "customers"
       referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"inspections": {
+                  Row: {
+                    "at": string,"corrects_id": string | null,"created_at": string,"fuel_eighths": number | null,"id": string,"kind": string,"no_reading_reason": string | null,"odometer_km": number | null,"odometer_typed": number | null,"odometer_unit": string | null,"order_id": string,"reading_id": string | null,"recorded_by": string | null,"rental_id": string,"reservation_id": string,"seq": number,"tenant_id": string,"unit_id": string,"via": string,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at": string,"corrects_id"?: string | null,"created_at"?: string,"fuel_eighths"?: number | null,"id"?: string,"kind": string,"no_reading_reason"?: string | null,"odometer_km"?: number | null,"odometer_typed"?: number | null,"odometer_unit"?: string | null,"order_id": string,"reading_id"?: string | null,"recorded_by"?: string | null,"rental_id": string,"reservation_id": string,"seq"?: never,"tenant_id": string,"unit_id": string,"via": string,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "at"?: string,"corrects_id"?: string | null,"created_at"?: string,"fuel_eighths"?: number | null,"id"?: string,"kind"?: string,"no_reading_reason"?: string | null,"odometer_km"?: number | null,"odometer_typed"?: number | null,"odometer_unit"?: string | null,"order_id"?: string,"reading_id"?: string | null,"recorded_by"?: string | null,"rental_id"?: string,"reservation_id"?: string,"seq"?: never,"tenant_id"?: string,"unit_id"?: string,"via"?: string,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inspections_corrects_fkey"
+      columns: ["tenant_id","corrects_id"]
+isOneToOne: false
+      referencedRelation: "inspections"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_order_fkey"
+      columns: ["tenant_id","order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_reading_fkey"
+      columns: ["tenant_id","reading_id"]
+isOneToOne: false
+      referencedRelation: "odometer_readings"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_recorded_by_fkey"
+      columns: ["recorded_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inspections_rental_fkey"
+      columns: ["tenant_id","order_id","rental_id"]
+isOneToOne: false
+      referencedRelation: "rentals"
+      referencedColumns: ["tenant_id","order_id","id"]
+    },{
+      foreignKeyName: "inspections_reservation_fkey"
+      columns: ["tenant_id","reservation_id"]
+isOneToOne: false
+      referencedRelation: "reservations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inspections_unit_fkey"
+      columns: ["tenant_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "inspections_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
     }
                   ]
                 },"location_closures": {
@@ -1640,6 +1764,9 @@ isOneToOne: false
 "cancel_rental":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
                            },
+"cash_close_preview":
+{ Args: { "p_location_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "catalog_requests":
 { Args: Record<PropertyKey, never>; Returns: {
               "cc": number,"created_at": string,"id": string,"make": string,"model": string,"request_note": string,"requested_by_tenant_id": string,"requested_by_tenant_name": string,"slug": string,"status": Database["public"]['Enums']["catalog_status"],"transmission": Database["public"]['Enums']["transmission"],"type": Database["public"]['Enums']["bike_type"],"year_from": number,"year_to": number
@@ -1656,6 +1783,9 @@ isOneToOne: false
                            },
 "claim_outbox_messages":
 { Args: { "p_lease_seconds"?: number,"p_limit"?: number,"p_now"?: string,"p_tenant_id"?: string }; Returns: Json
+                           },
+"close_cash":
+{ Args: { "p_close": Json,"p_tenant_id": string }; Returns: Json
                            },
 "close_expired_holds_on_orders":
 { Args: { "p_tenant_id"?: string }; Returns: Json
@@ -1784,6 +1914,9 @@ isOneToOne: false
 "queue_renewal_notifications":
 { Args: { "p_now"?: string }; Returns: number
                            },
+"record_cash_collection":
+{ Args: { "p_collection": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "record_cash_expense":
 { Args: { "p_expense": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -1813,6 +1946,9 @@ isOneToOne: false
                            },
 "remove_member":
 { Args: { "p_membership_id": string }; Returns: undefined
+                           },
+"reopen_cash_close":
+{ Args: { "p_close_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
                            },
 "report_gear_problem":
 { Args: { "p_expected_back"?: string,"p_happened_on"?: string,"p_kind": string,"p_location_id": string,"p_notes"?: string,"p_product_id": string,"p_quantity"?: number,"p_unit_ids"?: (string)[] }; Returns: Json
@@ -1941,6 +2077,9 @@ isOneToOne: false
                            },
 "update_unit_problem":
 { Args: { "p_expected_back"?: string,"p_happened_on": string,"p_notes"?: string,"p_unit_id": string }; Returns: Json
+                           },
+"void_cash_collection":
+{ Args: { "p_collection_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
                            },
 "void_cash_expense":
 { Args: { "p_expense_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json

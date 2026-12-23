@@ -17,12 +17,18 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/board-wording.test.ts": 1,
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 6,
-  // Cash close 1: timed locally beside coupon-booked in one sitting (3.7 s : 84.9 s, 4 tests), scaled to its 96.
-  "tests/db/cash-close-races.test.ts": 4,
-  // Cash close 1: timed locally beside coupon-booked in one sitting (10.5 s : 84.9 s, 2 tests), scaled to its 96.
-  "tests/db/cash-close-speed.test.ts": 12,
-  // Cash close 1: timed locally beside coupon-booked in one sitting (17.3 s : 84.9 s, 35 tests), scaled to its 96.
-  "tests/db/cash-close.test.ts": 20,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (5.4 s : 106.7 s, 12 tests), scaled to its 96.
+  "tests/db/cash-clock.test.ts": 5,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (75.3 s : 106.7 s, 48 tests), scaled to its 96.
+  "tests/db/cash-close-money.test.ts": 68,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (41.2 s : 106.7 s, 33 tests), scaled to its 96.
+  "tests/db/cash-close-races.test.ts": 37,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (34.6 s : 61.0 s, 5 tests), scaled to its 68.
+  "tests/db/cash-close-speed.test.ts": 39,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (24.4 s : 106.7 s, 36 tests), scaled to its 96.
+  "tests/db/cash-close.test.ts": 22,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (24.5 s : 61.0 s, 34 tests), scaled to its 68.
+  "tests/db/cash-collected.test.ts": 27,
   // Run 50468901626: the 139 moved tests (318.7 s) plus the whole file's setup and hooks (87.2 s), the original's figure.
   "tests/db/charge-rules-callers-2.test.ts": 406,
   // Run 50468901626 (its slowest, 459.9 s): the 48 tests that stay (54.0 s) plus the whole file's setup and hooks (87.2 s).
@@ -33,6 +39,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/charge-rules.test.ts": 30,
   "tests/db/charge-writers.test.ts": 10,
   "tests/db/clock-change-days.test.ts": 6,
+  // Check-out PR 1: timed locally beside coupon-booked in one sitting (195 s : 106 s, 15 tests), scaled to its 96.
+  "tests/db/checkout-races.test.ts": 177,
+  // Check-out PR 1: timed locally beside coupon-booked in one sitting (30 s : 106 s, 36 tests), scaled to its 96.
+  "tests/db/checkout-records.test.ts": 27,
   "tests/db/clock-confirm.test.ts": 32,
   "tests/db/coupon-278.test.ts": 24,
   "tests/db/coupon-added.test.ts": 134,
@@ -66,6 +76,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 9,
   "tests/db/gear-stock-rework.test.ts": 8,
+  // Guards (20270101001650): timed locally beside coupon-booked in one sitting (7.7 s : 89.1 s, 27 tests), scaled to its 96.
+  "tests/db/guards-ids-shops-zones.test.ts": 8,
   // Issue 337: timed locally beside coupon-booked in one sitting (18.2 s : 97 s, 21 tests), scaled to its 96.
   "tests/db/job-costs.test.ts": 18,
   "tests/db/large-fleet.test.ts": 1,

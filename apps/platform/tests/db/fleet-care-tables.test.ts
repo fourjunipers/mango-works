@@ -899,15 +899,19 @@ describe("the odometer log refuses delete and truncate", () => {
   });
 
   it("truncate is refused, for the database's owner and for a granted service role", () => {
-    expect(tried(`truncate platform.odometer_readings`)).toBe(
-      "P0001 odometer_readings_append_only",
-    );
-    expect(
-      tried(
-        `truncate platform.odometer_readings`,
-        `grant truncate on platform.odometer_readings to service_role; set local role service_role;`,
-      ),
-    ).toBe("P0001 odometer_readings_append_only");
+    // Since check-out PR 1 platform.inspections has a key to the log, so
+    // Postgres itself refuses the plain form, before any trigger. With
+    // cascade the log's own guard answers (platform.inspections' says
+    // "42501 append_only").
+    const granted = `grant truncate on platform.odometer_readings, platform.inspections to service_role; set local role service_role;`;
+    for (const before of ["", granted]) {
+      expect(tried(`truncate platform.odometer_readings`, before)).toBe(
+        "0A000 cannot truncate a table referenced in a foreign key constraint",
+      );
+      expect(
+        tried(`truncate platform.odometer_readings cascade`, before),
+      ).toBe("P0001 odometer_readings_append_only");
+    }
   });
 
   it("a truncate that reaches the log through another table's cascade is refused too", () => {
@@ -1105,14 +1109,14 @@ describe("what this migration leaves as it was (pins that can't be red)", () => 
     expect(rows).toEqual([
       "platform.create_tenant(text,text,text,text,text,text,uuid) d8448a5adf202b970974c98da7d19d7b",
       "platform.move_unit(uuid,uuid,uuid,uuid,integer,timestamp with time zone,jsonb) afdffcbf3fed4a19d30efedc2c0ac161",
-      "platform.pick_up(uuid,uuid,jsonb) 95f4e991528d19bdcfbf4bf00d439853",
+      "platform.pick_up(uuid,uuid,jsonb) c0c6d0005c6dc3a797355ca9a8810e66",
       "platform.pickup_blockers(uuid,uuid,uuid[]) 2ce2bb0a41e18bff35033c136bcf3b82",
       "platform.record_odometer(uuid,uuid,numeric,timestamp with time zone,boolean,text) c4126d506550b5069bf0a98423af9301",
       "platform.save_staff_permissions(uuid,jsonb) b5d9ef7c32881910c18748a3a92f43e0",
       "platform_private.odometer_readings_guard() 7f16fd7c5942c950315a1f80809531ac",
       "platform_private.staff_may(uuid,text) f3b0efe50d6f20f0c94b75e13bad4f8e",
       "platform_private.units_first_reading() 760df2ced41960607e7932c780aafe91",
-      "platform_private.units_guard() 8006a8b85822834ffacd04d2d6930800",
+      "platform_private.units_guard() f6b5e2bac4e6a31318e0fd774252ffb5",
       "platform_private.write_odometer(uuid,uuid,numeric,text,timestamp with time zone,uuid,uuid,boolean,text) c3593640775d4468e17a062776ac3494",
     ]);
   });

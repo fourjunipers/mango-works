@@ -602,10 +602,10 @@ describe("who may do what", () => {
     const { out, failed } = sql(`
       select platform_private.listing_roles('settings')::text
         || ' ' || platform_private.listing_roles('walk_ins')::text
-        || ' ' || coalesce(platform_private.listing_roles('anything else')::text, 'null');
+        || ' ' || platform_private.listing_roles('anything else')::text;
     `);
     expect(failed).toBe("");
-    expect(out).toBe("{owner,manager} {owner,manager} null");
+    expect(out).toBe("{owner,manager} {owner,manager} {}");
   });
 
   it("owners and managers save every setting; staff, mechanics and drivers none, the walk-ins count included", async () => {

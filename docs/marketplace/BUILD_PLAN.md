@@ -448,7 +448,7 @@ Phased build plan for the motorbike rental marketplace. Product behaviour is def
   - Referral partner terms
 
   Use placeholder text clearly marked for the owner's lawyer to replace.
-- Error monitoring (Sentry). Ask before adding. (Analytics is GA4, from Phase 7.)
+- Error monitoring (Sentry). Ask before adding; use the platform's settings (apps/platform/lib/sentry-options.ts). (Analytics is GA4, from Phase 7.)
 - Rate limiting on auth, booking creation and webhook routes.
 - Database backups confirmed (Supabase), and a written restore procedure in `docs/ops.md`.
 - Full Playwright suite passing against a staging deployment.

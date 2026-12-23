@@ -59,13 +59,37 @@ export async function getSessionUser(): Promise<CheckedSession | null> {
  */
 export async function getFreshSessionUser(): Promise<CheckedSession | null> {
   if (onBetterAuth()) return (await betterAuth()).getFreshSessionUser();
+  return (await askSupabase()).user;
+}
+
+/** getUser()'s answer: the user, or none with the error that says why. */
+async function askSupabase(): Promise<{
+  user: CheckedSession | null;
+  error: unknown;
+}> {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data?.user?.id) return null;
-  return checkedSession({
-    id: data.user.id,
-    email: typeof data.user.email === "string" ? data.user.email : null,
-  });
+  if (error || !data?.user?.id) return { user: null, error };
+  return {
+    user: checkedSession({
+      id: data.user.id,
+      email: typeof data.user.email === "string" ? data.user.email : null,
+    }),
+    error: null,
+  };
+}
+
+/**
+ * Supabase Auth could not be reached, or answered 5xx or 429 (too many
+ * requests): that says nothing about the session. supabase-js names the
+ * first, and the usual 5xx ones, AuthRetryableFetchError.
+ */
+function isUnavailable(error: unknown): boolean {
+  const e = error as { name?: unknown; status?: unknown } | null;
+  return (
+    e?.name === "AuthRetryableFetchError" ||
+    (typeof e?.status === "number" && (e.status >= 500 || e.status === 429))
+  );
 }
 
 /** Thrown by requireFreshSession() when there is no fresh session. */
@@ -76,11 +100,31 @@ export class FreshSessionRequired extends Error {
   }
 }
 
-/** A fresh session, or refuse (throws FreshSessionRequired). */
+/** Thrown by requireFreshSession() when Supabase Auth can't be asked. */
+export class SignInUnavailable extends Error {
+  constructor() {
+    super("The sign-in provider is unavailable");
+    this.name = "SignInUnavailable";
+  }
+}
+
+/**
+ * A fresh session, or refuse: throws FreshSessionRequired when there is
+ * none, SignInUnavailable when Supabase Auth is down or limiting requests
+ * and can't say. (Better Auth's session is a database read, whose failure is
+ * thrown as it is.)
+ */
 export async function requireFreshSession(): Promise<CheckedSession> {
-  const user = await getFreshSessionUser();
-  if (!user) throw new FreshSessionRequired();
-  return user;
+  if (onBetterAuth()) {
+    const user = await getFreshSessionUser();
+    if (!user) throw new FreshSessionRequired();
+    return user;
+  }
+  const { user, error } = await askSupabase();
+  if (user) return user;
+  throw isUnavailable(error)
+    ? new SignInUnavailable()
+    : new FreshSessionRequired();
 }
 
 /** Google, LINE and Apple come back to /auth/callback with a PKCE `code`. */

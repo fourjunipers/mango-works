@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { sentryOptions } from "./lib/sentry-options";
 
 /**
  * Sentry on the server (SPEC › Tech stack: monitoring). Off when
@@ -12,9 +13,9 @@ export async function register() {
   Sentry.init({
     dsn,
     environment: process.env.SENTRY_ENVIRONMENT ?? process.env.CONTEXT,
-    tracesSampleRate: 0,
-    // dataCollection keeps Sentry's defaults, which leave out user details,
-    // cookies and request bodies.
+    // Sentry's defaults send user details, cookies and request bodies: these
+    // settings turn them off, and clean the addresses in what is sent.
+    ...sentryOptions,
   });
 }
 

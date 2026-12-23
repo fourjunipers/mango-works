@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PageHeader } from "@/components/page";
 import { requireArea } from "@/lib/access";
+import { getTeam } from "@/lib/fleet-data";
 import { compareMembers, memberName } from "@/lib/member-name";
 import { assignableRoles, canChangeMember, roles } from "@/lib/roles";
-import { createClient } from "@mango/db/platform-server";
 import { MemberRow, type MemberView } from "./member-row";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -18,16 +18,14 @@ export default async function TeamPage({
 }: PageProps<"/[tenant]/team">) {
   const { tenant: slug } = await params;
   const { user, membership } = await requireArea(slug, "team");
-  const supabase = await createClient();
-  const [{ data, error }, t, tRoles] = await Promise.all([
-    supabase.rpc("tenant_members", { p_tenant_id: membership.tenant.id }),
+  const [team, t, tRoles] = await Promise.all([
+    getTeam(membership.tenant.id),
     getTranslations("Team"),
     getTranslations("Roles"),
   ]);
-  if (error) throw error;
 
   const actor = membership.role;
-  const members: MemberView[] = (data ?? [])
+  const members: MemberView[] = [...team]
     .sort(
       (a, b) =>
         roles.indexOf(a.role) - roles.indexOf(b.role) || compareMembers(a, b),

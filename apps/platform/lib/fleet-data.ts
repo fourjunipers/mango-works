@@ -509,19 +509,25 @@ export async function getProductHistory(
     .slice(0, limit);
 }
 
-/**
- * What each team member is called, by user id, for "who did it" (the rule of
- * lib/member-name.ts). A user with no entry is no longer in the team.
- */
-export async function getMemberNames(tenantId: string) {
+/** The shop's team, read once per request. Don't sort or change the rows in place. */
+export const getTeam = cache(async (tenantId: string) => {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("tenant_members", {
     p_tenant_id: tenantId,
   });
   if (error) throw error;
+  return data ?? [];
+});
+
+/**
+ * What each team member is called, by user id, for "who did it" (the rule of
+ * lib/member-name.ts). A user with no entry is no longer in the team.
+ */
+export async function getMemberNames(tenantId: string) {
+  const team = await getTeam(tenantId);
   const t = await getTranslations("Team");
   return new Map(
-    data.map((member) => [member.user_id, memberName(member) ?? t("noName")]),
+    team.map((member) => [member.user_id, memberName(member) ?? t("noName")]),
   );
 }
 

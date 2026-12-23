@@ -211,6 +211,8 @@ Two differences from the spec's data model, both for the lock order: keys are a 
   - takes the job's downtime block before the job's row;
   - checks for itself that the unit is a vehicle: the job tables do not.
 
+  `pick_up()` is re-created by check-out PR 1 (`20270101001800`, to take what each vehicle's odometer and fuel gauge showed), so fleet care 5 starts from that body.
+
 ### 2.5 The service block at pickup, and renewals as reminders
 
 **Decided (4, 5, 6):** only a task the shop has marked "block when overdue" can block a pickup. Expired tax, insurance and inspection never do. Availability never depends on service state.
@@ -606,3 +608,59 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 - **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Today only the form that names one is stopped, by `save_customer()` and `set_customer_flag()`.
 - **`marketplace_account_id` moves in the emptying update.** It is unique in a shop (`customers_marketplace_account_key`), so the merged row gives it up in the one update that empties it, and only then can the kept row take it; the guard refuses a later update of the merged row.
 - **The target of a merge can't be deleted.** The key on `merged_into_id` (`customers_tenant_id_merged_into_id_fkey`) refuses the delete of a customer another one was merged into.
+
+## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
+
+Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. No page sends them yet. The dialogs follow these:
+
+- **`lower_reading` carries `rental_id`, `unit_id` and `current`**, and nothing is written. `pick_up()` names only the first lower reading (the lowest rental id), so a pickup of several vehicles may ask more than once.
+- **`lower_reading` can also come without those three.** Two rentals of one order can be on the same vehicle and picked up together, with the second reading below the first. The write itself then refuses it and is undone: the answer has only the reason and `line: null`. The dialog must not rely on `rental_id` being there. `confirm_lower` on the second entry lets it through.
+- **`try_again` with a reading has two causes of its own**, and the answer does not say which. The vehicle's row is busy: sending again works. Or the shop's distance unit changed under an open page: sending again never works until the page loads the unit again. So a retry loads the shop's unit first.
+- **Other answers:** `check_mismatch` (an entry for a rental this call does not hand over, or for one that is not a vehicle); `check_missing` (pickup only: `checks` was sent and a vehicle with a unit has no entry); `not_found` (an entry's rental is not on this order). A wrong shape is not an answer: it is raised as `invalid_request` (`22023`).
+- **In `pick_up()`, `blocked` and `before_pickup_time` come before `lower_reading`.**
+- **Never send a key as null, except `fuel`.** Each entry needs a reading (`odometer_km`, `odometer_typed` and `odometer_unit` together) or a `no_reading_reason`, never both. Fuel alone is refused.
+- **Confirming a lower reading on a late return sends the same `returned_at`, `priced_at` and `late_charge` again**, with `confirm_lower` added. The first answer stored no charge. More than 30 minutes after `priced_at` the answer is `stale_price`: price it again.
+- **"Driven" when the shop changed its unit between pickup and return:** one record is in km and one in miles (`odometer_unit`), so "Driven" falls back to km. Every reading has its `odometer_km`.
+- **A record with no reading and no reason reads "No reading".** Every hand-over made without the new keys leaves one.
+
+## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
+
+- **The screens answer 40P01 (deadlock) and 55P03 (the lock's 6 seconds ran out) with "try again"**, as they do the functions' own `try_again`. Nothing was written in either case.
+- **`cash_close_preview()` reads every cash payment of the shop since the location's first close**, so its cost grows with the shop's history. Timed on 22 Dec 2026 on a shop with 50,006 payments, 30,003 of them cash: 42 ms, limit 250 ms (`cash-close-speed.test.ts`). An index on payments by time comes in a later PR.
+
+## 15. Notes for the cash screens (from cash collected and its check, 22 Dec 2026)
+
+Cash collected (`20270101001900`) is the owner taking cash from the drawer between closes. The database is built; these are for cash close 3, the screens. All text in English and Thai together.
+
+**The preview** (`cash_close_preview()`):
+
+- `figures` goes back to `close_cash()` whole, as `seen`: seven keys, `cash_collected` among them, and no other. `drawer_now` is beside `figures`, never in it: sent back in `seen`, every close would fail with `invalid_request`.
+- `drawer_now` is what should be in the drawer now. After a reopen it is less than expected cash by what was taken out at closing, so the warning below uses it and never expected cash. It is null only when the location has no close at all: no float is known, so no warning.
+- On a collection's row, `collected_by` is who took it and `who` is who recorded it. Show the first; the second belongs in the details.
+
+**Recording** ("Collect cash", beside "Cash paid out"; owner, manager and staff): the amount, who took it (a member of the shop; anyone else goes in the note) and a note. Two warnings, never refusals:
+
+- Above `drawer_now`: "More than the ฿2,300 expected in the drawer."
+- **Today is already closed.** The hint first asks: **"Was it already entered as taken out at closing? Then don't record it."** Recorded as well, the same ฿5,000 makes the next close ฿5,000 over. If it was not, and it was taken before the count, today's close has to be reopened first:
+  - the owner or a manager sees **"Taken before the count? Reopen today's close first."**
+  - staff can't reopen, so they see **"Taken before the count? Ask the owner or a manager to reopen today's close."**
+- Once that day has passed, a reopen answers `not_today`, and a hint tied to "today is closed" is gone. The advice is then to record it now and explain it in the next close's note. Example: ฿8,000 was taken on Friday and not recorded. Friday is ฿8,000 short; on Saturday, with ฿3,000 in and the ฿8,000 recorded, expected is ฿2,000, counted ฿10,000, ฿8,000 over. The two cancel and the next float is right.
+
+Three rules for the form:
+
+- **It takes a new idempotency key each time it is opened.** An "already recorded" answer (`repeat`) can mean a row that was voided since, so the list is read again after every save.
+- **Two people can type the same ฿8,000.** Before saving, the form lists today's collections that no close has counted yet (amount, who took it, who recorded it, when), from the preview's own `rows`.
+- **Money taken to pay for something is "cash paid out", never a collection as well.** Example: ฿500 for fuel entered as both makes the close ฿500 over.
+
+**Closing:** "Cash collected" is a line of its own between cash paid out and deposits, opening to each time, person and amount. "Cash taken out now" stays with the count, with a hint **not to enter collected cash again**. The database can't see that mistake: with ฿3,000 collected and recorded and ฿12,000 in the drawer, entering the ฿3,000 as taken out too gives a difference of 0, but a next float of ฿9,000, and the next close is ฿3,000 over.
+
+**After a close:** "After the close: −฿5,000 collected", counted by the next one.
+
+**Voiding** (owner and manager, with a reason, while no live close has counted it; `collection_closed` after that, until a reopen):
+
+- Recorded by mistake, or the cash was put back in full: void it. Put back in part: void it and record the smaller amount.
+- Entered both as taken out at closing and as collected: void the collection. If it is to stay a collection, lower "already taken out" to 0 when closing again, with a note.
+
+**Evening summary:** collected during the day (who and when), taken out at closing, and the two added together. Never under spending.
+
+**Answers to handle:** `record_cash_collection()`: `not_allowed`, `idempotency_key_required`, `key_reused`, `not_found`, `invalid_collector`. `void_cash_collection()`: `not_allowed`, `reason_needed`, `not_found`, `already_voided`, `collection_closed`. Both: "try again" for `55P03`, `57014` and `40P01`.

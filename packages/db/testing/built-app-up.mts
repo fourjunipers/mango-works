@@ -3,10 +3,13 @@
 // set-up (testing/built-app.mts); step 4.7's Playwright starts from it
 // (docs/platform/new-stack.md, "Built apps against the new stack").
 //
-//   node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build] [--fake-providers]
+//   node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build] [--fake-providers] [--sentry-dsn=<dsn>]
 //
 // --fake-providers (step 4.7): Google and LINE offered with made-up pairs,
 // their token endpoints faked inside `next start` (built-app-providers.mjs).
+//
+// --sentry-dsn: the apps report errors to a test's own collector, on
+// 127.0.0.1 only. Without it Sentry is off.
 //
 // The stack must be up with the baseline and every migration loaded, and
 // MW_STACK_* set as for its tests. Also serves PostgREST under /rest/v1 on
@@ -29,12 +32,16 @@ const DEFAULT_PORT: Record<BuiltAppName, number> = { platform: 3200, marketplace
 const args = process.argv.slice(2);
 const build = !args.includes("--no-build");
 const fakeProviders = args.includes("--fake-providers");
-const wanted = args.filter((a) => a !== "--no-build" && a !== "--fake-providers");
+const SENTRY = "--sentry-dsn=";
+const sentryDsn = args.find((a) => a.startsWith(SENTRY))?.slice(SENTRY.length);
+const wanted = args.filter(
+  (a) => a !== "--no-build" && a !== "--fake-providers" && !a.startsWith(SENTRY),
+);
 const apps = wanted.map((a) => {
   const [name, port] = a.split("=");
   if (name !== "platform" && name !== "marketplace") {
     console.error(
-      "usage: node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build] [--fake-providers]",
+      "usage: node packages/db/testing/built-app-up.mts <platform|marketplace>[=<port>] ... [--no-build] [--fake-providers] [--sentry-dsn=<dsn>]",
     );
     process.exit(2);
   }
@@ -70,6 +77,7 @@ try {
       await bringUpApp(name, port, {
         build,
         fakeProviders,
+        sentryDsn,
         mailFile: mailDir ? join(mailDir, `${name}.jsonl`) : undefined,
         echo: (chunk) => process.stderr.write(chunk),
       }),

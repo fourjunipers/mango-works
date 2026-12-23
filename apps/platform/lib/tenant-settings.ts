@@ -28,8 +28,16 @@ export function isCurrency(code: string): boolean {
   );
 }
 
+/**
+ * A named zone: UTC, or Area/Place. An offset or an abbreviation is not one.
+ * The database's check_timezone() has the same pattern (20270101001650), and
+ * tests/db/guards-ids-shops-zones.test.ts holds the two together.
+ */
+const NAMED_ZONE = /^(UTC|[A-Z][A-Za-z]+(\/[A-Z][A-Za-z_-]+)+)$/;
+
+/** A named time zone the runtime knows. */
 export function isTimeZone(zone: string): boolean {
-  if (!zone) return false;
+  if (!NAMED_ZONE.test(zone)) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone });
     return true;
@@ -105,9 +113,9 @@ export function settingsOptions(displayLocale: string) {
  * The keys that hold a row's currency to its shop's (a foreign key on
  * `(tenant_id, currency)` to `tenants (id, currency)`, no cascade on update
  * except the coupons' key, which follows the shop's currency): a shop with
- * such a row can't change its currency. On delete all thirteen go with the shop
- * (ten since 20261219000100, the cash close's two since 20270101001500, the
- * job costs' since 20270101002100).
+ * such a row can't change its currency. On delete all fourteen go with the shop
+ * (ten since 20261219000100, the cash close's two since 20270101001500, cash
+ * collected's since 20270101001900, the job costs' since 20270101002100).
  * Named one by one, not matched
  * by a suffix: another key that merely ends in `_currency_fkey` is not
  * "the currency is fixed". tests/db/payments.test.ts holds this list equal
@@ -115,6 +123,7 @@ export function settingsOptions(displayLocale: string) {
  */
 export const CURRENCY_KEYS: readonly string[] = [
   "cash_closes_currency_fkey",
+  "cash_collections_currency_fkey",
   "cash_expenses_currency_fkey",
   "coupons_currency_fkey",
   "maintenance_job_costs_currency_fkey",
