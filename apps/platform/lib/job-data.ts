@@ -1,4 +1,6 @@
 import "server-only";
+import * as Sentry from "@sentry/nextjs";
+import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@mango/db/platform-server";
 import { allPages } from "@mango/db/paged";
 import { exactlyOne } from "@mango/db/rows";
@@ -42,9 +44,7 @@ export function inOrder(jobs: readonly UnitJob[]): UnitJob[] {
     if ((a.status === "open") !== (b.status === "open"))
       return a.status === "open" ? -1 : 1;
     if (a.status === "open") return a.openedAt < b.openedAt ? -1 : 1;
-    return (
-      day(b).localeCompare(day(a)) || (a.closedAt! < b.closedAt! ? 1 : -1)
-    );
+    return day(b).localeCompare(day(a)) || (a.closedAt! < b.closedAt! ? 1 : -1);
   });
 }
 
@@ -112,6 +112,24 @@ export async function getUnitJobs(
       };
     }),
   );
+}
+
+/**
+ * The same for a page, which opens without them: null when they couldn't be
+ * read (the jobs, or what each open one blocks). Never shown as "no jobs".
+ */
+export async function readUnitJobs(
+  tenantId: string,
+  unitId: string,
+): Promise<UnitJob[] | null> {
+  try {
+    return await getUnitJobs(tenantId, unitId);
+  } catch (error) {
+    // Next.js throws its own signals through here; those are not failures.
+    unstable_rethrow(error);
+    Sentry.captureException(error);
+    return null;
+  }
 }
 
 /** Whether the shop tracks what jobs cost, and whether staff see it. */

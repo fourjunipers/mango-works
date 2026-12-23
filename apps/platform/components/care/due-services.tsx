@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { ChevronDown } from "lucide-react";
 import { Field, inputClass } from "@/components/form";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { canCare } from "@/lib/care-permissions";
 import { taskName } from "@/lib/care-words";
 import { getShopBasis, getShopOpenJobs } from "@/lib/due-data";
 import {
@@ -131,8 +132,22 @@ export async function DueServices({
     </Field>
   );
 
+  // Known from what vehicles in use count from: a product may have a schedule
+  // all the same, with no vehicle in use under it.
   if (Object.keys(basis.schedules).length === 0)
-    return <p className="text-sm text-muted-foreground">{t("noSchedule")}</p>;
+    return (
+      <div>
+        <p className="text-sm text-muted-foreground">{t("noSchedule")}</p>
+        {canCare(role, "setup") && (
+          <Link
+            href={`/${slug}/products`}
+            className="inline-flex min-h-11 items-center font-medium underline"
+          >
+            {t("setSchedule")}
+          </Link>
+        )}
+      </div>
+    );
   return (
     <div className="space-y-3">
       {all.length > 0 && (
@@ -184,7 +199,7 @@ export async function DueServices({
       )}
       {found.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {t(filters > 0 ? "noneMatch" : "none")}
+          {t(all.length > 0 ? "noneMatch" : "none")}
         </p>
       ) : (
         <>

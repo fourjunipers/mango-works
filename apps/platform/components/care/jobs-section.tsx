@@ -6,7 +6,7 @@ import { dayWords, taskName } from "@/lib/care-words";
 import { formatDistance } from "@/lib/distance";
 import { hasLeftFleet, type UnitStatus } from "@/lib/fleet";
 import { getMemberNames } from "@/lib/fleet-data";
-import { getJobCostSettings, getUnitJobs, type UnitJob } from "@/lib/job-data";
+import { getJobCostSettings, readUnitJobs, type UnitJob } from "@/lib/job-data";
 import { formatMoney } from "@/lib/money";
 import type { Role } from "@/lib/roles";
 import type { TenantSummary } from "@/lib/session";
@@ -26,7 +26,11 @@ type JobsOf = {
   stepMinutes: number;
 };
 
-/** A vehicle's jobs, and what the job forms need of the shop. */
+/**
+ * A vehicle's jobs, and what the job forms need of the shop. `jobs` is null
+ * when they couldn't be read: the forms open all the same, and the page says
+ * so.
+ */
 export async function loadJobs({
   slug,
   tenant,
@@ -38,7 +42,7 @@ export async function loadJobs({
   const [tCare, locale, jobs, tasks, members, settings] = await Promise.all([
     getTranslations("FleetCare"),
     getLocale(),
-    getUnitJobs(tenant.id, unit.id),
+    readUnitJobs(tenant.id, unit.id),
     getServiceTasks(tenant.id),
     getMemberNames(tenant.id),
     getJobCostSettings(tenant.id),
@@ -221,7 +225,8 @@ export async function JobsSection({ now, ...of }: JobsOf & { now: Date }) {
     getTranslations("FleetJobs"),
     loadJobs(of),
   ]);
-  const { shop, jobs } = loaded;
+  const { shop } = loaded;
+  const jobs = loaded.jobs ?? [];
   const mayWork = canCare(of.role, "job");
   const open = jobs.filter((job) => job.status === "open");
   const log = jobs.filter((job) => job.status !== "open");
@@ -241,7 +246,8 @@ export async function JobsSection({ now, ...of }: JobsOf & { now: Date }) {
             )}
           </div>
         )}
-        {jobs.length === 0 && (
+        {!loaded.jobs && <p role="alert">{t("failed")}</p>}
+        {loaded.jobs?.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("none")}</p>
         )}
         {open.length > 0 && list(open, "open-jobs")}

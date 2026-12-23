@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   closeJobAction,
@@ -25,6 +25,7 @@ import {
 import type { JobRefusal, ReadingAnswer } from "@/lib/job-save";
 import { dateInZone } from "@/lib/shop-time";
 import { cn } from "@/lib/utils";
+import { useCardSaved } from "./card-saved";
 import { JobRefusalMessage } from "./job-refusal";
 import { useCareSave } from "./use-care-save";
 
@@ -59,6 +60,28 @@ const submitWords = {
   edit: "form.saveEdit",
   close: "form.saveClose",
 } as const;
+/**
+ * One job form's sheet, and the button that opens it. On the bike card what
+ * it saves is confirmed there, beside the open jobs or the four buttons.
+ */
+function useJobSheet(place: "actions" | "jobs") {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const card = useCardSaved();
+  return {
+    open,
+    button,
+    show: () => {
+      card?.opened();
+      setOpen(true);
+    },
+    close: () => setOpen(false),
+    saved: () => {
+      setOpen(false);
+      card?.saved(place, button.current);
+    },
+  };
+}
 const areaClass = cn(inputClass, "h-auto min-h-20 py-2");
 
 /** A button that opens the job form in a sheet. */
@@ -75,18 +98,20 @@ export function JobButton({
   shop: JobShop;
   job?: Job | null;
   primary?: boolean;
-  /** A new job's tasks that start ticked, and the line that says so. */
+  /** A new job's tasks that start ticked, and what is said about them. */
   ticked?: { tasks: string[]; help: string };
   icon?: ReactNode;
   className?: string;
 }) {
   const t = useTranslations("FleetJobs");
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const { open, button, show, close, saved } = useJobSheet(
+    job ? "jobs" : "actions",
+  );
   const label = t(use);
   return (
     <>
       <Button
+        ref={button}
         type="button"
         variant={primary ? "default" : "outline"}
         className={cn("h-11 px-4", className)}
@@ -94,7 +119,7 @@ export function JobButton({
         aria-label={
           job ? t("which", { action: label, job: job.name }) : undefined
         }
-        onClick={() => setOpen(true)}
+        onClick={show}
       >
         {icon}
         {label}
@@ -105,6 +130,7 @@ export function JobButton({
           shop={shop}
           job={job}
           ticked={ticked}
+          onSaved={saved}
           onDone={close}
         />
       </OrderSheet>
@@ -117,12 +143,15 @@ function JobForm({
   shop,
   job: given,
   ticked,
+  onSaved,
   onDone,
 }: {
   use: JobUse;
   shop: JobShop;
   job: Job | null;
   ticked?: { tasks: string[]; help: string };
+  onSaved: () => void;
+  /** Closes with nothing saved. */
   onDone: () => void;
 }) {
   const t = useTranslations("FleetJobs");
@@ -185,7 +214,7 @@ function JobForm({
             ...(answer && { lower_answer: answer }),
           },
         }),
-      onDone,
+      onSaved,
     );
   };
 
@@ -262,7 +291,7 @@ function JobForm({
         <legend className="mb-1 text-sm font-medium">
           {t(mayHold ? "form.tasksOpen" : "form.tasks")}
         </legend>
-        {ticked && ticked.tasks.length > 0 && (
+        {ticked?.help && (
           <p className="text-sm text-muted-foreground">{ticked.help}</p>
         )}
         <div className="grid grid-cols-2 gap-x-3">
@@ -423,21 +452,21 @@ function JobForm({
 /** Voids a job, with the reason why. */
 export function VoidJobButton({ shop, job }: { shop: JobShop; job: Job }) {
   const t = useTranslations("FleetJobs");
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
+  const { open, button, show, close, saved } = useJobSheet("jobs");
   return (
     <>
       <Button
+        ref={button}
         type="button"
         variant="outline"
         className="h-11 border-destructive/40 px-4 text-destructive"
         aria-label={t("which", { action: t("void"), job: job.name })}
-        onClick={() => setOpen(true)}
+        onClick={show}
       >
         {t("void")}
       </Button>
       <OrderSheet open={open} onClose={close} title={t("voidTitle")}>
-        <VoidForm shop={shop} job={job} onDone={close} />
+        <VoidForm shop={shop} job={job} onDone={saved} />
       </OrderSheet>
     </>
   );

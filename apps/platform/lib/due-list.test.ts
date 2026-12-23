@@ -177,22 +177,22 @@ describe("the order", () => {
   it("among the overdue: over by distance first, the most over first, then by days; over by both counts by its distance", () => {
     const list = listed([
       { id: "2-days", tasks: [byDate("oil", -2)] },
-      { id: "8-days", tasks: [byDate("oil", -8)] },
-      { id: "both", tasks: [byDate("oil", -9), byKm("belt", -50)] },
+      { id: "6-days", tasks: [byDate("oil", -6)] },
+      { id: "both", tasks: [byDate("oil", -8), byKm("belt", -50)] },
       {
         id: "both-in-one-task",
         tasks: [{ task: "oil", limits: { km: 3000, days: 2 }, km: 6_940 }],
       },
       { id: "5000-km", tasks: [byKm("oil", -5000)] },
       // Its distance is only near: it is over by its days.
-      { id: "7-days-and-near", tasks: [byDate("oil", -7), byKm("belt", 5)] },
+      { id: "5-days-and-near", tasks: [byDate("oil", -5), byKm("belt", 5)] },
     ]);
     expect(list.map((v) => v.unitId)).toEqual([
       "5000-km",
       "both-in-one-task",
       "both",
-      "8-days",
-      "7-days-and-near",
+      "6-days",
+      "5-days-and-near",
       "2-days",
     ]);
   });

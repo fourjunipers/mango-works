@@ -77,7 +77,9 @@ export const withoutSchedule = (basis: ServiceBasis): number =>
 /**
  * How soon a vehicle's worst tasks come: days first, then km. When a
  * distance runs out can't be known (nothing guesses km per day), so one that
- * counts is now, day 0.
+ * counts is now, day 0. Among the overdue a distance that has run out comes
+ * before any date that has passed (Mark, 23 Dec 2026): it has no day at all,
+ * so the most km over is first, whatever its dates say.
  */
 function soonest(vehicle: VehicleStates): { days: number; km: number } {
   const worst = vehicle.tasks[0]!.state.state;
@@ -86,7 +88,7 @@ function soonest(vehicle: VehicleStates): { days: number; km: number } {
   for (const { state } of vehicle.tasks) {
     if (state.state !== worst) break;
     if (state.kmState === worst) {
-      days = Math.min(days, 0);
+      days = Math.min(days, worst === "overdue" ? -Infinity : 0);
       km = Math.min(km, state.kmLeft!);
     }
     if (state.dateState === worst) days = Math.min(days, state.daysLeft!);
@@ -96,7 +98,8 @@ function soonest(vehicle: VehicleStates): { days: number; km: number } {
 
 /**
  * The vehicles with something overdue, due or due soon: overdue first, then
- * due, then due soon; within each what comes soonest, then by plate.
+ * due, then due soon; within each what comes soonest (among the overdue:
+ * those over by distance, then those over by days), then by plate.
  */
 export function dueVehicles(
   vehicles: readonly VehicleStates[],
@@ -208,12 +211,20 @@ export function serviceDay(vehicle: VehicleStates): {
   };
 }
 
-/**
- * The tasks a new job starts with ticked: overdue and due. One that is only
- * due soon is left to the person: a tick that is wrong would show the
- * vehicle as fine.
- */
-export const toTick = (vehicle: VehicleStates): string[] =>
+/** The tasks that are overdue or due: what a new job may start ticked with. */
+const tickable = (vehicle: VehicleStates): string[] =>
   vehicle.tasks
     .filter(({ state }) => state.state === "overdue" || state.state === "due")
     .map(({ taskId }) => taskId);
+
+/**
+ * The tasks a new job starts with ticked: overdue and due, but none that an
+ * open job of the vehicle says isn't finished. `onOpenJobs` is null when the
+ * open jobs couldn't be read: then none is. One that is only due soon is
+ * left to the person: a tick that is wrong would show the vehicle as fine.
+ */
+export const toTick = (
+  vehicle: VehicleStates,
+  onOpenJobs: ReadonlySet<string> | null,
+): string[] =>
+  onOpenJobs ? tickable(vehicle).filter((id) => !onOpenJobs.has(id)) : [];

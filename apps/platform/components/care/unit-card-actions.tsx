@@ -10,6 +10,7 @@ import {
 } from "@/app/[tenant]/fleet/unit-forms";
 import { OrderSheet } from "@/components/order/sheet";
 import { Button } from "@/components/ui/button";
+import { SavedNote, useCardSaved } from "./card-saved";
 import { JobButton, type JobShop } from "./job-form";
 
 const large =
@@ -20,21 +21,23 @@ function FormButton({
   label,
   icon,
   form,
-  onSaved,
 }: {
   label: string;
   icon: ReactNode;
   form: (close: () => void) => ReactNode;
-  onSaved: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const card = useCardSaved();
   return (
     <>
       <Button
         type="button"
         variant="outline"
         className={large}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          card?.opened();
+          setOpen(true);
+        }}
       >
         {icon}
         {label}
@@ -42,7 +45,7 @@ function FormButton({
       <OrderSheet open={open} onClose={() => setOpen(false)} title={label}>
         {form(() => {
           setOpen(false);
-          onSaved();
+          card?.saved("actions");
         })}
       </OrderSheet>
     </>
@@ -61,6 +64,7 @@ export function UnitCardActions({
   showCost,
   inFleet,
   ticked,
+  help,
 }: {
   shop: JobShop;
   /** The reading in the shop's unit, as the form's box has it. */
@@ -72,11 +76,10 @@ export function UnitCardActions({
   inFleet: boolean;
   /** The tasks a new job starts with ticked. */
   ticked: string[];
+  /** What the form says about its ticks; "" is nothing. */
+  help: string;
 }) {
   const t = useTranslations("FleetDue.card");
-  const tCommon = useTranslations("Common");
-  const [saved, setSaved] = useState(0);
-  const onSaved = () => setSaved((n) => n + 1);
   const { slug, unitId: id } = shop;
   return (
     <div className="space-y-2" data-testid="card-actions">
@@ -85,7 +88,6 @@ export function UnitCardActions({
           <FormButton
             label={t("odometer")}
             icon={<Gauge aria-hidden />}
-            onSaved={onSaved}
             form={(close) => (
               <OdometerForm
                 slug={slug}
@@ -103,13 +105,12 @@ export function UnitCardActions({
           primary
           icon={<ClipboardCheck aria-hidden />}
           className={large}
-          ticked={{ tasks: ticked, help: t("ticked") }}
+          ticked={{ tasks: ticked, help }}
         />
         {inFleet && (
           <FormButton
             label={t("renewal")}
             icon={<CalendarCheck aria-hidden />}
-            onSaved={onSaved}
             form={(close) => (
               <RenewalForm
                 slug={slug}
@@ -125,7 +126,6 @@ export function UnitCardActions({
           <FormButton
             label={t("status")}
             icon={<Wrench aria-hidden />}
-            onSaved={onSaved}
             form={(close) => (
               <StatusForm
                 slug={slug}
@@ -138,9 +138,7 @@ export function UnitCardActions({
           />
         )}
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
-        {saved > 0 && tCommon("saved")}
-      </p>
+      <SavedNote place="actions" />
     </div>
   );
 }

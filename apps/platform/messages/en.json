@@ -1444,6 +1444,7 @@
     "voided": "Voided",
     "noteOnly": "Job with a note only",
     "none": "No jobs yet.",
+    "failed": "The jobs couldn't be read. That does not mean there are none. Reload the page.",
     "since": "Started {when}.",
     "neverDone": "Voided {when}, before it was done.",
     "doneLine": "{day} at {distance}",
@@ -1578,7 +1579,8 @@
     "count": "{count, plural, one {# vehicle} other {# vehicles}}",
     "none": "No service is overdue, due or due soon.",
     "noneMatch": "No vehicle matches these filters.",
-    "noSchedule": "No service schedule is saved yet, so nothing can show as due. An owner or manager sets one on each vehicle product.",
+    "noSchedule": "No vehicle in use has a service task switched on, so nothing can show as due.",
+    "setSchedule": "Open Products to set a service schedule",
     "without": "{count, plural, one {# vehicle has no service task switched on, so it never shows here.} other {# vehicles have no service task switched on, so they never show here.}}",
     "failed": "The services due couldn't be read. That does not mean nothing is due. Reload the page.",
     "jobsFailed": "The open jobs couldn't be read, so none are shown here.",
@@ -1618,7 +1620,10 @@
       "outLate": "Out on a rental. It was due back {when}.",
       "jobs": "Open jobs",
       "noJobs": "No open jobs.",
+      "jobsFailed": "The open jobs couldn't be read. That does not mean there are none. Reload the page.",
       "ticked": "Tasks that are overdue or due are ticked. Take the tick off any you did not do, or they will show as done.",
+      "tickedOpen": "A task on an open job is not ticked, because that job is not finished.",
+      "tickedUnread": "The open jobs couldn't be read, so no task is ticked. Tick what you did.",
       "back": "Maintenance",
       "noTasks": "No service task is switched on for this vehicle, so nothing can show as due."
     }
