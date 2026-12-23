@@ -310,6 +310,10 @@ const USER_KEYS = [
   "platform.rentals.returned_by no action",
   "platform.reservations.created_by no action",
   "platform.stock_movements.created_by no action",
+  // Team invites 1: who joined, made and withdrew a link.
+  "platform.team_invitations.accepted_by no action",
+  "platform.team_invitations.created_by no action",
+  "platform.team_invitations.withdrawn_by no action",
   "platform.unit_blocks.created_by no action",
   "platform.unit_renewals.recorded_by no action",
   "public.profiles.id cascade",
