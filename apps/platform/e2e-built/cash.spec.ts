@@ -65,6 +65,8 @@ async function startClose(page: Page) {
     page.getByRole("heading", { level: 1, name: /^Close / }),
   ).toBeVisible();
 }
+/** A person reads what changed first: no press counts for half a second. */
+const settled = (page: Page) => page.waitForTimeout(600);
 async function collect(page: Page, baht: string, by?: string) {
   await button(page, "Collect cash").click();
   await box(page, "Amount").fill(baht);
@@ -143,6 +145,7 @@ for (const width of [375, 1280])
       await expect(page.getByTestId("difference")).toHaveText("฿70 short");
       await fits(page);
       await box(page, "Cash counted in the drawer").fill("7780");
+      await settled(page);
       await button(page, "Close the day").click();
       await expect(page.getByTestId("close-difference")).toHaveText(
         "฿20 short",
@@ -246,6 +249,7 @@ for (const width of [375, 1280])
       expect(await count()).toBe(1);
       // Another amount is another collection: it goes through.
       await box(nok.page, "Amount").fill("500");
+      await settled(nok.page);
       await button(nok.page, "Record").click();
       await expect(drawer(nok.page)).toHaveText("฿2,500");
       expect(await count()).toBe(2);
