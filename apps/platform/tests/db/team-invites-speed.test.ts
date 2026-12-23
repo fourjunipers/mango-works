@@ -6,8 +6,11 @@
  * platform_private.team_invitation_state() is asked with no person (the
  * list) or with one (check), and reads the audit log, which grows for ever:
  * a plan kept from the first calls must not read all of it. The big shop has
- * 20 open links, 200 settled ones and 60,000 audit lines, 3,000 of them the
- * team's; each small shop has 20 open links and 300 lines.
+ * 20 open links, 200 settled ones and 120,000 audit lines, 1,000 of them the
+ * team's, half before its links were made and half after; each small shop has
+ * 20 open links and 300 lines. check asks about one link, so 20 calls of it
+ * are timed together: one read of the whole log would be lost in the limit.
+ * (check reads all the team's own lines, about 1 ms for each 1,000.)
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -55,6 +58,7 @@ beforeAll(async () => {
       end loop;
     end $$;
     ${lines("s.id", "s,", 300, 60)}
+    ${lines(`'${shop.id}'`, "", 60_000, 500)}
     ${links(`'${shop.id}'`, `'${owner.membershipId}'::uuid`, `'${owner.id}'::uuid`, 200, true)}
     ${links(`'${shop.id}'`, `'${owner.membershipId}'::uuid`, `'${owner.id}'::uuid`, 19, false)}
     select 'ids ' || string_agg(id::text, ',') from s;
@@ -63,7 +67,7 @@ beforeAll(async () => {
   link = await linkFrom(owner, shop.id);
   // The log goes on after the links: what "since" has to look through.
   sqlValue(`
-    ${lines(`'${shop.id}'`, "", 60_000, 3_000)}
+    ${lines(`'${shop.id}'`, "", 60_000, 500)}
     analyze platform.tenants; analyze platform.memberships; analyze platform.audit_events;
     analyze platform.team_invitations; analyze platform.users;`);
 }, 300_000);
@@ -84,8 +88,8 @@ afterAll(async () => {
   await deleteTenant(shop);
 }, 300_000);
 
-/** Ten calls of `before`, then five timed of `call`, on one connection, as `userId`. */
-function median(userId: string, before: string, call: string): number {
+/** Ten calls of `before`, then five timed of `calls` times `call`, on one connection, as `userId`. */
+function median(userId: string, before: string, call: string, calls: number): number {
   const run = sql(
     [
       "begin;",
@@ -95,7 +99,7 @@ function median(userId: string, before: string, call: string): number {
       "set local statement_timeout = '8s';",
       ...Array.from({ length: CALLS_BEFORE }, () => `select length((${before})::text);`),
       "\\timing on",
-      ...Array.from({ length: 5 }, () => `select length((${call})::text);`),
+      ...Array.from({ length: 5 }, () => `select sum(length((${call})::text)) from generate_series(1, ${calls});`),
       "\\timing off",
       // What was timed is the real answer: 20 links, or an open one.
       `select 'answers ' || (jsonb_array_length(case when jsonb_typeof(a -> 'open') = 'array' then a -> 'open' else '[]' end) = 20
@@ -130,13 +134,13 @@ describe("the reads among 60 small shops, after ten calls on one connection", ()
     expect(open(shop.id)).toContain("open 20");
     expect(open(others[0])).toContain("open 20");
     const over: string[] = [];
-    for (const [name, who, before, call] of [
-      ["the list", owner, big, big],
-      ["the list, after a small shop's", owner, small, big],
-      ["check", outside, asks, asks],
-      ["check, after no token", outside, none, asks],
+    for (const [name, who, before, call, calls] of [
+      ["the list", owner, big, big, 1],
+      ["the list, after a small shop's", owner, small, big, 1],
+      ["20 checks", outside, asks, asks, 20],
+      ["20 checks, after no token", outside, none, asks, 20],
     ] as const) {
-      const ms = median(who, before, call);
+      const ms = median(who, before, call, calls);
       report.push(`  ${name}: ${ms}`);
       if (ms >= LIMIT_MS) over.push(`${name}: ${ms} ms`);
     }

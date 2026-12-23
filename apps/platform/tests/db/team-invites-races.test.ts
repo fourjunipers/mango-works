@@ -5,7 +5,7 @@
  * opens. No pg_sleep, and nothing judged from a random run.
  */
 import { randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closedGate,
   createTenant,
@@ -108,6 +108,11 @@ const settle = () =>
     `update platform.team_invitations set withdrawn_at = clock_timestamp(), withdrawn_by = created_by, note = null
      where tenant_id = '${shop.id}' and accepted_at is null and withdrawn_at is null;`,
   );
+
+// So that a test that fails half-way leaves the next one its 20 places.
+beforeEach(() => {
+  settle();
+});
 
 describe("two at one link", () => {
   it("two people at the same moment: exactly one joins, the other is told it was used", async () => {

@@ -10,7 +10,7 @@
  * No token in an expect(): see team-invites.ts.
  */
 import { randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Role } from "@/lib/roles";
 import {
   anonClient,
@@ -95,6 +95,12 @@ afterAll(async () => {
   await deleteTenant(other);
   for (const user of people) await deleteUser(user);
 }, 180_000);
+
+// So that a test that fails half-way leaves the next one its 20 places.
+beforeEach(() => {
+  settle(shop.id);
+  settle(other.id);
+});
 
 describe("who may give which role", () => {
   const MAY: Record<Role, Role[]> = {
@@ -331,14 +337,16 @@ describe("the last day", () => {
     );
   });
 
-  it("in every zone a shop may choose, on every day of two years, a link lives over 72 hours and at most the 98 the table allows", () => {
+  // 70 and 98: Antarctica/Troll, whose clocks move two hours; elsewhere 71 and 97.
+  it("in every zone a shop may choose, on every day of two years, a link lives at least 70 hours and at most the 98 the table allows, made as the day begins or ends", () => {
     expect(
       sqlValue(`
-        select count(*) > 200000, bool_and(e.expires_at - t.at > interval '71 hours'),
+        select count(*) > 400000, bool_and(e.expires_at - t.at >= interval '70 hours'),
           bool_and(e.expires_at - t.at <= interval '98 hours')
         from pg_timezone_names z
         cross join generate_series(timestamp '2026-01-01', timestamp '2027-12-31', interval '1 day') d
-        cross join lateral (select d at time zone z.name as at) t
+        cross join (values (interval '0'), (interval '23 hours 59 minutes')) h(into_day)
+        cross join lateral (select (d + h.into_day) at time zone z.name as at) t
         cross join lateral platform_private.team_invitation_expiry(t.at, z.name) e
         where z.name collate "C" ~ '^(UTC|[A-Z][A-Za-z]+(/[A-Z][A-Za-z_-]+)+)$';`),
     ).toBe("t|t|t");
