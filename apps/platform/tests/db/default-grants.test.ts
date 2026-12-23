@@ -985,6 +985,7 @@ describe("review follow-ups: the stage 10 table and functions", () => {
       "platform_admins_audit platform_private.platform_admins_audit",
       "platform_admins_no_truncate platform_private.platform_admins_no_truncate",
       "unit_renewals_audit platform_private.audit_row",
+      "unit_renewals_cancel_messages platform_private.unit_renewals_cancel_messages",
       "unit_renewals_set_recorded_by platform_private.unit_renewals_set_recorded_by",
       "unit_renewals_set_updated_at platform_private.set_updated_at",
     ]);
@@ -1209,7 +1210,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     ]);
   });
 
-  it("the six staff permissions and the time step are read as the shop's row is, and written by no signed-in person directly", () => {
+  it("the seven staff permissions and the time step are read as the shop's row is, and written by no signed-in person directly", () => {
     const rows = lines(`
       select a.attname || ' '
         || has_column_privilege('anon', a.attrelid, a.attnum, 'select') || ' '
@@ -1226,6 +1227,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "staff_can_edit_return_time false true false",
       "staff_can_refund false true false",
       "staff_can_revert false true false",
+      "staff_can_see_job_costs false true false",
       "staff_can_waive_late_charge false true false",
       "staff_can_write_off_credit false true false",
       "time_step_minutes false true false",
@@ -1645,6 +1647,66 @@ describe("fleet care 4: tasks, schedules, jobs (20270101001200)", () => {
   });
 });
 
+describe("fleet care 5a: job costs, renewals and the reminder queue (20270101002100)", () => {
+  it("maintenance_job_costs: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; one policy, through job_cost_tenant_ids()", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.maintenance_job_costs', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' rls ' || c.relrowsecurity
+        from pg_class c where c.oid = 'platform.maintenance_job_costs'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.maintenance_job_costs'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false rls true",
+      "Those who may see job costs read them | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.job_cost_tenant_ids() AS job_cost_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("its functions: who may call each, whose rights it runs with, its search path and lock timeout", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'update_renewal', 'save_staff_permissions'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'job_cost_tenant_ids', 'maintenance_job_costs_guard', 'renewal_message_key',
+           'unit_renewals_cancel_messages', 'queue_renewal_notifications', 'staff_may'))
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.save_staff_permissions false true false false | true v ${config}`,
+      // As its caller: the renewals' own policies apply.
+      `platform.update_renewal false true false false | false v ${config}`,
+      // The policy calls it as the member reading.
+      `platform_private.job_cost_tenant_ids false true false false | true s ${config}`,
+      `platform_private.maintenance_job_costs_guard false false false false | true v ${config}`,
+      // From cron: no lock timeout, as before.
+      'platform_private.queue_renewal_notifications false false true false | true v search_path=""',
+      `platform_private.renewal_message_key false false false false | false s ${config}`,
+      'platform_private.staff_may false true false false | true s search_path=""',
+      `platform_private.unit_renewals_cancel_messages false false false false | true v ${config}`,
+    ]);
+  });
+});
+
 describe("cash close 1: the tables and cash paid out (20270101001500)", () => {
   it("cash_expenses, cash_closes and cash_close_items: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing", () => {
     expect(
@@ -1794,6 +1856,54 @@ describe("customer profiles: the flag, the four reads, the guard and the helpers
   });
 });
 
+describe("cash collected (20270101001900)", () => {
+  it("cash_collections: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; row level security is on, with the cash tables' one policy", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.cash_collections', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' | ' || c.relrowsecurity || ' ' || c.relforcerowsecurity
+        from pg_class c where c.oid = 'platform.cash_collections'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.cash_collections'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false | true false",
+      "Owners, managers and staff read cash collections | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.my_tenant_ids(platform_private.cash_roles('read'::text)) AS my_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("record_cash_collection() and void_cash_collection() are members' only, with the 6-second lock timeout; the guard is granted to nobody; each runs as its owner with its search path pinned", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('record_cash_collection', 'void_cash_collection', 'cash_collections_guard')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.record_cash_collection false true false false | true v search_path="",lock_timeout=6s',
+      'platform.void_cash_collection false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.cash_collections_guard false false false false | true v search_path=""',
+    ]);
+  });
+});
+
 describe("cash close 2: the close (20270101001700)", () => {
   it("cash_close_preview(), close_cash() and reopen_cash_close() are members' only; each runs as its owner with its search path pinned; the preview is stable (it can write nothing), the two that write have the 6-second lock timeout", () => {
     expect(
@@ -1815,6 +1925,89 @@ describe("cash close 2: the close (20270101001700)", () => {
       'cash_close_preview false true false false | true s search_path=""',
       'close_cash false true false false | true v search_path="",lock_timeout=6s',
       'reopen_cash_close false true false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+});
+
+describe("check-out 1: the hand-over records (20270101001800)", () => {
+  it("inspections: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; its sequence is nobody's", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.inspections', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+        from pg_class c where c.oid = 'platform.inspections'::regclass;
+        select 'sequence ' || r || ' '
+          || has_sequence_privilege(r, 'platform.inspections_seq_seq', 'usage, select, update')
+        from unnest(array['anon', 'authenticated', 'service_role']) r order by r;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false",
+      "sequence anon false",
+      "sequence authenticated false",
+      "sequence service_role false",
+    ]);
+  });
+
+  it.runIf(NEW_STACK)("platform_server and better_auth_login get nothing on it (new stack)", () => {
+    expect(
+      lines(`
+        select r || ' ' || has_table_privilege(r, 'platform.inspections',
+          'select, insert, update, delete, truncate, references, trigger')
+        from unnest(array['better_auth_login', 'platform_server']) r order by r;
+      `),
+    ).toEqual(["better_auth_login false", "platform_server false"]);
+  });
+
+  it("row level security is on, with one policy: owners, managers, staff and mechanics of the shop read, through the helper and not auth.uid()", () => {
+    expect(
+      lines(`
+        select c.relrowsecurity || ' ' || c.relforcerowsecurity
+        from pg_class c where c.oid = 'platform.inspections'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.inspections'::regclass order by 1;
+      `),
+    ).toEqual([
+      "true false",
+      "Shop staff read inspections | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.my_tenant_ids('{owner,manager,staff,mechanic}'::platform.platform_role[]) AS my_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("the three new functions are nobody's; the four re-created ones keep their callers; each has its search path pinned and the 6-second lock timeout", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'pick_up', 'revert_pickup', 'return_rental', 'revert_return'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'inspections_guard', 'check_request', 'write_checks'))
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.pick_up false true true false | true v ${config}`,
+      // A price writer: on the new stack platform_server's, not the member's.
+      `platform.return_rental false ${priceWriterMember} true false | true v ${config}`,
+      `platform.revert_pickup false true false false | true v ${config}`,
+      `platform.revert_return false true false false | true v ${config}`,
+      `platform_private.check_request false false false false | false i ${config}`,
+      // A trigger fires without EXECUTE on its function.
+      `platform_private.inspections_guard false false false false | true v ${config}`,
+      `platform_private.write_checks false false false false | true v ${config}`,
     ]);
   });
 });

@@ -14,6 +14,12 @@ const origin = `http://localhost:${port}`;
 // Where the built app's kept sign-in mail is relayed (one file per app);
 // the same path in every worker.
 process.env.MW_BUILT_APP_MAIL_DIR ??= join(tmpdir(), `mw-e2e-built-platform-${port}`);
+// sentry.spec.ts keeps what the app would send to Sentry, on this port of
+// 127.0.0.1 (below Linux's range for outgoing connections). The address is
+// built into the app; the other specs run with nothing listening there. Its
+// key is made up here, and is no key.
+process.env.E2E_BUILT_COLLECTOR_PORT ??= "25610";
+const sentryDsn = `http://${"0".repeat(32)}@127.0.0.1:${process.env.E2E_BUILT_COLLECTOR_PORT}/1`;
 
 export default defineConfig({
   testDir: "./e2e-built",
@@ -29,7 +35,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/testing/built-app-up.mts platform=${port} --fake-providers`,
+    command: `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/testing/built-app-up.mts platform=${port} --fake-providers --sentry-dsn=${sentryDsn}`,
     cwd: join(__dirname, "..", ".."),
     url: `${origin}/robots.txt`,
     reuseExistingServer: false,
