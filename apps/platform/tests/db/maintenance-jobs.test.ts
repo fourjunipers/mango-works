@@ -2366,7 +2366,7 @@ describe("the migration", () => {
       "platform.pick_up c0c6d0005c6dc3a797355ca9a8810e66",
       "platform.return_rental 1d569b097d05e603cb9efbf48f9cdb49",
       "platform.revert_pickup c6e58491d5ee161619935df0c33e5d4b",
-      "platform.service_basis bae761f179872f210216b914404e314d",
+      "platform.service_basis f8bb29f7952170f3e5d476a3349e7786",
       "platform.set_last_done 881c68244d28c1a3c924fd7c50e6a541",
       "platform_private.care_roles f3be79f23a4e1e7e2e6c19a762a224f5",
       "platform_private.job_cost_tenant_ids 2637b91e2cc3b8697a1ae89b33af432d",

@@ -23,26 +23,44 @@
 -- countdown (or whatever mileage they use) starts from there. No need to ask
 -- for last done date or get more in depth."
 --   platform.service_basis()         while the vehicle's odometer is below the
---       km a task counts from, and a reading at or above that km is in the
---       log, the distance counts from the first live reading after the last
---       such one, and `counted_from` says so (`odometer_changed`: true; the
---       key is left out otherwise). A reading that was only logged is skipped
---       in both searches. The days go on as they were. Once the odometer is
---       at or above that km again, the count is as before, so a typing
---       mistake put right leaves it alone. A task that was never done does the
+--       km a task counts from, the distance counts from the first live lower
+--       reading after the last one at or above that km, and `counted_from`
+--       says so (`odometer_changed`: true; the key is left out otherwise).
+--       When no reading was ever that high (a job done just before the
+--       speedometer was replaced, entered afterwards), the log's highest
+--       reading takes that km's place in the search. A vehicle whose odometer
+--       was never lowered counts as before. A reading that was only logged is
+--       skipped in both searches. The days go on as they were. Once the
+--       odometer is at or above that km again, the count is as before, so a
+--       typing mistake put right leaves it alone. A task that was never done does the
 --       same from what the odometer showed at its start. Nothing is stored:
 --       it is worked out here, where what a task counts from always was.
 --       Limits: docs/phase-1b-plan.md, section 2.4.
+--
+--   odometer_readings_unit_superseded   an index of a vehicle's corrected
+--       readings, which are few. service_basis() asks of every vehicle with a
+--       task that was never done whether it has one; without the index that
+--       reads the vehicle's whole log, which grows for as long as the shop
+--       is open.
 --
 -- Each function is guarded by the md5 of the text it replaces.
 --
 -- Locks: none is added or changed in either function (root CLAUDE.md › Lock
 -- order, the care writers and the job functions; service_basis() is a read and takes
--- none). This migration's own lock:
--- maintenance_jobs, once, so that it takes turns with another fleet care
--- migration, under the 3-second transaction-local lock timeout. It stops no
--- read and no save. A wait fails with 55P03, nothing is kept and the push can
--- be sent again.
+-- none). This migration's own locks, both taken at its start and both under
+-- the 3-second transaction-local lock timeout:
+--   1. maintenance_jobs, in the mode that only another fleet care migration
+--      waits for, so that the two take turns.
+--   2. odometer_readings, `share`, which the index needs.
+-- What waits meanwhile: every save that writes a reading (the odometer box,
+-- Details with another odometer, a new vehicle, a pickup or a return with a
+-- reading, a finished job) and the delete of a vehicle. Reads go on, and so
+-- does every other save. They wait from the moment this migration asks for
+-- the second lock, for at most 3 seconds while it waits for saves that are
+-- under way, and then until it commits: one read of the readings to build
+-- the index, and three functions. A save waits up to its own lock timeout (6
+-- seconds) and then goes on. If the migration can't have a lock within its 3
+-- seconds it fails with 55P03, nothing is kept and the push can be sent again.
 --
 -- Written once for Supabase and Neon: no auth schema, no extension, no role
 -- setting.
@@ -51,6 +69,7 @@ do $$
 begin
   perform set_config('lock_timeout', '3s', true);
   lock table platform.maintenance_jobs in share update exclusive mode;
+  lock table platform.odometer_readings in share mode;
 end
 $$;
 
@@ -355,6 +374,10 @@ grant execute on function platform.set_last_done(uuid, uuid, uuid, date, numeric
   to authenticated, service_role;
 
 -- 3. What a task counts from --------------------------------------------------------------------
+-- A vehicle's corrected readings: `lowered` below asks whether there is one.
+create index odometer_readings_unit_superseded
+  on platform.odometer_readings (unit_id) where superseded_by is not null;
+
 -- As 20270101001200 left it, with 20270101001550's setting, but for the
 -- distance after the odometer was changed (counted, lowered, logs, placed).
 create or replace function platform.service_basis(p_tenant_id uuid, p_unit_ids uuid[] default null)
@@ -491,15 +514,18 @@ begin
   ),
   -- Where the distance starts again (`again_km`): the first live reading
   -- after the last one at or above the km it counts from, which is the first
-  -- live one with nothing that high from there on. Null when the odometer
-  -- shows that km or has passed it again, and when no reading ever reached it.
+  -- live one with nothing that high from there on. When no reading ever
+  -- reached that km, the highest one stands for it: the job was done, or
+  -- "last done" typed, above everything in the log. Null when the odometer
+  -- shows that km (or that highest reading) or has passed it again, and when
+  -- it was never lowered.
   -- A full join, though every log has its vehicle in `counted`: it is never
   -- run as a loop over all pairs, whatever the planner guesses of the two.
   placed as (
     select f.unit_id, f.current_km, f.timezone, f.schedule_id, f.position, f.done_on, f.done_km,
       f.is_history, f.start_at,
-      case when f.every_km is not null and f.from_km <= f.highest then
-        f.live_kms[width_bucket(-f.from_km, f.live_highest) + 1] end as again_km
+      case when f.every_km is not null and f.highest is not null then
+        f.live_kms[width_bucket(-least(f.from_km, f.highest), f.live_highest) + 1] end as again_km
     from (
       select c.unit_id, c.schedule_id, c.position, c.every_km, c.current_km,
         c.timezone, c.done_on,
@@ -639,6 +665,14 @@ begin
     is distinct from current_setting('mw.service_basis_before', true)
   then
     raise exception 'platform.service_basis: its owner, volatility or grants changed';
+  end if;
+  if not exists (
+    select from pg_index i
+    where i.indexrelid = to_regclass('platform.odometer_readings_unit_superseded')
+      and i.indrelid = 'platform.odometer_readings'::regclass
+      and i.indisvalid and i.indpred is not null)
+  then
+    raise exception 'platform.odometer_readings_unit_superseded: missing';
   end if;
 end
 $check$;

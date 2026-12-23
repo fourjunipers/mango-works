@@ -28,9 +28,14 @@
  * that brought it below), with six readings since and one typed late: written
  * inside the measuring transaction and rolled back with it.
  *
+ * And a shop as it gets older: 150 vehicles with 1,000 readings each, first
+ * with nothing changed, then with one vehicle in ten once corrected. Two of
+ * the six tasks were never done, so every vehicle is asked whether its
+ * odometer was ever lowered (odometer_readings_unit_superseded).
+ *
  * Asserted: 2,000 vehicles and 6 tasks (12,000 pairs) under 300 ms, 450 ms
  * with every odometer changed (CHANGED_TARGET_MS says why), and 150 vehicles
- * under 75 ms in both states. 2,000 vehicles with 8 tasks and each answer's
+ * under 75 ms in every state. 2,000 vehicles with 8 tasks and each answer's
  * size are recorded and printed, not asserted (Mark, 22 Dec 2026).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -54,9 +59,12 @@ const SMALL_TARGET_MS = 75;
 const CALLS_BEFORE = 10;
 const JOBS = 40;
 const SMALL_SHOPS = 60;
+/** Readings a vehicle in the shop that has been open for long. */
+const OLD_READINGS = 1000;
 
 let small: TestTenant;
 let large: TestTenant;
+let old: TestTenant;
 /** The small shops' ids, made and removed by SQL: nobody signs in to them. */
 let others: string[] = [];
 const figures: string[] = [];
@@ -208,6 +216,38 @@ const changedToZero = (t: TestTenant) => `
   set local session_replication_role = origin;
   analyze platform.odometer_readings; analyze platform.units;`;
 
+/** The rest of OLD_READINGS for every vehicle, one about every hour until now, 1 km apart. */
+const manyReadings = (t: TestTenant) => {
+  const more = OLD_READINGS - (JOBS + 1);
+  return `
+  begin;
+  set local session_replication_role = replica;
+  insert into platform.odometer_readings (tenant_id, unit_id, km, source, at)
+    select '${t.id}', u.id, u.current_odometer_km + k, 'manual',
+      now() - (${more} - k) * interval '55 minutes'
+    from platform.units u cross join generate_series(1, ${more}) k
+    where u.tenant_id = '${t.id}' order by k, u.id;
+  update platform.units set current_odometer_km = current_odometer_km + ${more}
+    where tenant_id = '${t.id}';
+  commit;`;
+};
+
+/** One vehicle in ten corrected 100 km downwards, as write_odometer() leaves it. */
+const oneInTenCorrected = (t: TestTenant) => `
+  set local session_replication_role = replica;
+  create temp table s_new on commit drop as
+    select id as unit_id, gen_random_uuid() as id, current_odometer_km - 100 as km
+    from (select u.*, row_number() over (order by u.plate) as n
+      from platform.units u where u.tenant_id = '${t.id}') u
+    where n % 10 = 0;
+  insert into platform.odometer_readings (id, tenant_id, unit_id, km, source, at, is_correction)
+    select id, '${t.id}', unit_id, km, 'manual', now(), true from s_new;
+  update platform.odometer_readings r set superseded_by = n.id
+    from s_new n where r.unit_id = n.unit_id and r.km > n.km;
+  update platform.units u set current_odometer_km = n.km from s_new n where u.id = n.unit_id;
+  set local session_replication_role = origin;
+  analyze platform.odometer_readings; analyze platform.units;`;
+
 const median = (xs: number[]) =>
   [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
@@ -268,11 +308,14 @@ function record(what: string, r: ReturnType<typeof timed>) {
 }
 
 beforeAll(async () => {
-  [small, large] = await Promise.all([
+  [small, large, old] = await Promise.all([
     createTenant("care-speed-150", BANGKOK_SHOP),
     createTenant("care-speed-2000", BANGKOK_SHOP),
+    createTenant("care-speed-old", BANGKOK_SHOP),
   ]);
-  const done = sql([seedSql(small, 150), seedSql(large, 2000)].join("\n"));
+  const done = sql(
+    [seedSql(small, 150), seedSql(large, 2000), seedSql(old, 150), manyReadings(old)].join("\n"),
+  );
   if (done.failed) throw new Error(done.failed);
   addSmallShops();
   analyzeAll();
@@ -286,7 +329,7 @@ afterAll(async () => {
   // Kept for looking at query plans by hand: BASIS_SPEED_KEEP=1 (local only).
   if (!process.env.BASIS_SPEED_KEEP) {
     removeSmallShops();
-    await Promise.all([deleteTenant(small), deleteTenant(large)]);
+    await Promise.all([deleteTenant(small), deleteTenant(large), deleteTenant(old)]);
   }
 }, 300_000);
 
@@ -336,6 +379,24 @@ describe("service_basis on a whole shop", () => {
     record("2,000 vehicles, 6 tasks, every odometer changed", r);
     expect(r).toMatchObject({ ok: "true", units: 2000, pairs: 12000, changed: 12000 });
     expect(median(r.times)).toBeLessThan(CHANGED_TARGET_MS);
+  });
+
+  it(`150 vehicles with ${OLD_READINGS} readings each, nothing changed: all 900 pairs, in under ${SMALL_TARGET_MS} ms`, () => {
+    expect(
+      sql(`select count(*) || ' readings' from platform.odometer_readings where tenant_id = '${old.id}';`)
+        .out,
+    ).toBe(`${150 * OLD_READINGS} readings`);
+    const r = timed(old);
+    record(`150 vehicles, 6 tasks, ${OLD_READINGS} readings each`, r);
+    expect(r).toMatchObject({ ok: "true", units: 150, pairs: 900 });
+    expect(median(r.times)).toBeLessThan(SMALL_TARGET_MS);
+  });
+
+  it(`the same with one vehicle in ten once corrected: in under ${SMALL_TARGET_MS} ms`, () => {
+    const r = timed(old, oneInTenCorrected(old));
+    record(`150 vehicles, 6 tasks, ${OLD_READINGS} readings each, one in ten corrected`, r);
+    expect(r).toMatchObject({ ok: "true", units: 150, pairs: 900 });
+    expect(median(r.times)).toBeLessThan(SMALL_TARGET_MS);
   });
 
   it("what the 12,000 pairs count from: 8,000 from a job, 4,000 from the start", () => {
