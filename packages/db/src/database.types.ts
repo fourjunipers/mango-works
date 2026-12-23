@@ -2054,6 +2054,9 @@ isOneToOne: false
 "save_fleet_care_settings":
 { Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json
                            },
+"save_job":
+{ Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "save_listing":
 { Args: { "p_product_id": string,"p_settings": Json }; Returns: Json
                            },
