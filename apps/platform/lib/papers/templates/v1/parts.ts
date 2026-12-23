@@ -60,21 +60,20 @@ export function head({ sheet, paper, copy }: Job) {
   const title = content.language === "th" ? th : en;
   let first = true;
   sheet.repeat(() => {
-    const top = sheet.y;
-    if (copy)
-      sheet.text(say(paper, words.copy), {
-        size: 12,
-        bold: true,
-        color: "#C00000",
-        x: RIGHT_X,
-        width: RIGHT,
-      });
+    const copyWord = (at: { x: number; width: number }) => {
+      if (copy)
+        sheet.text(say(paper, words.copy), {
+          ...at,
+          size: 12,
+          bold: true,
+          color: "#C00000",
+        });
+    };
     const number = paper.number
       ? `${say(paper, words.number)} ${paper.number}`
       : `${say(paper, words.order)} #${content.order.number}`;
     if (!first) {
-      sheet.y = top;
-      if (copy) sheet.gap(20);
+      copyWord({ x: RIGHT_X, width: RIGHT });
       sheet.row([
         { text: title, x: MARGIN, width: LEFT, size: 11, bold: true },
         { text: number, x: RIGHT_X, width: RIGHT, size: 10, bold: true },
@@ -87,6 +86,7 @@ export function head({ sheet, paper, copy }: Job) {
     first = false;
     const right = () => {
       const at = { x: RIGHT_X, width: RIGHT };
+      copyWord(at);
       sheet.text(number, { ...at, bold: true });
       sheet.text(
         `${say(paper, words.date)} ${formatDate(paper.date, content.language)}`,
@@ -285,7 +285,8 @@ export type Figure = { label: string; amount: string; bold?: boolean };
 /** Figures under each other at the right, never parted by a page's end. */
 export function figures({ sheet }: Job, rows: Figure[]) {
   sheet.keep(() => {
-    for (const row of rows)
+    for (const row of rows) {
+      if (row.bold) sheet.gap(4);
       sheet.row([
         {
           text: row.label,
@@ -304,6 +305,7 @@ export function figures({ sheet }: Job, rows: Figure[]) {
           bold: row.bold,
         },
       ]);
+    }
   });
   sheet.gap(8);
 }
