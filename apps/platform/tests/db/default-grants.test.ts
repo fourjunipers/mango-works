@@ -1746,6 +1746,27 @@ describe("fleet care 5b PR 1: the job functions (20270101002500)", () => {
   });
 });
 
+describe("fleet care 5b PR 2: save_job() (20270101002800)", () => {
+  it("who may call it, whose rights it runs with, its search path and lock timeout", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname = 'save_job';
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.save_job false true false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+});
+
 describe("cash close 1: the tables and cash paid out (20270101001500)", () => {
   it("cash_expenses, cash_closes and cash_close_items: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing", () => {
     expect(
