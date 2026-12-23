@@ -4,7 +4,7 @@ summary: Make an order at the counter or on the phone with New order: add the cu
 roles: [owner, manager, staff]
 keywords: [new order, create order, make a booking, walk-in, counter order, reserve, hold, save as draft, add customer, apply dates to all, price again, สร้างออเดอร์, ออเดอร์ใหม่, จอง, กันรถไว้, บันทึกเป็นแบบร่าง, เพิ่มลูกค้า, ลูกค้าหน้าร้าน]
 screens: [/[tenant]/new-order]
-updated: 2026-12-20
+updated: 2026-12-23
 ---
 
 # Create an order
@@ -18,7 +18,7 @@ Who can do this: owners, managers and staff. Mechanics and drivers use the [pric
 ## Steps
 
 1. Under the title, choose the **Pickup and return place**. The vehicles you can name and the free counts follow the place you choose.
-2. Find the customer: type at least 2 letters of a name, phone or email under **Find a customer** and press the person. For someone new, press **Add a new customer**, fill in **Name** (needed), **Phone** and **Email**, and press **Save customer**. **Change** picks someone else. You can leave the customer out and add one later, but **"A customer is needed to reserve."**
+2. Find the customer: type at least 2 letters of a name, phone or email under **Find a customer** and press the person. For someone new, press **Add a new customer**, fill in **Name** (needed), **Phone** and **Email**, and press **Save customer**. If that phone or email is already saved, choose **Use {name}**, **Use {name} and add these details** or **Add as a new customer** (see [Add or edit a customer](../customers/add-or-edit-a-customer.md)). Archived customers are not in the search. A customer marked [Do not rent](../customers/do-not-rent.md) shows a warning with the reason: **"This is a warning. You can still make the order."** **Change** picks someone else. You can leave the customer out and add one later, but **"A customer is needed to reserve."**
 3. Under **Lines**, type in **Search to add products** and press a product. Vehicles, gear and services are offered, each with **{count} free** for the dates of the first line (a service says **Service**).
 4. A new line starts with the first line's dates. If there is no line yet, pickup is the next time on the shop's time step after now, and return is the same time the next day. Change the **Pickup** and **Return** of any line. Times are listed on the shop's time step ([Set up how orders run](../shop-settings/order-settings.md)) by the place's clock. **Apply these dates to all** on the first line copies its dates to every line.
 5. For a vehicle line, leave **Vehicle** on **Any free vehicle**, or choose a plate. A vehicle line is one vehicle: add the product again for a second one. For gear, type a **Quantity**. Gear and services you add go **With** the last vehicle line; change it to another vehicle, or to **On its own**.
