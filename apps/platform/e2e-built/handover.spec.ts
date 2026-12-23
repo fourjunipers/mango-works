@@ -1381,6 +1381,7 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
   await page.setViewportSize({ width: 1280, height: 1000 });
   const o = await out(page, 9_000, 3);
   const [free] = await spare(1);
+  const freeKm = (await odometer(free.id)) + 10;
   await page.goto(`/${SHOP.slug}/calendar?view=timeline`);
   await expect(page.getByTestId("gantt-mode")).toContainText("Drag a booking");
   const bar = page.getByTestId(`bar-${o.rentalId}`);
@@ -1406,7 +1407,7 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
     await expect(sheet.getByTestId("change-swap")).toBeVisible();
     await expect(sheet.getByTestId("swap-preview")).toBeVisible();
     await sheet.getByTestId("swap-coming-back").getByTestId("odometer").fill("9100");
-    await sheet.getByTestId("swap-going-out").getByTestId("odometer").fill("10");
+    await sheet.getByTestId("swap-going-out").getByTestId("odometer").fill(String(freeKm));
   };
   // Every Confirm from here waits for its go().
   const gates: ReturnType<typeof onItsWay>[] = [];
@@ -1461,6 +1462,6 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
   expect((await inspections(o.orderId)).map((i) => [i.kind, i.km])).toEqual([
     ["out", 9_000],
     ["in", 9_100],
-    ["out", 10],
+    ["out", freeKm],
   ]);
 });
