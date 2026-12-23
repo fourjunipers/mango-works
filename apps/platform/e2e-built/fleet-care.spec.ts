@@ -126,9 +126,17 @@ test.afterAll(async () => {
 const service = () => page.getByRole("region", { name: "Service", exact: true });
 const lines = () => service().getByTestId("service-tasks").getByRole("listitem");
 const openVehicle = () => page.goto(`/${SHOP.slug}/fleet/units/${UNIT}`);
-/** Nothing on the page is wider than the phone. */
+/** Nothing is wider than the phone: the page, nor an open sheet, which scrolls by itself. */
 const fitsThePhone = async () =>
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  expect(
+    await page.evaluate(() =>
+      Math.max(
+        ...[document.documentElement, ...document.querySelectorAll("dialog[open]")].map(
+          (box) => box.scrollWidth,
+        ),
+      ),
+    ),
+  ).toBeLessThanOrEqual(375);
 
 test("a shop with no schedule: nothing is due, and the button leads to where it is set", async () => {
   await openVehicle();
@@ -233,6 +241,36 @@ test("a renewal is corrected; an answer that never comes says it may have been s
   await expect(renewals).not.toContainText("Wrong office");
 });
 
+test("a staff member's vehicle page holds no cost, neither on screen nor in what the server sends", async () => {
+  const sent = async () => (await page.request.get(`/${SHOP.slug}/fleet/units/${UNIT}`)).text();
+  const cost = /80\.50?|8050/;
+  // The owner's holds the cost saved just now: the probe finds it when it is there.
+  expect(await sent()).toMatch(cost);
+  const role = (to: string) =>
+    withLocalStackDb(async (c) => {
+      await c.query("begin");
+      // The shop's only owner: the rule that keeps one is set aside here.
+      await c.query("set local session_replication_role = replica");
+      await c.query("update platform.memberships set role = $2 where tenant_id = $1", [SHOP.id, to]);
+      await c.query("commit");
+    });
+  await role("staff");
+  try {
+    const html = await sent();
+    expect(html).toContain("Right office");
+    expect(html).not.toMatch(cost);
+    await openVehicle();
+    const renewals = page.getByRole("region", { name: "Tax and insurance", exact: true });
+    await renewals.getByText("1 record").click();
+    await renewals.getByRole("button", { name: /^Correct: Road tax/ }).click();
+    const sheet = page.getByRole("dialog", { name: "Correct this record" });
+    await expect(sheet.getByLabel("Provider")).toHaveValue("Right office");
+    await expect(sheet.getByLabel("Cost (SGD)")).toHaveCount(0);
+  } finally {
+    await role("owner");
+  }
+});
+
 test("Settings, Fleet care: a task of the shop's own, moved, renamed and archived; the warnings", async () => {
   await page.goto(`/${SHOP.slug}/settings/fleet-care`);
   const tasks = page.getByTestId("task-list").getByRole("listitem");
@@ -255,9 +293,81 @@ test("Settings, Fleet care: a task of the shop's own, moved, renamed and archive
   await expect(page.getByText("1 archived task")).toBeVisible();
 
   // 3,000 km to go is inside a warning of 3,500 km.
-  await page.getByLabel("Distance before it is due (km)").fill("3500");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved");
+  const warnings = page.locator("form").filter({ has: page.getByLabel("Distance before it is due (km)") });
+  await expect(warnings.getByRole("status")).toHaveCount(0);
+  await warnings.getByLabel("Distance before it is due (km)").fill("3500");
+  await warnings.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(warnings.getByRole("status")).toHaveText("Saved");
   await openVehicle();
   await expect(lines()).toContainText("Due soon");
+});
+
+const openSchedule = () => page.goto(`/${SHOP.slug}/products/${BIKE.id}?tab=service`);
+const inEditor = (task: string) =>
+  page.getByTestId("schedule-editor").getByRole("group", { name: task });
+const save = () => page.getByRole("button", { name: "Save schedule" }).click();
+const editorSaid = (what: "status" | "alert") =>
+  page.getByTestId("schedule-editor").getByRole(what);
+
+test("a task's own warning stays open, with the focus, while it is typed, emptied and typed again", async () => {
+  await openSchedule();
+  const oil = inEditor("Oil change");
+  await oil.getByText("Its own warning").click();
+  const box = oil.getByLabel("Warn before (km)");
+  await box.click();
+  await page.keyboard.type("5");
+  await page.keyboard.press("Backspace");
+  await expect(box).toHaveValue("");
+  await expect(box).toBeVisible();
+  await expect(box).toBeFocused();
+  await page.keyboard.type("250");
+  await expect(box).toHaveValue("250");
+  // The person closes it.
+  await oil.getByText("Its own warning").click();
+  await expect(box).toBeHidden();
+});
+
+test("someone else changed the task meanwhile: refused by name, what was typed stays, theirs is kept", async () => {
+  await openSchedule();
+  const km = inEditor("Oil change").getByLabel("Every (km)");
+  await km.fill("4000");
+  await withLocalStackDb((c) =>
+    c.query("update platform.service_schedules set every_km = 5000 where product_id = $1", [BIKE.id]),
+  );
+  await save();
+  await expect(editorSaid("alert")).toHaveText(
+    "Someone else has just changed: Oil change. Not saved. Reload the page to see their change.",
+  );
+  await expect(km).toHaveValue("4000");
+  await page.reload();
+  await expect(km).toHaveValue("5000");
+});
+
+test("a task archived meanwhile is named and leaves the form; the other changes stay, and a second press saves them", async () => {
+  await openSchedule();
+  const editor = page.getByTestId("schedule-editor");
+  const km = inEditor("Oil change").getByLabel("Every (km)");
+  await km.fill("4500");
+  await editor.getByRole("checkbox", { name: "Brakes" }).check();
+  await inEditor("Brakes").getByLabel("Every (km)").fill("6000");
+  await withLocalStackDb((c) =>
+    c.query(
+      "update platform.service_tasks set archived_at = now() where tenant_id = $1 and code = 'brakes'",
+      [SHOP.id],
+    ),
+  );
+  await save();
+  await expect(editorSaid("alert")).toContainText("Brakes was archived by someone else. Not saved.");
+  await expect(editor.getByRole("checkbox", { name: "Brakes" })).toHaveCount(0);
+  await expect(km).toHaveValue("4500");
+  await save();
+  await expect(editorSaid("status")).toHaveText("Saved");
+
+  // The page now knows the row it saved: the next change is not "someone else's".
+  await km.fill("4600");
+  await expect(editorSaid("status")).toHaveCount(0);
+  await save();
+  await expect(editorSaid("status")).toHaveText("Saved");
+  await page.reload();
+  await expect(km).toHaveValue("4600");
 });

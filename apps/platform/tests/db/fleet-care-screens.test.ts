@@ -22,9 +22,9 @@ import {
 import {
   addModel,
   addUnit,
+  asOwner,
   BANGKOK_SHOP,
   builtInTasks,
-  careCounts,
   dayAt,
   history,
   NO_SUCH,
@@ -85,11 +85,46 @@ const typed = (part: object = {}) => ({
   warnDays: "",
   ...part,
 });
-const schedule = (
-  target: { product_id: string } | { unit_id: string },
+type Target = { product_id: string } | { unit_id: string };
+/** The rows as a page opened now shows them, by task id. */
+const shownRows = async (target: Target) =>
+  Object.fromEntries(
+    (await scheduleRows(target)).map((row) => [
+      row.task_id,
+      {
+        enabled: row.enabled,
+        every_km: row.every_km,
+        every_days: row.every_days,
+        every_months: row.every_months,
+        warn_km: row.warn_km,
+        warn_days: row.warn_days,
+      },
+    ]),
+  );
+/** One task as a page opened just now sends it. */
+const schedule = async (
+  target: Target,
   taskId: string,
   value: object | null = typed(),
-) => ({ target, tasks: [{ taskId, typed: value }] });
+) => ({
+  target,
+  tasks: [
+    { taskId, shown: (await shownRows(target))[taskId] ?? null, typed: value },
+  ],
+});
+
+/** Every fleet care row and setting of a shop, whole. */
+const careRows = (tenantId: string) =>
+  sqlValue(`
+    select md5(string_agg(line, E'\\n' order by line)) from (
+      select s::text as line from platform.service_tasks s where s.tenant_id = '${tenantId}'
+      union all select s::text from platform.service_schedules s where s.tenant_id = '${tenantId}'
+      union all select s::text from platform.maintenance_jobs s where s.tenant_id = '${tenantId}'
+      union all select s::text from platform.maintenance_job_tasks s where s.tenant_id = '${tenantId}'
+      union all select s::text from platform.odometer_readings s where s.tenant_id = '${tenantId}'
+      union all select s::text from platform.unit_renewals s where s.tenant_id = '${tenantId}'
+      union all select s::text from platform.unit_renewal_costs s where s.tenant_id = '${tenantId}'
+      union all select s::text from platform.tenants s where s.id = '${tenantId}') r;`);
 
 const renewalForm = (id: string, part: Record<string, string> = {}) => {
   const data = new FormData();
@@ -157,27 +192,27 @@ describe("who may save", () => {
     {
       name: "a task",
       may: ["owner", "manager"],
-      send: () => saveTaskAction(shop.slug, { id: tasks.belt, archived: false }),
+      send: () => saveTaskAction(shop.slug, { id: tasks.belt, archived: true }),
       no: NOT_ALLOWED,
     },
     {
       name: "the warnings",
       may: ["owner", "manager"],
-      send: () => saveWarningsAction(shop.slug, { km: "300", days: "7" }),
+      send: () => saveWarningsAction(shop.slug, { km: "350", days: "8" }),
       no: NOT_ALLOWED,
     },
     {
       name: "a product's schedule",
       may: ["owner", "manager"],
-      send: () =>
-        saveScheduleAction(shop.slug, schedule({ product_id: model }, tasks.oil)),
+      send: async () =>
+        saveScheduleAction(shop.slug, await schedule({ product_id: model }, tasks.oil)),
       no: NOT_ALLOWED,
     },
     {
       name: "a vehicle's own schedule",
       may: ["owner", "manager"],
-      send: () =>
-        saveScheduleAction(shop.slug, schedule({ unit_id: unit }, tasks.brakes)),
+      send: async () =>
+        saveScheduleAction(shop.slug, await schedule({ unit_id: unit }, tasks.brakes)),
       no: NOT_ALLOWED,
     },
     {
@@ -194,12 +229,12 @@ describe("who may save", () => {
   ];
   for (const { name, may, send, no } of actions)
     it(`${name}: ${may.join(", ")}; nobody else, and nothing is written`, async () => {
-      const before = careCounts(shop.id);
+      const before = careRows(shop.id);
       for (const role of roles.filter((r) => !may.includes(r)))
         expect(await as(member(role), send), role).toEqual(no);
       for (const { who, user } of outsiders())
         await expect(as(user, send), who).rejects.toThrow(NOT_FOUND);
-      expect(careCounts(shop.id)).toBe(before);
+      expect(careRows(shop.id)).toBe(before);
       for (const role of may)
         expect(await as(member(role), send), role).toEqual({ ok: true });
     });
@@ -247,8 +282,8 @@ describe("who may save", () => {
 
 describe("what is read", () => {
   it("every role but the driver reads the tasks, schedules and basis; the driver, a stranger and another shop get nothing", async () => {
-    await as(member("owner"), () =>
-      saveScheduleAction(shop.slug, schedule({ product_id: model }, tasks.oil)),
+    await as(member("owner"), async () =>
+      saveScheduleAction(shop.slug, await schedule({ product_id: model }, tasks.oil)),
     );
     for (const role of ["owner", "manager", "staff", "mechanic"] as const)
       await as(member(role), async () => {
@@ -290,10 +325,10 @@ describe("what is saved", () => {
       expect(await owner(() => saveTaskAction(shop.slug, { id: task.id, ...change }))).toEqual({ ok: true });
     expect(await owner(find)).toMatchObject({ name: "Chain oil", archived: true });
     expect(
-      await owner(() =>
-        saveScheduleAction(shop.slug, schedule({ product_id: model }, task.id)),
+      await owner(async () =>
+        saveScheduleAction(shop.slug, await schedule({ product_id: model }, task.id)),
       ),
-    ).toEqual({ ok: false, reason: "task_archived" });
+    ).toEqual({ ok: false, reason: "task_archived", taskIds: [task.id] });
   });
 
   it("the shop's warnings", async () => {
@@ -302,14 +337,122 @@ describe("what is saved", () => {
     expect(await owner(() => saveWarningsAction(shop.slug, { km: "x", days: "7" }))).toEqual({ ok: false, reason: "invalid" });
   });
 
+  describe("a row that is not as the page showed it", () => {
+    const changed = (taskIds: string[]) => ({ ok: false, reason: "changed", taskIds });
+    const save = (change: object) => owner(() => saveScheduleAction(shop.slug, change));
+    const row = (part: object = {}) => ({
+      enabled: true,
+      every_km: 3000,
+      every_days: null,
+      every_months: 3,
+      warn_km: null,
+      warn_days: null,
+      ...part,
+    });
+
+    it("changed, appeared or gone: refused with the task named, and nothing of the save is written", async () => {
+      const product_id = await addModel(shop);
+      const target = { product_id };
+      expect(await save(await schedule(target, tasks.oil))).toEqual({ ok: true });
+      const before = careRows(shop.id);
+      const send = (taskId: string, shown: object | null, value: object | null = typed({ everyKm: "9000" })) => ({ taskId, shown, typed: value });
+      // Every field counts, the warnings and the switch too.
+      for (const part of [{ enabled: false }, { every_km: 2999.9 }, { every_months: 4 }, { every_months: null, every_days: 3 }, { warn_km: 0 }, { warn_days: 0 }])
+        expect(await save({ target, tasks: [send(tasks.oil, row(part))] }), JSON.stringify(part)).toEqual(changed([tasks.oil]));
+      // Appeared since; gone since, beside one that is as shown.
+      expect(await save({ target, tasks: [send(tasks.oil, null)] })).toEqual(changed([tasks.oil]));
+      expect(await save({ target, tasks: [send(tasks.oil, row()), send(tasks.tyre_front, row())] })).toEqual(changed([tasks.tyre_front]));
+      expect(careRows(shop.id)).toBe(before);
+      // A page that does not say what it showed is not one of ours.
+      expect(await save({ target, tasks: [{ taskId: tasks.oil, typed: typed() }] })).toEqual({ ok: false, reason: "invalid" });
+      expect(await save({ target, tasks: [send(tasks.oil, row())] })).toEqual({ ok: true });
+    });
+
+    it("the same for a vehicle's own schedule, and for going back to its product's", async () => {
+      const target = { unit_id: await addUnit(shop, model) };
+      expect(await save(await schedule(target, tasks.oil))).toEqual({ ok: true });
+      const before = careRows(shop.id);
+      const old = row({ every_km: 1500 });
+      for (const value of [typed({ everyKm: "2000" }), null])
+        expect(await save({ target, tasks: [{ taskId: tasks.oil, shown: old, typed: value }] })).toEqual(changed([tasks.oil]));
+      expect(careRows(shop.id)).toBe(before);
+      expect(await save({ target, tasks: [{ taskId: tasks.oil, shown: row(), typed: null }] })).toEqual({ ok: true });
+      // Gone meanwhile.
+      expect(await save({ target, tasks: [{ taskId: tasks.oil, shown: row(), typed: null }] })).toEqual(changed([tasks.oil]));
+    });
+  });
+
+  it("an archived task is named, and only it", async () => {
+    const target = { product_id: await addModel(shop) };
+    expect(await owner(() => saveTaskAction(shop.slug, { id: tasks.gps_battery, archived: true }))).toEqual({ ok: true });
+    const send = (...ids: string[]) =>
+      owner(() => saveScheduleAction(shop.slug, { target, tasks: ids.map((taskId) => ({ taskId, shown: null, typed: typed() })) }));
+    const before = careRows(shop.id);
+    expect(await send(tasks.oil, tasks.gps_battery)).toEqual({ ok: false, reason: "task_archived", taskIds: [tasks.gps_battery] });
+    expect(careRows(shop.id)).toBe(before);
+    expect(await send(tasks.oil)).toEqual({ ok: true });
+  });
+
+  it("one task changed leaves the other rows and their starts alone; days to months keeps the start", async () => {
+    const target = { product_id: await addModel(shop) };
+    const inDays = typed({ every: "90", per: "days" });
+    for (const taskId of [tasks.oil, tasks.brakes])
+      expect(await owner(async () => saveScheduleAction(shop.slug, await schedule(target, taskId, inDays)))).toEqual({ ok: true });
+    const by = async (taskId: string) => (await scheduleRows(target)).find((r) => r.task_id === taskId)!;
+    const [oil, brakes] = [await by(tasks.oil), await by(tasks.brakes)];
+    expect(await owner(async () => saveScheduleAction(shop.slug, await schedule(target, tasks.oil, typed({ every: "2" }))))).toEqual({ ok: true });
+    expect(await by(tasks.brakes)).toEqual(brakes);
+    expect(await by(tasks.oil)).toEqual({ ...oil, every_days: null, every_months: 2 });
+  });
+
+  it("a limit added, or a task back on, starts the count again, but not with a last done entry", async () => {
+    const product_id = await addModel(shop);
+    const target = { product_id };
+    const [fresh, done] = [
+      await addUnit(shop, product_id, { current_odometer_km: 20000 }),
+      await addUnit(shop, product_id, { current_odometer_km: 20000 }),
+    ];
+    const set = async (part: object) =>
+      expect(await owner(async () => saveScheduleAction(shop.slug, await schedule(target, tasks.oil, typed(part))))).toEqual({ ok: true });
+    await set({ every: "" });
+    expect(await owner(() => saveLastDoneAction(shop.slug, { unitId: done, taskId: tasks.oil, typed: { date: "2026-03-01", reading: "18000" } }))).toEqual({ ok: true });
+    const from = (unitId: string) =>
+      owner(async () => (await getUnitBasis(shop.id, unitId)).units[0]!.tasks[0]!.counted_from);
+    const drive = (km: number) =>
+      asOwner(`update platform.units set current_odometer_km = ${km} where product_id = '${product_id}';`);
+    expect(await from(fresh)).toMatchObject({ kind: "start", km: 20000 });
+    drive(21000);
+    await set({ every: "3" }); // a time limit added
+    expect(await from(fresh)).toMatchObject({ kind: "start", km: 21000 });
+    drive(22000);
+    await set({ everyKm: "4000" }); // a limit changed: no new start
+    expect(await from(fresh)).toMatchObject({ kind: "start", km: 21000 });
+    await set({ on: false, everyKm: "4000" });
+    await set({ everyKm: "4000" }); // back on
+    expect(await from(fresh)).toMatchObject({ kind: "start", km: 22000 });
+    expect(await from(done)).toEqual({ kind: "last_done", on: "2026-03-01", km: 18000 });
+  });
+
+  it("a cost box left as shown keeps the cost someone else has saved since; a typed 0 is saved as 0", async () => {
+    const id = await renewal();
+    const cost = () => renewalLine(id).split(" ").at(-1);
+    const send = (fix_cost: string, cost_shown: string) =>
+      owner(() => correctRenewalAction({}, renewalForm(id, { fix_cost, cost_shown })));
+    expect(await as(member("manager"), () => correctRenewalAction({}, renewalForm(id, { fix_cost: "700", cost_shown: "500" })))).toEqual({ ok: true });
+    expect(await send("500", "500")).toEqual({ ok: true });
+    expect(cost()).toBe("70000");
+    expect(await send("0", "700")).toEqual({ ok: true });
+    expect(cost()).toBe("0");
+  });
+
   it("a vehicle's own schedule, and back to its product's", async () => {
-    await owner(() => saveScheduleAction(shop.slug, schedule({ product_id: model }, tasks.oil)));
+    await owner(async () => saveScheduleAction(shop.slug, await schedule({ product_id: model }, tasks.oil)));
     const own = { unit_id: unit };
-    expect(await owner(() => saveScheduleAction(shop.slug, schedule(own, tasks.oil, typed({ everyKm: "1500" }))))).toEqual({ ok: true });
+    expect(await owner(async () => saveScheduleAction(shop.slug, await schedule(own, tasks.oil, typed({ everyKm: "1500" }))))).toEqual({ ok: true });
     const oil = async () =>
       Object.values((await getUnitBasis(shop.id, unit)).schedules).find((s) => s.task_id === tasks.oil);
     expect(await owner(oil)).toMatchObject({ on: "unit", every_km: 1500 });
-    expect(await owner(() => saveScheduleAction(shop.slug, schedule(own, tasks.oil, null)))).toEqual({ ok: true });
+    expect(await owner(async () => saveScheduleAction(shop.slug, await schedule(own, tasks.oil, null)))).toEqual({ ok: true });
     expect(await owner(oil)).toMatchObject({ on: "product", every_km: 3000 });
     expect((await scheduleRows(own)).filter((r) => r.task_id === tasks.oil)).toEqual([]);
   });
@@ -331,31 +474,31 @@ describe("what is saved", () => {
   });
 
   it("arguments that are not a screen's are refused before the database is asked", async () => {
-    const before = careCounts(shop.id);
+    const before = careRows(shop.id);
     for (const send of [
       () => saveTaskAction(shop.slug, { id: tasks.oil }),
       () => saveTaskAction(shop.slug, { name: "x", tenant_id: other.id }),
       () => saveWarningsAction(shop.slug, null),
       () => saveScheduleAction(shop.slug, { target: { product_id: model }, tasks: [] }),
-      () => saveScheduleAction(shop.slug, schedule({ product_id: model }, tasks.oil, typed({ everyKm: "", every: "" }))),
+      async () => saveScheduleAction(shop.slug, await schedule({ product_id: model }, tasks.oil, typed({ everyKm: "", every: "" }))),
       () => saveLastDoneAction(shop.slug, { unitId: "x", taskId: tasks.oil, typed: null }),
     ])
       expect(await owner(send)).toEqual({ ok: false, reason: "invalid" });
-    const many = Array.from({ length: 51 }, () => ({ taskId: tasks.oil, typed: typed() }));
+    const many = Array.from({ length: 51 }, () => ({ taskId: tasks.oil, shown: null, typed: typed() }));
     expect(await owner(() => saveScheduleAction(shop.slug, { target: { product_id: model }, tasks: many }))).toEqual({ ok: false, reason: "too_many" });
-    expect(careCounts(shop.id)).toBe(before);
+    expect(careRows(shop.id)).toBe(before);
   });
 
   it("another shop's product, vehicle, task or renewal is not found", async () => {
     const theirs = await builtInTasks(other);
     const theirModel = await addModel(other);
     const theirUnit = await addUnit(other, theirModel);
-    const before = careCounts(other.id);
-    expect(await owner(() => saveScheduleAction(shop.slug, schedule({ product_id: theirModel }, tasks.oil)))).toEqual({ ok: false, reason: "product_not_found" });
-    expect(await owner(() => saveScheduleAction(shop.slug, schedule({ product_id: model }, theirs.oil)))).toEqual({ ok: false, reason: "task_not_found" });
+    const before = careRows(other.id);
+    expect(await owner(async () => saveScheduleAction(shop.slug, await schedule({ product_id: theirModel }, tasks.oil)))).toEqual({ ok: false, reason: "product_not_found" });
+    expect(await owner(async () => saveScheduleAction(shop.slug, await schedule({ product_id: model }, theirs.oil)))).toEqual({ ok: false, reason: "task_not_found" });
     expect(await owner(() => saveLastDoneAction(shop.slug, { unitId: theirUnit, taskId: tasks.oil, typed: null }))).toEqual({ ok: false, reason: "unit_not_found" });
     expect(await owner(() => correctRenewalAction({}, renewalForm(NO_SUCH)))).toEqual({ errors: { form: "refusal.renewal_not_found" } });
-    expect(careCounts(other.id)).toBe(before);
+    expect(careRows(other.id)).toBe(before);
   });
 
   it("a correction's bad dates and cost are said at their own boxes", async () => {
