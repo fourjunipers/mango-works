@@ -71,8 +71,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/fleet-care-races.test.ts": 38,
   // Issue 337: timed locally beside coupon-booked in one sitting (19 s : 86 s, 146 tests), scaled to its 96.
   "tests/db/fleet-care-saves.test.ts": 21,
-  // Issue 337: timed locally beside fleet-care-saves in one sitting (4.7 s : 20.1 s, 14 tests), scaled to its 21.
-  "tests/db/fleet-care-screens.test.ts": 5,
+  // Issue 337: timed locally beside fleet-care-saves in one sitting (9.1 s : 21.6 s, 20 tests), scaled to its 21.
+  "tests/db/fleet-care-screens.test.ts": 9,
   // Issue 337: timed locally beside coupon-booked in one sitting (20 s : 86 s, 69 tests), scaled to its 96.
   "tests/db/fleet-care-tables.test.ts": 22,
   "tests/db/fleet-rework.test.ts": 2,
