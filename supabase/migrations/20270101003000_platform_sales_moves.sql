@@ -8,7 +8,8 @@
 --  3. platform_private.report_roles(): who may read the reports.
 --  4. payments_received_idx: the ledger by time.
 --  5. platform_private.sales_unknown() and platform_private.sales_moves().
---  6. The end check.
+--  6. platform.sales_summary(): the figures of the Sales page in one call.
+--  7. The end check.
 --
 -- Sales are money received for rentals on the day it was received, less
 -- money given back on the day it was given back. sales_moves() IS THE ONLY
@@ -304,7 +305,228 @@ $function$;
 revoke all on function platform_private.sales_moves(uuid, date, date, uuid)
   from public, anon, authenticated, service_role;
 
--- 6. The end check ----------------------------------------------------------------------------
+-- 6. The Sales page's figures (MONEY) ---------------------------------------------------------
+-- Adds up sales_moves(); decides no sign and no period.
+--
+-- p_filters:
+--   "from", "to", "compare_from", "compare_to"
+--                 the period and what it is compared with, as "2026-12-31",
+--                 all four required, both ends included, each period at most
+--                 366 days. Which days to compare with is the caller's to
+--                 say: nothing here works it out.
+--   "location_id"  one place; "recorded_by" one person's rows;
+--   "method"       only rows the ledger gave that method. A capture, a
+--                  chargeback, a reversal and a write-off have none, so they
+--                  are left out under any method.
+-- Any other key, or a value of another shape, raises invalid_request.
+--
+-- Answers { ok: false, reason }: not_allowed (not an owner or a manager of
+-- the shop), not_found (the location is not the shop's); or
+--   currency, filters (as used), filtered (whether any of the three is set)
+--   totals, compare  each period: from, to, rows, sales, vat (in the sales),
+--                    before_vat, orders_paid, deposits, credit_kept,
+--                    tax_withheld. rows counts every row, those that are no
+--                    sale too: the rows the list shows.
+--   change           the sales less the sales compared with
+-- and for the period itself:
+--   by_method        payments and refunds, by how the money moved
+--   kept             what was kept from deposits, and from card holds
+--   bank             taken back by the bank, and returned by it
+--                    (by_method's net, kept and bank's net add up to sales)
+--   deposits         taken, given back, returned by the bank, kept; and by
+--                    method what was taken and given back
+--   by_day, by_month the days and months that have a row
+create function platform.sales_summary(p_tenant_id uuid, p_filters jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_key text;
+  v_text text;
+  v_dates date[] := '{}';
+  v_location_id uuid;
+  v_recorded_by uuid;
+  v_method text;
+  v_currency text;
+  v_answer jsonb;
+begin
+  if p_tenant_id is null or p_filters is null or jsonb_typeof(p_filters) <> 'object' then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  if not platform_private.has_role(p_tenant_id, platform_private.report_roles()) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+
+  for v_key in select jsonb_object_keys(p_filters) loop
+    if v_key not in ('from', 'to', 'compare_from', 'compare_to', 'location_id', 'method',
+      'recorded_by')
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end loop;
+  foreach v_key in array array['from', 'to', 'compare_from', 'compare_to'] loop
+    v_text := p_filters ->> v_key;
+    if jsonb_typeof(p_filters -> v_key) is distinct from 'string'
+      or v_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+    begin
+      v_dates := v_dates || v_text::date;
+    exception when datetime_field_overflow or invalid_datetime_format then
+      raise exception 'invalid_request' using errcode = '22023';
+    end;
+  end loop;
+  if v_dates[2] - v_dates[1] not between 0 and 365
+    or v_dates[4] - v_dates[3] not between 0 and 365
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_location_id := platform_private.json_uuid(p_filters, 'location_id', 'invalid_request');
+  v_recorded_by := platform_private.json_uuid(p_filters, 'recorded_by', 'invalid_request');
+  v_method := p_filters ->> 'method';
+  if coalesce(jsonb_typeof(p_filters -> 'method'), 'null') not in ('string', 'null')
+    or v_method not in ('cash', 'transfer', 'card', 'promptpay', 'deposit', 'other')
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+
+  select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
+  if v_location_id is not null and not exists (
+    select 1 from platform.locations l where l.tenant_id = p_tenant_id and l.id = v_location_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  with moves as materialized (
+    select p.period, m.order_id, m.day, m.line, m.method, m.sales, m.deposits, m.credit_kept,
+      m.tax_withheld, m.vat
+    from (values (1, v_dates[1], v_dates[2]), (2, v_dates[3], v_dates[4])) p(period, first, last)
+    cross join lateral platform_private.sales_moves(
+      p_tenant_id, p.first, p.last, v_location_id) m
+    where (v_method is null or m.method = v_method)
+      and (v_recorded_by is null or m.who = v_recorded_by)
+  ),
+  -- Few rows from here on: one per period, day, line and method.
+  parts as materialized (
+    select m.period, m.day, m.line, m.method, count(*) as n, sum(m.sales) as sales,
+      sum(m.deposits) as deposits, sum(m.credit_kept) as credit_kept,
+      sum(m.tax_withheld) as tax_withheld, sum(m.vat) as vat
+    from moves m
+    group by m.period, m.day, m.line, m.method
+  ),
+  paid as (
+    select m.period, count(distinct m.order_id) as orders
+    from moves m
+    where m.line in ('payment', 'kept_from_deposit', 'kept_from_hold')
+    group by m.period
+  ),
+  totals as (
+    select w.period, coalesce(sum(p.sales), 0) as sales,
+      jsonb_build_object(
+        'from', v_dates[2 * w.period - 1], 'to', v_dates[2 * w.period],
+        'rows', coalesce(sum(p.n), 0), 'sales', coalesce(sum(p.sales), 0),
+        'vat', coalesce(sum(p.vat), 0),
+        'before_vat', coalesce(sum(p.sales), 0) - coalesce(sum(p.vat), 0),
+        'orders_paid', coalesce((select o.orders from paid o where o.period = w.period), 0),
+        'deposits', coalesce(sum(p.deposits), 0),
+        'credit_kept', coalesce(sum(p.credit_kept), 0),
+        'tax_withheld', coalesce(sum(p.tax_withheld), 0)) as figures
+    from (values (1), (2)) w(period)
+    left join parts p on p.period = w.period
+    group by w.period
+  ),
+  -- The period itself, by line and method.
+  lines as (
+    select p.line, p.method, sum(p.sales) as sales, sum(p.deposits) as deposits
+    from parts p
+    where p.period = 1
+    group by p.line, p.method
+  )
+  select jsonb_build_object(
+    'ok', true,
+    'currency', v_currency,
+    'filters', jsonb_build_object(
+      'location_id', v_location_id, 'method', v_method, 'recorded_by', v_recorded_by),
+    'filtered', num_nonnulls(v_location_id, v_method, v_recorded_by) > 0,
+    'totals', (select t.figures from totals t where t.period = 1),
+    'compare', (select t.figures from totals t where t.period = 2),
+    'change', (select sum(case t.period when 1 then t.sales else -t.sales end) from totals t),
+    'by_method', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'method', b.method, 'received', b.received, 'refunded', b.refunded, 'net', b.net)
+          order by b.method), '[]')
+      from (
+        select l.method, coalesce(sum(l.sales) filter (where l.line = 'payment'), 0) as received,
+          coalesce(-sum(l.sales) filter (where l.line = 'refund'), 0) as refunded,
+          sum(l.sales) as net
+        from lines l
+        where l.line in ('payment', 'refund')
+        group by l.method
+      ) b),
+    'kept', (
+      select jsonb_build_object(
+        'from_deposits', coalesce(sum(l.sales) filter (where l.line = 'kept_from_deposit'), 0),
+        'from_holds', coalesce(sum(l.sales) filter (where l.line = 'kept_from_hold'), 0))
+      from lines l),
+    'bank', (
+      select jsonb_build_object(
+        'taken_back', coalesce(-sum(l.sales) filter (where l.line = 'chargeback'), 0),
+        'returned', coalesce(sum(l.sales) filter (where l.line <> 'chargeback'), 0),
+        'net', coalesce(sum(l.sales), 0))
+      from lines l
+      where l.line in ('chargeback', 'chargeback_returned', 'refund_returned')),
+    'deposits', (
+      select jsonb_build_object(
+        'taken', coalesce(sum(l.deposits) filter (where l.line = 'deposit_taken'), 0),
+        'given_back', coalesce(-sum(l.deposits) filter (where l.line = 'deposit_given_back'), 0),
+        'returned', coalesce(sum(l.deposits) filter (where l.line = 'deposit_returned'), 0),
+        'kept', coalesce(-sum(l.deposits) filter (where l.line = 'deposit_kept'), 0),
+        'by_method', (
+          select coalesce(jsonb_agg(jsonb_build_object(
+              'method', b.method, 'taken', b.taken, 'given_back', b.given_back)
+              order by b.method), '[]')
+          from (
+            select x.method,
+              coalesce(sum(x.deposits) filter (where x.line = 'deposit_taken'), 0) as taken,
+              coalesce(-sum(x.deposits) filter (where x.line = 'deposit_given_back'), 0)
+                as given_back
+            from lines x
+            where x.line in ('deposit_taken', 'deposit_given_back')
+            group by x.method
+          ) b))
+      from lines l),
+    'by_day', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'day', b.day, 'rows', b.n, 'sales', b.sales, 'vat', b.vat) order by b.day), '[]')
+      from (
+        select p.day, sum(p.n) as n, sum(p.sales) as sales, sum(p.vat) as vat
+        from parts p where p.period = 1 group by p.day
+      ) b),
+    'by_month', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'month', b.month, 'rows', b.n, 'sales', b.sales, 'vat', b.vat) order by b.month), '[]')
+      from (
+        select to_char(p.day, 'YYYY-MM') as month, sum(p.n) as n, sum(p.sales) as sales,
+          sum(p.vat) as vat
+        from parts p where p.period = 1 group by 1
+      ) b))
+  into v_answer;
+  return v_answer;
+end;
+$function$;
+
+revoke all on function platform.sales_summary(uuid, jsonb)
+  from public, anon, authenticated, service_role;
+grant execute on function platform.sales_summary(uuid, jsonb) to authenticated;
+
+comment on function platform.sales_summary(uuid, jsonb) is
+  'A shop''s sales for a period and for the one it is compared with: totals, by method, by day and month, deposits beside them. Owners and managers. Reads only.';
+
+-- 7. The end check ----------------------------------------------------------------------------
 -- Each a definer, stable, exactly search_path "", an ACL, and exactly these
 -- roles may call it (besides its owner): no PUBLIC, no anon, nobody else.
 do $check$
@@ -316,7 +538,8 @@ begin
     select * from (values
       ('platform_private.report_roles()', array[]::text[]),
       ('platform_private.sales_unknown(text)', array[]::text[]),
-      ('platform_private.sales_moves(uuid,date,date,uuid)', array[]::text[])
+      ('platform_private.sales_moves(uuid,date,date,uuid)', array[]::text[]),
+      ('platform.sales_summary(uuid,jsonb)', array['authenticated'])
     ) as t(name, grantees)
   loop
     v_oid := to_regprocedure(v.name);
