@@ -18,15 +18,16 @@ function countryName(code: string, locale: string): string {
  */
 export type CustomerCardProfile = {
   href: string;
-  doNotRent: boolean;
+  /** Null when it could not be read: the card says so. */
+  doNotRent: boolean | null;
   reason: string | null;
 };
 
 /**
  * The customer card, top left (§9.1): name, contacts, earlier orders. With a
  * profile, the name opens it and a red "Do not rent" chip shows the reason:
- * a warning, nothing on the order is blocked. Without one (the database has
- * no profiles yet), the card is as it was.
+ * a warning, nothing on the order is blocked. Without one, the card is
+ * only the order's own.
  */
 export function CustomerCard({
   customer,
@@ -62,6 +63,11 @@ export function CustomerCard({
             <p data-testid="do-not-rent" className="mt-1 text-sm">
               <Chip tone="bad">{t("doNotRent")}</Chip>{" "}
               <span className="break-words">{profile.reason}</span>
+            </p>
+          )}
+          {profile?.doNotRent === null && (
+            <p data-testid="do-not-rent-unread" className="mt-1 text-sm text-destructive">
+              {t("flagUnread")}
             </p>
           )}
           <dl className="mt-1.5 mb-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">

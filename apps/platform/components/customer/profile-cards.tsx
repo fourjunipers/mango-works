@@ -1,9 +1,15 @@
 import { useLocale, useTranslations } from "next-intl";
 import { OrderCard } from "@/components/order/bits";
 import type { CustomerHistoryLine } from "@/lib/customer-history";
-import type { CustomerFields, CustomerTotals } from "@/lib/customers";
+import type {
+  CustomerDuplicate,
+  CustomerFields,
+  CustomerRefusal,
+  CustomerTotals,
+} from "@/lib/customers";
 import { formatMoney } from "@/lib/money";
 import { formatInstant } from "@/lib/shop-time";
+import { DuplicateList } from "./duplicates";
 
 /** The customer's contact details; an empty one is left out. */
 export function ContactCard({
@@ -107,6 +113,32 @@ export function TotalsCards({
   );
 }
 
+/** Who may be the same person: nothing when nobody is, and a failed read says so. */
+export function PossibleDuplicatesCard({
+  answer,
+  slug,
+}: {
+  answer: { ok: true; rows: readonly CustomerDuplicate[] } | CustomerRefusal;
+  slug: string;
+}) {
+  const t = useTranslations("Customers.duplicates");
+  if (answer.ok && answer.rows.length === 0) return null;
+  return (
+    <OrderCard title={t("title")}>
+      {answer.ok ? (
+        <>
+          <p className="mb-2 text-sm text-muted-foreground">{t("profileHelp")}</p>
+          <DuplicateList rows={answer.rows} slug={slug} />
+        </>
+      ) : (
+        <p role="alert" className="text-sm text-destructive">
+          {t("failed")}
+        </p>
+      )}
+    </OrderCard>
+  );
+}
+
 /** The customer's changes, newest first; a contact is never shown, only that it changed. */
 export function ChangesCard({
   lines,
@@ -152,7 +184,10 @@ export function ChangesCard({
           {lines.map((line) => (
             <li key={line.key}>
               <p className="text-xs text-muted-foreground">
-                {(line.actor && names.get(line.actor)) || t("changes.system")},{" "}
+                {line.actor
+                  ? (names.get(line.actor) ?? t("changes.formerMember"))
+                  : t("changes.system")}
+                ,{" "}
                 {formatInstant(new Date(line.at), timeZone, locale)}
               </p>
               {line.changes.map((change, i) => (

@@ -72,6 +72,7 @@ export function ExistingCustomers({
   typed,
   display = (_, value) => value,
   pending = false,
+  settling = false,
   onUse,
   onAdd,
   onNew,
@@ -83,6 +84,8 @@ export function ExistingCustomers({
   /** How a value is shown: a country by its name, not its code. */
   display?: (field: DetailField, value: string) => string;
   pending?: boolean;
+  /** They just appeared: a press is ignored (useExisting()). */
+  settling?: boolean;
   onUse: (customer: ExistingCustomer) => void;
   onAdd: (customer: ExistingCustomer, details: Partial<CustomerValues>) => void;
   onNew: () => void;
@@ -98,7 +101,13 @@ export function ExistingCustomers({
       role="group"
       aria-label={t("duplicates.title")}
       tabIndex={-1}
-      className="rounded-md border border-highlight-border bg-highlight p-3 text-sm text-highlight-foreground"
+      // Every press in here, the links' too.
+      onClickCapture={(event) => {
+        if (!settling) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      className="scroll-mt-20 rounded-md border border-highlight-border bg-highlight p-3 text-sm text-highlight-foreground"
     >
       <p className="font-medium">{t("duplicates.title")}</p>
       <p className="mb-2">
@@ -149,6 +158,7 @@ export function ExistingCustomers({
                   variant="outline"
                   className={button}
                   disabled={pending}
+                  aria-disabled={settling || undefined}
                   onClick={() => onUse(row)}
                 >
                   {t("duplicates.use", { name: row.name })}
@@ -174,6 +184,7 @@ export function ExistingCustomers({
                     variant="outline"
                     className={button}
                     disabled={pending}
+                  aria-disabled={settling || undefined}
                     onClick={() => onAdd(row, details)}
                   >
                     {t("duplicates.useAndAdd", { name: row.name })}
@@ -190,6 +201,7 @@ export function ExistingCustomers({
           variant="outline"
           className={cn(button, "mt-3 text-foreground")}
           disabled={pending}
+                  aria-disabled={settling || undefined}
           onClick={onNew}
         >
           {t("duplicates.addNew")}

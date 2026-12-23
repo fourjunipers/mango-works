@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -84,6 +84,13 @@ export function CustomerForm({
   const { full_name, phone, email } = values;
   const existing = useExisting(slug, customer ? null : { full_name, phone, email });
   const busy = pending || existing.checking;
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const [checkFailed, setCheckFailed] = useState<object | null>(null);
   const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
   const id = customer?.id;
@@ -164,6 +171,8 @@ export function CustomerForm({
           }),
         { ok: false, reason: "no_answer" } as CustomerRefusal,
       );
+      // Left by the menu meanwhile: the late answer opens nothing.
+      if (!here.current) return;
       if (answer.ok) router.push(`/${slug}/customers/${answer.id}`);
       else setRefusal(answer);
     });
@@ -190,6 +199,7 @@ export function CustomerForm({
         () => addCustomerDetails(slug, { id: row.id, expectedUpdatedAt: row.updatedAt, details }),
         { ok: false, reason: "no_answer" } as CustomerRefusal,
       );
+      if (!here.current) return;
       if (answer.ok) router.push(`/${slug}/customers/${row.id}`);
       else {
         setDetailsRefusal(answer);
@@ -305,6 +315,7 @@ export function CustomerForm({
               )?.label ?? value
             }
             pending={busy}
+            settling={existing.settling}
             onUse={(row) => router.push(`/${slug}/customers/${row.id}`)}
             onAdd={addDetails}
             onNew={() => void submit(true)}
@@ -396,12 +407,19 @@ export function CustomerForm({
         <Button type="submit" className="h-11 px-6" disabled={busy}>
           {t(busy ? "form.saving" : "form.save")}
         </Button>
-        <Link
-          href={customer ? `/${slug}/customers/${customer.id}` : `/${slug}/customers`}
-          className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}
-        >
-          {t("form.cancel")}
-        </Link>
+        {/* Off while a save is on its way: leaving would not stop it. */}
+        {pending ? (
+          <Button type="button" variant="outline" className="h-11 px-4" disabled>
+            {t("form.cancel")}
+          </Button>
+        ) : (
+          <Link
+            href={customer ? `/${slug}/customers/${customer.id}` : `/${slug}/customers`}
+            className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}
+          >
+            {t("form.cancel")}
+          </Link>
+        )}
       </div>
     </form>
   );

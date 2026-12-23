@@ -104,8 +104,6 @@ const detailColumns =
  * and on Customers, asked before Save: a failure is a failure, so nobody is
  * saved twice unseen. Each comes with "Do not rent" and its reason, so using
  * them warns as picking them does; when one can't be read, the check failed.
- * A database without customer_duplicates() yet has nothing to check with:
- * New order saves as it did before.
  */
 export async function checkExisting(
   slug: string,
@@ -120,7 +118,7 @@ export async function checkExisting(
   };
   if (!asked.full_name && !asked.phone && !asked.email) return { ok: true, rows: [] };
   const found = await readDuplicates(m.db, m.tenantId, asked);
-  if (!found.ok) return found.reason === "not_available" ? { ok: true, rows: [] } : found;
+  if (!found.ok) return found;
   if (found.rows.length === 0) return { ok: true, rows: [] };
   // At most five (customer_duplicates()).
   const { data, error } = await m.db

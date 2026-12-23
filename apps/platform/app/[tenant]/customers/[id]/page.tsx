@@ -6,9 +6,13 @@ import { BackLink } from "@/components/back-link";
 import { ArchiveButton } from "@/components/customer/archive-button";
 import { CustomersClosed } from "@/components/customer/closed";
 import { CustomerOrders } from "@/components/customer/customer-orders";
-import { DuplicateList } from "@/components/customer/duplicates";
 import { FlagActions, FlagNotice } from "@/components/customer/flag-card";
-import { ChangesCard, ContactCard, TotalsCards } from "@/components/customer/profile-cards";
+import {
+  ChangesCard,
+  ContactCard,
+  PossibleDuplicatesCard,
+  TotalsCards,
+} from "@/components/customer/profile-cards";
 import { Chip, OrderCard } from "@/components/order/bits";
 import { buttonVariants } from "@/components/ui/button";
 import { nameOf } from "@/lib/customer-choices";
@@ -114,12 +118,7 @@ export default async function CustomerPage({
             <p className="text-sm break-words whitespace-pre-line">{customer.notes}</p>
           </OrderCard>
         )}
-        {duplicates?.ok && duplicates.rows.length > 0 && (
-          <OrderCard title={t("duplicates.title")}>
-            <p className="mb-2 text-sm text-muted-foreground">{t("duplicates.profileHelp")}</p>
-            <DuplicateList rows={duplicates.rows} slug={slug} />
-          </OrderCard>
-        )}
+        {duplicates && <PossibleDuplicatesCard answer={duplicates} slug={slug} />}
         <OrderCard title={t("profile.history")}>
           {orders.ok ? (
             <CustomerOrders

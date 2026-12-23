@@ -2105,7 +2105,7 @@
       "earlierOrders": "{count, plural, =0 {First order} one {# earlier order} other {# earlier orders}}",
       "depositWaived": "Deposit waived",
       "doNotRent": "Do not rent",
-      "openProfile": "Open the profile of {name}"
+      "flagUnread": "“Do not rent” couldn't be read for this customer. Reload the page to try again."
     },
     "lines": {
       "title": "Lines",
@@ -2986,7 +2986,8 @@
       "addNew": "Add as a new customer",
       "willAdd": "Will be added to {name}:",
       "changed": "Someone else changed this customer, so nothing was added. Check what will be added now, then try again.",
-      "tryAgain": "Please try again."
+      "tryAgain": "Please try again.",
+      "failed": "The possible duplicates couldn't be read. Reload the page to try again."
     },
     "profile": {
       "edit": "Edit",
@@ -3041,7 +3042,8 @@
       },
       "fieldSet": "{field}: {to}",
       "fieldChanged": "{field}: {from} → {to}",
-      "fieldRemoved": "{field} removed (was: {from})"
+      "fieldRemoved": "{field} removed (was: {from})",
+      "formerMember": "Someone no longer in the team"
     },
     "refusal": {
       "not_allowed": "Your role can't do this.",

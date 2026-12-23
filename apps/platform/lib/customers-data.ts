@@ -151,8 +151,7 @@ export type CustomerWarning = { doNotRent: boolean; reason: string | null };
 
 /**
  * The customer's flag for the order page, in one small select (order_view()
- * is not re-created). Null when it can't be read: the database has no such
- * columns yet, or the read failed; the order page then works as before.
+ * is not re-created). Null when it can't be read; the order page still opens.
  */
 export async function readCustomerWarning(
   tenantId: string,
@@ -170,4 +169,18 @@ export async function readCustomerWarning(
   }
   const row = data[0];
   return row ? { doNotRent: row.do_not_rent, reason: row.do_not_rent_reason } : null;
+}
+
+/**
+ * The order's customer for the order page's card: the address of their
+ * profile, and the flag. One that couldn't be read is null, never false: the
+ * card says so, and nobody takes it for "no warning".
+ */
+export async function customerCardProfile(slug: string, tenantId: string, id: string) {
+  const warning = await readCustomerWarning(tenantId, id);
+  return {
+    href: `/${slug}/customers/${id}`,
+    doNotRent: warning ? warning.doNotRent : null,
+    reason: warning?.reason ?? null,
+  };
 }

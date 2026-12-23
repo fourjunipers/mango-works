@@ -763,7 +763,17 @@ function CustomerPicker({
   const busy = pending || existing.checking;
   const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  // Whether the form is still open: a late answer never replaces a customer
+  // picked in the meantime.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = adding && !customer;
+    return () => {
+      open.current = false;
+    };
+  }, [adding, customer]);
   const use = (next: CustomerHit) => {
+    if (!open.current) return;
     setAdding(false);
     onChange(next);
   };
@@ -921,11 +931,13 @@ function CustomerPicker({
             </div>
           ))}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <FocusedAlert answer={error} className="scroll-mt-20 text-sm text-destructive">
               {error === "check_failed"
                 ? tC("duplicates.tryAgain")
-                : t(error === "invalid_customer" ? "invalid" : "failed")}
-            </p>
+                : error === "no_answer"
+                  ? tC("refusal.no_answer")
+                  : t(error === "invalid_customer" ? "invalid" : "failed")}
+            </FocusedAlert>
           )}
           <div className="flex gap-2">
             <Button type="submit" className="h-11 sm:h-9" disabled={busy}>
@@ -935,6 +947,8 @@ function CustomerPicker({
               type="button"
               variant="outline"
               className="h-11 sm:h-9"
+              // Leaving would not stop a save on its way.
+              disabled={pending}
               onClick={() => setAdding(false)}
             >
               {t("cancel")}
@@ -953,6 +967,7 @@ function CustomerPicker({
                 place="order"
                 typed={{ full_name: name, phone, email }}
                 pending={busy}
+                settling={existing.settling}
                 onUse={use}
                 onAdd={addDetails}
                 onNew={() => {
