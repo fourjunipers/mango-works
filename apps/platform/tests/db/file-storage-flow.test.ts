@@ -132,7 +132,7 @@ describe("connecting", () => {
     // Not for another shop.
     expect(unseal(config.keys, row.token!, tokenBinding(b.id))).toBeNull();
     // One call to Google: the exchange. No folder yet (the check makes them).
-    expect(pretend.calls().map((c) => c.path)).toEqual(["/token"]);
+    expect(pretend.calls().map((c) => c.path)).toEqual(["https://oauth2.googleapis.com/token"]);
   });
 
   it("a return without the cookie, with another browser's cookie or with a changed state asks Google nothing and saves nothing", async () => {
