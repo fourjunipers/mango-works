@@ -50,6 +50,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/coupons.test.ts": 72,
   "tests/db/currency-keys.test.ts": 2,
   "tests/db/customer-completed-rentals.test.ts": 1,
+  // Customer profiles (20270101001600): about twice the local times of 22 Dec 2026, until a CI run is read.
+  "tests/db/customer-profiles-paging.test.ts": 15,
+  "tests/db/customer-profiles-races.test.ts": 10,
+  // 72 s locally with the 60 small shops of its second part.
+  "tests/db/customer-profiles-speed.test.ts": 78,
+  "tests/db/customer-profiles.test.ts": 30,
   "tests/db/default-grants.test.ts": 5,
   "tests/db/deposit-follow-ups.test.ts": 3,
   "tests/db/disabled-user-guard.test.ts": 8,
@@ -64,6 +70,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 9,
   "tests/db/gear-stock-rework.test.ts": 8,
+  // Guards (20270101001650): timed locally beside coupon-booked in one sitting (7.7 s : 89.1 s, 27 tests), scaled to its 96.
+  "tests/db/guards-ids-shops-zones.test.ts": 8,
   "tests/db/large-fleet.test.ts": 1,
   "tests/db/large-location.test.ts": 2,
   "tests/db/large-order-money.test.ts": 5,

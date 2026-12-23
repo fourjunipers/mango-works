@@ -55,8 +55,14 @@ export async function saveStaffPermissionsAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  if (await mustSignInAgain())
-    return { errors: { form: "errors.signInAgain" } };
+  const signIn = await mustSignInAgain();
+  if (signIn)
+    return {
+      errors: {
+        form:
+          signIn === "unavailable" ? "errors.saveFailed" : "errors.signInAgain",
+      },
+    };
   const { slug, membership } = await member(formData);
   if (!canBooking(membership.role, "order_settings"))
     return { errors: { form: "errors.ownerOrManager" } };
