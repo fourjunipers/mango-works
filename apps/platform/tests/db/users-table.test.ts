@@ -707,6 +707,9 @@ const ACTING_ON_USER_DELETE: Record<string, string> = {
     "No trigger on shop_invites, and the column is nullable",
   "shop_members.shop_members_user_id_fkey c -> profiles":
     "A last owner's guard raises, but the wipe deletes the same rows and raises too: refused either way",
+  // File storage, part 1 (20270101003100).
+  "platform_private.storage_connect_states.storage_connect_states_user_id_fkey c -> platform.users":
+    "A one-time state of 'Connect Google Drive' goes with its person. No trigger on the table, so the delete can't raise",
 };
 
 describe("the user-delete path does not depend on the order Postgres runs its keys (PR 2e)", () => {

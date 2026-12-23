@@ -799,7 +799,7 @@ describe("definitions and grants (pins: these can't be red before the migration 
       where c.oid in ('platform.files'::regclass, 'platform.file_access_log'::regclass,
         'platform_private.server_secrets'::regclass, 'platform_private.storage_connections'::regclass,
         'platform_private.storage_connect_states'::regclass);`);
-    expect(out.split("\n")).toEqual([
+    expect(out.split("\n").sort()).toEqual([
       "platform.file_access_log true [service_role SELECT]",
       "platform.files true [service_role SELECT]",
       "platform_private.server_secrets true []",

@@ -254,13 +254,15 @@ const REVIEWED: Record<string, string> = {
   "platform.save_drive_connection":
     "The one-time state's row (its delete), then the shop's connection row for update, then it looks for files with no lock: an upload's start holds that row for share, so no upload slips into an account that is being replaced. No advisory lock and no other row. Root CLAUDE.md, files.",
   "platform.disconnect_drive":
-    "The shop's connection row for update, its one-time states (their delete), the audit. Nothing else. Root CLAUDE.md, files.",
+    "The shop's connection row for update, then the audit. Nothing else: it leaves the one-time states alone, which save_drive_connection() takes before the connection's row. Root CLAUDE.md, files.",
 };
 
 /**
  * File storage's server-only functions stand in schema public (the building
  * plan, revision 2, section 3: anon gets no right on platform), so they are
- * read by a list of their own, the same way.
+ * read by a list of their own, the same way. They are the functions of
+ * public that check the files secret; Moto Mangos' own functions there are
+ * not this list's.
  */
 const REVIEWED_PUBLIC: Record<string, string> = {
   "public.next_drive_check":
@@ -279,12 +281,13 @@ const code = (body: string) =>
     .replace(/\s+/g, " ")
     .toLowerCase();
 
-function lockTakers(schemas = "'platform', 'platform_private'"): string[] {
+function lockTakers(schemas = "'platform', 'platform_private'", only = ""): string[] {
   const { out, failed } = sql(`
     select json_agg(json_build_object('name', n.nspname || '.' || p.proname, 'body', p.prosrc))
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname in (${schemas}) and p.prokind in ('f', 'p')
-      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e');`);
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+      ${only};`);
   expect(failed).toBe("");
   const all = JSON.parse(out) as { name: string; body: string }[];
   return [
@@ -326,7 +329,7 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
 
   // File storage: the functions in schema public (their own list, above).
   it("schema public: no unreviewed lock taker; no stale line", () => {
-    const found = lockTakers("'public'");
+    const found = lockTakers("'public'", "and p.prosrc like '%require_files_secret%'");
     expect(
       found.filter((name) => !(name in REVIEWED_PUBLIC)),
       "takes locks but is not on the reviewed list",

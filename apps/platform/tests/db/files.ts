@@ -156,11 +156,13 @@ export function insertFile(
   const marked = state === "to_delete" || state === "deleted";
   return sqlValue(
     `insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state,
-       drive_file_id, last_send_at, created_by, created_at, ready_at, delete_reason, deleted_at, gone_at)
+       drive_file_id, last_send_at, created_by, created_at, ready_at, size, sha256,
+       delete_reason, deleted_at, gone_at)
      values ('${shop.id}', '${kind}', '${recordId}', '${type}', 'image/jpeg', '${state}',
        ${driveId === null ? "null" : `'${driveId}'`}, now(), '${shop.members.owner.id}', now(),
-       ${state === "ready" ? "now()" : "null"}, ${marked ? "'by_hand'" : "null"},
+       ${state === "ready" ? `now(), 1000, '${"0f".repeat(32)}'` : "null, null, null"},
+       ${marked ? "'by_hand'" : "null"},
        ${marked ? "now()" : "null"}, ${state === "deleted" ? "now()" : "null"})
      returning id;`,
-  );
+  ).split("\n")[0];
 }
