@@ -13,6 +13,8 @@
  * product's orders holds the unit over those dates: `overlapOf()`.
  */
 
+import { asksAboutReadings } from "./handover-checks";
+
 /** Every reason an order, ledger or rental-change function answers. */
 export const refusalReasons = [
   // Every function
@@ -200,6 +202,7 @@ export async function confirmOnce<R extends { ok: true } | { ok: false; refusal:
  */
 export type RefusalWords =
   | { key: RefusalReason; values: Record<string, string | number> }
+  | { key: "look_at_readings"; values: Record<string, never> }
   | { key: "unknown"; values: { reason: string } };
 
 /**
@@ -220,6 +223,8 @@ export function refusalWords(
   },
 ): RefusalWords {
   const { reason } = answer;
+  // The dialog asks these itself; elsewhere it was closed meanwhile.
+  if (asksAboutReadings(reason)) return { key: "look_at_readings", values: {} };
   if (!isKnownRefusal(reason)) return { key: "unknown", values: { reason } };
   const values: Record<string, string | number> = {};
   if (typeof answer.late_from === "string")

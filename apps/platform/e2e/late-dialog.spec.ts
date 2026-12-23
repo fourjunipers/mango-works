@@ -27,6 +27,7 @@
  */
 import { expect as baseExpect, test, type Page, type Request } from "@playwright/test";
 import { exactlyOne } from "@mango/db/rows";
+import { typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned, type OwnVehicle } from "./own-fleet";
 import {
@@ -89,6 +90,7 @@ async function outLate(page: Page, vehicle: OwnVehicle) {
   await page.getByTestId("main-action").click();
   const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
   if (await deposit.isVisible()) await deposit.uncheck();
+  await typeReadings(page.getByRole("dialog"));
   await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
   await expect(status(page)).toHaveText("Picked up");
   // Picked up at the booked start, as e2e/orders.spec.ts does: a return
@@ -103,12 +105,12 @@ async function outLate(page: Page, vehicle: OwnVehicle) {
   return { orderId: orderIdOf(url), end };
 }
 
-/** The arguments of each returnRental() the page sends (a server action of nine). */
+/** The arguments of each returnRental() the page sends (a server action of ten). */
 function returnCalls(page: Page): unknown[][] {
   const calls: unknown[][] = [];
   page.on("request", (r: Request) => {
     const args = actionArgs(r);
-    if (args?.length === 9) calls.push(args);
+    if (args?.length === 10) calls.push(args);
   });
   return calls;
 }
@@ -146,6 +148,7 @@ async function openReturnLate(page: Page) {
   const preview = sheet.getByTestId("late-preview");
   await expect(preview).toContainText(/Late: the grace ran out/);
   await expect(preview).toContainText(/\b50\.00\b/);
+  await typeReadings(sheet);
   return { sheet, preview };
 }
 
@@ -352,6 +355,7 @@ test("Return with VAT on top: after a Confirm refused because the VAT rate chang
     const sent = returnCalls(page);
     await page.getByRole("button", { name: "Return", exact: true }).first().click();
     const sheet = page.getByTestId("change-return");
+    await typeReadings(sheet);
     await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
     await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
     // ฿50 before VAT, the amount typed against it.
@@ -419,6 +423,7 @@ test("Return with VAT on top: a 'with VAT' line whose answer is lost offers Pric
     const sent = returnCalls(page);
     await page.getByRole("button", { name: "Return", exact: true }).first().click();
     const sheet = page.getByTestId("change-return");
+    await typeReadings(sheet);
     await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
     await sheet.getByRole("checkbox", { name: "Change the late charge" }).check();
     await sheet.getByLabel("New late charge, before VAT", { exact: true }).fill("30");
@@ -474,6 +479,7 @@ test("Return: a plain preview whose answer is lost offers Price again; Confirm w
     const sent = returnCalls(page);
     await page.getByRole("button", { name: "Return", exact: true }).first().click();
     const sheet = page.getByTestId("change-return");
+    await typeReadings(sheet);
 
     // The lost answer is said in words, nothing is priced, Confirm is off,
     // and Price again is offered (it was not before).

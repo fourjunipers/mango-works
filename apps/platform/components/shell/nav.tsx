@@ -1,4 +1,5 @@
 import {
+  Banknote,
   Bike,
   Calculator,
   CalendarDays,
@@ -44,6 +45,8 @@ export function NavIcon({
       return <CalendarDays {...props} />;
     case "customers":
       return <Contact {...props} />;
+    case "cash":
+      return <Banknote {...props} />;
     case "maintenance":
       return <Wrench {...props} />;
     case "products":

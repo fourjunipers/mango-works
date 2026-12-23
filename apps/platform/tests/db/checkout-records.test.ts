@@ -1856,7 +1856,7 @@ it("the seven functions of this migration are the bodies reviewed (md5): a later
     "pick_up c0c6d0005c6dc3a797355ca9a8810e66",
     "return_rental 1d569b097d05e603cb9efbf48f9cdb49",
     "revert_pickup c6e58491d5ee161619935df0c33e5d4b",
-    "revert_return b4e4d8d47c3198b8a35a3127059bae00",
+    "revert_return 3d2c8a59c95740159d9eb8d68b8eddf1",
     "write_checks eb15feb52226fac982b7eb32fd89260c",
   ]);
 });
