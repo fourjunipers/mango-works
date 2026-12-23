@@ -17,6 +17,8 @@ export type CustomerChange =
   | { kind: "flagSet"; reason: string }
   | { kind: "flagReason"; reason: string }
   | { kind: "flagCleared" }
+  /** Another customer was merged into this one, with so many orders. */
+  | { kind: "merged"; orders: number }
   | {
       kind: "contact";
       field: (typeof contacts)[number];
@@ -52,7 +54,25 @@ export function customerHistory(rows: readonly AuditRow[]): CustomerHistoryLine[
   });
 }
 
+/** How many orders a merge's own audit row says it moved; null for any other row. */
+function mergeOf(row: AuditRow): { from: unknown; orders: number } | null {
+  if (row.action !== "merge") return null;
+  const { merged_id: from, orders } = record(row.after);
+  return typeof orders === "number" ? { from, orders } : null;
+}
+
+/** How many orders came with `mergedId` when they were merged into this customer; null if they never were. */
+export function ordersMovedFrom(rows: readonly AuditRow[], mergedId: string): number | null {
+  for (const row of rows) {
+    const merge = mergeOf(row);
+    if (merge?.from === mergedId) return merge.orders;
+  }
+  return null;
+}
+
 function changesOf(row: AuditRow): CustomerChange[] {
+  const merge = mergeOf(row);
+  if (merge) return [{ kind: "merged", orders: merge.orders }];
   if (row.action !== "update") return [];
   const before = record(row.before);
   const after = record(row.after);

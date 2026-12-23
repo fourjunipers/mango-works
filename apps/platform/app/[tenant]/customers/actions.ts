@@ -25,6 +25,8 @@ import {
   type OrdersCursor,
   type PickedCustomer,
 } from "@/lib/customers";
+import { isMergeDetail, type MergeRefusal } from "@/lib/customer-merge";
+import { sendMerge, type MergeRequest } from "@/lib/customer-merge-data";
 import {
   customerCall,
   readCustomerList,
@@ -272,6 +274,37 @@ export async function setCustomerFlag(
   if (!saved.ok) return saved;
   changed(slug);
   return { ok: true };
+}
+
+/**
+ * Merges two customers who are one person (owners and managers; the database
+ * checks the role again). There is no way back, so what would be lost is the
+ * database's own answer, held against what the person ticked (sendMerge()).
+ */
+export async function mergeCustomers(
+  slug: string,
+  input: MergeRequest,
+): Promise<{ ok: true } | MergeRefusal> {
+  const m = await member(slug);
+  if (!m || !managesCustomers(m.membership.role)) return { ok: false, reason: "not_allowed" };
+  const { keepId, mergeId, keepUpdatedAt, mergeUpdatedAt, accepted } = input;
+  if (
+    !isCustomerId(text(keepId)) ||
+    !isCustomerId(text(mergeId)) ||
+    !text(keepUpdatedAt) ||
+    !text(mergeUpdatedAt) ||
+    !Array.isArray(accepted)
+  )
+    return { ok: false, reason: "invalid" };
+  const answer = await sendMerge(m.db, m.tenantId, {
+    keepId,
+    mergeId,
+    keepUpdatedAt,
+    mergeUpdatedAt,
+    accepted: accepted.filter(isMergeDetail),
+  });
+  if (answer.ok) changed(slug);
+  return answer;
 }
 
 /** Every page that shows a customer is read again. */

@@ -16,7 +16,7 @@ import {
 import { Chip, OrderCard } from "@/components/order/bits";
 import { buttonVariants } from "@/components/ui/button";
 import { nameOf } from "@/lib/customer-choices";
-import { customerHistory } from "@/lib/customer-history";
+import { customerHistory, ordersMovedFrom } from "@/lib/customer-history";
 import { customerForPage } from "@/lib/customer-page";
 import { managesCustomers } from "@/lib/customers";
 import {
@@ -42,8 +42,9 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function CustomerPage({
   params,
+  searchParams,
 }: PageProps<"/[tenant]/customers/[id]">) {
-  const { tenant: slug, id } = await params;
+  const [{ tenant: slug, id }, { merged }] = await Promise.all([params, searchParams]);
   const { membership, read } = await customerForPage(slug, id);
   const [t, locale] = await Promise.all([getTranslations("Customers"), getLocale()]);
   const back = <BackLink href={`/${slug}/customers`} label={t("back")} />;
@@ -72,10 +73,22 @@ export default async function CustomerPage({
     manages ? getMemberNames(tenant.id) : null,
   ]);
   const archived = customer.archived_at !== null;
+  // After a merge the address names the customer who was merged away; what is
+  // said comes from the merge's own audit row, never from the address.
+  const moved = typeof merged === "string" && audit ? ordersMovedFrom(audit, merged) : null;
 
   return (
     <>
       {back}
+      {moved !== null && (
+        <p
+          role="status"
+          data-testid="customer-merged"
+          className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("merge.moved", { count: moved })}
+        </p>
+      )}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight break-words">
@@ -118,7 +131,9 @@ export default async function CustomerPage({
             <p className="text-sm break-words whitespace-pre-line">{customer.notes}</p>
           </OrderCard>
         )}
-        {duplicates && <PossibleDuplicatesCard answer={duplicates} slug={slug} />}
+        {duplicates && (
+          <PossibleDuplicatesCard answer={duplicates} slug={slug} customerId={customer.id} />
+        )}
         <OrderCard title={t("profile.history")}>
           {orders.ok ? (
             <CustomerOrders
