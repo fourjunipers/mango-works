@@ -2,9 +2,9 @@
 title: Sign in to your shop
 summary: Sign in with LINE, Google, an email and password, or a sign-in link sent to your email.
 roles: [owner, manager, staff, mechanic, driver]
-keywords: [sign in, log in, login, password, sign-in link, magic link, forgot password, LINE, Google, เข้าสู่ระบบ, รหัสผ่าน, ล็อกอิน]
+keywords: [sign in, log in, login, password, sign-in link, magic link, forgot password, LINE, Google, not in a shop, เข้าสู่ระบบ, รหัสผ่าน, ล็อกอิน]
 screens: [/login, /]
-updated: 2026-11-26
+updated: 2026-12-23
 ---
 
 # Sign in to your shop
@@ -35,4 +35,4 @@ Everyone in a shop's team: owners, managers, staff, mechanics and drivers.
 - **"We couldn't send the link. Try again in a minute."** Wait a minute and press **Email me a link** again.
 - **"Sign-in didn't finish. Please try again."** The LINE or Google sign-in was interrupted. Start again from the sign-in page.
 - **"That link has expired or was already used. Ask for a new one."** Sign-in links last one hour, work once, and only work in the browser that asked for them (opening the email on another phone or in another browser shows this too). Ask for a new link from the browser you want to use, and open it there.
-- **"You're not in a shop yet"** You signed in, but no shop has added you to its team. Ask the shop owner to add you, then sign in again. Inviting people arrives in a later update; until then, the owner asks Mango Works to add people (see [Change a team member's role](../team/change-a-role.md)). Press **Sign out** on that page to try another account.
+- **"You're not in a shop yet"** ("You're signed in as {email}, but you're not in a shop's team yet. Ask the shop for an invitation link.") Ask an owner or manager of the shop for an invitation link, open it and press **Join** (see [Invite someone to the team](../team/invite-someone.md)). Already in a shop's team? Then you may have signed in another way than before. Press **Sign out** on that page and sign in the way you did before.

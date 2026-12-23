@@ -24,3 +24,18 @@ export function enabledProviders(
   );
   return (["line", "google"] as const).filter((p) => listed.has(p));
 }
+
+/**
+ * What the provider is asked for besides the usual. After "Use another
+ * account" Google shows its list of accounts; without it, it would sign the
+ * same person in again. LINE is asked nothing extra: it has no such list, so
+ * changing between two LINE accounts is done in LINE.
+ */
+export function extraParams(
+  provider: OAuthProvider,
+  chooseAccount: boolean,
+): Record<string, string> | undefined {
+  return chooseAccount && provider === "google"
+    ? { prompt: "select_account" }
+    : undefined;
+}

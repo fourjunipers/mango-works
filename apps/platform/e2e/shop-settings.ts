@@ -76,6 +76,12 @@ export async function ownerClient(
   return { db, tenantId: data.id as string };
 }
 
+/** Whether ownerClient()'s session is still alive: Auth renews no session it has ended. */
+export async function sessionAlive(db: Db): Promise<boolean> {
+  const { data, error } = await db.auth.refreshSession();
+  return !error && !!data.session;
+}
+
 export async function readSettings(
   db: Db,
   tenantId: string,

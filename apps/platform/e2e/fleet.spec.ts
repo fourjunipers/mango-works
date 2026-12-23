@@ -620,6 +620,7 @@ test("a manager adds a product with a kind and a name, buffers in hours, a bike,
     /^Units/,
     "Pricing",
     "Extras",
+    "Service schedule",
     "Moto Mangos",
     "History",
   ]);

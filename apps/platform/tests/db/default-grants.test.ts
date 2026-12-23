@@ -1707,6 +1707,66 @@ describe("fleet care 5a: job costs, renewals and the reminder queue (20270101002
   });
 });
 
+describe("fleet care 5b PR 1: the job functions (20270101002500)", () => {
+  it("who may call each, whose rights it runs with, its search path, lock timeout and plan setting", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'open_job', 'close_job', 'log_job', 'void_job', 'open_jobs'))
+         or (n.nspname = 'platform_private' and p.proname in (
+           'check_job', 'job_cost_refusal', 'local_day_end', 'job_reading',
+           'job_hold_start', 'end_job_hold', 'write_job_parts'))
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.close_job false true false false | true v ${config}`,
+      `platform.log_job false true false false | true v ${config}`,
+      `platform.open_job false true false false | true v ${config}`,
+      // The read: the server may ask too, and a plan is made for every call.
+      `platform.open_jobs false true true false | true s ${config},plan_cache_mode=force_custom_plan`,
+      `platform.void_job false true false false | true v ${config}`,
+      // The seven helpers: nobody but the functions above.
+      `platform_private.check_job false false false false | true i ${config}`,
+      `platform_private.end_job_hold false false false false | true v ${config}`,
+      `platform_private.job_cost_refusal false false false false | true s ${config}`,
+      `platform_private.job_hold_start false false false false | true v ${config}`,
+      `platform_private.job_reading false false false false | true v ${config}`,
+      `platform_private.local_day_end false false false false | true s ${config}`,
+      `platform_private.write_job_parts false false false false | true v ${config}`,
+    ]);
+  });
+});
+
+describe("fleet care 5b PR 2: save_job() (20270101002550)", () => {
+  it("who may call it, whose rights it runs with, its search path and lock timeout", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname = 'save_job';
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.save_job false true false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+});
+
 describe("cash close 1: the tables and cash paid out (20270101001500)", () => {
   it("cash_expenses, cash_closes and cash_close_items: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing", () => {
     expect(
@@ -1853,6 +1913,24 @@ describe("customer profiles: the flag, the four reads, the guard and the helpers
       from pg_class c where c.oid = 'platform.customers'::regclass;
     `);
     expect(rows).toEqual(["true 1 true false false false"]);
+  });
+});
+
+/** Customer profiles, PR 3 (20270101002400): the money of a customer's orders, read at once. */
+describe("customer profiles: the money behind the totals", () => {
+  it("customer_order_money() is granted to nobody, the server included: only customer_view() calls it, after it has checked the caller; it is stable and runs as its owner with the search path pinned", () => {
+    expect(
+      lines(`
+        select has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p
+        where p.oid = 'platform_private.customer_order_money(uuid,uuid)'::regprocedure;
+      `),
+    ).toEqual(['false false false false | true s search_path=""']);
   });
 });
 
