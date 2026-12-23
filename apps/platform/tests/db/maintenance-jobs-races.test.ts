@@ -954,14 +954,9 @@ describe("everything at once", () => {
             p_unit_id: unit,
             p_km: 13_055,
           }),
-        end: () =>
-          who.mechanic.db
-            .from("unit_blocks")
-            .update({
-              period: `[${new Date(Date.now() - 7_200_000).toISOString()},${new Date(Date.now() - 60_000).toISOString()})`,
-            })
-            .eq("id", block)
-            .select("id"),
+        // Never both in one round: marking a vehicle lost and ending its
+        // downtime are two direct updates that can cross each other, with no
+        // job function in it, and this run is about the job functions.
         ...(round % 5 === 0
           ? {
               lost: () =>
@@ -971,7 +966,16 @@ describe("everything at once", () => {
                   .eq("id", unit)
                   .select("id"),
             }
-          : {}),
+          : {
+              end: () =>
+                who.mechanic.db
+                  .from("unit_blocks")
+                  .update({
+                    period: `[${new Date(Date.now() - 7_200_000).toISOString()},${new Date(Date.now() - 60_000).toISOString()})`,
+                  })
+                  .eq("id", block)
+                  .select("id"),
+            }),
       };
       // Another order of sending in every round.
       const names = Object.keys(calls);

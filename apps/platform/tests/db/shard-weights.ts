@@ -89,20 +89,22 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/late-charge-history.test.ts": 1,
   "tests/db/lock-strength.test.ts": 1,
   "tests/db/lock-takers.test.ts": 1,
-  // Fleet care 5b: whole file timed locally beside coupon-booked in one sitting (139.9 s : 97.2 s, 127 tests), scaled to its 96.
-  "tests/db/maintenance-jobs.test.ts": 138,
-  // Fleet care 5b: whole file timed locally beside coupon-booked in one sitting (106.4 s : 97.2 s, 31 tests), scaled to its 96.
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (77.2 s : 96.7 s, 89 tests), scaled to its 96.
+  "tests/db/maintenance-jobs.test.ts": 77,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (106.4 s : 97.2 s, 31 tests), scaled to its 96.
   "tests/db/maintenance-jobs-races.test.ts": 105,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (78.7 s : 96.7 s, 38 tests), scaled to its 96.
+  "tests/db/maintenance-jobs-reading.test.ts": 78,
   "tests/db/new-order-place-shape.test.ts": 3,
   "tests/db/new-order-shown-total.test.ts": 6,
   // Issue 337: timed locally beside coupon-booked in one sitting (315.9 s : 371.6 s, 5 tests), scaled to its 96.
   "tests/db/odometer-races.test.ts": 82,
   // Issue 337: timed locally beside coupon-booked in one sitting (27.1 s : 371.6 s, 40 tests), scaled to its 96.
   "tests/db/odometer.test.ts": 7,
-  // Fleet care 5b: whole file timed locally beside coupon-booked in one sitting (5.9 s : 97.2 s, 19 tests), scaled to its 96.
-  "tests/db/open-jobs.test.ts": 6,
-  // Fleet care 5b: whole file timed locally beside coupon-booked in one sitting (8.1 s : 97.2 s, 3 tests), scaled to its 96.
-  "tests/db/open-jobs-speed.test.ts": 8,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (6.6 s : 96.7 s, 19 tests), scaled to its 96.
+  "tests/db/open-jobs.test.ts": 7,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (9.7 s : 96.7 s, 3 tests), scaled to its 96.
+  "tests/db/open-jobs-speed.test.ts": 10,
   "tests/db/order-changes.test.ts": 111,
   "tests/db/order-core.test.ts": 48,
   // Issue 333: timed locally beside coupon-booked in one sitting (11.8 s : 233.4 s, 13 tests), scaled to its 96.
