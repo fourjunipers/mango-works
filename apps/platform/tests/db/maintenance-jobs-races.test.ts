@@ -589,26 +589,98 @@ describe("the hold's block", () => {
 });
 
 describe("the vehicle's delete", () => {
-  it("close_job() or void_job() first: the delete is unit_busy", async () => {
-    for (const [fn, who] of [
-      ["close", staff()],
-      ["void", owner()],
-    ] as const) {
-      const j = await opened();
-      await noDeadlock(async () => {
-        const job = await held(
-          fn === "close" ? callSql("close_job", closing(j)) : voidSql(j.job),
-          who.id,
-        );
-        const { error } = await owner()
-          .db.from("units")
-          .delete()
-          .eq("id", j.unit);
-        expect(error?.message).toBe("unit_busy");
-        await job.still();
-        await job.release();
-      });
-      expect(jobRow(j.job).status).toBe(fn === "close" ? "done" : "void");
+  /** The delete as its owner sends it: what it answered, and what is left. */
+  const deleteUnit = (unit: string) =>
+    Promise.resolve(
+      owner()
+        .db.from("units")
+        .delete()
+        .eq("id", unit)
+        .select("id")
+        .then(({ data, error }) => ({
+          error: error && { code: error.code, message: error.message },
+          deleted: data?.length ?? 0,
+          left: sqlValue(`
+            select (select count(*) from platform.units where id = '${unit}') || ' vehicle, '
+              || (select count(*) from platform.maintenance_jobs where unit_id = '${unit}') || ' jobs, '
+              || (select count(*) from platform.maintenance_job_tasks where unit_id = '${unit}') || ' tasks, '
+              || (select count(*) from platform.unit_blocks where unit_id = '${unit}') || ' blocks, '
+              || (select count(*) from platform.odometer_readings where unit_id = '${unit}') || ' readings';`),
+        })),
+    );
+  const GONE = {
+    error: null,
+    deleted: 1,
+    left: "0 vehicle, 0 jobs, 0 tasks, 0 blocks, 0 readings",
+  };
+
+  it("void_job() first, the vehicle's lock alone: the delete is unit_busy", async () => {
+    const j = await opened();
+    await noDeadlock(async () => {
+      const job = await held(voidSql(j.job), owner().id);
+      expect((await deleteUnit(j.unit)).error?.message).toBe("unit_busy");
+      await job.still();
+      await job.release();
+    });
+    expect(jobRow(j.job).status).toBe("void");
+  });
+
+  /**
+   * `statement` holds the vehicle's row; the delete is seen waiting for it
+   * while the job is not committed yet; then the job commits.
+   */
+  async function deleteBehind(unit: string, statement: string) {
+    return noDeadlock(async () => {
+      const job = await held(statement, staff().id);
+      let answered = false;
+      const gone = deleteUnit(unit).finally(() => (answered = true));
+      await until(
+        `select 'seen' from pg_stat_activity a where a.wait_event_type = 'Lock'
+           and a.wait_event in ('transactionid', 'tuple')
+           and a.query ilike '%delete from%units%' and a.pid <> pg_backend_pid() limit 1;`,
+      );
+      await job.still();
+      expect(answered).toBe(false);
+      expect(said(await job.release())).toMatchObject({ ok: true });
+      return gone;
+    });
+  }
+
+  it("close_job() first, the vehicle's row in hand: the delete waits, then goes through, and the job goes with the vehicle", async () => {
+    const j = await opened();
+    expect(
+      await deleteBehind(j.unit, callSql("close_job", closing(j))),
+    ).toEqual(GONE);
+    expect(jobRow(j.job)).toBeNull();
+  });
+
+  it("log_job() on a vehicle with an open job and its hold, and open_job() with a hold: the delete waits, then answers what it answers once that is saved", async () => {
+    const log = (unit: string): Job => ({
+      unit_id: unit,
+      notes: "x",
+      odometer_km: 13_050,
+      idempotency_key: key(),
+    });
+    const open = (unit: string): Job => ({
+      unit_id: unit,
+      tasks: [{ task_id: tasks.oil }],
+      hold: true,
+      hold_until: null,
+      idempotency_key: key(),
+    });
+    for (const fn of ["log_job", "open_job"] as const) {
+      const unit = async () =>
+        fn === "log_job" ? (await withHold()).unit : bike(shop, model);
+      const [first, twin] = [await unit(), await unit()];
+      const job = fn === "log_job" ? log : open;
+      const waited = await deleteBehind(first, callSql(fn, job(first)));
+      await ok(
+        (fn === "log_job" ? logJob : openJob)(staff().db, shop.id, job(twin)),
+      );
+      expect(blocksOf(twin)).toHaveLength(1);
+      const later = await deleteUnit(twin);
+      expect([fn, waited]).toEqual([fn, later]);
+      expect([fn, later]).toEqual([fn, GONE]);
     }
   });
 
