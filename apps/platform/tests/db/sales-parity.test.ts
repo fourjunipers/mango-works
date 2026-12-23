@@ -41,8 +41,8 @@ import {
   asServer,
   byHand,
   dated,
+  type MoneyOwed,
   type Move,
-  moneyOwed,
   moves,
   movesCall,
   ownerDoes,
@@ -446,44 +446,58 @@ describe("1. each order, against order_money_core()", () => {
 });
 
 describe("1b. what is owed on each order, against order_money_core()", () => {
-  it("money_owed(): open (but not a draft's), credit and deposit_held, for every order of the run", async () => {
-    const core = json<
-      Record<
-        string,
-        { status: string; open: number; credit: number; held: number }
-      >
-    >(`
-      select jsonb_object_agg(o.id, jsonb_build_object('status', o.status,
-        'open', m.money -> 'open', 'credit', m.money -> 'credit', 'held', m.money -> 'deposit_held'))
-      from platform.orders o
-      cross join lateral (select platform_private.order_money_core(o.tenant_id, o.id) as money) m
-      where o.tenant_id = '${shop.id}';`);
-    const expected = Object.fromEntries(
-      Object.entries(core)
-        .map(([id, m]): [string, number[]] => [
-          id,
-          [m.status === "draft" ? 0 : m.open, m.credit, m.held],
-        ])
-        .filter(([, figures]) => figures.some((n) => n !== 0)),
+  type Row = [due: number, credit: number, held: number];
+  /** Both answers for every order, with its drafts left as they are or booked. */
+  const both = (drafts: "draft" | "booked") => {
+    const line = sqlValue(`
+      begin;
+      set local session_replication_role = replica;
+      update platform.orders set status = '${drafts}'
+        where tenant_id = '${shop.id}' and status = 'draft';
+      set local session_replication_role = origin;
+      select set_config('request.jwt.claims', '{"sub":"${shop.members.owner.id}","role":"authenticated"}', true);
+      select 'got ' || (jsonb_build_object(
+        'owed', platform.money_owed('${shop.id}', '{"page_size":1000}'),
+        'core', (
+          select jsonb_object_agg(o.id, jsonb_build_array(
+            case when o.status = 'draft' then 0 else (m.money ->> 'open')::bigint end,
+            m.money -> 'credit', m.money -> 'deposit_held'))
+          from platform.orders o
+          cross join lateral (
+            select platform_private.order_money_core(o.tenant_id, o.id) as money) m
+          where o.tenant_id = '${shop.id}')))::text;
+      rollback;`)
+      .split("\n")
+      .find((l) => l.startsWith("got "))!;
+    const { owed, core } = JSON.parse(line.slice(4)) as {
+      owed: MoneyOwed;
+      core: Record<string, Row>;
+    };
+    expect(owed.ok).toBe(true);
+    expect(Object.keys(core)).toHaveLength(ORDERS + 1);
+    const theirs = Object.fromEntries(
+      Object.entries(core).filter(([, row]) => row.some((n) => n !== 0)),
     );
-    const owed = await moneyOwed(shop, { page_size: 1000 });
-    expect(
-      Object.fromEntries(
-        owed.rows.map((r) => [
-          r.order_id,
-          [r.due_now + r.due_later, r.credit, r.deposits_held],
-        ]),
-      ),
-    ).toEqual(expected);
-    // Every kind of answer is in the run.
-    for (const at of [0, 1, 2])
-      expect(
-        Object.values(expected).filter((f) => f[at] > 0).length,
-      ).toBeGreaterThan(1);
-    expect(
-      Object.values(core).filter((m) => m.status === "draft" && m.open > 0)
-        .length,
-    ).toBeGreaterThan(0);
+    const mine = Object.fromEntries(
+      owed.rows.map((r) => [
+        r.order_id,
+        [r.due_now + r.due_later, r.credit, r.deposits_held],
+      ]),
+    );
+    return { mine, theirs, rows: Object.values(theirs) };
+  };
+
+  it("money_owed() is open (never a draft's), credit and deposit_held, for every order of the run", () => {
+    const { mine, theirs, rows } = both("draft");
+    expect(mine).toEqual(theirs);
+    for (const at of [1, 2])
+      expect(rows.filter((r) => r[at] > 0).length).toBeGreaterThan(5);
+  });
+
+  it("and with the run's drafts booked, what is open on them is owed", () => {
+    const { mine, theirs, rows } = both("booked");
+    expect(mine).toEqual(theirs);
+    expect(rows.filter((r) => r[0] > 0).length).toBeGreaterThan(1);
   });
 });
 

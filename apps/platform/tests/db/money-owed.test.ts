@@ -236,10 +236,6 @@ describe("which orders", () => {
         made[status] = order;
         await addCharge(place, order, { total: satang(800) });
         await addCharge(place, order, { total: satang(50), due_at: JAN });
-        await addCharge(place, order, {
-          kind: "difference",
-          total: -satang(20),
-        });
         await asServer.deposit(
           place,
           order,
@@ -247,6 +243,10 @@ describe("which orders", () => {
           satang(3000),
           noon("2026-05-05"),
         );
+        // By hand: the ledger would place it on the open charge.
+        byHand(`
+          insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+          values ('${place.id}', '${order}', 'payment', 'cash', 2000, 'THB', 'system', now());`);
         setStatus(order, status);
       }
       const owed = await moneyOwed(place);
