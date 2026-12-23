@@ -217,14 +217,19 @@ as $function$
         (select d.id from platform.locations d
          where d.tenant_id = p_tenant_id and d.is_default limit 1))
   ),
-  days as (
+  -- The rows asked for and no other. Materialized, and the days and the
+  -- place are judged here and not later: a row that no rule names, on
+  -- another day or at another place, then never reaches sales_unknown(),
+  -- whatever plan Postgres picks.
+  days as materialized (
     -- cash_business_date()'s one expression, written here and not called: a
     -- function with settings of its own is called once per row, and with it a
     -- year's summary missed its 500 ms. sales-parity.test.ts compares the two.
     select m.*, w.location_id, (m.received_at at time zone w.timezone)::date as day
     from ledger m
     join places w on w.order_id = m.order_id
-    where p_location_id is null or w.location_id = p_location_id
+    where (p_location_id is null or w.location_id = p_location_id)
+      and (m.received_at at time zone w.timezone)::date between p_from and p_to
   ),
   named as (
     select d.*,
@@ -278,7 +283,6 @@ as $function$
     left join platform.payments drawn
       on drawn.tenant_id = p_tenant_id
       and drawn.id = case when d.kind = 'payment' then about.deposit_source_id end
-    where d.day between p_from and p_to
   )
   select n.id, n.order_id, n.day, n.location_id, n.received_at, n.created_at, n.line, n.method,
     n.amount * r.sales, n.amount * r.deposits, n.amount * r.credit_kept,
