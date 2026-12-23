@@ -37,7 +37,7 @@ export function filesConfig(env: Env = process.env): FilesConfig | null {
   if (!/^[0-9a-f]{64}$/.test(dbSecret)) return null;
   let siteUrl: string;
   try {
-    siteUrl = siteAddress({ MW_SITE_URL: env.MW_SITE_URL } as NodeJS.ProcessEnv);
+    siteUrl = siteAddress({ MW_SITE_URL: env.MW_SITE_URL } as unknown as NodeJS.ProcessEnv);
   } catch {
     return null;
   }

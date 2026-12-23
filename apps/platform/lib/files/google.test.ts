@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { drive } from "./drive";
 import { accessToken, authorizationUrl, exchangeCode, SCOPES } from "./google";
-import { challengeOf, codeFor, createPretendDrive, newVerifier, person, testConfig } from "./test-kit";
+import { codeFor, createPretendDrive, newVerifier, person, testConfig } from "@/tests/files-test-kit";
 
 const config = testConfig();
 

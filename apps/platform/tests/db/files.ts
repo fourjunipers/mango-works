@@ -6,7 +6,7 @@
  * THE SECRET. The server-only functions and the three that want a person and
  * the secret compare the SHA-256 of what they are given with
  * platform_private.server_secrets. A test file puts its own random secret in
- * slot 2 (useFilesSecret()), so it never meets the value of a real site, and
+ * slot 2 (withFilesSecret()), so it never meets the value of a real site, and
  * takes it out again.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -32,7 +32,7 @@ export function dropSecret(slot: 1 | 2 = 2) {
 }
 
 /** Puts SECRET in slot 2 for the file, and takes it out at the end. */
-export function useFilesSecret() {
+export function withFilesSecret() {
   beforeAll(() => putSecret(SECRET));
   afterAll(() => dropSecret());
 }

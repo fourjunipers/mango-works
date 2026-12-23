@@ -33,7 +33,8 @@ describe("filesConfig()", () => {
   it.each(["FILES_GOOGLE_CLIENT_ID", "FILES_GOOGLE_CLIENT_SECRET", "FILES_KEYS", "FILES_DB_SECRET", "MW_SITE_URL"] as const)(
     "without %s, or with it empty: null",
     (name) => {
-      const { [name]: _gone, ...rest } = full();
+      const rest: Record<string, string> = { ...full() };
+      delete rest[name];
       expect(filesConfig(rest)).toBeNull();
       expect(filesConfig({ ...rest, [name]: "" })).toBeNull();
       expect(filesConfig({ ...rest, [name]: "   " })).toBeNull();

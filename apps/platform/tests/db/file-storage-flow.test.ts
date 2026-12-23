@@ -19,10 +19,10 @@ import {
 import { tokenBinding, unseal } from "@/lib/files/crypto";
 import { SCOPES } from "@/lib/files/google";
 import { runDriveChecks } from "@/lib/files/work";
-import { SECRET, connectionOf, insertFile, newSecret, statesOf, useFilesSecret } from "./files";
+import { SECRET, connectionOf, insertFile, newSecret, statesOf, withFilesSecret } from "./files";
 import { anonClient, createTenant, deleteTenant, sqlValue, type TestTenant, type TestUser } from "./helpers";
 
-useFilesSecret();
+withFilesSecret();
 
 const config: FilesConfig = filesConfig({
   FILES_GOOGLE_CLIENT_ID: "client-id.apps.example.test",

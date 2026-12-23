@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { parseKeys, seal, tokenBinding, unseal } from "./crypto";
 import { checkConnection, FOLDER_KINDS, type DueConnection } from "./drive-check";
 import { exchangeCode } from "./google";
-import { codeFor, createPretendDrive, newVerifier, person, testConfig } from "./test-kit";
+import { codeFor, createPretendDrive, newVerifier, person, testConfig } from "@/tests/files-test-kit";
 
 const config = testConfig();
 

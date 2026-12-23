@@ -43,14 +43,14 @@ import {
   sha256,
   startConnection,
   statesOf,
-  useFilesSecret,
+  withFilesSecret,
 } from "./files";
 
 let a: TestTenant;
 let b: TestTenant;
 let stranger: TestUser;
 
-useFilesSecret();
+withFilesSecret();
 
 beforeAll(async () => {
   [a, b, stranger] = await Promise.all([

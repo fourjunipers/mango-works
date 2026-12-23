@@ -4,7 +4,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createPretendDrive, pretendCode } from "@mango/db/testing/pretend-drive";
-import { filesConfig, type FilesConfig } from "./config";
+import { filesConfig, type FilesConfig } from "@/lib/files/config";
 
 export const testConfig = (more: Record<string, string> = {}): FilesConfig =>
   filesConfig({
