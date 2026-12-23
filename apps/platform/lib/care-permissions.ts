@@ -42,3 +42,17 @@ export function careRoles(action: CareAction): readonly Role[] {
 export function canCare(role: Role, action: CareAction): boolean {
   return allowed[action].includes(role);
 }
+
+/** The shop's two settings about what jobs cost. */
+export type JobCostSettings = { track: boolean; staff: boolean };
+
+/**
+ * Whether this role sees and enters what a job cost, as the database's
+ * job_cost_tenant_ids() has it: nobody while the shop doesn't track costs.
+ */
+export function mayJobCost(role: Role, settings: JobCostSettings): boolean {
+  return (
+    settings.track &&
+    (canCare(role, "cost") || (role === "staff" && settings.staff))
+  );
+}
