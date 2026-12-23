@@ -2412,6 +2412,26 @@ describe("the same call twice", () => {
     ]);
   });
 
+  it("the hold it answers is the job's as it is now: none once its block is on another vehicle (point 4)", async () => {
+    const open = {
+      unit_id: await newBike(),
+      tasks: oil(),
+      hold: true,
+      hold_until: null,
+      idempotency_key: key(),
+    };
+    const first = await ok(openJob(db("staff"), shop.id, open));
+    const elsewhere = await newBike();
+    asOwner(
+      `update platform.unit_blocks set unit_id = '${elsewhere}' where id = '${(first.hold as { block_id: string }).block_id}';`,
+    );
+    expect(await ok(openJob(db("staff"), shop.id, open))).toEqual({
+      ...first,
+      repeat: true,
+      hold: null,
+    });
+  });
+
   it("U (fault 5): the answer given is part of the call: the same key with another answer is key_reused", async () => {
     const unit = await newBike();
     setLog(shop.id, unit, [

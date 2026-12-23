@@ -454,6 +454,26 @@ describe("close_job() and log_job() against the vehicle's row", () => {
     },
   );
 
+  it.each(["lost", "sold"])(
+    "log_job() first while a change to %s holds the vehicle's row: try_again, never a circle; the change goes on",
+    async (status) => {
+      const unit = await bike(shop, model);
+      const [log, change] = await queued(
+        unit,
+        () =>
+          logJob(staff().db, shop.id, {
+            unit_id: unit,
+            notes: "x",
+            odometer_km: 13_050,
+          }),
+        () => setStatus(unit, status),
+      );
+      await no(Promise.resolve(log), "try_again");
+      expect(change.error).toBeNull();
+      expect(logOf(unit)).toHaveLength(1);
+    },
+  );
+
   it("a typed reading holds the row: log_job() is try_again at once, and nothing is written", async () => {
     const unit = await bike(shop, model);
     await noDeadlock(async () => {
@@ -817,7 +837,8 @@ describe("a cost and the shop's currency", () => {
   it("the currency changes while the cost is on its way: try_again, never an amount in another currency; the other way round the change is refused", async () => {
     const small = await createTenant("job-race-currency", BANGKOK_SHOP);
     try {
-      const unit = await bike(small, await addModel(small));
+      const model2 = await addModel(small);
+      const unit = await bike(small, model2);
       const who = small.members.mechanic.db;
       const job = {
         unit_id: unit,
@@ -825,15 +846,36 @@ describe("a cost and the shop's currency", () => {
         odometer_km: 13_050,
         parts_cost: 45_000,
       };
-      await noDeadlock(async () => {
-        const change = await held(
-          `update platform.tenants set currency = 'VND' where id = '${small.id}';`,
-        );
-        const log = logJob(who, small.id, job);
-        await seenWaitingForLock("log_job");
-        await change.release();
-        await no(log, "try_again");
-      });
+      const second = await bike(small, model2);
+      const open = await ok(
+        openJob(who, small.id, { unit_id: second, notes: "x" }),
+      );
+      const { odometer_km, ...opening } = job;
+      const calls = {
+        open_job: () => openJob(who, small.id, opening),
+        close_job: () =>
+          closeJob(who, small.id, {
+            id: open.job_id,
+            expected_updated_at: open.updated_at,
+            odometer_km,
+            parts_cost: 45_000,
+          }),
+        log_job: () => logJob(who, small.id, job),
+      };
+      let currency = "THB";
+      for (const [fn, call] of Object.entries(calls)) {
+        currency = currency === "THB" ? "VND" : "THB";
+        await noDeadlock(async () => {
+          const change = await held(
+            `update platform.tenants set currency = '${currency}' where id = '${small.id}';`,
+          );
+          const saving = call();
+          await seenWaitingForLock(fn);
+          await change.release();
+          await no(saving, "try_again");
+        });
+      }
+      expect(jobRow(open.job_id).status).toBe("open");
       expect(logOf(unit)).toHaveLength(1);
       const made = await ok(logJob(who, small.id, job));
       expect(costOf(made.job_id)).toMatchObject({ currency: "VND" });
