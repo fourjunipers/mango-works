@@ -1,0 +1,274 @@
+/**
+ * What a paper holds: the one place where the database ("MW Papers", parts
+ * 1.2 and 1.3) and the PDF (part 1.1) meet. The database writes a `Paper`
+ * once, when the paper is issued; drawPaper() (draw.ts) draws it, today and
+ * in five years, from nothing else. So everything that is printed is here
+ * and nothing is looked up while drawing: no product, no price, no shop
+ * setting, no language table of Node's.
+ *
+ * Rules for whoever writes one:
+ *  - Keys are snake_case, as in the outbox's payloads, because SQL builds it.
+ *  - **Money is a whole number of the currency's smallest unit** (satang;
+ *    yen as they are), never negative: the kind of paper says which way the
+ *    money went. A safe integer, so it is the same number in jsonb and here.
+ *  - **Dates and times are the local ones of the order's place**, as text
+ *    with no zone ("2026-12-24", "2026-12-24T10:00"): worked out when the
+ *    paper is issued, so a later change of the place's time zone, or of the
+ *    zone tables, can't move them.
+ *  - **Personal details are fields of their own** (`buyer.*`,
+ *    `reason_typed`), never part of a sentence or of a line's title, so that
+ *    "Delete customer" can set each to null and the paper still draws.
+ *  - A field that doesn't apply is null, never left out. parsePaper()
+ *    (check.ts) refuses a paper with a field missing, one too many, or with
+ *    figures that don't add up: better no PDF than a wrong tax paper.
+ *
+ * A new field: bump `template_version`, never change what version 1 reads.
+ */
+
+/** The kinds, and the letters of their numbers (the plan's section 5). */
+export const paperKinds = [
+  "tax_invoice", // TI  tax invoice / receipt, one paper
+  "receipt", // RC  no VAT in it
+  "credit_note", // CN  money given back on a tax invoice
+  "refund_receipt", // RF  money given back on a receipt
+  "deposit_slip", // DP  a deposit taken; not a sale
+  "deposit_return_slip", // DR  a deposit given back
+  "invoice", // INV a bill for what is still owed; not a tax paper
+  "agreement", //     the rental agreement; no number series
+  "order_summary", //     the invoice's layout, unnumbered, "not a receipt"
+] as const;
+export type PaperKind = (typeof paperKinds)[number];
+
+/** Whole smallest units: 150000 is ฿1,500.00; 3300 is ¥3,300. */
+export type Minor = number;
+/** "2026-12-24", at the order's place. */
+export type LocalDate = string;
+/** "2026-12-24T10:00", at the order's place, 24 hours, no zone. */
+export type LocalTime = string;
+/** 700 is 7%. 0 is "0%". null is "no VAT" (not taxable). */
+export type RateBp = number | null;
+
+export type Paper = {
+  // Columns of `documents` -------------------------------------------------------------
+  kind: PaperKind;
+  /** Which template draws it (templates/index.ts). Old ones stay. */
+  template_version: number;
+  /** "TI-2026-00042". null for an agreement and an order summary. */
+  number: string | null;
+  /** The paper's date: the day the money was received or given back. */
+  date: LocalDate;
+  /** ISO 4217. */
+  currency: string;
+  /** The currency's decimals when the paper was issued: 2 THB, 0 JPY. */
+  currency_exponent: number;
+  /**
+   * What the paper is for. The payment's `amount`, to the unit. An invoice:
+   * what is still owed. An agreement: the order's price. An order summary:
+   * the order's total.
+   */
+  total: Minor;
+  status: "issued" | "canceled";
+  /** The number of the canceled paper this one stands in for. */
+  replaces: string | null;
+
+  // The frozen content (`documents.content`) ------------------------------------------
+  content: PaperContent;
+};
+
+export type PaperContent = {
+  /**
+   * "th" prints Thai labels with English beside them, "en" English only.
+   * Not the language of what people typed, which is printed as it is.
+   */
+  language: "th" | "en";
+  seller: Seller;
+  buyer: Buyer;
+  order: {
+    /** The order's own number, shown as "#1042". */
+    number: number;
+    /** The place the rental starts at, as named that day. */
+    place: string | null;
+  };
+  /**
+   * What the money was for. **Their `amount`s add up to the paper's
+   * `total`** (for an invoice or order summary: to `bill.order_total`).
+   * Empty for an agreement, which has `agreement.vehicles`.
+   */
+  lines: PaperLine[];
+  /**
+   * The payment's stored `rate_groups`, unchanged, "no VAT" last. Their
+   * `gross` add up to `total` (invoice, order summary: `bill.order_total`).
+   * Empty for deposit slips and agreements.
+   */
+  rate_groups: RateGroup[];
+  /** Whether the shop's prices include VAT: how `list_price` is worded. */
+  prices_include_vat: boolean;
+  /** How the money moved. null for agreement, invoice, order summary. */
+  payment: PaymentDetails | null;
+  /** Credit note and refund receipt: the paper it corrects. Else null. */
+  corrects: Corrects | null;
+  /** Why it was made: words of ours, printed in the paper's language. */
+  reason: PaperReason | null;
+  /** Why, as somebody typed it. **Personal: may be erased.** */
+  reason_typed: string | null;
+  /** Deposit return slip: the number of the deposit's own slip. */
+  deposit_slip_number: string | null;
+  /** Deposit slips: what the shop still holds after this paper. */
+  deposit_held_after: Minor | null;
+  /** Invoice and order summary. Else null. */
+  bill: Bill | null;
+  /** The rental agreement. Else null. */
+  agreement: Agreement | null;
+};
+
+export type Seller = {
+  legal_name: string;
+  /** The shop's everyday name, when it differs from the legal one. */
+  trade_name: string | null;
+  /** Lines are split at "\n". */
+  address: string;
+  tax_id: string | null;
+  /** Thai law asks for it on a tax invoice: head office, or which branch. */
+  branch: Branch | null;
+  phone: string | null;
+  email: string | null;
+  /** The shop's own last line on every paper. */
+  footer: string | null;
+};
+
+export type Branch =
+  | { type: "head_office" }
+  /** The five digits the shop is registered with, "00001". */
+  | { type: "branch"; number: string };
+
+export type Buyer = {
+  /**
+   * `order_buyers`, else the customer's name. null: "Walk-in customer", in
+   * the paper's language. Never erased from a paper that is kept.
+   */
+  name: string | null;
+  /** Personal: may be erased. */
+  address: string | null;
+  /** Personal: may be erased. */
+  tax_id: string | null;
+  branch: Branch | null;
+  /** Agreement only; null on every other paper. Kept after a delete. */
+  nationality: string | null;
+  /**
+   * Agreement only: the passport number as file storage encrypts it, never
+   * in clear. The PDF route decrypts it and hands it to drawPaper() as
+   * `passportNumber`; this field is never printed and its presence alone
+   * prints nothing. Personal: may be erased.
+   */
+  passport_encrypted: string | null;
+};
+
+export type PaperLine = {
+  /**
+   * charge    a charge of the order, with the part of the money it got
+   * advance   money on no charge: "Paid in advance"
+   * returned  a refund's money that no charge gave back: "Money returned"
+   * deposit   a deposit slip's one line
+   */
+  kind: "charge" | "advance" | "returned" | "deposit";
+  /** charge: what sort, for our own words before the title. Else null. */
+  charge:
+    | "rental"
+    | "extension"
+    | "item"
+    | "damage"
+    | "lost_item"
+    | "fuel"
+    | "cleaning"
+    | "other"
+    | null;
+  /** charge: the product's name or the charge's text, that day. Else null. */
+  title: string | null;
+  plate: string | null;
+  starts: LocalTime | null;
+  ends: LocalTime | null;
+  /** null: not counted (a part payment of several things). */
+  quantity: number | null;
+  /** The whole line's price before any discount. Shown under the title. */
+  list_price: Minor | null;
+  /** What was taken off, above 0. Shown under the title. */
+  discount: Minor | null;
+  /** What this paper's money put on the line, **VAT included**. */
+  amount: Minor;
+  /** The rates in it. Two for a charge that is taxed in part. */
+  rates: RateBp[];
+};
+
+export type RateGroup = {
+  rate_bp: RateBp;
+  gross: Minor;
+  net: Minor;
+  vat: Minor;
+};
+
+export type PaymentDetails = {
+  method: "cash" | "transfer" | "card" | "promptpay" | "deposit" | "other";
+  /** When it was received or given back. */
+  at: LocalTime;
+};
+
+export type Corrects = {
+  /** The number of the tax invoice or receipt the money was paid on. */
+  number: string;
+  date: LocalDate;
+  /**
+   * Credit note only (null on a refund receipt), all before VAT: what the
+   * invoice was worth, what is right, and the difference. A second note
+   * starts from what the first one left (the plan's section 3).
+   */
+  figures: { original: Minor; right: Minor; difference: Minor } | null;
+  /** Numbers of earlier notes on the same paper, oldest first. */
+  earlier: string[];
+};
+
+export type PaperReason =
+  | "shorter_rental"
+  | "price_changed"
+  | "booking_canceled"
+  | "item_removed"
+  | "other";
+
+export type Bill = {
+  order_total: Minor;
+  paid: Minor;
+  /** order_total − paid; the `total` of an invoice. */
+  due: Minor;
+  /** Papers already issued for the order, in the order they were made. */
+  papers: { number: string; date: LocalDate; total: Minor }[];
+};
+
+export type Agreement = {
+  vehicles: AgreementVehicle[];
+  /** Deposit to be held, or held already. */
+  deposit: Minor;
+  /**
+   * The shop's own words, in the version it had that day. Thai text gets
+   * its break points when issued: withBreakPoints() (thai.ts) puts a
+   * zero-width space (U+200B) between words, which is never printed.
+   * Blank lines part paragraphs. **Never a personal detail in here.**
+   */
+  terms: string;
+  /** The version of the shop's words. */
+  terms_version: number;
+};
+
+export type AgreementVehicle = {
+  name: string;
+  plate: string | null;
+  frame_number: string | null;
+  starts: LocalTime;
+  ends: LocalTime;
+  pickup_place: string | null;
+  return_place: string | null;
+  /** As recorded at pickup; null prints a line to fill in by hand. */
+  odometer: { value: number; unit: "km" | "mi" } | null;
+  /** Eighths of a tank, 0 to 8. */
+  fuel_eighths: number | null;
+  /** Known damage, one entry each. */
+  damage: string[];
+};
