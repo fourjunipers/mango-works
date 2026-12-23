@@ -7,8 +7,10 @@ import { TriangleAlert } from "lucide-react";
 import { setCustomerFlag } from "@/app/[tenant]/customers/actions";
 import { describedBy, Field, inputClass } from "@/components/form";
 import { OrderSheet } from "@/components/order/sheet";
+import { usePersonName } from "@/components/person-name";
 import { Button } from "@/components/ui/button";
 import type { CustomerFlag, CustomerRefusal } from "@/lib/customers";
+import { personIn } from "@/lib/member-name";
 import { answered } from "@/lib/no-answer";
 import { formatInstant } from "@/lib/shop-time";
 import { cn } from "@/lib/utils";
@@ -20,6 +22,8 @@ const lost: CustomerRefusal = { ok: false, reason: "no_answer" };
 export function FlagNotice({ flag, timeZone }: { flag: CustomerFlag; timeZone: string }) {
   const t = useTranslations("Customers");
   const locale = useLocale();
+  // Only a person sets it: one without a name reads "No name yet".
+  const name = usePersonName()(personIn(flag.by, true)) ?? "";
   if (!flag.do_not_rent) return null;
   const when = flag.at ? formatInstant(new Date(flag.at), timeZone, locale) : "";
   return (
@@ -35,7 +39,7 @@ export function FlagNotice({ flag, timeZone }: { flag: CustomerFlag; timeZone: s
       </p>
       <p className="mt-1 break-words whitespace-pre-line">{flag.reason}</p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {flag.by ? t("flag.setBy", { name: flag.by, when }) : t("flag.setAt", { when })}
+        {t("flag.setBy", { name, when })}
       </p>
       <p className="mt-1 text-xs text-muted-foreground">{t("flag.explain")}</p>
     </div>

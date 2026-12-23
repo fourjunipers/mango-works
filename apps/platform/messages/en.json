@@ -3014,7 +3014,6 @@
       "explain": "A warning only: the customer can still be put on an order.",
       "reason": "Reason",
       "setBy": "Set by {name}, {when}",
-      "setAt": "Set {when}",
       "set": "Set Do not rent",
       "change": "Change reason",
       "clear": "Clear Do not rent",
