@@ -14,7 +14,8 @@ import {
   HistoryCard,
   type HistoryEntry,
 } from "@/components/order/history-card";
-import { HandoverBlock } from "@/components/order/handover-block";
+import { CorrectReadingDialog } from "@/components/order/correct-reading";
+import { HandoverBlock, type Correcting } from "@/components/order/handover-block";
 import { useHandoverChecks } from "@/components/order/handover-check-fields";
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
@@ -53,6 +54,7 @@ import {
   archiveOrder,
   cancelOrder,
   confirmOrder,
+  correctReading,
   otherOrders,
   pickUp,
   recordDeposit,
@@ -66,7 +68,7 @@ import {
   writeOffCredit,
 } from "./actions";
 import { cancelRental } from "./change-actions";
-import { handoverSetup } from "./handover-actions";
+import { correctSetup, handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
   action?: RefusalContext["action"];
@@ -80,7 +82,10 @@ type Failed = Extract<ActionResult, { ok: false }> & {
 };
 
 /** Where a pickup's refusal goes (lib/pickup-refusal.ts). */
-type Kept = (refusal: RefusalAnswer) => ReturnType<typeof pickupRefused>;
+type Kept = (
+  refusal: RefusalAnswer,
+) => Pick<ReturnType<typeof pickupRefused>, "stays"> &
+  Partial<ReturnType<typeof pickupRefused>>;
 
 type Dialog =
   | { kind: "pick_up"; rentalId: string | null }
@@ -90,11 +95,12 @@ type Dialog =
   | { kind: "deposit_in"; rentalId: string }
   | { kind: "deposit_settle"; rentalId: string }
   | { kind: "revert" }
+  | ({ kind: "correct" } & { record: Correcting })
   | { kind: "confirm"; step: "archive" | "unarchive" | "unreserve" | "restore" };
 
 /** The action a dialog sends, for a late refusal: the same one sent again takes it away. */
 const sends = (d: Dialog | ChangeOpen) =>
-  [d.kind, "step" in d && d.step, d.kind !== "deposit_in" && "rentalId" in d && d.rentalId]
+  [d.kind, "step" in d && d.step, "record" in d && d.record.inspectionId, d.kind !== "deposit_in" && "rentalId" in d && d.rentalId]
     .filter(Boolean)
     .join(":");
 
@@ -123,6 +129,7 @@ export function OrderPageClient({
   customerProfile,
   renewals,
   handovers,
+  mayCorrect,
   history,
   nowIso,
   depositSources,
@@ -137,6 +144,8 @@ export function OrderPageClient({
   renewals: Renewal[];
   /** The Check-out / Check-in block's lines, of every rental. */
   handovers: HandoverLine[];
+  /** An owner or a manager: "Correct reading" under each record. */
+  mayCorrect: boolean;
   history: HistoryEntry[];
   nowIso: string;
   depositSources: DepositSource[];
@@ -257,6 +266,12 @@ export function OrderPageClient({
             lines={handovers.filter((l) => l.rentalId === rental.id)}
             currency={order.currency}
             timeZone={order.timeZone}
+            onCorrect={
+              // A canceled or an archived order is left as it is, as the database has it.
+              mayCorrect && read.order.status === "booked"
+                ? (record) => setDialog({ kind: "correct", record })
+                : undefined
+            }
           />
         )}
         asideEnd={
@@ -370,6 +385,24 @@ export function OrderPageClient({
             undefined,
             kept,
           )
+        }
+      />
+      <CorrectReadingDialog
+        open={dialog?.kind === "correct" ? dialog.record : null}
+        at={
+          dialog?.kind === "correct"
+            ? (handovers
+                .flatMap((l) => [l.out, l.in])
+                .find((r) => r?.id === dialog.record.inspectionId)?.at ?? null)
+            : null
+        }
+        currency={order.currency}
+        timeZone={order.timeZone}
+        pending={pending}
+        load={(inspectionId) => correctSetup(base, inspectionId)}
+        onClose={() => setDialog(null)}
+        onConfirm={(inspectionId, check, kept) =>
+          send(() => correctReading(base, inspectionId, check), undefined, undefined, kept)
         }
       />
       <MoneyDialog

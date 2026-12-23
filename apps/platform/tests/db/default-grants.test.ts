@@ -2088,6 +2088,30 @@ describe("check-out 1: the hand-over records (20270101001800)", () => {
       `platform_private.write_checks false false false false | true v ${config}`,
     ]);
   });
+
+  it("check-out PR 3: Swap and Return early keep their callers, Correct reading is a member's, lower_reading() is nobody's", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'correct_check', 'return_early', 'swap_rental_unit'))
+         or (n.nspname = 'platform_private' and p.proname = 'lower_reading')
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      `platform.correct_check false true false false | true v ${config}`,
+      `platform.return_early false ${priceWriterMember} true false | true v ${config}`,
+      `platform.swap_rental_unit false ${priceWriterMember} true false | true v ${config}`,
+      `platform_private.lower_reading false false false false | true s ${config}`,
+    ]);
+  });
 });
 
 describe("team invites 1: the table and its functions", () => {

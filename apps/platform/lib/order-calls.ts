@@ -39,6 +39,7 @@ export type OrderFunction =
   | "revert_pickup"
   | "return_rental"
   | "revert_return"
+  | "correct_check"
   | "archive_order"
   | "unarchive_order"
   | "save_order"

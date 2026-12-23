@@ -1142,6 +1142,8 @@ describe("the hold: making one", () => {
     runOut(o.orderId);
     const later = await no(hold(unit, null), "unit_taken");
     expect(later.conflict).toMatchObject({ kind: "hold", expired: true });
+    // The every-minute job clears it otherwise, under a later unchanged().
+    sqlValue(`select platform_private.release_expired_holds(now(), '${shop.id}');`);
   });
 
   it("downtime and a transfer by hand, and another job's hold, each by its kind; a block running now leaves nothing free", async () => {

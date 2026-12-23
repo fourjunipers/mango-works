@@ -33,6 +33,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/charge-writers.test.ts": 9,
   "tests/db/checkout-races.test.ts": 134,
   "tests/db/checkout-records.test.ts": 40,
+  // Check-out PR 3: timed locally beside checkout-records in one sitting (46.4 s : 54.0 s, 20 tests), scaled to its 27.
+  "tests/db/checkout-swap-early-money.test.ts": 23,
+  // Check-out PR 3: timed locally beside checkout-records in one sitting (68.1 s : 54.0 s, 26 tests), scaled to its 27.
+  "tests/db/checkout-swap-early-races.test.ts": 34,
+  // Check-out PR 3: timed locally beside checkout-records in one sitting (62.4 s : 54.0 s, 28 tests), scaled to its 27.
+  "tests/db/checkout-swap-early.test.ts": 31,
   "tests/db/clock-change-days.test.ts": 6,
   "tests/db/clock-confirm.test.ts": 28,
   "tests/db/coupon-278.test.ts": 23,
