@@ -40,7 +40,7 @@ If the price shown is more than 30 minutes old when you press **Return**, it is 
 
 ## Common problems
 
-A refusal shows inside the dialog.
+A refusal shows inside the dialog. If you closed the dialog while it was working, it shows at the top of the order page instead.
 
 - **"A return dated before now needs the permission to edit return times. Return it now, or ask a manager."**
 - **"Say why the return is dated before now."**
