@@ -513,6 +513,16 @@ describe("what a job names must be there", () => {
         "not_a_vehicle",
         "22023",
       );
+      // Asked before anything about the job itself.
+      await refused(
+        logJob(db("owner"), shop.id, {
+          unit_id: unitIds[0],
+          tasks: [],
+          odometer_km: 5,
+        }),
+        "not_a_vehicle",
+        "22023",
+      );
     });
   });
 
@@ -2094,6 +2104,34 @@ describe("the reading: the plan's longer examples", () => {
     });
   const d20 = () => on(midday, -2, "10:00");
 
+  it("two readings at one instant: the one written last is the one before the job, and the vehicle's latest", async () => {
+    const [before, latest] = [await newBike(), await newBike()];
+    setLog(shop.id, before, [
+      { km: 13_000, at: d20(midday) },
+      { km: 13_050, at: d20(midday) },
+      { km: 13_120, at: ago("1 hour") },
+    ]);
+    const yesterday = {
+      tasks: oil(),
+      odometer_km: 13_020,
+      done_on: dayAt(midday, -1),
+    };
+    expect(
+      await no(
+        logJob(db("staff"), shop.id, { unit_id: before, ...yesterday }),
+        "lower_reading",
+      ),
+    ).toMatchObject({ answers: ["log_only"], earlier: { km: 13_050 } });
+    // The voided one was written first: it is not the latest, so it is skipped.
+    setLog(shop.id, latest, [
+      { km: 13_000, at: d20(midday) },
+      { km: 13_500, at: endOf(midday, -1), job: voidedJob(shop, latest) },
+      { km: 13_050, at: endOf(midday, -1) },
+    ]);
+    await ok(logJob(db("staff"), shop.id, { unit_id: latest, ...yesterday }));
+    expect(kmOf(latest)).toBe(13_050);
+  });
+
   it("Q (fault 1): a vehicle added without its km: an old job is above_odometer until today's reading is saved, then it asks and saves", async () => {
     const unit = await newBike(0);
     setLog(shop.id, unit, [{ km: 0, at: d20() }]);
@@ -2341,10 +2379,16 @@ describe("the day at the vehicle's place", () => {
     expect(end("2026-11-01", "America/New_York")).toBe(
       "2026-11-02T04:59:59.999999Z",
     );
-    // At 1:00 on 1 November Havana goes back to 0:00: the day before ends at
-    // the FIRST midnight, 04:00 UTC.
-    expect(end("2026-10-31", "America/Havana")).toBe(
-      "2026-11-01T03:59:59.999999Z",
+    // At 1:00 on 2 November 2025 Havana went back to 0:00: the day before
+    // ended at the FIRST midnight, 04:00 UTC. (A past year on purpose: the
+    // zone data of 2026 has no such change there.)
+    expect(end("2025-11-01", "America/Havana")).toBe(
+      "2025-11-02T03:59:59.999999Z",
+    );
+    // Nuuk's day before its change in March has no 23:59:59: the midnight
+    // itself is the earlier of the two there.
+    expect(end("2026-03-28", "America/Nuuk")).toBe(
+      "2026-03-29T00:59:59.999999Z",
     );
     // At 0:00 on 8 March it goes on to 1:00: there is no midnight.
     expect(end("2026-03-07", "America/Havana")).toBe(
@@ -2352,20 +2396,20 @@ describe("the day at the vehicle's place", () => {
     );
   });
 
-  it("a job of 31 October 2026 in Havana is logged at that instant", async () => {
+  it("a job of 1 November 2025 in Havana is logged at that instant", async () => {
     const unit = await bike(shop, model, 0, {
       location_id: await addPlace(shop, "America/Havana"),
     });
-    setLog(shop.id, unit, [{ km: 100, at: "'2026-10-01T00:00:00Z'" }]);
+    setLog(shop.id, unit, [{ km: 100, at: "'2025-10-01T00:00:00Z'" }]);
     await ok(
       logJob(db("staff"), shop.id, {
         unit_id: unit,
         tasks: oil(),
         odometer_km: 200,
-        done_on: "2026-10-31",
+        done_on: "2025-11-01",
       }),
     );
-    expect(logOf(unit).at(-1)!.at).toBe("2026-11-01T03:59:59.999999Z");
+    expect(logOf(unit).at(-1)!.at).toBe("2025-11-02T03:59:59.999999Z");
   });
 });
 
@@ -2533,6 +2577,42 @@ describe("the same call twice", () => {
         );
     });
     expect(costOf(first.job_id)).toMatchObject({ parts_cost: 50_000 });
+  });
+
+  it("L for log_job(): the same rules, for the person, the task and the costs", async () => {
+    const job = {
+      unit_id: await newBike(),
+      tasks: oil(),
+      odometer_km: 13_050,
+      idempotency_key: key(),
+      parts_cost: 45_000,
+      labour_cost: 20_000,
+    };
+    const again = (more: Job = {}, role: Role = "mechanic") =>
+      logJob(db(role), shop.id, { ...job, ...more });
+    const { job_id } = await ok(again());
+    // As a later correction of the costs leaves it.
+    asOwner(
+      `update platform.maintenance_job_costs set parts_cost = 50000 where job_id = '${String(job_id)}';`,
+    );
+    await unchanged(shop.id, async () => {
+      expect(await ok(again())).toMatchObject({ repeat: true, job_id });
+      const bare: Job = { ...job };
+      delete bare.parts_cost;
+      delete bare.labour_cost;
+      expect(await ok(logJob(db("mechanic"), shop.id, bare))).toMatchObject({
+        repeat: true,
+        job_id,
+      });
+      for (const called of [
+        again({}, "manager"),
+        again({ tasks: [{ task_id: tasks.belt }] }),
+        again({ odometer_km: 13_051 }),
+        again({ parts_cost: 50_000 }),
+        again({ labour_cost: null }),
+      ])
+        expect(await no(called, "key_reused")).toMatchObject({ job_id });
+    });
   });
 
   it("no cost row counts as null and null", async () => {
