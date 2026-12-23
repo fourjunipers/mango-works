@@ -94,11 +94,6 @@ export const ALLOWED_CLASS_USES: { name: string; pin: string; why: string }[] =
       why: "^-?\\d+$ on a JSON value: ICU also takes other-script digits, which the cast after it refuses",
     },
     {
-      name: "platform_private.edit_charges(uuid,uuid,jsonb,text[])",
-      pin: "1600454f19a3b926a6921e5b24da2279",
-      why: "^\\d{4}- on a date: ICU also takes other-script digits, which the cast after it refuses",
-    },
-    {
       name: "platform_private.norm(text)",
       pin: "050aab40f4bc35e1b56f9641d15e04af",
       why: "\\s+ in the names of products, makes, models and unit labels, inside three unique indexes; each provider takes out a different set of spaces",

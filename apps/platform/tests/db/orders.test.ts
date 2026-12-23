@@ -568,15 +568,16 @@ describe("save_customer(): owners, managers and staff", () => {
     expect(found.data).toEqual([{ id }]);
   });
 
-  // The body 20261220000200 wrote, pinned on both stacks (it is the same on
-  // Neon: neon.proof.test.mts). A later change to save_customer() updates
-  // this pin on purpose.
-  it("is the body 20261220000200 wrote (md5 of prosrc)", () => {
+  // The body 20270101001600 wrote (customer profiles: local_address, tags,
+  // merged and anonymised answered before stale), pinned on both stacks. It
+  // was 20261220000200's (f346947de143f7d730c09d91f7e584a4) until then. A
+  // later change to save_customer() updates this pin on purpose.
+  it("is the body 20270101001600 wrote (md5 of prosrc)", () => {
     const { out, failed } = sql(
       "select md5(prosrc) from pg_proc where oid = 'platform.save_customer(uuid,jsonb)'::regprocedure;",
     );
     expect(failed).toBe("");
-    expect(out).toBe("f346947de143f7d730c09d91f7e584a4");
+    expect(out).toBe("2039afc65ae2763eb85e4817ac6d5712");
   });
 
   // [[:space:]] matches different characters under each locale provider
@@ -961,6 +962,16 @@ describe("a customer's contacts are never in the audit", () => {
         expect(everything, `${shop.slug}: ${value}`).not.toContain(
           value.toLowerCase(),
         );
+      // Nor a phone with everything but its digits taken out (customer
+      // profiles, 20270101001600: the search compares digits, and nothing
+      // may store them where the audit copies a row).
+      const digits = [...PHONES, "+66811111111", "+66812345678", "+66820000001"]
+        .concat(contacts.data!.flatMap((c) => (c.phone ? [c.phone] : [])))
+        .map((phone) => phone.replace(/[^0-9]/g, ""))
+        .filter((d) => d.length >= 7);
+      expect(digits.length).toBeGreaterThan(4);
+      for (const value of digits)
+        expect(everything, `${shop.slug}: digits ${value}`).not.toContain(value);
       // Sanity: the customers' events are there to be searched.
       expect(
         data!.filter((e) => e.entity === "customers").length,

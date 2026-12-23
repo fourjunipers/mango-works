@@ -22,4 +22,5 @@ Tailwind + shadcn/ui, Stripe Connect + Billing, Resend, LINE Messaging API, next
 - One phase = one branch (platform/phase-N-name) = one PR.
 - Before coding: write a short plan in the PR description; list the acceptance checks from SPEC.md.
 - Done = typecheck, lint, unit, RLS and Playwright tests green in CI.
+- In a database test, an exact number of days takes both ends from one reading of the clock (`between()` in `tests/db/order-status.ts`); `tests/clock-readings.test.ts` holds it.
 - Output complete files, not diffs or partial snippets.

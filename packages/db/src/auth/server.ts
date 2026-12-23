@@ -1,9 +1,11 @@
 import "server-only";
 import type { EmailOtpType, User } from "@supabase/supabase-js";
+import { supabaseUrl } from "../env";
 import { createClient } from "../server";
 import { checkedSession, type CheckedSession } from "./checked";
+import { errorCode, signOutNotConfirmed, type OwnCookies } from "./sign-out";
 import { onBetterAuth } from "./switch";
-import type { SignInOutcome, SignedInUser } from "./types";
+import type { SignInOutcome, SignOutResult, SignedInUser } from "./types";
 
 /**
  * Sign-in on the server (Server Components, Server Functions and Route
@@ -16,7 +18,12 @@ import type { SignInOutcome, SignedInUser } from "./types";
  */
 const betterAuth = () => import("./better-auth/server-paths");
 
-export type { SessionUser, SignInOutcome, SignedInUser } from "./types";
+export type {
+  SessionUser,
+  SignInOutcome,
+  SignOutResult,
+  SignedInUser,
+} from "./types";
 export type { CheckedSession } from "./checked";
 
 /**
@@ -52,13 +59,37 @@ export async function getSessionUser(): Promise<CheckedSession | null> {
  */
 export async function getFreshSessionUser(): Promise<CheckedSession | null> {
   if (onBetterAuth()) return (await betterAuth()).getFreshSessionUser();
+  return (await askSupabase()).user;
+}
+
+/** getUser()'s answer: the user, or none with the error that says why. */
+async function askSupabase(): Promise<{
+  user: CheckedSession | null;
+  error: unknown;
+}> {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data?.user?.id) return null;
-  return checkedSession({
-    id: data.user.id,
-    email: typeof data.user.email === "string" ? data.user.email : null,
-  });
+  if (error || !data?.user?.id) return { user: null, error };
+  return {
+    user: checkedSession({
+      id: data.user.id,
+      email: typeof data.user.email === "string" ? data.user.email : null,
+    }),
+    error: null,
+  };
+}
+
+/**
+ * Supabase Auth could not be reached, or answered 5xx or 429 (too many
+ * requests): that says nothing about the session. supabase-js names the
+ * first, and the usual 5xx ones, AuthRetryableFetchError.
+ */
+function isUnavailable(error: unknown): boolean {
+  const e = error as { name?: unknown; status?: unknown } | null;
+  return (
+    e?.name === "AuthRetryableFetchError" ||
+    (typeof e?.status === "number" && (e.status >= 500 || e.status === 429))
+  );
 }
 
 /** Thrown by requireFreshSession() when there is no fresh session. */
@@ -69,11 +100,31 @@ export class FreshSessionRequired extends Error {
   }
 }
 
-/** A fresh session, or refuse (throws FreshSessionRequired). */
+/** Thrown by requireFreshSession() when Supabase Auth can't be asked. */
+export class SignInUnavailable extends Error {
+  constructor() {
+    super("The sign-in provider is unavailable");
+    this.name = "SignInUnavailable";
+  }
+}
+
+/**
+ * A fresh session, or refuse: throws FreshSessionRequired when there is
+ * none, SignInUnavailable when Supabase Auth is down or limiting requests
+ * and can't say. (Better Auth's session is a database read, whose failure is
+ * thrown as it is.)
+ */
 export async function requireFreshSession(): Promise<CheckedSession> {
-  const user = await getFreshSessionUser();
-  if (!user) throw new FreshSessionRequired();
-  return user;
+  if (onBetterAuth()) {
+    const user = await getFreshSessionUser();
+    if (!user) throw new FreshSessionRequired();
+    return user;
+  }
+  const { user, error } = await askSupabase();
+  if (user) return user;
+  throw isUnavailable(error)
+    ? new SignInUnavailable()
+    : new FreshSessionRequired();
 }
 
 /** Google, LINE and Apple come back to /auth/callback with a PKCE `code`. */
@@ -131,11 +182,54 @@ export async function completeEmailLink(
   return failed;
 }
 
-/** Ends the session and clears its cookies. */
-export async function signOut(): Promise<void> {
+/**
+ * Supabase's codes for a session that had already ended. Matched by code,
+ * never by message; any other code, an unknown one included, means the
+ * session may still be alive. Two answers never get here, because
+ * supabase-js itself takes them as ended: session_not_found, and a 401, 403
+ * or 404 from its sign-out address.
+ */
+const ENDED = new Set(["session_expired", "refresh_token_not_found"]);
+
+/**
+ * Ends the session and clears its cookies. `ok` is true only when the
+ * session is known to be over; when it isn't, this app's own session cookies
+ * are cleared all the same, and the caller tells the person. A provider's
+ * failure never throws.
+ */
+export async function signOut(): Promise<SignOutResult> {
   if (onBetterAuth()) return (await betterAuth()).signOut();
-  const supabase = await createClient();
-  await supabase.auth.signOut();
+  let code: string | null;
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.signOut();
+    code = errorCode(error);
+    if (!error || (code && ENDED.has(code))) return { ok: true };
+  } catch (error) {
+    code = errorCode(error);
+  }
+  return signOutNotConfirmed(code, supabaseCookies());
+}
+
+/**
+ * This project's session cookie as @supabase/ssr names it (sb-<first label
+ * of the project's host>-auth-token, split into .0, .1, … when long) and
+ * sets it. Null when the project's address isn't set.
+ */
+function supabaseCookies(): OwnCookies | null {
+  let name: string;
+  try {
+    name = `sb-${new URL(supabaseUrl()).hostname.split(".")[0]}-auth-token`;
+  } catch {
+    return null;
+  }
+  return {
+    isOwn: (cookie) =>
+      cookie === name ||
+      (cookie.startsWith(`${name}.`) &&
+        /^\d+$/.test(cookie.slice(name.length + 1))),
+    options: () => ({ path: "/", sameSite: "lax", httpOnly: false }),
+  };
 }
 
 const failed: SignInOutcome = { ok: false, user: null };

@@ -33,6 +33,7 @@ import { asSeen, cancelRental, chargesOf, creditLine, plainCharge } from "./orde
 import { orderHistory, orderView } from "./order-reads";
 import {
   answer,
+  between,
   customer,
   lateCharge,
   minutes,
@@ -637,8 +638,8 @@ async function bookDeposits(
   fee?: { amount: number; deposit: number },
 ): Promise<Made> {
   const bike = await vehicle(shop, lineDeposits.length);
-  const start = minutes(60 * 300);
-  const end = minutes(60 * 324);
+  // One reading of the clock: the page counts the rental's days.
+  const { start, end } = between(60 * 300, 60 * 324);
   const lines: Record<string, unknown>[] = lineDeposits.map((deposit, rental) => ({
     rental,
     kind: "period",

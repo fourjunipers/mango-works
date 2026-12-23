@@ -79,8 +79,15 @@ const REVIEWED: Record<string, string> = {
   "platform.move_unit": `${ROOT}: one unit per transaction, the marker (stage 1).`,
   "platform_private.write_odometer":
     "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, later pick_up and return_rental). Root CLAUDE.md, the odometer.",
+  // ---- Fleet care 4 (20270101001200): rows only, no advisory lock.
+  "platform.set_last_done":
+    "The entry's one history job's row for no key update, then its writes; a first entry is an insert (its key takes the vehicle's row for key share), which waits at the unique index and is tried once more. Holds nothing else. Root CLAUDE.md, the care writers.",
+  "platform.save_service_task":
+    "The shop's task rows for no key update, all of them, in id order, then its writes. Root CLAUDE.md, the care writers.",
+  "platform.save_service_schedule":
+    "The product's or the vehicle's row for key share, then that target's schedule rows for no key update in task-id order. Root CLAUDE.md, the care writers.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
-  "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement.`,
+  "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement, only after the unit is found in the block's own shop; a unit that is not there is refused with no lock (security fixes 1).`,
   "platform_private.units_busy_on_delete":
     "A unit's lock without waiting, or unit_busy (root CLAUDE.md).",
   "platform_private.units_counts_after_update":
@@ -88,11 +95,11 @@ const REVIEWED: Record<string, string> = {
   "platform_private.units_counts_after_delete":
     "Every affected product row once, in id order (root CLAUDE.md, stage 1).",
   "platform_private.units_product_not_retired":
-    "The new product's row `for share` (Phase 2; stage 1 §4.1).",
+    "The new product's row `for share`, in the unit's own shop only (Phase 2; stage 1 §4.1; security fixes 1).",
   "platform_private.clamp_product_counts":
     "A product's row and its listing, as the counts triggers take them (Phase 2).",
   "platform_private.stock_movements_guard":
-    "The product-and-location lock inside the insert (plan §3.4).",
+    "The product-and-location lock inside the insert, only after the caller is checked and the product and the place are found in the movement's own shop (plan §3.4; 20270101001650).",
   "platform.report_gear_problem":
     "Product-and-location lock, then lock_units() over all its units (root CLAUDE.md).",
   "platform.resolve_unit_problem":
@@ -134,6 +141,10 @@ const REVIEWED: Record<string, string> = {
     "The shop's row, its places', its vehicles' (root CLAUDE.md).",
   "platform.save_customer":
     "Its one customer row `for no key update` (root CLAUDE.md, lock order 3.6).",
+  // ---- Customers (customer profiles, 20270101001600)
+  "platform.set_customer_flag":
+    "Its one customer row `for no key update`, as save_customer() takes it, and nothing else (root CLAUDE.md, lock order 3.6).",
+  // ---- end of Customers
   "platform.save_location_hours":
     "The place's row while its hours are rewritten (Phase 2).",
   "platform.void_cash_expense":
@@ -176,13 +187,13 @@ const REVIEWED: Record<string, string> = {
   "platform_private.handle_auth_user_deleted":
     "Neon PR 2b, the delete feeder (root CLAUDE.md, lock order: the `platform.users` line): the user's row (`for no key update` on the wipe path), then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then their Moto Mangos bookings. No advisory lock, no unit, product, listing, coupon or order row.",
   "platform_private.refuse_disabled_user":
-    "Neon PR 2b's follow-up (20261218000100), the guard (root CLAUDE.md, lock order: the `platform.users` line): before an insert into shop_members, bookings, memberships or reviews (a review's user is its booking's customer, read with no lock), the user's row `for key share`, then the profile's row `for key share` (the delete feeder's order), then a read of disabled_at; before a profile update, no lock. No advisory lock, no unit, product, listing, coupon or order row.",
+    "Neon PR 2b's follow-up (20261218000100), the guard (root CLAUDE.md, lock order: the `platform.users` line): before an insert into shop_members, bookings, memberships or reviews (a review's user is its booking's customer, read with no lock; it must be the caller, unless the caller is the server, checked before any lock: 20270101001650), the user's row `for key share`, then the profile's row `for key share` (the delete feeder's order), then a read of disabled_at; before a profile update, no lock. No advisory lock, no unit, product, listing, coupon or order row.",
 
   // ---- Neon step 4.2 (20261221000100), reviewed with that PR.
   "platform_private.link_user":
     "Neon step 4.2, the link (root CLAUDE.md, lock order: the `platform.users` line): the user's row (inserted, or `for no key update`), then the profile's row (the upsert). No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's.",
   "platform_private.disable_user":
-    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row.",
+    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row. The profile's role is set under the row it already holds (security fixes 1).",
   "platform_private.wipe_user":
     "Neon step 4.2, the wipe (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path): the user's row `for no key update`, then the profile's row `for update`, then memberships, platform_admins and shop_members rows, then their finished Moto Mangos bookings, then the user's own Better Auth rows (verification, then user, whose delete takes its account and session rows by cascade). No advisory lock, no unit, product, listing, coupon or order row.",
 

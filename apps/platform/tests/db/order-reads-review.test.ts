@@ -40,6 +40,7 @@ import {
 } from "./order-edits";
 import {
   answer,
+  between,
   cancel,
   customer,
   minutes,
@@ -174,8 +175,8 @@ describe("fix 2: a cancelled rental's deposit is not required (Mark, 2 Dec 2026)
   it("two bikes at 20,000 deposit each, paid, one cancelled: only the other asks, 20,000; the page shows one deposit", async () => {
     const bike = await vehicle(shop, 2);
     const who = await customer(shop);
-    const from = minutes(60 * 300);
-    const to = minutes(60 * 324);
+    // One reading of the clock: the page counts the rental's days.
+    const { start: from, end: to } = between(60 * 300, 60 * 324);
     const line = (rental: number) => ({
       rental,
       kind: "period",

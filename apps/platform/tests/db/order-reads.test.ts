@@ -25,6 +25,7 @@ import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { asStaff, money, serverPays, taken } from "./ledger";
 import {
   answer,
+  between,
   archiveOrder,
   cancel,
   customer,
@@ -333,11 +334,13 @@ describe("order_deposits: the deposit's own status (decision 37)", () => {
 
   const scene = async () => {
     const bike = await vehicle(shop, 1);
+    // One reading of the clock: the page counts the rental's days.
+    const { start, end } = between(60 * 24, 60 * 72);
     return bookWithDeposit(
       shop,
       bike.id,
-      minutes(60 * 24),
-      minutes(60 * 72),
+      start,
+      end,
       90_000,
       50_000,
     );

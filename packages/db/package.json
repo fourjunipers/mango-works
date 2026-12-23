@@ -27,6 +27,7 @@
     "./storage": "./src/storage.ts",
     "./types": "./src/types.ts",
     "./signer": "./src/signer/index.ts",
+    "./site-address": "./src/site-address.ts",
     "./smoke": "./src/smoke/live.ts",
     "./testing": "./testing/stack.mts",
     "./testing/clients": "./testing/clients.mts",
@@ -62,7 +63,7 @@
     "server-only": "^0.0.1"
   },
   "peerDependencies": {
-    "next": "16.4.5"
+    "next": "16.5.3"
   },
   "devDependencies": {
     "@mango/config": "*",

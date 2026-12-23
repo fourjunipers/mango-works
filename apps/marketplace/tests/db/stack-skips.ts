@@ -17,10 +17,12 @@ export type StackSkip = {
 };
 
 /**
- * Mark, 16 Dec 2026: only photo-delete.test.ts's cases that call Storage
- * skip: the ten of issue #157, and the exact-name pin of issue #280 (point
- * 6), approved by name the same day. Mark, 17 Dec 2026: the encoded-name
- * pin of issue #284 (A), approved by name.
+ * Only cases that call Storage skip. Mark, 16 Dec 2026: photo-delete.test.ts's
+ * ten of issue #157, and the exact-name pin of issue #280 (point 6),
+ * approved by name the same day. Mark, 17 Dec 2026: the encoded-name pin of
+ * issue #284 (A), approved by name. Mark, 22 Dec 2026: one case of
+ * security-fixes-1.test.ts, approved by name (an upload with a user's own
+ * token is refused); nothing else of that file skips.
  */
 const STORAGE_REASON =
   "Uploads, lists or deletes files in Supabase Storage, which the new stack does not have (issue #157; Neon stage 6 moves the photos to R2).";
@@ -84,6 +86,11 @@ export const STACK_SKIPS: readonly StackSkip[] = [
   {
     file: "photo-delete.test.ts",
     test: "Storage, deletePhotoFolder() > info() finds a name with ? only by its encoded path",
+    reason: STORAGE_REASON,
+  },
+  {
+    file: "security-fixes-1.test.ts",
+    test: "M3: the hidden vendor area > an owner's upload into the shop's own folder is refused, and the two delete policies remain",
     reason: STORAGE_REASON,
   },
 ];

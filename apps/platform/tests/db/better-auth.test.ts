@@ -354,7 +354,8 @@ describe("the disable (L2): platform_private.disable_user(id)", () => {
       ).toBe("");
 
       expect(ourRow(user.id)).toBe(`${user.email}|true`);
-      // The profile is kept as it was: a disable is not a wipe (L3).
+      // The profile's details are kept: a disable is not a wipe (L3). Its
+      // role goes back to customer (security fixes 1).
       expect(profileOf(user.id).split("|")[1]).toBe(user.email);
       expect(
         sqlValue(`

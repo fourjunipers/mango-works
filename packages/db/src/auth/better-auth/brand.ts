@@ -8,6 +8,9 @@
 import type { SignInMail } from "./mail";
 import type { IsListed } from "./role-sync";
 
+// MW_SITE_URL, read and checked in one place (src/site-address.ts).
+export { siteAddress } from "../../site-address";
+
 export type SignInBrand = {
   /** The product's name, as emails show it. */
   appName: string;
@@ -52,37 +55,6 @@ export type SignInBrand = {
  * switch is off.
  */
 export type AppSignInBrand = Omit<SignInBrand, "baseURL">;
-
-/**
- * The app's own address from MW_SITE_URL: required, an http or https origin
- * (no path, query or fragment; a trailing slash is allowed). Read only when
- * the instance is built (registry.ts), never with the switch off.
- */
-export function siteAddress(env: NodeJS.ProcessEnv = process.env): string {
-  const value = env.MW_SITE_URL?.trim();
-  const refuse = () =>
-    new Error(
-      "MW_SITE_URL must be the site's own address, an http or https origin such as https://www.example.com",
-    );
-  if (!value) throw refuse();
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw refuse();
-  }
-  if (
-    (url.protocol !== "https:" && url.protocol !== "http:") ||
-    url.pathname !== "/" ||
-    url.search !== "" ||
-    url.hash !== "" ||
-    url.username !== "" ||
-    url.password !== "" ||
-    value.replace(/\/$/, "") !== url.origin
-  )
-    throw refuse();
-  return url.origin;
-}
 
 /**
  * Checks what an app registers: the cookie prefix, a constant in the app's

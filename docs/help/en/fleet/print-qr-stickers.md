@@ -4,7 +4,7 @@ summary: Print a QR sticker for one vehicle, or a sheet of stickers for many, so
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [QR code, sticker, label, print, sticker sheet, สติกเกอร์, พิมพ์สติกเกอร์, คิวอาร์โค้ด]
 screens: [/[tenant]/fleet/stickers, /[tenant]/fleet/units/[id]]
-updated: 2026-11-26
+updated: 2026-12-22
 ---
 
 # Print QR stickers for your vehicles
@@ -34,4 +34,5 @@ To use a sticker, see [Scan a vehicle's QR sticker](scan-a-qr-sticker.md).
 
 - **"No vehicles match these filters."** Press **Reset view**.
 - **"There are no vehicles in the fleet to print stickers for. Sold and retired vehicles get no sticker. Add a vehicle first."** Shown on the sticker sheet when no vehicle is in the fleet.
+- **"Stickers can't be printed here: this site's address isn't set."** This site has no address to print on a sticker yet. Tell whoever runs the site; stickers appear once the address is set.
 - A product isn't in the **Product** list: retired products aren't offered.

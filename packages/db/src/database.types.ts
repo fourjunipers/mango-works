@@ -329,19 +329,31 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "archived_at": string | null,"created_at": string,"created_by": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"marketplace_account_id": string | null,"nationality": string | null,"notes": string | null,"phone": string | null,"tenant_id": string,"updated_at": string
+                    "anonymised_at": string | null,"anonymised_by": string | null,"archived_at": string | null,"created_at": string,"created_by": string | null,"do_not_rent": boolean,"do_not_rent_at": string | null,"do_not_rent_by": string | null,"do_not_rent_reason": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"local_address": string | null,"marketplace_account_id": string | null,"merged_at": string | null,"merged_by": string | null,"merged_into_id": string | null,"nationality": string | null,"notes": string | null,"phone": string | null,"tags": (string)[],"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"marketplace_account_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tenant_id": string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"marketplace_account_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "customers_anonymised_by_fkey"
+      columns: ["anonymised_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "customers_created_by_fkey"
       columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customers_do_not_rent_by_fkey"
+      columns: ["do_not_rent_by"]
 isOneToOne: false
       referencedRelation: "users"
       referencedColumns: ["id"]
@@ -352,11 +364,23 @@ isOneToOne: false
       referencedRelation: "users"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "customers_merged_by_fkey"
+      columns: ["merged_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "customers_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customers_tenant_id_merged_into_id_fkey"
+      columns: ["tenant_id","merged_into_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["tenant_id","id"]
     }
                   ]
                 },"location_closures": {
@@ -416,6 +440,88 @@ isOneToOne: false
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"maintenance_job_tasks": {
+                  Row: {
+                    "created_at": string,"done_km": number | null,"done_on": string | null,"id": string,"is_history": boolean,"job_id": string,"note": string | null,"task_id": string,"tenant_id": string,"unit_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"done_km"?: number | null,"done_on"?: string | null,"id"?: string,"is_history"?: boolean,"job_id": string,"note"?: string | null,"task_id": string,"tenant_id": string,"unit_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"done_km"?: number | null,"done_on"?: string | null,"id"?: string,"is_history"?: boolean,"job_id"?: string,"note"?: string | null,"task_id"?: string,"tenant_id"?: string,"unit_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "maintenance_job_tasks_job_fkey"
+      columns: ["tenant_id","unit_id","job_id"]
+isOneToOne: false
+      referencedRelation: "maintenance_jobs"
+      referencedColumns: ["tenant_id","unit_id","id"]
+    },{
+      foreignKeyName: "maintenance_job_tasks_task_fkey"
+      columns: ["tenant_id","task_id"]
+isOneToOne: false
+      referencedRelation: "service_tasks"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "maintenance_job_tasks_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"maintenance_jobs": {
+                  Row: {
+                    "block_id": string | null,"closed_at": string | null,"created_at": string,"created_by": string | null,"done_by_kind": string | null,"done_by_user": string | null,"done_on": string | null,"garage_name": string | null,"id": string,"is_history": boolean,"notes": string | null,"odometer_km": number | null,"opened_at": string,"status": string,"tenant_id": string,"unit_id": string,"updated_at": string,"void_reason": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "block_id"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"done_by_kind"?: string | null,"done_by_user"?: string | null,"done_on"?: string | null,"garage_name"?: string | null,"id"?: string,"is_history"?: boolean,"notes"?: string | null,"odometer_km"?: number | null,"opened_at"?: string,"status"?: string,"tenant_id": string,"unit_id": string,"updated_at"?: string,"void_reason"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "block_id"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"done_by_kind"?: string | null,"done_by_user"?: string | null,"done_on"?: string | null,"garage_name"?: string | null,"id"?: string,"is_history"?: boolean,"notes"?: string | null,"odometer_km"?: number | null,"opened_at"?: string,"status"?: string,"tenant_id"?: string,"unit_id"?: string,"updated_at"?: string,"void_reason"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "maintenance_jobs_block_fkey"
+      columns: ["tenant_id","block_id"]
+isOneToOne: false
+      referencedRelation: "unit_blocks"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "maintenance_jobs_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "maintenance_jobs_done_by_user_fkey"
+      columns: ["done_by_user"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "maintenance_jobs_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "maintenance_jobs_unit_fkey"
+      columns: ["tenant_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "maintenance_jobs_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "users"
       referencedColumns: ["id"]
     }
                   ]
@@ -484,6 +590,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "odometer_readings_job_fkey"
+      columns: ["tenant_id","unit_id","job_id"]
+isOneToOne: false
+      referencedRelation: "maintenance_jobs"
+      referencedColumns: ["tenant_id","unit_id","id"]
+    },{
       foreignKeyName: "odometer_readings_recorded_by_fkey"
       columns: ["recorded_by"]
 isOneToOne: false
@@ -1203,6 +1315,64 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id","type"]
     }
                   ]
+                },"service_schedules": {
+                  Row: {
+                    "created_at": string,"enabled": boolean,"every_days": number | null,"every_km": number | null,"every_months": number | null,"id": string,"product_id": string | null,"starts_at": string,"task_id": string,"tenant_id": string,"unit_id": string | null,"updated_at": string,"warn_days": number | null,"warn_km": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"enabled"?: boolean,"every_days"?: number | null,"every_km"?: number | null,"every_months"?: number | null,"id"?: string,"product_id"?: string | null,"starts_at": string,"task_id": string,"tenant_id": string,"unit_id"?: string | null,"updated_at"?: string,"warn_days"?: number | null,"warn_km"?: number | null
+                  }
+                  Update: {
+                    "created_at"?: string,"enabled"?: boolean,"every_days"?: number | null,"every_km"?: number | null,"every_months"?: number | null,"id"?: string,"product_id"?: string | null,"starts_at"?: string,"task_id"?: string,"tenant_id"?: string,"unit_id"?: string | null,"updated_at"?: string,"warn_days"?: number | null,"warn_km"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_schedules_product_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "service_schedules_task_fkey"
+      columns: ["tenant_id","task_id"]
+isOneToOne: false
+      referencedRelation: "service_tasks"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "service_schedules_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_schedules_unit_fkey"
+      columns: ["tenant_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"service_tasks": {
+                  Row: {
+                    "archived_at": string | null,"code": string | null,"created_at": string,"id": string,"name": string | null,"position": number,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "archived_at"?: string | null,"code"?: string | null,"created_at"?: string,"id"?: string,"name"?: string | null,"position": number,"tenant_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "archived_at"?: string | null,"code"?: string | null,"created_at"?: string,"id"?: string,"name"?: string | null,"position"?: number,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_tasks_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"stock_movements": {
                   Row: {
                     "created_at": string,"created_by": string | null,"id": string,"kind": string,"location_id": string,"note": string | null,"order_line_id": string | null,"product_id": string,"product_type": string,"quantity": number,"tenant_id": string
@@ -1269,14 +1439,14 @@ isOneToOne: false
                   ]
                 },"tenants": {
                   Row: {
-                    "allow_overbooking": boolean,"archive_after_days": number,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"country": string,"created_at": string,"currency": string,"deposit_vat_mode": string,"distance_unit": string,"end_of_rental_email": boolean,"hold_minutes": number,"id": string,"late_return_grace_minutes": number,"locale": string,"name": string,"no_show_wait_minutes": number,"overdue_alert_days": (number)[],"overdue_customer_days": (number)[],"renewal_digest_day": number | null,"renewal_reminder_days": (number)[],"slug": string,"staff_can_change_price": boolean,"staff_can_edit_return_time": boolean,"staff_can_refund": boolean,"staff_can_revert": boolean,"staff_can_waive_late_charge": boolean,"staff_can_write_off_credit": boolean,"time_step_minutes": number,"updated_at": string
+                    "allow_overbooking": boolean,"archive_after_days": number,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"country": string,"created_at": string,"currency": string,"deposit_vat_mode": string,"distance_unit": string,"end_of_rental_email": boolean,"hold_minutes": number,"id": string,"late_return_grace_minutes": number,"locale": string,"name": string,"no_show_wait_minutes": number,"overdue_alert_days": (number)[],"overdue_customer_days": (number)[],"renewal_digest_day": number | null,"renewal_reminder_days": (number)[],"service_warn_days": number,"service_warn_km": number,"slug": string,"staff_can_change_price": boolean,"staff_can_edit_return_time": boolean,"staff_can_refund": boolean,"staff_can_revert": boolean,"staff_can_waive_late_charge": boolean,"staff_can_write_off_credit": boolean,"time_step_minutes": number,"track_maintenance_costs": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "allow_overbooking"?: boolean,"archive_after_days"?: number,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country": string,"created_at"?: string,"currency": string,"deposit_vat_mode"?: string,"distance_unit"?: string,"end_of_rental_email"?: boolean,"hold_minutes"?: number,"id"?: string,"late_return_grace_minutes"?: number,"locale": string,"name": string,"no_show_wait_minutes"?: number,"overdue_alert_days"?: (number)[],"overdue_customer_days"?: (number)[],"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"slug": string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"updated_at"?: string
+                    "allow_overbooking"?: boolean,"archive_after_days"?: number,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country": string,"created_at"?: string,"currency": string,"deposit_vat_mode"?: string,"distance_unit"?: string,"end_of_rental_email"?: boolean,"hold_minutes"?: number,"id"?: string,"late_return_grace_minutes"?: number,"locale": string,"name": string,"no_show_wait_minutes"?: number,"overdue_alert_days"?: (number)[],"overdue_customer_days"?: (number)[],"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"service_warn_days"?: number,"service_warn_km"?: number,"slug": string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"track_maintenance_costs"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "allow_overbooking"?: boolean,"archive_after_days"?: number,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country"?: string,"created_at"?: string,"currency"?: string,"deposit_vat_mode"?: string,"distance_unit"?: string,"end_of_rental_email"?: boolean,"hold_minutes"?: number,"id"?: string,"late_return_grace_minutes"?: number,"locale"?: string,"name"?: string,"no_show_wait_minutes"?: number,"overdue_alert_days"?: (number)[],"overdue_customer_days"?: (number)[],"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"slug"?: string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"updated_at"?: string
+                    "allow_overbooking"?: boolean,"archive_after_days"?: number,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"country"?: string,"created_at"?: string,"currency"?: string,"deposit_vat_mode"?: string,"distance_unit"?: string,"end_of_rental_email"?: boolean,"hold_minutes"?: number,"id"?: string,"late_return_grace_minutes"?: number,"locale"?: string,"name"?: string,"no_show_wait_minutes"?: number,"overdue_alert_days"?: (number)[],"overdue_customer_days"?: (number)[],"renewal_digest_day"?: number | null,"renewal_reminder_days"?: (number)[],"service_warn_days"?: number,"service_warn_km"?: number,"slug"?: string,"staff_can_change_price"?: boolean,"staff_can_edit_return_time"?: boolean,"staff_can_refund"?: boolean,"staff_can_revert"?: boolean,"staff_can_waive_late_charge"?: boolean,"staff_can_write_off_credit"?: boolean,"time_step_minutes"?: number,"track_maintenance_costs"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -1544,6 +1714,18 @@ isOneToOne: false
 "customer_completed_rentals":
 { Args: { "p_customer_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"customer_duplicates":
+{ Args: { "p_customer": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"customer_list":
+{ Args: { "p_filters"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"customer_orders":
+{ Args: { "p_customer_id": string,"p_page"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"customer_view":
+{ Args: { "p_customer_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "delete_price_template":
 { Args: { "p_template_id": string }; Returns: undefined
                            },
@@ -1707,6 +1889,9 @@ isOneToOne: false
 "save_customer":
 { Args: { "p_customer": Json,"p_tenant_id": string }; Returns: Json
                            },
+"save_fleet_care_settings":
+{ Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "save_listing":
 { Args: { "p_product_id": string,"p_settings": Json }; Returns: Json
                            },
@@ -1734,11 +1919,26 @@ isOneToOne: false
 "save_product_pricing":
 { Args: { "p_product_id": string,"p_settings": Json }; Returns: Json
                            },
+"save_service_schedule":
+{ Args: { "p_schedule": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"save_service_task":
+{ Args: { "p_task": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "save_staff_permissions":
 { Args: { "p_permissions": Json,"p_tenant_id": string }; Returns: Json
                            },
 "save_tax_profile":
 { Args: { "p_profile": Json,"p_tenant_id": string }; Returns: string
+                           },
+"service_basis":
+{ Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
+                           },
+"set_customer_flag":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"set_last_done":
+{ Args: { "p_done_on": string,"p_km": number,"p_task_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
 "set_member_role":
 { Args: { "p_membership_id": string,"p_role": Database["platform"]['Enums']["platform_role"] }; Returns: undefined

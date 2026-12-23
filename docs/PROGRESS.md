@@ -28,6 +28,91 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Test-only fix still to do. Open with #336.
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291; and 20 Dec on PR 341's run, now at lines 793 and 809, "mechanics and drivers can't open an order or New order"; it passed a targeted re-run). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+- **Explained, fix still to do (tests only): `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. The fix is to freeze the clock in that test.
+
+## 22 Dec 2026: PRs 345-352, security fixes, fleet care 4, cash close 1, customer profiles 1
+
+Issue links: [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan), [#343](https://github.com/fourjunipers/mango-works/issues/343) (follow-ups from PR 342's review).
+
+Work moved to Home-Laptop on 22 Dec (32 GB since the afternoon). A private security review was held the same day; fixes are in PRs 345 and 348.
+
+### A. Merged, in merge order
+
+PR 344 (`3e7dc78`, the 21 Dec docs) came first.
+
+- **PR 348** `08c1b76d4627b063a1a108e23a659ecc8b252d59`: security fixes 2, app. No migration.
+  - Catalog review: `reviewRequest()` checks for a platform admin first, with the same gate as its page.
+  - QR stickers are printed with the site's own address, `MW_SITE_URL`. Unset, only this computer's own address is used; with no address, no code is drawn and the page says so. **`MW_SITE_URL` is set on Netlify for branch deploys.** A browser test run against a deployed site needs it set on that site.
+  - Signing out (both apps): `signOut()` answers `ok` only when the session is known to be over. Otherwise this app's own session cookies are cleared and the person lands on the login page with a message. Known limit: supabase-js treats a 401, 403 or 404 from its sign-out address as ended.
+  - Moto Mangos fleet table: `updateFleetRow()` takes exactly `ready_today_on`, `ready_today_count` and `visible`, each checked; one unknown field refuses the whole change.
+  - The new Thai lines (and Moto Mangos' other languages) wait for review.
+- **PR 347** `1ec2d37137d1e6096624cad24d54e24e60ef7ee4`: fleet care PR 4, migration `20270101001200`. No screen yet.
+  - Four tables (`service_tasks`, `service_schedules`, `maintenance_jobs`, `maintenance_job_tasks`), three shop settings, eight built-in tasks per shop.
+  - Writers `set_last_done()`, `save_service_task()`, `save_service_schedule()`, `save_fleet_care_settings()`; read `service_basis()`, which gives the inputs and works out no state.
+  - A reading's `job_id` has its key. The odometer log refuses delete and truncate.
+  - `set_last_done()` refuses a day before 1 January 2000 or an infinite one. A vehicle's own new schedule row takes its product row's start only when that row is on and has every kind of limit the new row has; otherwise it starts now.
+  - `date_in_future` is raised under `P0001`, not `22023` as plan revision 2 said.
+  - **Speed:** `service_basis()` for 2,000 vehicles × 6 tasks is asserted under 300 ms (approved by Mark; 115 to 158 ms locally, 167.1 ms in CI on the new stack, 135.5 ms in the RLS job). The answer is about 2 MB. See also PR 352.
+  - **Known limit 1:** a wrong reading dated before a schedule's start and never corrected is the start, capped at the vehicle's reading, so it shows 0 km used. "Last done" cures it.
+  - **Known limit 2:** a vehicle moved onto a product counts from that product's row, so it can show overdue on the day of the move. "Last done" cures it.
+  - On the run against `main`'s schema (tests seen red), `users-table.test.ts` "across the whole database: every auth user has our row…" also failed, 10 against 0: users left behind by other files' failed setups. It passed on a fresh database.
+- **PR 345** `4026275dfb6931bcf90d7ce6cc162732dbab786a`: security fixes 1. Migrations `20270101001300` and `20270101001400`. No app code.
+  - The insert guards on unit blocks and units first check the caller (the server, or a member of the row's shop; anyone else gets the row policy's own answer, `42501`), then look up the unit or product in the row's own shop only, before any lock.
+  - The hidden vendor area's four functions are the service role's alone; its two upload policies on `storage.objects` are dropped. When the vendor area returns, one migration brings back `EXECUTE` for `authenticated`, and uploads come through the storage module.
+  - `units_in_repair()` answers the count to the shop's members and the server; `shop_open_at()` answers for a shop whose numbers the caller may read.
+  - `model_offer()` and `search_offers()` answer nothing for a window over 400 days or one that is not finite.
+  - `save_listing()` checks the role first; `create_order()` refuses `add`; `disable_user()` sets the profile's role back to customer.
+  - `edit_charges()`, `save_price_rule()` and `move_unit()` check each value's shape before its cast (`22023`).
+  - `authenticated` loses `MAINTAIN` on `platform.tenants` and `platform.memberships`.
+  - Left as they are, on purpose: `platform_private.display_status()` and `payment_status()` have no `search_path` (a function with its own settings is not inlined, `20261204000100`).
+  - Noted only: `packages/db/stack/neon.proof.test.mts` (never in CI) does not know the four revokes; `docs/platform/file-storage-design.md` still says the storage table has insert policies.
+  - `coupon-swap.test.ts` (L3) and `swap-follow-ups.test.ts` (the added day) read the clock once.
+  - New md5s: `unit_blocks_guard` `986e4d5ea26bfed37796f70ffbcfc95e`, `units_label_guard` `1ca5566c076bfc3c6509b5d07c0d4619`, `units_product_not_retired` `fb9462d5af6c56588b6d859584d74809`, `units_in_repair` `b6779acc52d71f5df3f986cc79182904`, `move_unit` `afdffcbf3fed4a19d30efedc2c0ac161`.
+- **PR 346** `a698eb5072fc040f162622924689b5dffcc66c56`: cash close 1 of 4, migration `20270101001500`.
+  - Tables `cash_expenses`, `cash_closes`, `cash_close_items`; `cash_moves()`; cash paid out (`record_cash_expense()`, `void_cash_expense()`). `currency_locked()` counts cash.
+  - 364 functions, aggregate `581a1b41531366e2c2f77e744b266aa7`.
+  - **Known limit:** a time zone moved west after a close can bring the same date round again; its second close is refused until the next date.
+  - `neon.proof.test.mts` needs the tables made since the baseline.
+  - The close itself, the screens and help come in later PRs.
+- **PR 352** `bb826af80065f3cf3f3e3206bb5896d4e86e344a`: the care read's plan, migration `20270101001550`. `service_basis()` plans for the call it answers (`plan_cache_mode = force_custom_plan`); a general plan could take over 5 seconds for a shop with 2,000 vehicles. After ten calls on one connection: 16 ms for 150 vehicles (limit 75), 158 ms for 2,000 (limit 300).
+- **PR 350** `080257dd580ada625059243f418abd05f89db3c3`: the Team page. No migration.
+  - `changeMember()` and `saveStaffPermissionsAction()` need a fresh session, checked before any database call.
+  - A member with neither name nor email sorts last within the role; a person with no name reads "No name yet" (or the email) everywhere.
+  - Limits: `order_view()` and `order_history()` give no email; an archive by hand by a person with no name still says "by the system".
+- **PR 351** `2da8d0581810d10f74c889078f9ffc62d5fcd4b9`: tests only. A whole-day rental's start and end come from one reading of the clock; `apps/platform/tests/clock-readings.test.ts` fails on a new pair of separate readings.
+- **PR 349** `83bd70aaba1a45291afc37112d8f13bf6092b568`: customer profiles 1, the database, migration `20270101001600`. No screen, no merge, no anonymise.
+  - New columns on `customers`; `customers_guard`; `set_customer_flag()` (owner, manager); reads `customer_list`, `customer_view`, `customer_orders`, `customer_duplicates`.
+  - Phones are compared by their digits; search ignores the spaces a pasted number may hold.
+  - Decisions: a reason when clearing "Do not rent" is refused; duplicate tags are kept once; `do_not_rent_by` is empty when the server sets the flag.
+  - **Known:** a stored number with an extension is not found by its international form, and the duplicate hint doesn't find it by its local form either.
+  - **Speed:** `customer_view()` with 500 orders took 1,039 to 1,797 ms in CI (medians; about 1.2 s locally), asserted under 3,000 ms (limit approved by Mark); the customer screens PR is to bring it down. The four reads stay under their limits beside 60 small shops, after ten calls on one connection.
+
+### B. Staging push (22 Dec 2026)
+
+Two pushes. The figures under each are staging's after that push.
+
+**First push:**
+
+- Pushed `20270101001200`, `20270101001300` and `20270101001400` in one go (PR 347's push went with PR 345's). **After this push staging recorded 117 migrations; none of these was missing.** Live untouched.
+- Standard check after this push: **355 functions**, aggregate `970ef4739803b348f42363c139c4c454`, the same on staging and on a local new stack from the same tree. `move_unit` `afdffcbf3fed4a19d30efedc2c0ac161`.
+
+**Second push (22 Dec 2026, 23:09 Bangkok):**
+
+- Pushed `20270101001500`, `20270101001550` and `20270101001600`, from `main` at `83bd70aaba1a45291afc37112d8f13bf6092b568`, on Mark's word. The dry run listed exactly the three. Live untouched.
+- **Staging now records 120 migrations**, newest `20270101001600`, which is also `main`'s last.
+- Standard check: **372 functions**, aggregate `5dc6fce124988b3c060ab3d166f073ae`, line by line the same as a local new stack at `83bd70a`.
+- One customer on staging; none flagged, merged or anonymised.
+
+### C. Fleet care ([#337](https://github.com/fourjunipers/mango-works/issues/337), [#343](https://github.com/fourjunipers/mango-works/issues/343))
+
+PRs 1 to 4 are done. #343 points 2 and 3 were done by PR 347, and `job_id` (in point 5) now has its key.
+
+### D. `main`'s counts at `83bd70a` (after PR 349)
+
+- Platform database tests: 125 files, 3,751 passed / 12 skipped on the new stack; 3,745 / 18 in RLS. Playwright: 314 / 26 / 0 flaky.
+- Unit: platform 1,970; `@mango/db` 1,763; marketplace 578; core 1,115; booking 127.
+- Marketplace database tests: 234, and 221 / 13.
+- Playwright 2/2 took 12.5 minutes, 260 seconds of it the browser download; accepted by Mark.
 
 ## 21 Dec 2026: PRs 339-342, staging push, fleet care PRs 1-3
 

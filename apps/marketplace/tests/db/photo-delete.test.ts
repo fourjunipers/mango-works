@@ -20,8 +20,9 @@ import {
  * - **Supabase only** (the "Storage" describe, each test named in
  *   stack-skips.ts, Mark 16 Dec 2026: the new stack has no Storage): why a
  *   vendor's deleted photo stayed (a delete with the user's token answers
- *   [] and keeps the file: storage.objects has insert and delete policies
- *   but no select one), and the module's service-role delete against real
+ *   [] and keeps the file: storage.objects has a delete policy for it but
+ *   no select one; the files are put there with the service role, since
+ *   security fixes 1 took the vendor area's upload policies away), and the module's service-role delete against real
  *   Storage.
  */
 
@@ -194,7 +195,7 @@ describe("both stacks: a delete can only reach the caller's own folder", () => {
 describe("Storage, the cause: a delete with the owner's own token", () => {
   it("answers [] with no error, and the file stays", async () => {
     const path = file(seed.bsrShop);
-    await put(owner, SHOP, path);
+    await put(service, SHOP, path);
     const { data, error } = await owner.storage.from(SHOP).remove([path]);
     expect(error).toBeNull();
     expect(data).toEqual([]);
@@ -203,7 +204,7 @@ describe("Storage, the cause: a delete with the owner's own token", () => {
 
   it("a service-role remove() answers each deleted object by its full path", async () => {
     const path = file(seed.bsrShop);
-    await put(owner, SHOP, path);
+    await put(service, SHOP, path);
     const { data, error } = await service.storage.from(SHOP).remove([path]);
     expect(error).toBeNull();
     expect((data ?? []).map((o) => o.name)).toEqual([path]);
@@ -213,7 +214,7 @@ describe("Storage, the cause: a delete with the owner's own token", () => {
 describe("Storage, deletePhotos()", () => {
   it("deletes the shop's own photo", async () => {
     const path = file(seed.bsrShop);
-    await put(owner, SHOP, path);
+    await put(service, SHOP, path);
     const { deletePhotos } = await storage();
     expect(
       await deletePhotos({ bucket: SHOP, shopId: seed.bsrShop }, [path]),
@@ -223,7 +224,7 @@ describe("Storage, deletePhotos()", () => {
 
   it("deletes a model's photo in that model's folder", async () => {
     const path = file(`${seed.bsrShop}/${seed.bsrPcx}`);
-    await put(owner, MODEL, path);
+    await put(service, MODEL, path);
     const { deletePhotos } = await storage();
     expect(
       await deletePhotos(
@@ -245,7 +246,7 @@ describe("Storage, deletePhotos()", () => {
 
   it("list()'s prefix search: a longer name with the same start doesn't keep a file that is gone", async () => {
     const gone = file(seed.bsrShop);
-    await put(owner, SHOP, `${gone}.bak`);
+    await put(service, SHOP, `${gone}.bak`);
     const { deletePhotos } = await storage();
     expect(
       await deletePhotos({ bucket: SHOP, shopId: seed.bsrShop }, [gone]),
@@ -261,7 +262,7 @@ describe("Storage, deletePhotos()", () => {
     const gone = file(seed.bsrShop);
     const cut = gone.lastIndexOf("/");
     const twin = `${gone.slice(0, cut)}/${gone.slice(cut + 1).toUpperCase()}`;
-    await put(owner, SHOP, twin);
+    await put(service, SHOP, twin);
     const missing = await service.storage.from(SHOP).info(gone);
     expect(missing.data).toBeNull();
     expect({
@@ -313,7 +314,7 @@ describe("Storage, deletePhotos()", () => {
   it("another model's photo in the same shop is refused, and stays", async () => {
     const other = randomUUID();
     const path = file(`${seed.bsrShop}/${other}`);
-    await put(owner, MODEL, path);
+    await put(service, MODEL, path);
     const { deletePhotos } = await storage();
     expect(
       await deletePhotos(
