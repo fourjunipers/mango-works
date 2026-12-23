@@ -61,6 +61,7 @@ type Fixture = TestTenant & {
   orderId: string;
   rentalId: string;
   chargeId: string;
+  invitationId: string;
 };
 
 let a: Fixture;
@@ -79,10 +80,11 @@ const tenantColumn = (table: string) =>
   table === "tenants" ? "id" : "tenant_id";
 
 /**
- * Tables that nobody signed in is granted at all (the order counter): a
+ * Tables that nobody signed in is granted at all (the order counter, the
+ * team invitations, read through their functions alone): a
  * member's read is refused outright, which shows them nothing.
  */
-const closedToMembers = new Set(["order_counters"]);
+const closedToMembers = new Set(["order_counters", "team_invitations"]);
 
 /** One fixture row in every tenant-scoped table, for one tenant. */
 async function addFixtures(tenant: TestTenant): Promise<Fixture> {
@@ -518,6 +520,13 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (lastDone.error) throw new Error(lastDone.error.message);
   const careJob = lastDone.data as { ok: boolean; job_id: string };
   if (!careJob.ok) throw new Error(JSON.stringify(careJob));
+  // Team invites 1: a link, through its function (the only writer).
+  const invited = await tenant.members.owner.db.rpc("create_team_invitation", {
+    p_tenant_id: tenant.id,
+    p_role: "staff",
+  });
+  if (invited.error) throw new Error(invited.error.message);
+  const invitationId = (invited.data as { invitation_id: string }).invitation_id;
   // audit_events: written by the triggers on the rows above.
   return {
     ...tenant,
@@ -540,6 +549,7 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
     rentalId: rental.id,
     chargeId: charge.id,
     paymentId: payment.payment_id,
+    invitationId,
   };
 }
 
@@ -839,6 +849,16 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     rate_groups: [],
   }),
   order_counters: (t) => ({ tenant_id: t.id, next_number: 99 }),
+  team_invitations: (t, userId) => ({
+    tenant_id: t.id,
+    role: "manager",
+    token_hash: `\\x${"ab".repeat(32)}`,
+    created_by: userId,
+    created_membership_id: t.members.owner.membershipId,
+    created_at: "2027-04-02T03:00:00Z",
+    last_day: "2027-04-05",
+    expires_at: "2027-04-06T00:00:00Z",
+  }),
   audit_events: (t) => ({
     tenant_id: t.id,
     entity: "units",
@@ -892,6 +912,7 @@ const changes: Record<string, Row> = {
   order_charges: { status: "void" },
   order_lines: { amount: 0 },
   order_counters: { next_number: 999 },
+  team_invitations: { role: "manager" },
   audit_events: { action: "hijacked" },
 };
 
@@ -980,6 +1001,7 @@ describe("every tenant table", () => {
       "service_tasks",
       "stock_movements",
       "tax_profiles",
+      "team_invitations",
       "tenants",
       "unit_blocks",
       "unit_financials",
@@ -1209,6 +1231,22 @@ describe("writing across tenants", () => {
   it("left every row of tenant B exactly as it was, and tenant A's too", async () => {
     expect(await snapshot(b)).toEqual(before);
     expect(await snapshot(a)).toEqual(ownBefore);
+  });
+});
+
+describe("team invitations across tenants", () => {
+  it("every role of tenant A makes, lists and withdraws nothing of tenant B, and changes no row of it", async () => {
+    const before = (await snapshot(b)).team_invitations;
+    for (const role of roles) {
+      const db = a.members[role].db;
+      const made = await db.rpc("create_team_invitation", { p_tenant_id: b.id, p_role: "driver" });
+      expect(made.data, role).toEqual({ ok: false, reason: "not_allowed" });
+      const listed = await db.rpc("list_team_invitations", { p_tenant_id: b.id });
+      expect(listed.data, role).toEqual({ ok: false, reason: "not_allowed" });
+      const withdrawn = await db.rpc("withdraw_team_invitation", { p_invitation_id: b.invitationId });
+      expect(withdrawn.data, role).toEqual({ ok: false, reason: "not_found" });
+    }
+    expect((await snapshot(b)).team_invitations).toEqual(before);
   });
 });
 

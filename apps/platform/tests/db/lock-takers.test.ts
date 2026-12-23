@@ -165,6 +165,16 @@ const REVIEWED: Record<string, string> = {
   "platform_private.memberships_keep_an_owner":
     "The shop's owner rows, so the last owner stays (Phase 0).",
 
+  // ---- Team invites 1. Root CLAUDE.md, team invitations.
+  "platform.create_team_invitation":
+    "The shop's row, then the invitation it replaces, both `for no key update`; the clock and the count come after them. No advisory lock.",
+  "platform.withdraw_team_invitation":
+    "The shop's row, then the invitation's, both `for no key update`.",
+  "platform.accept_team_invitation":
+    "The shop's row, then the invitation's, both `for no key update`; then the membership's insert (the user's row, the profile's, `for key share`).",
+  "platform_private.clear_team_invitation_notes":
+    "Invitation rows alone, `for no key update skip locked`: it waits for nothing.",
+
   // ---- Stage 8 (20261205000100), reviewed with this stage.
   "platform_private.queue_due_messages":
     "Stage 8: one lock of its own, the job lock (class 1a10) asked for without waiting; then outbox inserts only. No product, unit or order lock.",
