@@ -510,6 +510,7 @@ describe("the Fleet list", () => {
         }),
       );
       expect(marks, role).toHaveLength(role === "driver" ? 0 : 3);
+      expect(page, role).not.toContain(FAILED);
       expect(marked, role).toEqual(
         role === "driver"
           ? {}

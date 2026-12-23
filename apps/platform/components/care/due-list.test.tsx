@@ -81,7 +81,7 @@ const row = (part: Partial<DueRow> = {}): DueRow => ({
   ],
   ...part,
 });
-const render = (node: React.ReactNode, locale = "en") =>
+const render = (node: React.ReactNode, locale: "en" | "th" = "en") =>
   renderToStaticMarkup(
     <NextIntlClientProvider
       locale={locale}
