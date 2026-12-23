@@ -1,0 +1,472 @@
+/**
+ * platform.sales_rows(): the list and the CSV (migration
+ * 20270101003010_platform_sales_rows; the plan's sections 3 and 5).
+ *
+ *  - every row of the period once, newest first, whatever the page's size,
+ *    with times a microsecond apart and equal times across a page's edge;
+ *  - the number of rows and the sum of every column are sales_summary()'s,
+ *    under every filter, "not a sale" rows included;
+ *  - what each row says; who may ask.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  deleteTenant,
+  serviceClient,
+  sqlValue,
+  type Db,
+  type TestTenant,
+} from "./helpers";
+import { addCharge, asStaff, defaultTaxRate, makeOrder, taken } from "./ledger";
+import {
+  addLocation,
+  asServer,
+  byHand,
+  dates,
+  moves,
+  noon,
+  rentalAt,
+  rowsOf,
+  salesRows,
+  salesShop,
+  satang,
+  summed,
+  type SalesRow,
+} from "./sales";
+
+const ALL = dates("2026-01-01", "2026-12-31", "2025-01-01", "2025-12-31");
+const PAGED = 2_345;
+
+let shop: TestTenant;
+let other: TestTenant;
+let york: string;
+
+beforeAll(async () => {
+  [shop, other] = await Promise.all([
+    salesShop("sales-rows"),
+    salesShop("sales-rows-b"),
+  ]);
+  await defaultTaxRate(shop, 700);
+  york = addLocation(shop, "New York", "America/New_York");
+}, 60_000);
+afterAll(() => Promise.all([deleteTenant(shop), deleteTenant(other)]));
+
+const COLUMNS = [
+  "sales",
+  "deposits",
+  "credit_kept",
+  "tax_withheld",
+  "vat",
+] as const;
+const added = (rows: SalesRow[]) => ({
+  rows: rows.length,
+  ...Object.fromEntries(
+    COLUMNS.map((c) => [c, rows.reduce((sum, r) => sum + r[c], 0)]),
+  ),
+});
+
+describe("2,345 rows, paged", () => {
+  let big: TestTenant;
+  let expected: string[];
+
+  beforeAll(async () => {
+    big = await salesShop("sales-rows-big");
+    const order = await makeOrder(big);
+    const far = await makeOrder(big);
+    rentalAt(big, far, addLocation(big, "Kiritimati", "Pacific/Kiritimati"));
+    // Groups of 7 with one time, a microsecond from the next group; every
+    // 500 rows some days on, so the read crosses days, months and places.
+    byHand(`
+      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+      select '${big.id}', case when g % 3 = 0 then '${far}'::uuid else '${order}'::uuid end,
+        case when g % 5 = 0 then 'deposit_in' else 'payment' end, 'cash', g + 1, 'THB', 'system',
+        '2026-03-01T16:59:59.999000Z'::timestamptz + (g / 7) * interval '1 microsecond'
+          + (g / 500) * interval '23 days'
+      from generate_series(0, ${PAGED - 1}) g;`);
+    expected = sqlValue(
+      `select id from platform.payments where tenant_id = '${big.id}' order by received_at desc, id desc;`,
+    ).split("\n");
+  }, 60_000);
+  afterAll(() => deleteTenant(big));
+
+  it.each([50, 333, 1000])(
+    "none lost, none doubled, newest first, %s at a time",
+    async (size) => {
+      const { rows, pages } = await rowsOf(big, ALL, size);
+      expect(rows.map((r) => r.payment_id)).toEqual(expected);
+      expect(pages).toBe(Math.ceil(PAGED / size));
+    },
+    60_000,
+  );
+
+  it("the time goes out and comes back as text with its microseconds; a page ends inside a group of equal times", async () => {
+    const first = await salesRows(big, ALL, null, 50);
+    expect(first.rows).toHaveLength(50);
+    const last = first.rows[49];
+    expect(first.next).toEqual({ at: last.at, id: last.payment_id });
+    expect(last.at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/);
+    const second = await salesRows(big, ALL, first.next, 50);
+    expect(second.rows[0].at).toBe(last.at);
+    expect(second.rows[0].payment_id).toBe(expected[50]);
+  });
+
+  it("the last page says there is no next, also when it is just full; an empty period is an empty page", async () => {
+    const day = dates("2026-03-01", "2026-03-02", "2026-02-01", "2026-02-02");
+    const { rows } = await rowsOf(big, day, 1000);
+    const exact = await salesRows(big, day, null, rows.length);
+    expect(exact.rows).toHaveLength(rows.length);
+    expect(exact.next).toBeNull();
+    const none = await salesRows(
+      big,
+      dates("2024-01-01", "2024-12-31", "2023-01-01", "2023-12-31"),
+    );
+    expect(none).toMatchObject({ ok: true, rows: [], next: null });
+  });
+
+  it("the rows and every sum are the summary's", async () => {
+    const { rows } = await rowsOf(big, ALL, 1000);
+    const { totals } = await summed(big, ALL);
+    expect(added(rows)).toEqual({
+      rows: PAGED,
+      ...Object.fromEntries(COLUMNS.map((c) => [c, totals[c]])),
+    });
+  });
+});
+
+describe("every kind of row, under every filter", () => {
+  let staffId: string;
+
+  beforeAll(async () => {
+    staffId = shop.members.staff.id;
+    const customers = await serviceClient()
+      .from("customers")
+      .insert({ tenant_id: shop.id, full_name: "Row Rin" } as never)
+      .select("id");
+    for (const [n, place] of [null, york].entries()) {
+      const order = await makeOrder(shop);
+      await serviceClient()
+        .from("orders")
+        .update({ customer_id: customers.data![0].id })
+        .eq("id", order)
+        .throwOnError();
+      if (place) rentalAt(shop, order, place);
+      const on = (day: number) =>
+        noon(`2026-05-${String(day + n).padStart(2, "0")}`);
+      await addCharge(shop, order, {
+        total: satang(5000),
+        groups: [[700, satang(5000)]],
+      });
+      const card = await asServer.pay(shop, order, satang(1070), on(1), {
+        method: "card",
+      });
+      await asServer.pay(shop, order, satang(500), on(2));
+      const back = await asServer.refund(shop, order, satang(300), on(3));
+      await asServer.reverse(shop, order, back, on(4));
+      const taken_back = await asServer.chargeback(shop, order, card, on(5));
+      await asServer.reverse(shop, order, taken_back, on(6));
+      const { payment_id: source } = await asServer.deposit(
+        shop,
+        order,
+        "deposit_in",
+        satang(3000),
+        on(7),
+      );
+      const from = { deposit_source_id: source };
+      const out = await asServer.deposit(
+        shop,
+        order,
+        "deposit_out",
+        satang(1000),
+        on(8),
+        from,
+      );
+      await asServer.reverse(shop, order, out.payment_id, on(9));
+      await asServer.deposit(
+        shop,
+        order,
+        "deposit_capture",
+        satang(1200),
+        on(10),
+        from,
+      );
+      const { payment_id: hold } = await asServer.deposit(
+        shop,
+        order,
+        "deposit_hold",
+        satang(900),
+        on(11),
+      );
+      await asServer.deposit(
+        shop,
+        order,
+        "deposit_capture",
+        satang(400),
+        on(12),
+        { deposit_source_id: hold },
+      );
+      taken(
+        await asStaff(shop.members.staff.db, "record_payment", shop, {
+          order_id: order,
+          amount: satang(200),
+          method: "transfer",
+          source: "staff",
+        }),
+      );
+      byHand(`
+        update platform.payments set received_at = '${on(13)}', created_at = '${on(13)}'
+          where order_id = '${order}' and source = 'staff';
+        insert into platform.payments (tenant_id, order_id, kind, amount, currency, source, received_at)
+        values ('${shop.id}', '${order}', 'withholding', 50000, 'THB', 'system', '${on(14)}'),
+          ('${shop.id}', '${order}', 'credit_write_off', 60000, 'THB', 'system', '${on(15)}');`);
+    }
+  }, 120_000);
+
+  const filters: [string, () => Record<string, unknown>][] = [
+    ["none", () => ({})],
+    ["the default location", () => ({ location_id: shop.locationId })],
+    ["New York", () => ({ location_id: york })],
+    ...["cash", "transfer", "card", "promptpay", "deposit", "other"].map(
+      (method): [string, () => Record<string, unknown>] => [
+        method,
+        () => ({ method }),
+      ],
+    ),
+    ["one person", () => ({ recorded_by: staffId })],
+    [
+      "all three",
+      () => ({ recorded_by: staffId, method: "transfer", location_id: york }),
+    ],
+    ["another shop's person", () => ({ recorded_by: other.members.staff.id })],
+  ];
+
+  it.each(filters)(
+    "the rows and the sum of every column are the summary's: %s",
+    async (name, more) => {
+      const asked = { ...ALL, ...more() };
+      const { rows } = await rowsOf(shop, asked, 7);
+      const { totals } = await summed(shop, asked);
+      expect(added(rows)).toEqual({
+        rows: totals.rows,
+        ...Object.fromEntries(COLUMNS.map((c) => [c, totals[c]])),
+      });
+      expect(rows.reduce((sum, r) => sum + r.before_vat, 0)).toBe(
+        totals.before_vat,
+      );
+      if (name === "none") {
+        expect(new Set(rows.map((r) => r.line)).size).toBe(13);
+        expect(rows.filter((r) => !r.is_sale).length).toBeGreaterThan(6);
+        // Row by row, sales_moves()'s own.
+        expect(
+          rows
+            .map((r) => [
+              r.payment_id,
+              r.day,
+              r.location_id,
+              r.line,
+              r.method,
+              r.sales,
+              r.vat,
+            ])
+            .sort(),
+        ).toEqual(
+          moves(shop, "2026-01-01", "2026-12-31")
+            .map((m) => [
+              m.payment_id,
+              m.day,
+              m.location_id,
+              m.line,
+              m.method,
+              m.sales,
+              m.vat,
+            ])
+            .sort(),
+        );
+      }
+      if (name === "another shop's person") expect(rows).toEqual([]);
+    },
+  );
+
+  it("only what counts in Sales is a sale: 1,070.00 paid and 3,000.00 of deposit are 1,070.00 and 3,000.00, never 4,070.00", async () => {
+    const { rows } = await rowsOf(
+      shop,
+      { ...ALL, location_id: shop.locationId },
+      50,
+    );
+    const [paid, deposit] = ["payment", "deposit_taken"].map((line) =>
+      rows.find(
+        (r) => r.line === line && r.method !== "transfer" && r.amount > 100_000,
+      )!,
+    );
+    expect(paid).toMatchObject({
+      is_sale: true,
+      amount: 107000,
+      sales: 107000,
+      deposits: 0,
+      vat: 7000,
+      before_vat: 100000,
+    });
+    expect(deposit).toMatchObject({
+      is_sale: false,
+      amount: 300000,
+      sales: 0,
+      deposits: 300000,
+      vat: 0,
+    });
+    for (const r of rows) {
+      expect(r.is_sale).toBe(r.sales !== 0);
+      expect(r.amount).toBe(
+        r.sales + r.deposits + r.credit_kept + r.tax_withheld,
+      );
+    }
+  });
+
+  it("a row says its order, its customer, its place and zone, and who recorded it", async () => {
+    const { rows } = await rowsOf(
+      shop,
+      { ...ALL, recorded_by: staffId, location_id: york },
+      50,
+    );
+    expect(rows).toHaveLength(1);
+    const number = Number(
+      sqlValue(
+        `select number from platform.orders where id = '${rows[0].order_id}';`,
+      ),
+    );
+    const name = sqlValue(
+      `select coalesce(platform_private.person_name('${staffId}'), 'null');`,
+    );
+    expect(rows[0]).toEqual({
+      payment_id: expect.any(String),
+      order_id: expect.any(String),
+      order_number: number,
+      customer_id: expect.any(String),
+      customer_name: "Row Rin",
+      at: "2026-05-14T05:00:00.000000Z",
+      day: "2026-05-14",
+      location_id: york,
+      location_name: "New York",
+      timezone: "America/New_York",
+      entered_at: "2026-05-14T05:00:00.000000Z",
+      entered_day: "2026-05-14",
+      line: "payment",
+      method: "transfer",
+      is_sale: true,
+      amount: satang(200),
+      sales: satang(200),
+      deposits: 0,
+      credit_kept: 0,
+      tax_withheld: 0,
+      vat: 1308,
+      before_vat: 18692,
+      recorded_by: staffId,
+      recorded_by_name: name === "null" ? null : name,
+    });
+  });
+
+  it("taken on 21 December and typed on the 22nd: it counts on the 21st, and says it was entered on the 22nd", async () => {
+    const order = await makeOrder(shop);
+    const id = await asServer.pay(shop, order, satang(100), noon("2025-12-21"));
+    byHand(
+      `update platform.payments set created_at = '2025-12-21T17:00:01Z' where id = '${id}';`,
+    );
+    const { rows } = await rowsOf(
+      shop,
+      dates("2025-12-21", "2025-12-21", "2025-12-20", "2025-12-20"),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      day: "2025-12-21",
+      entered_day: "2025-12-22",
+    });
+  });
+});
+
+describe("who may ask, and what is refused", () => {
+  const ask = (db: Db, args: Record<string, unknown> = {}) =>
+    db.rpc(
+      "sales_rows" as never,
+      { p_tenant_id: shop.id, p_filters: ALL, ...args } as never,
+    ) as unknown as Promise<{
+      data: { ok: boolean; reason?: string } | null;
+      error: { code: string; message: string } | null;
+    }>;
+
+  it.each(["owner", "manager"] as const)("the %s: yes", async (role) => {
+    expect((await ask(shop.members[role].db)).data).toMatchObject({ ok: true });
+  });
+  it.each(["staff", "mechanic", "driver"] as const)(
+    "the %s: not_allowed, whatever the filters say",
+    async (role) => {
+      expect((await ask(shop.members[role].db)).data).toEqual({
+        ok: false,
+        reason: "not_allowed",
+      });
+      expect(
+        (await ask(shop.members[role].db, { p_filters: { from: "x" } })).data,
+      ).toEqual({ ok: false, reason: "not_allowed" });
+    },
+  );
+  it("another shop's owner: not_allowed; the server: no right to call it", async () => {
+    expect((await ask(other.members.owner.db)).data).toEqual({
+      ok: false,
+      reason: "not_allowed",
+    });
+    expect((await ask(serviceClient())).error).toMatchObject({ code: "42501" });
+  });
+  it("another shop's location: not_found", async () => {
+    expect(
+      (
+        await ask(shop.members.owner.db, {
+          p_filters: { ...ALL, location_id: other.locationId },
+        })
+      ).data,
+    ).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+
+  const three = { ...ALL, compare_to: undefined };
+  it.each([
+    ["no filters", null],
+    ["one of the four dates missing", three],
+    ["a period that ends before it starts", { ...ALL, to: "2025-12-31" }],
+    ["367 days", { ...ALL, to: "2027-01-02" }],
+    ["367 days to compare with", { ...ALL, compare_to: "2026-01-02" }],
+    ["30 February", { ...ALL, from: "2026-02-30" }],
+    ["a filter nobody knows", { ...ALL, colour: "red" }],
+    ["a method nobody knows", { ...ALL, method: "bitcoin" }],
+    ["a place that is no id", { ...ALL, location_id: "Patong" }],
+  ])("refused, as sales_summary() refuses it: %s", async (_name, p_filters) => {
+    expect(
+      (await ask(shop.members.owner.db, { p_filters })).error,
+    ).toMatchObject({ code: "22023", message: "invalid_request" });
+    const same = (await shop.members.owner.db.rpc(
+      "sales_summary" as never,
+      { p_tenant_id: shop.id, p_filters } as never,
+    )) as unknown as { error: unknown };
+    expect(same.error).toMatchObject({
+      code: "22023",
+      message: "invalid_request",
+    });
+  });
+
+  const at = "2026-05-14T05:00:00.000000Z";
+  it.each([
+    ["a cursor with no id", { p_cursor: { at } }],
+    ["a cursor with no time", { p_cursor: { id: randomUUID() } }],
+    ["a cursor with more", { p_cursor: { at, id: randomUUID(), page: 2 } }],
+    ["a cursor that is a list", { p_cursor: [at] }],
+    [
+      "a cursor with half a time",
+      { p_cursor: { at: "2026-05-14", id: randomUUID() } },
+    ],
+    ["no rows at a time", { p_limit: 0 }],
+    ["1,001 rows at a time", { p_limit: 1001 }],
+  ])("refused: %s", async (_name, args) => {
+    expect((await ask(shop.members.owner.db, args)).error).toMatchObject({
+      code: "22023",
+      message: "invalid_request",
+    });
+  });
+});

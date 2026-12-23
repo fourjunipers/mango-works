@@ -363,3 +363,65 @@ export async function summed(
   expect(data).toMatchObject({ ok: true });
   return data;
 }
+
+export type SalesRow = Figures & {
+  payment_id: string;
+  order_id: string;
+  order_number: number;
+  customer_id: string | null;
+  customer_name: string | null;
+  at: string;
+  day: string;
+  location_id: string;
+  location_name: string;
+  timezone: string;
+  entered_at: string;
+  entered_day: string;
+  line: string;
+  method: string | null;
+  is_sale: boolean;
+  amount: number;
+  before_vat: number;
+  recorded_by: string | null;
+  recorded_by_name: string | null;
+};
+export type Cursor = { at: string; id: string };
+
+/** One page of sales_rows() through the API, as the owner. */
+export async function salesRows(
+  tenant: TestTenant,
+  filters: Record<string, unknown>,
+  cursor: Cursor | null = null,
+  limit = 50,
+) {
+  const { data, error } = await tenant.members.owner.db.rpc(
+    "sales_rows" as never,
+    {
+      p_tenant_id: tenant.id,
+      p_filters: filters,
+      p_cursor: cursor,
+      p_limit: limit,
+    } as never,
+  );
+  if (error) throw new Error(`${error.code} ${error.message}`);
+  expect(data).toMatchObject({ ok: true });
+  return data as unknown as { ok: true; rows: SalesRow[]; next: Cursor | null };
+}
+
+/** Every page, one after another, as the CSV reads them. */
+export async function rowsOf(
+  tenant: TestTenant,
+  filters: Record<string, unknown>,
+  limit = 1000,
+): Promise<{ rows: SalesRow[]; pages: number }> {
+  const rows: SalesRow[] = [];
+  let next: Cursor | null = null;
+  let pages = 0;
+  do {
+    const page = await salesRows(tenant, filters, next, limit);
+    rows.push(...page.rows);
+    next = page.next;
+    if (++pages > 1000) throw new Error("The pages do not end");
+  } while (next);
+  return { rows, pages };
+}
