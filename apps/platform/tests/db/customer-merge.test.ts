@@ -10,6 +10,7 @@
  * Shops, people, phone numbers and addresses are made up.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   acceptCoupons,
@@ -682,6 +683,30 @@ describe("the three guards: a merged or deleted customer is named by nothing new
     expect(await change({ amount: 200 })).toBe("written");
     anonymise(active);
     expect(await change({ released_at: new Date().toISOString() })).toBe("written");
+  });
+
+  it("the migration stops on a live use that names another customer than its order, and passes a released one", async () => {
+    // The migration's own statement, read from its file.
+    const file = readFileSync(
+      new URL("../../../../supabase/migrations/20270101002700_platform_customer_merge.sql", import.meta.url),
+      "utf8",
+    ).replaceAll("\r\n", "\n");
+    const check = /\n {2}if exists \(\n {4}select 1\n {4}from platform\.coupon_redemptions x[\s\S]*?\n {2}end if;\n/.exec(file)?.[0];
+    expect(check).toContain("a live coupon use names another customer than its order");
+    const coupon = await onceEach(a);
+    const { orderId } = await oneBike(a, await person(a), "reserve");
+    const other = await person(a);
+    // Written past the guard, which is newer than such a row; then undone.
+    const run = (released: string) =>
+      sql(`begin;
+        set local session_replication_role = replica;
+        insert into platform.coupon_redemptions (tenant_id, coupon_id, booking_id, customer_id, amount, released_at)
+        values ('${a.id}', '${coupon}', '${orderId}', '${other}', 100, ${released});
+        do $check$ begin ${check} end $check$;
+        rollback;`).failed;
+    expect(run("null")).toContain("customer-merge: a live coupon use names another customer than its order");
+    expect(run("now()")).toBe("");
+    expect(usesOf(other)).toBe("");
   });
 
   it("the guards are the three tables' own, before each row, and nobody can call them", () => {

@@ -612,7 +612,9 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 **Customer profiles PR 4: the merge** (`20270101002700`, the database only; no screen yet)
 
 - **`platform.merge_customers(p_tenant_id, p_request)`**, for owners and managers. The request: `keep_id`, `merge_id`, `keep_updated_at` and `merge_updated_at` (what the page showed of each), and `accept_lost` (true or false; false when left out). It answers `ok` with the kept customer's `id`, `orders_moved` and `updated_at`, or `ok: false` with a `reason` and nothing written: `same_customer`, `not_found`, `merged` (with `merged_into`), `anonymised`, `stale` (these four carry `customer_id`: which of the two), `try_again`, `two_accounts`, `notes_too_long`, `reason_too_long`, `too_many_tags`, or `details_lost` with `fields`. There is no undo.
+- **The two lengths** are of what is stored: `notes_too_long` is over 4,000 characters once the notes are joined, the empty line between them (2 characters) counted; `reason_too_long` is over 500 once the two "Do not rent" reasons are joined with " / " (3 characters).
 - **For the screens:**
+  - **`merged` with `merged_into` equal to the page's own `keep_id` means that the first press went through** (a double press, or an answer that got lost). Show it as done, not as a refusal.
   - `details_lost` names the fields that both customers have and that differ (of `full_name`, `phone`, `email`, `line_id`, `nationality`, `language`, `local_address`), never what they hold. The page shows both values from its own copy, with one tick for all of them, and sends the request again with `accept_lost: true`. Notes, tags and "Do not rent" are never lost.
   - **`two_accounts` is final.** Both customers have a Moto Mangos account of their own, and no screen unlinks one. Say that these two can't be merged, never "try again".
   - `55P03`, `57014` and `40P01` are answered with "try again", as `try_again` is. Nothing was written.
@@ -620,8 +622,9 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 - **The guards' reasons.** A merged or deleted customer is refused on a new order, a moved one, a hold, a booking, a new rental and a new coupon use: `customer_merged` and `customer_anonymised`, and `try_again` when a merge landed in between, all raised with `P0001`. The platform app reads these three already (`apps/platform/lib/order-refusals.ts`). **`bookOnline()` does not: it would throw them as plain errors. No app code calls it yet. They must be mapped there before Moto Mangos books online for real.**
 - **Known limits:**
   - A Reserve in the same instant as a merge can keep a returning-customer discount worked out from the count before the merge.
-  - An email queued in the same instant as a merge can still name the emptied customer. It has no address, so it fails; the next one goes to the kept customer.
+  - **An email queued in the same instant as a merge can be lost.** It can still name the emptied customer, who has no address, so it fails. An end-of-rental message is queued once for each rental end and never a second time for that end, so that email is lost. Only the daily overdue series goes on to the kept customer. **Before sending is switched on (Phase 6), let the sender follow `merged_into_id`.**
   - A merge, a save of the kept customer and the delete of the user who saves it, all at once, can end in a deadlock that Postgres breaks. Nothing is lost.
+- **Applying the migration to a database in use** can answer `40P01` (a deadlock with a booking) as well as `55P03` (its 3 seconds ran out). Nothing is kept in either case: send it again.
 
 ## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
 

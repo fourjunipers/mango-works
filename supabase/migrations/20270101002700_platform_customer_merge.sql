@@ -16,8 +16,11 @@
 --
 -- Locks of this migration: lock_timeout is 3 seconds, transaction-local, set
 -- first. The three tables that get a trigger are taken in share row exclusive
--- mode, all at the top, so the migration either has them at once or fails
--- with nothing changed.
+-- mode, all at the top, so the migration either has them soon or fails with
+-- nothing changed. On a database in use it can fail with 55P03 (the 3 seconds
+-- ran out) or with 40P01 (a deadlock with a booking that holds one of the
+-- three and wants another, which Postgres broke): nothing is kept, send it
+-- again.
 
 -- 1. lock_timeout and the locks ---------------------------------------------------------------
 do $$
@@ -259,14 +262,17 @@ create trigger coupon_redemptions_customer_guard
 -- or { ok: false, reason }, with nothing written:
 --   same_customer
 --   not_found        customer_id: which (another shop's is the same)
---   merged           customer_id, merged_into: who it became
+--   merged           customer_id, merged_into: who it became. The same
+--                    request sent twice is answered so the second time, with
+--                    merged_into the request's own keep_id
 --   anonymised       customer_id
 --   stale            customer_id: changed since the screen was opened
 --   try_again        an order, a coupon use or a user came or went meanwhile
 --   two_accounts     each has a Moto Mangos account of its own: final, no
 --                    screen unlinks one. Not "try again"
---   notes_too_long   together over 4,000 characters
---   reason_too_long  the two reasons together over 500
+--   notes_too_long   over 4,000 characters once joined, the empty line
+--                    between them (2) counted
+--   reason_too_long  over 500 characters once joined with " / " (3)
 --   too_many_tags    together over 20
 --   details_lost     fields: the names of the details both have and that
 --                    differ, never what they say. Sent again with
