@@ -97,7 +97,7 @@ describe("the order page's lines", () => {
     await pick(o.orderId, [entry(o.rentalIds[0], 12_050, { fuel: 6 })]);
     for (const role of ["owner", "manager", "staff", "mechanic"] as const) {
       as(shop.members[role].db);
-      const lines = await readHandoverLines(shop.id, o.orderId);
+      const lines = await readHandoverLines(shop.id, o.orderId, role);
       expect(lines, role).toHaveLength(1);
       expect(lines[0], role).toMatchObject({
         rentalId: o.rentalIds[0],
@@ -109,11 +109,13 @@ describe("the order page's lines", () => {
         /customer|phone|email|amount|total|price|charge|deposit|currency/i,
       );
     }
+    // A driver reads the reservation but no record: no line at all, never a
+    // "No reading" that is not true.
     as(shop.members.driver.db);
-    expect(await readHandoverLines(shop.id, o.orderId)).toEqual([]);
+    expect(await readHandoverLines(shop.id, o.orderId, "driver")).toEqual([]);
     as(other.members.owner.db);
-    expect(await readHandoverLines(shop.id, o.orderId)).toEqual([]);
-    expect(await readHandoverLines(other.id, o.orderId)).toEqual([]);
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toEqual([]);
+    expect(await readHandoverLines(other.id, o.orderId, "owner")).toEqual([]);
   });
 
   it("a hand-over with no keys, a missing record and an undone one all read as no reading", async () => {
@@ -121,20 +123,20 @@ describe("the order page's lines", () => {
     const o = await reserved(shop, [{ product: b.product, unit: b.units[0] }]);
     await pick(o.orderId, null);
     as(shop.members.staff.db);
-    expect((await readHandoverLines(shop.id, o.orderId))[0].out).toMatchObject({ km: null, reason: null });
+    expect((await readHandoverLines(shop.id, o.orderId, "staff"))[0].out).toMatchObject({ km: null, reason: null });
 
     // As a rental picked up before the table existed: no row at all.
     sql(`begin; set local session_replication_role = replica;
       delete from platform.inspections where order_id = '${o.orderId}'; commit;`);
-    expect((await readHandoverLines(shop.id, o.orderId))[0]).toMatchObject({ out: null, returned: false });
+    expect((await readHandoverLines(shop.id, o.orderId, "staff"))[0]).toMatchObject({ out: null, returned: false });
 
     expect(await undo(o.orderId)).toMatchObject({ ok: true });
-    expect(await readHandoverLines(shop.id, o.orderId)).toEqual([]);
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toEqual([]);
     // Picked up again: the new record, never the voided one.
     await pick(o.orderId, [entry(o.rentalIds[0], 12_010)]);
     await undo(o.orderId);
     await pick(o.orderId, [entry(o.rentalIds[0], 12_020)]);
-    expect((await readHandoverLines(shop.id, o.orderId)).map((l) => l.out?.km)).toEqual([12_020]);
+    expect((await readHandoverLines(shop.id, o.orderId, "staff")).map((l) => l.out?.km)).toEqual([12_020]);
   });
 });
 
@@ -143,10 +145,10 @@ describe("two rentals on one vehicle (point 4)", () => {
     const b = await bikes(shop, 12_000);
     const now = Date.now();
     const HOUR = 3_600_000;
-    // One after the other, both begun: the same vehicle, handed over together.
+    // One after the other with an hour between, both begun: the same vehicle, handed over together.
     const o = await order(shop, [
-      { product: b.product, unit: b.units[0], from: new Date(now - 4 * HOUR), to: new Date(now - 2 * HOUR) },
-      { product: b.product, unit: b.units[0], from: new Date(now - 2 * HOUR), to: new Date(now + 24 * HOUR) },
+      { product: b.product, unit: b.units[0], from: new Date(now - 6 * HOUR), to: new Date(now - 4 * HOUR) },
+      { product: b.product, unit: b.units[0], from: new Date(now - 3 * HOUR), to: new Date(now + 24 * HOUR) },
     ]);
     const [low, high] = [...o.rentalIds].sort();
     const readings = [entry(low, 12_300), entry(high, 12_200)];
