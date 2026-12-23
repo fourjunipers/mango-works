@@ -8,11 +8,11 @@
  *     "Contains" searches read one shop's customers, on purpose (no new
  *     extension), so this is the figure to watch as shops grow.
  *   - customer_view() of one customer with 500 orders, each with two charges
- *     and two payments: under 3 seconds. Its totals are worked out per
- *     order by order_money_core(), so that the profile is the sum of its
- *     order pages; this is the pin that says that is fast enough. The
- *     customer screens PR replaces the per-order call and brings the limit
- *     down again (docs/phase-1b-plan.md, section 12).
+ *     and two payments: under 100 ms. Its totals are read for all the orders
+ *     at once (customer_order_money(), 20270101002400; one order_money_core()
+ *     call per order took over a second). Each step of that read takes time
+ *     in step with the orders: a join planned for one order, which takes
+ *     their square, is over this limit.
  *
  * Then the same reads among many shops. Postgres makes a plan for the
  * parameters sent for the first five calls on a connection; after that it may
@@ -49,7 +49,7 @@ const TARGETS_MS: Record<string, number> = {
   "customer_list, a phone search": 400,
   "customer_list, page 2 by its cursor": 400,
   "customer_duplicates, name, phone and email": 400,
-  "customer_view, 500 orders": 3_000,
+  "customer_view, 500 orders": 100,
   "customer_orders, first page of 500": 400,
 };
 

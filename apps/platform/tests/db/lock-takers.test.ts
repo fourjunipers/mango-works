@@ -93,6 +93,15 @@ const REVIEWED: Record<string, string> = {
     "After a renewal is changed or deleted, its row held by the statement: that renewal's queued outbox rows for update, in id order. The sender takes outbox rows only, skip locked, and holds nothing else. Root CLAUDE.md, the renewals.",
   "platform_private.queue_renewal_notifications":
     "The renewals it has a message for, for share, each after its shop's row for key share, all skip locked (never waits), then outbox rows in key order. Root CLAUDE.md, the renewals.",
+  // ---- Fleet care 5b PR 1 (20270101002500): the job functions.
+  "platform.open_job":
+    "The vehicle's lock through lock_units(), then only its own inserts: the hold's block, the job, its tasks, its cost. No unit row and no block row. Root CLAUDE.md, the job functions.",
+  "platform.log_job":
+    "The vehicle's lock, then its row for no key update nowait (a reading is written), then its own inserts; write_odometer() last, the row already held. Root CLAUDE.md, the job functions.",
+  "platform.close_job":
+    "The vehicle's lock, its row for no key update nowait, the job's block for update nowait, the job's row for no key update; then the block, dropped tasks, the job, its tasks in task-id order, its cost, write_odometer(). Root CLAUDE.md, the job functions.",
+  "platform.void_job":
+    "The vehicle's lock, the job's blocks for update nowait in id order, the job's row for no key update. Root CLAUDE.md, the job functions.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
   "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement, only after the unit is found in the block's own shop; a unit that is not there is refused with no lock (security fixes 1).`,
   "platform_private.units_busy_on_delete":
