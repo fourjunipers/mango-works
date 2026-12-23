@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { JOIN_PATH } from "@/lib/join";
+import { JOIN_PATH, joinCookie } from "@/lib/join";
 import { signOut } from "@mango/db/auth/server";
 
 /**
  * Signs out. The form may send `then=join` ("Use another account" on an
  * invitation): a fixed choice, never an address. Then only this device is
  * signed out, and the person goes back to the invitation. Anything else in
- * it is ignored.
+ * it is ignored. An ordinary sign-out also drops the invitation: on a shop's
+ * shared computer the next person must not meet it.
  */
 export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null);
@@ -20,5 +21,7 @@ export async function POST(request: NextRequest) {
       ? "/login"
       : "/login?error=signout";
   // 303 so the browser follows with GET.
-  return NextResponse.redirect(new URL(to, request.nextUrl.origin), 303);
+  const response = NextResponse.redirect(new URL(to, request.nextUrl.origin), 303);
+  if (!toJoin) response.cookies.delete({ name: joinCookie, path: JOIN_PATH });
+  return response;
 }

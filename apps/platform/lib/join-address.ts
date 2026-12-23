@@ -4,8 +4,21 @@
  * nobody, and never in the path or the query.
  */
 
-/** What stands after the #, or null. Whether it is a token, the server says. */
+/**
+ * A sign-in provider's answer stands after the #, not a link: it starts with
+ * name=. Supabase Auth repeats a failed sign-in's error there, and a browser
+ * carries it over a redirect that has no # of its own.
+ */
+export function providerAnswerInAddress(address: { hash: string }): boolean {
+  return /^#[\w.-]+=/.test(address.hash);
+}
+
+/**
+ * The link's part after the #, or null. Whether it is a whole token, the
+ * server says: one cut short must be told so, not passed over.
+ */
 export function tokenInAddress(address: { hash: string }): string | null {
+  if (providerAnswerInAddress(address)) return null;
   return address.hash.replace(/^#/, "") || null;
 }
 

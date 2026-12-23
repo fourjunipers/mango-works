@@ -11,9 +11,11 @@ export async function GET(request: NextRequest) {
   const { ok } = await completeProviderSignIn(searchParams);
   if (ok) return NextResponse.redirect(new URL(next, origin));
 
-  // From an invitation: back to it, with one address for every reason.
+  // From an invitation: back to it, with one address for every reason. The
+  // empty # is on purpose: without one the browser carries over the #error=…
+  // that Supabase Auth came back with.
   if (next === JOIN_PATH)
-    return NextResponse.redirect(new URL(`${JOIN_PATH}?error=signin`, origin));
+    return NextResponse.redirect(new URL(`${JOIN_PATH}?error=signin#`, origin));
 
   const login = new URL("/login", origin);
   login.searchParams.set("error", "signin");

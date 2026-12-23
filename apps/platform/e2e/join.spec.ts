@@ -57,7 +57,9 @@ async function mailedLink(email: string): Promise<string> {
 test("someone new: an emailed sign-in link comes back to the invitation, and Join opens the shop", async ({
   page,
 }, info) => {
-  const { db, tenantId, token } = await makeLink("driver");
+  // Each width its own role, so the clean-up below never meets the other's person.
+  const role = info.project.name.startsWith("phone") ? "driver" : "mechanic";
+  const { db, tenantId, token } = await makeLink(role);
   const email = `join-${info.project.name}-${randomUUID().slice(0, 8)}@example.test`;
   await openLink(page, token);
   await page
@@ -69,7 +71,7 @@ test("someone new: an emailed sign-in link comes back to the invitation, and Joi
 
   await page.goto(await mailedLink(email));
   await expect(page).toHaveURL(/\/join$/);
-  await expect(page.getByRole("heading", { name: /^Join .+ as Driver$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: role === "driver" ? /^Join .+ as Driver$/ : /^Join .+ as Mechanic$/ })).toBeVisible();
   await expect(page.getByText(`You're signed in as ${email}.`)).toBeVisible();
   await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP}/`));
@@ -78,7 +80,7 @@ test("someone new: an emailed sign-in link comes back to the invitation, and Joi
 
   // Off the team again, as the owner would do it.
   const used = await exactlyOne(
-    db.from("memberships").select("id").eq("tenant_id", tenantId).eq("role", "driver")
+    db.from("memberships").select("id").eq("tenant_id", tenantId).eq("role", role)
       .order("created_at", { ascending: false }).limit(1),
   );
   if (used.error) throw used.error;
@@ -128,7 +130,7 @@ test("an emailed link that failed, its error after the #: by /login to the invit
   await withPassword(page);
   await expect(page.getByText("You're already in this shop.")).toBeVisible();
 
-  // Signed in, /login goes straight on, and the browser takes the # along.
+  // Signed in, /login goes straight on.
   await page.goto(failed);
   await expect(page.getByText("You're already in this shop.")).toBeVisible();
   await expect(page).toHaveURL(/\/join$/);

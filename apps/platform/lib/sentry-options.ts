@@ -10,7 +10,8 @@ import type { Breadcrumb, ErrorEvent } from "@sentry/nextjs";
  * follows # in an address, nor an address quoted in other text or used as a
  * stack frame's file name, so every event and breadcrumb is also cleaned
  * here. The cleaner is a second lock too: of the request it passes only the
- * method, the address and the headers, and it drops the user, whatever the
+ * method, the address and the headers (without the ones that hold a session),
+ * and it drops the user, whatever the
  * settings do. If the cleaner throws, Sentry drops the event.
  */
 
@@ -105,6 +106,9 @@ function cleanFrames<T extends Pick<WithFrames, "stacktrace">>(from: T): T {
   return { ...from, stacktrace: { ...from.stacktrace, frames } };
 }
 
+/** The headers that hold a session: never passed on, not even their names. */
+const SECRET_HEADERS = new Set(["cookie", "set-cookie", "authorization"]);
+
 /** Only these three: never query_string, cookies, data or env. */
 function cleanRequest(request: NonNullable<ErrorEvent["request"]>): ErrorEvent["request"] {
   return {
@@ -112,10 +116,12 @@ function cleanRequest(request: NonNullable<ErrorEvent["request"]>): ErrorEvent["
     ...(request.url && { url: cleanAddress(request.url) }),
     ...(request.headers && {
       headers: Object.fromEntries(
-        Object.entries(request.headers).map(([name, value]) => [
-          name,
-          name.toLowerCase() === "referer" ? cleanAddress(value) : value,
-        ]),
+        Object.entries(request.headers)
+          .filter(([name]) => !SECRET_HEADERS.has(name.toLowerCase()))
+          .map(([name, value]) => [
+            name,
+            name.toLowerCase() === "referer" ? cleanAddress(value) : value,
+          ]),
       ),
     }),
   };
