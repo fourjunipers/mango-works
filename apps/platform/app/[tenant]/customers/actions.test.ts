@@ -263,9 +263,11 @@ describe("adding someone who may be a customer already", () => {
     log.mockRestore();
   });
 
-  it("a database without the check yet: New order saves as it did before", async () => {
-    raise("PGRST202");
-    expect(await actions.checkExisting("bsr", typed)).toEqual({ ok: true, rows: [] });
+  it("a database that says the check is missing is a failed check, never \"nobody found\"", async () => {
+    for (const code of ["PGRST202", "42883", "42703"]) {
+      raise(code);
+      expect(await actions.checkExisting("bsr", typed), code).toMatchObject({ ok: false });
+    }
   });
 
   const add = (details: Record<string, unknown>, expectedUpdatedAt = AT) =>

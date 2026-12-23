@@ -19,7 +19,7 @@ vi.mock("@mango/db/platform-server", () => ({
     rpc: async () => state.answer,
   }),
 }));
-const { customersReady, readCustomer, readCustomerAudit, readCustomerWarning } = await import("./customers-data");
+const { customerCardProfile, customersReady, readCustomer, readCustomerAudit, readCustomerWarning } = await import("./customers-data");
 
 beforeEach(() => {
   state.asked = [];
@@ -31,6 +31,21 @@ it("the order page's flag: read in one select; none when the customer is not fou
   expect(state.asked).toEqual(["customers"]);
   state.answer = { data: [], error: null };
   expect(await readCustomerWarning("t1", "c1")).toBeNull();
+});
+
+it("the order page's card: a flag that couldn't be read is not known, never false", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const href = "/bsr/customers/c1";
+  state.answer = { data: [{ do_not_rent: false, do_not_rent_reason: null }], error: null };
+  expect(await customerCardProfile("bsr", "t1", "c1")).toEqual({ href, doNotRent: false, reason: null });
+  for (const answer of [
+    { data: null, error: { code: "57014", message: "timeout" } },
+    { data: [], error: null },
+  ]) {
+    state.answer = answer;
+    expect(await customerCardProfile("bsr", "t1", "c1")).toEqual({ href, doNotRent: null, reason: null });
+  }
+  log.mockRestore();
 });
 
 it("before PR 1's migration the order page has no flag and still opens; the customer pages say not available", async () => {

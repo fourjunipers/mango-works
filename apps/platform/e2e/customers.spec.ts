@@ -107,7 +107,7 @@ test("a customer is found by phone, typed another way, and Back finds the search
   seen.clean(["0001"]);
 });
 
-test("adding a customer shows a possible duplicate, and still saves", async ({ page }) => {
+test("adding a customer shows a possible duplicate, and \"Add as a new customer\" still saves", async ({ page }) => {
   const seen = watch(page);
   const first = person("First");
   await signInAs(page, demo.bsrStaff, LIST);
@@ -130,7 +130,10 @@ test("adding a customer shows a possible duplicate, and still saves", async ({ p
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("form-tags")).toContainText("Long stay");
   expect(await fits(page)).toBe(true);
+  // Enter does not save past the choices: it goes to them.
   await page.keyboard.press("Enter");
+  await expect(hint).toBeFocused();
+  await hint.getByRole("button", { name: "Add as a new customer" }).press("Enter");
   await expect(
     page.getByRole("heading", { level: 1, name: `Second ${first.digits} Demo` }),
   ).toBeVisible();
@@ -503,6 +506,192 @@ for (const place of ["New order", "Customers"] as const)
     ).toHaveText(who.name);
     await found(other, who.digits, "1 customer");
   });
+
+const places = ["New order", "Customers"] as const;
+type Place = (typeof places)[number];
+
+/** The form a customer is added with, open and filled in. */
+async function fillIn(page: Page, place: Place, name: string, phone: string) {
+  await page.goto(place === "New order" ? `/${BSR}/new-order` : `${LIST}/new`);
+  if (place === "New order") await page.getByRole("button", { name: "Add a new customer" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  if (phone) await page.getByLabel("Phone", { exact: true }).fill(phone);
+}
+
+/** Holds every server action until `go()`; the test says when each answer comes. */
+async function hold(page: Page) {
+  let go = () => {};
+  const gate = new Promise<void>((open) => (go = open));
+  await page.route("**/*", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await gate;
+    await route.continue();
+  });
+  return { go };
+}
+
+/** What one server action did is kept, but its answer never comes back. */
+const loseAnswers = (page: Page) =>
+  page.route("**/*", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fetch();
+    await route.abort();
+  });
+
+/** The customer was added: picked on New order, their profile on Customers. */
+const added = (page: Page, place: Place, name: string) =>
+  place === "New order"
+    ? expect(page.getByTestId("new-customer")).toHaveText(name)
+    : expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
+for (const place of places) {
+  test(`${place}: Save with the choices on screen saves nothing and goes to them`, async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const who = person("Shown");
+    await signInAs(page, demo.bsrStaff, LIST);
+    await addCustomer(page, who);
+    const hint = page.getByTestId("existing-customers");
+    const save = page.getByRole("button", { name: "Save customer" });
+    await fillIn(page, place, `Other ${who.digits} Demo`, `08${who.digits}`);
+    await expect(hint).toContainText(who.name);
+    const other = await context.newPage();
+    // Twice: the second press is no more a choice than the first.
+    for (let press = 0; press < 2; press++) {
+      await save.click();
+      await expect(hint).toBeFocused();
+      await expect(hint.getByText("Choose one:")).toBeInViewport();
+      await save.focus();
+    }
+    await found(other, who.digits, "1 customer");
+    await hint.getByRole("button", { name: "Add as a new customer" }).click();
+    await added(page, place, `Other ${who.digits} Demo`);
+    await found(other, who.digits, "2 customers");
+  });
+
+  for (const second of ["Save customer", "Add as a new customer", "Use"])
+    test(`${place}: a double tap whose second tap lands on "${second}" as the choices appear does nothing`, async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(90_000);
+      const who = person("Twice");
+      await signInAs(page, demo.bsrStaff, LIST);
+      await addCustomer(page, who);
+      const hint = page.getByTestId("existing-customers");
+      const held = await hold(page);
+      await fillIn(page, place, `Other ${who.digits} Demo`, `08${who.digits}`);
+      await page.getByRole("button", { name: "Save customer" }).click();
+      // The second tap: in the first frame that shows the choices.
+      const tap = page.evaluate(
+        (name) =>
+          new Promise<void>((done) => {
+            const look = () => {
+              const button = [...document.querySelectorAll("button")].find(
+                (b) => b.textContent!.trim() === name && !b.disabled,
+              );
+              if (!document.getElementById("existing-customers") || !button) {
+                requestAnimationFrame(look);
+                return;
+              }
+              button.click();
+              done();
+            };
+            look();
+          }),
+        second === "Use" ? `Use ${who.name}` : second,
+      );
+      held.go();
+      await tap;
+      await expect(hint).toBeFocused();
+      await expect(page.getByRole("button", { name: "Save customer" })).toBeEnabled();
+      const other = await context.newPage();
+      await found(other, who.digits, "1 customer");
+      await expect(hint).toBeVisible();
+      await expect(page.getByTestId("new-customer")).toHaveCount(0);
+      // A moment later the same choice is taken.
+      await hint.getByRole("button", { name: `Use ${who.name}`, exact: true }).click();
+      await added(page, place, who.name);
+    });
+
+  test(`${place}: Cancel is off while a save is on its way`, async ({ page }) => {
+    const who = person("Sent");
+    await signInAs(page, demo.bsrStaff, LIST);
+    const held = await hold(page);
+    await fillIn(page, place, who.name, "");
+    await page.getByRole("button", { name: "Save customer" }).click();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    held.go();
+    await added(page, place, who.name);
+  });
+
+  for (const how of ["with only a name", "as new"] as const)
+    test(`${place}: a customer saved ${how} whose answer is lost: it says so before it can be sent again`, async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(90_000);
+      const who = person("Lost");
+      await signInAs(page, demo.bsrStaff, LIST);
+      if (how === "as new") await addCustomer(page, who);
+      await fillIn(page, place, `Other ${who.digits} Demo`, how === "as new" ? `08${who.digits}` : "");
+      const add = page.getByTestId("existing-customers").getByRole("button", { name: "Add as a new customer" });
+      if (how === "as new") await expect(add).toBeVisible();
+      await loseAnswers(page);
+      await (how === "as new" ? add : page.getByRole("button", { name: "Save customer" })).click();
+      const said = page.getByRole("alert").filter({ hasText: "It may have been saved: check before sending it again" });
+      await expect(said).toBeFocused();
+      await expect(said).toBeInViewport();
+      await expect(page.getByLabel("Name", { exact: true })).toHaveValue(`Other ${who.digits} Demo`);
+      expect(await fits(page)).toBe(true);
+      // It was saved, once.
+      const other = await context.newPage();
+      await found(other, who.digits, how === "as new" ? "2 customers" : "1 customer");
+    });
+
+  test(`${place}: an answer to the typing check after "Please try again" shows no choices`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const who = person("Late");
+    await signInAs(page, demo.bsrStaff, LIST);
+    await addCustomer(page, who);
+    const hint = page.getByTestId("existing-customers");
+    const save = page.getByRole("button", { name: "Save customer" });
+    const held = await hold(page);
+    const typing = page.waitForRequest((request) => request.method() === "POST");
+    await fillIn(page, place, `Other ${who.digits} Demo`, `08${who.digits}`);
+    const sent = await typing;
+    await save.click();
+    const again = page.getByRole("alert").filter({ hasText: "Please try again" });
+    await expect(again).toBeVisible();
+    held.go();
+    await (await sent.response())!.finished();
+    await page.waitForTimeout(1500);
+    await expect(hint).toHaveCount(0);
+    await expect(again).toBeVisible();
+    await save.click();
+    await expect(hint).toContainText(who.name);
+  });
+}
+
+test("New order: a check cancelled on its way never replaces the customer picked meanwhile", async ({ page }) => {
+  const who = person("Dropped");
+  await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+  await page.getByLabel("Find a customer").fill("Anna Demo");
+  const anna = page.locator("#customer-results").getByRole("button").first();
+  await expect(anna).toContainText("Anna Demo");
+  await page.getByRole("button", { name: "Add a new customer" }).click();
+  const held = await hold(page);
+  await page.getByLabel("Name", { exact: true }).fill(who.name);
+  await page.getByLabel("Phone", { exact: true }).fill(who.phone);
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await anna.click();
+  const picked = page.getByTestId("new-customer");
+  await expect(picked).toHaveText("Anna Demo");
+  held.go();
+  await page.waitForTimeout(1500);
+  await expect(picked).toHaveText("Anna Demo");
+  await found(page, who.digits, "No customer matches.");
+});
 
 test("an archived customer is in the Do not rent list, which says so, and can't be used on New order", async ({
   page,

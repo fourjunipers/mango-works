@@ -920,6 +920,16 @@ describe("the customer card with a profile (customer profiles PR 2)", () => {
     expect(card({ href: "/bsr/customers/c1", doNotRent: false, reason: null })).not.toContain("do-not-rent");
   });
 
+  it("a flag that couldn't be read says so, never looks like no flag, and the name still opens the profile", () => {
+    const profile = { href: "/bsr/customers/c1", doNotRent: null, reason: null };
+    const html = card(profile);
+    expect(part(html, "do-not-rent-unread")).toContain("couldn&#x27;t be read");
+    expect(html).toContain('href="/bsr/customers/c1"');
+    expect(html).not.toContain('data-testid="do-not-rent"');
+    expect(card(profile, "th")).toContain("do-not-rent-unread");
+    expect(card({ ...profile, doNotRent: false })).not.toContain("do-not-rent-unread");
+  });
+
   it("before PR 1's migration (no profile to read) the card is as it was: no link, no chip", () => {
     const html = card(null);
     expect(html).toBe(card());

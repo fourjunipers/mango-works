@@ -22,7 +22,7 @@ const { CustomersClosed } = await import("./closed");
 const { CustomerForm } = await import("./customer-form");
 const { ExistingCustomers } = await import("./duplicates");
 const { FlagActions, FlagNotice } = await import("./flag-card");
-const { ChangesCard, TotalsCards } = await import("./profile-cards");
+const { ChangesCard, PossibleDuplicatesCard, TotalsCards } = await import("./profile-cards");
 const { CustomerRefusalMessage } = await import("./refusal");
 
 function render(node: ReactNode, locale: "en" | "th" = "en") {
@@ -162,6 +162,39 @@ it("every page's components render in Thai with every word translated", () => {
   render(<TotalsCards totals={[]} completedRentals={0} />, "th");
 });
 
+it("a change by someone who left the team says so; System is only the system", () => {
+  const card = (actor: string | null, locale: "en" | "th" = "en") =>
+    text(
+      render(
+        <ChangesCard
+          timeZone="UTC"
+          names={new Map([["u1", "Mali Demo"]])}
+          lines={[{ key: "1", at: "2026-12-22T00:00:00Z", actor, changes: [{ kind: "created" }] }]}
+        />,
+        locale,
+      ),
+    );
+  expect(card("u1")).toContain("Mali Demo,");
+  expect(card("gone")).toContain("Someone no longer in the team,");
+  expect(card("gone")).not.toContain("System");
+  expect(card(null)).toContain("System,");
+  expect(card("gone", "th")).toContain("ผู้ที่ไม่ได้อยู่ในทีมแล้ว");
+});
+
+it("possible duplicates that couldn't be read say so; none found shows nothing", () => {
+  const card = (answer: Parameters<typeof PossibleDuplicatesCard>[0]["answer"], locale: "en" | "th" = "en") =>
+    render(<PossibleDuplicatesCard slug="bsr" answer={answer} />, locale);
+  const failed = card({ ok: false, reason: "server_error" });
+  expect(failed).toContain('role="alert"');
+  expect(text(failed)).toContain("Possible duplicates");
+  expect(text(failed)).toContain("couldn't be read");
+  expect(card({ ok: false, reason: "server_error" }, "th")).not.toBe(failed);
+  expect(card({ ok: true, rows: [] })).toBe("");
+  expect(
+    card({ ok: true, rows: [{ id: "c2", full_name: "Ann Demo", phone: null, email: null, archived: false, matches: ["name"] }] }),
+  ).toContain('href="/bsr/customers/c2"');
+});
+
 describe("someone who may be a customer already", () => {
   const match: ExistingCustomer = {
     id: "00000000-0000-4000-8000-0000000000a1",
@@ -178,11 +211,11 @@ describe("someone who may be a customer already", () => {
   const typed = { full_name: "Ann D.", phone: "081 234 5678", email: "ann@demo.test", line_id: "ann-line", tags: ["vip", "long"] };
   const draw = (
     more: Partial<ExistingCustomer> = {},
-    { place = "order", locale = "en", values = typed }: { place?: "order" | "customers"; locale?: "en" | "th"; values?: Partial<typeof typed> } = {},
+    { place = "order", locale = "en", values = typed, settling = false }: { place?: "order" | "customers"; locale?: "en" | "th"; values?: Partial<typeof typed>; settling?: boolean } = {},
   ) =>
     render(
       <ExistingCustomers
-        rows={[{ ...match, ...more }]} slug="bsr" place={place} typed={values}
+        rows={[{ ...match, ...more }]} slug="bsr" place={place} typed={values} settling={settling}
         onUse={() => {}} onAdd={() => {}} onNew={() => {}}
       />,
       locale,
@@ -235,6 +268,12 @@ describe("someone who may be a customer already", () => {
     expect(html).toContain(`href="/bsr/customers/${match.id}"`);
     expect(text(html)).toContain("Bring them back on their profile");
     expect(buttons(draw({ archived: true }, { place: "customers" }))).toHaveLength(3);
+  });
+
+  it("just appeared: every button says it can't be pressed yet, then none does", () => {
+    const off = (html: string) => html.match(/<button[^>]*aria-disabled="true"/g)?.length ?? 0;
+    expect(off(draw({}, { settling: true }))).toBe(3);
+    expect(off(draw())).toBe(0);
   });
 
   it("what was typed is text, and Thai has its own words", () => {
