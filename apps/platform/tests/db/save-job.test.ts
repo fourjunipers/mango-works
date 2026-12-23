@@ -936,6 +936,18 @@ describe("the hold", () => {
     expect(blocksOf(j.unit)).toMatchObject([{ id: j.hold!.block_id, until }]);
   });
 
+  it("the same end sent again on a vehicle out of the fleet is no change: open-ended, and dated", async () => {
+    for (const end of [null, ahead("5 hours")]) {
+      const j = await heldJob(ago("2 hours"), end);
+      asOwner(`
+        begin; set local session_replication_role = replica;
+        update platform.units set status = 'sold' where id = '${j.unit}'; commit;`);
+      const was = blocksOf(j.unit);
+      await ok(save(await holding(j, was[0]!.until)));
+      expect(blocksOf(j.unit)).toEqual(was);
+    }
+  });
+
   it("lengthened: the same block, a later end", async () => {
     const j = await heldJob(ago("2 hours"), ahead("1 hour"));
     const was = blockRow(j.hold!.block_id)!;
