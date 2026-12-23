@@ -210,9 +210,18 @@ export async function waits(userId: string | null, call: string, then = "") {
   return { run, marker };
 }
 
-/** `call` in a session of its own, which must end by itself. */
-export const runs = (userId: string | null, call: string) =>
-  inSession(userId, call, `cm-${race}-${++races}-free`);
+/**
+ * `call` in a session of its own, which must end without waiting for
+ * anybody: a wait would last until the function's 6-second lock timeout,
+ * and the merge would then answer the same try_again.
+ */
+export async function runs(userId: string | null, call: string): Promise<Ran> {
+  const started = performance.now();
+  const ran = await inSession(userId, call, `cm-${race}-${++races}-free`);
+  const took = performance.now() - started;
+  if (took > 5_000) throw new Error(`It waited: ${Math.round(took)} ms, ${ran.failed || ran.out}`);
+  return ran;
+}
 
 /** A row held by a third session until `release`. */
 export async function holdRow(statement: string) {

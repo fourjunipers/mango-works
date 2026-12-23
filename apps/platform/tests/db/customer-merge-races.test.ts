@@ -346,7 +346,7 @@ describe("M13: the delete of a user the merge writes about", () => {
       const row = await holdRow(`select 1 from platform.customers where id = '${merge}' for update;`);
       const first = await waits(null, removed(user.id));
       const second = await waits(owner, mergeSql(shop, request));
-      // The merge waits for the delete, so at the user's row: before any customer.
+      // The merge waits for the delete, who has the user's row.
       await until(`select 'yes' from pg_stat_activity m, pg_stat_activity d
         where m.query like '%${second.marker}%' and d.query like '%${first.marker}%'
           and m.pid <> pg_backend_pid() and d.pid <> pg_backend_pid()
@@ -355,6 +355,25 @@ describe("M13: the delete of a user the merge writes about", () => {
       expect((await first.run).failed).toBe("");
       expect(answered(await second.run).ok).toBe(true);
       expect(wiped(user.id)).toBe("t");
+    });
+
+    it(`${what}, the delete in the middle of the merge: it waits at the user's row, holding nothing the merge still needs (with the user not taken before the customers, the two would wait for each other)`, async () => {
+      const user = await createUser("merge-user", { via: "feeder" });
+      users.push(user);
+      const keep = await person(shop);
+      const merge = await person(shop, fields(user.id));
+      const id = sqlValue(`insert into platform.notification_outbox (tenant_id, kind, recipient, customer_id, dedupe_key, payload)
+        values ('${shop.id}', 'end_of_rental', 'customer', '${merge}', 'm13:${user.id}', '{}') returning id;`).split("\n")[0];
+      // The merge stands at a message, both customers in hand and the kept
+      // one, who will name the user, not yet written.
+      const row = await holdRow(`select 1 from platform.notification_outbox where id = ${id} for update;`);
+      const first = await waits(owner, mergeSql(shop, await mergeRequest(keep, merge)));
+      const second = await waits(null, removed(user.id));
+      await row.release();
+      expect(answered(await first.run).ok).toBe(true);
+      expect((await second.run).failed).toBe("");
+      expect(wiped(user.id)).toBe("t");
+      expect((await rowOf(merge)).merged_into_id).toBe(keep);
     });
   }
 });
