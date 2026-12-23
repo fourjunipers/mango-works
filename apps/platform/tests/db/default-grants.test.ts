@@ -1925,6 +1925,30 @@ describe("customer merge (20270101002700)", () => {
   });
 });
 
+describe("customer delete (20270101002900)", () => {
+  it("the delete is the owner's call (checked inside), not the server's, with the 6-second lock timeout, volatile, as its owner; the history's guard is still nobody's to call and runs as whoever writes; both have the search path pinned", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where (n.nspname, p.proname) in (('platform', 'anonymise_customer'), ('platform_private', 'audit_events_keep'))
+        order by 1;`),
+    ).toEqual([
+      // name, anon, authenticated, PUBLIC | runs as owner, volatility, config
+      'platform.anonymise_customer false true false | true v search_path="",lock_timeout=6s',
+      'platform_private.audit_events_keep false false false | false v search_path=""',
+    ]);
+    expect(
+      lines("select has_function_privilege('service_role', 'platform.anonymise_customer(uuid,jsonb)', 'execute');"),
+    ).toEqual(["f"]);
+  });
+});
+
 /** Customer profiles, PR 3 (20270101002400): the money of a customer's orders, read at once. */
 describe("customer profiles: the money behind the totals", () => {
   it("customer_order_money() is granted to nobody, the server included: only customer_view() calls it, after it has checked the caller; it is stable and runs as its owner with the search path pinned", () => {
