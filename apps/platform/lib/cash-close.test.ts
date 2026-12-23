@@ -403,6 +403,42 @@ describe("the float", () => {
   );
 });
 
+describe("the float after the only close was reopened", () => {
+  it.each([
+    ["THB", 100],
+    ["JPY", 1],
+  ])(
+    "%s: 1,400 typed where that close had 1,900 needs a note, though nothing is off",
+    (currency, unit) => {
+      const open = openClose(
+        preview({
+          currency,
+          last_close: null,
+          float_carried: null,
+          reopened_float: 1900 * unit,
+        }),
+        "k",
+      );
+      expect(open.typed.float).toBe("1900");
+      expect(floatFlag(open)).toBeNull();
+      const blank = typed(open, { float: "1400", drawer: "1400" });
+      expect(floatFlag(blank)).toEqual({ by: -500 * unit, date: null });
+      expect(readClose(blank)).toMatchObject({
+        difference: 0,
+        noteNeeded: true,
+        problems: { note: "needed" },
+      });
+      expect(closeRequest(blank, "p")).toBeNull();
+      expect(
+        closeRequest(typed(blank, { note: "Owner took it" }), "p"),
+      ).toMatchObject({ opening_float: 1400 * unit, note: "Owner took it" });
+      expect(closeRequest(typed(open, { drawer: "1900" }), "p")).toMatchObject({
+        note: null,
+      });
+    },
+  );
+});
+
 describe("what is sent", () => {
   it("hands 'seen' back as the very object received, the date as shown, and drawer_now nowhere", () => {
     const seen = figures({ cash_in: 13_000, cash_collected: 8000 });
@@ -518,6 +554,18 @@ describe("a refused close keeps what was typed", () => {
     expect(next.typed).toEqual(open.typed);
     expect(next.key).toBe("k");
     expect(floatFlag(next)).toEqual({ by: thb(50), date: "2027-01-08" });
+    expect(readClose(next).problems).toEqual({ note: "needed" });
+  });
+
+  it("the only close was reopened meanwhile: the form compares with that one's float", () => {
+    const open = typed(openClose(preview(), "k"), { drawer: "2000" });
+    const next = afterAnswer(open, {
+      ok: false,
+      reason: "note_needed",
+      reopened_float: thb(1900),
+    });
+    expect(next.typed).toEqual(open.typed);
+    expect(floatFlag(next)).toEqual({ by: thb(100), date: null });
     expect(readClose(next).problems).toEqual({ note: "needed" });
   });
 

@@ -421,7 +421,7 @@ describe("the close form", () => {
       "The opening float is ฿50 more than the last close left. Add a note.",
     );
     expect(view(typed({ float: "1970" }), false, "th")).toContain(
-      "เงินทอนตั้งต้นน้อยกว่าที่เหลือจากการปิดยอดครั้งล่าสุด ฿30 กรุณาใส่หมายเหตุ",
+      "เงินทอนตั้งต้นน้อยกว่าที่เหลือจากการปิดยอดครั้งล่าสุดอยู่ ฿30 กรุณาใส่หมายเหตุ",
     );
     // No difference in the count, and the note is still asked for.
     const page = view(typed({ float: "1970", drawer: "6970" }), true);
@@ -432,6 +432,37 @@ describe("the close form", () => {
     expect(same).not.toContain("Add a note");
     expect(same).toContain("Note (optional)");
   });
+  it("after the only close was reopened, the float is compared with that close's", () => {
+    const reopened = openClose(
+      {
+        ...example,
+        last_close: null,
+        float_carried: null,
+        reopened_float: thb(1900),
+      },
+      "k",
+    );
+    const page = view(typed({ float: "1400" }, reopened));
+    expect(page).toContain("The float of the close that was reopened.");
+    expect(page).toContain(
+      "The opening float is ฿500 less than the float of the close that was reopened. Add a note.",
+    );
+    expect(page).not.toContain("last close");
+    expect(view(typed({ float: "2000" }, reopened))).toContain(
+      "The opening float is ฿100 more than the float of the close that was reopened. Add a note.",
+    );
+    expect(view(typed({ float: "1400" }, reopened), false, "th")).toContain(
+      "เงินทอนตั้งต้นน้อยกว่าเงินทอนตั้งต้นของการปิดยอดที่เปิดใหม่อยู่ ฿500 กรุณาใส่หมายเหตุ",
+    );
+    const first = openClose(
+      { ...example, last_close: null, float_carried: null },
+      "k",
+    );
+    const asked = view(typed({ float: "1400", drawer: "6400" }, first), true);
+    expect(asked).toContain("First close:");
+    expect(asked).not.toContain("Add a note");
+    expect(asked).toContain("Note (optional)");
+  });
   it("figures moved: new beside old, and the count still there", () => {
     const moved = afterAnswer(typed({ drawer: "7000" }), {
       ok: false,
@@ -440,6 +471,10 @@ describe("the close form", () => {
     });
     const page = view(moved);
     expect(page).toMatch(/Cash received .*฿13,000 .*฿13,500/);
+    // True after a void or a reopen too: the figures changed.
+    expect(view(moved, false, "th")).toContain(
+      "ยอดเงินสดมีการเปลี่ยนแปลงระหว่างที่นับ",
+    );
     expect(page).toContain("Expected in the drawer ฿7,500");
     expect(page).toContain("฿500 short");
     expect(moved.typed.drawer).toBe("7000");

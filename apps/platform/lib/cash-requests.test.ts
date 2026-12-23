@@ -111,15 +111,30 @@ describe("closing with another float than the last close left", () => {
         written: [{ p_tenant_id: "t", p_close: sent }],
       });
   });
-  it("a first close, or one after the only close was reopened, has nothing to compare with", async () => {
-    for (const reopened_float of [null, 190_000]) {
-      const first = drawer({
-        float_carried: null,
-        last_close: null,
-        reopened_float,
+  it("a first close has nothing to compare with", async () => {
+    const first = drawer({
+      float_carried: null,
+      last_close: null,
+      reopened_float: null,
+    });
+    expect((await send(first, request(185_000))).answer).toEqual(closed);
+  });
+  it("after the only close was reopened: compared with that close's own float", async () => {
+    const reopened = drawer({
+      float_carried: null,
+      last_close: null,
+      reopened_float: 190_000,
+    });
+    for (const float of [140_000, 195_000]) {
+      expect(await send(reopened, request(float))).toEqual({
+        answer: { ok: false, reason: "note_needed", reopened_float: 190_000 },
+        written: [],
       });
-      expect((await send(first, request(185_000))).answer).toEqual(closed);
+      expect(
+        (await send(reopened, request(float, "Owner took it"))).answer,
+      ).toEqual(closed);
     }
+    expect((await send(reopened, request(190_000))).answer).toEqual(closed);
   });
   it("a resend of a close that was saved is not asked for a note", async () => {
     // Its answer was lost. The last close is now this very one: 5,000 left.

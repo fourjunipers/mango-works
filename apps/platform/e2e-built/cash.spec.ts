@@ -420,6 +420,75 @@ for (const width of [375, 1280])
       expect(other.errors).toEqual([]);
     });
 
+    test("two quick taps close once and reopen once; then another float than the reopened close's needs a note", async ({
+      browser,
+    }) => {
+      const { page, errors } = await shop.open(browser, "owner", width);
+      let sent = 0;
+      page.on("request", (r) => {
+        if (r.method() === "POST" && r.headers()["next-action"]) sent++;
+      });
+      // Both taps land before the page can draw the button as busy.
+      const tapTwice = (name: string) =>
+        button(page, name).evaluate((b: HTMLElement) => {
+          b.click();
+          b.click();
+        });
+      await cash(page);
+      await startClose(page);
+      await box(page, "Opening float").fill("1900");
+      await box(page, "Cash counted in the drawer").fill("1900");
+      await tapTwice("Close the day");
+      await expect(page.getByTestId("close-difference")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect.soft(sent, "one close is sent").toBe(1);
+      await cash(page);
+      await button(page, "Reopen today's close").click();
+      await box(page, "Why is it reopened?").fill("Late cash");
+      sent = 0;
+      await tapTwice("Reopen");
+      await expect(page.getByTestId("cash-notice")).toContainText("Reopened.");
+      await page.waitForLoadState("networkidle");
+      expect.soft(sent, "one reopen is sent").toBe(1);
+      await startClose(page);
+      await expect(box(page, "Opening float")).toHaveValue("1900");
+      await box(page, "Opening float").fill("1400");
+      await box(page, "Cash counted in the drawer").fill("1400");
+      await expect(main(page)).toContainText(
+        "The opening float is ฿500 less than the float of the close that was reopened. Add a note.",
+      );
+      await expect(page.getByTestId("difference")).toHaveText("No difference");
+      await button(page, "Close the day").click();
+      await expect(box(page, /^Note/)).toBeFocused();
+      await fits(page);
+      await box(page, /^Note/).fill("Owner took 500");
+      await button(page, "Close the day").click();
+      await expect(main(page)).toContainText("Owner took 500");
+      expect(errors).toEqual([]);
+    });
+
+    test("the Dashboard's card is the default location's, named once there are two", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(7000);
+      const { page, errors } = await shop.open(browser, "staff", width);
+      const heading = page.getByTestId("cash-card").getByRole("heading");
+      await page.goto(`/${shop.slug}/dashboard`);
+      await expect(heading).toHaveText("Cash drawer");
+      // Before Patong by name, but not the default.
+      await shop.secondPlace("Kata");
+      await page.reload();
+      await expect(heading).toHaveText("Cash drawer · Patong");
+      const card = page.getByTestId("cash-card");
+      await expect(card).toContainText("฿7,000");
+      await expect(card).not.toContainText("Kata");
+      await fits(page);
+      await card.getByRole("link").click();
+      await expect(page).toHaveURL(new RegExp(`place=${shop.place}`));
+      await expect(drawer(page)).toHaveText("฿7,000");
+      expect(errors).toEqual([]);
+    });
+
     test("in Thai and by keyboard: collect cash, then close the day", async ({
       browser,
     }) => {

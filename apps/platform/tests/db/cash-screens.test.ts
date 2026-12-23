@@ -367,6 +367,51 @@ describe("the plan's week", () => {
       });
     },
   );
+  example(
+    "day one reopened: 1,400 typed where that close had 1,900 needs a note",
+    jan(7, "09:00"),
+    async (day, m) => {
+      await day.clock(jan(7, "20:00"));
+      const first = await close(day, { float: "1900", drawer: "1900" });
+      await day.clock(jan(7, "20:30"));
+      await day.reopen(first.answer.close_id);
+      const live = async () =>
+        Number(
+          await day.run(
+            `select count(*) from platform.cash_closes
+             where tenant_id = '${day.shop.id}' and status = 'closed';`,
+          ),
+        );
+      const blank = fill(openClose(await look(day), randomUUID()), {
+        float: "1400",
+        drawer: "1400",
+      });
+      expect(readClose(blank)).toMatchObject({
+        difference: 0,
+        problems: { note: "needed" },
+      });
+      const forced = {
+        ...closeRequest(fill(blank, { note: "x" }), day.locationId)!,
+        note: null,
+      };
+      expect(await send(day, forced)).toEqual({
+        ok: false,
+        reason: "note_needed",
+        reopened_float: m(1900),
+      });
+      expect(await live()).toBe(0);
+      const noted = await close(day, {
+        float: "1400",
+        drawer: "1400",
+        note: NOTE,
+      });
+      expect(await day.row(noted.answer.close_id)).toMatchObject({
+        opening_float: m(1400),
+        difference: 0,
+        note: NOTE,
+      });
+    },
+  );
   example("E11, below nothing", jan(4, "09:00"), async (day, m) => {
     const paid = await day.paid(m(1000), jan(2), "transfer");
     await day.refunded(paid, m(300), jan(4, "12:00"));

@@ -133,6 +133,17 @@ export class CashShop {
     return shop;
   }
 
+  /** Another location beside Patong, the default. */
+  async secondPlace(name: string) {
+    await withLocalStackDb((c) =>
+      c.query(
+        `insert into platform.locations (tenant_id, name, is_default, timezone)
+         values ($1, $2, false, $3)`,
+        [this.id, name, this.local.zone],
+      ),
+    );
+  }
+
   async remove() {
     await withLocalStackDb(async (c) => {
       await c.query("begin");
