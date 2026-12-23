@@ -25,8 +25,9 @@
 -- takes one, on platform.payments, in share mode: what building an index
 -- asks for. Reads go on under it; a payment, a refund or a deposit waits
 -- until the migration commits, which is the build and nothing slower (the
--- functions after it touch no table). 70,003 ledger rows in one shop took
--- about a tenth of a second on a laptop, and staging and live hold far fewer:
+-- functions after it touch no table). 70,000 ledger rows of one shop took
+-- 39 ms on a laptop (sales-speed.test.ts prints it), and staging and live
+-- hold far fewer:
 -- a payment typed at that moment is a moment slower, well inside the
 -- ledger's own 6-second lock timeout, and none is refused. Not
 -- "concurrently": that can't run inside the migration's transaction, and a

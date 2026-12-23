@@ -12,6 +12,7 @@
 import { expect } from "vitest";
 import {
   createTenant,
+  type Db,
   serviceClient,
   sqlValue,
   type TestTenant,
@@ -277,4 +278,88 @@ export function rentalAt(
       quantity, starts_at, ends_at, status, position)
     values ('${tenant.id}', '${orderId}', gen_random_uuid(), 'vehicle', '${locationId}', 1,
       '2025-12-01T03:00:00Z', '2025-12-02T03:00:00Z', 'booked', ${position});`);
+}
+
+export type Totals = {
+  from: string;
+  to: string;
+  rows: number;
+  sales: number;
+  vat: number;
+  before_vat: number;
+  orders_paid: number;
+  deposits: number;
+  credit_kept: number;
+  tax_withheld: number;
+};
+export type Summary = {
+  ok: true;
+  currency: string;
+  filters: {
+    location_id: string | null;
+    method: string | null;
+    recorded_by: string | null;
+  };
+  filtered: boolean;
+  totals: Totals;
+  compare: Totals;
+  change: number;
+  by_method: {
+    method: string;
+    received: number;
+    refunded: number;
+    net: number;
+  }[];
+  kept: { from_deposits: number; from_holds: number };
+  bank: { taken_back: number; returned: number; net: number };
+  deposits: {
+    taken: number;
+    given_back: number;
+    returned: number;
+    kept: number;
+    by_method: { method: string; taken: number; given_back: number }[];
+  };
+  by_day: { day: string; rows: number; sales: number; vat: number }[];
+  by_month: { month: string; rows: number; sales: number; vat: number }[];
+};
+
+/** Two periods as the app will send them. */
+export const dates = (
+  from: string,
+  to: string,
+  compareFrom: string,
+  compareTo: string,
+) => ({
+  from,
+  to,
+  compare_from: compareFrom,
+  compare_to: compareTo,
+});
+
+/** sales_summary() through the API, as one of the shop's people. */
+export async function summary(
+  tenant: TestTenant,
+  filters: Record<string, unknown>,
+  client: Db = tenant.members.owner.db,
+) {
+  const { data, error } = await client.rpc(
+    "sales_summary" as never,
+    { p_tenant_id: tenant.id, p_filters: filters } as never,
+  );
+  return {
+    data: data as unknown as Summary,
+    error: error as { code: string; message: string } | null,
+  };
+}
+
+/** The same; it must have answered. */
+export async function summed(
+  tenant: TestTenant,
+  filters: Record<string, unknown>,
+  client?: Db,
+): Promise<Summary> {
+  const { data, error } = await summary(tenant, filters, client);
+  if (error) throw new Error(`${error.code} ${error.message}`);
+  expect(data).toMatchObject({ ok: true });
+  return data;
 }
