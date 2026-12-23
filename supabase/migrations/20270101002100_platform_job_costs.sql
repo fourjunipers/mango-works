@@ -54,10 +54,17 @@
 -- The monthly digest is as it was: it lists what it read when it was queued.
 --
 -- Locks (root CLAUDE.md › Lock order, the renewals):
---   * update_renewal(): the renewal's row (its UPDATE), the trigger's outbox
---     rows, then the cost row.
+--   * update_renewal(): with a cost to save, the shop's row `for key share`
+--     first, as the shop's delete takes that row before its renewals'. Then
+--     the renewal's row (its UPDATE), the trigger's outbox rows, then the
+--     cost row. Every change of a renewal, by any path, also takes the
+--     shop's row `for key share` after the renewal's, by the key of the
+--     audit row it writes: a call without a cost can still cross a delete of
+--     the whole shop there, and Postgres ends one of the two (40P01).
 --   * the trigger: with the renewal's row held by its statement, that
 --     renewal's queued outbox rows `for update` in id order.
+--   * a delete of a renewal: its row, the cost row (the cascade), then the
+--     trigger's outbox rows.
 --   * the queue: the renewals it has a message for `for share`, each after
 --     its shop's row `for key share`, all `skip locked` (never waits), then
 --     outbox rows in key order.
@@ -669,6 +676,17 @@ begin
     and not platform_private.has_role(p_tenant_id, '{owner,manager}'::platform.platform_role[])
   then
     raise exception 'only_owner_or_manager' using errcode = '42501';
+  end if;
+
+  -- The cost's key takes the shop's row. Taken here instead, before the
+  -- renewal's: a delete of the shop holds the shop's row and then asks for
+  -- the renewal's. The caller is an owner or a manager by now, whom the row
+  -- policies let lock it.
+  if (p_renewal ->> 'cost') is not null then
+    perform 1 from platform.tenants t where t.id = p_tenant_id for key share;
+    if not found then
+      raise exception 'renewal_not_found' using errcode = 'P0001';
+    end if;
   end if;
 
   begin

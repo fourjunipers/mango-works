@@ -87,6 +87,8 @@ const REVIEWED: Record<string, string> = {
   "platform.save_service_schedule":
     "The product's or the vehicle's row for key share, then that target's schedule rows for no key update in task-id order. Root CLAUDE.md, the care writers.",
   // ---- Fleet care 5a (20270101002100): the renewals.
+  "platform.update_renewal":
+    "With a cost to save, the shop's row for key share, first, as a delete of the shop takes it before its renewals'. Then the renewal's row (its UPDATE), the trigger's outbox rows, the cost row. Root CLAUDE.md, the renewals.",
   "platform_private.unit_renewals_cancel_messages":
     "After a renewal is changed or deleted, its row held by the statement: that renewal's queued outbox rows for update, in id order. The sender takes outbox rows only, skip locked, and holds nothing else. Root CLAUDE.md, the renewals.",
   "platform_private.queue_renewal_notifications":
