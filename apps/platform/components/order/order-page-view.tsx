@@ -8,6 +8,7 @@ import type {
   MainAction,
   MoreActionKey,
   OrderView,
+  RentalView,
   OtherOrderView,
   RentalActionKey,
 } from "@/lib/order-view";
@@ -17,7 +18,7 @@ import {
   type CancelChoice,
   type CancelTarget,
 } from "./cancel-dialog";
-import { CustomerCard } from "./customer-card";
+import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DepositCard } from "./deposit-card";
 import { useOrderFormat } from "./format";
 import { OrderHeader } from "./order-header";
@@ -67,7 +68,8 @@ export type OrderPageHandlers = {
   onCancel?: (
     target: { rentalId: string | null },
     choice: CancelChoice | null,
-  ) => void;
+    /** False: not sent (another call is on its way); the dialog stays. */
+  ) => boolean;
   onTakePayment?: () => void;
   onRefund?: () => void;
   onTakeDeposit?: (rentalId: string) => void;
@@ -90,10 +92,13 @@ export function OrderPageView({
   dateEdit,
   otherOrders,
   orderHref,
+  customerProfile,
   paidByRental,
   handlers = {},
+  pending = false,
   banner,
   asideEnd,
+  rentalBelow,
 }: {
   order: OrderView;
   /** The shop's clock, for the Moto Mangos no-show rule. */
@@ -103,13 +108,19 @@ export function OrderPageView({
   /** Each rental's product's other orders over its dates; undefined while being read. */
   otherOrders?: Record<string, OtherOrderView[] | undefined>;
   orderHref?: (orderId: string) => string;
+  /** The customer's profile: its address and "Do not rent"; none before it can be read. */
+  customerProfile?: CustomerCardProfile | null;
   /** What has been paid toward each rental, for "stays as credit" when one is canceled. */
   paidByRental?: Record<string, number>;
   handlers?: OrderPageHandlers;
+  /** A call is on its way: the cancel dialog's button waits. */
+  pending?: boolean;
   /** Under the header: a refusal, the hold running out. */
   banner?: ReactNode;
   /** The sidebar's last sections (History). */
   asideEnd?: ReactNode;
+  /** Under each rental's lines: the Check-out / Check-in block. */
+  rentalBelow?: (rental: RentalView) => ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const [cancelFor, setCancelFor] = useState<{
@@ -148,11 +159,12 @@ export function OrderPageView({
       )}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem] @4xl:gap-4">
         <div className="@4xl:col-span-2">
-          <CustomerCard customer={order.customer} />
+          <CustomerCard customer={order.customer} profile={customerProfile} />
         </div>
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines
             order={order}
+            rentalBelow={rentalBelow}
             dateEdit={
               dateEdit
                 ? { ...dateEdit, stepMinutes: timeStepMinutes }
@@ -244,8 +256,9 @@ export function OrderPageView({
             : order.payments.paid
         }
         releasesHold={heldHere}
+        pending={pending}
         onConfirm={(choice) => {
-          if (cancelFor) handlers.onCancel?.(cancelFor, choice);
+          if (cancelFor && handlers.onCancel?.(cancelFor, choice) === false) return;
           setCancelFor(null);
         }}
       />

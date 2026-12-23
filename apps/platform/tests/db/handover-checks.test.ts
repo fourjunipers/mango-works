@@ -1,0 +1,235 @@
+/**
+ * Check-out PR 2: the reads behind the dialogs and the order page's
+ * Check-out / Check-in block (lib/handover-checks-data.ts), by role, and the
+ * dialogs' requests against the real pick_up() and return_rental().
+ *
+ *   - Owner, manager, staff and mechanic read the records; a driver and
+ *     another shop's owner read none. No answer carries a customer or money.
+ *   - A record made without the new keys, a missing one and a voided one all
+ *     read as no reading.
+ *   - Two rentals on one vehicle: lower_reading without the vehicle, let
+ *     through once every entry is confirmed.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { checkRequest, type SentCheck } from "@/lib/handover-checks";
+import { readHandoverLines, readHandoverSetup } from "@/lib/handover-checks-data";
+import { BANGKOK, bikes, briefs, reserved } from "./checkout";
+import { createTenant, type Db, deleteTenant, sql, type TestTenant } from "./helpers";
+import { keysIn } from "./order-reads";
+import { type Answer, answer, order } from "./order-status";
+import { swapCharge, swapUnit } from "./rental-changes";
+
+const state = vi.hoisted(() => ({ client: null as unknown }));
+vi.mock("@mango/db/platform-server", () => ({ createClient: async () => state.client }));
+
+let shop: TestTenant;
+let other: TestTenant;
+
+beforeAll(async () => {
+  shop = await createTenant("handover-a", BANGKOK);
+  other = await createTenant("handover-b", BANGKOK);
+}, 120_000);
+afterAll(async () => {
+  for (const t of [shop, other]) if (t) await deleteTenant(t);
+}, 120_000);
+
+const as = (db: Db) => {
+  state.client = db;
+};
+const entry = (rentalId: string, odometer: number, more: Partial<SentCheck> = {}): SentCheck => ({
+  rentalId,
+  odometer,
+  unit: "km",
+  fuel: null,
+  confirmLower: false,
+  reason: null,
+  ...more,
+});
+async function call(fn: string, args: Record<string, unknown>) {
+  const { data, error } = await shop.members.owner.db.rpc(fn as never, args as never);
+  if (error) throw new Error(`${fn}: ${error.message}`);
+  return data as unknown as Answer;
+}
+const pick = (orderId: string, checks: SentCheck[] | null) =>
+  call("pick_up", {
+    p_tenant_id: shop.id,
+    p_order_id: orderId,
+    p_request: checks ? { checks: checks.map((c) => checkRequest(c, true)) } : null,
+  });
+const undo = (orderId: string) =>
+  call("revert_pickup", { p_tenant_id: shop.id, p_order_id: orderId });
+
+describe("the dialogs' setup", () => {
+  it("names each vehicle with a unit, its reading now, and nothing for one with none", async () => {
+    const b = await bikes(shop, 12_000, 500);
+    const o = await reserved(shop, b.units.map((unit) => ({ product: b.product, unit })));
+    as(shop.members.staff.db);
+    const setup = await readHandoverSetup(shop.id, "km", o.orderId, "reserved", null);
+    expect(setup.unit).toBe("km");
+    expect(
+      new Map(setup.vehicles.map((v) => [v.unitId, v.currentKm])),
+    ).toEqual(new Map([[b.units[0], 12_000], [b.units[1], 500]]));
+    const one = await readHandoverSetup(shop.id, "km", o.orderId, "reserved", [o.rentalIds[1]]);
+    expect(one.vehicles.map((v) => v.rentalId)).toEqual([o.rentalIds[1]]);
+    // Its vehicle taken away: no fields (the database blocks the pickup).
+    const gone = sql(
+      `delete from platform.unit_blocks where reservation_id = '${o.reservationIds[1]}';`,
+    );
+    expect(gone.failed).toBeFalsy();
+    const left = await readHandoverSetup(shop.id, "km", o.orderId, "reserved", null);
+    expect(left.vehicles.map((v) => v.rentalId)).toEqual([o.rentalIds[0]]);
+  });
+
+  it("for a return: the check-out record and when the latest live reading was taken", async () => {
+    const b = await bikes(shop, 12_000);
+    const o = await reserved(shop, [{ product: b.product, unit: b.units[0] }]);
+    expect(await pick(o.orderId, [entry(o.rentalIds[0], 12_050, { fuel: 8 })])).toMatchObject({ ok: true });
+    as(shop.members.staff.db);
+    const [v] = (await readHandoverSetup(shop.id, "km", o.orderId, "out", o.rentalIds)).vehicles;
+    expect(v).toMatchObject({ currentKm: 12_050, out: { km: 12_050, typed: 12_050, unit: "km", fuel: 8 } });
+    expect(Date.parse(v.lastReadingAt!)).toBe(Date.parse(v.out!.at));
+  });
+});
+
+describe("the order page's lines", () => {
+  it("by role: owner, manager, staff and mechanic read them, a driver and another shop's owner none; no customer and no money", async () => {
+    const b = await bikes(shop, 12_000);
+    const o = await reserved(shop, [{ product: b.product, unit: b.units[0] }]);
+    await pick(o.orderId, [entry(o.rentalIds[0], 12_050, { fuel: 6 })]);
+    for (const role of ["owner", "manager", "staff", "mechanic"] as const) {
+      as(shop.members[role].db);
+      const lines = await readHandoverLines(shop.id, o.orderId, role);
+      expect(lines, role).toHaveLength(1);
+      expect(lines[0], role).toMatchObject({
+        rentalId: o.rentalIds[0],
+        returned: false,
+        out: { km: 12_050, fuel: 6, reason: null },
+        in: null,
+      });
+      expect([...keysIn(lines)].join(" "), role).not.toMatch(
+        /customer|phone|email|amount|total|price|charge|deposit|currency/i,
+      );
+    }
+    // A driver reads the reservation but no record: no line at all, never a
+    // "No reading" that is not true.
+    as(shop.members.driver.db);
+    expect(await readHandoverLines(shop.id, o.orderId, "driver")).toEqual([]);
+    as(other.members.owner.db);
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toEqual([]);
+    expect(await readHandoverLines(other.id, o.orderId, "owner")).toEqual([]);
+  });
+
+  it("a hand-over with no keys, a missing record and an undone one all read as no reading", async () => {
+    const b = await bikes(shop, 12_000);
+    const o = await reserved(shop, [{ product: b.product, unit: b.units[0] }]);
+    await pick(o.orderId, null);
+    as(shop.members.staff.db);
+    expect((await readHandoverLines(shop.id, o.orderId, "staff"))[0].out).toMatchObject({ km: null, reason: null });
+
+    // As a rental picked up before the table existed: no row at all.
+    sql(`begin; set local session_replication_role = replica;
+      delete from platform.inspections where order_id = '${o.orderId}'; commit;`);
+    expect((await readHandoverLines(shop.id, o.orderId, "staff"))[0]).toMatchObject({ out: null, returned: false });
+
+    expect(await undo(o.orderId)).toMatchObject({ ok: true });
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toEqual([]);
+    // Picked up again: the new record, never the voided one.
+    await pick(o.orderId, [entry(o.rentalIds[0], 12_010)]);
+    await undo(o.orderId);
+    await pick(o.orderId, [entry(o.rentalIds[0], 12_020)]);
+    expect((await readHandoverLines(shop.id, o.orderId, "staff")).map((l) => l.out?.km)).toEqual([12_020]);
+  });
+});
+
+describe("a return undone", () => {
+  it("its check-in is gone from the page, the check-out stays, and the next Return starts from it", async () => {
+    const b = await bikes(shop, 12_000);
+    const o = await reserved(shop, [{ product: b.product, unit: b.units[0] }]);
+    const [rental] = o.rentalIds;
+    await pick(o.orderId, [entry(rental, 12_050, { fuel: 8 })]);
+    expect(
+      await call("return_rental", {
+        p_tenant_id: shop.id,
+        p_order_id: o.orderId,
+        p_rental_id: rental,
+        p_request: { check_in: checkRequest(entry(rental, 12_400, { fuel: 6 }), false) },
+      }),
+    ).toMatchObject({ ok: true });
+    as(shop.members.staff.db);
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toMatchObject([
+      { returned: true, out: { km: 12_050 }, in: { km: 12_400, fuel: 6 } },
+    ]);
+    expect(
+      await call("revert_return", {
+        p_tenant_id: shop.id,
+        p_order_id: o.orderId,
+        p_rental_id: rental,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toMatchObject([
+      { returned: false, out: { km: 12_050, fuel: 8 }, in: null },
+    ]);
+    const setup = await readHandoverSetup(shop.id, "km", o.orderId, "out", [rental]);
+    expect(setup.vehicles[0].out).toMatchObject({ km: 12_050 });
+  });
+});
+
+describe("after a swap (plan 1.4, 1.6)", () => {
+  it("two lines, the first vehicle first; the swap wrote no record, so its two sides read as missing", async () => {
+    const a = await bikes(shop, 5_000);
+    const b = await bikes(shop, 6_000);
+    const now = Date.now();
+    const to = new Date(now + 47 * 3_600_000);
+    const o = await order(
+      shop,
+      [{ product: a.product, unit: a.units[0], from: new Date(now - 3_600_000), to }],
+      { charge: 2_000 },
+    );
+    const rental = o.rentalIds[0];
+    expect(await pick(o.orderId, [entry(rental, 5_000)])).toMatchObject({ ok: true });
+    // By the database's clock: after the pickup it has just stamped.
+    const at = new Date(sql("select to_json(clock_timestamp()) #>> '{}';").out.trim());
+    expect(
+      await answer(
+        swapUnit(shop.members.owner.db, shop, o.orderId, rental, {
+          unit_id: b.units[0],
+          was_unit_id: a.units[0],
+          at: at.toISOString(),
+          charge: swapCharge(b.product, a.product, at, to, 1_000, 1_000),
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+    as(shop.members.staff.db);
+    const lines = await readHandoverLines(shop.id, o.orderId, "staff");
+    expect(lines).toMatchObject([
+      { rentalId: rental, returned: true, out: { km: 5_000 }, in: null },
+      { rentalId: rental, returned: false, out: null, in: null },
+    ]);
+    // Return asks about the vehicle the rental has now, and only that one.
+    const setup = await readHandoverSetup(shop.id, "km", o.orderId, "out", [rental]);
+    expect(setup.vehicles).toMatchObject([{ unitId: b.units[0], currentKm: 6_000, out: null }]);
+  });
+});
+
+describe("two rentals on one vehicle (point 4)", () => {
+  it("the second below the first: lower_reading names no vehicle; every entry confirmed goes through", async () => {
+    const b = await bikes(shop, 12_000);
+    const now = Date.now();
+    const HOUR = 3_600_000;
+    // One after the other with an hour between, both begun: the same vehicle, handed over together.
+    const o = await order(shop, [
+      { product: b.product, unit: b.units[0], from: new Date(now - 6 * HOUR), to: new Date(now - 4 * HOUR) },
+      { product: b.product, unit: b.units[0], from: new Date(now - 3 * HOUR), to: new Date(now + 24 * HOUR) },
+    ]);
+    const [low, high] = [...o.rentalIds].sort();
+    const readings = [entry(low, 12_300), entry(high, 12_200)];
+    const asked = await pick(o.orderId, readings);
+    expect(asked).toMatchObject({ ok: false, reason: "lower_reading" });
+    expect(asked).not.toHaveProperty("rental_id");
+    expect(briefs(o.orderId)).toEqual([]);
+    expect(
+      await pick(o.orderId, readings.map((r) => ({ ...r, confirmLower: true }))),
+    ).toMatchObject({ ok: true });
+    expect(briefs(o.orderId)).toHaveLength(2);
+  });
+});

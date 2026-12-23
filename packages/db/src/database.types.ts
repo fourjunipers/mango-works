@@ -1537,6 +1537,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"team_invitations": {
+                  Row: {
+                    "accepted_at": string | null,"accepted_by": string | null,"created_at": string,"created_by": string,"created_membership_id": string,"expires_at": string,"id": string,"last_day": string,"note": string | null,"role": Database["platform"]['Enums']["platform_role"],"tenant_id": string,"token_hash": string,"withdrawn_at": string | null,"withdrawn_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at": string,"created_by": string,"created_membership_id": string,"expires_at": string,"id"?: string,"last_day": string,"note"?: string | null,"role": Database["platform"]['Enums']["platform_role"],"tenant_id": string,"token_hash": string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Update: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"created_by"?: string,"created_membership_id"?: string,"expires_at"?: string,"id"?: string,"last_day"?: string,"note"?: string | null,"role"?: Database["platform"]['Enums']["platform_role"],"tenant_id"?: string,"token_hash"?: string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "team_invitations_accepted_by_fkey"
+      columns: ["accepted_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_invitations_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_invitations_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_invitations_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"tenants": {
                   Row: {
                     "allow_overbooking": boolean,"archive_after_days": number,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"country": string,"created_at": string,"currency": string,"deposit_vat_mode": string,"distance_unit": string,"end_of_rental_email": boolean,"hold_minutes": number,"id": string,"late_return_grace_minutes": number,"locale": string,"name": string,"no_show_wait_minutes": number,"overdue_alert_days": (number)[],"overdue_customer_days": (number)[],"renewal_digest_day": number | null,"renewal_reminder_days": (number)[],"service_warn_days": number,"service_warn_km": number,"slug": string,"staff_can_change_price": boolean,"staff_can_edit_return_time": boolean,"staff_can_refund": boolean,"staff_can_revert": boolean,"staff_can_see_job_costs": boolean,"staff_can_waive_late_charge": boolean,"staff_can_write_off_credit": boolean,"time_step_minutes": number,"track_maintenance_costs": boolean,"updated_at": string
@@ -1737,7 +1775,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "add_to_order":
+            "accept_team_invitation":
+{ Args: { "p_invitation_id": string,"p_token": string,"p_user_id": string }; Returns: Json
+                           },
+"add_to_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "archive_order":
@@ -1781,6 +1822,9 @@ isOneToOne: false
 "change_rental_dates":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"check_team_invitation":
+{ Args: { "p_token": string }; Returns: Json
+                           },
 "claim_outbox_messages":
 { Args: { "p_lease_seconds"?: number,"p_limit"?: number,"p_now"?: string,"p_tenant_id"?: string }; Returns: Json
                            },
@@ -1807,6 +1851,9 @@ isOneToOne: false
                            },
 "create_order":
 { Args: { "p_order": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"create_team_invitation":
+{ Args: { "p_note"?: string,"p_replaces"?: string,"p_role": Database["platform"]['Enums']["platform_role"],"p_tenant_id": string }; Returns: Json
                            },
 "create_tenant":
 { Args: { "p_country": string,"p_currency": string,"p_id"?: string,"p_locale": string,"p_name": string,"p_slug": string,"p_timezone": string }; Returns: string
@@ -1849,6 +1896,9 @@ isOneToOne: false
                            },
 "import_fleet":
 { Args: { "p_models": Json,"p_tenant_id": string,"p_units": Json }; Returns: Json
+                           },
+"list_team_invitations":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "log_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
@@ -2098,6 +2148,9 @@ isOneToOne: false
                            },
 "void_job":
 { Args: { "p_job_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_team_invitation":
+{ Args: { "p_invitation_id": string }; Returns: Json
                            },
 "write_off_credit":
 { Args: { "p_note"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json

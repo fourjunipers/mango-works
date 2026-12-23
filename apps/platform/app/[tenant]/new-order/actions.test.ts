@@ -14,6 +14,11 @@ const state = vi.hoisted(() => ({
   step: 15,
   staffCanChangePrice: true,
   customers: ["00000000-0000-4000-8000-0000000000c1"],
+  /** Customer rows with more than an id (merged, anonymised, flagged). */
+  rows: {} as Record<string, Record<string, unknown>>,
+  /** The database is on main's columns: 42703 for a column of 20270101001600. */
+  oldColumns: false,
+  rpc: vi.fn(),
   booked: vi.fn(),
   planned: vi.fn(),
 }));
@@ -40,8 +45,16 @@ vi.mock("@/lib/new-order-data", () => ({
 /** A query builder that answers the table's rows, filtered by the id asked. */
 function table(name: string) {
   const filters: Record<string, string> = {};
+  let columns = "";
   const builder = {
-    select: () => builder,
+    select: (asked = "") => {
+      columns = asked;
+      return builder;
+    },
+    is: () => builder,
+    or: () => builder,
+    order: () => builder,
+    limit: () => builder,
     eq: (column: string, value: string) => {
       filters[column] = value;
       return builder;
@@ -49,6 +62,15 @@ function table(name: string) {
     then: (resolve: (v: unknown) => unknown) => {
       if (name === "locations")
         return resolve({ data: [{ timezone: state.timeZone }], error: null });
+      if (name === "customers" && state.oldColumns && /merged|anonymised|do_not_rent/.test(columns))
+        return resolve({ data: null, error: { code: "42703", message: "no such column" } });
+      if (name === "customers" && !filters.id)
+        return resolve({
+          data: [{ id: "old", full_name: "Old Search", phone: null, email: null }],
+          error: null,
+        });
+      if (name === "customers" && state.rows[filters.id])
+        return resolve({ data: [state.rows[filters.id]], error: null });
       if (name === "customers")
         return resolve({
           data: state.customers.includes(filters.id) ? [{ id: filters.id }] : [],
@@ -60,7 +82,7 @@ function table(name: string) {
   return builder;
 }
 vi.mock("@mango/db/platform-server", () => ({
-  createClient: async () => ({ from: table }),
+  createClient: async () => ({ from: table, rpc: state.rpc }),
 }));
 vi.mock("@/lib/staff-booking", () => ({
   bookAsStaff: state.booked,
@@ -69,7 +91,7 @@ vi.mock("@/lib/staff-booking", () => ({
   staffCaller: (db: object) => ({ staffCallerOf: db }),
 }));
 
-const { placeOrder, priceDraft } = await import("./actions");
+const { addCustomer, findCustomers, placeOrder, priceDraft } = await import("./actions");
 
 const KEY = "00000000-0000-4000-8000-0000000000aa";
 /**
@@ -112,6 +134,9 @@ beforeEach(() => {
   state.role = "staff";
   state.step = 15;
   state.staffCanChangePrice = true;
+  state.rows = {};
+  state.oldColumns = false;
+  state.rpc.mockReset();
   state.booked.mockReset();
   state.planned.mockReset();
   state.booked.mockResolvedValue({ ok: true, booking_id: "o1", number: 7, lines: [] });
@@ -346,5 +371,115 @@ describe("a staff price change", () => {
       });
     }
     expect(state.booked).not.toHaveBeenCalled();
+  });
+});
+
+describe("customer profiles: the customer on New order", () => {
+  const A = "00000000-0000-4000-8000-0000000000a1";
+  const B = "00000000-0000-4000-8000-0000000000b1";
+  const C = "00000000-0000-4000-8000-0000000000c2";
+  const row = (id: string, more: Record<string, unknown> = {}) => ({
+    id,
+    full_name: "John Smith Demo",
+    phone: "+66812345678",
+    email: null,
+    do_not_rent: false,
+    do_not_rent_reason: null,
+    merged_into_id: null,
+    anonymised_at: null,
+    ...more,
+  });
+  const kept = {
+    id: A,
+    name: "John Smith Demo",
+    phone: "+66812345678",
+    email: null,
+    doNotRent: true,
+    reason: "Unpaid damage",
+  };
+
+  it("a customer merged since the page was opened: customer_merged, with the one it became (through a chain), and nothing is priced or booked", async () => {
+    state.rows = {
+      [C]: row(C, { merged_into_id: B }),
+      [B]: row(B, { merged_into_id: A }),
+      [A]: row(A, { do_not_rent: true, do_not_rent_reason: "Unpaid damage" }),
+    };
+    expect(await priceDraft("bsr", draft({ customerId: C }))).toEqual({
+      ok: false,
+      reason: "customer_merged",
+      mergedInto: kept,
+    });
+    expect(await placeOrder("bsr", draft({ customerId: C }), "reserve", KEY, SHOWN)).toEqual({
+      ok: false,
+      refusal: { ok: false, reason: "customer_merged", mergedInto: kept },
+    });
+    expect(state.planned).not.toHaveBeenCalled();
+    expect(state.booked).not.toHaveBeenCalled();
+  });
+
+  it("a deleted customer: customer_anonymised, also at the end of a merge", async () => {
+    state.rows = {
+      [B]: row(B, { merged_into_id: A }),
+      [A]: row(A, { anonymised_at: "2026-12-22T00:00:00Z" }),
+    };
+    for (const customerId of [A, B])
+      expect(await placeOrder("bsr", draft({ customerId }), "reserve", KEY, SHOWN)).toMatchObject({
+        refusal: { reason: "customer_anonymised" },
+      });
+    expect(state.booked).not.toHaveBeenCalled();
+  });
+
+  it("Do not rent warns and never blocks: every way of placing the order is booked", async () => {
+    state.rows = { [A]: row(A, { do_not_rent: true, do_not_rent_reason: "x" }) };
+    for (const how of ["hold", "draft", "reserve"] as const)
+      expect(await placeOrder("bsr", draft({ customerId: A }), how, KEY, SHOWN)).toMatchObject({ ok: true });
+    expect(state.booked).toHaveBeenCalledTimes(3);
+  });
+
+  it("the search is customer_list()'s, with the flag and its reason on each customer", async () => {
+    state.rpc.mockResolvedValue({
+      data: { ok: true, rows: [{ ...row(A), do_not_rent: true, do_not_rent_reason: "Unpaid damage" }], next: null },
+      error: null,
+    });
+    expect(await findCustomers("bsr", " 081 234 5678 ")).toEqual([kept]);
+    expect(state.rpc).toHaveBeenCalledWith("customer_list", {
+      p_tenant_id: "t1",
+      p_filters: { q: "081 234 5678", archived: "no", page_size: 8 },
+    });
+  });
+
+  it("before PR 1's migration: the old search, and an order is priced and booked as today", async () => {
+    state.oldColumns = true;
+    state.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "no function" } });
+    expect(await findCustomers("bsr", "old")).toEqual([
+      { id: "old", name: "Old Search", phone: null, email: null, doNotRent: false, reason: null },
+    ]);
+    expect(await placeOrder("bsr", draft(), "reserve", KEY, SHOWN)).toMatchObject({ ok: true });
+    expect(
+      await placeOrder("bsr", draft({ customerId: A }), "reserve", KEY, SHOWN),
+    ).toMatchObject({ refusal: { reason: "customer_not_found" } });
+  });
+
+  it("adding a customer sends what it sent before, and a failure is an answer, never thrown with what was typed", async () => {
+    state.rpc.mockResolvedValue({ data: { ok: true, id: A }, error: null });
+    expect(await addCustomer("bsr", { name: " Ann ", phone: "", email: "" })).toMatchObject({
+      ok: true,
+      customer: { id: A, name: "Ann", doNotRent: false },
+    });
+    expect(state.rpc).toHaveBeenCalledWith("save_customer", {
+      p_tenant_id: "t1",
+      p_customer: { full_name: "Ann" },
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.rpc.mockResolvedValue({
+      data: null,
+      error: { code: "23514", message: "bad Ann", details: "Failing row (Ann)" },
+    });
+    expect(await addCustomer("bsr", { name: "Ann", phone: "", email: "" })).toMatchObject({
+      ok: false,
+      refusal: { reason: "server_error" },
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Ann");
+    log.mockRestore();
   });
 });
