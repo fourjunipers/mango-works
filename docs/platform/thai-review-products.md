@@ -1343,7 +1343,6 @@ New and changed Thai lines on the branch `platform/ui-polish-help-audit`. The En
 | `Maintenance.dueLater` | Service and renewal alerts come in a later update. | การแจ้งเตือนเซอร์วิสและต่ออายุจะมาในการอัปเดตครั้งต่อไป |
 | `Maintenance.searchPlaceholder` | Plate, frame or engine number | ทะเบียน เลขตัวถัง หรือเลขเครื่องยนต์ |
 | `Maintenance.searchHelp` | Type a plate, frame or engine number, or press the camera button to scan a vehicle's QR sticker. | พิมพ์ทะเบียน เลขตัวถัง หรือเลขเครื่องยนต์ หรือกดปุ่มกล้องเพื่อสแกนสติกเกอร์ QR ของรถ |
-| `Team.inviteLater` | Inviting new people comes in a later update. Until then, ask Mango Works to add them. | การเชิญคนใหม่จะมาในการอัปเดตครั้งต่อไป ระหว่างนี้โปรดให้ Mango Works เพิ่มให้ |
 | `Settings.reminders.digestHelp` | One list of everything expiring that month. Not sent yet: the setting is kept, and the digest comes in a later update. | รายการเดียวรวมทุกอย่างที่หมดอายุในเดือนนั้น ยังไม่ได้ส่งในตอนนี้: ระบบเก็บการตั้งค่าไว้ และสรุปจะมาในการอัปเดตครั้งต่อไป |
 | `Me.tabBarHelp` | Where your {count, plural, one {tab sits} other {# tabs sit}} on a phone or tablet. On a wide screen they're in the sidebar. | ตำแหน่งของแท็บ {count, plural, other {# แท็บ}}ของคุณบนโทรศัพท์หรือแท็บเล็ต บนจอกว้างแท็บจะอยู่ที่แถบด้านข้าง |
 | `Fleet.model.bufferHelp` | Decimals are fine: 0.5 is half an hour. Blank uses the shop default. | ใส่ทศนิยมได้ เช่น 0.5 คือครึ่งชั่วโมง เว้นว่างเพื่อใช้ค่าเริ่มต้นของร้าน |
@@ -2615,3 +2614,58 @@ One new line for Korn's review:
 | Key | English | Thai |
 | --- | --- | --- |
 | `FormErrors.odometerLower` | That is lower than the reading on record now ({current} {unit}). Nothing was saved. Reload the page to see the latest. To save a lower reading, type it again and confirm. | ค่านี้ต่ำกว่าเลขไมล์ที่บันทึกไว้ตอนนี้ ({current} {unit}) ยังไม่ได้บันทึกอะไร โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด หากต้องการบันทึกเลขไมล์ที่ต่ำกว่า ให้กรอกอีกครั้งแล้วยืนยัน |
+
+## Team invitations: the Team page panel and its help articles (23 Dec 2026)
+
+New Thai lines on the branch `platform/team-invites-panel`. The English is final. **The Thai is Claude's provisional line; please check.** `Team.inviteLater` is gone. `Picker.noShopBody` and `Picker.noShopBodyNoEmail` are changed: they said that inviting people comes later. Words chosen: ลิงก์คำเชิญ (invitation link), รอเข้าร่วม (waiting to join), ลิงก์ที่เปิดอยู่ (open links), ยกเลิกคำเชิญ (withdraw), รายการแชร์ของเครื่อง (the device's share list).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Team.invite.title` | Invite someone | เชิญคนเข้าทีม |
+| `Team.invite.note` | Note (only owners and managers see it) | บันทึก (เห็นเฉพาะเจ้าของและผู้จัดการ) |
+| `Team.invite.create` | Create link | สร้างลิงก์ |
+| `Team.invite.link` | Invitation link | ลิงก์คำเชิญ |
+| `Team.invite.send` | Send in LINE | ส่งทาง LINE |
+| `Team.invite.sendHelp` | Send in LINE opens your device's share list. Choose LINE there. | ปุ่มส่งทาง LINE จะเปิดรายการแชร์ของเครื่อง โปรดเลือก LINE |
+| `Team.invite.copy` | Copy link | คัดลอกลิงก์ |
+| `Team.invite.copied` | Copied | คัดลอกแล้ว |
+| `Team.invite.pasteHelp` | Copy the link, then paste it into a LINE chat. | คัดลอกลิงก์ แล้ววางในแชต LINE |
+| `Team.invite.copyFailed` | The link couldn't be copied. Press and hold it to copy it yourself. | คัดลอกลิงก์ไม่ได้ โปรดกดค้างที่ลิงก์เพื่อคัดลอกเอง |
+| `Team.invite.message` | {shop}: open this link to join the team.<br>{link} | {shop}: เปิดลิงก์นี้เพื่อเข้าร่วมทีม<br>{link} |
+| `Team.invite.madeHelp` | This link works once, until {day}. Send it only to the person you're inviting. Anyone who has it can join. | ลิงก์นี้ใช้ได้ครั้งเดียว ถึง{day} โปรดส่งให้เฉพาะคนที่คุณต้องการเชิญ ใครก็ตามที่มีลิงก์นี้เข้าร่วมได้ |
+| `Team.invite.onlyNow` | The link is shown only now. If you lose it, make a new one. | ลิงก์จะแสดงเพียงครั้งนี้ หากทำหาย โปรดสร้างลิงก์ใหม่ |
+| `Team.invite.waiting` | Waiting to join | รอเข้าร่วม |
+| `Team.invite.noneOpen` | No open links. | ไม่มีลิงก์ที่เปิดอยู่ |
+| `Team.invite.listFailed` | The invitation links couldn't be read. Refresh the page to see them. | อ่านรายการลิงก์คำเชิญไม่ได้ โปรดรีเฟรชหน้านี้เพื่อดูลิงก์ |
+| `Team.invite.until` | until {day} | ถึง{day} |
+| `Team.invite.withdraw` | Withdraw | ยกเลิกคำเชิญ |
+| `Team.invite.withdrawn` | The link is withdrawn. | ยกเลิกลิงก์แล้ว |
+| `Team.invite.again` | Make a new link | สร้างลิงก์ใหม่ |
+| `Team.invite.againHelp` | A new link takes the old one's place. The old one stops working. | ลิงก์ใหม่จะแทนที่ลิงก์เดิม และลิงก์เดิมจะใช้ไม่ได้อีก |
+| `Team.invite.joinedNote` | Joined with a link: {name}, {note} | เข้าร่วมด้วยลิงก์: {name}, {note} |
+| `Team.invite.joined` | Joined with a link: {name} | เข้าร่วมด้วยลิงก์: {name} |
+| `Team.invite.usedBy` | {name} has already joined with this link. | {name} เข้าร่วมด้วยลิงก์นี้แล้ว |
+| `Team.invite.usedByNoName` | Someone has already joined with this link. | มีคนเข้าร่วมด้วยลิงก์นี้แล้ว |
+| `Team.invite.notOpen` | This link is no longer open, so no new link was made. | ลิงก์นี้ไม่เปิดใช้แล้ว จึงไม่ได้สร้างลิงก์ใหม่ |
+| `Team.invite.limitReached` | This shop has 20 open links. Withdraw one first, or ask an owner. | ร้านนี้มีลิงก์ที่เปิดอยู่ 20 ลิงก์ โปรดยกเลิกหนึ่งลิงก์ก่อน หรือขอให้เจ้าของช่วย |
+| `Team.invite.noteTooLong` | The note can have at most 80 characters. | บันทึกยาวได้ไม่เกิน 80 ตัวอักษร |
+| `Team.invite.noAddress` | Links can't be made here: this site's address isn't set. | สร้างลิงก์ที่นี่ไม่ได้ เพราะยังไม่ได้ตั้งที่อยู่ของเว็บไซต์นี้ |
+| `Team.invite.noMainLocation` | This shop has no main location, so no link can be made. Set it on the Locations page first. | ร้านนี้ยังไม่มีสาขาหลัก จึงสร้างลิงก์ไม่ได้ โปรดตั้งสาขาหลักในหน้าสาขาก่อน |
+| `Team.invite.maybeMade` | No answer came back. A link may have been made: look under Waiting to join. If it is there, press Make a new link on it. | ไม่ได้รับคำตอบกลับ ลิงก์อาจถูกสร้างแล้ว โปรดดูที่ "รอเข้าร่วม" หากมีลิงก์นั้นอยู่ โปรดกด "สร้างลิงก์ใหม่" ที่ลิงก์นั้น |
+| `Team.invite.typedKept` | What you typed is kept. | ข้อมูลที่กรอกยังอยู่ |
+| `Team.invite.reminder` | {count, plural, =1 {1 invitation link is still open. Withdraw it if {name} may have it.} other {# invitation links are still open. Withdraw any that {name} may have.}} | {count, plural, =1 {ยังมีลิงก์คำเชิญที่เปิดอยู่ 1 ลิงก์ โปรดยกเลิกหาก {name} อาจมีลิงก์นี้} other {ยังมีลิงก์คำเชิญที่เปิดอยู่ # ลิงก์ โปรดยกเลิกลิงก์ที่ {name} อาจมีอยู่}} |
+| `Team.invite.reminderUnread` | Invitation links may still be open, but they couldn't be read. Refresh the page and look at the open links. Withdraw any that {name} may have. | อาจยังมีลิงก์คำเชิญที่เปิดอยู่ แต่อ่านรายการไม่ได้ โปรดรีเฟรชหน้านี้แล้วดูลิงก์ที่เปิดอยู่ และยกเลิกลิงก์ที่ {name} อาจมีอยู่ |
+| `Team.invite.thisPerson` | this person | บุคคลนี้ |
+| `Team.invite.seeOpen` | See open links | ดูลิงก์ที่เปิดอยู่ |
+| `Picker.noShopBody` | You're signed in as {email}, but you're not in a shop's team yet. Ask the shop for an invitation link. | คุณเข้าสู่ระบบในชื่อ {email} แต่ยังไม่ได้อยู่ในทีมของร้านใด โปรดขอลิงก์คำเชิญจากร้าน |
+| `Picker.noShopBodyNoEmail` | You're signed in, but you're not in a shop's team yet. Ask the shop for an invitation link. | คุณเข้าสู่ระบบแล้ว แต่ยังไม่ได้อยู่ในทีมของร้านใด โปรดขอลิงก์คำเชิญจากร้าน |
+
+New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/help-articles.test.ts`), so a corrected line is corrected in the article too.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `team/invite-someone.md` | `docs/help/en/team/invite-someone.md` |
+| `team/remove-someone.md` | `docs/help/en/team/remove-someone.md` |
+| `team/change-a-role.md` | `docs/help/en/team/change-a-role.md` |
+| `team/what-each-role-can-do.md` | `docs/help/en/team/what-each-role-can-do.md` |
+| `account/sign-in.md` | `docs/help/en/account/sign-in.md` |

@@ -30,6 +30,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 ### Team (`en/team`)
 
+- [Invite someone to the team](en/team/invite-someone.md): the invitation link, open links, withdraw
 - [What each role can do](en/team/what-each-role-can-do.md)
 - [Change a team member's role](en/team/change-a-role.md)
 - [Remove someone from the team](en/team/remove-someone.md)
@@ -175,6 +176,11 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ยกเลิกการเช่าหรือยกเลิกออเดอร์](th/orders/cancel-a-rental-or-order.md)
 - [รับ คืน หรือหักเงินมัดจำ](th/orders/security-deposit.md)
 - [กลับเป็นฉบับร่าง ย้อนขั้นตอน กู้คืน และเก็บเข้าคลัง](th/orders/undo-archive-and-restore.md)
+- [เชิญคนเข้าทีม](th/team/invite-someone.md)
+- [แต่ละตำแหน่งทำอะไรได้บ้าง](th/team/what-each-role-can-do.md)
+- [เปลี่ยนตำแหน่งของคนในทีม](th/team/change-a-role.md)
+- [นำคนออกจากทีม](th/team/remove-someone.md)
+- [เข้าสู่ระบบร้านของคุณ](th/account/sign-in.md)
 
 ### Not covered yet
 
