@@ -58,9 +58,11 @@ export function PickUpForm({
   // say they are out, and what was typed (the deposit too) is kept.
   const [first] = useState(() => reserved.map((r) => r.id));
   const rentals = order.rentals.filter((r) => reserved.includes(r) || first.includes(r.id));
-  const owed = order.deposits.filter(
-    (d) => rentals.some((r) => r.id === d.rentalId) && depositStatus(d).owed,
-  );
+  const owed = order.deposits.filter((d) => {
+    if (!rentals.some((r) => r.id === d.rentalId)) return false;
+    const status = depositStatus(d);
+    return status.owed || (status.key === "notTaken" && first.includes(d.rentalId));
+  });
   const depositTotal = owed.reduce((s, d) => s + d.amount, 0);
   // A warning only: nothing in it disables Confirm or changes what it sends.
   const warned = rentals

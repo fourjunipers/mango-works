@@ -351,7 +351,9 @@ function FuelSlider({
         onTouchEnd={() => (scrolling.current = false)}
         onTouchCancel={() => (scrolling.current = false)}
         onChange={(e) => set(Number(e.target.value))}
-        onClick={(e) => set(Number(e.currentTarget.value))}
+        // Not onClick: a finger's tap on Empty, where the handle rests,
+        // changes nothing and gives a range no click.
+        onPointerUp={(e) => set(Number(e.currentTarget.value))}
         onKeyDown={(e) => {
           if (value === null && ["Home", "ArrowLeft", "ArrowDown", "PageDown"].includes(e.key))
             onChange(0);

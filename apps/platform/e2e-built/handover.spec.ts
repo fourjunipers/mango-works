@@ -710,6 +710,8 @@ test("the vehicle went out and the answer was lost: the second press is refused 
   await expect(page.getByTestId("order-status")).toHaveText("Picked up");
   await expect(dialog.getByTestId("odometer")).toHaveValue("2020");
   await expect(dialog.getByLabel("Amount")).toHaveValue(/^30/);
+  await expect(dialog).not.toContainText("No deposit is asked for");
+  await look(page, "pickup-lost");
   await pickUpButton(dialog).click();
   await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "nothing_to_pick_up");
   await expect(dialog).toContainText(NOT_RECORDED);
