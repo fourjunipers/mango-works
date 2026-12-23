@@ -49,6 +49,10 @@ describe("the page", () => {
     expect(text(screen())).not.toContain("won't be warned");
   });
 
+  it("only the button sends, and Enter in a tick can't press it: the form has nothing to submit", () => {
+    expect(screen()).not.toContain('type="submit"');
+  });
+
   it("Archive instead, only for one who isn't archived", () => {
     expect(text(screen())).toContain("Archive instead");
     expect(text(screen({ archived: true }))).not.toContain("Archive instead");
@@ -82,6 +86,12 @@ describe("the page", () => {
 });
 
 describe("refusals", () => {
+  it("changed since: asks to look and to tick again, and promises no tick that is kept", () => {
+    expect(text(refused({ reason: "stale" }))).toContain("Reload. Look at them again, then tick again.");
+    expect(refused({ reason: "stale" }, "th")).toContain("ดูข้อมูลลูกค้าอีกครั้ง แล้วติ๊กใหม่");
+    expect(JSON.stringify([en.Customers.delete.refusal, th.Customers.delete.refusal])).not.toMatch(/tick is kept|ช่องที่ติ๊กไว้จะยังอยู่/);
+  });
+
   it("every reason has its words in both languages", () => {
     for (const reason of deleteReasons) {
       expect(text(refused({ reason })).length, reason).toBeGreaterThan(15);

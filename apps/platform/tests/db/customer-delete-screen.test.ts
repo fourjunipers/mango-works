@@ -202,6 +202,32 @@ describe("refusals, nothing written", () => {
     expect(historyOf(id)).toContain('"money_acknowledged": true');
   }, 60_000);
 
+  it("a pin, a known limit: of 51 orders with money 50 are named, so a change of the 51st alone isn't seen; one more order is", async () => {
+    const id = await person(a);
+    sqlValue(`begin;
+      create temp table o on commit drop as select gen_random_uuid() as id, g from generate_series(1, 51) g;
+      insert into platform.orders (id, tenant_id, number, code, customer_id, status, channel, mode, currency, archived_at)
+        select id, '${a.id}', 700000000 + g, 'MNY' || translate(lpad(g::text, 3, '0'), '01', 'XY'),
+          '${id}', 'archived', 'walk_in', 'staff', 'THB', now() from o;
+      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+        select '${a.id}', id, 'payment', 'cash', 1000, 'THB', 'system', now() from o;
+      commit;`);
+    const pay = (number: number) =>
+      sqlValue(`insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+        select tenant_id, id, 'payment', 'cash', 500, 'THB', 'system', now() from platform.orders where tenant_id = '${a.id}' and number = ${number};`);
+    const page = await shown(a, id);
+    const first = await send(a, page);
+    if (first.ok || !first.money) throw new Error("no money asked about");
+    expect([first.money.count, first.money.orders.length, first.money.orders.at(-1)!.number]).toEqual([51, 50, 700000050]);
+    // One of the fifty: seen, and asked about again.
+    pay(700000050);
+    const second = await send(a, page, moneyKey(first.money));
+    if (second.ok || !second.money) throw new Error("deleted without asking");
+    // The 51st: neither named nor counted differently.
+    pay(700000051);
+    expect(await send(a, page, moneyKey(second.money))).toEqual({ ok: true });
+  });
+
   it("somebody is working on the customer: try again, and it goes afterwards", async () => {
     const id = await person(a);
     const page = await shown(a, id);

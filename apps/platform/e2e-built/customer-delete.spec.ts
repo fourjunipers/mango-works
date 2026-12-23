@@ -86,6 +86,9 @@ const orderOf = (customer_id: string, status = "archived") => {
 /** Money on an order that no charge asked for: a credit, or a deposit. */
 const paid = (order_id: string, amount: number, kind = "payment") =>
   insert("payments", { order_id, kind, method: "cash", amount: amount * 100, currency: "THB", source: "staff", recorded_by: people!.staff.id, received_at: new Date() });
+/** What an order asks for. */
+const charge = (order_id: string, amount: number, batch = 1) =>
+  insert("order_charges", { order_id, kind: "booking", currency: "THB", priced_at: new Date(), total: amount * 100, tax_total: 0, snapshot: {}, batch });
 const one = async <T>(sql: string, values: unknown[]): Promise<T> =>
   withLocalStackDb(async (c) => (await c.query<{ v: T }>(sql, values)).rows[0].v);
 const isDeleted = (id: string) => one<boolean>("select anonymised_at is not null v from platform.customers where id = $1", [id]);
@@ -99,6 +102,19 @@ const anyway = (page: Page) => page.getByRole("checkbox", { name: "Delete anyway
 const press = (page: Page) => page.getByRole("button", { name: "Delete customer", exact: true });
 const refusal = (page: Page) => page.getByTestId("delete-refusal");
 const gone = (page: Page) => page.getByTestId("customer-deleted");
+const who = (page: Page) => page.getByTestId("delete-who");
+const flag = (id: string) =>
+  withLocalStackDb((c) =>
+    c.query("update platform.customers set do_not_rent = true, do_not_rent_reason = 'Unpaid damage', do_not_rent_at = now() where id = $1", [id]),
+  );
+/** Every press of the page that reached for the server. */
+function sent(page: Page) {
+  const posts: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST") posts.push(r.url());
+  });
+  return posts;
+}
 
 async function fits(page: Page) {
   expect(
@@ -357,7 +373,7 @@ test("a lost answer, then a reload: what is so; and a lost answer, then a busy r
   await expect(refusal(page)).toHaveText("This customer was deleted already.");
 });
 
-test("the page can't be read: said so, with nothing of a delete; Reload shows what is so, the focus on the tick", async ({ browser }) => {
+test("the page can't be read: said so, with nothing of a delete; Reload shows what is so, the focus on the customer, nothing ticked", async ({ browser }) => {
   const id = await customer();
   const { page } = await open(browser, "owner", PHONE);
   // The database gives up on the read after eight seconds.
@@ -371,7 +387,8 @@ test("the page can't be read: said so, with nothing of a delete; Reload shows wh
     await release();
   }
   await page.getByRole("button", { name: "Reload" }).click();
-  await expect(understand(page)).toBeFocused();
+  await expect(who(page)).toBeFocused();
+  await expect(who(page)).toContainText("Ann Demo");
   await expect(understand(page)).not.toBeChecked();
 });
 
@@ -395,21 +412,21 @@ test("a tap before the page is live does nothing, and what is shown as ticked is
   expect([early, new URL(page.url()).search, await isDeleted(id)]).toEqual([[true, true], "", false]);
 });
 
-test("changed since: Reload shows it, the tick stays; merged meanwhile: the customer to open; the role taken away", async ({ browser }) => {
+test("changed since: Reload shows it, and it is ticked again; merged meanwhile: the customer to open; the role taken away", async ({ browser }) => {
   const id = await customer();
   const { page } = await open(browser, "owner", PHONE);
   await page.goto(deletePath(id));
   await understand(page).check();
-  await withLocalStackDb((c) =>
-    c.query("update platform.customers set do_not_rent = true, do_not_rent_reason = 'Unpaid damage', do_not_rent_at = now() where id = $1", [id]),
-  );
+  await flag(id);
   await press(page).click();
   await expect(refusal(page)).toHaveAttribute("data-reason", "stale");
+  await expect(refusal(page)).toContainText("Look at them again");
   await expect(refusal(page).locator("..")).toBeFocused();
   await page.getByRole("button", { name: "Reload" }).click();
   await expect(page.getByTestId("delete-flag")).toBeVisible();
-  await expect(understand(page)).toBeChecked();
-  await expect(understand(page)).toBeFocused();
+  await expect(who(page)).toBeFocused();
+  await expect(understand(page)).not.toBeChecked();
+  await understand(page).check();
 
   // Not the owner any more: another owner takes the place first.
   await withLocalStackDb(async (c) => {
@@ -432,6 +449,165 @@ test("changed since: Reload shows it, the tick stays; merged meanwhile: the cust
   await expect(refusal(page)).toHaveAttribute("data-reason", "merged");
   await page.getByRole("link", { name: "Open that customer" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Kept Demo" })).toBeVisible();
+});
+
+for (const width of [PHONE, DESKTOP])
+  test(`${width} px: changed since, then Reload, Enter twice and a click where Reload stood: nothing is deleted, and it asks for the tick`, async ({ browser }) => {
+    const id = await customer();
+    await paid(await orderOf(id), 500);
+    const { page } = await open(browser, "owner", width);
+    await page.goto(deletePath(id));
+    await understand(page).check();
+    // Both ticks are given when somebody marks the customer.
+    await press(page).click();
+    await anyway(page).check();
+    await flag(id);
+    await press(page).click();
+    await expect(refusal(page)).toHaveAttribute("data-reason", "stale");
+    const reload = page.getByRole("button", { name: "Reload" });
+    await reload.scrollIntoViewIfNeeded();
+    const at = (await reload.boundingBox())!;
+    const again = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    const posts = sent(page);
+    await reload.press("Enter");
+    await again();
+    await expect(page.getByTestId("delete-flag")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await again();
+    await page.waitForTimeout(1_000);
+    expect([posts, await isDeleted(id)]).toEqual([[], false]);
+    await expect(understand(page)).not.toBeChecked();
+    await expect(page.getByTestId("delete-money")).toHaveCount(0);
+    await press(page).click();
+    await expect(page.getByText("Tick this first")).toBeVisible();
+    expect([posts, await isDeleted(id)]).toEqual([[], false]);
+  });
+
+test("after Reload the focus is on the customer, with the name, the orders and the warning in it", async ({ browser }) => {
+  const id = await customer();
+  await orderOf(id);
+  const { page } = await open(browser, "owner", PHONE);
+  await page.goto(deletePath(id));
+  await understand(page).check();
+  await flag(id);
+  await press(page).click();
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(who(page)).toBeFocused();
+  for (const said of ["Ann Demo", "1 order names this customer.", "won't be warned about this customer again"])
+    await expect(who(page)).toContainText(said);
+  await expect(who(page).getByText("Ann Demo", { exact: true })).toBeInViewport();
+  // Not behind the bar at the top.
+  expect(await who(page).evaluate((el) => {
+    const { x, y } = el.querySelector("p")!.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(x + 4, y + 8));
+  })).toBe(true);
+  await look(page, "reloaded");
+});
+
+test("Archive instead refused for an old copy: its Reload takes the tick away too", async ({ browser }) => {
+  const id = await customer();
+  const { page } = await open(browser, "owner", PHONE);
+  await page.goto(deletePath(id));
+  await understand(page).check();
+  await flag(id);
+  await page.getByRole("button", { name: "Archive instead" }).click();
+  await expect(page.getByTestId("customer-refusal")).toHaveAttribute("data-reason", "stale");
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(page.getByTestId("delete-flag")).toBeVisible();
+  await expect(understand(page)).not.toBeChecked();
+  await expect(who(page)).toBeFocused();
+  await expect(page.getByTestId("customer-refusal")).toHaveCount(0);
+  await press(page).click();
+  await expect(page.getByText("Tick this first")).toBeVisible();
+  expect(await isDeleted(id)).toBe(false);
+});
+
+test("Enter in a tick sends nothing: only the button does", async ({ browser }) => {
+  const id = await customer();
+  await paid(await orderOf(id), 500);
+  const { page } = await open(browser, "owner", PHONE);
+  await page.goto(deletePath(id));
+  await understand(page).check();
+  const posts = sent(page);
+  await understand(page).press("Enter");
+  await page.waitForTimeout(500);
+  expect(posts).toEqual([]);
+  await press(page).click();
+  await anyway(page).check();
+  expect(posts).toHaveLength(1);
+  for (const tick of [anyway(page), understand(page)]) await tick.press("Enter");
+  await page.waitForTimeout(1_000);
+  expect([posts.length, await isDeleted(id)]).toEqual([1, false]);
+  await expect(anyway(page)).toBeChecked();
+  // The button by keyboard still does.
+  await press(page).press("Enter");
+  await expect(gone(page)).toBeVisible();
+});
+
+test("500 owed and ticked, then 700, then 500 again: Delete anyway is empty", async ({ browser }) => {
+  const id = await customer();
+  const orderId = await orderOf(id);
+  await charge(orderId, 500);
+  const { page } = await open(browser, "owner", PHONE);
+  await page.goto(deletePath(id));
+  await understand(page).check();
+  await press(page).click();
+  const money = page.getByTestId("delete-money");
+  await expect(money).toContainText("THB 500.00 owed");
+  await anyway(page).check();
+  const more = await charge(orderId, 200, 2);
+  await press(page).click();
+  await expect(money).toContainText("THB 700.00 owed");
+  await expect(anyway(page)).not.toBeChecked();
+  await withLocalStackDb((c) => c.query("update platform.order_charges set status = 'void' where id = $1", [more]));
+  await press(page).click();
+  await expect(money).toContainText("THB 500.00 owed");
+  await expect(anyway(page)).not.toBeChecked();
+  await press(page).click();
+  await expect(refusal(page)).toHaveAttribute("data-reason", "money_open");
+  expect(await isDeleted(id)).toBe(false);
+});
+
+test("a lost answer, then Archive instead: it says deleted when the delete had arrived, and archives when it hadn't", async ({ browser }) => {
+  for (const arrives of [true, false]) {
+    const id = await customer();
+    const { page } = await open(browser, "owner", PHONE);
+    await page.goto(deletePath(id));
+    await understand(page).check();
+    await loseTheAnswer(page, arrives);
+    await page.getByRole("button", { name: "Archive instead" }).click();
+    if (arrives) {
+      await expect(page.getByTestId("customer-refusal")).toHaveText("This customer was deleted and can't be changed. Nothing was saved.");
+      await expect(page.getByRole("main")).not.toContainText(/nothing was deleted/i);
+      await press(page).click();
+      await expect(gone(page)).toBeVisible();
+    } else {
+      await expect(page.getByRole("heading", { level: 1, name: "Ann Demo" })).toBeVisible();
+      await expect(page.getByTestId("customer-chips")).toContainText("Archived");
+    }
+    expect([await isDeleted(id), await deletes(id)]).toEqual([arrives, arrives ? 1 : 0]);
+    await page.context().close();
+  }
+});
+
+test("while Archive runs, nothing can be ticked or deleted, until the profile is there", async ({ browser }) => {
+  const id = await customer();
+  const { page } = await open(browser, "owner", PHONE);
+  await page.goto(deletePath(id));
+  await understand(page).check();
+  let go = () => {};
+  const gate = new Promise<void>((done) => (go = done));
+  await page.route("**/customers/**", async (route) => {
+    if (route.request().method() === "POST") await gate;
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: "Archive instead" }).click();
+  await expect(press(page)).toBeDisabled();
+  await expect(understand(page)).toBeDisabled();
+  go();
+  await expect(page.getByRole("heading", { level: 1, name: "Ann Demo" })).toBeVisible();
+  expect(await isDeleted(id)).toBe(false);
 });
 
 test("Archive instead: archived, nothing erased, back on the profile; not offered for one who is archived", async ({ browser }) => {
