@@ -36,8 +36,8 @@ beforeAll(async () => {
   const started = Date.now();
   ({ shop, small } = await bigShop("sales-speed-lists"));
   empty = addLocation(shop, "New", "Asia/Bangkok");
-  // A hundred orders whose one payment was in January 2026, at a location of
-  // their own: thirty thousand newer rows are at the others.
+  // The hundred earliest orders of 2026 with one ledger row, at a location of
+  // their own: thousands of newer rows are at the others.
   quiet = addLocation(shop, "Quiet", "Asia/Bangkok");
   byHand(`
     update platform.rentals set location_id = '${quiet}'
@@ -46,8 +46,8 @@ beforeAll(async () => {
       where p.tenant_id = '${shop.id}'
         and exists (select 1 from platform.rentals n where n.order_id = p.order_id)
       group by p.order_id
-      having count(*) = 1 and min(p.received_at) >= '2026-01-02Z' and min(p.received_at) < '2026-02-01Z'
-      order by p.order_id limit 100);`);
+      having count(*) = 1 and min(p.received_at) >= '2026-01-02Z'
+      order by min(p.received_at), p.order_id limit 100);`);
   const t = `'${shop.id}'::uuid`;
   byHand(`
     create temporary table pay on commit drop as
