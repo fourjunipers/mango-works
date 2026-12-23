@@ -30,11 +30,11 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
-## 23 Dec 2026: PRs 353-365, check-out 1, cash, customers, fleet care 5a, team invitations 1
+## 23 Dec 2026: PRs 353-371, check-out, cash, customers, fleet care 5a, team invitations 1
 
 Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).
 
-**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`1863030` after PR 365) and, for migrations, on staging.
+**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`08c366f` after PR 371) and, for migrations, on staging.
 
 ### A. Merged, in merge order
 
@@ -81,6 +81,20 @@ PR 357 (`4fb7e8b`, the 22 Dec docs) is not listed.
   - An opening float other than the one left needs a note (a rule of the app only). A button whose meaning changes takes no press for half a second.
   - The cash tests' zones are real places now. `price-check.spec.ts` no longer picks the bikes other specs make.
   - Known: "Cash collected" doesn't open to its entries on the count page; on a phone Cash is reached only through the Dashboard card.
+- **PR 366** `ea4067a9e78fb77bd84af4b8abcbea96b66de321`: check-out 2, the screens for odometer and fuel at pickup and return. No migration.
+  - Pickup, Return and the order page take and show each vehicle's reading and fuel; a lower reading is asked about. The rules for the dialogs: `docs/phase-1b-plan.md` section 13. Help: pick up and return a rental.
+  - **Known, being fixed in check-out 3:** in the calendar, Extend and Swap show no refusal when the dialog was closed early.
+- **PR 367** `c92acb93fcf920cf3a8ebf89ea33302d4b9ddb7a`: the database tests' shard weights refreshed (11 new-stack and 8 RLS parts, below); help for Customers and Cash, English and Thai; PROGRESS for PRs 353-365.
+- **PR 368** `1337a32a5beadebc01437d9957c8a3e5651f21fd`: customer profiles 3, a customer's totals read at once, migration `20270101002400`.
+  - `customer_view()` with 500 orders takes 9 to 16 ms in CI (1,039 to 1,797 ms before); the limit is now 100 ms.
+- **PR 369** `2c95dc2e8b2b737c1b218dd19515ccb15d3c99d0`: fleet care 5b part 1 (Refs #337), migration `20270101002500`: `open_job()`, `log_job()`, `close_job()`, `void_job()`, `open_jobs()`; no screen yet.
+  - `revert_return()` names a job when the job's hold stands in the way.
+  - **Decision:** a vehicle's delete waits behind a job function that holds its row.
+  - **Known limits:** a job from before a speedometer was replaced can't be saved. "Marked lost" with "End downtime" at the same moment can deadlock; this is older than the PR.
+- **PR 370** `588fc08c1dc9a812a07cbf184607397a74d4a8d4`: fleet care 6, first half: **Settings › Fleet care**, a product's service schedule, a vehicle's **Service** section and correcting a renewal. No migration.
+- **PR 371** `08c366fcb3927ee1da718230edd7038986b6e18c`: fleet care 5b part 2, migration `20270101002550`: `save_job()`.
+  - A form sends `hold_seen` back exactly as it was given, never through a JavaScript `Date`.
+- **This PR:** CI runs the browser tests in three parts; help for fleet care, English and Thai; the lines above.
 
 ### B. Staging pushes (23 Dec 2026)
 
@@ -94,20 +108,23 @@ The figures are staging's after each push.
 | 09:33 | `20270101001900` | 124 | 381 | `5338b1cbef8cd948de9b7c8e0c4c5ee7` |
 | 10:19 | `20270101002100` | 125 | 386 | `a71def62a7760193989e2d721e822363` |
 | 10:47 | `20270101002200` | 126 | 396 | `b31b6278b79109b16d08d0d7f4f93ad5` |
+| 13:17 | `20270101002400` | 127 | 397 | `b7f7814685ffec15428e7752c2bd1eba` |
+| see the PR | `20270101002500` | 128 | 409 | see the PR |
+| see the PR | `20270101002550` | 129 | 410 | see the PR |
 
 - At 10:19, 6 renewal messages got new keys and none was cancelled.
 - `platform-clear-invitation-notes` (03:23 UTC) is the sixth scheduled job on staging.
 
-**Settings for the staff test site** (`main`'s branch deploy, not live), 23 Dec: `NEXT_PUBLIC_AUTH_PROVIDERS` = `line,google` for "Branch deploys" in Netlify, and that site's `/auth/callback` in staging's Supabase redirect list.
+**Settings for the staff test site** (`main`'s branch deploy, not live), 23 Dec: it offers LINE and Google sign-in. `NEXT_PUBLIC_AUTH_PROVIDERS` = `line,google` for "Branch deploys" in Netlify, and that site's redirect address `/auth/callback**` in staging's Supabase redirect list.
 
 ### C. Open
 
 - **Before publishing:** live needs, among the unpublished migrations, `20270101001500`, `20270101001700` and `20270101001900` for the Cash screens and `20270101001600` for Customers. Before `20270101001650`, count live's locations whose time zone is not a named one: it must be 0.
 - LINE and Google sign-in on the staff test site are still to be tried.
-- Thai for Customers and Cash (screens and help) waits for Korn's review (`docs/platform/thai-review-products.md`).
+- Thai for Customers and Cash (screens and help) and for the fleet care help waits for Korn's review (`docs/platform/thai-review-products.md`).
 - `Customers.profile.archivedNote` says an archived customer is "not in the list", but they show under **Archived**, and under **Do not rent** when flagged. To reword later.
 - Some English help articles (coupons, fleet, gear and services) still say orders come in a later update.
-- Being built: the check-out dialogs, fleet care 5b (job functions), the first fleet care screens, the `/join` page, the faster customer totals. Then merging two customers and deleting one.
+- Being built: check-out 3, the rest of fleet care (screens for maintenance jobs, the fleet-wide due list), the `/join` page. Then merging two customers and deleting one.
 
 ### D. `main`'s counts after PR 365 (`1863030`)
 
@@ -115,6 +132,10 @@ The figures are staging's after each push.
 - Unit: platform 2,272; `@mango/db` 1,796; core 1,115; marketplace 578; booking 127.
 - Marketplace database tests: 234, and 221 / 13. Migration job: 62 and 267. Key set: 8. Built apps: 28. Built-app browser tests: platform 41, Moto Mangos 8.
 - Slowest shards: new stack 9m18s, RLS 10m17s, Playwright 9m20s.
+
+### E. Decisions
+
+- **Deleting a customer** (Mark, 23 Dec 2026): the customer leaves the customer list and search. Contact details, address, notes, tags, language, the Moto Mangos link and "Do not rent" are erased. The name and nationality stay on past orders. It no longer waits for an accountant's answer.
 
 ## 23 Dec 2026: CI shards rebalanced (branch `ci/shard-weights-dec23`)
 

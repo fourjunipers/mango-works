@@ -1000,6 +1000,63 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
       }
     }));
 
+  // Check-out PR 3: the odometer and fuel beside the price, never in it.
+  it("Swap sends the old vehicle's reading as check_in and the new one's as check_out, on the resend too; Return early sends check_in", () =>
+    withClock(async () => {
+      const P = at(NOW - 10 * MIN);
+      const read = (odometer: number | null, more = {}) => ({
+        rentalId: RENTAL,
+        odometer,
+        unit: "km" as const,
+        fuel: null,
+        confirmLower: false,
+        reason: odometer === null ? "broken" : null,
+        ...more,
+      });
+      const swap = (checks: never) =>
+        actions.swapRental("bsr", ORDER, RENTAL, choice, P, SHOWN_SWAP as never, checks);
+      state.call.mockResolvedValueOnce({ ok: false, reason: "charges_changed" });
+      expect(
+        await swap({ in: read(12_100, { fuel: 6 }), out: read(500, { confirmLower: true }) } as never),
+      ).toEqual({ ok: true, refundDue: 0 });
+      const both = {
+        at: P,
+        priced_at: P,
+        check_in: { odometer_km: 12_100, odometer_typed: 12_100, odometer_unit: "km", fuel: 6 },
+        check_out: { odometer_km: 500, odometer_typed: 500, odometer_unit: "km", confirm_lower: true },
+      };
+      expect(state.call.mock.calls.map((c) => c[2].p_request)).toEqual([both, both]);
+      // One only: the other key isn't there at all.
+      await swap({ in: null, out: read(null) } as never);
+      expect(sent().p_request).toEqual({ at: P, priced_at: P, check_out: { no_reading_reason: "broken" } });
+
+      const early = (check: never) =>
+        actions.returnEarly("bsr", ORDER, RENTAL, "now", "credit", "recalculate", P, SHOWN_EARLY as never, check);
+      expect(await early(read(12_100) as never)).toEqual({ ok: true, refundDue: 0 });
+      expect(sent().p_request).toMatchObject({
+        returned_at: P,
+        priced_at: P,
+        check_in: { odometer_km: 12_100, odometer_typed: 12_100, odometer_unit: "km" },
+      });
+      await early(null as never);
+      expect(sent().p_request).not.toHaveProperty("check_in");
+      // The builders never see a reading: no price can depend on one.
+      expect(JSON.stringify([state.swap.mock.calls, state.early.mock.calls])).not.toMatch(/odometer|fuel/);
+
+      // Malformed: refused before anything is priced or sent.
+      state.call.mockClear();
+      state.swap.mockClear();
+      state.early.mockClear();
+      for (const bad of [read(-1), read(1, { fuel: 9 }), read(1, { unit: "m" })]) {
+        expect(await swap({ in: bad, out: null } as never)).toMatchObject(refusedWith("invalid_request"));
+        expect(await swap({ in: null, out: bad } as never)).toMatchObject(refusedWith("invalid_request"));
+        expect(await early(bad as never)).toMatchObject(refusedWith("invalid_request"));
+      }
+      expect(state.call).not.toHaveBeenCalled();
+      expect(state.swap).not.toHaveBeenCalled();
+      expect(state.early).not.toHaveBeenCalled();
+    }));
+
   it("P left out or not a time: invalid_request, nothing priced or sent", () =>
     withClock(async () => {
       for (const P of [undefined, null, "", "yesterday", 1765000000000]) {

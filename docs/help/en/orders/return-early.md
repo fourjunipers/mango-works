@@ -4,7 +4,7 @@ summary: Record that the customer brought a vehicle back before the booked end, 
 roles: [owner, manager, staff]
 keywords: [return early, early return, bring back early, unused days, credit unused days, refund unused days, คืนรถก่อนกำหนด, คืนก่อนกำหนด, คืนรถเร็ว, วันที่ไม่ได้ใช้]
 screens: [/[tenant]/orders/[id], /[tenant]/settings/orders]
-updated: 2026-12-20
+updated: 2026-12-23
 ---
 
 # Return a vehicle early
@@ -19,12 +19,15 @@ Who can do this: owners, managers and staff. Staff can choose **Refund it to the
 
 1. Open the order and press **Return early** in the rental's row.
 2. Check **Returned at**. It starts at now; pick another time if the vehicle came back earlier. Times are listed in the steps the shop sets in **Shop settings** › **Orders**.
-3. The box shows **Unused part credited**: the share of the rental's price for the days not used, taken at each day's own price. It is worked out whether or not the order is paid.
-4. Under **The unused part**, choose what happens to it. Only the choices the shop allows in **Shop settings** › **Orders** (**If the new vehicle costs less, the difference may be**) are listed, and the list is not shown if only one is allowed:
+3. Under **Check-in**, type the **Odometer** and set the **Fuel**. If you can't read the odometer, tick **No reading** and type why. Fuel can be left. The dialog compares them with the check-out. Nothing is charged for either.
+4. The box shows **Unused part credited**: the share of the rental's price for the days not used, taken at each day's own price. It is worked out whether or not the order is paid.
+5. Under **The unused part**, choose what happens to it. Only the choices the shop allows in **Shop settings** › **Orders** (**If the new vehicle costs less, the difference may be**) are listed, and the list is not shown if only one is allowed:
    - **Keep it as credit on the order**: **"It stays on the order as credit and pays what is due first."**
    - **Refund it to the customer**: **"It is refunded: record the refund in Payments."** Nothing is paid out by this step: record the refund afterwards (see [Refund or write off an order's credit](refund-or-write-off-credit.md)).
    - **No charge: the shop keeps it**: **"The shop keeps it: nothing is credited."**
-5. Press **Return early**.
+6. Press **Return early**.
+
+If the reading is lower than the vehicle's current one, the dialog asks **"Are you sure? This is lower than the current reading ({current})."** Check the number, tick **Yes, this reading is right** and press **Return early** again: the return time and the credit stay as shown.
 
 If the rental has a special price (a discount for a long rental), the dialog first shows it: **Recalculate at the standard price for the days used**, **Keep the special price (the same % off) for the days used**, or, with **Change a price** on, **Set a new price** with its **New price for the days used** and an optional reason.
 

@@ -77,12 +77,37 @@ export const CASH_ARTICLES = [
   "cash/past-closes.md",
 ];
 
+/**
+ * The fleet care screens (fleet care 6), in English and Thai. The Thai texts
+ * wait for review.
+ */
+export const FLEET_CARE_ARTICLES = [
+  "shop-settings/set-up-fleet-care.md",
+  "products/set-a-service-schedule.md",
+  "fleet/see-what-service-is-due.md",
+  "fleet/record-tax-and-insurance.md",
+];
+
+/**
+ * Team invitations: "Invite someone", and the articles it changed, in English
+ * and Thai (docs/platform/thai-review-products.md, "Team invitations").
+ */
+export const TEAM_ARTICLES = [
+  "team/invite-someone.md",
+  "team/remove-someone.md",
+  "team/change-a-role.md",
+  "team/what-each-role-can-do.md",
+  "account/sign-in.md",
+];
+
 /** Every article this file checks. */
 const ALL_ARTICLES = [
   ...STAGE_12_ARTICLES,
   ...ORDER_SCREEN_ARTICLES,
   ...CUSTOMER_ARTICLES,
   ...CASH_ARTICLES,
+  ...FLEET_CARE_ARTICLES,
+  ...TEAM_ARTICLES,
 ];
 
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */
@@ -159,6 +184,16 @@ describe("Stage 12 accept: help articles for stages 11 and 12, in English and Th
       expect(readme, `en/${path}`).toContain(`(en/${path})`);
       expect(readme, `th/${path}`).toContain(`(th/${path})`);
     }
+  });
+
+  it("no article says that inviting people comes later", () => {
+    for (const lang of ["en", "th"] as const)
+      for (const path of TEAM_ARTICLES) {
+        const text = read(`${lang}/${path}`);
+        expect(text, `${lang}/${path}`).not.toMatch(/invit[^.]*later update|later update[^.]*invit|ask Mango Works|asks Mango Works/i);
+        if (path !== "team/invite-someone.md")
+          expect(text, `${lang}/${path}`).toContain("invite-someone.md");
+      }
   });
 
   it("the payments and refunds articles are files of their own, checked by Fable", () => {

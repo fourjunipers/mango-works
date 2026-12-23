@@ -1,7 +1,8 @@
 // Check-out PR 2: what staff enter about a vehicle's odometer and fuel when
 // it is handed over and when it comes back, in a browser against the built
 // app on the new stack: the pickup and Return dialogs and the order page's
-// Check-out / Check-in block, on a phone (375) and a desktop (1280), in
+// Check-out / Check-in block (check-out PR 3: Swap, Return early, Correct
+// reading, and the calendar's late refusals too), on a phone (375) and a desktop (1280), in
 // English and in Thai, with one vehicle and with three.
 //
 // What another member does while a dialog is open (a new reading, a busy
@@ -53,7 +54,7 @@ test.beforeAll(async () => {
       [SHOP.id, BIKE],
     );
     productId = product.rows[0].id;
-    for (let n = 1; n <= 24; n++)
+    for (let n = 1; n <= 40; n++)
       await c.query(
         `insert into platform.units (tenant_id, product_id, location_id, plate)
          values ($1, $2, $3, $4)`,
@@ -335,17 +336,6 @@ test("a phone: Confirm waits for the reading, fuel can be cleared, a lower readi
   await expect(block).toContainText("Fuel Full");
   await expect(block).toContainText("Hana Staff");
   await expect(block).not.toContainText("Driven");
-
-  // Return early and Swap are not asked yet: no sign of a check there.
-  for (const name of ["Return early", "Swap vehicle"]) {
-    await page.getByRole("button", { name, exact: true }).first().click();
-    const other = page.getByRole("dialog");
-    await expect(other).toBeVisible();
-    await expect(other.getByTestId("handover-check")).toHaveCount(0);
-    await expect(other).not.toContainText(/odometer|fuel|check-in/i);
-    await other.getByRole("button", { name: "Back" }).click();
-    await expect(other).toBeHidden();
-  }
 
   await page.getByTestId("main-action").click();
   const back = page.getByRole("dialog");
@@ -1083,4 +1073,432 @@ test("a lost answer with no deposit ticked: the second press is refused at the t
   await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "nothing_to_pick_up");
   await expect(page.getByText(NOT_RECORDED)).toHaveCount(0);
   expect(await depositsTaken(orderId)).toEqual([]);
+});
+
+// ------------------------------------------------------------ check-out PR 3
+
+/** A vehicle picked up at `km`; its order, rental, vehicle and plate. */
+async function out(page: Page, km: number, days = 1) {
+  const orderId = await reserve(page, 1, 0, days * 24 * 60);
+  const [{ rental_id: rentalId, unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, km);
+  const dialog = await openPickup(page);
+  await dialog.getByTestId("odometer").fill(String(km));
+  await setFuel(dialog, 8);
+  await pickUpButton(dialog).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  return { orderId, rentalId, unit, plate: await plateOf(unit) };
+}
+const plateOf = async (unit: string) =>
+  (await rows<{ plate: string }>("select plate from platform.units where id = $1", [unit]))[0].plate;
+/**
+ * Someone else's reading, dated at the order's pickup (of two at one time the
+ * later written counts): before the time a swap or a return just after it is
+ * priced and recorded at. A later one asks nothing: the hand-over's is then
+ * the older reading.
+ */
+const readAtPickup = (orderId: string, unitId: string, km: number) =>
+  db(async (c) => {
+    const { rows: got } = await c.query<{ a: { ok: boolean } }>(
+      `select platform_private.write_odometer(
+                p_tenant_id => $1, p_unit_id => $2, p_km => $3, p_source => 'manual',
+                p_at => (select max(picked_up_at) from platform.rentals where order_id = $4),
+                p_confirm_lower => true) a`,
+      [SHOP.id, unitId, km, orderId],
+    );
+    if (!got[0].a.ok) throw new Error(JSON.stringify(got[0].a));
+  });
+/** Vehicles free for a swap now, as the shop has them. */
+const spare = (count: number) =>
+  rows<{ id: string; plate: string }>(
+    `select u.id, u.plate from platform.units u
+      where u.tenant_id = $1 and u.status = 'active'
+        and not exists (select 1 from platform.unit_blocks b where b.unit_id = u.id)
+      order by u.plate limit $2`,
+    [SHOP.id, count],
+  );
+const totalOf = async (orderId: string) =>
+  (
+    await rows<{ total: string }>(
+      "select coalesce(sum(total), 0)::text total from platform.order_charges where order_id = $1",
+      [orderId],
+    )
+  )[0].total;
+async function openChange(page: Page, name: "Return early" | "Swap vehicle") {
+  await page.getByRole("button", { name, exact: true }).first().click();
+  return page.getByRole("dialog");
+}
+const speakTo = (page: Page, baseURL: string) => async (locale: "en" | "th") => {
+  await page.context().addCookies([{ name: "mw_locale", value: locale, url: baseURL }]);
+  await page.reload();
+};
+/** Holds the vehicle's row while `during` runs. */
+const whileHeld = (unit: string, during: () => Promise<void>) =>
+  db(async (c) => {
+    await c.query("begin");
+    await c.query("select 1 from platform.units where id = $1 for update", [unit]);
+    await during();
+    await c.query("rollback");
+  });
+
+test("Swap on a phone: each reading beside its own vehicle, another vehicle starts empty, a lower reading is asked of the right one, a busy row keeps everything typed", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize(PHONE);
+  await signIn(page, baseURL!);
+  const speak = speakTo(page, baseURL!);
+  const o = await out(page, 12_000, 2);
+  const [first, second] = await spare(2);
+  await readAtPickup(o.orderId, first.id, 5_000);
+  await readAtPickup(o.orderId, second.id, 700);
+
+  const sheet = await openChange(page, "Swap vehicle");
+  const confirm = sheet.getByTestId("swap-confirm");
+  const back = sheet.getByTestId("swap-coming-back");
+  const going = sheet.getByTestId("swap-going-out");
+  const pick = (plate: string) => sheet.getByRole("radio", { name: new RegExp(`${plate}$`) }).check();
+  // No vehicle chosen yet: nothing to read.
+  await expect(sheet.getByRole("radio").first()).toBeVisible();
+  await expect(sheet.getByTestId("handover-check")).toHaveCount(0);
+
+  await pick(first.plate);
+  await expect(back.getByTestId("handover-vehicle")).toContainText(o.plate);
+  await expect(going.getByTestId("handover-vehicle")).toContainText(first.plate);
+  await expect(back).toContainText("Coming back");
+  await expect(back).toContainText("Last reading 12,000 km");
+  await expect(going).toContainText("Going out");
+  await expect(going).toContainText("Last reading 5,000 km");
+  await expect(sheet.getByTestId("swap-preview")).toBeVisible();
+
+  // One of the two is not enough, whichever it is.
+  await back.getByTestId("odometer").fill("12100");
+  await setFuel(back, 6);
+  await expect(back.getByTestId("comparison")).toContainText(/Driven\s*100 km/);
+  await expect(confirm).toBeDisabled();
+  await going.getByTestId("odometer").fill("4900");
+  await expect(going.getByTestId("lower-reading")).toContainText("(5,000 km)");
+  await expect(back.getByTestId("lower-reading")).toHaveCount(0);
+  await expect(confirm).toBeDisabled();
+
+  // Another vehicle: its own last reading, an empty box; the other side stays.
+  await pick(second.plate);
+  await expect(going.getByTestId("handover-vehicle")).toContainText(second.plate);
+  await expect(going).toContainText("Last reading 700 km");
+  await expect(going.getByTestId("odometer")).toHaveValue("");
+  await expect(back.getByTestId("odometer")).toHaveValue("12100");
+  await going.getByTestId("odometer").fill("710");
+  await setFuel(going, 4);
+  await expect(confirm).toBeEnabled();
+  await fits(page);
+  await shot(page, "swap-en");
+
+  // The new one's reading moved meanwhile: asked there, and only there.
+  await readAtPickup(o.orderId, second.id, 750);
+  await confirm.click();
+  await expect(going.getByTestId("lower-reading")).toContainText("(750 km)");
+  await expect(back.getByTestId("lower-reading")).toHaveCount(0);
+  await expect(sheet.getByTestId("refusal")).toHaveCount(0);
+  await expect(confirm).toBeDisabled();
+  await going.getByTestId("lower-reading").getByRole("checkbox").check();
+
+  // The old one's row is held by someone: try again, everything typed kept.
+  await whileHeld(o.unit, async () => {
+    await confirm.click();
+    await expect(sheet.getByTestId("refusal")).toHaveAttribute("data-reason", "try_again");
+  });
+  await expect(back.getByTestId("odometer")).toHaveValue("12100");
+  await expect(back.getByTestId("fuel-level")).toHaveText("6/8");
+  await expect(going.getByTestId("odometer")).toHaveValue("710");
+  await expect(going.getByTestId("fuel-level")).toHaveText("4/8");
+  await expect(going.getByTestId("lower-reading").getByRole("checkbox")).toBeChecked();
+  expect(await inspections(o.orderId)).toHaveLength(1);
+  await confirm.click();
+  await expect(sheet).toBeHidden();
+
+  expect(await inspections(o.orderId)).toEqual([
+    { kind: "out", km: 12_000, fuel: 8, reason: null },
+    { kind: "in", km: 12_100, fuel: 6, reason: null },
+    { kind: "out", km: 710, fuel: 4, reason: null },
+  ]);
+  expect([await odometer(o.unit), await odometer(second.id)]).toEqual([12_100, 710]);
+  const block = page.getByTestId("handover-block");
+  await expect(block).toContainText(o.plate);
+  await expect(block).toContainText(second.plate);
+  await expect(block.getByTestId("driven")).toHaveText(/100 km/);
+  await fits(page);
+
+  await speak("th");
+  await page.getByRole("button", { name: "เปลี่ยนรถ", exact: true }).first().click();
+  await sheet.getByRole("radio").first().check();
+  await expect(back).toContainText("รถที่รับคืน");
+  await expect(going).toContainText("รถที่ส่งมอบ");
+  await expect(going).toContainText("(km)");
+  await expect(going.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
+  await fits(page);
+  await shot(page, "swap-th");
+  await speak("en");
+});
+
+test("Return early on a phone: the comparison, a reading that moved meanwhile asked at the same time and credit, nothing typed lost", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize(PHONE);
+  await signIn(page, baseURL!);
+  const o = await out(page, 3_000, 3);
+  const sheet = await openChange(page, "Return early");
+  const confirm = sheet.getByTestId("early-confirm");
+  await expect(sheet.getByTestId("early-preview")).toBeVisible();
+  await expect(sheet).toContainText("Last reading 3,000 km");
+  await expect(confirm).toBeDisabled();
+  await sheet.getByTestId("odometer").fill("3080");
+  await setFuel(sheet, 5);
+  await expect(sheet.getByTestId("comparison")).toContainText(/Driven\s*80 km/);
+  await expect(sheet.getByTestId("comparison")).toContainText("3/8 lower");
+  await expect(confirm).toBeEnabled();
+  await fits(page);
+  await shot(page, "early-en");
+
+  const P = await sheet.getByTestId("early-preview").getAttribute("data-priced-at");
+  await readAtPickup(o.orderId, o.unit, 3_100);
+  await confirm.click();
+  await expect(sheet.getByTestId("lower-reading")).toContainText("(3,100 km)");
+  await expect(sheet.getByTestId("odometer")).toHaveValue("3080");
+  await expect(sheet.getByTestId("fuel-level")).toHaveText("5/8");
+  expect(await inspections(o.orderId)).toHaveLength(1);
+  await sheet.getByTestId("lower-reading").getByRole("checkbox").check();
+  await expect(sheet.getByTestId("early-preview")).toHaveAttribute("data-priced-at", P!);
+  await confirm.click();
+  await expect(page.getByTestId("order-status")).toHaveText("Returned");
+  expect(await inspections(o.orderId)).toEqual([
+    { kind: "out", km: 3_000, fuel: 8, reason: null },
+    { kind: "in", km: 3_080, fuel: 5, reason: null },
+  ]);
+  const [{ at }] = await rows<{ at: Date }>(
+    "select returned_at at from platform.rentals where order_id = $1",
+    [o.orderId],
+  );
+  expect(at).toEqual(new Date(P!));
+  await expect(page.getByTestId("driven")).toContainText("80 km");
+  await fits(page);
+});
+
+test("Correct reading on a phone: the record's own values, a lower one asked about, the block says who corrected it, the log keeps the wrong one, no price moves; staff have no button", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize(PHONE);
+  await signIn(page, baseURL!);
+  const speak = speakTo(page, baseURL!);
+  // Typed with a nought too many.
+  const o = await out(page, 80_000);
+  const total = await totalOf(o.orderId);
+  const button = page.getByTestId("correct-reading");
+  await expect(button).toHaveCount(1);
+  await button.click();
+  const sheet = page.getByRole("dialog");
+  const form = sheet.getByTestId("correct-dialog");
+  const save = form.locator('button[type="submit"]');
+  await expect(form.getByTestId("handover-vehicle")).toContainText(o.plate);
+  await expect(form.getByTestId("odometer")).toHaveValue("80000");
+  await expect(form.getByTestId("fuel-level")).toHaveText("Full");
+  await expect(save).toBeDisabled();
+  // "No reading" leaves the wrong odometer on the vehicle, and says so.
+  const stays = form.getByTestId("odometer-stays");
+  await expect(stays).toHaveCount(0);
+  await form.getByTestId("no-reading").check();
+  await expect(stays).toHaveText(
+    "This doesn't change the vehicle's odometer, now 80,000 km. To put it right, type the right reading instead.",
+  );
+  await fits(page);
+  await shot(page, "correct-none-en");
+  await form.getByTestId("no-reading").uncheck();
+  await expect(stays).toHaveCount(0);
+  await expect(form.getByTestId("odometer")).toHaveValue("80000");
+  await form.getByTestId("odometer").fill("8000");
+  await expect(form.getByTestId("lower-reading")).toContainText("(80,000 km)");
+  await expect(save).toBeDisabled();
+  await form.getByTestId("lower-reading").getByRole("checkbox").check();
+  await fits(page);
+  await shot(page, "correct-en");
+
+  await whileHeld(o.unit, async () => {
+    await save.click();
+    await expect(sheet.getByTestId("refusal")).toHaveAttribute("data-reason", "try_again");
+  });
+  await expect(form.getByTestId("odometer")).toHaveValue("8000");
+  await expect(form.getByTestId("lower-reading").getByRole("checkbox")).toBeChecked();
+  await save.click();
+  await expect(sheet).toBeHidden();
+  const block = page.getByTestId("handover-block");
+  await expect(block).toContainText("8,000 km");
+  await expect(block).toContainText("Corrected by Hana Staff");
+  expect(await inspections(o.orderId)).toEqual([{ kind: "out", km: 8_000, fuel: 8, reason: null }]);
+  expect(await odometer(o.unit)).toBe(8_000);
+  expect(
+    await rows(
+      `select source, km::float8 km, superseded_by is not null superseded
+         from platform.odometer_readings where unit_id = $1 and km = 8000
+        union all
+       select source, km::float8, superseded_by is not null
+         from platform.odometer_readings where unit_id = $1 and km = 80000 and source = 'check_out'`,
+      [o.unit],
+    ),
+  ).toEqual([
+    { source: "check_out", km: 8_000, superseded: false },
+    { source: "check_out", km: 80_000, superseded: true },
+  ]);
+  expect(await totalOf(o.orderId)).toBe(total);
+
+  await speak("th");
+  await expect(button).toHaveText("แก้ไขเลขไมล์");
+  await button.click();
+  await expect(form.getByTestId("odometer")).toHaveValue("8000");
+  await fits(page);
+  await shot(page, "correct-th");
+  await form.getByTestId("no-reading").check();
+  await expect(stays).toContainText("ซึ่งตอนนี้คือ 8,000 km");
+  await fits(page);
+  await shot(page, "correct-none-th");
+  await speak("en");
+
+  // The shop's one owner for a moment is none: its guard is passed by.
+  const be = (role: string) =>
+    db(async (c) => {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query("update platform.memberships set role = $3 where tenant_id = $1 and user_id = $2", [
+        SHOP.id,
+        userId,
+        role,
+      ]);
+      await c.query("commit");
+    });
+  await be("staff");
+  try {
+    await page.reload();
+    await expect(block).toContainText("8,000 km");
+    await expect(button).toHaveCount(0);
+  } finally {
+    await be("owner");
+  }
+});
+
+test("the calendar: a Swap and an Extend refused after their dialog was closed say so above the timeline, until sent again", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const o = await out(page, 9_000, 3);
+  const [free] = await spare(1);
+  const freeKm = (await odometer(free.id)) + 10;
+  await page.goto(`/${SHOP.slug}/calendar?view=timeline`);
+  await expect(page.getByTestId("gantt-mode")).toContainText("Drag a booking");
+  const bar = page.getByTestId(`bar-${o.rentalId}`);
+  const sheet = page.getByRole("dialog");
+  const late = page.getByTestId("gantt-late-refusal");
+
+  /** Presses on (x, y), moves by (dx, dy), lets go. */
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 6 });
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  const swapTo = async () => {
+    // Both rows on screen: a window as tall as the page.
+    const target = page.getByTestId(`row-${free.plate}`);
+    await target.scrollIntoViewIfNeeded();
+    const from = (await bar.boundingBox())!;
+    const to = (await target.boundingBox())!;
+    const y = from.y + from.height / 2;
+    await drag(from.x + (from.width - 10) / 2, y, 0, to.y + to.height / 2 - y);
+    await expect(sheet.getByTestId("change-swap")).toBeVisible();
+    await expect(sheet.getByTestId("swap-preview")).toBeVisible();
+    await sheet.getByTestId("swap-coming-back").getByTestId("odometer").fill("9100");
+    await sheet.getByTestId("swap-going-out").getByTestId("odometer").fill(String(freeKm));
+  };
+  // Every Confirm from here waits for its go().
+  const gates: ReturnType<typeof onItsWay>[] = [];
+  let hold = false;
+  await page.route("**/calendar**", async (route) => {
+    if (hold && route.request().method() === "POST") {
+      hold = false;
+      await gates.at(-1)!.handle(route);
+    } else await route.fallback();
+  });
+  const sendAndClose = async (confirm: string, then?: (route: Route) => Promise<void>) => {
+    gates.push(onItsWay(then));
+    await expect(sheet.getByTestId(confirm)).toBeEnabled();
+    await page.waitForTimeout(500);
+    hold = true;
+    await sheet.getByTestId(confirm).click();
+    await expect.poll(() => hold).toBe(false);
+    await close(page);
+    return gates.at(-1)!;
+  };
+  await page.setViewportSize({ width: 1280, height: 3200 });
+
+  await swapTo();
+  const swap = await sendAndClose("swap-confirm");
+  await whileHeld(o.unit, async () => {
+    swap.go();
+    await expect(late.getByTestId("refusal")).toHaveAttribute("data-reason", "try_again");
+  });
+  await expect(late).toContainText(/The change to #\d+ was not made:/);
+  expect(await inspections(o.orderId)).toHaveLength(1);
+
+  // An Extend whose answer never came: said too, beside the swap's.
+  const extend = async () => {
+    const end = (await page.getByTestId(`bar-end-${o.rentalId}`).boundingBox())!;
+    const track = (await page
+      .locator("[data-track]")
+      .filter({ has: page.getByTestId(`bar-end-${o.rentalId}`) })
+      .boundingBox())!;
+    await drag(end.x + end.width / 2, end.y + end.height / 2, track.width / 14, 0);
+    await expect(sheet.getByTestId("change-extend")).toBeVisible();
+    return sendAndClose("extend-confirm", neverSent);
+  };
+  (await extend()).go();
+  await expect(late).toHaveCount(2);
+  await expect(late.nth(1).getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+
+  // The swap sent again takes its own refusal away, and is made.
+  await swapTo();
+  await sheet.getByTestId("swap-confirm").click();
+  await expect(sheet).toBeHidden();
+  await expect(late).toHaveCount(1);
+  await expect(late.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await expect(page.getByTestId(`row-${free.plate}`).getByTestId(`bar-${o.rentalId}`)).toBeVisible();
+  expect((await inspections(o.orderId)).map((i) => [i.kind, i.km])).toEqual([
+    ["out", 9_000],
+    ["in", 9_100],
+    ["out", freeKm],
+  ]);
+
+  // Two refusals of one change: the second was sent before the first was
+  // answered. Each is its own, and each has its own close button.
+  const first = await extend();
+  // Actions wait for each other; a link pressed meanwhile lets the next one go.
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  const second = await extend();
+  await expect(late).toHaveCount(0);
+  first.go();
+  await expect(late).toHaveCount(1);
+  second.go();
+  await expect(late).toHaveCount(2);
+  const closeLate = late.getByRole("button", { name: /^Close: the change to #\d+ was not made$/ });
+  await expect(closeLate).toHaveCount(2);
+  await closeLate.first().click();
+  await expect(late).toHaveCount(1);
+  await expect(late.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await closeLate.click();
+  await expect(late).toHaveCount(0);
 });

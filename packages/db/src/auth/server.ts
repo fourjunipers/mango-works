@@ -80,14 +80,16 @@ async function askSupabase(): Promise<{
 }
 
 /**
- * Supabase Auth could not be reached, or answered 5xx or 429 (too many
- * requests): that says nothing about the session. supabase-js names the
- * first, and the usual 5xx ones, AuthRetryableFetchError.
+ * Supabase Auth could not be reached, answered 5xx or 429 (too many
+ * requests), or answered something that can't be read: that says nothing
+ * about the session. supabase-js names the first, and the usual 5xx ones,
+ * AuthRetryableFetchError, and the last AuthUnknownError.
  */
 function isUnavailable(error: unknown): boolean {
   const e = error as { name?: unknown; status?: unknown } | null;
   return (
     e?.name === "AuthRetryableFetchError" ||
+    e?.name === "AuthUnknownError" ||
     (typeof e?.status === "number" && (e.status >= 500 || e.status === 429))
   );
 }
@@ -100,7 +102,7 @@ export class FreshSessionRequired extends Error {
   }
 }
 
-/** Thrown by requireFreshSession() when Supabase Auth can't be asked. */
+/** Thrown by requireFreshSession() when the sign-in provider can't be asked. */
 export class SignInUnavailable extends Error {
   constructor() {
     super("The sign-in provider is unavailable");
@@ -110,13 +112,20 @@ export class SignInUnavailable extends Error {
 
 /**
  * A fresh session, or refuse: throws FreshSessionRequired when there is
- * none, SignInUnavailable when Supabase Auth is down or limiting requests
- * and can't say. (Better Auth's session is a database read, whose failure is
- * thrown as it is.)
+ * none, SignInUnavailable when the provider can't say: Supabase Auth is down
+ * or limiting requests, or Better Auth answers an APIError (its failed
+ * database read arrives as one). Anything else is thrown as it is: a wrong
+ * setting must not look like a short outage.
  */
 export async function requireFreshSession(): Promise<CheckedSession> {
   if (onBetterAuth()) {
-    const user = await getFreshSessionUser();
+    let user: CheckedSession | null;
+    try {
+      user = await getFreshSessionUser();
+    } catch (error) {
+      if ((await betterAuth()).isApiError(error)) throw new SignInUnavailable();
+      throw error;
+    }
     if (!user) throw new FreshSessionRequired();
     return user;
   }
@@ -196,13 +205,20 @@ const ENDED = new Set(["session_expired", "refresh_token_not_found"]);
  * session is known to be over; when it isn't, this app's own session cookies
  * are cleared all the same, and the caller tells the person. A provider's
  * failure never throws.
+ *
+ * `thisDeviceOnly` leaves the person's sessions on other devices alone.
+ * Supabase otherwise ends them all; Better Auth ends only this one anyway.
  */
-export async function signOut(): Promise<SignOutResult> {
+export async function signOut({
+  thisDeviceOnly = false,
+}: { thisDeviceOnly?: boolean } = {}): Promise<SignOutResult> {
   if (onBetterAuth()) return (await betterAuth()).signOut();
   let code: string | null;
   try {
     const supabase = await createClient();
-    const { error } = await supabase.auth.signOut();
+    const { error } = await (thisDeviceOnly
+      ? supabase.auth.signOut({ scope: "local" })
+      : supabase.auth.signOut());
     code = errorCode(error);
     if (!error || (code && ENDED.has(code))) return { ok: true };
   } catch (error) {

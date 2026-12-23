@@ -38,8 +38,12 @@ vi.mock("@supabase/ssr", () => ({
 const { getSessionUser, completeProviderSignIn, completeEmailLink, signOut } =
   await import("./server");
 const server = await import("./server");
-const { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } =
-  await import("@supabase/supabase-js");
+const {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthUnknownError,
+} = await import("@supabase/supabase-js");
 
 const supabaseUser = {
   id: "u1",
@@ -146,6 +150,10 @@ describe("requireFreshSession", () => {
     [
       "answers 429",
       new AuthApiError("too many", 429, "over_request_rate_limit"),
+    ],
+    [
+      "answers what can't be read (a proxy's page, say)",
+      new AuthUnknownError("not JSON", new SyntaxError("Unexpected token")),
     ],
   ])("Auth %s: unavailable, never a missing session", async (_, error) => {
     answers(error);
@@ -287,5 +295,10 @@ describe("signOut", () => {
   it("signs out through Auth", async () => {
     await expect(signOut()).resolves.toEqual({ ok: true });
     expect(auth.signOut).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("this device only: Auth is asked to end this session alone", async () => {
+    await expect(signOut({ thisDeviceOnly: true })).resolves.toEqual({ ok: true });
+    expect(auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
   });
 });

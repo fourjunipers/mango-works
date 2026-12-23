@@ -96,6 +96,22 @@ export async function revertReturn(base: Base, rentalId: string) {
   });
 }
 
+/**
+ * Correct reading (check-out PR 3): one record of a hand-over replaced, its
+ * reading through the odometer's one writer. Owners and managers: the
+ * database decides.
+ */
+export async function correctReading(base: Base, inspectionId: string, check: SentCheck) {
+  const request = checkRequest(check, false);
+  if (!UUID.test(inspectionId) || !request)
+    return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "correct_check", {
+    p_order_id: base.orderId,
+    p_inspection_id: inspectionId,
+    p_request: request,
+  });
+}
+
 export async function archiveOrder(base: Base) {
   return run(base, "archive_order", { p_order_id: base.orderId });
 }

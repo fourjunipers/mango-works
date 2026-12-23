@@ -1032,6 +1032,8 @@ describe("the hold", () => {
       free_until: null,
       conflict: { kind: "job", job_id: other.job },
     });
+    // The every-minute job clears it otherwise, under a later unchanged().
+    sqlValue(`select platform_private.release_expired_holds(now(), '${shop.id}');`);
   });
 
   it("out on a rental: a new hold is unit_taken, out: true; a note is saved", async () => {

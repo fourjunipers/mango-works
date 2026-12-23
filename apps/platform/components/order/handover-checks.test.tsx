@@ -270,8 +270,30 @@ describe("the order page's Check-out / Check-in block", () => {
     expect(block([])).toBe("");
   });
 
-  it("nothing hints at PR 3: no 'Correct reading'", () => {
-    expect(text(block([line({})]))).not.toMatch(/correct reading/i);
+  it("'Correct reading' under each record there is, for an owner or a manager only", () => {
+    const own = { id: "i-out" };
+    const lines = [
+      line({ out: record(12_000, own), in: record(12_350, { id: "i-in" }) }),
+      line({ reservationId: "res-2", plate: "B-2", out: null, in: record(150, { id: "i-2" }) }),
+    ];
+    // Staff: no handler, no button.
+    expect(block(lines)).not.toContain("correct-reading");
+    const html = render(
+      <HandoverBlock lines={lines} currency="THB" timeZone="Asia/Bangkok" onCorrect={vi.fn()} />,
+    );
+    // Three records, three buttons, each saying whose reading it corrects.
+    const names = [...html.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]);
+    expect(names).toEqual([
+      "Correct reading, Check-out, 1กข 4822",
+      "Correct reading, Check-in, 1กข 4822",
+      "Correct reading, Check-in, B-2",
+    ]);
+  });
+
+  it("a corrected record says who corrected it", () => {
+    const words = text(block([line({ in: record(12_350, { corrected: true, by: "Nok" }) })]));
+    expect(words).toContain("Corrected by Nok. Hand-over Dec 20, 10:00");
+    expect(words).toContain("Ploy, Dec 20, 10:00");
   });
 
   it("in Thai", () => {
@@ -281,5 +303,66 @@ describe("the order page's Check-out / Check-in block", () => {
     expect(words).not.toMatch(/Driven|Full|Fuel/);
     expect(words).toContain("12,000 km");
     expect(words).not.toContain("กม.");
+  });
+});
+
+describe("a swap's two readings", () => {
+  const two = (locale: "en" | "th" = "en") =>
+    render(
+      <>
+        <HandoverCheckFields
+          kind="in"
+          title={locale === "en" ? "Coming back" : "รถที่รับคืน"}
+          named
+          checks={checks([bike({ out: record(11_000) })])}
+        />
+        <HandoverCheckFields
+          kind="out"
+          title={locale === "en" ? "Going out" : "รถที่ส่งมอบ"}
+          checks={checks([bike({ unitId: "u2", name: "Yamaha NMAX", plate: "B-2", currentKm: 500 })])}
+        />
+      </>,
+      locale,
+    );
+
+  it("each reading has its own heading and its vehicle's name and plate beside it", () => {
+    const [, back, out] = two().split('data-kind="');
+    expect(text(back)).toMatch(/Coming back Honda Click 125i 1กข 4822 Odometer \(km\)/);
+    expect(text(back)).toContain("Last reading 12,000 km");
+    expect(text(back)).not.toContain("Yamaha");
+    expect(text(out)).toMatch(/Going out Yamaha NMAX B-2 Odometer \(km\)/);
+    expect(text(out)).toContain("Last reading 500 km");
+    expect(text(out)).not.toContain("Honda");
+    // Only the one coming back is compared with its check-out.
+    expect(text(back)).toContain("Driven");
+    expect(text(out)).not.toContain("Driven");
+  });
+
+  it("km stays in small letters in Thai", () => {
+    expect(text(two("th"))).toContain("(km)");
+    expect(text(two("th"))).not.toContain("กม.");
+  });
+});
+
+describe("Correct reading: a reading turned into 'No reading'", () => {
+  const start = { odometer: "130500", noReading: false, reason: "", fuel: 8 };
+  const wrong = (more: Partial<HandoverVehicle> = {}, ...actions: ChecksAction[]) =>
+    checks([bike({ currentKm: 130_500, start, hadReading: true, ...more })], ...actions);
+  const box = (c: HandoverChecks, locale: "en" | "th" = "en") =>
+    text(render(<HandoverCheckFields kind="out" named compared={false} checks={c} />, locale));
+  const none = edit({ noReading: true });
+
+  it("says the odometer stays, with the vehicle's reading and what to do instead", () => {
+    expect(box(wrong({}, none))).toContain(
+      "This doesn't change the vehicle's odometer, now 130,500 km. To put it right, type the right reading instead.",
+    );
+    expect(box(wrong({}, none), "th")).toContain(
+      "การเลือกนี้ไม่เปลี่ยนเลขไมล์ของรถ ซึ่งตอนนี้คือ 130,500 km ถ้าต้องการแก้ให้ถูกต้อง ให้กรอกเลขไมล์ที่ถูกต้องแทน",
+    );
+  });
+
+  it("not before it is ticked, nor on a record that had no reading", () => {
+    expect(box(wrong())).not.toContain("doesn't change the vehicle's odometer");
+    expect(box(wrong({ hadReading: false }, none))).not.toContain("doesn't change the vehicle's odometer");
   });
 });

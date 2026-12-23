@@ -243,3 +243,41 @@ describe("which cookies are cleared", () => {
     }
   });
 });
+
+/**
+ * `thisDeviceOnly` ("Use another account" on an invitation): Supabase's
+ * scope "local". Without it Auth ends the person's sessions everywhere, as
+ * before.
+ */
+describe("this device only", () => {
+  const scopes = () =>
+    fetchMock.mock.calls
+      .map(([url]) => new URL(String(url)))
+      .filter((url) => url.pathname === "/auth/v1/logout")
+      .map((url) => url.searchParams.get("scope"));
+  const runLocal = async () => {
+    const answer = signOut({ thisDeviceOnly: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    return answer;
+  };
+
+  it("asks Auth to end this session alone; every other sign-out asks for all", async () => {
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    signedIn();
+    expect(await runLocal()).toEqual({ ok: true });
+    expect(left()).toEqual([]);
+    expect(scopes()).toEqual(["local"]);
+
+    web.written = [];
+    signedIn();
+    expect(await run()).toEqual({ ok: true });
+    expect(scopes()).toEqual(["local", "global"]);
+  });
+
+  it("not confirmed: not ok, and the cookies are cleared, as before", async () => {
+    signedIn();
+    fetchMock.mockImplementation(async () => json(500, { code: "unexpected_failure", msg: "x" }));
+    expect(await runLocal()).toEqual({ ok: false });
+    expect(left()).toEqual([]);
+  });
+});
