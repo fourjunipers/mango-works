@@ -59,9 +59,23 @@ function watch(page: Page) {
 const reason = (page: Page, value: string) =>
   page.locator(`[data-testid="customer-refusal"][data-reason="${value}"]`);
 
+/**
+ * Opens a page and waits until its form answers: one filled in or sent
+ * before the page's script is ready is reloaded empty by the browser.
+ */
+async function openLive(page: Page, url: string, id: string) {
+  await page.goto(url);
+  await page.waitForFunction((field) => {
+    const input = document.getElementById(field);
+    return !!input && Object.keys(input).some((key) => key.startsWith("__reactProps"));
+  }, id);
+}
+const openAdd = (page: Page) => openLive(page, `${LIST}/new`, "full_name");
+const openNewOrder = (page: Page) => openLive(page, `/${BSR}/new-order`, "customer-search");
+
 /** Adds a customer through the form and waits for the profile. */
 async function addCustomer(page: Page, who: { name: string; phone: string }) {
-  await page.goto(`${LIST}/new`);
+  await openAdd(page);
   await page.getByLabel("Name", { exact: true }).fill(who.name);
   await page.getByLabel("Phone", { exact: true }).fill(who.phone);
   await page.getByRole("button", { name: "Save customer" }).click();
@@ -158,7 +172,7 @@ test("editing: a copy saved elsewhere is reloaded under what was typed, a lost c
 
   // Someone else changes the address meanwhile.
   const other = await context.newPage();
-  await other.goto(`${profile}/edit`);
+  await openLive(other, `${profile}/edit`, "full_name");
   await other.getByLabel("Local address").fill("Hotel Demo, room 5");
   await other.getByRole("button", { name: "Save customer" }).click();
   await expect(other.getByText("Hotel Demo, room 5").first()).toBeVisible();
@@ -261,7 +275,7 @@ test("New order with a flagged customer: warned with the reason, reserved all th
   await addCustomer(page, who);
   await flag(page, why);
 
-  await page.goto(`/${BSR}/new-order`);
+  await openNewOrder(page);
   await page.getByLabel("Find a customer").fill(`08${who.digits}`);
   const hit = page.locator("#customer-results").getByRole("button", { name: new RegExp(who.name) });
   await expect(hit).toContainText("Do not rent");
@@ -294,7 +308,7 @@ test("New order's quick add shows a possible duplicate: one tap uses them, warni
   await flag(page, why);
 
   const quickAdd = async (name: string) => {
-    await page.goto(`/${BSR}/new-order`);
+    await openNewOrder(page);
     await page.getByRole("button", { name: "Add a new customer" }).click();
     await page.getByLabel("Name", { exact: true }).fill(name);
     await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
@@ -350,7 +364,7 @@ test("the same phone: these details go only where there is nothing yet, shown fi
   const mail = `saved${who.digits}@demo.test`;
 
   // New order: there is no email yet, so it is added; the name typed is not.
-  await page.goto(`/${BSR}/new-order`);
+  await openNewOrder(page);
   await page.getByRole("button", { name: "Add a new customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill(`Typed ${who.digits}`);
   await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
@@ -365,7 +379,7 @@ test("the same phone: these details go only where there is nothing yet, shown fi
   await expect(page.getByText(mail)).toBeVisible();
 
   // Customers: they have an email now, so another one is not offered.
-  await page.goto(`${LIST}/new`);
+  await openAdd(page);
   await page.getByLabel("Name", { exact: true }).fill(`Typed ${who.digits}`);
   await page.getByLabel("Phone", { exact: true }).fill(`08${who.digits}`);
   await page.getByLabel("Email", { exact: true }).fill(`other${who.digits}@demo.test`);
@@ -377,7 +391,7 @@ test("the same phone: these details go only where there is nothing yet, shown fi
 
   // Someone writes a note on them meanwhile: nothing is saved over it.
   const other = await context.newPage();
-  await other.goto(`${profile}/edit`);
+  await openLive(other, `${profile}/edit`, "full_name");
   await other.getByLabel("Notes").fill("Their own note");
   await other.getByRole("button", { name: "Save customer" }).click();
   await expect(other.getByText("Their own note").first()).toBeVisible();
@@ -409,7 +423,7 @@ test("on Customers, Save offers the choices first when they were not on screen y
   const profile = await addCustomer(page, who);
   const hint = page.getByTestId("existing-customers");
   const type = async (name: string, phone: string) => {
-    await page.goto(`${LIST}/new`);
+    await openAdd(page);
     await page.getByLabel("Name", { exact: true }).fill(name);
     if (phone) await page.getByLabel("Phone", { exact: true }).fill(phone);
     // At once: before the check that runs while typing.
@@ -427,7 +441,7 @@ test("on Customers, Save offers the choices first when they were not on screen y
 
 /** New order's quick add, typed and saved at once: before the check that runs while typing. */
 async function saveAtOnce(page: Page, name: string, phone: string) {
-  await page.goto(`/${BSR}/new-order`);
+  await openNewOrder(page);
   await page.getByRole("button", { name: "Add a new customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Phone", { exact: true }).fill(phone);
@@ -483,7 +497,7 @@ for (const place of ["New order", "Customers"] as const)
     const again = page.getByRole("alert").filter({ hasText: "Please try again" });
     const save = page.getByRole("button", { name: "Save customer" });
     for (const how of ["fails", "takes too long"]) {
-      await page.goto(place === "New order" ? `/${BSR}/new-order` : `${LIST}/new`);
+      await (place === "New order" ? openNewOrder(page) : openAdd(page));
       if (place === "New order") await page.getByRole("button", { name: "Add a new customer" }).click();
       await page.route("**/*", async (route) => {
         if (route.request().method() !== "POST") return route.fallback();
@@ -517,7 +531,7 @@ type Place = (typeof places)[number];
 
 /** The form a customer is added with, open and filled in. */
 async function fillIn(page: Page, place: Place, name: string, phone: string) {
-  await page.goto(place === "New order" ? `/${BSR}/new-order` : `${LIST}/new`);
+  await (place === "New order" ? openNewOrder(page) : openAdd(page));
   if (place === "New order") await page.getByRole("button", { name: "Add a new customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   if (phone) await page.getByLabel("Phone", { exact: true }).fill(phone);
@@ -741,7 +755,7 @@ test("an archived customer is in the Do not rent list, which says so, and can't 
   await expect(row).toContainText("Archived");
   expect(await fits(page)).toBe(true);
 
-  await page.goto(`/${BSR}/new-order`);
+  await openNewOrder(page);
   await page.getByRole("button", { name: "Add a new customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill(who.name);
   const hint = page.getByTestId("existing-customers");
