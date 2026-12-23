@@ -53,8 +53,37 @@ export const ORDER_SCREEN_ARTICLES = [
   "shop-settings/order-settings.md",
 ];
 
+/**
+ * The Customers screens (customer profiles 2), in English and Thai. The Thai
+ * texts wait for review (docs/platform/thai-review-products.md).
+ */
+export const CUSTOMER_ARTICLES = [
+  "customers/find-a-customer.md",
+  "customers/add-or-edit-a-customer.md",
+  "customers/do-not-rent.md",
+  "customers/archive-a-customer.md",
+];
+
+/**
+ * The Cash screens (cash close 3), in English and Thai. The Thai texts wait
+ * for review (docs/platform/thai-review-products.md).
+ */
+export const CASH_ARTICLES = [
+  "cash/what-the-drawer-figure-means.md",
+  "cash/record-cash-paid-out.md",
+  "cash/collect-cash.md",
+  "cash/close-the-day.md",
+  "cash/reopen-todays-close.md",
+  "cash/past-closes.md",
+];
+
 /** Every article this file checks. */
-const ALL_ARTICLES = [...STAGE_12_ARTICLES, ...ORDER_SCREEN_ARTICLES];
+const ALL_ARTICLES = [
+  ...STAGE_12_ARTICLES,
+  ...ORDER_SCREEN_ARTICLES,
+  ...CUSTOMER_ARTICLES,
+  ...CASH_ARTICLES,
+];
 
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */
 export const FABLE_CHECKED = ["orders/take-a-payment.md", "orders/refund-or-write-off-credit.md"];

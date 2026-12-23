@@ -25,10 +25,96 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, fixed by PR 312: [#306](https://github.com/fourjunipers/mango-works/issues/306), `e2e/late-dialog.spec.ts:142`, "Say why the return is dated before now."** (17 Dec, run 50087724416, Playwright [1/2], `phone-shop-settings`; the retry passed). Cause: `wall(0)` floored to the half hour, so in the first 2 minutes the page's clock and the database's disagreed about "before now". "Late again" is now `wall(-30)`. Closed.
 - **Explained, fixed by PR 307: [#305](https://github.com/fourjunipers/mango-works/issues/305) (a), `e2e/swap-later-months.spec.ts` teardown** (`unit_has_future_blocks`): `return_rental()` ends a block no earlier than its start + 1 second. #305 (b) and (c) stay open.
 - **Explained, fixed by PR 310: [#308](https://github.com/fourjunipers/mango-works/issues/308) (a), D3/D4 of `charge-rules-guards.test.ts`** threw inside Bangkok's midnight window (17:00-17:02 UTC); they now wait it out. Closed.
-- **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Test-only fix still to do. Open with #336.
+- **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Fixed by PR 355 (tests only).
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291; and 20 Dec on PR 341's run, now at lines 793 and 809, "mechanics and drivers can't open an order or New order"; it passed a targeted re-run). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
-- **Explained, fix still to do (tests only): `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. The fix is to freeze the clock in that test.
+- **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
+
+## 23 Dec 2026: PRs 353-365, check-out 1, cash, customers, fleet care 5a, team invitations 1
+
+Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).
+
+**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`1863030` after PR 365) and, for migrations, on staging.
+
+### A. Merged, in merge order
+
+PR 357 (`4fb7e8b`, the 22 Dec docs) is not listed.
+
+- **PR 354** `66c78ac`: Next.js 16.4.5 to 16.5.3 in both apps and `packages/db` (the release of 15 Dec 2026). No code change, no migration.
+- **PR 353** `c10ede8`: Team page follow-ups; app code and unit tests only.
+  - Your own name never breaks or holds up a page (`getTeam()`, `teamIfQuick()`, one second).
+  - Changing a member or the staff permissions while Supabase Auth can't be reached, or answers 5xx or 429, says to try again (`SignInUnavailable`).
+  - The Team page still fails when its read fails, now tested. History keeps the name of someone who has left (Mark).
+  - Open: online-order names need a migration (booking phase); `reviewRequest()` and `runChecksAction()` are left for the sign-in move.
+- **PR 356** `bf15cde`, migration `20270101001650`. Its rules:
+  - A product's and a unit's id and shop are fixed once created.
+  - A stock movement names a product and a location of its own shop, and comes only from that shop's members or the server.
+  - A product is added only by a member of its shop or the server, and a review only by the booking's own customer or the server.
+  - Role checks give no access for an action they don't know.
+  - A location's time zone is a named zone, and the location form always offers the saved one.
+- **PR 358** `d5d5c13`: CI installs Chromium first, then gives its system packages 120 s and goes on without them. The site-address cookie test no longer fails when the second changes. The fake-providers guard test has 30 s and removes its temp folders.
+- **PR 359** `5d31ce6`: cash close 2, migration `20270101001700`: `cash_close_preview()`, `close_cash()`, `reopen_cash_close()`; no screen. The money tests run on a fixed day (`cash-clock.ts`).
+  - **Known limit:** changing a shop's default location moves the uncounted cash of orders with no rental to the new default's next close. If such an order later gets its first rental at another location, cash taken before that location's first close day is counted by no close.
+- **PR 360** `930a04d`: when Sentry is on, the platform never sends it cookies, request bodies, IP addresses, user details, or the query or `#` part of an address, and it sends no traces. Both `Sentry.init` calls use `apps/platform/lib/sentry-options.ts`; Moto Mangos is to use the same if it adds Sentry. Off until `NEXT_PUBLIC_SENTRY_DSN` is set.
+- **PR 355** `d2b4817`: check-out 1, migration `20270101001800`: `platform.inspections`.
+  - `pick_up()` takes `checks`, `return_rental()` takes `check_in`; both reverts void their records. A vehicle with a live record can't be deleted (`23503`).
+  - No app code sends the keys yet. Notes for the screens: `docs/phase-1b-plan.md` section 13.
+  - [#336](https://github.com/fourjunipers/mango-works/issues/336) (a) fixed (tests only).
+- **PR 361** `ba91bf2`: cash collected, migration `20270101001900`: `platform.cash_collections`, `record_cash_collection()` (owner, manager, staff), `void_cash_collection()` (owner, manager, until a close has counted it). It is the close's seventh figure, never cash paid out or spending. Notes for the screens: section 15.
+  - **Known limits:** the database can't see the same cash entered both as collected and as taken out at closing (the next close is over by it). A collection can't be back-dated.
+- **PR 363** `811cbd9`: fleet care 5a (Refs #337), migration `20270101002100`.
+  - The job costs table with the amounts as first sent, the staff setting "see job costs" (off, no screen), `update_renewal()`, and the reminder queue's repair: a message's key holds the renewal's kind and expiry date, a corrected or deleted renewal cancels its queued messages, and a correction gets new ones. Nothing writes a cost until 5b.
+  - The migration runner's database tests run one file at a time (`fileParallelism: false`), because roles belong to the whole server; the job takes about 2 minutes.
+  - Latest bodies, all in `20270101002100` (md5): `currency_locked` `cf0a8d19b15c8d093a2788608f2e12a0`, `save_staff_permissions` `b5d9ef7c32881910c18748a3a92f43e0`, `care_roles` `f3be79f23a4e1e7e2e6c19a762a224f5`, `queue_renewal_notifications` `09a2951c849578f5b615efe3300c9295`, `staff_may` `f3b0efe50d6f20f0c94b75e13bad4f8e`.
+  - **Known limit, for Phase 6:** a monthly digest already queued keeps the dates it was made with.
+- **PR 364** `3c9cc84`: team invitations 1, the database, migration `20270101002200`: `platform.team_invitations`, five functions and a nightly notes job. Nothing calls them yet.
+  - Links give manager, staff, mechanic or driver, never owner. They work once, until the end of the third day in the shop's zone, at most 20 open per shop.
+  - A token never stands in a path or a query; `check_team_invitation()` refuses a GET. A disabled or wiped person is named in no answer.
+  - **New rule:** a membership is removed or demoted only through `remove_member()` or `set_member_role()`, and its `user_id` never changes; `membership-writers.test.ts` lists every writer.
+- **PR 362** `afde82e`: customer profiles 2, the screens. No migration.
+  - Customers (under You and this device on a phone): list with search and filters, profile, add, edit, archive; owner, manager and staff.
+  - "Do not rent" with a reason warns on New order, the order page and the profile, and never blocks; owner and manager set it.
+  - A phone or email already saved offers three choices, and nothing is saved until one is chosen. A failed check saves nothing; a lost answer says it may have been saved.
+  - Two browser tests were corrected before the merge: one had held the wrong request on New order.
+- **PR 365** `1863030`: cash close 3, the screens. No migration.
+  - The Cash page, cash paid out, collect cash, the count and close, reopen, void, past closes, and the Dashboard card; owner, manager and staff (void and reopen: owner and manager).
+  - An opening float other than the one left needs a note (a rule of the app only). A button whose meaning changes takes no press for half a second.
+  - The cash tests' zones are real places now. `price-check.spec.ts` no longer picks the bikes other specs make.
+  - Known: "Cash collected" doesn't open to its entries on the count page; on a phone Cash is reached only through the Dashboard card.
+
+### B. Staging pushes (23 Dec 2026)
+
+The figures are staging's after each push.
+
+| Time (Bangkok) | Newest migration | Migrations | Functions | Aggregate |
+| --- | --- | --- | --- | --- |
+| 07:51 | `20270101001650` | 121 | 372 | `3447f2c47dd650320ea70a1ef3340f26` |
+| 08:15 | `20270101001700` | 122 | 375 | `a7109f7026e6c937c6ff9ad6b5a47aed` |
+| 08:52 | `20270101001800` | 123 | 378 | `b38c0df1bae048db56adfbea0b5a4b47` |
+| 09:33 | `20270101001900` | 124 | 381 | `5338b1cbef8cd948de9b7c8e0c4c5ee7` |
+| 10:19 | `20270101002100` | 125 | 386 | `a71def62a7760193989e2d721e822363` |
+| 10:47 | `20270101002200` | 126 | 396 | `b31b6278b79109b16d08d0d7f4f93ad5` |
+
+- At 10:19, 6 renewal messages got new keys and none was cancelled.
+- `platform-clear-invitation-notes` (03:23 UTC) is the sixth scheduled job on staging.
+
+**Settings for the staff test site** (`main`'s branch deploy, not live), 23 Dec: `NEXT_PUBLIC_AUTH_PROVIDERS` = `line,google` for "Branch deploys" in Netlify, and that site's `/auth/callback` in staging's Supabase redirect list.
+
+### C. Open
+
+- **Before publishing:** live needs, among the unpublished migrations, `20270101001500`, `20270101001700` and `20270101001900` for the Cash screens and `20270101001600` for Customers. Before `20270101001650`, count live's locations whose time zone is not a named one: it must be 0.
+- LINE and Google sign-in on the staff test site are still to be tried.
+- Thai for Customers and Cash (screens and help) waits for Korn's review (`docs/platform/thai-review-products.md`).
+- `Customers.profile.archivedNote` says an archived customer is "not in the list", but they show under **Archived**, and under **Do not rent** when flagged. To reword later.
+- Some English help articles (coupons, fleet, gear and services) still say orders come in a later update.
+- Being built: the check-out dialogs, fleet care 5b (job functions), the first fleet care screens, the `/join` page, the faster customer totals. Then merging two customers and deleting one.
+
+### D. `main`'s counts after PR 365 (`1863030`)
+
+- Platform database tests: 139 files, 4,161 passed / 12 skipped on the new stack; 4,154 / 19 in RLS. Playwright: 388 / 26 / 0 flaky.
+- Unit: platform 2,272; `@mango/db` 1,796; core 1,115; marketplace 578; booking 127.
+- Marketplace database tests: 234, and 221 / 13. Migration job: 62 and 267. Key set: 8. Built apps: 28. Built-app browser tests: platform 41, Moto Mangos 8.
+- Slowest shards: new stack 9m18s, RLS 10m17s, Playwright 9m20s.
 
 ## 23 Dec 2026: CI shards rebalanced (branch `ci/shard-weights-dec23`)
 
