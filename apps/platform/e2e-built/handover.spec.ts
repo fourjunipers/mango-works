@@ -7,7 +7,7 @@
 // What another member does while a dialog is open (a new reading, a busy
 // row, the shop's unit, a price) is done here through the database, as the
 // stack's owner. The shop is made here and taken away after.
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { expect as baseExpect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { address, lastMail, ownClientAddress } from "./steps";
@@ -135,7 +135,9 @@ async function reserve(page: Page, bikes: number, from: number, to: number) {
   await page.goto(`/${SHOP.slug}/new-order`);
   await page.getByRole("button", { name: "Add a new customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill(`Rider ${randomUUID().slice(0, 5)}`);
-  await page.getByLabel("Phone", { exact: true }).fill("+65 8123 4567");
+  // A phone of its own: a saved one would ask which customer is meant.
+  const phone = `+65 81${String(randomInt(1_000_000)).padStart(6, "0")}`;
+  await page.getByLabel("Phone", { exact: true }).fill(phone);
   await page.getByRole("button", { name: "Save customer" }).click();
   await expect(page.getByTestId("new-customer")).toBeVisible();
   for (let i = 0; i < bikes; i++) {
