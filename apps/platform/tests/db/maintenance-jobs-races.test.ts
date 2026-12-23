@@ -1,7 +1,7 @@
 /**
  * Fleet care 5b PR 1: the job functions beside everything else that takes a
  * vehicle's lock, its row or its blocks (migration
- * 20270101002300_platform_job_functions; root CLAUDE.md › Lock order, the job
+ * 20270101002500_platform_job_functions; root CLAUDE.md › Lock order, the job
  * functions).
  *
  * Every race is FORCED, and none is judged by repeating random runs:

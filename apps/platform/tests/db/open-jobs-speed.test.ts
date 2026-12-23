@@ -1,6 +1,6 @@
 /**
  * Fleet care 5b PR 1: how long platform.open_jobs() takes (migration
- * 20270101002300_platform_job_functions; issue 337).
+ * 20270101002500_platform_job_functions; issue 337).
  *
  * One shop of 2,000 vehicles with 80,000 done jobs and 500 open ones, every
  * second open job with a hold, written straight into the tables by SQL (the

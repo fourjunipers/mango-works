@@ -1,6 +1,6 @@
 /**
  * Fleet care 5b PR 1: the reading of a job, by close_job() and log_job()
- * (migration 20270101002300_platform_job_functions; issue 337): the plan's
+ * (migration 20270101002500_platform_job_functions; issue 337): the plan's
  * table, its longer examples, and the day at the vehicle's place. Split from
  * maintenance-jobs.test.ts for the shards; its shop is its own.
  *

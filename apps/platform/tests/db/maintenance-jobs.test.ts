@@ -1,7 +1,7 @@
 /**
  * Fleet care 5b PR 1: open_job(), close_job(), log_job(), void_job(), and the
  * one new answer of revert_return() (migration
- * 20270101002300_platform_job_functions; issue 337). The read open_jobs() is
+ * 20270101002500_platform_job_functions; issue 337). The read open_jobs() is
  * in open-jobs.test.ts, the races in maintenance-jobs-races.test.ts, the
  * reading's rules in maintenance-jobs-reading.test.ts.
  *
@@ -2316,7 +2316,7 @@ describe("the migration", () => {
     readFileSync(
       fileURLToPath(
         new URL(
-          "../../../../supabase/migrations/20270101002300_platform_job_functions.sql",
+          "../../../../supabase/migrations/20270101002500_platform_job_functions.sql",
           import.meta.url,
         ),
       ),

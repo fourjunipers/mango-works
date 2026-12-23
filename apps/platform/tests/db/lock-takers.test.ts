@@ -93,7 +93,7 @@ const REVIEWED: Record<string, string> = {
     "After a renewal is changed or deleted, its row held by the statement: that renewal's queued outbox rows for update, in id order. The sender takes outbox rows only, skip locked, and holds nothing else. Root CLAUDE.md, the renewals.",
   "platform_private.queue_renewal_notifications":
     "The renewals it has a message for, for share, each after its shop's row for key share, all skip locked (never waits), then outbox rows in key order. Root CLAUDE.md, the renewals.",
-  // ---- Fleet care 5b PR 1 (20270101002300): the job functions.
+  // ---- Fleet care 5b PR 1 (20270101002500): the job functions.
   "platform.open_job":
     "The vehicle's lock through lock_units(), then only its own inserts: the hold's block, the job, its tasks, its cost. No unit row and no block row. Root CLAUDE.md, the job functions.",
   "platform.log_job":

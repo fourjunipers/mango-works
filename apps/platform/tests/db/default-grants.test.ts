@@ -1707,7 +1707,7 @@ describe("fleet care 5a: job costs, renewals and the reminder queue (20270101002
   });
 });
 
-describe("fleet care 5b PR 1: the job functions (20270101002300)", () => {
+describe("fleet care 5b PR 1: the job functions (20270101002500)", () => {
   it("who may call each, whose rights it runs with, its search path, lock timeout and plan setting", () => {
     const rows = lines(`
       select n.nspname || '.' || p.proname || ' '
