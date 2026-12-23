@@ -212,7 +212,7 @@ describe("its shape", () => {
     expect(everything(shop.id)).toBe(before);
     expect(
       sqlValue(
-        `select provolatile || ' ' || array_to_string(proconfig, ',') from pg_proc where oid = 'platform.open_jobs'::regproc;`,
+        `select provolatile::text || ' ' || array_to_string(proconfig, ',') from pg_proc where oid = 'platform.open_jobs'::regproc;`,
       ),
     ).toBe(
       's search_path="",lock_timeout=6s,plan_cache_mode=force_custom_plan',

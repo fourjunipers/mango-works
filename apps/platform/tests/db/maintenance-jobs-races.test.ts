@@ -783,7 +783,8 @@ describe("everything at once", () => {
     const before = deadlocks();
     const seen = new Map<string, number>();
     const ALLOWED: Record<string, string[]> = {
-      close: ["ok", "try_again", "stale", "not_open"],
+      // lower_reading: the others' 13,055 or 13,060 landed first.
+      close: ["ok", "try_again", "stale", "not_open", "lower_reading"],
       void: ["ok", "try_again"],
       log: ["ok", "try_again", "lower_reading"],
       open: ["ok", "try_again", "unit_taken", "unit_not_in_fleet"],

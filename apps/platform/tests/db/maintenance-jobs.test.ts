@@ -2842,7 +2842,7 @@ describe("revert_return(): a job's hold in the way is named", () => {
     asOwner(`
       begin; set local session_replication_role = replica;
       update platform.reservations set starts_at = ${ago("4 hours")}, ends_at = ${ago("90 minutes")},
-        block_period = tstzrange(${ago("4 hours")}, ${ago("60 minutes")}, '[)')
+        block_period = tstzrange(${ago("5 hours")}, ${ago("60 minutes")}, '[)')
       where id = '${o.reservationIds[0]}';
       commit;`);
     const j = await job(unit);
