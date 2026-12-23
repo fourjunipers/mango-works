@@ -188,7 +188,7 @@ describe("the guard itself", () => {
 
   it("someone who may update the history but not read customers is refused", () => {
     const { failed } = sql(`begin;
-      create role history_only; grant usage on schema platform, platform_private to history_only;
+      create role history_only; grant history_only to current_user; grant usage on schema platform, platform_private to history_only;
       grant select, update on platform.audit_events to history_only;
       alter table platform.audit_events disable row level security;
       select set_config('platform.erasing_customer', '${erased}', true);
