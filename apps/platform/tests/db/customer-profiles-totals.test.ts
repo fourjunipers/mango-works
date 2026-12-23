@@ -431,6 +431,32 @@ const CASES: Case[] = [
     },
     expected: {},
   },
+  {
+    // order_money_core() takes only refunds, write-offs and chargebacks off a
+    // payment: a reversal that names the payment itself changes nothing.
+    name: "a payment with a reversal naming it, no charge: still paid, and all of it credit",
+    make: async (o) => {
+      const paid = randomUUID();
+      byHand(
+        paymentByHand(paid, o, "payment", baht(1000), { method: "cash" }) +
+          paymentByHand(randomUUID(), o, "reversal", baht(1000), { reverses_payment_id: paid }),
+      );
+    },
+    expected: { paid: baht(1000), credit: baht(1000) },
+  },
+  {
+    // ฿200 below 0 on a charge that asks for money: not open, and not credit.
+    name: "a charge with more placed on it than its total",
+    make: async (o) => {
+      const [charge, paid] = [randomUUID(), randomUUID()];
+      byHand(
+        chargeByHand(charge, o, baht(1000)) +
+          paymentByHand(paid, o, "payment", baht(1200), { method: "cash" }) +
+          placeByHand(o, paid, charge, baht(1200)),
+      );
+    },
+    expected: { charged: baht(1000), paid: baht(1200) },
+  },
 ];
 
 /** The same numbers every run (mulberry32): a failure can be run again. */
