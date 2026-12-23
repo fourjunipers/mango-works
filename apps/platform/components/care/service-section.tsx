@@ -107,6 +107,9 @@ export async function ServiceSection({
 
   return (
     <Panel title={t("vehicle.title")}>
+      {basis.units.some(({ out_until }) => out_until !== null) && (
+        <p className="mb-3 text-sm">{t("vehicle.out")}</p>
+      )}
       {rows.length === 0 ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">

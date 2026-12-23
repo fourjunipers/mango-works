@@ -3,8 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { getLastDone, getScheduleRows } from "@/lib/care-data";
-import { readLastDone, readSchedule, type ScheduleRow } from "@/lib/care-form";
+import { getLastDone, getScheduleRows, getServiceTasks } from "@/lib/care-data";
+import {
+  readLastDone,
+  readSchedule,
+  sameRow,
+  type ScheduleRow,
+} from "@/lib/care-form";
 import { canCare } from "@/lib/care-permissions";
 import {
   correctRenewal,
@@ -47,14 +52,32 @@ const typedShape = z.strictObject({
   warnKm: box,
   warnDays: box,
 });
+/** A saved row as the page showed it, in km. */
+const rowShape = z.strictObject({
+  enabled: z.boolean(),
+  every_km: z.number().nullable(),
+  every_days: z.number().nullable(),
+  every_months: z.number().nullable(),
+  warn_km: z.number().nullable(),
+  warn_days: z.number().nullable(),
+});
 const scheduleShape = z.strictObject({
   target: z.union([
     z.strictObject({ product_id: z.uuid() }),
     z.strictObject({ unit_id: z.uuid() }),
   ]),
-  /** `typed: null` takes the row away (a vehicle back to its product's). */
+  /**
+   * `shown`: the row as the page showed it, null for none. `typed: null`
+   * takes the row away (a vehicle back to its product's).
+   */
   tasks: z
-    .array(z.strictObject({ taskId: z.uuid(), typed: typedShape.nullable() }))
+    .array(
+      z.strictObject({
+        taskId: z.uuid(),
+        shown: rowShape.nullable(),
+        typed: typedShape.nullable(),
+      }),
+    )
     .min(1)
     .max(1000),
 });
@@ -62,6 +85,12 @@ const scheduleShape = z.strictObject({
 /** The most tasks one call of save_service_schedule() takes. */
 const MOST = 50;
 
+/**
+ * Saves the tasks sent, all or none. A row that is not as the page showed it
+ * (changed, appeared or gone) is someone else's change: refused, with the
+ * task (Mark, 23 Dec 2026). A change that lands between the read here and
+ * the save is not seen: accepted, as no database rule holds it.
+ */
 export async function saveScheduleAction(
   slug: string,
   change: unknown,
@@ -73,6 +102,15 @@ export async function saveScheduleAction(
   if (parsed.data.tasks.length > MOST) return { ok: false, reason: "too_many" };
   const { target, tasks } = parsed.data;
   const saved = await getScheduleRows(tenant.id, target);
+  const changed = tasks.filter(
+    ({ taskId, shown }) => !sameRow(shown, saved[taskId] ?? null),
+  );
+  if (changed.length > 0)
+    return {
+      ok: false,
+      reason: "changed",
+      taskIds: changed.map(({ taskId }) => taskId),
+    };
   const rows: { taskId: string; row: ScheduleRow | null }[] = [];
   for (const { taskId, typed } of tasks) {
     if (typed === null) {
@@ -89,6 +127,17 @@ export async function saveScheduleAction(
   }
   const answer = await saveSchedule(await db(), tenant.id, target, rows);
   if (answer.ok) refresh(tenant.slug);
+  else if (answer.reason === "task_archived") {
+    // The database says only that one is: which, for the screen to name.
+    const sent = new Set(rows.filter((r) => r.row).map((r) => r.taskId));
+    const taskIds = (await getServiceTasks(tenant.id))
+      .filter((task) => task.archived && sent.has(task.id))
+      .map((task) => task.id);
+    // None any more: it was brought back in between.
+    return taskIds.length > 0
+      ? { ...answer, taskIds }
+      : { ok: false, reason: "try_again" };
+  }
   return answer;
 }
 

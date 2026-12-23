@@ -22,12 +22,12 @@ import {
 import {
   addModel,
   addUnit,
-  asOwner,
   BANGKOK_SHOP,
   builtInTasks,
   dayAt,
   history,
   NO_SUCH,
+  reading,
   scheduleRows,
   type TaskCode,
 } from "./fleet-care";
@@ -418,13 +418,12 @@ describe("what is saved", () => {
     expect(await owner(() => saveLastDoneAction(shop.slug, { unitId: done, taskId: tasks.oil, typed: { date: "2026-03-01", reading: "18000" } }))).toEqual({ ok: true });
     const from = (unitId: string) =>
       owner(async () => (await getUnitBasis(shop.id, unitId)).units[0]!.tasks[0]!.counted_from);
-    const drive = (km: number) =>
-      asOwner(`update platform.units set current_odometer_km = ${km} where product_id = '${product_id}';`);
+    const drive = (km: number) => reading(shop.id, fresh, km);
     expect(await from(fresh)).toMatchObject({ kind: "start", km: 20000 });
-    drive(21000);
+    await drive(21000);
     await set({ every: "3" }); // a time limit added
     expect(await from(fresh)).toMatchObject({ kind: "start", km: 21000 });
-    drive(22000);
+    await drive(22000);
     await set({ everyKm: "4000" }); // a limit changed: no new start
     expect(await from(fresh)).toMatchObject({ kind: "start", km: 21000 });
     await set({ on: false, everyKm: "4000" });

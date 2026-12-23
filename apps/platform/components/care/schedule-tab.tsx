@@ -27,7 +27,7 @@ export async function ScheduleTab({
   ]);
   const inUse = tasks.filter((task) => !task.archived);
   return (
-    <Panel intro={t("schedule.intro")} className="max-w-3xl">
+    <Panel intro={`${t("schedule.intro")} ${t("schedule.restart")}`} className="max-w-3xl">
       {inUse.length === 0 ? (
         <p className="text-sm">
           <Link

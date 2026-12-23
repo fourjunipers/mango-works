@@ -251,7 +251,7 @@ function OwnScheduleForm({
       () =>
         saveScheduleAction(slug, {
           target: { unit_id: unitId },
-          tasks: [{ taskId: task.id, typed: value }],
+          tasks: [{ taskId: task.id, shown: own, typed: value }],
         }),
       onDone,
     );
@@ -282,6 +282,7 @@ function OwnScheduleForm({
         />
         {t("vehicle.taskOn")}
       </label>
+      <p className="text-sm text-muted-foreground">{t("schedule.restart")}</p>
       {typed.on && (
         <ScheduleFields
           id="own"
@@ -296,7 +297,13 @@ function OwnScheduleForm({
           }}
         />
       )}
-      {refusal && <CareRefusalMessage refusal={refusal} unit={unit} />}
+      {refusal && (
+        <CareRefusalMessage
+          refusal={refusal}
+          unit={unit}
+          names={{ [task.id]: task.name }}
+        />
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="h-11 px-6" disabled={pending}>
           {t(pending ? "saving" : "save")}
@@ -308,7 +315,16 @@ function OwnScheduleForm({
             className="h-11 px-4"
             disabled={pending}
             onClick={() => {
-              if (window.confirm(t("vehicle.backConfirm", { task: task.name })))
+              if (
+                window.confirm(
+                  t(
+                    product?.enabled
+                      ? "vehicle.backConfirm"
+                      : "vehicle.backConfirmNone",
+                    { task: task.name },
+                  ),
+                )
+              )
                 save(null);
             }}
           >

@@ -32,6 +32,14 @@ export type ScheduleRow = {
   warn_days: number | null;
 };
 
+/** Whether two rows hold the same; null is no row. */
+export const sameRow = (a: ScheduleRow | null, b: ScheduleRow | null) =>
+  a === null || b === null
+    ? a === b
+    : (Object.keys(a) as (keyof ScheduleRow)[]).every(
+        (key) => a[key] === b[key],
+      );
+
 /** One task's boxes, in the shop's unit. */
 export type TypedSchedule = {
   on: boolean;

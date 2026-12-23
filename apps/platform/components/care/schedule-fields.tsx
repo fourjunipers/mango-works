@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { describedBy, Field, inputClass } from "@/components/form";
 import {
@@ -40,6 +41,12 @@ export function ScheduleFields({
 }) {
   const t = useTranslations("FleetCare");
   const locale = useLocale();
+  // Open from the start when it holds something, so a warning is never out of
+  // sight; from then on it is the person's to open and close, whatever is
+  // typed or emptied. A problem inside opens it.
+  const [open, setOpen] = useState(
+    typed.warnKm !== "" || typed.warnDays !== "",
+  );
   const read = readSchedule(typed, unit, saved);
   const sentence = "row" in read ? everyWords(t, read.row, unit, locale) : null;
   const error = (field: ScheduleField) =>
@@ -103,14 +110,8 @@ export function ScheduleFields({
         </p>
       )}
       <details
-        // Open when it holds something, so a warning is never out of sight.
-        open={
-          typed.warnKm !== "" ||
-          typed.warnDays !== "" ||
-          !!problems.warnKm ||
-          !!problems.warnDays ||
-          undefined
-        }
+        open={open || !!problems.warnKm || !!problems.warnDays}
+        onToggle={(event) => setOpen(event.currentTarget.open)}
       >
         <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-medium">
           {t("schedule.ownWarning")}

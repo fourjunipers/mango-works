@@ -29,7 +29,7 @@ type Problems = Record<string, Partial<Record<ScheduleField, Problem>>>;
 export function ScheduleEditor({
   slug,
   productId,
-  tasks,
+  tasks: all,
   rows,
   unit,
   warnings,
@@ -45,6 +45,9 @@ export function ScheduleEditor({
   // Only what was typed here; every other box shows what is saved.
   const [edits, setEdits] = useState<Record<string, TypedSchedule>>({});
   const [problems, setProblems] = useState<Problems>({});
+  // Found archived by someone else on a save: out of the form.
+  const [gone, setGone] = useState<string[]>([]);
+  const tasks = all.filter(({ id }) => !gone.includes(id));
   const [wrong, setWrong] = useState<object | null>(null);
   const { pending, refusal, saved, send, clear } = useCareSave();
   const savedRow = (id: string) => rows[id] ?? null;
@@ -76,9 +79,17 @@ export function ScheduleEditor({
       () =>
         saveScheduleAction(slug, {
           target: { product_id: productId },
-          tasks: changed.map(({ id }) => ({ taskId: id, typed: typedOf(id) })),
+          tasks: changed.map(({ id }) => ({
+            taskId: id,
+            shown: savedRow(id),
+            typed: typedOf(id),
+          })),
         }),
       () => setEdits({}),
+      (answer) => {
+        if (answer.reason === "task_archived")
+          setGone((now) => [...now, ...(answer.taskIds ?? [])]);
+      },
     );
   };
 
@@ -130,7 +141,14 @@ export function ScheduleEditor({
           {t("problem.check")}
         </FocusedAlert>
       )}
-      {refusal && <CareRefusalMessage refusal={refusal} unit={unit} />}
+      {refusal && (
+        <CareRefusalMessage
+          refusal={refusal}
+          unit={unit}
+          names={Object.fromEntries(all.map(({ id, name }) => [id, name]))}
+          rest={changed.length > 0 ? t("refusal.task_archived_rest") : ""}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="submit"

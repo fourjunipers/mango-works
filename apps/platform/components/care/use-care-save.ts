@@ -13,7 +13,11 @@ export function useCareSave() {
   const [pending, start] = useTransition();
   const [refusal, setRefusal] = useState<CareRefusal | null>(null);
   const [saved, setSaved] = useState(false);
-  const send = (call: () => Promise<CareAnswer>, onOk?: () => void) => {
+  const send = (
+    call: () => Promise<CareAnswer>,
+    onOk?: () => void,
+    onRefused?: (refusal: CareRefusal) => void,
+  ) => {
     setRefusal(null);
     setSaved(false);
     start(async () => {
@@ -24,7 +28,10 @@ export function useCareSave() {
         if (answer.ok) {
           setSaved(true);
           onOk?.();
-        } else setRefusal(answer);
+        } else {
+          setRefusal(answer);
+          onRefused?.(answer);
+        }
       });
     });
   };

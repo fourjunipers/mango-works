@@ -39,17 +39,39 @@ export function TaskList({
   const { pending, refusal, send } = useCareSave();
   const inUse = tasks.filter((task) => !task.archived);
   const archived = tasks.filter((task) => task.archived);
-  const save = (change: TaskChange) =>
-    send(() => saveTaskAction(slug, change));
+  // What was just done, for a screen reader: the list only changes in sight.
+  const [said, setSaid] = useState("");
+  const save = (change: TaskChange, done: string) => {
+    setSaid("");
+    send(
+      () => saveTaskAction(slug, change),
+      () => setSaid(done),
+    );
+  };
   // A task moved takes its neighbour's place; the others close up round it.
-  const move = (task: Task, neighbour: Task | undefined, words: string, Icon: typeof ArrowUp) => (
+  const move = (
+    task: Task,
+    /** Where it goes, counted from 0. */
+    to: number,
+    words: string,
+    Icon: typeof ArrowUp,
+  ) => (
     <Button
       type="button"
       variant="ghost"
       className="size-11 p-0"
       aria-label={words}
-      disabled={pending || !neighbour}
-      onClick={() => save({ id: task.id, position: neighbour!.position })}
+      disabled={pending || !inUse[to]}
+      onClick={() =>
+        save(
+          { id: task.id, position: inUse[to]!.position },
+          t("tasks.movedSaid", {
+            task: task.name,
+            place: to + 1,
+            count: inUse.length,
+          }),
+        )
+      }
     >
       <Icon aria-hidden className="size-4" />
     </Button>
@@ -57,6 +79,9 @@ export function TaskList({
 
   return (
     <div className="space-y-4">
+      <p role="status" className="sr-only">
+        {said}
+      </p>
       {inUse.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("tasks.none")}</p>
       ) : (
@@ -75,8 +100,8 @@ export function TaskList({
                 )}
               </div>
               <div className="ml-auto flex items-center gap-1">
-                {move(task, inUse[i - 1], t("tasks.up", { task: task.name }), ArrowUp)}
-                {move(task, inUse[i + 1], t("tasks.down", { task: task.name }), ArrowDown)}
+                {move(task, i - 1, t("tasks.up", { task: task.name }), ArrowUp)}
+                {move(task, i + 1, t("tasks.down", { task: task.name }), ArrowDown)}
                 {!task.builtIn && (
                   <Button
                     type="button"
@@ -101,7 +126,10 @@ export function TaskList({
                         t("tasks.archiveConfirm", { task: task.name }),
                       )
                     )
-                      save({ id: task.id, archived: true });
+                      save(
+                        { id: task.id, archived: true },
+                        t("tasks.archivedSaid", { task: task.name }),
+                      );
                   }}
                 >
                   {t("tasks.archive")}
@@ -130,7 +158,12 @@ export function TaskList({
                   className="h-11 px-3"
                   aria-label={`${t("tasks.restore")}: ${task.name}`}
                   disabled={pending}
-                  onClick={() => save({ id: task.id, archived: false })}
+                  onClick={() =>
+                    save(
+                      { id: task.id, archived: false },
+                      t("tasks.restoredSaid", { task: task.name }),
+                    )
+                  }
                 >
                   {t("tasks.restore")}
                 </Button>

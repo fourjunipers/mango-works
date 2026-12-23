@@ -33,6 +33,7 @@ export type CareReason =
   | "above_odometer"
   | "invalid"
   | "too_many"
+  | "changed"
   | "try_again"
   | "failed"
   | "no_answer";
@@ -42,6 +43,8 @@ export type CareRefusal = {
   reason: CareReason;
   /** With above_odometer: the vehicle's reading now. */
   currentKm?: number;
+  /** With changed, and a schedule's task_archived: the tasks it is about. */
+  taskIds?: string[];
 };
 export type CareAnswer = { ok: true } | CareRefusal;
 
