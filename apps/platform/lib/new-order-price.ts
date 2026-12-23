@@ -1,3 +1,4 @@
+import type { PickedCustomer } from "./customers";
 import type { PricedDraft } from "./new-order-draft";
 
 /**
@@ -21,7 +22,8 @@ import type { PricedDraft } from "./new-order-draft";
  */
 export type PriceAnswer =
   | { ok: true; priced: PricedDraft }
-  | { ok: false; reason: string };
+  /** With customer_merged: the customer the picked one became. */
+  | { ok: false; reason: string; mergedInto?: PickedCustomer };
 
 /** The answer held, and the key (draft and round) it priced. */
 export type PriceShown = { key: string; answer: PriceAnswer } | null;

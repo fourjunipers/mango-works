@@ -17,7 +17,7 @@ import {
   type CancelChoice,
   type CancelTarget,
 } from "./cancel-dialog";
-import { CustomerCard } from "./customer-card";
+import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DepositCard } from "./deposit-card";
 import { useOrderFormat } from "./format";
 import { OrderHeader } from "./order-header";
@@ -90,6 +90,7 @@ export function OrderPageView({
   dateEdit,
   otherOrders,
   orderHref,
+  customerProfile,
   paidByRental,
   handlers = {},
   banner,
@@ -103,6 +104,8 @@ export function OrderPageView({
   /** Each rental's product's other orders over its dates; undefined while being read. */
   otherOrders?: Record<string, OtherOrderView[] | undefined>;
   orderHref?: (orderId: string) => string;
+  /** The customer's profile: its address and "Do not rent"; none before it can be read. */
+  customerProfile?: CustomerCardProfile | null;
   /** What has been paid toward each rental, for "stays as credit" when one is canceled. */
   paidByRental?: Record<string, number>;
   handlers?: OrderPageHandlers;
@@ -148,7 +151,7 @@ export function OrderPageView({
       )}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem] @4xl:gap-4">
         <div className="@4xl:col-span-2">
-          <CustomerCard customer={order.customer} />
+          <CustomerCard customer={order.customer} profile={customerProfile} />
         </div>
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines

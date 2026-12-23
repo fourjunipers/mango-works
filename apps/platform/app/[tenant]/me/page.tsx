@@ -7,6 +7,7 @@ import { setPreference } from "@/app/actions";
 import { PageHeader } from "@/components/page";
 import { SignOutButton } from "@/components/sign-out-button";
 import { localeNames, locales } from "@/i18n/config";
+import { canSeeCustomers } from "@/lib/customers";
 import { ownLabel } from "@/lib/own-label";
 import {
   parseTabBar,
@@ -94,7 +95,13 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
   const own = await ownLabel(user, membership.tenant.id);
   const theme = parseTheme(cookieStore.get(themeCookie)?.value);
   const tabBar = parseTabBar(cookieStore.get(tabBarCookie)?.value);
-  const areas = menuAreasFor(membership.role);
+  // Customers first: no tab on a phone, and used more than the shop areas.
+  const links = [
+    ...(canSeeCustomers(membership.role)
+      ? [{ key: "customers" as const, path: "customers" }]
+      : []),
+    ...menuAreasFor(membership.role).map(({ area, path }) => ({ key: area, path })),
+  ];
 
   return (
     <>
@@ -106,18 +113,18 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
           <p className="text-muted-foreground">
             {t("roleHere", { role: tRoles(membership.role) })}
           </p>
-          {areas.length > 0 && (
+          {links.length > 0 && (
             // On phones the admin pages have no tab; they're reached from here.
             <div className="lg:hidden">
               <h3 className="mb-2 text-sm font-medium">{t("adminLinks")}</h3>
               <ul className="divide-y rounded-md border">
-                {areas.map(({ area, path }) => (
-                  <li key={area}>
+                {links.map(({ key, path }) => (
+                  <li key={key}>
                     <Link
                       href={`/${slug}/${path}`}
                       className="flex min-h-12 items-center justify-between px-3 hover:bg-muted"
                     >
-                      {tNav(area)}
+                      {tNav(key)}
                       <ChevronRight aria-hidden className="size-4" />
                     </Link>
                   </li>

@@ -588,7 +588,7 @@ Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid ou
 
 Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review of 22 Dec 2026. Fleet care does not depend on any of it.
 
-**The customer screens PR**
+**A PR of its own for the customer profile's totals** (it changes a database function, so it needs a migration; the customer screens PR has none)
 
 - `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit, a canceled order with a credit and an order in a second currency. Then bring the limit back to 1,500 ms or lower. CI's own speed varies by about 40% from run to run, so the limit that comes back needs that much room above the figure CI measures. Not `order_balances()`: it reads the whole shop.
 

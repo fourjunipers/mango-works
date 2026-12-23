@@ -7,6 +7,7 @@ import { SidebarLink, TabLink } from "@/components/shell/nav-link";
 import type { NavItem } from "@/components/shell/nav";
 import { SignOutButton } from "@/components/sign-out-button";
 import { canCash } from "@/lib/cash-permissions";
+import { canSeeCustomers } from "@/lib/customers";
 import { ownLabel } from "@/lib/own-label";
 import { parseTabBar, tabBarCookie } from "@/lib/preferences";
 import { tabsFor } from "@/lib/roles";
@@ -53,6 +54,12 @@ export default async function TenantLayout({
     href: `${base}/calendar`,
     label: t("calendar"),
   };
+
+  // Customers (customer profiles PR 2), for the roles that see them: beside
+  // the calendar in the sidebar, and on Me on a phone.
+  const customers: NavItem | null = canSeeCustomers(role)
+    ? { key: "customers", href: `${base}/customers`, label: t("customers") }
+    : null;
 
   // The daily close (lib/cash-permissions.ts): a card on the Dashboard too.
   const cash: NavItem | null = canCash(role, "read")
@@ -103,6 +110,7 @@ export default async function TenantLayout({
                 <SidebarLink key={item.key} item={item} />
               ))}
               <SidebarLink item={calendar} />
+              {customers && <SidebarLink item={customers} />}
               {cash && <SidebarLink item={cash} />}
             </div>
             {areas.length > 0 && (
