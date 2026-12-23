@@ -2889,5 +2889,27 @@
       "button": "Sign in",
       "ignore": "If you did not ask for this, you can ignore this email."
     }
+  },
+  "Join": {
+    "title": "Invitation to a shop",
+    "signInFirst": "Sign in to see this invitation.",
+    "sameWay": "Already use this app? Sign in the same way as before.",
+    "errorSignin": "We couldn't sign you in that way. If you already use this app, sign in the same way as before.",
+    "joinShop": "Join {shop} as {role}",
+    "signedInAs": "You're signed in as {name}.",
+    "signedInNoName": "You're signed in. Your account has no name yet.",
+    "join": "Join",
+    "useAnother": "Use another account",
+    "expired": "This link has expired. Ask the shop for a new one.",
+    "used": "This link has already been used. Ask the shop for a new one.",
+    "noLonger": "This link no longer works. Ask the shop for a new one.",
+    "alreadyMember": "You're already in this shop.",
+    "open": "Open",
+    "changed": "The invitation on this page has changed. Check it, then press Join.",
+    "openAgain": "Open the invitation link again from your chat.",
+    "openFailed": "We couldn't open the invitation. Try again.",
+    "tryAgain": "Try again",
+    "turnOnJavaScript": "Turn on JavaScript to open this invitation.",
+    "cannotJoin": "This account can't join a shop."
   }
 }

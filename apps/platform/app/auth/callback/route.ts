@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { safeNextPath } from "@/lib/auth/redirect";
+import { JOIN_PATH } from "@/lib/join";
 import { completeProviderSignIn } from "@mango/db/auth/server";
 
 /** Google and LINE return here with a PKCE code. */
@@ -9,6 +10,10 @@ export async function GET(request: NextRequest) {
 
   const { ok } = await completeProviderSignIn(searchParams);
   if (ok) return NextResponse.redirect(new URL(next, origin));
+
+  // From an invitation: back to it, with one address for every reason.
+  if (next === JOIN_PATH)
+    return NextResponse.redirect(new URL(`${JOIN_PATH}?error=signin`, origin));
 
   const login = new URL("/login", origin);
   login.searchParams.set("error", "signin");
