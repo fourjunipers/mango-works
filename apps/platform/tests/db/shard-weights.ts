@@ -50,7 +50,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/customer-delete-history.test.ts": 20,
   "tests/db/customer-delete-races.test.ts": 64,
   // The delete page: twice its local time of 23 Dec 2026, until a CI run is read.
-  "tests/db/customer-delete-screen.test.ts": 40,
+  "tests/db/customer-delete-screen.test.ts": 28,
   "tests/db/customer-delete.test.ts": 54,
   // Customer merge (20270101002700): twice the local times of 23 Dec 2026 (29 s, 33 s, 26 s), until a CI run is read.
   "tests/db/customer-merge-coupon-races.test.ts": 58,

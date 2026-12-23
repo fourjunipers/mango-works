@@ -80,7 +80,7 @@ let numbers = 0;
 const orderOf = (customer_id: string, status = "archived") => {
   const n = ++numbers;
   return insert("orders", {
-    number: n, code: `${"ABCDEFGH"[n % 8]}${"ABCDEFGH"[(n >> 3) % 8]}GONE`, status, channel: "walk_in", mode: "staff", currency: "THB", customer_id,
+    number: n, code: `${"ABCDEFGH"[n % 8]}${"ABCDEFGH"[(n >> 3) % 8]}LEFT`, status, channel: "walk_in", mode: "staff", currency: "THB", customer_id,
   });
 };
 /** Money on an order that no charge asked for: a credit, or a deposit. */
@@ -266,7 +266,7 @@ test("open orders, then a deposit: said with links and what to do; settled in an
   await withLocalStackDb((c) => c.query("update platform.orders set status = 'canceled', canceled_at = now() where id = $1", [draft]));
   await press(page).click();
   await expect(refusal(page)).toHaveAttribute("data-reason", "deposit_held");
-  await expect(page.locator(`a[href="/${shop.slug}/orders/${back}"]`)).toContainText("฿3,000.00");
+  await expect(page.locator(`a[href="/${shop.slug}/orders/${back}"]`)).toContainText("THB 3,000.00");
   await expect(anyway(page)).toHaveCount(0);
   await fits(page);
   await look(page, "deposit");
@@ -285,7 +285,7 @@ test("money: a second tick for exactly what is shown; changed between, it is sho
   await expect(refusal(page)).toHaveAttribute("data-reason", "money_open");
   await expect(refusal(page).locator("..")).toBeFocused();
   const money = page.getByTestId("delete-money");
-  await expect(money).toContainText("฿500.00 in credit");
+  await expect(money).toContainText("THB 500.00 in credit");
   await expect(anyway(page)).not.toBeChecked();
   // Not ticked: asked again, nothing done.
   await press(page).click();
@@ -297,7 +297,7 @@ test("money: a second tick for exactly what is shown; changed between, it is sho
   await look(page, "money");
   await paid(orderId, 200);
   await press(page).click();
-  await expect(money).toContainText("฿700.00 in credit");
+  await expect(money).toContainText("THB 700.00 in credit");
   await expect(refusal(page)).toContainText("not what was shown before");
   await expect(refusal(page).locator("..")).toBeFocused();
   await expect(anyway(page)).not.toBeChecked();
@@ -426,7 +426,7 @@ test("changed since: Reload shows it, the tick stays; merged meanwhile: the cust
 
   const kept = await customer({ full_name: "Kept Demo" });
   await withLocalStackDb((c) =>
-    c.query("update platform.customers set merged_into_id = $2, phone = null, email = null, do_not_rent = false, do_not_rent_reason = null, do_not_rent_at = null, archived_at = now() where id = $1", [id, kept]),
+    c.query("update platform.customers set merged_into_id = $2, merged_at = now(), phone = null, email = null, do_not_rent = false, do_not_rent_reason = null, do_not_rent_at = null, archived_at = now() where id = $1", [id, kept]),
   );
   await press(page).click();
   await expect(refusal(page)).toHaveAttribute("data-reason", "merged");

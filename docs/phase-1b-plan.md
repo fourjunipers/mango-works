@@ -649,7 +649,7 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
   - The Changes card reads `"erased"` in place of a text and of a list of tags without breaking (`lib/customer-history.ts`); the screens' PR gives it words in English and Thai. The profile of a deleted customer shows no card at all.
 - **A message that waits** has no address of its own, and is about rentals that were out. A deleted customer has none out, so the sender ends it as `expired`. If a return is undone after the delete, the sender reads the customer's email, finds none, and ends it as failed, `no_address`, with no retry. Nothing is sent either way.
 - **Known limits:**
-  - A deposit taken in the same instant can be left on a deleted customer's order. It can still be given back there.
+  - A deposit can be taken on a deleted customer's order at any later time, not only in the same instant: `record_deposit()` never looks at the customer, and an archived order can be unarchived first. It can still be given back there.
   - A return undone in the same instant can leave a bike "out" under a deleted customer.
   - A returned order of a deleted customer can still have a sale item added, or its return undone.
   - A message the sender had claimed already may still go out.

@@ -29,7 +29,7 @@ import { baht, type Fields, mergeInto, person, rowOf, THAILAND } from "./custome
 import { anonClient, createTenant, type Db, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
 import { makeOrder, serverPays } from "./ledger";
 import { outUntil, queueDue } from "./order-jobs";
-import { answer, cancel, minutes, order, returnRental, revertReturn, service, stateOf, vehicle } from "./order-status";
+import { answer, cancel, minutes, order, returnRental, revertReturn, service, stateOf, unarchiveOrder, vehicle } from "./order-status";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
 import { FakeTransport } from "@/lib/outbox/transport";
@@ -206,6 +206,29 @@ describe("what is refused, in this order, with nothing written", () => {
     const got = (await deleteCustomer(a, id)) as unknown as Fields & { orders: { number: number }[] };
     expect([got.reason, got.count]).toEqual(["has_open_orders", 60]);
     expect(got.orders.map((o) => o.number)).toEqual(Array.from({ length: 50 }, (_, i) => 700000001 + i));
+  });
+});
+
+describe("expected_updated_at is a moment, to the microsecond", () => {
+  /** A customer whose updated_at doesn't end in a whole millisecond. */
+  async function exact() {
+    const id = await person(a);
+    while (!/\.\d{3}(?!000)\d{3}\+00:00$/.test((await rowOf(id)).updated_at.replace(/\.(\d+)\+/, (_, f: string) => `.${f.padEnd(6, "0")}+`)))
+      await service.from("customers").update({ notes: `x ${Math.random()}` } as never).eq("id", id);
+    return { id, at: (await rowOf(id)).updated_at };
+  }
+
+  it("the same moment written in another offset is the same copy", async () => {
+    const { id, at } = await exact();
+    const bangkok = sqlValue(`select to_char(timestamptz '${at}' at time zone 'Asia/Bangkok', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '+07:00';`);
+    expect(bangkok).not.toBe(at);
+    expect(await deleteCustomer(a, id, { expected_updated_at: bangkok })).toEqual({ ok: true, id });
+  });
+
+  it("cut to milliseconds, as a JavaScript Date cuts it: stale, nothing written", async () => {
+    const { id, at } = await exact();
+    await refused(a, id, { reason: "stale" }, { expected_updated_at: new Date(at).toISOString() });
+    expect(await deleteCustomer(a, id, { expected_updated_at: at })).toEqual({ ok: true, id });
   });
 });
 
@@ -395,6 +418,17 @@ describe("what goes and what stays", () => {
     expect(historyOf(other)).toBe(others);
   });
 
+  it("a history row that holds a plain phone, written by hand and not by the trigger, is erased too", async () => {
+    const id = await person(a);
+    sqlValue(`insert into platform.audit_events (tenant_id, entity, entity_id, action, actor, before, after)
+      values ('${a.id}', 'customers', '${id}', 'update', '${a.members.owner.id}',
+        '{"phone": "+66 81 77077", "full_name": "By Hand"}', '{"phone": "+66 81 88088", "full_name": "By Hand"}');`);
+    expect(historyOf(id)).toContain("77077");
+    expect((await deleteCustomer(a, id)).ok).toBe(true);
+    expect(historyOf(id)).not.toMatch(/77077|88088/);
+    expect(historyOf(id)).toContain('update {"phone": "erased", "full_name": "By Hand"} {"phone": "erased", "full_name": "By Hand"}');
+  });
+
   it("one update per row: the customer once, each history row once (a second would check every key again, created_by included); the marker is left at 'done'", async () => {
     const [x, y] = [await person(a, details("61", a.members.staff.id)), await person(a, { notes: "y" })];
     expect((await mergeInto(a, y, x)).ok).toBe(true);
@@ -455,6 +489,23 @@ it.each([
   expect(await run(new Date(later.getTime() + 3_600_000))).toMatchObject({ failed: 0, expired: 0, sent: 0, retried: 0 });
   expect(message()).toBe(ended);
   expect(transport.attempts).toBe(0);
+});
+
+it("a pin, a known limit: an archived order of a deleted customer can be unarchived and take a deposit, long after; it can be given back there, and the customer stays deleted", async () => {
+  const id = await person(a, details("7117", a.members.staff.id));
+  const old = await returned(a, id);
+  sqlValue(`update platform.orders set status = 'archived', archived_at = now() where id = '${old.orderId}';`);
+  expect((await deleteCustomer(a, id)).ok).toBe(true);
+  const row = await rowOf(id);
+  const history = historyOf(id);
+  expect(await answer(unarchiveOrder(a.members.manager.db, a, old.orderId))).toMatchObject({ ok: true, state: "returned" });
+  const source = await takeDeposit(a, old.orderId, baht(3000));
+  const held = () =>
+    sqlValue(`select deposit_held from platform_private.customer_order_money('${a.id}', '${id}') where order_id = '${old.orderId}';`);
+  expect(held()).toBe(String(baht(3000)));
+  await giveBackDeposit(a, old.orderId, source, baht(3000));
+  expect(held()).toBe("0");
+  expect([await rowOf(id), historyOf(id)]).toEqual([row, history]);
 });
 
 it("a customer with 2,000 finished orders, each charged and paid, in under 6 seconds", async () => {

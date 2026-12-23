@@ -387,6 +387,81 @@ describe("N7: the delete of the caller's own user, who also added the customer",
   });
 });
 
+describe("N7b: the delete of a user who isn't the caller, but who added the customer and wrote their history", () => {
+  const removed = (id: string) => `delete from ${AUTH_USERS} where id = '${id}'`;
+  const wiped = (id: string) => sqlValue(`select disabled_at is not null from platform.users where id = '${id}';`);
+  const actors = (id: string, user: string) =>
+    Number(sqlValue(`select count(*) from platform.audit_events where entity_id = '${id}' and actor = '${user}';`));
+  /** A member who added the customer, and saved them `saves` times, details and all. */
+  const author = async (saves = 2) => {
+    const user = await createUser("delete-author", { via: "feeder" });
+    users.push(user);
+    const { error } = await service
+      .from("memberships").insert({ tenant_id: shop.id, user_id: user.id, role: "staff" }).select("id");
+    if (error) throw new Error(error.message);
+    const id = await someone({ created_by: user.id });
+    for (const notes of ["Saved 40404", "Again 40404"].slice(0, saves)) {
+      const saved = answered(await runs(user.id, `platform.save_customer('${shop.id}', ${json({ id, notes, phone: `${notes} 1` })})`));
+      expect(saved.ok).toBe(true);
+    }
+    expect(actors(id, user.id)).toBe(saves);
+    return { user: user.id, id };
+  };
+  const whole = async (user: string, id: string, saves = 2) => {
+    expect(wiped(user)).toBe("t");
+    await erased(id);
+    expect(await rowOf(id)).toMatchObject({ created_by: user, anonymised_by: owner });
+    // Who did what stays: the wiped user's row is still there to name.
+    expect(actors(id, user)).toBe(saves);
+    expect(historyOf(id)).toContain("anonymise");
+  };
+
+  // A history row that names the user is reason enough to wipe and not to
+  // remove, so the user's delete never comes to ask for the customer.
+  it("in the middle of the customer's: the user's doesn't wait, and wipes the user; both whole", async () => {
+    const { user, id } = await author();
+    const event = sqlValue(`select max(id) from platform.audit_events where entity_id = '${id}';`);
+    // The customer's delete stands at a history row the user wrote.
+    const row = await holdRow(`select 1 from platform.audit_events where id = ${event} for update;`);
+    const first = await waits(owner, await deleting(id));
+    expect((await runs(null, removed(user))).failed).toBe("");
+    expect(wiped(user)).toBe("t");
+    await row.release();
+    expect(answered(await first.run).ok).toBe(true);
+    await whole(user, id);
+  });
+
+  it("a user who only added the customer, in the middle of the customer's: the user's waits at the customer, then wipes the user; both whole", async () => {
+    const { user, id } = await author(0);
+    const first = await holdAfter(owner, await deleting(id));
+    const other = await waits(null, removed(user));
+    expect(answered(await first.finish()).ok).toBe(true);
+    expect((await other.run).failed).toBe("");
+    await whole(user, id, 0);
+  });
+
+  it("the user's first, wiped but not committed: the customer's doesn't wait for it; both whole", async () => {
+    const { user, id } = await author();
+    const sql = await deleting(id);
+    const first = await holdAfter(null, removed(user));
+    expect(answered(await runs(owner, sql)).ok).toBe(true);
+    expect((await first.finish()).failed).toBe("");
+    await whole(user, id);
+  });
+
+  it("a user who only added the customer, the user's first, waiting at the customer with the user's row in hand: both go through, whole", async () => {
+    const { user, id } = await author(0);
+    const sql = await deleting(id);
+    const row = await holdRow(`select 1 from platform.customers where id = '${id}' for update;`);
+    const first = await waits(null, removed(user));
+    const other = await waits(owner, sql);
+    await row.release();
+    expect((await first.run).failed).toBe("");
+    expect(answered(await other.run).ok).toBe(true);
+    await whole(user, id, 0);
+  });
+});
+
 describe("N8: save_customer() and set_customer_flag()", () => {
   const work: Record<string, (id: string, at?: string) => string> = {
     "save_customer()": (id, at) =>
