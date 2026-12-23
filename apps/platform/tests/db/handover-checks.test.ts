@@ -141,6 +141,39 @@ describe("the order page's lines", () => {
   });
 });
 
+describe("a return undone", () => {
+  it("its check-in is gone from the page, the check-out stays, and the next Return starts from it", async () => {
+    const b = await bikes(shop, 12_000);
+    const o = await reserved(shop, [{ product: b.product, unit: b.units[0] }]);
+    const [rental] = o.rentalIds;
+    await pick(o.orderId, [entry(rental, 12_050, { fuel: 8 })]);
+    expect(
+      await call("return_rental", {
+        p_tenant_id: shop.id,
+        p_order_id: o.orderId,
+        p_rental_id: rental,
+        p_request: { check_in: checkRequest(entry(rental, 12_400, { fuel: 6 }), false) },
+      }),
+    ).toMatchObject({ ok: true });
+    as(shop.members.staff.db);
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toMatchObject([
+      { returned: true, out: { km: 12_050 }, in: { km: 12_400, fuel: 6 } },
+    ]);
+    expect(
+      await call("revert_return", {
+        p_tenant_id: shop.id,
+        p_order_id: o.orderId,
+        p_rental_id: rental,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await readHandoverLines(shop.id, o.orderId, "staff")).toMatchObject([
+      { returned: false, out: { km: 12_050, fuel: 8 }, in: null },
+    ]);
+    const setup = await readHandoverSetup(shop.id, "km", o.orderId, "out", [rental]);
+    expect(setup.vehicles[0].out).toMatchObject({ km: 12_050 });
+  });
+});
+
 describe("after a swap (plan 1.4, 1.6)", () => {
   it("two lines, the first vehicle first; the swap wrote no record, so its two sides read as missing", async () => {
     const a = await bikes(shop, 5_000);

@@ -107,6 +107,16 @@ describe("the pickup dialog's fields", () => {
     ).toBe(false);
   });
 
+  it("the word Fuel names the slider and is no label: a tap on it would click the slider", () => {
+    const html = pickup(checks([bike()]));
+    const slider = html.match(/<input[^>]*data-testid="fuel"[^>]*>/)![0];
+    const id = slider.match(/\sid="([^"]+)"/)?.[1];
+    if (id) expect(html).not.toContain(`for="${id}"`);
+    const named = slider.match(/aria-labelledby="([^"]+)"/)?.[1];
+    expect(named).toBeDefined();
+    expect(html).toMatch(new RegExp(`<span id="${named}"[^>]*>Fuel</span>`));
+  });
+
   it("a level set says it and can be cleared", () => {
     for (const [fuel, words] of [[0, "Empty"], [6, "6/8"], [8, "Full"]] as const) {
       const html = pickup(checks([bike()], edit({ fuel })));
@@ -269,5 +279,7 @@ describe("the order page's Check-out / Check-in block", () => {
     expect(words).toContain("ระยะทางที่ใช้");
     expect(words).toContain("เต็มถัง");
     expect(words).not.toMatch(/Driven|Full|Fuel/);
+    expect(words).toContain("12,000 km");
+    expect(words).not.toContain("กม.");
   });
 });

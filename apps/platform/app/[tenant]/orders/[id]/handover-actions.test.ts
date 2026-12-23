@@ -10,13 +10,14 @@ const state = vi.hoisted(() => ({
   late: vi.fn(),
   setup: vi.fn(),
   unit: "km" as "km" | "mi",
+  role: "staff",
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/session", () => ({
   requireMembership: async () => ({
     membership: {
-      role: "staff",
+      role: state.role,
       tenant: { id: "t1", slug: "bsr", currency: "THB", distanceUnit: state.unit },
     },
   }),
@@ -159,5 +160,18 @@ describe("handoverSetup() (point 6: a retry loads the shop's unit first)", () =>
     state.unit = "mi";
     await handoverSetup(base, "reserved", [RENTAL]);
     expect(state.setup.mock.calls.map((c) => c[1])).toEqual(["km", "mi"]);
+  });
+
+  it("a driver gets the answer of an order that isn't there, and nothing is read", async () => {
+    state.unit = "km";
+    state.role = "driver";
+    state.setup.mockClear();
+    try {
+      for (const stage of ["reserved", "out"] as const)
+        expect(await handoverSetup(base, stage, [RENTAL])).toEqual({ unit: "km", vehicles: [] });
+      expect(state.setup).not.toHaveBeenCalled();
+    } finally {
+      state.role = "staff";
+    }
   });
 });

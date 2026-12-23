@@ -20,6 +20,7 @@ import {
   type HandoverVehicle,
   lowerAsked,
   startChecks,
+  loadsAgain,
   staysOpen,
   totalDriven,
 } from "./handover-checks";
@@ -227,10 +228,15 @@ describe("try_again (point 6; plan 5.1)", () => {
   );
 
   it("keeps the dialog open, as the other answers about the readings do; any other refusal does not", () => {
-    for (const reason of ["try_again", "lower_reading", "check_missing", "check_mismatch"])
+    for (const reason of ["try_again", "lower_reading", "check_missing", "check_mismatch", "no_answer"])
       expect(staysOpen(reason), reason).toBe(true);
-    for (const reason of ["blocked", "not_booked", "before_pickup_time", "no_answer"])
+    for (const reason of ["blocked", "not_booked", "before_pickup_time"])
       expect(staysOpen(reason), reason).toBe(false);
+  });
+
+  it("no answer changes nothing typed, and nothing is loaded again: the vehicle may be out by now", () => {
+    expect(after(typed, refused({ reason: "no_answer" }))).toEqual(typed);
+    expect(loadsAgain("no_answer")).toBe(false);
   });
 
   it("keeps everything typed when the unit is the same", () => {
