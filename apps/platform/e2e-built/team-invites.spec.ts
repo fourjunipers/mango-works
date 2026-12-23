@@ -11,6 +11,7 @@ import {
   test as baseTest,
   type Browser,
   type BrowserContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
@@ -95,6 +96,25 @@ const linksBy = (by: Person, shop: Shop, role: string, how = 1) =>
     return ids;
   });
 
+/** Withdraws a link in the database, behind the page's back. */
+const withdrawBehind = (by: Person, id: string) =>
+  withLocalStackDb(async (c) => {
+    await c.query("begin");
+    await c.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: by.id, role: "authenticated" }),
+    ]);
+    await c.query("set local role authenticated");
+    await c.query("select platform.withdraw_team_invitation(p_invitation_id => $1)", [id]);
+    await c.query("commit");
+  });
+const setRole = (shop: Shop, who: Person, to: string) =>
+  withLocalStackDb((c) =>
+    c.query(
+      "update platform.memberships set role = $3::platform.platform_role where tenant_id = $1 and user_id = $2",
+      [shop.id, who.id, to],
+    ),
+  );
+
 /** How many links the shop has had, and how many of them are withdrawn. */
 const counted = (shop: Shop) =>
   withLocalStackDb(async (c) =>
@@ -140,8 +160,28 @@ async function newLink(page: Page): Promise<string> {
   return box(page).inputValue();
 }
 const waiting = (page: Page) => page.locator("li[data-invitation]");
+const row = (page: Page, name: string) => page.locator("li", { has: page.getByLabel(`Role for ${name}`) });
+const reminder = (page: Page) => page.getByRole("status").filter({ hasText: /still open\. Withdraw/ });
+/** What "Withdraw" says when it worked: there, and empty, from the start. */
+const withdrawnMessage = (page: Page) =>
+  page.getByRole("region", { name: "Waiting to join" }).getByRole("status");
+/** On screen, and not under the bar that stays at the top. */
+async function inSight(part: Locator) {
+  await expect(part).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() =>
+      part.evaluate((el) => {
+        const { left, top, bottom, width } = el.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) =>
+          el.contains(document.elementFromPoint(left + width / 2, y)),
+        );
+      }),
+    )
+    .toBe(true);
+}
 const NOT_ALLOWED = "You can't make that change.";
 const MAYBE = "No answer came back. A link may have been made";
+const KEPT = "What you typed is kept.";
 const isPost = (shop: Shop) => (url: URL) => url.pathname === `/${shop.slug}/team`;
 
 /** Changes one field of the action's form on its way to the server. */
@@ -318,6 +358,95 @@ test("no share list: copy only; copying refused: says how; Close hides the link"
   await expect(page.getByText("The link couldn't be copied. Press and hold it to copy it yourself.")).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
   await expect(box(page)).toHaveCount(0);
+  await expect(create(page)).toBeFocused();
+  await context.close();
+});
+
+test("Send in LINE pressed twice: the second waits for the first, and nothing is copied unasked", async ({ browser, baseURL }) => {
+  const shop = await shopWith([owner, "owner"]);
+  const { context, page } = await pageOf(browser, baseURL!, owner);
+  type Sharing = { shares: number; copies: number; end: ((name: string) => void) | null };
+  await page.addInitScript(() => {
+    const w = window as unknown as Sharing;
+    Object.assign(w, { shares: 0, copies: 0, end: null });
+    const failed = (name: string) => new DOMException("", name);
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      // As a browser does it: one share list at a time.
+      value: () => {
+        w.shares += 1;
+        if (w.end) return Promise.reject(failed("InvalidStateError"));
+        return new Promise((_, reject) => {
+          w.end = (name) => {
+            w.end = null;
+            reject(failed(name));
+          };
+        });
+      },
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => void (w.copies += 1) },
+    });
+  });
+  const done = () =>
+    page.evaluate(() => {
+      const { shares, copies } = window as unknown as Sharing;
+      return { shares, copies };
+    });
+  const end = (name: string) => page.evaluate((n) => (window as unknown as Sharing).end!(n), name);
+  await openTeam(page, shop);
+  await create(page).click();
+  await newLink(page);
+  const send = page.getByRole("button", { name: "Send in LINE" });
+  await send.click();
+  await send.click();
+  expect(await done()).toEqual({ shares: 1, copies: 0 });
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  // Closed without choosing: it can be pressed again.
+  await end("AbortError");
+  await send.click();
+  expect(await done()).toEqual({ shares: 2, copies: 0 });
+  // The device refuses: says how to copy, and copies nothing by itself.
+  await end("NotAllowedError");
+  await expect(page.getByText("Copy the link, then paste it into a LINE chat.")).toBeVisible();
+  expect(await done()).toEqual({ shares: 2, copies: 0 });
+  await context.close();
+});
+
+test("a link used or withdrawn elsewhere: once the list says so, it is no longer shown", async ({ browser, baseURL }) => {
+  const mate = await person(browser, baseURL!, "mate");
+  const shop = await shopWith([owner, "owner"], [mate, "staff"]);
+  const { context, page } = await pageOf(browser, baseURL!, owner);
+  await openTeam(page, shop);
+  // Counts every time the box goes, however short.
+  await page.evaluate(() => {
+    const w = window as unknown as { gone: number };
+    w.gone = 0;
+    new MutationObserver((changes) => {
+      for (const { removedNodes } of changes)
+        for (const node of removedNodes)
+          if (node instanceof Element && node.querySelector('input[aria-label="Invitation link"]')) w.gone += 1;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const gone = () => page.evaluate(() => (window as unknown as { gone: number }).gone);
+  await create(page).click();
+  await newLink(page);
+  await expect(waiting(page)).toHaveCount(1);
+  const saveRole = async (to: string) => {
+    await row(page, "Team mate").getByRole("combobox").selectOption(to);
+    await row(page, "Team mate").getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => roleOf(shop, mate)).toBe(to);
+    await expect(row(page, "Team mate").getByText("Saved")).toBeVisible();
+  };
+  // The list is read again and still has it: it stays.
+  await saveRole("mechanic");
+  await expect(box(page)).toBeVisible();
+  expect(await gone()).toBe(0);
+  await withdrawBehind(owner, (await waiting(page).getAttribute("data-invitation"))!);
+  await saveRole("driver");
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(box(page)).toHaveCount(0);
   await context.close();
 });
 
@@ -399,20 +528,39 @@ test("another shop: no link is made there, none of its links withdrawn or replac
   expect(await counted(mine)).toEqual({ made: 1, withdrawn: 0 });
 });
 
+test("a manager can't put a new link in the place of an owner's link for a manager", async ({ browser, baseURL }) => {
+  const shop = await shopWith([owner, "owner"], [boss, "manager"]);
+  const [target] = await linksBy(owner, shop, "manager");
+  await linksBy(boss, shop, "staff");
+  const { context, page } = await pageOf(browser, baseURL!, boss);
+  await openTeam(page, shop);
+  const changed = await rewrite(page, shop, "replaces", target);
+  await page.getByRole("button", { name: "Make a new link" }).click();
+  await expect(page.getByText(NOT_ALLOWED)).toBeVisible();
+  expect(changed()).toBe(1);
+  await expect(box(page)).toHaveCount(0);
+  await expect(waiting(page)).toHaveCount(2);
+  expect(await counted(shop)).toEqual({ made: 2, withdrawn: 0 });
+  await context.close();
+});
+
 test("no answer came back: a link may have been made, what was typed stays, and the list shows it", async ({ browser, baseURL }) => {
   const shop = await shopWith([owner, "owner"]);
   const { context, page } = await pageOf(browser, baseURL!, owner);
   await openTeam(page, shop);
   const lost = isPost(shop);
-  await page.route(lost, async (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    await route.fetch();
-    await route.abort();
-  });
+  const lose = () =>
+    page.route(lost, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fetch();
+      await route.abort();
+    });
+  await lose();
   await note(page).fill("Nok");
   await role(page).selectOption("driver");
   await create(page).click();
   await expect(page.getByText(MAYBE)).toBeVisible();
+  await expect(page.getByText(KEPT)).toBeVisible();
   await expect(note(page)).toHaveValue("Nok");
   await expect(role(page)).toHaveValue("driver");
   await expect(waiting(page)).toHaveCount(1);
@@ -432,6 +580,43 @@ test("no answer came back: a link may have been made, what was typed stays, and 
   await expect(page.getByText("The link is withdrawn.")).toBeVisible();
   await expect(waiting(page)).toHaveCount(0);
   await expect(box(page)).toHaveCount(0);
+  await context.close();
+});
+
+test("no answer came back, and nothing was typed: it doesn't say that it is kept", async ({ browser, baseURL }) => {
+  const shop = await shopWith([owner, "owner"]);
+  await linksBy(owner, shop, "staff");
+  for (const press of ["Create link", "Make a new link"]) {
+    const { context, page } = await pageOf(browser, baseURL!, owner);
+    await openTeam(page, shop);
+    // Typed in the form, but "Make a new link" does not send it.
+    if (press !== "Create link") await note(page).fill("for later");
+    await page.route(isPost(shop), async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await route.fetch();
+      await route.abort();
+    });
+    await page.getByRole("button", { name: press }).first().click();
+    await expect(page.getByText(MAYBE)).toBeVisible();
+    await expect(page.getByText(KEPT)).toHaveCount(0);
+    await context.close();
+  }
+});
+
+test("Withdraw: the focus goes to its message, which is there from the start", async ({ browser, baseURL }) => {
+  const shop = await shopWith([owner, "owner"]);
+  await linksBy(owner, shop, "staff", 2);
+  const { context, page } = await pageOf(browser, baseURL!, owner);
+  await openTeam(page, shop);
+  await expect(withdrawnMessage(page)).toHaveCount(1);
+  await expect(withdrawnMessage(page)).toHaveText("");
+  for (const left of [1, 0]) {
+    await waiting(page).first().getByRole("button", { name: "Withdraw" }).click();
+    await expect(waiting(page)).toHaveCount(left);
+    await expect(withdrawnMessage(page)).toHaveText("The link is withdrawn.");
+    await expect(withdrawnMessage(page)).toBeFocused();
+    await inSight(withdrawnMessage(page));
+  }
   await context.close();
 });
 
@@ -456,21 +641,105 @@ test("the session ended elsewhere: sign in on the page, nothing made or lost, th
   const shop = await shopWith([who, "owner"]);
   const { context, page } = await pageOf(browser, baseURL!, who);
   await openTeam(page, shop);
-  await withLocalStackDb((c) => c.query(`delete from better_auth.session where "userId" = $1`, [who.id]));
+  const endSession = () =>
+    withLocalStackDb((c) => c.query(`delete from better_auth.session where "userId" = $1`, [who.id]));
+  const signIn = async () => {
+    await page.getByLabel("Email", { exact: true }).fill(who.email);
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  };
+  await endSession();
   await note(page).fill("still here");
   await role(page).selectOption("manager");
   await create(page).click();
   await expect(page.getByText("Please sign in again.")).toBeVisible();
   expect(await counted(shop)).toEqual({ made: 0, withdrawn: 0 });
-  await page.getByLabel("Email", { exact: true }).fill(who.email);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signIn();
   await expect(page.getByText("Please sign in again.")).toHaveCount(0);
+  await expect(create(page)).toBeFocused();
   await expect(note(page)).toHaveValue("still here");
   await expect(role(page)).toHaveValue("manager");
   await create(page).click();
   await newLink(page);
   await expect(waiting(page)).toContainText("still here");
+
+  // The same from the list: back to the button that was pressed.
+  await endSession();
+  await waiting(page).getByRole("button", { name: "Withdraw" }).click();
+  await expect(page.getByText("Please sign in again.")).toBeVisible();
+  await signIn();
+  await expect(page.getByText("Please sign in again.")).toHaveCount(0);
+  await expect(waiting(page).getByRole("button", { name: "Withdraw" })).toBeFocused();
+  expect(await counted(shop)).toEqual({ made: 1, withdrawn: 0 });
+  await context.close();
+});
+
+test("the reminder on a phone: on screen with the focus, once for each person", async ({ browser, baseURL }) => {
+  const names = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `crew${n}`);
+  const crew = await Promise.all(names.map((name) => person(browser, baseURL!, name)));
+  const shop = await shopWith([owner, "owner"], ...crew.map((who): [Person, string] => [who, "driver"]));
+  await linksBy(owner, shop, "staff", 3);
+  const { context, page } = await pageOf(browser, baseURL!, owner);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await openTeam(page, shop);
+  const remove = async (name: string) => {
+    const button = row(page, name).getByRole("button", { name: "Remove" });
+    await button.scrollIntoViewIfNeeded();
+    await expect(page.getByRole("heading", { name: "Team", level: 1 })).not.toBeInViewport();
+    await button.click();
+    await expect(reminder(page)).toContainText(name);
+  };
+  await remove("Team crew8");
+  await expect(reminder(page)).toBeFocused();
+  await inSight(reminder(page));
+  await expect(row(page, "Team crew8")).toHaveCount(0);
+  await expect(reminder(page)).toBeFocused();
+  await inSight(reminder(page));
+
+  // Only the number changes: the focus stays where the person is.
+  await waiting(page).first().getByRole("button", { name: "Withdraw" }).click();
+  await expect(reminder(page)).toContainText("2 invitation links are still open.");
+  await expect(withdrawnMessage(page)).toBeFocused();
+  await inSight(withdrawnMessage(page));
+
+  // A new person, by a lower role this time: again.
+  await setRole(shop, crew[6], "mechanic");
+  await page.reload();
+  await remove("Team crew6");
+  await expect(row(page, "Team crew6")).toHaveCount(0);
+  await row(page, "Team crew7").getByRole("combobox").selectOption("driver");
+  await row(page, "Team crew7").getByRole("button", { name: "Save" }).click();
+  await expect(reminder(page)).toContainText("Team crew7");
+  await expect(reminder(page)).toBeFocused();
+  await inSight(reminder(page));
+  await context.close();
+});
+
+test("an old page: the same role saved again also reminds, as it may be a lower one", async ({ browser, baseURL }) => {
+  const mate = await person(browser, baseURL!, "raised");
+  const shop = await shopWith([owner, "owner"], [mate, "staff"]);
+  await linksBy(owner, shop, "manager");
+  const { context, page } = await pageOf(browser, baseURL!, owner);
+  await openTeam(page, shop);
+  await setRole(shop, mate, "manager");
+  await row(page, "Team raised").getByRole("button", { name: "Save" }).click();
+  await expect(reminder(page)).toContainText("Team raised");
+  expect(await roleOf(shop, mate)).toBe("staff");
+  await context.close();
+});
+
+test("a removal that is refused: no reminder", async ({ browser, baseURL }) => {
+  const mate = await person(browser, baseURL!, "stays");
+  const shop = await shopWith([owner, "owner"], [boss, "manager"], [mate, "staff"]);
+  await linksBy(owner, shop, "staff");
+  const { context, page } = await pageOf(browser, baseURL!, boss);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await openTeam(page, shop);
+  await setRole(shop, mate, "manager");
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText(NOT_ALLOWED)).toBeVisible();
+  await expect(reminder(page)).toHaveCount(0);
+  expect(await roleOf(shop, mate)).toBe("manager");
   await context.close();
 });
 

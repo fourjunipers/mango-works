@@ -125,13 +125,13 @@ describe("Waiting to join", () => {
 });
 
 describe("the reminder", () => {
-  function linksOf(node: ReactNode): string[] | undefined {
+  function linksOf(node: ReactNode): string[] | null | undefined {
     for (const child of Children.toArray(node)) {
       if (!isValidElement<{ children?: ReactNode }>(child)) continue;
       if (child.type === Reminder)
         return (child.props as unknown as ComponentProps<typeof Reminder>).links;
       const inside = linksOf(child.props.children);
-      if (inside) return inside;
+      if (inside !== undefined) return inside;
     }
   }
 
@@ -142,7 +142,12 @@ describe("the reminder", () => {
     expect(linksOf(await page())).toEqual([uuid(2)]);
   });
 
-  const line = (name: string, unnamed: boolean, links: number) =>
+  it("links that couldn't be read are not the same as none", async () => {
+    state.links = null;
+    expect(linksOf(await page())).toBeNull();
+  });
+
+  const line = (name: string, unnamed: boolean, links: number | null) =>
     draw(<ReminderLine person={{ name, unnamed }} count={links} />);
 
   it("one link, more than one, a person with no name", () => {
@@ -153,6 +158,18 @@ describe("the reminder", () => {
     state.locale = "th";
     expect(line("ส้ม", false, 1)).toContain("ยังมีลิงก์คำเชิญที่เปิดอยู่ 1 ลิงก์ โปรดยกเลิกหาก ส้ม อาจมีลิงก์นี้");
     expect(line("x", true, 2)).toContain("ยังมีลิงก์คำเชิญที่เปิดอยู่ 2 ลิงก์ โปรดยกเลิกลิงก์ที่ บุคคลนี้ อาจมีอยู่");
+  });
+
+  it("links that couldn't be read: says so, and names the person, as a refresh forgets them", () => {
+    expect(line("Som", false, null)).toContain(
+      "Invitation links may still be open, but they couldn&#x27;t be read. Refresh the page and look at the open links. Withdraw any that Som may have.",
+    );
+    expect(line("No name yet", true, null)).toContain("Withdraw any that this person may have.");
+    expect(line("Som", false, null)).not.toContain("<a ");
+    state.locale = "th";
+    expect(line("ส้ม", false, null)).toContain("อ่านรายการไม่ได้");
+    expect(line("ส้ม", false, null)).toContain("ส้ม");
+    expect(draw(<ReminderLine person={null} count={null} />)).toBe("");
   });
 
   it("nobody removed, or no link open: nothing", () => {

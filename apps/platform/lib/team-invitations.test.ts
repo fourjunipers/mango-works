@@ -10,13 +10,15 @@ import en from "../messages/en.json";
 import th from "../messages/th.json";
 import { roles } from "./roles";
 import {
-  isLowerRole,
+  isHigherRole,
   joinLink,
   lastDayLabel,
+  linkIsGone,
   makeErrorProblem,
   readList,
   readMade,
   readWithdrawn,
+  type InvitationList,
 } from "./team-invitations";
 import { tokenInAddress } from "./join-address";
 
@@ -136,15 +138,34 @@ describe("the list and withdrawing", () => {
   });
 });
 
-it("a lower role: further down the Team page's order, or off the team", () => {
-  const lower = roles.flatMap((from) =>
-    [...roles, null].filter((to) => isLowerRole(from, to)).map((to) => `${from}>${to}`),
+it("a higher role than the one shown: further up the Team page's order; the same one or off the team is not", () => {
+  const higher = roles.flatMap((from) =>
+    [...roles, null].filter((to) => isHigherRole(from, to)).map((to) => `${from}>${to}`),
   );
-  expect(lower).toEqual([
-    "owner>manager", "owner>staff", "owner>mechanic", "owner>driver", "owner>null",
-    "manager>staff", "manager>mechanic", "manager>driver", "manager>null",
-    "staff>mechanic", "staff>driver", "staff>null",
-    "mechanic>driver", "mechanic>null",
-    "driver>null",
+  expect(higher).toEqual([
+    "manager>owner",
+    "staff>owner", "staff>manager",
+    "mechanic>owner", "mechanic>manager", "mechanic>staff",
+    "driver>owner", "driver>manager", "driver>staff", "driver>mechanic",
   ]);
+});
+
+describe("a new link that is still shown", () => {
+  const list = (...ids: string[]): InvitationList => ({
+    open: ids.map((one) => ({ id: one, role: "staff", note: null, until: "", canWithdraw: true })),
+    used: [],
+  });
+
+  it("goes once a list read after it was made doesn't have it among the open ones", () => {
+    expect(linkIsGone(id, list(), list())).toBe(true);
+    expect(linkIsGone(id, list(randomUUID()), null)).toBe(true);
+    expect(linkIsGone(id, { ...list(), used: [{ id, name: "Som", note: null }] }, list())).toBe(true);
+  });
+
+  it("stays while it is open, while the list is the one from before it, and when the list can't be read", () => {
+    const before = list();
+    expect(linkIsGone(id, list(randomUUID(), id), before)).toBe(false);
+    expect(linkIsGone(id, before, before)).toBe(false);
+    expect(linkIsGone(id, null, before)).toBe(false);
+  });
 });
