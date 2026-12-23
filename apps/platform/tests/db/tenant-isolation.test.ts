@@ -31,6 +31,8 @@ import {
   type TestUser,
 } from "./helpers";
 import { exactlyOne } from "@mango/db/rows";
+import { km, reserved } from "./checkout";
+import { tried } from "./fleet-care";
 
 type Row = Record<string, unknown>;
 type Fixture = TestTenant & {
@@ -49,6 +51,12 @@ type Fixture = TestTenant & {
   taxProfileId: string;
   ruleId: string;
   couponId: string;
+  /** Fleet care 4: two of the shop's built-in tasks and a "last done" job. */
+  oilTaskId: string;
+  brakesTaskId: string;
+  careJobId: string;
+  /** Check-out PR 1: a second vehicle handed over on an order of its own. */
+  checkedOut: { unitId: string; orderId: string; rentalId: string; reservationId: string };
   /** A service, offered with every vehicle (Phase 2, stage 5). */
   serviceId: string;
   /** Orders (Phase 3, stage 2a): a customer, an order, its rental and charge. */
@@ -496,9 +504,75 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
     values (
       '${tenant.id}', '${closeId}', '${expense.expense_id}', '2027-04-01',
       'cash_paid_out', -250, false);`);
+  // Fleet care 4. service_tasks: the eight built-in tasks every shop is born
+  // with. The other three tables are written only by their functions: a
+  // schedule row for the vehicle, and a "last done" entry (a job and its
+  // one task row).
+  const careTasks = ok(
+    await service
+      .from("service_tasks")
+      .select("id, code")
+      .eq("tenant_id", tenant.id)
+      .in("code", ["oil", "brakes"]),
+  )!;
+  const oilTaskId = careTasks.find((t) => t.code === "oil")!.id;
+  const brakesTaskId = careTasks.find((t) => t.code === "brakes")!.id;
+  const scheduled = await service.rpc("save_service_schedule", {
+    p_tenant_id: tenant.id,
+    p_schedule: {
+      unit_id: unit.id,
+      tasks: [{ task_id: oilTaskId, enabled: true, every_km: 3000 }],
+    },
+  });
+  if (scheduled.error) throw new Error(scheduled.error.message);
+  const lastDone = await service.rpc("set_last_done", {
+    p_tenant_id: tenant.id,
+    p_unit_id: unit.id,
+    p_task_id: oilTaskId,
+    p_done_on: "2026-03-01",
+    p_km: 0,
+  });
+  if (lastDone.error) throw new Error(lastDone.error.message);
+  const careJob = lastDone.data as { ok: boolean; job_id: string };
+  if (!careJob.ok) throw new Error(JSON.stringify(careJob));
+  // Check-out PR 1. inspections is written only by the hand-overs: a second
+  // vehicle, reserved for a customer and picked up with a reading.
+  const second = ok(
+    await exactlyOne(
+      service
+        .from("units")
+        .insert({
+          tenant_id: tenant.id,
+          product_id: model.id,
+          location_id: tenant.locationId,
+          plate: "FIXTURE-OUT",
+        })
+        .select("id"),
+    ),
+  )!;
+  const out = await reserved(tenant, [{ product: model.id, unit: second.id }]);
+  const handed = await service.rpc("pick_up", {
+    p_tenant_id: tenant.id,
+    p_order_id: out.orderId,
+    p_request: {
+      checks: [{ rental_id: out.rentalIds[0]!, ...km(10, { fuel: 8 }) }],
+    },
+  });
+  if (handed.error) throw new Error(handed.error.message);
+  if (!(handed.data as { ok: boolean }).ok)
+    throw new Error(JSON.stringify(handed.data));
   // audit_events: written by the triggers on the rows above.
   return {
     ...tenant,
+    oilTaskId,
+    brakesTaskId,
+    careJobId: careJob.job_id,
+    checkedOut: {
+      unitId: second.id,
+      orderId: out.orderId,
+      rentalId: out.rentalIds[0]!,
+      reservationId: out.reservationIds[0]!,
+    },
     modelId: model.id,
     unitId: unit.id,
     renewalId: renewal.id,
@@ -648,6 +722,33 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     bucket: "cash_in",
     amount: 500,
     late: false,
+  }),
+  // Fleet care 4: nobody is granted a write on these four.
+  service_tasks: (t) => ({ tenant_id: t.id, name: "Forged", position: 99 }),
+  service_schedules: (t) => ({
+    tenant_id: t.id,
+    task_id: t.brakesTaskId,
+    product_id: t.modelId,
+    every_km: 1000,
+    starts_at: "2026-01-01T03:00:00Z",
+  }),
+  maintenance_jobs: (t) => ({ tenant_id: t.id, unit_id: t.unitId }),
+  maintenance_job_tasks: (t) => ({
+    tenant_id: t.id,
+    job_id: t.careJobId,
+    unit_id: t.unitId,
+    task_id: t.brakesTaskId,
+  }),
+  // Check-out PR 1: nobody is granted a write here either.
+  inspections: (t) => ({
+    tenant_id: t.id,
+    order_id: t.checkedOut.orderId,
+    rental_id: t.checkedOut.rentalId,
+    reservation_id: t.checkedOut.reservationId,
+    unit_id: t.checkedOut.unitId,
+    kind: "in",
+    via: "return",
+    at: "2026-01-01T03:00:00Z",
   }),
   // The fixture row is the first reading the unit's insert wrote.
   odometer_readings: (t) => ({
@@ -836,6 +937,11 @@ const changes: Record<string, Row> = {
   cash_collections: { amount: 1 },
   cash_close_items: { amount: 1 },
   odometer_readings: { note: "Hijacked" },
+  inspections: { fuel_eighths: 1 },
+  service_tasks: { name: "Hijacked" },
+  service_schedules: { every_km: 1 },
+  maintenance_jobs: { notes: "Hijacked" },
+  maintenance_job_tasks: { note: "Hijacked" },
   stock_movements: { note: "Hijacked" },
   product_listings: { lead_time_hours: 99 },
   reservations: { state: "cancelled" },
@@ -917,9 +1023,12 @@ describe("every tenant table", () => {
       "coupon_redemptions",
       "coupons",
       "customers",
+      "inspections",
       "location_closures",
       "location_hours",
       "locations",
+      "maintenance_job_tasks",
+      "maintenance_jobs",
       "memberships",
       "notification_outbox",
       "odometer_readings",
@@ -941,6 +1050,8 @@ describe("every tenant table", () => {
       "products",
       "rentals",
       "reservations",
+      "service_schedules",
+      "service_tasks",
       "stock_movements",
       "tax_profiles",
       "tenants",
@@ -1221,6 +1332,105 @@ describe("a row can't point at another tenant's parent (service role, so this is
       currency: a.currency,
     });
     await serviceClient().from("units").delete().eq("id", unit!.id);
+  });
+
+  it("fleet care: schedule → task, product and vehicle; job → vehicle; job task → job and task; reading → job (as the database's owner: nobody is granted a write there)", () => {
+    const starts = "'2026-01-01T03:00:00Z'";
+    for (const [statement, key] of [
+      [
+        `insert into platform.service_schedules (tenant_id, task_id, product_id, every_km, starts_at)
+         values ('${a.id}', '${b.oilTaskId}', '${a.modelId}', 1000, ${starts})`,
+        "service_schedules_task_fkey",
+      ],
+      [
+        `insert into platform.service_schedules (tenant_id, task_id, product_id, every_km, starts_at)
+         values ('${a.id}', '${a.brakesTaskId}', '${b.modelId}', 1000, ${starts})`,
+        "service_schedules_product_fkey",
+      ],
+      [
+        `insert into platform.service_schedules (tenant_id, task_id, unit_id, every_km, starts_at)
+         values ('${a.id}', '${a.brakesTaskId}', '${b.unitId}', 1000, ${starts})`,
+        "service_schedules_unit_fkey",
+      ],
+      [
+        `insert into platform.maintenance_jobs (tenant_id, unit_id) values ('${a.id}', '${b.unitId}')`,
+        "maintenance_jobs_unit_fkey",
+      ],
+      [
+        `insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id)
+         values ('${a.id}', '${b.careJobId}', '${a.unitId}', '${a.brakesTaskId}')`,
+        "maintenance_job_tasks_job_fkey",
+      ],
+      [
+        `insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id)
+         values ('${a.id}', '${a.careJobId}', '${a.unitId}', '${b.brakesTaskId}')`,
+        "maintenance_job_tasks_task_fkey",
+      ],
+      [
+        `insert into platform.odometer_readings (tenant_id, unit_id, km, source, at, job_id)
+         values ('${a.id}', '${a.unitId}', 1, 'service', ${starts}, '${b.careJobId}')`,
+        "odometer_readings_job_fkey",
+      ],
+    ] as const) {
+      expect(tried(statement), key).toMatch(
+        new RegExp(`^23503 .*\\[${key}\\]$`),
+      );
+    }
+  });
+
+  it("a hand-over's record → order, rental, reservation, vehicle, reading and the record it corrects (as the database's owner: nobody is granted a write there)", () => {
+    const own = a.checkedOut;
+    const others = b.checkedOut;
+    const ids = {
+      order_id: own.orderId,
+      rental_id: own.rentalId,
+      reservation_id: own.reservationId,
+      unit_id: own.unitId,
+    };
+    const insert = (more: Record<string, string>) => {
+      const all: Record<string, string> = {
+        tenant_id: a.id,
+        ...ids,
+        kind: "in",
+        via: "return",
+        at: "2026-01-01T03:00:00Z",
+        ...more,
+      };
+      return tried(
+        `insert into platform.inspections (${Object.keys(all).join(", ")}) values (${Object.values(
+          all,
+        )
+          .map((v) => `'${v}'`)
+          .join(", ")})`,
+      );
+    };
+    expect(insert({})).toBe("passed");
+    const theirs = JSON.parse(
+      sqlValue(
+        `select json_build_object('id', id, 'reading', reading_id) from platform.inspections where tenant_id = '${b.id}';`,
+      ),
+    ) as { id: string; reading: string };
+    for (const [more, key] of [
+      [{ order_id: others.orderId }, "(order|rental)"],
+      [{ rental_id: others.rentalId }, "rental"],
+      // A rental of the same shop, on another order.
+      [{ rental_id: a.rentalId }, "rental"],
+      [{ reservation_id: others.reservationId }, "reservation"],
+      [{ unit_id: others.unitId }, "unit"],
+      [
+        {
+          reading_id: theirs.reading,
+          odometer_km: "10",
+          odometer_typed: "10",
+          odometer_unit: "km",
+        },
+        "reading",
+      ],
+      [{ corrects_id: theirs.id }, "corrects"],
+    ] as [Record<string, string>, string][])
+      expect(insert(more), JSON.stringify(more)).toMatch(
+        new RegExp(`^23503 .*\\[inspections_${key}_fkey\\]$`),
+      );
   });
 
   it("hours → location and closure → location", async () => {

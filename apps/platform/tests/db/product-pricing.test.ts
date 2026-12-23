@@ -244,8 +244,8 @@ describe("who may do what", () => {
       expect(out, action).toBe(pricingRoles(action).join(","));
     }
     expect(
-      sql(`select platform_private.pricing_roles('nonsense') is null;`).out,
-    ).toBe("t");
+      sql(`select platform_private.pricing_roles('nonsense')::text;`).out,
+    ).toBe("{}");
   });
 
   let product: string;

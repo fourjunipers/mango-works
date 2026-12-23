@@ -8,7 +8,8 @@
 --       Closes TODAY at the location. The only writer of cash_closes and
 --       cash_close_items, but for a reopen's one change of each.
 --   platform.reopen_cash_close(tenant, id, reason)  owner, manager.
---       Today's close only: its movements are uncounted again.
+--       Today's close only, and only while no later live close of the
+--       location exists (not_latest): its movements are uncounted again.
 --
 -- MONEY. What the preview and the close work out, each the same way (the
 -- tests hold the two together: a close goes through only when the six
@@ -23,7 +24,8 @@
 --   * cash_moves() is given a coarse bound, 00:00 UTC three days before the
 --     line's date. A day starts at most 14 hours before 00:00 UTC of its
 --     date, so that is always more than two days before the line; the line
---     itself is tested on the date.
+--     itself is tested on the date. The 14 hours hold for named time zones
+--     only (known limits, below).
 --   * The carried float: the last live close's count less its cash taken
 --     out. Empty when no live close exists.
 --   * Already taken out: cash_removed of the LATEST reopened close since
@@ -39,6 +41,18 @@
 -- 6-second lock timeout (55P03; the caller answers try_again). After it
 -- they write cash rows only and take key shares through foreign keys. The
 -- clock is read once, after that lock. The preview takes no lock.
+--
+-- Known limits:
+--   * An order with no rental belongs to the shop's default location. When
+--     it takes cash and then gets its first rental at another location, its
+--     uncounted cash moves there. If the cash was taken before that
+--     location's start line, no close counts it. Only possible in a shop
+--     with several locations. Example: 500 baht on 5 January, the order's
+--     first rental at location A, and A's first close on 10 January.
+--   * The 14 hours behind the coarse bound are true of named time zones
+--     only (Asia/Bangkok), not of an offset written as a zone (+07:00). A
+--     location's zone is a named one since 20270101001650, which refuses
+--     an offset.
 --
 -- This migration creates three functions and nothing else: it takes no lock
 -- on a table. Written once for Supabase and Neon: no auth.*, no extension.
@@ -518,6 +532,10 @@ comment on function platform.close_cash(uuid, jsonb) is
   'Closes a location''s cash drawer for today: counts every uncounted cash movement from the location''s start line to today, once.';
 
 -- 3. Reopen (MONEY) -----------------------------------------------------------------------------
+--   Answers { ok, reason }: not_allowed, reason_needed, not_found,
+--   already_reopened, not_today, not_latest (a later live close of the
+--   location exists, by when each was made); nothing is written by any of
+--   them.
 create function platform.reopen_cash_close(p_tenant_id uuid, p_close_id uuid, p_reason text)
 returns jsonb
 language plpgsql
@@ -595,7 +613,7 @@ revoke all on function platform.reopen_cash_close(uuid, uuid, text)
 grant execute on function platform.reopen_cash_close(uuid, uuid, text) to authenticated;
 
 comment on function platform.reopen_cash_close(uuid, uuid, text) is
-  'Reopens today''s cash close, once, with a reason: the row is kept and its movements are uncounted again.';
+  'Reopens today''s cash close, once, with a reason: the row is kept and its movements are uncounted again. Refused as not_latest when the location has a later live close.';
 
 -- 4. End check ----------------------------------------------------------------------------------
 do $check$

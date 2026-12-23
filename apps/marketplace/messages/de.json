@@ -17,6 +17,7 @@
     "errorSignin": "Die Anmeldung wurde nicht abgeschlossen. Bitte versuche es erneut.",
     "errorLink": "Dieser Anmeldelink ist ungültig oder abgelaufen. Fordere unten einen neuen an.",
     "errorEmailChange": "Dieser E-Mail-Link kann nicht verwendet werden. Möglicherweise ist er abgelaufen oder wurde verändert, oder er funktioniert nur auf dem Gerät, das bei dem Konto angemeldet ist, für das er bestimmt ist. Öffne ihn dort oder fordere einen neuen Link an.",
+    "errorSignout": "Du bist auf diesem Gerät abgemeldet, aber wir konnten die Abmeldung in unserem System nicht bestätigen. Wenn du glaubst, dass jemand anderes dein Konto benutzt hat, kontaktiere uns.",
     "sent": "Wir haben dir einen Anmeldelink per E-Mail geschickt. Er funktioniert einmal und läuft nach 1 Stunde ab.",
     "email": "E-Mail",
     "send": "Anmeldelink per E-Mail senden",

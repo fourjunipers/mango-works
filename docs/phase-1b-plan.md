@@ -196,6 +196,14 @@ Two differences from the spec's data model, both for the lock order: keys are a 
 - **Key types** are a list per vehicle kind in `apps/platform/lib/vehicle-kinds.ts` (motorbike: ignition, side case left, side case right, top box, lock; car: ignition, spare, remote), plus `other` with a note. Stored as text codes, so a new kind needs no migration.
 - **Who sees key numbers, the IMEI and the SIM** (decision 11): everyone except drivers. The `unit_keys` and `gps_trackers` select policies name owner, manager, staff and mechanic.
 - **Tracker battery and smart-key battery** are ordinary service tasks (`gps_battery`, `smart_key_battery`), as the spec says.
+- **As built (fleet care 4, issue 337, migration `20270101001200`; Mark's answers of 22 Dec 2026).** Four tables: `service_tasks` (eight built-in per shop, seeded for every shop and added with each new one), `service_schedules` (a product's template row or a vehicle's own row for a task; a vehicle's row replaces the template's whole, and `enabled = false` on it means not for this vehicle), `maintenance_jobs` and `maintenance_job_tasks`. Until fleet care 5 the only jobs are "last done" entries (`is_history`), one per vehicle and task, set, replaced or removed by `platform.set_last_done()` (owner, manager, mechanic). **There is no `effective_schedule()` function and no `starts_on` or `starts_km`:** a schedule row keeps `starts_at`, a moment, and the read works out the rest. `platform.service_basis(tenant, units)` answers, for every vehicle in use and every task with an effective schedule, the schedule's values and what it counts from: the newest done job with the task, else the start, which is the vehicle's newest live reading at or before the later of the row's `starts_at` and the day the vehicle was added (never above its reading now; with none, its earliest live reading). The database works out no state: `serviceStatesFromBasis()` in `apps/platform/lib/service-basis.ts` feeds the basis to `serviceState()` in `@mango/core`. A row's `starts_at` moves to now when it is switched back on, when it gains a km limit it had not, or when it gains a time limit it had not; a changed value keeps it. A vehicle's own new row takes its product row's start only when that row is on and has every kind of limit the new row has (km; days or months); otherwise it starts now. A job's day is 1 January 2000 or later: `set_last_done()` refuses any other (`invalid_request`), and so does the check `maintenance_jobs_done_on`. The shop's defaults are `tenants.service_warn_km` (300) and `service_warn_days` (7); a row's own warning, 0 included, wins. `tenants.track_maintenance_costs` is stored and read by nothing yet. Who may do what is `platform_private.care_roles()`, mirrored by `apps/platform/lib/care-permissions.ts`. A reading's `job_id` now has its key. The odometer log refuses delete and truncate; a deleted vehicle's readings, jobs and schedule rows go with it. **Two known limits:** a wrong reading dated before the start and never corrected is the start (capped at the vehicle's reading, so it shows 0 km used); a vehicle moved onto a product counts from that product's row, so it can show overdue on the day of the move. "Last done" cures both. No screen yet.
+- **For fleet care 5 (from the review of fleet care 4).** A job function:
+  - takes the job's row `for no key update` before it adds a task row to it;
+  - takes the vehicle's unit lock before it calls `platform_private.write_odometer()`;
+  - takes the job's downtime block before the job's row;
+  - checks for itself that the unit is a vehicle: the job tables do not.
+
+  `pick_up()` is re-created by check-out PR 1 (`20270101001800`, to take what each vehicle's odometer and fuel gauge showed), so fleet care 5 starts from that body.
 
 ### 2.5 The service block at pickup, and renewals as reminders
 
@@ -345,7 +353,7 @@ This is one pure function in `@mango/core` (`serviceState(schedule, countedFrom,
 - The index carries `unit_id` and `done_on` on the job-task row (copied from the job when it is closed) so the lookup never visits the job.
 - Callers that need one vehicle (the bike card, the reading's on-the-spot answer, `pickup_blockers()`) pass its id: 6 lookups.
 - The Dashboard and the due list call it once per page load for the whole shop; the Fleet list's "next service due" sort uses `fleet_care_summary`, the same read reduced to one row per vehicle.
-- **Accept test, stage 2:** the read for 150 and for 2,000 seeded vehicles, each with 6 tasks and 40 jobs, recorded in PROGRESS. **Fallback if 2,000 vehicles takes over 150 ms:** a `unit_service_state` table holding only "counted from" per vehicle and task (never the state itself), written by `close_job`, `set_last_done` and `void_job`. The date and odometer comparison stays on read.
+- **Accept test, stage 2:** the read for 150 and for 2,000 seeded vehicles, each with 6 tasks and 40 jobs, recorded in PROGRESS. **Fallback if 2,000 vehicles takes over 300 ms** (Mark, 22 Dec 2026)**:** a `unit_service_state` table holding only "counted from" per vehicle and task (never the state itself), written by `close_job`, `set_last_done` and `void_job`. The date and odometer comparison stays on read.
 
 ### 3.3 The hourly job
 
@@ -576,7 +584,43 @@ Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid ou
 - **A past close is shown from `cash_close_items`**, never from `cash_moves(..., false, ...)`, which gives today's answer and not what the close counted.
 - **`close_cash()` alone holds what no table check can:** each figure is the sum of the close's items in that bucket; `business_date` is the date of `at` in the stored zone; the zone's name is a valid one; `cash_removed_before` is no more than the reopened close took out.
 
-## 12. Notes for the cash screens (from cash collected and its check, 22 Dec 2026)
+## 12. Customer profiles: notes for the PRs after PR 1
+
+Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review of 22 Dec 2026. Fleet care does not depend on any of it.
+
+**The customer screens PR**
+
+- `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit, a canceled order with a credit and an order in a second currency. Then bring the limit back to 1,500 ms or lower. CI's own speed varies by about 40% from run to run, so the limit that comes back needs that much room above the figure CI measures. Not `order_balances()`: it reads the whole shop.
+
+**The merge and anonymise PR**
+
+- **The audit keeps what the anonymise blanks.** Earlier audit events keep the name, notes, tags and "Do not rent" reason of an anonymised customer, and the blanking update writes them once more as "before". The scrub runs after that update and covers its event too.
+- **A chain of merges.** `customers_guard` has no way past, so A into B, then B into C, leaves A naming B, a merged row that can't be re-pointed. Either the reads follow the chain to its end, or the merge re-points A under a transaction-local marker the guard accepts.
+- **The flag's reason** (with "Do not rent" itself, its time and who set it) is cleared in the same update that sets `anonymised_at`: the guard refuses a second one.
+- **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Today only the form that names one is stopped, by `save_customer()` and `set_customer_flag()`.
+- **`marketplace_account_id` moves in the emptying update.** It is unique in a shop (`customers_marketplace_account_key`), so the merged row gives it up in the one update that empties it, and only then can the kept row take it; the guard refuses a later update of the merged row.
+- **The target of a merge can't be deleted.** The key on `merged_into_id` (`customers_tenant_id_merged_into_id_fkey`) refuses the delete of a customer another one was merged into.
+
+## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
+
+Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. No page sends them yet. The dialogs follow these:
+
+- **`lower_reading` carries `rental_id`, `unit_id` and `current`**, and nothing is written. `pick_up()` names only the first lower reading (the lowest rental id), so a pickup of several vehicles may ask more than once.
+- **`lower_reading` can also come without those three.** Two rentals of one order can be on the same vehicle and picked up together, with the second reading below the first. The write itself then refuses it and is undone: the answer has only the reason and `line: null`. The dialog must not rely on `rental_id` being there. `confirm_lower` on the second entry lets it through.
+- **`try_again` with a reading has two causes of its own**, and the answer does not say which. The vehicle's row is busy: sending again works. Or the shop's distance unit changed under an open page: sending again never works until the page loads the unit again. So a retry loads the shop's unit first.
+- **Other answers:** `check_mismatch` (an entry for a rental this call does not hand over, or for one that is not a vehicle); `check_missing` (pickup only: `checks` was sent and a vehicle with a unit has no entry); `not_found` (an entry's rental is not on this order). A wrong shape is not an answer: it is raised as `invalid_request` (`22023`).
+- **In `pick_up()`, `blocked` and `before_pickup_time` come before `lower_reading`.**
+- **Never send a key as null, except `fuel`.** Each entry needs a reading (`odometer_km`, `odometer_typed` and `odometer_unit` together) or a `no_reading_reason`, never both. Fuel alone is refused.
+- **Confirming a lower reading on a late return sends the same `returned_at`, `priced_at` and `late_charge` again**, with `confirm_lower` added. The first answer stored no charge. More than 30 minutes after `priced_at` the answer is `stale_price`: price it again.
+- **"Driven" when the shop changed its unit between pickup and return:** one record is in km and one in miles (`odometer_unit`), so "Driven" falls back to km. Every reading has its `odometer_km`.
+- **A record with no reading and no reason reads "No reading".** Every hand-over made without the new keys leaves one.
+
+## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
+
+- **The screens answer 40P01 (deadlock) and 55P03 (the lock's 6 seconds ran out) with "try again"**, as they do the functions' own `try_again`. Nothing was written in either case.
+- **`cash_close_preview()` reads every cash payment of the shop since the location's first close**, so its cost grows with the shop's history. Timed on 22 Dec 2026 on a shop with 50,006 payments, 30,003 of them cash: 42 ms, limit 250 ms (`cash-close-speed.test.ts`). An index on payments by time comes in a later PR.
+
+## 15. Notes for the cash screens (from cash collected and its check, 22 Dec 2026)
 
 Cash collected (`20270101001900`) is the owner taking cash from the drawer between closes. The database is built; these are for cash close 3, the screens. All text in English and Thai together.
 
@@ -593,6 +637,12 @@ Cash collected (`20270101001900`) is the owner taking cash from the drawer betwe
   - the owner or a manager sees **"Taken before the count? Reopen today's close first."**
   - staff can't reopen, so they see **"Taken before the count? Ask the owner or a manager to reopen today's close."**
 - Once that day has passed, a reopen answers `not_today`, and a hint tied to "today is closed" is gone. The advice is then to record it now and explain it in the next close's note. Example: ฿8,000 was taken on Friday and not recorded. Friday is ฿8,000 short; on Saturday, with ฿3,000 in and the ฿8,000 recorded, expected is ฿2,000, counted ฿10,000, ฿8,000 over. The two cancel and the next float is right.
+
+Three rules for the form:
+
+- **It takes a new idempotency key each time it is opened.** An "already recorded" answer (`repeat`) can mean a row that was voided since, so the list is read again after every save.
+- **Two people can type the same ฿8,000.** Before saving, the form lists today's collections that no close has counted yet (amount, who took it, who recorded it, when), from the preview's own `rows`.
+- **Money taken to pay for something is "cash paid out", never a collection as well.** Example: ฿500 for fuel entered as both makes the close ฿500 over.
 
 **Closing:** "Cash collected" is a line of its own between cash paid out and deposits, opening to each time, person and amount. "Cash taken out now" stays with the count, with a hint **not to enter collected cash again**. The database can't see that mistake: with ฿3,000 collected and recorded and ฿12,000 in the drawer, entering the ฿3,000 as taken out too gives a difference of 0, but a next float of ฿9,000, and the next close is ฿3,000 over.
 

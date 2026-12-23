@@ -2,6 +2,7 @@
 
 import { Menu } from "@base-ui/react/menu";
 import { useTranslations } from "next-intl";
+import { usePersonName } from "@/components/person-name";
 import { Ellipsis } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type {
@@ -43,6 +44,7 @@ export function OrderHeader({
   onMoreAction?: (action: MoreActionKey) => void;
 }) {
   const t = useTranslations("OrderPage");
+  const personName = usePersonName();
   const f = useOrderFormat(order.currency, order.timeZone);
   const several =
     order.rentals.filter((r) => r.stage !== "canceled").length > 1;
@@ -122,10 +124,10 @@ export function OrderHeader({
             </span>
           )}
           <span>
-            {order.createdBy
+            {order.createdBy !== null
               ? t("header.madeBy", {
                   when: f.when(order.createdAt),
-                  name: order.createdBy,
+                  name: personName(order.createdBy) ?? "",
                 })
               : t("header.madeOnline", { when: f.when(order.createdAt) })}
           </span>

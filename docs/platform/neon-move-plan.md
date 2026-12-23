@@ -728,7 +728,7 @@ The sort order of the 15 words checked in PR 2f (`1a < Ab < Bob < … < กา�
 - `platform.customers`' `customers_email_check` constraint: `[^@[:space:]]`. An email with U+0085, U+00A0, U+2007 or U+202F inside passes it locally, U+001C to U+001F pass it on Neon and locally; `save_customer()` refuses all 29 before the row is written.
 - `platform_private.norm()`: `\s+`, in the names of products, makes, models and unit labels. **It is inside three unique indexes** (`products_name_idx`, `products_own_make_model_idx`, `units_label_idx`) and the make-and-model match, and each provider takes out a different set of spaces.
 - `platform.order_list()`: `\D` in the phone search. ICU keeps other-script digits (Thai ๐ to ๙) where libc and builtin drop them.
-- `platform.revert_return()` (`^-?\d+$`) and `platform_private.edit_charges()` (`^\d{4}-`): ICU also takes other-script digits, which the cast after each refuses.
+- `platform.revert_return()` (`^-?\d+$`): ICU also takes other-script digits, which the cast after it refuses. `platform_private.edit_charges()` had `^\d{4}-` on a date until security fixes 1 (`20270101001300`): its times now go through `json_time()`, which names its digits, so it is no longer on the list.
 - `platform.platform_open_policies()`: `[\s()]` over policy text (a check on the schema, no data).
 - `public.check_shop_links()`: `[[:cntrl:]]` (the same 64 code points on all three).
 - `lower()` in the unique indexes on location, price-template and tax-profile names and on plates, in `norm()` and a slug maker; `upper()` on order codes and nationality. ICU's full case mapping (`ß` → `SS`, `İ` → `i̇`) and the five newer letters differ.

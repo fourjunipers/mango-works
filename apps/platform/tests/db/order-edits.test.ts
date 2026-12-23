@@ -52,7 +52,9 @@ import {
 } from "./order-status";
 
 let shop: TestTenant;
-const day = (n: number) => minutes(n * 24 * 60);
+// One reading of the clock for the file: an exact number of days stays exact.
+const began = Date.now();
+const day = (n: number) => minutes(n * 24 * 60, began);
 
 beforeAll(async () => {
   shop = await createTenant("order-edits");

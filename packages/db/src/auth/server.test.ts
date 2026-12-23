@@ -37,6 +37,9 @@ vi.mock("@supabase/ssr", () => ({
 
 const { getSessionUser, completeProviderSignIn, completeEmailLink, signOut } =
   await import("./server");
+const server = await import("./server");
+const { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } =
+  await import("@supabase/supabase-js");
 
 const supabaseUser = {
   id: "u1",
@@ -108,6 +111,49 @@ describe("getSessionUser", () => {
     expect([url, key]).toEqual(["http://127.0.0.1:54321", "anon-key"]);
     const getAll = options.cookies.getAll as () => unknown;
     expect(getAll()).toEqual([{ name: "sb-test-auth-token", value: "v" }]);
+  });
+});
+
+describe("requireFreshSession", () => {
+  const answers = (error: unknown) =>
+    auth.getUser.mockResolvedValue({ data: { user: null }, error });
+
+  it("gives the user Supabase Auth names", async () => {
+    auth.getUser.mockResolvedValue({ data: { user: supabaseUser }, error: null });
+    await expect(server.requireFreshSession()).resolves.toEqual({
+      id: "u1",
+      email: "a@b.test",
+    });
+  });
+
+  it.each([
+    ["no session", new AuthSessionMissingError()],
+    ["a refused token", new AuthApiError("bad jwt", 403, "bad_jwt")],
+    ["an ended session", new AuthApiError("expired", 401, "session_expired")],
+    ["no user and no error", null],
+  ])("%s: a fresh session is required", async (_, error) => {
+    answers(error);
+    await expect(server.requireFreshSession()).rejects.toThrow(
+      server.FreshSessionRequired,
+    );
+  });
+
+  it.each([
+    ["can't be reached", new AuthRetryableFetchError("fetch failed", 0)],
+    ["answers 503", new AuthRetryableFetchError("unavailable", 503)],
+    ["answers 500", new AuthRetryableFetchError("error", 500)],
+    ["answers a 5xx of another kind", new AuthApiError("error", 598, undefined)],
+    [
+      "answers 429",
+      new AuthApiError("too many", 429, "over_request_rate_limit"),
+    ],
+  ])("Auth %s: unavailable, never a missing session", async (_, error) => {
+    answers(error);
+    await expect(server.requireFreshSession()).rejects.toMatchObject({
+      name: "SignInUnavailable",
+    });
+    // The other reader of a fresh session is as it was.
+    await expect(server.getFreshSessionUser()).resolves.toBeNull();
   });
 });
 
@@ -239,7 +285,7 @@ describe("completeEmailLink", () => {
 
 describe("signOut", () => {
   it("signs out through Auth", async () => {
-    await signOut();
+    await expect(signOut()).resolves.toEqual({ ok: true });
     expect(auth.signOut).toHaveBeenCalledExactlyOnceWith();
   });
 });

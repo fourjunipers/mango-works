@@ -199,3 +199,76 @@ function supabaseDbContainer(): string {
   if (!project) throw new Error("No project_id in supabase/config.toml");
   return `supabase_db_${project}`;
 }
+
+/** The id of a seeded user, by email. */
+export async function userIdOf(email: string): Promise<string> {
+  const { data, error } = await serviceClient()
+    .from("profiles")
+    .select("id")
+    .eq("email", email);
+  if (error) throw error;
+  if (data.length !== 1) throw new Error(`No one profile with email ${email}`);
+  return data[0].id;
+}
+
+/** The four functions of the hidden vendor area. */
+type VendorCall =
+  | { fn: "create_shop"; args: { p_name: string } }
+  | { fn: "submit_shop"; args: { p_shop_id: string; p_accept_terms: boolean } }
+  | { fn: "create_shop_invite"; args: { p_shop_id: string } }
+  | { fn: "accept_shop_invite"; args: { p_token: string } };
+
+/**
+ * One of the hidden vendor area's functions, run as the database's owner
+ * with `userId`'s claims (security fixes 1: no signed-in user may execute
+ * them while that area is hidden, so the API answers 42501 before the body
+ * runs). The body reads who is calling from the claims, as it does for a
+ * request, so what it does for that user is still tested. On either stack.
+ * `error` is psql's own text.
+ */
+export function vendorCall<T = string>(
+  userId: string,
+  call: VendorCall,
+): Promise<{ data: T | null; error: string | null }> {
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) throw new Error(`Not a uuid: ${userId}`);
+  const args = Object.entries(call.args)
+    .map(([key, value]) =>
+      typeof value === "boolean"
+        ? `${key} => ${value}`
+        : `${key} => '${value.replaceAll("'", "''")}'`,
+    )
+    .join(", ");
+  const claims = JSON.stringify({ sub: userId, role: "authenticated" });
+  return new Promise((resolve) => {
+    const child = spawn("docker", [
+      "exec",
+      "-i",
+      dbContainer(),
+      "psql",
+      "-U",
+      "postgres",
+      "-At",
+      "-v",
+      "ON_ERROR_STOP=1",
+    ]);
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    child.stderr.on("data", (chunk) => (err += chunk));
+    child.on("error", (error) => resolve({ data: null, error: String(error) }));
+    child.on("close", (code) => {
+      if (code !== 0) return resolve({ data: null, error: err || "failed" });
+      // BEGIN, the claims, the answer, COMMIT.
+      const answer = out.trim().split("\n").at(-2) ?? "null";
+      resolve({ data: JSON.parse(answer) as T | null, error: null });
+    });
+    child.stdin.end(
+      [
+        "begin;",
+        `select set_config('request.jwt.claims', '${claims}', true);`,
+        `select to_json(public.${call.fn}(${args}));`,
+        "commit;",
+      ].join("\n"),
+    );
+  });
+}

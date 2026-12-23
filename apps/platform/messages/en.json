@@ -22,13 +22,16 @@
     "sendFailed": "We couldn't send the link. Try again in a minute.",
     "errorSignin": "Sign-in didn't finish. Please try again.",
     "errorLink": "That link has expired or was already used. Ask for a new one.",
-    "errorEmailChange": "That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link."
+    "errorEmailChange": "That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link.",
+    "errorSignout": "You're signed out on this device, but we couldn't confirm it on our side. If you think someone else has used your account, contact us.",
+    "stillSignedIn": "You may still be signed in on this device. Please sign out again."
   },
   "Picker": {
     "title": "Choose a shop",
     "intro": "You work in more than one shop. Which one now?",
     "noShopTitle": "You're not in a shop yet",
     "noShopBody": "You're signed in as {email}, but no shop has added you to its team. Ask the shop owner to add you, then sign in again.",
+    "noShopBodyNoEmail": "You're signed in, but no shop has added you to its team. Ask the shop owner to add you, then sign in again.",
     "signOut": "Sign out",
     "admin": "Platform admin: catalog requests"
   },
@@ -275,12 +278,15 @@
     "role": "Role",
     "actions": "Actions",
     "you": "you",
+    "noName": "No name yet",
     "changeRole": "Role for {name}",
     "remove": "Remove",
     "removeConfirm": "Remove {name} from the team?",
+    "removeConfirmNoName": "Remove this person from the team?",
     "inviteLater": "Inviting new people comes in a later update. Until then, ask Mango Works to add them.",
     "errorLastOwner": "A shop needs at least one owner. Make someone else an owner first.",
     "errorNotAllowed": "You can't make that change.",
+    "errorSignInAgain": "Please sign in again.",
     "errorGeneric": "That didn't work. Please try again."
   },
   "Settings": {
@@ -714,6 +720,7 @@
         "swapDefault": "The choice picked first must be one of those ticked.",
         "leftoverNone": "Keep at least one choice for the difference.",
         "leftoverDefault": "The choice picked first must be one of those ticked.",
+        "signInAgain": "Please sign in again.",
         "ownerOrManager": "Only an owner or a manager can change the order settings.",
         "tryAgain": "Someone else is saving at the same moment. Nothing was saved: try again.",
         "saveFailed": "Could not save. Nothing was changed: try again.",
@@ -1085,7 +1092,8 @@
       "selectAll": "{count, plural, one {Select the # vehicle listed} other {Select all # listed}}",
       "selected": "{count} selected",
       "sortRecent": "Most recently added",
-      "nothingToPrint": "There are no vehicles in the fleet to print stickers for. Sold and retired vehicles get no sticker. Add a vehicle first."
+      "nothingToPrint": "There are no vehicles in the fleet to print stickers for. Sold and retired vehicles get no sticker. Add a vehicle first.",
+      "noAddress": "Stickers can't be printed here: this site's address isn't set."
     },
     "importCsv": "Import CSV",
     "printStickers": "Print stickers",
@@ -2351,6 +2359,8 @@
       "too_many_lines": "Too many lines on one order (200 at most).",
       "customer_needed": "A customer is needed for this.",
       "customer_not_found": "That customer no longer exists.",
+      "customer_merged": "This customer was merged into another customer. Reload and pick the customer again.",
+      "customer_anonymised": "This customer was deleted and can't be used on an order.",
       "coupon_not_valid": "The coupon no longer applies to this order.",
       "coupon_not_valid_dates": "The coupon no longer applies to this order. Take it off with Change coupon, then change the dates.",
       "coupon_used_up": "The coupon's last use went to another booking.",

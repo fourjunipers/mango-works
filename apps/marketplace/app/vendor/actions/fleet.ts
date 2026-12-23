@@ -141,20 +141,40 @@ export type FleetResult =
 const isCount = (n: unknown) =>
   typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 999;
 
+const isFlag = (v: unknown) => typeof v === "boolean";
+
+/** The only fields an inline change may hold, and what each accepts. */
+const FLEET_FIELDS = new Map<string, (value: unknown) => boolean>([
+  ["ready_today_on", isFlag],
+  ["ready_today_count", isCount],
+  ["visible", isFlag],
+] satisfies [keyof FleetPatch, (value: unknown) => boolean][]);
+
+/**
+ * A new object with the known fields, or null: an action is a POST anyone
+ * can send, whatever its type says. One unknown field or one wrong value
+ * refuses the whole change, and so does a change of nothing.
+ */
+function fleetPatch(sent: unknown): FleetPatch | null {
+  if (typeof sent !== "object" || sent === null || Array.isArray(sent))
+    return null;
+  const entries = Object.entries(sent);
+  if (entries.length === 0) return null;
+  if (!entries.every(([key, value]) => FLEET_FIELDS.get(key)?.(value)))
+    return null;
+  return Object.fromEntries(entries);
+}
+
 /** One inline change from the fleet table. Saves immediately. */
 export async function updateFleetRow(
   modelId: string,
-  patch: FleetPatch,
+  sent: FleetPatch,
 ): Promise<FleetResult> {
+  const patch = fleetPatch(sent);
+  if (!patch) return { ok: false, error: "invalid" };
   const own = await ownModel(modelId);
   if (!own) return { ok: false, error: "failed" };
   const { model, supabase } = own;
-
-  if (
-    patch.ready_today_count !== undefined &&
-    !isCount(patch.ready_today_count)
-  )
-    return { ok: false, error: "invalid" };
 
   const next = { ...model, ...patch };
   // Ready today can't exceed the bikes not in repair.

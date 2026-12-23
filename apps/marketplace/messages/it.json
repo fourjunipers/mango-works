@@ -17,6 +17,7 @@
     "errorSignin": "Accesso non completato. Riprova.",
     "errorLink": "Questo link di accesso non è valido o è scaduto. Richiedine uno nuovo qui sotto.",
     "errorEmailChange": "Questo link ricevuto via email non può essere usato. Potrebbe essere scaduto o essere stato modificato, oppure funziona solo sul dispositivo che ha effettuato l'accesso all'account a cui è destinato. Aprilo lì o richiedi un nuovo link.",
+    "errorSignout": "Hai effettuato la disconnessione su questo dispositivo, ma non siamo riusciti a confermarla nel nostro sistema. Se pensi che qualcun altro abbia usato il tuo account, contattaci.",
     "sent": "Controlla la tua email: ti abbiamo inviato un link di accesso. Funziona una sola volta e scade dopo 1 ora.",
     "email": "Email",
     "send": "Inviami un link di accesso",

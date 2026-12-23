@@ -7,6 +7,7 @@ import { SidebarLink, TabLink } from "@/components/shell/nav-link";
 import type { NavItem } from "@/components/shell/nav";
 import { SignOutButton } from "@/components/sign-out-button";
 import { canCash } from "@/lib/cash-permissions";
+import { ownLabel } from "@/lib/own-label";
 import { parseTabBar, tabBarCookie } from "@/lib/preferences";
 import { tabsFor } from "@/lib/roles";
 import { menuAreasFor } from "@/lib/settings-access";
@@ -30,6 +31,7 @@ export default async function TenantLayout({
     [requireMembership(slug), cookies(), getTranslations("Nav")],
   );
   const { tenant, role } = membership;
+  const own = await ownLabel(user, tenant.id);
   const tabBar = parseTabBar(cookieStore.get(tabBarCookie)?.value);
 
   const base = `/${tenant.slug}`;
@@ -116,9 +118,7 @@ export default async function TenantLayout({
           </nav>
           <div className="flex flex-col gap-2">
             <SidebarLink item={me} />
-            <p className="truncate px-3 text-xs text-muted-foreground">
-              {user.email}
-            </p>
+            <p className="truncate px-3 text-xs text-muted-foreground">{own}</p>
             <SignOutButton label={t("signOut")} className="px-3" />
           </div>
         </aside>

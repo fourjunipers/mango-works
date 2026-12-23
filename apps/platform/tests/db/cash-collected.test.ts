@@ -31,7 +31,6 @@ import {
   thb,
   type CloseAnswer,
   type Figures,
-  type Preview,
 } from "./cash-clock";
 import {
   createTenant,
@@ -640,11 +639,15 @@ type Answer = {
 };
 
 /** record_cash_collection() through the API, on the real clock. */
-async function record(db: Db, more: Record<string, unknown> = {}) {
+async function record(
+  db: Db,
+  more: Record<string, unknown> = {},
+  tenant = shop,
+) {
   const { data, error } = await db.rpc("record_cash_collection", {
-    p_tenant_id: shop.id,
+    p_tenant_id: tenant.id,
     p_collection: {
-      location_id: shop.locationId,
+      location_id: tenant.locationId,
       amount: thb(8000),
       idempotency_key: randomUUID(),
       ...more,
@@ -720,15 +723,18 @@ describe("record_cash_collection()", () => {
     expect(await auditOf(made.collection_id)).toEqual([
       { action: "insert", actor: staff.id },
     ]);
-    const { data } = await staff.db.rpc("cash_close_preview", {
-      p_tenant_id: shop.id,
-      p_location_id: shop.locationId,
+    // On a fixed day: with no close yet the preview starts at today, so a row
+    // recorded just before midnight would be gone from it just after.
+    await onFriday(async (day) => {
+      await thursday(day);
+      await day.clock(jan(8, "13:00"));
+      const id = await day.collected(thb(8000), "staff", {
+        collected_by: owner.id,
+      });
+      expect(
+        (await day.preview()).rows.find((r) => r.id === id),
+      ).toMatchObject({ who: staff.id, collected_by: owner.id });
     });
-    expect(
-      (data as unknown as Preview).rows.find(
-        (r) => r.id === made.collection_id,
-      ),
-    ).toMatchObject({ who: staff.id, collected_by: owner.id });
   });
 
   it("collected_by is empty on every row that is no collection", async () => {
@@ -869,6 +875,68 @@ describe("record_cash_collection()", () => {
         `select count(*) from platform.cash_collections where idempotency_key = '${request.idempotency_key}';`,
       ),
     ).toBe("1");
+  });
+});
+
+describe("a request sent again", () => {
+  it("after its collection was voided: the same row, still voided, and it counts for nothing: 2,000 in the drawer", async () => {
+    await onFriday(async (day) => {
+      await thursday(day);
+      await day.clock(jan(8, "13:00"));
+      const request = JSON.stringify({
+        location_id: shop.locationId,
+        amount: thb(8000),
+        idempotency_key: randomUUID(),
+      });
+      const send = async () => {
+        const { answer, raised } = await day.call<Answer>(
+          "staff",
+          `platform.record_cash_collection('${shop.id}', '${request}'::jsonb)`,
+        );
+        expect(raised).toBeNull();
+        return answer!;
+      };
+      const first = await send();
+      expect(first).toMatchObject({ ok: true, repeat: false });
+      expect((await day.preview()).figures.cash_collected).toBe(thb(8000));
+      expect((await day.voidCollection(first.collection_id)).ok).toBe(true);
+      await day.clock(jan(8, "13:05"));
+      expect(await send()).toEqual({ ...first, repeat: true });
+      expect(
+        await day.run(
+          `select string_agg(id || ' ' || (voided_at is not null), ', ')
+           from platform.cash_collections where tenant_id = '${shop.id}'
+             and idempotency_key = '${JSON.parse(request).idempotency_key}';`,
+        ),
+      ).toBe(`${first.collection_id} true`);
+      const shown = await day.preview();
+      expect(shown).toMatchObject({ drawer_now: thb(2000), rows: [] });
+      expect(shown.figures.cash_collected).toBe(0);
+    });
+  });
+
+  it("a key belongs to its shop: the same key in two shops is two rows, one in each, and each shop's resend answers its own", async () => {
+    const key = { idempotency_key: randomUUID() };
+    const ids: string[] = [];
+    for (const tenant of [shop, other]) {
+      const send = () => record(tenant.members.owner.db, key, tenant);
+      const { answer, error } = await send();
+      expect(error).toBeNull();
+      expect(answer).toMatchObject({ ok: true, repeat: false });
+      expect((await send()).answer).toEqual({ ...answer, repeat: true });
+      ids.push(answer!.collection_id);
+    }
+    const { data } = await service
+      .from("cash_collections")
+      .select("id, tenant_id")
+      .eq("idempotency_key", key.idempotency_key);
+    expect(data).toHaveLength(2);
+    expect(data).toEqual(
+      expect.arrayContaining([
+        { id: ids[0], tenant_id: shop.id },
+        { id: ids[1], tenant_id: other.id },
+      ]),
+    );
   });
 });
 

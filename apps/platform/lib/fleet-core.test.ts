@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import en from "../messages/en.json";
+import th from "../messages/th.json";
 import { CsvError, parseCsv, parseCsvRecords } from "./csv";
 import { formatDistance, fromKm, toKm } from "./distance";
 import {
@@ -199,9 +201,13 @@ describe("form rules", () => {
         .safeParse({ ...location, ...extra })
         .error?.issues.map((i) => i.message);
     expect(messages({ phone: "085 055 0247" })).toEqual(["invalidPhone"]);
-    expect(messages({ timezone: "Asia/Atlantis" })).toEqual([
-      "invalidTimezone",
-    ]);
+    for (const timezone of ["Asia/Atlantis", "+07:00", "Etc/GMT-7", ""])
+      expect(messages({ timezone })).toEqual(["invalidTimezone"]);
+    // Said under the field, in plain words, in both languages.
+    expect(en.FormErrors.invalidTimezone).toBe(
+      "Choose a time zone from the list.",
+    );
+    expect(th.FormErrors.invalidTimezone).toBe("เลือกเขตเวลาจากรายการ");
     expect(messages({ maps_url: "javascript:alert(1)" })).toEqual([
       "invalidUrl",
     ]);

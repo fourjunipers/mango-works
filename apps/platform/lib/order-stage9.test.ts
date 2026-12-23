@@ -28,6 +28,7 @@ import {
   refusalWords,
 } from "./order-refusals";
 import * as refusals from "./order-refusals";
+import { refusalOfError } from "./order-calls";
 import type { RentalView } from "./order-view";
 import en from "../messages/en.json";
 import th from "../messages/th.json";
@@ -43,6 +44,28 @@ describe("refusals in words", () => {
     }
     for (const key of ["overlap", "overlapHeld", "unknown"])
       expect(th.OrderActions.refusal).toHaveProperty(key);
+  });
+
+  it("customer profiles: customer_merged and customer_anonymised, raised when an order or a save names a customer who was merged away or deleted, are known and have their English and Thai words", () => {
+    for (const reason of ["customer_merged", "customer_anonymised"]) {
+      expect(isKnownRefusal(reason), reason).toBe(true);
+      expect(refusalWords({ ok: false, reason }, fmt)).toEqual({ key: reason, values: {} });
+      // A raised P0001 passes to the screen only when its message is a known refusal.
+      expect(refusalOfError({ code: "P0001", message: reason })).toEqual({ ok: false, reason });
+    }
+    const words = (messages: typeof en) => messages.OrderActions.refusal as Record<string, string>;
+    expect(words(en).customer_merged).toBe(
+      "This customer was merged into another customer. Reload and pick the customer again.",
+    );
+    expect(words(en).customer_anonymised).toBe(
+      "This customer was deleted and can't be used on an order.",
+    );
+    expect(words(th).customer_merged).toBe(
+      "ลูกค้ารายนี้ถูกรวมเข้ากับลูกค้ารายอื่นแล้ว โปรดโหลดหน้าใหม่แล้วเลือกลูกค้าอีกครั้ง",
+    );
+    expect(words(th).customer_anonymised).toBe(
+      "ลูกค้ารายนี้ถูกลบแล้ว จึงใช้กับคำสั่งซื้อไม่ได้",
+    );
   });
 
   it("issue 133: status_changed, the order priced under another status, is known and has its English and Thai words", () => {
