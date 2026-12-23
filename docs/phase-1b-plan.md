@@ -603,11 +603,25 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 **The merge and anonymise PR**
 
 - **The audit keeps what the anonymise blanks.** Earlier audit events keep the name, notes, tags and "Do not rent" reason of an anonymised customer, and the blanking update writes them once more as "before". The scrub runs after that update and covers its event too.
-- **A chain of merges.** `customers_guard` has no way past, so A into B, then B into C, leaves A naming B, a merged row that can't be re-pointed. Either the reads follow the chain to its end, or the merge re-points A under a transaction-local marker the guard accepts.
+- **A chain of merges.** Settled by the merge (below): nothing is re-pointed. A into B, then B into C, leaves A naming B and B naming C; every order is C's. A page opened with A's address has to follow the names to the end.
 - **The flag's reason** (with "Do not rent" itself, its time and who set it) is cleared in the same update that sets `anonymised_at`: the guard refuses a second one.
-- **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Today only the form that names one is stopped, by `save_customer()` and `set_customer_flag()`.
+- **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Built with the merge (below), as three guards on the tables.
 - **`marketplace_account_id` moves in the emptying update.** It is unique in a shop (`customers_marketplace_account_key`), so the merged row gives it up in the one update that empties it, and only then can the kept row take it; the guard refuses a later update of the merged row.
 - **The target of a merge can't be deleted.** The key on `merged_into_id` (`customers_tenant_id_merged_into_id_fkey`) refuses the delete of a customer another one was merged into.
+
+**Customer profiles PR 4: the merge** (`20270101002700`, the database only; no screen yet)
+
+- **`platform.merge_customers(p_tenant_id, p_request)`**, for owners and managers. The request: `keep_id`, `merge_id`, `keep_updated_at` and `merge_updated_at` (what the page showed of each), and `accept_lost` (true or false; false when left out). It answers `ok` with the kept customer's `id`, `orders_moved` and `updated_at`, or `ok: false` with a `reason` and nothing written: `same_customer`, `not_found`, `merged` (with `merged_into`), `anonymised`, `stale` (these four carry `customer_id`: which of the two), `try_again`, `two_accounts`, `notes_too_long`, `reason_too_long`, `too_many_tags`, or `details_lost` with `fields`. There is no undo.
+- **For the screens:**
+  - `details_lost` names the fields that both customers have and that differ (of `full_name`, `phone`, `email`, `line_id`, `nationality`, `language`, `local_address`), never what they hold. The page shows both values from its own copy, with one tick for all of them, and sends the request again with `accept_lost: true`. Notes, tags and "Do not rent" are never lost.
+  - **`two_accounts` is final.** Both customers have a Moto Mangos account of their own, and no screen unlinks one. Say that these two can't be merged, never "try again".
+  - `55P03`, `57014` and `40P01` are answered with "try again", as `try_again` is. Nothing was written.
+  - A once-each coupon that both had used has two uses after the merge. Nothing is taken back.
+- **The guards' reasons.** A merged or deleted customer is refused on a new order, a moved one, a hold, a booking, a new rental and a new coupon use: `customer_merged` and `customer_anonymised`, and `try_again` when a merge landed in between, all raised with `P0001`. The platform app reads these three already (`apps/platform/lib/order-refusals.ts`). **`bookOnline()` does not: it would throw them as plain errors. No app code calls it yet. They must be mapped there before Moto Mangos books online for real.**
+- **Known limits:**
+  - A Reserve in the same instant as a merge can keep a returning-customer discount worked out from the count before the merge.
+  - An email queued in the same instant as a merge can still name the emptied customer. It has no address, so it fails; the next one goes to the kept customer.
+  - A merge, a save of the kept customer and the delete of the user who saves it, all at once, can end in a deadlock that Postgres breaks. Nothing is lost.
 
 ## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
 
