@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
+import { typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import {
@@ -402,6 +403,7 @@ test.describe("on a desktop", () => {
     await page.getByTestId("main-action").click();
     const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
     if (await deposit.isVisible()) await deposit.uncheck();
+    await typeReadings(page.getByRole("dialog"));
     await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
     await expect(status(page)).toHaveText("Picked up");
 

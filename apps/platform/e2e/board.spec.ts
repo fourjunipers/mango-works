@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
+import { typeReadings } from "./handover";
 import { demo } from "./helpers";
 import {
   addProduct,
@@ -120,6 +121,7 @@ async function pickUp(page: Page) {
     .getByRole("dialog")
     .getByRole("checkbox", { name: /Take the deposit now/ });
   if (await deposit.isVisible()) await deposit.uncheck();
+  await typeReadings(page.getByRole("dialog"));
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Pick up" })
