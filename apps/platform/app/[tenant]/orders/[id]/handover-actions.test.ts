@@ -1,0 +1,163 @@
+/**
+ * Check-out PR 2: what the pickup and Return actions send for the readings.
+ * The session and the database are stand-ins; the request itself is checked
+ * against the database in tests/db/handover-checks.test.ts.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  call: vi.fn(),
+  late: vi.fn(),
+  setup: vi.fn(),
+  unit: "km" as "km" | "mi",
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/session", () => ({
+  requireMembership: async () => ({
+    membership: {
+      role: "staff",
+      tenant: { id: "t1", slug: "bsr", currency: "THB", distanceUnit: state.unit },
+    },
+  }),
+}));
+vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/order-data", () => ({}));
+vi.mock("@/lib/new-order-data", () => ({}));
+vi.mock("@/lib/handover-checks-data", () => ({ readHandoverSetup: state.setup }));
+vi.mock("@/lib/order-calls", async (original) => ({
+  ...(await original<typeof import("@/lib/order-calls")>()),
+  orderCall: state.call,
+}));
+vi.mock("@/lib/order-changes", async (original) => ({
+  ...(await original<typeof import("@/lib/order-changes")>()),
+  changeContext: async () => ({
+    tenantId: "t1",
+    orderId: ORDER,
+    read: { order: { status: "booked" } },
+    rentals: [],
+    reservations: [],
+    now: new Date(),
+  }),
+  lateChargeFor: state.late,
+}));
+
+const ORDER = "00000000-0000-4000-8000-0000000000a1";
+const RENTAL = "00000000-0000-4000-8000-0000000000b1";
+const base = { slug: "bsr", orderId: ORDER };
+const { pickUp } = await import("./actions");
+const { returnRental } = await import("./change-actions");
+const { handoverSetup } = await import("./handover-actions");
+
+const reading = {
+  rentalId: RENTAL,
+  odometer: 12_100,
+  unit: "km" as const,
+  fuel: null,
+  confirmLower: false,
+  reason: null,
+};
+const IN_KM = { odometer_km: 12_100, odometer_typed: 12_100, odometer_unit: "km" };
+
+beforeEach(() => {
+  state.unit = "km";
+  state.call.mockReset().mockResolvedValue({ ok: true });
+  state.setup.mockReset().mockResolvedValue({ unit: "km", vehicles: [] });
+  state.late.mockReset().mockResolvedValue({
+    ok: true,
+    preview: { late: true, lateFrom: "2026-12-06T02:30:00.000Z", amount: 30_000 },
+    charge: { kind: "late_return", total: "30000" },
+    waive: null,
+  });
+});
+
+describe("pickUp()", () => {
+  const request = () => state.call.mock.lastCall?.[2].p_request;
+
+  it("sends one entry per vehicle under 'checks'", async () => {
+    expect(await pickUp(base, [RENTAL], [reading])).toEqual({ ok: true });
+    expect(request()).toEqual({
+      rental_ids: [RENTAL],
+      checks: [{ rental_id: RENTAL, ...IN_KM }],
+    });
+    await pickUp(base, null, [{ ...reading, confirmLower: true }]);
+    expect(request()).toEqual({ checks: [{ rental_id: RENTAL, ...IN_KM, confirm_lower: true }] });
+  });
+
+  it("with no vehicle to read sends no key at all, as before", async () => {
+    await pickUp(base, null, null);
+    expect(request()).toBeNull();
+    await pickUp(base, [RENTAL], null);
+    expect(request()).toEqual({ rental_ids: [RENTAL] });
+  });
+
+  it("a wrong shape is refused and nothing is sent", async () => {
+    for (const bad of [[], [{ ...reading, fuel: 9 }], "x"])
+      expect(await pickUp(base, null, bad as never)).toMatchObject({
+        ok: false,
+        refusal: { reason: "invalid_request" },
+      });
+    expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+describe("returnRental() with a check-in (point 5)", () => {
+  const shown = { pricedAs: "booked", late: true, amount: 30_000, freeBooking: false } as const;
+  const back = (P: string, check: unknown, figures: object = shown) =>
+    returnRental("bsr", ORDER, RENTAL, "now", null, null, null, P, figures as never, check as never);
+  const requests = () => state.call.mock.calls.map((c) => c[2].p_request);
+
+  it("confirmed as lower, it sends the same returned_at, priced_at and late_charge again", async () => {
+    const P = new Date(Date.now() - 60_000).toISOString();
+    const lower = { ok: false, reason: "lower_reading", rental_id: RENTAL, unit_id: "u", current: 13_000 };
+    state.call.mockResolvedValueOnce(lower);
+    expect(await back(P, reading)).toEqual({ ok: false, refusal: lower });
+    expect(await back(P, { ...reading, confirmLower: true })).toEqual({ ok: true });
+    const [first, second] = requests();
+    expect(first).toEqual({
+      returned_at: P,
+      priced_at: P,
+      late_charge: { kind: "late_return", total: "30000" },
+      check_in: IN_KM,
+    });
+    expect(second).toEqual({ ...first, check_in: { ...IN_KM, confirm_lower: true } });
+  });
+
+  it("more than 30 minutes after it was priced: stale_price, nothing sent, the yes to the reading does not carry the old figure through", async () => {
+    const P = new Date(Date.now() - 31 * 60_000).toISOString();
+    expect(await back(P, { ...reading, confirmLower: true })).toMatchObject({
+      ok: false,
+      refusal: { reason: "stale_price" },
+    });
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the late charge is another figure now: total_changed, nothing sent", async () => {
+    const P = new Date(Date.now() - 60_000).toISOString();
+    expect(
+      await back(P, { ...reading, confirmLower: true }, { ...shown, amount: 20_000 }),
+    ).toMatchObject({ ok: false, refusal: { reason: "total_changed" } });
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("no vehicle to read: no check_in key; a wrong shape is refused", async () => {
+    const P = new Date(Date.now() - 60_000).toISOString();
+    await back(P, null);
+    expect(requests()[0]).not.toHaveProperty("check_in");
+    state.call.mockClear();
+    expect(await back(P, { ...reading, odometer: "12" })).toMatchObject({
+      ok: false,
+      refusal: { reason: "invalid_request" },
+    });
+    expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+describe("handoverSetup() (point 6: a retry loads the shop's unit first)", () => {
+  it("reads the unit from the shop at every call", async () => {
+    await handoverSetup(base, "reserved", [RENTAL]);
+    state.unit = "mi";
+    await handoverSetup(base, "reserved", [RENTAL]);
+    expect(state.setup.mock.calls.map((c) => c[1])).toEqual(["km", "mi"]);
+  });
+});
