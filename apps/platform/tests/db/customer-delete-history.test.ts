@@ -181,7 +181,7 @@ describe("the guard itself", () => {
       sqlValue(`select p.prosecdef || ' ' || array_to_string(p.proconfig, ',') || ' ' ||
           has_function_privilege('anon', p.oid, 'execute') || ' ' || has_function_privilege('authenticated', p.oid, 'execute')
         from pg_proc p where p.oid = 'platform_private.audit_events_keep()'::regprocedure;
-        select tgname || ' ' || tgtype || ' ' || tgenabled from pg_trigger
+        select tgname || ' ' || tgtype::text || ' ' || tgenabled::text from pg_trigger
         where tgfoid = 'platform_private.audit_events_keep()'::regprocedure order by 1;`).split("\n"),
     ).toEqual(['false search_path="" false false', "audit_events_keep_all 34 O", "audit_events_keep_rows 27 O"]);
   });

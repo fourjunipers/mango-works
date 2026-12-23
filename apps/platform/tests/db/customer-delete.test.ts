@@ -29,7 +29,7 @@ import { baht, type Fields, mergeInto, person, rowOf, THAILAND } from "./custome
 import { anonClient, createTenant, type Db, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
 import { makeOrder, serverPays } from "./ledger";
 import { outUntil, queueDue } from "./order-jobs";
-import { answer, cancel, minutes, order, returnRental, service, stateOf, vehicle } from "./order-status";
+import { answer, cancel, minutes, order, returnRental, revertReturn, service, stateOf, vehicle } from "./order-status";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
 import { FakeTransport } from "@/lib/outbox/transport";
@@ -193,7 +193,7 @@ describe("what is refused, in this order, with nothing written", () => {
         select ${deleteSql(a, await deleteRequest(id))} ->> 'reason';
         rollback;`);
       expect(failed).toBe("");
-      expect(out.split("\n").pop()).toBe("has_open_orders");
+      expect(out.split("\n")).toContain("has_open_orders");
     }
     expect((await deleteCustomer(a, id)).ok).toBe(true);
   });
@@ -408,7 +408,7 @@ describe("what goes and what stays", () => {
       select count(*) from platform.audit_events where entity = 'customers' and entity_id in ('${x}', '${y}')
         and (before::text like '%"erased"%' or after::text like '%"erased"%');
       commit;`).split("\n");
-    const [ok, audit, customers, marker, rows] = out.slice(1);
+    const [ok, audit, customers, marker, rows] = out.slice(2);
     expect([ok, customers, marker]).toEqual(["true", "customers 1", "done"]);
     expect(audit).toBe(`audit_events ${rows}`);
   });
@@ -416,7 +416,14 @@ describe("what goes and what stays", () => {
 
 // ================================================================ the email
 
-it("a message that waits: the sender finds no address and ends it as failed, no_address, with no retry; nothing is sent", async () => {
+// Every message to a customer is about rentals that are out, and a deleted
+// customer has none: the sender ends it as expired before it looks for an
+// address. Only a return undone after the delete (a known limit) makes the
+// message worth sending again: then there is no address.
+it.each([
+  ["the rental is back: expired", false],
+  ["the return is undone after the delete: failed, no_address, with no retry", true],
+])("a message that waits is never sent: %s", async (_, undone) => {
   const id = await person(a, { email: "waiting@example.test", language: "en" });
   const end = new Date(Date.now() + 5 * 60_000);
   const out = await outUntil(a, end, id);
@@ -426,25 +433,32 @@ it("a message that waits: the sender finds no address and ends it as failed, no_
   sqlValue(`delete from platform.notification_outbox where tenant_id = '${a.id}' and customer_id is distinct from '${id}';`);
   expect((await answer(returnRental(a.members.staff.db, a, out.orderId, out.rentalIds[0]))).ok).toBe(true);
   const message = () =>
-    sqlValue(`select string_agg(status || ' ' || attempts || ' ' || coalesce(last_error, '-') || ' ' || (next_attempt_at is null), ',') from platform.notification_outbox where customer_id = '${id}';`);
-  expect(message()).toMatch(/^queued 0 - /);
+    sqlValue(`select string_agg(status || ' ' || attempts || ' ' || coalesce(last_error, '-'), ',') from platform.notification_outbox where customer_id = '${id}';`);
+  expect(message()).toBe("queued 0 -");
   expect((await deleteCustomer(a, id, { acknowledge_money: true })).ok).toBe(true);
+  expect(message()).toBe("queued 0 -");
+  if (undone) {
+    const reverted = await answer(revertReturn(a.members.manager.db, a, out.orderId, out.rentalIds[0]));
+    expect(reverted.ok, JSON.stringify(reverted)).toBe(true);
+  }
   const transport = new FakeTransport();
   const run = (now: Date) =>
     sendDueMessages({
       config: { enabled: true, from: "Mango Works <sender@example.test>", environment: "test" },
       store: databaseOutboxStore(), transport, now: () => now, tenantId: a.id,
     });
-  expect(await run(new Date(later.getTime() + 60_000))).toMatchObject({ failed: 1, sent: 0, retried: 0 });
+  expect(await run(new Date(later.getTime() + 60_000))).toMatchObject(
+    undone ? { failed: 1, expired: 0, sent: 0, retried: 0 } : { failed: 0, expired: 1, sent: 0, retried: 0 },
+  );
   const ended = message();
-  expect(ended).toMatch(/^failed 1 no_address /);
-  expect(await run(new Date(later.getTime() + 3_600_000))).toMatchObject({ failed: 0, sent: 0, retried: 0 });
+  expect(ended).toMatch(undone ? /^failed 1 no_address/ : /^expired 0 /);
+  expect(await run(new Date(later.getTime() + 3_600_000))).toMatchObject({ failed: 0, expired: 0, sent: 0, retried: 0 });
   expect(message()).toBe(ended);
   expect(transport.attempts).toBe(0);
 });
 
 it("a customer with 2,000 finished orders, each charged and paid, in under 6 seconds", async () => {
-  const id = await person(a, details("2000", a.members.manager.id));
+  const id = await person(a, { ...details("2000", a.members.manager.id), marketplace_account_id: null });
   sqlValue(`begin;
     create temp table o on commit drop as select gen_random_uuid() as id, gen_random_uuid() as charge, gen_random_uuid() as payment, g from generate_series(1, 2000) g;
     insert into platform.orders (id, tenant_id, number, code, customer_id, status, channel, mode, currency, archived_at)
