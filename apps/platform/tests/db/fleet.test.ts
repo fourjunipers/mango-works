@@ -1690,7 +1690,11 @@ describe("renewal notifications are queued, once each, for a sender that doesn't
     await run();
     const first = await outbox();
     expect(first.map((m) => [m.kind, m.dedupe_key, m.status])).toEqual([
-      ["renewal_reminder", `renewal:${insurance}:30`, "queued"],
+      [
+        "renewal_reminder",
+        `renewal:${insurance}:compulsory_insurance:2026-12-11:30`,
+        "queued",
+      ],
     ]);
     expect(first[0].payload).toMatchObject({
       renewal_kind: "compulsory_insurance",
@@ -1704,8 +1708,8 @@ describe("renewal notifications are queued, once each, for a sender that doesn't
     // 14 days before: the next reminder.
     expect(await added("2026-11-27T12:00:00Z")).toBe(1);
     expect((await outbox()).map((m) => m.dedupe_key)).toEqual([
-      `renewal:${insurance}:30`,
-      `renewal:${insurance}:14`,
+      `renewal:${insurance}:compulsory_insurance:2026-12-11:30`,
+      `renewal:${insurance}:compulsory_insurance:2026-12-11:14`,
     ]);
   });
 
@@ -1721,7 +1725,7 @@ describe("renewal notifications are queued, once each, for a sender that doesn't
     expect(await added("2026-11-26T16:00:00Z")).toBe(0); // 23:00 in Bangkok, still the 26th
     expect(await added("2026-11-26T18:00:00Z")).toBe(1); // 01:00 on the 27th
     expect((await outbox()).map((m) => m.dedupe_key)).toContain(
-      `renewal:${id}:14`,
+      `renewal:${id}:road_tax:2026-12-11:14`,
     );
   });
 
@@ -1745,7 +1749,7 @@ describe("renewal notifications are queued, once each, for a sender that doesn't
       (m) => m.kind === "renewal_expired",
     );
     expect(expired.map((m) => m.dedupe_key)).toEqual([
-      `renewal:${lapsedId}:expired`,
+      `renewal:${lapsedId}:road_tax:2026-11-08:expired`,
     ]);
   });
 
