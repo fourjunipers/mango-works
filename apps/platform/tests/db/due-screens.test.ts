@@ -27,6 +27,7 @@ import {
   createUser,
   deleteTenant,
   deleteUser,
+  orderWithRental,
   sqlValue,
   type TestTenant,
   type TestUser,
@@ -34,6 +35,7 @@ import {
 import {
   addGear,
   addModel,
+  asOwner,
   BANGKOK_SHOP,
   builtInTasks,
   dayAt,
@@ -107,6 +109,7 @@ let shop: TestTenant;
 let other: TestTenant;
 let stranger: TestUser;
 let tasks: Record<TaskCode, string>;
+let model: string;
 let theirs: string;
 let helmet: string;
 const units = {} as Record<
@@ -177,7 +180,8 @@ beforeAll(async () => {
     createUser("due-screens-stranger"),
   ]);
   tasks = await builtInTasks(shop);
-  const [model, bare] = [await addModel(shop), await addModel(shop)];
+  model = await addModel(shop);
+  const bare = await addModel(shop);
   const every = {
     enabled: true,
     every_km: null,
@@ -405,6 +409,64 @@ describe("the bike card", () => {
     as("owner");
     for (const id of [theirs, helmet, NO_SUCH, "x"])
       expect(await digestOf(open(id)), id).toBe(NOT_FOUND);
+  });
+});
+
+describe("a vehicle that is out on a rental", () => {
+  it("is marked on the list, and its card says until when, or since when it is late", async () => {
+    const plate = `OUT-${shop.slug.slice(-8)}`.toUpperCase();
+    const id = await bike(shop, model, 13_000, { plate });
+    ownerLastDone(shop.id, id, tasks.oil, dayAt("Asia/Bangkok"), 9_000);
+    const rent = async (starts: string, ends: string) => {
+      const { orderId, rentalId } = await orderWithRental(shop.id, {
+        product_id: model,
+        location_id: shop.locationId,
+        starts_at: starts,
+        ends_at: ends,
+      });
+      const period = `tstzrange('${starts}', '${ends}', '[)')`;
+      asOwner(`
+        begin;
+        set local session_replication_role = replica;
+        delete from platform.unit_blocks where unit_id = '${id}';
+        with r as (
+          insert into platform.reservations (
+            tenant_id, booking_id, rental_id, product_id, product_type, location_id,
+            starts_at, ends_at, block_period, quantity, channel, mode, state)
+          values (
+            '${shop.id}', '${orderId}', '${rentalId}', '${model}', 'vehicle',
+            '${shop.locationId}', '${starts}', '${ends}', ${period}, 1, 'walk_in', 'staff', 'out')
+          returning id)
+        insert into platform.unit_blocks (tenant_id, unit_id, kind, period, reservation_id)
+        select '${shop.id}', '${id}', 'allocation', ${period}, r.id from r;
+        commit;`);
+    };
+    const said = async () => {
+      const line = lines(await html(DuePage)).find((x) => x.includes(plate))!;
+      expect(line).toContain("Oil change: overdue by 1,000 km");
+      expect(line).toContain(en.FleetDue.out);
+      return text(await html(BikeCardPage, { id }));
+    };
+    as("mechanic");
+    try {
+      await rent("2026-01-05T03:00:00Z", "2099-02-03T03:00:00Z");
+      expect(await said()).toMatch(/Out on a rental until Feb 3, 2099, 10:00/);
+      await rent("2026-01-05T03:00:00Z", "2026-01-07T03:00:00Z");
+      expect(await said()).toMatch(
+        /Out on a rental\. It was due back Jan 7, 2026, 10:00/,
+      );
+    } finally {
+      // The other tests count this shop's vehicles and what is on its board.
+      asOwner(`
+        begin;
+        set local session_replication_role = replica;
+        delete from platform.unit_blocks where unit_id = '${id}';
+        delete from platform.reservations where tenant_id = '${shop.id}';
+        delete from platform.rentals where tenant_id = '${shop.id}';
+        delete from platform.orders where tenant_id = '${shop.id}';
+        commit;
+        delete from platform.units where id = '${id}';`);
+    }
   });
 });
 

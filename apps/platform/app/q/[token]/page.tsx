@@ -7,8 +7,9 @@ import { atMostOne } from "@mango/db/rows";
 /**
  * Where a bike's QR sticker points. Signed-out people sign in first and come
  * back here (proxy.ts). RLS decides the rest: a member of the bike's shop is
- * sent to the bike (a mechanic to its card, lib/unit-path.ts); anyone else gets "not found", the same as for a made-up
- * code, so a sticker reveals nothing to someone outside the shop.
+ * sent to the bike (a mechanic to its card, lib/unit-path.ts); anyone else
+ * gets "not found", the same as for a made-up code, so a sticker reveals
+ * nothing to someone outside the shop.
  */
 export default async function StickerPage({ params }: PageProps<"/q/[token]">) {
   const { token } = await params;
