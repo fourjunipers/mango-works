@@ -5,6 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Search, X } from "lucide-react";
+import { addCustomerDetails } from "@/app/[tenant]/customers/actions";
+import { ExistingCustomers } from "@/components/customer/duplicates";
+import { CustomerRefusalMessage } from "@/components/customer/refusal";
+import { useExisting } from "@/components/customer/use-existing";
+import { FocusedAlert } from "@/components/focused-alert";
 import { inputClass } from "@/components/form";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import { NewOrderCouponCard } from "./coupon-card";
@@ -22,6 +27,7 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
+import type { CustomerRefusal, CustomerValues, ExistingCustomer } from "@/lib/customers";
 import { searchKeys } from "@/lib/list-keys";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
@@ -161,6 +167,16 @@ export function NewOrderForm({
   const current = price?.key === key;
   const shownPrice = lines.length > 0 && price ? price.answer : null;
   const prices: PricedDraft | null = shownPrice?.ok ? shownPrice.priced : null;
+  // The customer picked was merged into another since the page was opened:
+  // said with a button that takes the other, and the draft is priced again.
+  const merged: CustomerHit | null =
+    (current && shownPrice && !shownPrice.ok ? shownPrice.mergedInto : null) ??
+    (failed?.refusal.mergedInto as CustomerHit | undefined) ??
+    null;
+  const pickCustomer = (next: CustomerHit | null) => {
+    setFailed(null);
+    setCustomer(next);
+  };
   const saveable = lines.length > 0 && shownForSave(price, key) !== null;
   const priceAgain = lines.length > 0 && showsPriceAgain(price, key);
 
@@ -276,7 +292,21 @@ export function NewOrderForm({
         </div>
       </header>
 
-      {failed && (
+      {merged && (
+        <FocusedAlert
+          answer={merged}
+          as="div"
+          className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          <p className="break-words" data-testid="customer-merged">
+            {t("customer.merged", { name: merged.name })}
+          </p>
+          <Button className="mt-2 h-11" onClick={() => pickCustomer(merged)}>
+            {t("customer.useMerged", { name: merged.name })}
+          </Button>
+        </FocusedAlert>
+      )}
+      {failed && !merged && (
         <div className="mb-4">
           <RefusalMessage
             refusal={failed.refusal}
@@ -289,7 +319,7 @@ export function NewOrderForm({
 
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_19rem] @4xl:gap-4">
         <div className="flex min-w-0 flex-col gap-3 @4xl:gap-4">
-          <CustomerPicker slug={slug} customer={customer} onChange={setCustomer} />
+          <CustomerPicker slug={slug} customer={customer} onChange={pickCustomer} />
 
           <OrderCard title={tP("lines.title")}>
             <ProductSearch
@@ -524,7 +554,7 @@ export function NewOrderForm({
             </OrderCard>
             </div>
           )}
-          {shownPrice && !shownPrice.ok && current && (
+          {shownPrice && !shownPrice.ok && current && !merged && (
             <RefusalMessage
               refusal={{ ok: false, reason: shownPrice.reason }}
               currency={currency}
@@ -727,6 +757,56 @@ function CustomerPicker({
     };
   }, [slug, query]);
 
+  // Quick add: who they may be already, with the choices.
+  const tC = useTranslations("Customers");
+  const existing = useExisting(slug, adding && !customer ? { full_name: name, phone, email } : null);
+  const busy = pending || existing.checking;
+  const [detailsRefusal, setDetailsRefusal] = useState<CustomerRefusal | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  // Whether the form is still open: a late answer never replaces a customer
+  // picked in the meantime.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = adding && !customer;
+    return () => {
+      open.current = false;
+    };
+  }, [adding, customer]);
+  const use = (next: CustomerHit) => {
+    if (!open.current) return;
+    setAdding(false);
+    onChange(next);
+  };
+  const saveNew = async (asNew = false) => {
+    setError(null);
+    setDetailsRefusal(null);
+    if (!asNew) {
+      const next = await existing.beforeSave();
+      if (next === "failed") setError("check_failed");
+      if (next !== "save") return;
+    }
+    start(async () => {
+      const answer = await answered(() => addCustomer(slug, { name, phone, email }), NO_ANSWER);
+      if (answer.ok) use(answer.customer);
+      else setError(answer.refusal.reason);
+    });
+  };
+  const addDetails = (row: ExistingCustomer, details: Partial<CustomerValues>) => {
+    setError(null);
+    setDetailsRefusal(null);
+    start(async () => {
+      const answer = await answered(
+        () => addCustomerDetails(slug, { id: row.id, expectedUpdatedAt: row.updatedAt, details }),
+        { ok: false, reason: "no_answer" } as CustomerRefusal,
+      );
+      if (answer.ok) use(answer.customer);
+      else {
+        setDetailsRefusal(answer);
+        existing.again();
+      }
+    });
+  };
+
   const shownHits = query.trim().length >= 2 ? hits : [];
   const customerKeys = searchKeys("customer-results");
   if (customer)
@@ -739,12 +819,24 @@ function CustomerPicker({
           </Button>
         }
       >
-        <p className="font-semibold" data-testid="new-customer">
+        <p className="font-semibold break-words" data-testid="new-customer">
           {customer.name}
         </p>
         <p className="text-sm text-muted-foreground">
           {[customer.phone, customer.email].filter(Boolean).join(" · ")}
         </p>
+        {/* A warning, read out when the customer is picked; it blocks nothing. */}
+        {customer.doNotRent && (
+          <div
+            role="alert"
+            data-testid="do-not-rent"
+            className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+          >
+            <p className="font-semibold text-destructive">{t("doNotRent")}</p>
+            <p className="break-words whitespace-pre-line">{customer.reason}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t("warnOnly")}</p>
+          </div>
+        )}
       </OrderCard>
     );
 
@@ -783,7 +875,10 @@ function CustomerPicker({
                     className="flex min-h-11 w-full flex-col items-start px-3 py-1.5 text-left text-sm hover:bg-muted"
                     onClick={() => onChange(c)}
                   >
-                    <span className="font-medium">{c.name}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 font-medium">
+                      {c.name}
+                      {c.doNotRent && <Chip tone="bad">{t("doNotRent")}</Chip>}
+                    </span>
                     <span className="text-xs text-muted-foreground">
                       {[c.phone, c.email].filter(Boolean).join(" · ")}
                     </span>
@@ -807,19 +902,10 @@ function CustomerPicker({
         </>
       ) : (
         <form
+          ref={form}
           onSubmit={(e) => {
             e.preventDefault();
-            setError(null);
-            start(async () => {
-              const answer = await answered(
-                () => addCustomer(slug, { name, phone, email }),
-                NO_ANSWER,
-              );
-              if (answer.ok) {
-                setAdding(false);
-                onChange(answer.customer);
-              } else setError(answer.refusal.reason);
-            });
+            void saveNew();
           }}
           className="flex flex-col gap-2"
         >
@@ -845,22 +931,51 @@ function CustomerPicker({
             </div>
           ))}
           {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {t(error === "invalid_customer" ? "invalid" : "failed")}
-            </p>
+            <FocusedAlert answer={error} className="scroll-mt-20 text-sm text-destructive">
+              {error === "check_failed"
+                ? tC("duplicates.tryAgain")
+                : error === "no_answer"
+                  ? tC("refusal.no_answer")
+                  : t(error === "invalid_customer" ? "invalid" : "failed")}
+            </FocusedAlert>
           )}
           <div className="flex gap-2">
-            <Button type="submit" className="h-11 sm:h-9" disabled={pending}>
+            <Button type="submit" className="h-11 sm:h-9" disabled={busy}>
               {t("save")}
             </Button>
             <Button
               type="button"
               variant="outline"
               className="h-11 sm:h-9"
+              // Leaving would not stop a save on its way.
+              disabled={pending}
               onClick={() => setAdding(false)}
             >
               {t("cancel")}
             </Button>
+          </div>
+          {/* Under the buttons, so Save never moves from under a finger. Read out
+              when it appears. */}
+          {detailsRefusal && (
+            <CustomerRefusalMessage refusal={detailsRefusal} slug={slug} details />
+          )}
+          <div role="status">
+            {existing.rows.length > 0 && (
+              <ExistingCustomers
+                rows={existing.rows}
+                slug={slug}
+                place="order"
+                typed={{ full_name: name, phone, email }}
+                pending={busy}
+                settling={existing.settling}
+                onUse={use}
+                onAdd={addDetails}
+                onNew={() => {
+                  // The browser's own check: a name is needed.
+                  if (form.current?.reportValidity()) void saveNew(true);
+                }}
+              />
+            )}
           </div>
         </form>
       )}
