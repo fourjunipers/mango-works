@@ -635,11 +635,16 @@ test.describe("the token is nowhere it should not be", () => {
 });
 
 // A made-up token of the right shape that no shop ever made.
-test("/join/anything, signed out: the sign-in page, nothing of a shop", async ({ page }) => {
+test("/join/anything, signed out: not found or the sign-in page, nothing of a shop", async ({ page }) => {
   for (const path of ["anything", "dashboard", "settings/orders", "team"]) {
     const answer = await page.request.get(`/join/${path}`, { maxRedirects: 0 });
     const html = await answer.text();
     expect(html, path).not.toContain(ONE.name);
+    // No such page in any shop, so it is not found; a real one asks for a sign-in.
+    if (path === "anything") {
+      expect(answer.status()).toBe(404);
+      continue;
+    }
     await page.goto(`/join/${path}`);
     await expect(page, path).toHaveURL(/\/login(\?|$)/);
     await expect(line(page)).toBeVisible();
