@@ -50,9 +50,9 @@
 --     with several locations. Example: 500 baht on 5 January, the order's
 --     first rental at location A, and A's first close on 10 January.
 --   * The 14 hours behind the coarse bound are true of named time zones
---     only (Asia/Bangkok), not of an offset written as a zone (+07:00),
---     which a location can still store. Refusing those comes in a PR of its
---     own, merged before any screen can close a day.
+--     only (Asia/Bangkok), not of an offset written as a zone (+07:00). A
+--     location's zone is a named one since 20270101001650, which refuses
+--     an offset.
 --
 -- This migration creates three functions and nothing else: it takes no lock
 -- on a table. Written once for Supabase and Neon: no auth.*, no extension.
