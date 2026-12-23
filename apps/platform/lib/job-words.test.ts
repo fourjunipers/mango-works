@@ -26,7 +26,7 @@ describe("the odometer's questions", () => {
       "14,000 km is more than 13,000 km, the reading after it, of 5 Mar 2035, 10:00.",
     );
     expect(questionWords(t, "above_odometer", asked, 14_000, show)).toBe(
-      "14,000 km is more than the odometer shows now, 13,000 km. If that is right, update the odometer first, then save the job.",
+      "14,000 km is more than the odometer shows now, 13,000 km.",
     );
   });
   it("a reading that came from a voided job is said to", () => {

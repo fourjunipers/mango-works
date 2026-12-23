@@ -1406,7 +1406,8 @@
     "refusal": {
       "not_allowed": "Your role can't do this. Nothing was saved.",
       "only_owner_or_manager": "Only an owner or manager can change the cost. Nothing was saved.",
-      "above_odometer": "That is above this vehicle's odometer now ({current}). Nothing was saved. Check the reading, or update the odometer first.",
+      "above_odometer": "That is more than the odometer shows now ({current}). Save it anyway? The service then counts from {typed}.",
+      "above_odometer_yes": "Save it anyway",
       "date_in_future": "That day has not come yet. Nothing was saved. Choose today or an earlier date.",
       "not_a_vehicle": "Only vehicles have a service schedule. Nothing was saved.",
       "unit_not_found": "This vehicle is no longer here. Nothing was saved.",
@@ -1513,7 +1514,7 @@
       "belowEarlier": "{typed} is less than {other}, the reading of {when}.",
       "fromVoid": "{typed} is less than the odometer shows, {current}. That reading came from a job that was voided.",
       "aboveLater": "{typed} is more than {other}, the reading after it, of {when}.",
-      "aboveOdometer": "{typed} is more than the odometer shows now, {current}. If that is right, update the odometer first, then save the job.",
+      "aboveOdometer": "{typed} is more than the odometer shows now, {current}.",
       "notYet": "Nothing is saved yet. Which is it?",
       "fix": "Or correct the day or the distance above.",
       "fixOnly": "Nothing is saved yet. Check the day and the distance above."

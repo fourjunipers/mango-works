@@ -348,3 +348,69 @@ test("long names without a space stay inside a phone's width", async () => {
     ),
   ).toBeLessThanOrEqual(0);
 });
+
+// ------------------------------------------- any number, asked about once
+test("a past job above the odometer while a later reading is there: asked, then saved with its own reading; the odometer stays", async () => {
+  await section().getByRole("button", { name: "Log a job" }).waitFor();
+  await sql(
+    `insert into platform.odometer_readings (tenant_id, unit_id, km, source, at)
+     values ($1, $2, 20000, 'manual', now())`, SHOP.id, unit);
+  await logForm("Chain", "30000");
+  const day = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  await sheet(LOG).getByLabel("Day", { exact: true }).fill(day);
+  await save();
+  const alert = sheet(LOG).getByRole("alert");
+  await expect(alert).toContainText("30,000 km is more than the odometer shows now, 20,000 km.");
+  await expect(alert).toContainText("The odometer stays at 20,000 km.");
+  await fitsThePhone(page);
+  await alert.getByRole("button", { name: "Save it with 30,000 km" }).click();
+  await expect(log()).toHaveCount(1);
+  await expect(log()).toContainText("30,000 km");
+  expect(await km()).toBe(20_000);
+});
+
+test("last done above the odometer: asked, then saved; a changed box takes the question away", async () => {
+  await sql(
+    `insert into platform.service_schedules (tenant_id, unit_id, task_id, enabled, every_km, starts_at)
+     select $1, $2, id, true, 3000, now() from platform.service_tasks where tenant_id = $1 and code = 'oil'`,
+    SHOP.id, unit);
+  await page.reload();
+  await page.getByRole("button", { name: "Last done: Oil change" }).click();
+  const form = sheet("Last done: Oil change");
+  const typed = form.getByLabel("Odometer then (km)");
+  await form.getByLabel("Date").fill("2026-03-01");
+  await typed.fill("25001");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  const alert = form.getByRole("alert");
+  await expect(alert).toContainText(
+    "That is more than the odometer shows now (20,000 km). Save it anyway? The service then counts from 25,001 km.",
+  );
+  await typed.fill("25000");
+  await expect(alert).toBeHidden();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(alert).toContainText("counts from 25,000 km.");
+  await fitsThePhone(page);
+  await alert.getByRole("button", { name: "Save it anyway" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByTestId("service-tasks")).toContainText("at 25,000 km");
+  expect(await km()).toBe(20_000);
+});
+
+// ------------------------------------- Details follows what others changed
+test("somebody changes the plate, Status is saved, then the colour: the new plate stays, and a colour typed before is still there", async () => {
+  const plate = `N-${unit.slice(0, 8)}`.toUpperCase();
+  await details().getByLabel("Colour").fill("Green");
+  await sql("update platform.units set plate = $2, notes = 'New note' where id = $1", unit, plate);
+  const status = page.getByRole("region", { name: "Status", exact: true });
+  await status.getByRole("radio", { name: /maintenance/i }).check();
+  await status.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: plate, level: 1 })).toBeVisible();
+  // A box nobody touched follows the record; the one typed in is kept.
+  await expect(details().getByLabel("Plate", { exact: true })).toHaveValue(plate);
+  await expect(details().getByLabel("Notes")).toHaveValue("New note");
+  await expect(details().getByLabel("Colour")).toHaveValue("Green");
+  await changeColour();
+  expect(await sql("select plate, notes from platform.units where id = $1", unit)).toEqual([
+    { plate, notes: "New note" },
+  ]);
+});

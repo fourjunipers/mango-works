@@ -84,6 +84,10 @@ export function UnitForm({
   upcomingBookings?: number;
 }) {
   const t = useTranslations("Fleet.unit");
+  // Each box has its own stored value as its key: when that changes under an
+  // open page (somebody else's save, a job), the box is drawn anew. So one
+  // nobody touched never sends an old value back, and what was typed in the
+  // others stays.
   return (
     <ActionForm
       action={saveUnit}
@@ -136,6 +140,7 @@ export function UnitForm({
       <div className="grid gap-5 md:grid-cols-2">
         <div>
           <SelectInput
+            key={`model_choice ${values.model_choice}`}
             name="model_choice"
             label={t("model")}
             help={t("modelHelp")}
@@ -151,6 +156,7 @@ export function UnitForm({
           </Link>
         </div>
         <TextInput
+          key={`model_year ${values.model_year}`}
           name="model_year"
           label={t("modelYear")}
           help={t("modelYearHelp")}
@@ -159,9 +165,7 @@ export function UnitForm({
           defaultValue={values.model_year}
         />
         <TextInput
-          // Drawn anew when the reading on record changes (a job was saved
-          // on this page): a box nobody touched never sends an old one.
-          key={values.odometer}
+          key={`odometer ${values.odometer}`}
           name="odometer"
           label={t("odometer", { unit: distanceUnit })}
           help={values.id ? t("odometerHelp") : undefined}
@@ -171,36 +175,42 @@ export function UnitForm({
         />
         <div className="space-y-2">
           <TextInput
+            key={`plate ${values.plate}`}
             name="plate"
             label={t("plate")}
             maxLength={30}
             defaultValue={values.plate}
           />
           <CheckboxInput
+            key={`plate_pending ${values.plate_pending}`}
             name="plate_pending"
             label={t("platePending")}
             defaultChecked={values.plate_pending}
           />
         </div>
         <TextInput
+          key={`colour ${values.colour}`}
           name="colour"
           label={t("colour")}
           maxLength={40}
           defaultValue={values.colour}
         />
         <TextInput
+          key={`frame_number ${values.frame_number}`}
           name="frame_number"
           label={t("frameNumber")}
           maxLength={40}
           defaultValue={values.frame_number}
         />
         <TextInput
+          key={`engine_number ${values.engine_number}`}
           name="engine_number"
           label={t("engineNumber")}
           maxLength={40}
           defaultValue={values.engine_number}
         />
         <SelectInput
+          key={`location_id ${values.location_id}`}
           name="location_id"
           label={t("location")}
           required
@@ -209,6 +219,7 @@ export function UnitForm({
         />
       </div>
       <TextArea
+        key={`notes ${values.notes}`}
         name="notes"
         label={t("notes")}
         maxLength={2000}

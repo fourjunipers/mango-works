@@ -164,6 +164,8 @@ export async function saveLastDone(
   ids: { tenantId: string; unitId: string; taskId: string },
   done: { on: string; km: number } | null,
   unit: DistanceUnit,
+  /** The person's yes to "that is more than the odometer shows". */
+  aboveOk = false,
 ): Promise<CareAnswer> {
   const send = (km: number | null) =>
     call(db, "set_last_done", {
@@ -172,6 +174,7 @@ export async function saveLastDone(
       p_task_id: ids.taskId,
       p_done_on: done?.on ?? null,
       p_km: km,
+      ...(aboveOk ? { p_above_ok: true } : {}),
     });
   const answer = await send(done?.km ?? null);
   // In miles, the very reading the vehicle shows can convert to a tenth of

@@ -59,7 +59,7 @@ export type ReadingQuestion = {
   fromVoid: boolean;
   earlier: Reading | null;
   later: Reading | null;
-  /** The answers that are open; none means the reading can't be saved. */
+  /** The answers that are open: any reading can be saved with one of them (Mark, 23 Dec 2026). */
   answers: ReadingAnswer[];
 };
 export type HoldConflict = {

@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { FocusedAlert } from "@/components/focused-alert";
+import { Button } from "@/components/ui/button";
 import type { CareRefusal } from "@/lib/care-save";
 import { formatDistance, type DistanceUnit } from "@/lib/distance";
 
@@ -11,6 +12,7 @@ export function CareRefusalMessage({
   unit,
   names = {},
   rest = "",
+  above,
 }: {
   refusal: CareRefusal;
   unit: DistanceUnit;
@@ -18,6 +20,8 @@ export function CareRefusalMessage({
   names?: Record<string, string>;
   /** What to do next, after an archived task is named. */
   rest?: string;
+  /** "Last done" above the odometer: the km sent, and what a yes does. */
+  above?: { typedKm: number; onYes: () => void };
 }) {
   const t = useTranslations("FleetCare.refusal");
   const locale = useLocale();
@@ -28,6 +32,7 @@ export function CareRefusalMessage({
       case "above_odometer":
         return t("above_odometer", {
           current: formatDistance(refusal.currentKm ?? 0, unit, locale),
+          typed: formatDistance(above?.typedKm ?? 0, unit, locale),
         });
       case "changed":
         return t("changed", { tasks });
@@ -41,10 +46,21 @@ export function CareRefusalMessage({
   };
   return (
     <FocusedAlert
+      as="div"
       answer={refusal}
       className="rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
     >
-      {words()}
+      <p>{words()}</p>
+      {refusal.reason === "above_odometer" && above && (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3 h-11 px-4 text-foreground"
+          onClick={above.onYes}
+        >
+          {t("above_odometer_yes")}
+        </Button>
+      )}
     </FocusedAlert>
   );
 }
