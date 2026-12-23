@@ -90,6 +90,13 @@ describe("distance", () => {
     expect(formatDistance(1609.344, "mi", "en-US")).toBe("1,000 mi");
     expect(formatDistance(12345, "km", "de-DE")).toBe("12.345 km");
   });
+
+  it("in Thai too the unit is km or mi, never กม. (Mark, 23 Dec 2026)", () => {
+    expect(formatDistance(12345, "km", "th")).toBe("12,345 km");
+    expect(formatDistance(12345.6, "km", "th-TH")).toBe("12,345.6 km");
+    expect(formatDistance(1609.344, "mi", "th")).toBe("1,000 mi");
+    expect(JSON.stringify(th)).not.toMatch(/กม(?![\u0E00-\u0E7F])/);
+  });
 });
 
 describe("money", () => {

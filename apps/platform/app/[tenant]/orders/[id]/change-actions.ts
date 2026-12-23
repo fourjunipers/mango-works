@@ -1,5 +1,6 @@
 "use server";
 
+import { checkRequest, type SentCheck } from "@/lib/handover-checks";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
 import type { LeftoverChoice } from "@mango/core/rental-period";
@@ -412,12 +413,16 @@ export async function returnRental(
   pricedAt: string,
   /** What the preview showed (R-B). */
   shown: ShownReturn,
+  /** The vehicle's odometer and fuel (check-out PR 2); null: no vehicle to read. */
+  check: SentCheck | null = null,
 ): Promise<ActionResult> {
   const at = instant(returnedAt);
   const own = overrideOf(override);
   const P = pricedAtOf(pricedAt);
   const figures = returnShownOf(shown);
-  if (!at || own === false || !P || !figures) return bad();
+  const checkIn = check === null ? null : checkRequest(check, false);
+  if (!at || own === false || !P || !figures || (check !== null && !checkIn))
+    return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const confirmed = await confirmReturn(
@@ -430,6 +435,7 @@ export async function returnRental(
     own,
     figures,
     (fn, args) => orderCall(o.db, fn, args),
+    checkIn,
   );
   if (!confirmed.sent) return refused(confirmed.answer);
   done(slug, orderId, confirmed.answer);

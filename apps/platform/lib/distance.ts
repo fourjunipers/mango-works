@@ -37,16 +37,24 @@ export function parseDistance(text: string): number | null | "invalid" {
   return Number(tenths) / 10;
 }
 
+/**
+ * A number already in `unit`, with it: the number in the viewer's locale,
+ * "km" or "mi" in every language (Mark, 23 Dec 2026).
+ */
+export function withUnit(
+  value: number,
+  unit: DistanceUnit,
+  locale: string,
+): string {
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  return `${number.format(value)} ${unit}`;
+}
+
 /** "12,345 km" / "7,671 mi" in the viewer's locale. */
 export function formatDistance(
   km: number,
   unit: DistanceUnit,
   locale: string,
 ): string {
-  return new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: unit === "mi" ? "mile" : "kilometer",
-    unitDisplay: "short",
-    maximumFractionDigits: 1,
-  }).format(fromKm(km, unit));
+  return withUnit(fromKm(km, unit), unit, locale);
 }
