@@ -12,10 +12,10 @@
  * is checked after each real build (packages/db/built/*.built.test.mts).
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { FAKE_PROVIDER_NAMES, buildOutputNaming, filesNaming } from "./fake-providers-names.mts";
 
 const REPO = join(import.meta.dirname, "../../..");
@@ -48,7 +48,18 @@ const tracked = () =>
     .filter(Boolean);
 
 describe("the fake providers' preload can't reach a site", () => {
-  it("no file in the repo names it, or its switch, but the harness, its tests and the docs", () => {
+  const folders: string[] = [];
+  const tempFolder = (prefix: string) => {
+    const folder = mkdtempSync(join(tmpdir(), prefix));
+    folders.push(folder);
+    return folder;
+  };
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+
+  // Reads every file in the repo: past the default 5 s on a busy laptop.
+  it("no file in the repo names it, or its switch, but the harness, its tests and the docs", { timeout: 30_000 }, () => {
     const naming = filesNaming(REPO, tracked());
     expect(naming.filter((p) => !allowed(p))).toEqual([]);
     // And the harness does load it (or this test would pass for nothing).
@@ -56,7 +67,7 @@ describe("the fake providers' preload can't reach a site", () => {
   });
 
   it("the check finds a file that imports it (a fixture)", () => {
-    const root = mkdtempSync(join(tmpdir(), "mw-guard-"));
+    const root = tempFolder("mw-guard-");
     mkdirSync(join(root, "apps", "platform"), { recursive: true });
     writeFileSync(
       join(root, "apps", "platform", "instrumentation.ts"),
@@ -70,7 +81,7 @@ describe("the fake providers' preload can't reach a site", () => {
   });
 
   it("the build-output check finds a chunk that names it (a fixture)", () => {
-    const next = mkdtempSync(join(tmpdir(), "mw-guard-next-"));
+    const next = tempFolder("mw-guard-next-");
     mkdirSync(join(next, "server", "chunks"), { recursive: true });
     writeFileSync(join(next, "server", "chunks", "a.js"), "console.log(1)");
     writeFileSync(join(next, "server", "chunks", "b.js"), `x="${FAKE_PROVIDER_NAMES[2]}abc"`);

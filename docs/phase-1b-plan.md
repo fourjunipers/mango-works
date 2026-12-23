@@ -614,3 +614,8 @@ Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_
 - **Confirming a lower reading on a late return sends the same `returned_at`, `priced_at` and `late_charge` again**, with `confirm_lower` added. The first answer stored no charge. More than 30 minutes after `priced_at` the answer is `stale_price`: price it again.
 - **"Driven" when the shop changed its unit between pickup and return:** one record is in km and one in miles (`odometer_unit`), so "Driven" falls back to km. Every reading has its `odometer_km`.
 - **A record with no reading and no reason reads "No reading".** Every hand-over made without the new keys leaves one.
+
+## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
+
+- **The screens answer 40P01 (deadlock) and 55P03 (the lock's 6 seconds ran out) with "try again"**, as they do the functions' own `try_again`. Nothing was written in either case.
+- **`cash_close_preview()` reads every cash payment of the shop since the location's first close**, so its cost grows with the shop's history. Timed on 22 Dec 2026 on a shop with 50,006 payments, 30,003 of them cash: 42 ms, limit 250 ms (`cash-close-speed.test.ts`). An index on payments by time comes in a later PR.

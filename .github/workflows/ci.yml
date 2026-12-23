@@ -215,9 +215,24 @@ jobs:
       - name: Load the baseline and every newer migration
         run: npm run migrate -- --target local
       - name: Install Playwright's Chromium
-        # As the platform's Supabase job does: carry on without --with-deps
-        # when Ubuntu's servers can't be reached.
-        run: npx playwright install --with-deps chromium || npx playwright install chromium
+        # The browser first: without it the step fails. Then its system packages
+        # (mostly fonts) from Ubuntu's servers, which may fail or stall (11 Nov
+        # 2026: hours of failed lookups; 22 Dec 2026: two stalls of minutes):
+        # after the limit, carry on with what the runner image already has.
+        # They are installed as root, so systemd holds the limit: it stops
+        # every process of the install, which an ordinary user's "timeout"
+        # could not.
+        run: |
+          npx playwright install chromium
+          limit=120
+          start=$SECONDS
+          if ! sudo systemd-run --quiet --wait --pipe --collect \
+            --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec=5 \
+            --setenv=PATH="$PATH" --setenv=HOME=/root --working-directory="$PWD" \
+            "$(command -v npx)" playwright install-deps chromium; then
+            if (( SECONDS - start >= limit )); then why="the ${limit} s limit ran out"; else why="the install failed"; fi
+            echo "Chromium's system packages were not installed ($why): going on with what the runner image has."
+          fi
         working-directory: apps/platform
       - name: Platform, built with the switch on, in a browser
         run: npm run test:e2e:built -w @mango/platform
@@ -504,10 +519,24 @@ jobs:
         run: npm run seed -w @mango/platform
       - name: Install Playwright's Chromium
         if: matrix.part == 'Playwright'
-        # --with-deps adds system packages (mostly fonts) from Ubuntu's servers.
-        # When those can't be reached (11 Nov 2026: hours of failed lookups
-        # from the runners), carry on with what the runner image already has.
-        run: npx playwright install --with-deps chromium || npx playwright install chromium
+        # The browser first: without it the step fails. Then its system packages
+        # (mostly fonts) from Ubuntu's servers, which may fail or stall (11 Nov
+        # 2026: hours of failed lookups; 22 Dec 2026: two stalls of minutes):
+        # after the limit, carry on with what the runner image already has.
+        # They are installed as root, so systemd holds the limit: it stops
+        # every process of the install, which an ordinary user's "timeout"
+        # could not.
+        run: |
+          npx playwright install chromium
+          limit=120
+          start=$SECONDS
+          if ! sudo systemd-run --quiet --wait --pipe --collect \
+            --property=RuntimeMaxSec="$limit" --property=TimeoutStopSec=5 \
+            --setenv=PATH="$PATH" --setenv=HOME=/root --working-directory="$PWD" \
+            "$(command -v npx)" playwright install-deps chromium; then
+            if (( SECONDS - start >= limit )); then why="the ${limit} s limit ran out"; else why="the install failed"; fi
+            echo "Chromium's system packages were not installed ($why): going on with what the runner image has."
+          fi
         working-directory: apps/platform
       # Two runs, so the tests that change a shop's settings never run beside
       # the ones that book it (apps/platform/e2e/shop-projects.ts). Their

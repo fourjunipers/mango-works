@@ -42,6 +42,11 @@ export function LocationForm({
   const t = useTranslations("Locations");
   const [zone, setZone] = useState(values.timezone);
   const zoneChanged = !!values.id && zone !== values.timezone;
+  // The saved zone is always an option, also when the runtime's list names it
+  // differently (Asia/Kolkata) or not at all (UTC).
+  const zones = timeZones.includes(values.timezone)
+    ? timeZones
+    : [...timeZones, values.timezone].sort();
   return (
     <ActionForm
       action={saveLocation}
@@ -66,7 +71,7 @@ export function LocationForm({
           help={t("timezoneHelp")}
           value={zone}
           onChange={(event) => setZone(event.target.value)}
-          options={timeZones.map((value) => ({
+          options={zones.map((value) => ({
             value,
             label: value.replaceAll("_", " "),
           }))}
