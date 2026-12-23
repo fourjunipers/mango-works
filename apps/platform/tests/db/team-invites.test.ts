@@ -31,6 +31,7 @@ import {
 import {
   accept,
   age,
+  answers,
   check,
   holds,
   invite,
@@ -175,6 +176,30 @@ describe("who may give which role", () => {
       expect(code).toBe("42501");
     }
     expect(rowOf(link.id)).toBe("staff|false|false|-");
+    settle(shop.id);
+  });
+
+  it("a signed-in token with no person in it: each of the five says no, and gives nothing", async () => {
+    const link = await linkFrom(shop.members.owner, shop.id);
+    const { out, failed } = sql(`
+      begin;
+      do $$ begin perform set_config('request.jwt.claims', '{"role": "authenticated"}', true);
+        perform set_config('mw.link', '${link.token}', true); end $$;
+      set local role authenticated;
+      select platform.create_team_invitation('${shop.id}', 'staff') - 'token';
+      select platform.withdraw_team_invitation('${link.id}');
+      select platform.list_team_invitations('${shop.id}');
+      select platform.check_team_invitation(current_setting('mw.link'));
+      select platform.accept_team_invitation(current_setting('mw.link'), '${link.id}', null);
+      commit;`);
+    expect(failed).toBe("");
+    expect(answers(out)).toEqual([
+      { ok: false, reason: "not_allowed" },
+      { ok: false, reason: "not_found" },
+      { ok: false, reason: "not_allowed" },
+      { state: "not_allowed" },
+      { state: "not_allowed" },
+    ]);
     settle(shop.id);
   });
 

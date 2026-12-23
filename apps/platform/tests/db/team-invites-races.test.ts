@@ -18,6 +18,7 @@ import {
   sql,
   sqlBackground,
   sqlValue,
+  stillHolding,
   type TestTenant,
   type TestUser,
 } from "./helpers";
@@ -340,6 +341,65 @@ describe("a removal that began first and came second", () => {
     ).toBe("true true");
     expect(await accept(who, link)).toEqual({ state: "dead" });
     expect(roleIn(shop.id, who.id)).toBe("none");
+    settle();
+  });
+});
+
+describe("who is refused is refused before any lock", () => {
+  it("with the shop's row held by somebody else, each of these answers at once", async () => {
+    const stranger = await person("nolock");
+    const high = await linkFrom(shop.members.owner, shop.id, "manager");
+    const gate = await closedGate();
+    const marker = `inv-nolock-${tag}`;
+    const holder = sqlBackground(
+      [
+        "begin;",
+        `select 1 from platform.tenants where id = '${shop.id}' for no key update;`,
+        `select 1 from platform.team_invitations where id = '${high.id}' for no key update;`,
+        gate.wait(marker),
+        "commit;",
+      ].join("\n"),
+    );
+    await holding(marker, holder);
+    const { owner, manager, staff } = shop.members;
+    const link = { id: "00000000-0000-4000-8000-000000000000", token: high.token };
+    for (const [what, who, statement, answer] of [
+      ["a stranger's link", stranger.id, make()("n1"), { ok: false, reason: "not_allowed" }],
+      ["a staff member's link", staff.id, make()("n2"), { ok: false, reason: "not_allowed" }],
+      ["a manager's link for a manager", manager.id, make("manager")("n3"), { ok: false, reason: "role_not_allowed" }],
+      ["an owner's link for an owner", owner.id, make("owner")("n4"), { ok: false, reason: "role_not_allowed" }],
+      ["a stranger withdrawing", stranger.id, withdrawing(high.id)("n5"), { ok: false, reason: "not_found" }],
+      ["a manager withdrawing a manager's", manager.id, withdrawing(high.id)("n6"), { ok: false, reason: "role_not_allowed" }],
+      ["another link's id", stranger.id, acceptSql({ ...high, ...link }, stranger.id, "n7"), { state: "changed" }],
+      ["another account's id", stranger.id, acceptSql(high, staff.id, "n8"), { state: "changed" }],
+    ] as const) {
+      const { out, failed } = await sqlBackground(
+        ["begin;", "set local lock_timeout = '1s';", actingAs(who), statement, "commit;"].join("\n"),
+      );
+      expect(failed, what).toBe("");
+      expect(answers(out)[0], what).toEqual(answer);
+      await stillHolding(marker);
+    }
+    await gate.open();
+    expect((await holder).failed).toBe("");
+    settle();
+  });
+});
+
+describe("somebody puts the person on the team meanwhile, without the shop's row", () => {
+  it("the join waits for that, then answers already_member; their role is the one given, the link is not spent", async () => {
+    const a = await person("direct");
+    const link = await linkFrom(shop.members.owner, shop.id, "manager");
+    const { first, second } = await forced(
+      {
+        run: () =>
+          `insert into platform.memberships (tenant_id, user_id, role) values ('${shop.id}', '${a.id}', 'driver');`,
+      },
+      { as: a.id, run: (m) => acceptSql(link, a.id, m) },
+    );
+    expect([first.failed, second.failed]).toEqual(["", ""]);
+    expect(second.answer).toMatchObject({ state: "already_member", slug: shop.slug });
+    expect([roleIn(shop.id, a.id), stateOf(link.id)]).toEqual(["driver", "open"]);
     settle();
   });
 });
