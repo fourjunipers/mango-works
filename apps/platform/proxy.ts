@@ -6,6 +6,8 @@ import "./lib/auth/sign-in";
 
 /**
  * Pages anyone can open. Everything else needs a signed-in user.
+ * /join is an invitation to a shop's team: signed out, it shows how to sign
+ * in and nothing of the shop. So no shop's address can be "join".
  * /auth covers Better Auth's own route too (/auth/api, its basePath; step
  * 4.3, C4 item 1), so a signed-out visitor's sign-in request is let through.
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
@@ -13,7 +15,7 @@ import "./lib/auth/sign-in";
  * /.well-known/jwks is the public key set (below).
  */
 const publicPaths =
-  /^\/(login|auth|offline|api\/outbox\/send|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|api\/outbox\/send|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

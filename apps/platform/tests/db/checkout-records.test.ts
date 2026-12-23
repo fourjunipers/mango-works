@@ -1430,23 +1430,30 @@ describe("undo", () => {
         (i) =>
           `${i.unit_id === a.units[0] ? "A" : "B"} ${i.kind} ${i.voided_at ? "voided" : "live"}`,
       );
-    expect(live()).toEqual(["A out live", "B in live"]);
+    // The swap was sent no reading: its two records say "No reading".
+    expect(live()).toEqual(["A out live", "A in live", "B out live", "B in live"]);
     expect(
       await answer(revertReturn(owner(), shop, o.orderId, rental)),
     ).toMatchObject({ ok: true });
-    expect(live()).toEqual(["A out live", "B in voided"]);
+    expect(live()).toEqual(["A out live", "A in live", "B out live", "B in voided"]);
 
-    // Undo pickup: the reservation it undoes is the new vehicle's, which has
-    // no check-out record (a swap writes none yet). The old one's stays.
+    // Undo pickup: the reservation it undoes is the new vehicle's, and so is
+    // the one record it voids. The old one's two stay.
     expect(await answer(revertPickup(owner(), shop, o.orderId))).toMatchObject({
       ok: true,
     });
-    expect(live()).toEqual(["A out live", "B in voided"]);
+    expect(live()).toEqual(["A out live", "A in live", "B out voided", "B in voided"]);
     await picked(o.orderId, { checks: [{ rental_id: rental, ...km(6_100) }] });
     expect(await answer(revertPickup(owner(), shop, o.orderId))).toMatchObject({
       ok: true,
     });
-    expect(live()).toEqual(["A out live", "B in voided", "B out voided"]);
+    expect(live()).toEqual([
+      "A out live",
+      "A in live",
+      "B out voided",
+      "B in voided",
+      "B out voided",
+    ]);
   });
 
   it("edit_return_time() leaves the record and its reading as they were", async () => {

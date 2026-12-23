@@ -108,6 +108,7 @@ const ORDER_FUNCTIONS = Object.keys({
   revert_pickup: 1,
   return_rental: 1,
   revert_return: 1,
+  correct_check: 1,
   archive_order: 1,
   unarchive_order: 1,
   save_order: 1,

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass } from "@/components/form";
-import type { OAuthProvider } from "@/lib/auth/providers";
+import { extraParams, type OAuthProvider } from "@/lib/auth/providers";
 import {
   sendSignInLink,
   signInWithPassword,
@@ -33,10 +33,16 @@ export function LoginForm({
   providers,
   next,
   error,
+  chooseAccount = false,
+  onSignedIn,
 }: {
   providers: OAuthProvider[];
   next: string;
   error: keyof typeof errorMessages | null;
+  /** After "Use another account" (lib/auth/providers.ts, extraParams). */
+  chooseAccount?: boolean;
+  /** Called after a password sign-in, for a page that stays open (/join). */
+  onSignedIn?: () => void;
 }) {
   const t = useTranslations("Login");
   const router = useRouter();
@@ -56,8 +62,10 @@ export function LoginForm({
   const errorFor = refused ? "signin-error" : undefined;
 
   async function signInWith(provider: OAuthProvider) {
+    const queryParams = extraParams(provider, chooseAccount);
     await signInWithProvider(provider, {
       redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+      ...(queryParams && { queryParams }),
     });
   }
 
@@ -70,6 +78,7 @@ export function LoginForm({
       if (!ok) return setStatus("wrongPassword");
       router.replace(next);
       router.refresh();
+      onSignedIn?.();
       return;
     }
 

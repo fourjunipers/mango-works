@@ -11,6 +11,7 @@ import {
 import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
+import { mayCorrectReading } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { depositSourcesOf } from "@/lib/order-page";
 import { OrderPageClient } from "./order-page-client";
@@ -85,6 +86,7 @@ export default async function OrderPage({
       customerProfile={customerProfile}
       renewals={renewals}
       handovers={handovers}
+      mayCorrect={mayCorrectReading(membership.role)}
       history={history}
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}

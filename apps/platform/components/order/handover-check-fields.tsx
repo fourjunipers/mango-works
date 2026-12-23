@@ -22,6 +22,7 @@ import {
   loadsAgain,
   lowerAsked,
   maxReason,
+  odometerStays,
   startChecks,
   typedReading,
   type CheckRecord,
@@ -50,9 +51,12 @@ export type HandoverChecks = {
  * asks the server for the shop's unit and the vehicles' last readings.
  * `refused()` takes the database's answer: a lower reading is asked about,
  * and after a try_again the unit is loaded before anything is sent again.
+ * `subject`: whose readings they are, where that can change while the dialog
+ * is open (a swap's new vehicle); for another one the fields start again.
  */
 export function useHandoverChecks(
   load: () => Promise<HandoverSetup | null>,
+  subject: string | null = null,
 ): HandoverChecks & { refused: (refusal: RefusalAnswer) => void } {
   const [state, dispatch] = useReducer(handoverChecks, startChecks);
   const latest = useRef(load);
@@ -69,7 +73,10 @@ export function useHandoverChecks(
       dispatch(setup ? { type: "loaded", setup } : { type: "loadFailed" });
     });
   }, []);
-  useEffect(reload, [reload]);
+  useEffect(() => {
+    dispatch({ type: "reset" });
+    reload();
+  }, [reload, subject]);
   const refused = useCallback(
     (refusal: RefusalAnswer) => {
       dispatch({ type: "refused", refusal });
@@ -85,29 +92,41 @@ export function useHandoverChecks(
  * ("in"), in the pickup and Return dialogs (check-out PR 2; docs/phase-1b-plan.md
  * §13). A vehicle line with no unit, and gear, get nothing. `at` is the
  * return's time where staff picked one: a reading dated before the vehicle's
- * latest one is not asked about.
+ * latest one is not asked about. A swap has two of these, each with its own
+ * `title` and its vehicle's name (`named`).
  */
 export function HandoverCheckFields({
   kind,
   checks: { state, dispatch, reload },
   at = null,
+  title,
+  named = kind === "out",
+  compared = kind === "in",
 }: {
   kind: "out" | "in";
   checks: HandoverChecks;
   at?: Date | null;
+  /** Instead of "Check-out" or "Check-in". */
+  title?: string;
+  /** Says the vehicle's name and plate above its fields. */
+  named?: boolean;
+  /** Shows out, in and driven side by side. */
+  compared?: boolean;
 }) {
   const t = useTranslations("HandoverChecks");
   const { phase, setup, unitChanged } = state;
+  const heading = title ?? t(kind === "out" ? "checkOut" : "checkIn");
   if (phase === "ready" && setup?.vehicles.length === 0 && !state.vehiclesChanged)
     return null;
   return (
     <section
       data-testid="handover-check"
+      data-kind={kind}
       data-phase={phase}
-      aria-label={t(kind === "out" ? "checkOut" : "checkIn")}
+      aria-label={heading}
       className="mt-4 rounded-lg border p-3 text-sm"
     >
-      <h3 className="font-medium">{t(kind === "out" ? "checkOut" : "checkIn")}</h3>
+      <h3 className="font-medium">{heading}</h3>
       {phase === "loading" && (
         <p role="status" className="mt-1 text-muted-foreground">
           {t("loading")}
@@ -131,7 +150,14 @@ export function HandoverCheckFields({
         <ul className="flex flex-col divide-y">
           {setup.vehicles.map((v) => (
             <li key={v.rentalId} className="py-3 last:pb-0">
-              <VehicleFields kind={kind} vehicle={v} state={state} dispatch={dispatch} at={at} />
+              <VehicleFields
+                named={named}
+                compared={compared}
+                vehicle={v}
+                state={state}
+                dispatch={dispatch}
+                at={at}
+              />
             </li>
           ))}
         </ul>
@@ -151,13 +177,15 @@ export function HandoverCheckFields({
 }
 
 function VehicleFields({
-  kind,
+  named,
+  compared,
   vehicle: v,
   state,
   dispatch,
   at,
 }: {
-  kind: "out" | "in";
+  named: boolean;
+  compared: boolean;
   vehicle: HandoverVehicle;
   state: ChecksState;
   dispatch: Dispatch<ChecksAction>;
@@ -181,8 +209,8 @@ function VehicleFields({
   const last = formatDistance(v.currentKm, unit, locale);
   return (
     <div data-testid={`handover-check-${v.rentalId}`} className="flex flex-col gap-3">
-      {kind === "out" && (
-        <p className="flex flex-wrap items-center gap-1.5">
+      {named && (
+        <p data-testid="handover-vehicle" className="flex flex-wrap items-center gap-1.5 font-medium">
           {v.name}
           {v.plate && <Plate>{v.plate}</Plate>}
         </p>
@@ -237,6 +265,11 @@ function VehicleFields({
           />
           {t("noReading")}
         </label>
+        {odometerStays(state, v.rentalId) && (
+          <div className="mb-3">
+            <Notice testId="odometer-stays">{t("odometerStays", { current: last })}</Notice>
+          </div>
+        )}
         {entry.noReading && (
           <>
             <label htmlFor={`${id}-why`} className="mb-1 block font-medium">
@@ -254,7 +287,7 @@ function VehicleFields({
         )}
       </div>
       <FuelSlider value={entry.fuel} onChange={(fuel) => edit({ fuel })} />
-      {kind === "in" && <Comparison out={v.out} back={typedRecord(state, v.rentalId)} noReading={entry.noReading} />}
+      {compared && <Comparison out={v.out} back={typedRecord(state, v.rentalId)} noReading={entry.noReading} />}
     </div>
   );
 }

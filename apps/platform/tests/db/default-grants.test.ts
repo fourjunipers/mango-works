@@ -1196,6 +1196,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // rules, and they never change after.
       "orders orders_charge_rules platform_private.orders_charge_rules",
       "orders orders_charge_rules_fixed platform_private.orders_charge_rules_fixed",
+      // Customer merge (20270101002700): a merged or deleted customer is
+      // named by no new, moved, held or booked order, and gets no new rental.
+      "orders orders_customer_guard platform_private.orders_customer_guard",
       // Stage 2b (20261125000100): no order is committed without its number.
       "orders orders_require_number platform_private.orders_require_number",
       "orders orders_set_updated_at platform_private.set_updated_at",
@@ -1205,6 +1208,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "rentals rentals_audit platform_private.audit_row",
       // Stage 5: when a rental was canceled (restore_order()).
       "rentals rentals_canceled_at platform_private.rentals_canceled_at",
+      "rentals rentals_customer_guard platform_private.rentals_customer_guard",
       "rentals rentals_set_updated_at platform_private.set_updated_at",
       "tenants_add_order_counter platform_private.tenants_add_order_counter",
     ]);
@@ -1934,6 +1938,32 @@ describe("customer profiles: the money behind the totals", () => {
   });
 });
 
+describe("customer merge (20270101002700)", () => {
+  it("the merge is owners' and managers' call (checked inside), not the server's, with the 6-second lock timeout; the three guards are granted to nobody; every one is closed to signed-out visitors and to PUBLIC, volatile, and runs as its owner with the search path pinned", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname = 'merge_customers')
+         or (n.nspname = 'platform_private' and p.proname in (
+           'orders_customer_guard', 'rentals_customer_guard', 'coupon_redemptions_customer_guard'))
+      order by 1;
+    `);
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.merge_customers false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.coupon_redemptions_customer_guard false false false false | true v search_path=""',
+      'platform_private.orders_customer_guard false false false false | true v search_path=""',
+      'platform_private.rentals_customer_guard false false false false | true v search_path=""',
+    ]);
+  });
+});
+
 describe("cash collected (20270101001900)", () => {
   it("cash_collections: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; row level security is on, with the cash tables' one policy", () => {
     expect(
@@ -2086,6 +2116,30 @@ describe("check-out 1: the hand-over records (20270101001800)", () => {
       // A trigger fires without EXECUTE on its function.
       `platform_private.inspections_guard false false false false | true v ${config}`,
       `platform_private.write_checks false false false false | true v ${config}`,
+    ]);
+  });
+
+  it("check-out PR 3: Swap and Return early keep their callers, Correct reading is a member's, lower_reading() is nobody's", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where (n.nspname = 'platform' and p.proname in (
+           'correct_check', 'return_early', 'swap_rental_unit'))
+         or (n.nspname = 'platform_private' and p.proname = 'lower_reading')
+      order by 1;
+    `);
+    const config = 'search_path="",lock_timeout=6s';
+    expect(rows).toEqual([
+      `platform.correct_check false true false false | true v ${config}`,
+      `platform.return_early false ${priceWriterMember} true false | true v ${config}`,
+      `platform.swap_rental_unit false ${priceWriterMember} true false | true v ${config}`,
+      `platform_private.lower_reading false false false false | true s ${config}`,
     ]);
   });
 });
