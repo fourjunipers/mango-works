@@ -6,11 +6,14 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { TriangleAlert } from "lucide-react";
 import { ActionForm, Panel } from "@/components/action-form";
 import { BackLink } from "@/components/back-link";
+import { CorrectRenewal } from "@/components/care/correct-renewal";
+import { ServiceSection } from "@/components/care/service-section";
 import { StatusBadge } from "@/components/fleet/unit-bits";
 import { UnitSticker } from "@/components/fleet/unit-sticker";
 import { PageHeader } from "@/components/page";
 import { ScrollTo } from "@/components/scroll-to";
 import { requireArea } from "@/lib/access";
+import { canCare } from "@/lib/care-permissions";
 import { formatDistance, fromKm } from "@/lib/distance";
 import { hasLeftFleet, type RenewalKind } from "@/lib/fleet";
 import {
@@ -300,6 +303,18 @@ export default async function UnitPage({
             </Panel>
           )}
 
+          {/* Drivers see no fleet care (issue 337). */}
+          {canCare(role, "read") && (
+            <ServiceSection
+              slug={slug}
+              tenant={tenant}
+              role={role}
+              unit={unit}
+              productName={model?.name ?? ""}
+              now={now}
+            />
+          )}
+
           <UnitBookingsPanel
             current={booked.current}
             past={booked.past}
@@ -468,14 +483,33 @@ export default async function UnitPage({
                               .join(" · ")}
                           </p>
                         </div>
-                        {manage && (
-                          <DeleteRenewalButton
-                            slug={slug}
-                            renewal={record.id}
-                            label={t("renewals.delete")}
-                            confirm={t("renewals.deleteConfirm")}
-                          />
-                        )}
+                        <div className="flex flex-wrap items-start gap-2">
+                          {work && (
+                            <CorrectRenewal
+                              slug={slug}
+                              currency={tenant.currency}
+                              showCost={manage}
+                              label={`${t(`renewals.kind.${record.kind}`)}, ${longDate(record.expires_at)}`}
+                              values={{
+                                id: record.id,
+                                kind: record.kind,
+                                provider: text(record.provider),
+                                reference_no: text(record.reference_no),
+                                starts_at: text(record.starts_at),
+                                expires_at: record.expires_at,
+                                cost: amount(cost),
+                              }}
+                            />
+                          )}
+                          {manage && (
+                            <DeleteRenewalButton
+                              slug={slug}
+                              renewal={record.id}
+                              label={t("renewals.delete")}
+                              confirm={t("renewals.deleteConfirm")}
+                            />
+                          )}
+                        </div>
                       </li>
                     );
                   })}
