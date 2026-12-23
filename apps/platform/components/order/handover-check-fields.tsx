@@ -32,6 +32,7 @@ import {
 } from "@/lib/handover-checks";
 import { answered } from "@/lib/no-answer";
 import type { RefusalAnswer } from "@/lib/order-refusals";
+import { sliderPress, stopAt } from "@/lib/slider-press";
 import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
 import { useHandoverWords } from "./handover-words";
@@ -278,9 +279,8 @@ function typedRecord(state: ChecksState, rentalId: string): CheckRecord {
  * Nine stops, Empty to Full. Until it is touched it says so and its handle is
  * faint; a tap on Empty (where the handle rests) counts as a touch too. Only
  * the slider itself is touched: the word beside it is its name, not a label
- * (a tap on a label clicks its control). A finger that starts on it and
- * scrolls the page sets a level as it lands; when the browser takes the
- * gesture over (pointercancel) the level from before is put back.
+ * (a tap on a label clicks its control). What a tap or a scroll that starts
+ * on it means: lib/slider-press.ts.
  */
 function FuelSlider({
   value,
@@ -293,12 +293,15 @@ function FuelSlider({
   const words = useHandoverWords();
   const id = useId();
   const slider = useRef<HTMLInputElement>(null);
-  const before = useRef(value);
-  const scrolling = useRef(false);
-  const pressed = useRef(false);
-  const set = (next: number) => {
-    if (!scrolling.current) onChange(next);
-  };
+  const [press] = useState(sliderPress);
+  useEffect(() => {
+    const elsewhere = (e: PointerEvent) => press.elsewhere(e.type === "pointerup");
+    const events = ["pointerdown", "pointermove", "pointerup"] as const;
+    for (const type of events) window.addEventListener(type, elsewhere);
+    return () => {
+      for (const type of events) window.removeEventListener(type, elsewhere);
+    };
+  }, [press]);
   const level = value === null ? t("notTouched") : words.fuel(value);
   return (
     <div>
@@ -341,27 +344,22 @@ function FuelSlider({
         value={value ?? 0}
         aria-valuetext={level}
         className={cn("h-11 w-full touch-pan-y accent-primary", value === null && "opacity-40 grayscale")}
-        onPointerDown={(e) => {
-          before.current = value;
-          scrolling.current = false;
-          pressed.current = e.button === 0;
+        onPointerDown={(e) => press.down(value, e.button === 0)}
+        onPointerCancel={() => onChange(press.cancel())}
+        onTouchEnd={() => press.elsewhere(false)}
+        onTouchCancel={() => press.elsewhere(false)}
+        onChange={(e) => {
+          if (press.change()) onChange(Number(e.target.value));
         }}
-        onPointerCancel={() => {
-          scrolling.current = true;
-          pressed.current = false;
-          onChange(before.current);
-        }}
-        onTouchEnd={() => (scrolling.current = false)}
-        onTouchCancel={() => (scrolling.current = false)}
-        onChange={(e) => set(Number(e.target.value))}
-        // Not onClick: a finger's tap on Empty, where the handle rests,
-        // changes nothing and gives a range no click. Only a press that began
-        // here, never one let go here.
+        // Not onClick: a finger's tap where the handle rests changes nothing
+        // and gives a range no click.
         onPointerUp={(e) => {
-          if (pressed.current) set(Number(e.currentTarget.value));
-          pressed.current = false;
+          const box = e.currentTarget.getBoundingClientRect();
+          const level = press.up(stopAt(e.clientX, box, 8));
+          if (level !== null) onChange(level);
         }}
         onKeyDown={(e) => {
+          press.key();
           if (value === null && ["Home", "ArrowLeft", "ArrowDown", "PageDown"].includes(e.key))
             onChange(0);
         }}

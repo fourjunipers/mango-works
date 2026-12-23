@@ -129,9 +129,14 @@ export type ChangeDialogsProps = {
   open: ChangeOpen | null;
   onClose: () => void;
   /** After a change the database took: the page reads the order again. */
-  onDone: () => void;
+  onDone: (sentFrom: ChangeOpen) => void;
+  /** A Confirm is on its way, from this dialog. */
+  onSent?: (sentFrom: ChangeOpen) => void;
   /** A refusal, or no answer, that came after its dialog was closed. */
-  onRefusedClosed?: (refused: Refusal & Pick<RefusalContext, "action">) => void;
+  onRefusedClosed?: (
+    refused: Refusal & Pick<RefusalContext, "action">,
+    sentFrom: ChangeOpen,
+  ) => void;
   slug: string;
   order: OrderView;
   read: OrderViewRead;
@@ -195,17 +200,18 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
 
   const submit: Inner["submit"] = (run, after) => {
     if (!gate.take()) return;
+    props.onSent?.(sentFrom);
     start(async () => {
       setRefusal(null);
       const result = await answered(run, NO_ANSWER);
       gate.release();
       if (result.ok) {
         after?.(result as Record<string, unknown>);
-        props.onDone();
+        props.onDone(sentFrom);
       } else {
         const refused = { refusal: result.refusal, overlap: result.overlap };
         if (openNow.current === sentFrom || !props.onRefusedClosed) setRefusal(refused);
-        else props.onRefusedClosed({ ...refused, action });
+        else props.onRefusedClosed({ ...refused, action }, sentFrom);
       }
     });
   };

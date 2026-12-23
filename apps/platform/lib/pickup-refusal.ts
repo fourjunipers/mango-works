@@ -1,4 +1,5 @@
 import { staysOpen } from "./handover-checks";
+import type { DepositView } from "./order-view";
 
 /**
  * Where a pickup's refusal is shown, and whether staff are told that the
@@ -30,4 +31,15 @@ export function pickupRefused(
     stays: press.open && (staysOpen(reason) || depositNotRecorded),
     depositNotRecorded,
   };
+}
+
+/**
+ * How many times a deposit was taken on the order, as money or a hold. More
+ * than at the press that got no answer: it is recorded by now, and the
+ * "NOT recorded" line goes.
+ */
+export function depositsTaken(deposits: Pick<DepositView, "events">[]): number {
+  return deposits
+    .flatMap((d) => d.events)
+    .filter((e) => e.type === "charged" || e.type === "held").length;
 }

@@ -47,7 +47,7 @@ import { moneyInputValue, parseMoney } from "@/lib/money";
 import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
-import { pickupRefused } from "@/lib/pickup-refusal";
+import { depositsTaken, pickupRefused } from "@/lib/pickup-refusal";
 import {
   archiveOrder,
   cancelOrder,
@@ -69,8 +69,13 @@ import { handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
   action?: RefusalContext["action"];
-  /** The pickup's ticked deposit: not recorded, and staff are told. */
-  depositNotRecorded?: boolean;
+  /**
+   * The pickup's ticked deposit is not recorded, and staff are told: while
+   * depositsTaken() is still this.
+   */
+  depositNotRecorded?: number;
+  /** It came after its dialog was closed: it stays until this is sent again. */
+  late?: string;
 };
 
 /** Where a pickup's refusal goes (lib/pickup-refusal.ts). */
@@ -85,6 +90,12 @@ type Dialog =
   | { kind: "deposit_settle"; rentalId: string }
   | { kind: "revert" }
   | { kind: "confirm"; step: "archive" | "unarchive" | "unreserve" | "restore" };
+
+/** The action a dialog sends, for a late refusal: the same one sent again takes it away. */
+const sends = (d: Dialog | ChangeOpen) =>
+  [d.kind, "step" in d && d.step, d.kind !== "deposit_in" && "rentalId" in d && d.rentalId]
+    .filter(Boolean)
+    .join(":");
 
 const changeKinds: Record<string, ChangeKind> = {
   return: "return",
@@ -130,7 +141,7 @@ export function OrderPageClient({
   const t = useTranslations("OrderActions");
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [failed, setFailed] = useState<Failed | null>(null);
+  const [failed, setFailed] = useState<Failed[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [change, setChange] = useState<ChangeOpen | null>(null);
   const [others, setOthers] = useState<Record<string, OtherOrderView[] | undefined>>({});
@@ -146,6 +157,15 @@ export function OrderPageClient({
   }, []);
   const ranOut = holdRanOut(order, now);
 
+  // The dialog open now, for an answer that comes after its own was closed.
+  const openNow = useRef(dialog);
+  useEffect(() => {
+    openNow.current = dialog;
+  });
+  /** An action is sent: the refusals go, but for the late ones of other actions. */
+  const clearFor = (action: string | null) =>
+    setFailed((all) => all.filter((f) => f.late && f.late !== action));
+
   // Two quick taps on a Confirm send it once.
   const [gate] = useState(oneAtATime);
   const send = (
@@ -154,21 +174,31 @@ export function OrderPageClient({
     action?: RefusalContext["action"],
     /** Does the dialog show this refusal itself, and stay open? */
     kept?: Kept,
+    /** The dialog that sends it; its answer closes no other. */
+    sentFrom: Dialog | null = dialog,
   ): boolean => {
     // False: another call is on its way, and nothing was sent.
     if (!gate.take()) return false;
-    setFailed(null);
+    const sent = sentFrom && sends(sentFrom);
+    const closeIt = () => setDialog((now) => (now === sentFrom ? null : now));
+    clearFor(sent);
     start(async () => {
       const answer = await answered(call, NO_ANSWER);
       gate.release();
       if (answer.ok) {
-        setDialog(null);
+        closeIt();
         after?.();
       } else {
         const { stays = false, depositNotRecorded } = kept?.(answer.refusal) ?? {};
         if (!stays) {
-          setFailed({ ...answer, action, depositNotRecorded });
-          setDialog(null);
+          const refused: Failed = {
+            ...answer,
+            action,
+            depositNotRecorded: depositNotRecorded ? depositsTaken(order.deposits) : undefined,
+            late: sent && openNow.current !== sentFrom ? sent : undefined,
+          };
+          setFailed((all) => [...all, refused]);
+          closeIt();
         }
       }
       router.refresh();
@@ -188,19 +218,19 @@ export function OrderPageClient({
         orderHref={(id) => `/${slug}/orders/${id}`}
         banner={
           <>
-            {failed && (
-              <div className="mb-4">
+            {failed.map((f, i) => (
+              <div key={f.late ?? i} className="mb-4">
                 <RefusalMessage
-                  refusal={failed.refusal}
-                  overlap={failed.overlap}
+                  refusal={f.refusal}
+                  overlap={f.overlap}
                   currency={order.currency}
                   timeZone={order.timeZone}
-                  action={failed.action}
+                  action={f.action}
                   online={isOnlineChannel(order.channel)}
                 />
-                {failed.depositNotRecorded && <DepositNotRecorded />}
+                {f.depositNotRecorded === depositsTaken(order.deposits) && <DepositNotRecorded />}
               </div>
-            )}
+            ))}
             {ranOut && (
               <p
                 role="status"
@@ -324,8 +354,12 @@ export function OrderPageClient({
             () => pickUp(base, rentalIds, checks),
             deposit
               ? () =>
-                  send(() =>
-                    recordDeposit(base, { ...deposit, kind: "deposit_in" }),
+                  send(
+                    () => recordDeposit(base, { ...deposit, kind: "deposit_in" }),
+                    undefined,
+                    undefined,
+                    undefined,
+                    { kind: "deposit_in", rentalId: "" },
                   )
               : undefined,
             undefined,
@@ -411,13 +445,13 @@ export function OrderPageClient({
       <ChangeDialogs
         open={change}
         onClose={() => setChange(null)}
-        onDone={() => {
-          setChange(null);
-          setFailed(null);
+        onSent={(sentFrom) => clearFor(sends(sentFrom))}
+        onDone={(sentFrom) => {
+          setChange((now) => (now === sentFrom ? null : now));
           router.refresh();
         }}
-        onRefusedClosed={(refused) => {
-          setFailed({ ok: false, ...refused });
+        onRefusedClosed={(refused, sentFrom) => {
+          setFailed((all) => [...all, { ok: false, ...refused, late: sends(sentFrom) }]);
           router.refresh();
         }}
         slug={slug}
@@ -476,7 +510,10 @@ function PickUpBody({
       open.current = false;
     };
   }, []);
-  const [depositLost, setDepositLost] = useState(false);
+  // The deposits taken when a ticked one was lost; one more now: recorded.
+  const [lostAt, setLostAt] = useState<number | null>(null);
+  const taken = depositsTaken(order.deposits);
+  const depositLost = lostAt === taken;
   return (
     <>
       <PickUpForm
@@ -494,7 +531,7 @@ function PickUpBody({
             });
             if (shown.stays) {
               checks.refused(refusal);
-              setDepositLost(shown.depositNotRecorded);
+              setLostAt(shown.depositNotRecorded ? taken : null);
               if (!asksAboutReadings(refusal.reason)) setAgain(refusal);
             }
             return shown;

@@ -2336,6 +2336,7 @@
       "overlap": "This vehicle is booked from {from} to {to} (order #{number}).",
       "overlapHeld": "This vehicle is held from {from} to {to} by an order not finished yet.",
       "unknown": "The database refused this ({reason}). Nothing was changed.",
+      "look_at_readings": "Nothing was saved: an odometer reading needs a look. Open the dialog again and check it.",
       "not_allowed": "Your role or the shop's staff permissions don't allow this.",
       "not_found": "This order, or something on it, no longer exists.",
       "try_again": "Someone else was changing this order. Nothing was saved: try again.",
