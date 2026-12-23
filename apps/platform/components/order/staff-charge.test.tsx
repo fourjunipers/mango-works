@@ -89,7 +89,7 @@ describe("Charges: an extra charge", () => {
       "Due today",
       "1กข 4821",
       "Left mirror",
-      "Added by Ploy, 21 Dec, 10:05",
+      "Added by Ploy, Dec 21, 10:05",
       "Add a charge",
       "Keep it from the deposit",
       "Remove this charge",
@@ -121,7 +121,7 @@ describe("Charges: an extra charge", () => {
       staff: { ...staff, removed: { by: "", at: "2026-12-21T04:00:00Z", why: "Typed twice" } },
     });
     const t = card(c);
-    expect(t).toContain("Removed by No name yet, 21 Dec, 11:00");
+    expect(t).toContain("Removed by No name yet, Dec 21, 11:00");
     expect(t).toContain("Typed twice");
     for (const words of ["Remove this charge", "Keep it", "Canceled"]) expect(t).not.toContain(words);
     expect(render(<ChargesCard charges={[c]} {...money} />)).toContain("line-through");
@@ -193,8 +193,8 @@ describe("the sheets", () => {
     const html = add([bike(1, "2026-12-22T03:05:00Z"), bike(2, null)]);
     expect(vehicles(html)).toHaveLength(2);
     expect(vehicles(html).join()).not.toContain("checked");
-    expect(text(html)).toContain("P-1 21 Dec, 10:05 to 22 Dec, 10:05");
-    expect(text(html)).toContain("P-2 Out now, since 21 Dec, 10:05");
+    expect(text(html)).toContain("P-1 Dec 21, 10:05 to Dec 22, 10:05");
+    expect(text(html)).toContain("P-2 Out now, since Dec 21, 10:05");
   });
 
   it("five reasons, the amount in the order's currency, a note, and one line on what it does; no VAT", () => {
@@ -245,10 +245,10 @@ describe("the mechanic's sheet", () => {
     );
 
   it("out now, or came back, and since when; what for, how much and a note", () => {
-    expect(text(sheet({}))).toContain("Out now, since 21 Dec, 10:05");
+    expect(text(sheet({}))).toContain("Out now, since Dec 21, 10:05");
     expect(
       text(sheet({ target: { ok: true, state: "returned", since: AT, handover_id: "h1" } })),
-    ).toContain("Came back 21 Dec, 10:05");
+    ).toContain("Came back Dec 21, 10:05");
     expect(text(sheet({}))).toContain("Lost item");
     expect(sheet({})).not.toContain('type="submit"');
     expect(text(sheet({}, "th"))).toContain("อยู่กับลูกค้าตั้งแต่");
@@ -266,7 +266,7 @@ describe("the mechanic's sheet", () => {
       }),
     );
     expect(t.indexOf("changed hands")).toBeGreaterThan(-1);
-    expect(t.indexOf("Out now, since 23 Dec, 10:00")).toBeGreaterThan(t.indexOf("changed hands"));
+    expect(t.indexOf("Out now, since Dec 23, 10:00")).toBeGreaterThan(t.indexOf("changed hands"));
     expect(t).toContain("Amount (THB)");
   });
 

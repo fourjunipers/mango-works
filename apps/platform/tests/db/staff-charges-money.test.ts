@@ -760,10 +760,12 @@ describe("the order afterwards", () => {
   it("one bike on two rentals of one order: while it is out the second time, the charge is on the second", async () => {
     const bike = await vehicle(shop);
     const first = between(-120, 0.1);
-    const next = { start: first.end, end: between(0, 600).end };
+    // Two seconds between them: one order never has a bike twice at touching times.
+    const next = { start: new Date(first.end.getTime() + 2_000), end: between(0, 600).end };
     const o = await order(shop, [
       { product: bike.id, from: first.start, to: first.end, unit: bike.units[0] },
-      { product: bike.id, from: next.start, to: next.end, unit: bike.units[0] },
+      // The product has this one unit: the same bike, not named twice.
+      { product: bike.id, from: next.start, to: next.end },
     ]);
     const at = { orderId: o.orderId, unitId: bike.units[0] };
     const rentalOf = async (amount: number) =>
