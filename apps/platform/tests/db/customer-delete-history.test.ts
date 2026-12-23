@@ -140,7 +140,7 @@ describe("refused, each condition broken alone", () => {
   });
 
   it("a key added (null too), or taken away", () => {
-    const { language: _language, ...less } = FULL;
+    const less = Object.fromEntries(Object.entries(FULL).filter(([key]) => key !== "language"));
     expect(after(less, { ...less, phone: "erased", language: "erased" })).toContain(KEPT);
     expect(after(less, { ...less, phone: "erased", language: null })).toContain(KEPT);
     expect(after(FULL, { ...less, phone: "erased" })).toContain(KEPT);
