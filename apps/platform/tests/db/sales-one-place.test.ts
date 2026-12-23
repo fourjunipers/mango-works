@@ -37,6 +37,9 @@ const SOURCES = [
   "\\morder_balances?\\(",
   "\\mcustomer_order_money\\(",
   "\\msales_moves\\(",
+  "payment_allocations\\M",
+  "\\morder_money\\(",
+  "\\morder_view\\(",
 ];
 
 const READERS = `
@@ -93,6 +96,15 @@ const REVIEWED: Record<string, string> = {
     "The answer of a ledger call: the row and the balance.",
   "platform_private.ledger_repeat": "Finds the row an earlier call wrote.",
 
+  // What a charge has had paid on it: bills, not money received.
+  "platform_private.charge_parts":
+    "A charge's VAT parts, and what is placed on each.",
+  "platform_private.order_charge_money":
+    "Each charge of an order: its total, what is placed, what is open.",
+  "platform_private.order_charges_guard":
+    "Refuses a change of a charge that holds money.",
+  "platform_private.replace_charges": "Asks whether a charge holds money.",
+
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
@@ -144,6 +156,18 @@ describe("who adds up the ledger", () => {
     [
       "deposit_left()",
       "select sum(platform_private.deposit_left(id)) from platform.orders",
+    ],
+    [
+      "payment_allocations",
+      "select sum(amount) from platform.payment_allocations",
+    ],
+    [
+      "order_money()",
+      "select sum((platform.order_money(tenant_id, id) ->> 'paid')::bigint) from platform.orders",
+    ],
+    [
+      "order_view()",
+      "select sum((platform.order_view(tenant_id, id) -> 'money' ->> 'paid')::bigint) from platform.orders",
     ],
     [
       "cash_moves()",
@@ -210,6 +234,15 @@ const PINNED: Record<string, string> = {
     "293493d5262d6d062424e3b3dc8375a9",
   "platform_private.write_off_credit(uuid,uuid,text,boolean)":
     "267b78191f58520149d94be29ed2fa68",
+  "platform_private.charge_split(uuid,bigint)":
+    "78f222836ef1a0f9e25a1b59abdf2293",
+  "platform_private.deposit_needs_tax_invoice(uuid,text)":
+    "876efd08b789662188de13ccf1721536",
+  "platform_private.negate_groups(jsonb)": "d1387354fd0edfe6d957cc109d757b93",
+  "platform_private.payment_free_parts(uuid)":
+    "18c12e3a7ea8053f56d78e1568a2f5e3",
+  "platform_private.take_free_parts(uuid,bigint)":
+    "54b9b33be654eebcdddefa1f7e26baaf",
 };
 
 const FINGERPRINTS = `
@@ -234,9 +267,63 @@ function changed(lines: string[]): string[] {
     );
 }
 
+/** What a ledger row may be: each check of the table, by the md5 of its text. */
+const CHECKS: Record<string, string> = {
+  payments_amount_check: "9df63ccf21ac06a68877d7847b1a14db",
+  payments_capture_kind_check: "f83a03741a1535524f16c059bb477335",
+  payments_deposit_method_check: "1b443db1431d985711ec0597f2ede131",
+  payments_deposit_source_kind_check: "72d193730215444e06b203018b8a261a",
+  payments_kind_check: "c229b4471ff055c965cea48886d09dac",
+  payments_method_check: "3eb7671a70212f830e90cf1d66ef0e53",
+  payments_method_kind_check: "6b2301cbf9684276f56a1c41dd397d3a",
+  payments_note_check: "42600143f81d8f51320e95cedd9ff303",
+  payments_provider_check: "70dd5eac3323e8648cb7c652db001916",
+  payments_provider_pair_check: "20414079d9e2bdda3df4536aa364188a",
+  payments_provider_ref_check: "adbfb1f20f0784462f3d2d61129a6377",
+  payments_rate_groups_check: "240aea255d53f8f5b83046256f8156fa",
+  payments_receipt_ref_check: "c3c9391a90f2cbf8cdb85beea0c6071e",
+  payments_recorded_by_check: "4d1310870ea01c3a566ec3b0cbf991ab",
+  payments_refunds_kind_check: "8a40ce718ed13c0d60a505eef28503ef",
+  payments_reverses_kind_check: "4a659b515c4e217471e5371b436600e1",
+  payments_source_check: "29559ecf91a4f066c8b8f2378672f6eb",
+};
+
+function changedChecks(lines: string[]): string[] {
+  const now = new Map(lines.map((l) => l.split(" ") as [string, string]));
+  return [...new Set([...Object.keys(CHECKS), ...now.keys()])]
+    .filter((name) => now.get(name) !== CHECKS[name])
+    .sort()
+    .map(
+      (name) =>
+        `${name} of platform.payments is ${!now.has(name) ? "gone" : CHECKS[name] ? "another text" : "new"}: check sales_moves()`,
+    );
+}
+
 describe("the rules sales_moves() repeats", () => {
   it("are the texts it was written from; if this fails, check sales_moves()", () => {
     expect(changed(sqlValue(FINGERPRINTS).split("\n"))).toEqual([]);
+  });
+
+  it("a check of platform.payments that is changed, new or gone: check sales_moves()", () => {
+    const checks = `
+      select conname || ' ' || md5(pg_get_constraintdef(oid)) from pg_constraint
+      where conrelid = 'platform.payments'::regclass and contype = 'c';`;
+    expect(changedChecks(sqlValue(checks).split("\n"))).toEqual([]);
+    expect(
+      changedChecks(
+        after(
+          `alter table platform.payments drop constraint payments_amount_check;
+           alter table platform.payments drop constraint payments_method_check;
+           alter table platform.payments add constraint payments_method_check check (method <> 'cheque') not valid;
+           alter table platform.payments add constraint payments_zz_check check (amount < 5) not valid;`,
+          checks,
+        ),
+      ),
+    ).toEqual([
+      "payments_amount_check of platform.payments is gone: check sales_moves()",
+      "payments_method_check of platform.payments is another text: check sales_moves()",
+      "payments_zz_check of platform.payments is new: check sales_moves()",
+    ]);
   });
 
   it("no second function of one of these names is outside the pins", () => {
@@ -293,6 +380,20 @@ const unnamed = (constraint: string) =>
         SALES_MOVES.split("case d.kind")[1],
       ),
   );
+
+describe("which rows are judged at all", () => {
+  it("the days and the place are judged in the one materialized step before the rule, so no plan can bring another row to it", () => {
+    const days = /\bdays as materialized \(([\s\S]*?)\n {2}\),/.exec(
+      SALES_MOVES,
+    );
+    expect(days?.[1]).toMatch(/between p_from and p_to/);
+    expect(days?.[1]).toMatch(/w\.location_id = p_location_id/);
+    // And nowhere after it.
+    expect(SALES_MOVES.split("named as (")[1]).not.toMatch(
+      /p_from|p_to|p_location_id/,
+    );
+  });
+});
 
 describe("every kind of ledger row is decided", () => {
   it("each kind payments_kind_check allows is named in sales_moves()", () => {

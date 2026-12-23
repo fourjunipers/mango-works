@@ -350,6 +350,36 @@ describe("the filters", () => {
     expect(got.compare.sales).toBe(40000);
   });
 
+  it('a cash refund of 300.00 that failed and came back: under "cash" the 300.00 is off, and its return, which has no method, is not shown', async () => {
+    const order = await makeOrder(shop);
+    const [day, period] = [
+      "2024-02-05",
+      dates("2024-02-01", "2024-02-29", "2024-01-01", "2024-01-31"),
+    ];
+    await asServer.pay(shop, order, satang(1000), noon(day));
+    const back = await asServer.refund(shop, order, satang(300), noon(day));
+    await asServer.reverse(shop, order, back, noon("2024-02-06"));
+    const all = await summed(shop, period);
+    expect(all.totals).toMatchObject({ rows: 3, sales: satang(1000) });
+    expect(all.bank).toEqual({
+      taken_back: 0,
+      returned: satang(300),
+      net: satang(300),
+    });
+    const cash = await summed(shop, { ...period, method: "cash" });
+    expect(cash.filtered).toBe(true);
+    expect(cash.totals).toMatchObject({ rows: 2, sales: satang(700) });
+    expect(cash.by_method).toEqual([
+      {
+        method: "cash",
+        received: satang(1000),
+        refunded: satang(300),
+        net: satang(700),
+      },
+    ]);
+    expect(cash.bank).toEqual({ taken_back: 0, returned: 0, net: 0 });
+  });
+
   it('"card" leaves out the chargeback, which has no method; "deposit" shows what was kept', async () => {
     const card = await summed(shop, { ...PERIOD, method: "card" });
     expect(card.totals).toMatchObject({ rows: 1, sales: 214000 });

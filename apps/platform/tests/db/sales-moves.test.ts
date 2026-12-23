@@ -468,6 +468,137 @@ describe("the day and the place", () => {
   });
 });
 
+describe("the far ends of the clock", () => {
+  it("+14 and -12 hours: a day's first and last second are its own, the second before and after are not", async () => {
+    const far = await salesShop("sales-moves-far");
+    try {
+      const places = [
+        [addLocation(far, "Kiritimati", "Pacific/Kiritimati"), "+14:00"],
+        [addLocation(far, "Baker", "Pacific/Niue"), "-12:00"],
+      ];
+      // No place where people live is at -12, and the app takes no such name.
+      byHand(
+        `update platform.locations set timezone = 'Etc/GMT+12' where id = '${places[1][0]}';`,
+      );
+      for (const [place, offset] of places) {
+        const order = await makeOrder(far);
+        rentalAt(far, order, place);
+        for (const [n, at] of [
+          "2026-06-14T23:59:59",
+          "2026-06-15T00:00:00",
+          "2026-06-15T23:59:59",
+          "2026-06-16T00:00:00",
+        ].entries())
+          await asServer.pay(far, order, 10 ** n, `${at}${offset}`);
+        const on = (from: string, to = from) =>
+          sums(moves(far, from, to, place)).sales;
+        expect(on("2026-06-15")).toBe(110);
+        expect(on("2026-06-14")).toBe(1);
+        expect(on("2026-06-16")).toBe(1000);
+      }
+      // With both, each payment is once on its own place's date.
+      expect(sums(moves(far, "2026-06-15", "2026-06-15")).sales).toBe(220);
+    } finally {
+      await deleteTenant(far);
+    }
+  });
+});
+
+describe("VAT that is stored and not always counted", () => {
+  it("a shop that has VAT on deposits when it takes them: the deposit's rows carry VAT and count 0; the kept part counts once", async () => {
+    const taxed = await salesShop("sales-moves-dep-vat");
+    try {
+      await defaultTaxRate(taxed, 700);
+      byHand(
+        `update platform.tenants set deposit_vat_mode = 'on_receipt' where id = '${taxed.id}';`,
+      );
+      const order = await makeOrder(taxed);
+      const at = noon("2025-12-22");
+      const { payment_id: source } = await asServer.deposit(
+        taxed,
+        order,
+        "deposit_in",
+        satang(3000),
+        at,
+      );
+      const from = { deposit_source_id: source };
+      await asServer.deposit(
+        taxed,
+        order,
+        "deposit_out",
+        satang(1800),
+        at,
+        from,
+      );
+      await addCharge(taxed, order, {
+        kind: "addition",
+        total: satang(1200),
+        groups: [[700, satang(1200)]],
+      });
+      await asServer.deposit(
+        taxed,
+        order,
+        "deposit_capture",
+        satang(1200),
+        at,
+        from,
+      );
+      // The two rows do carry it: 196.26 and 117.76.
+      expect(
+        sqlValue(`
+          select string_agg(p.kind || ' ' || (p.rate_groups -> 0 ->> 'vat'), ', ' order by p.kind)
+          from platform.payments p
+          where p.order_id = '${order}' and p.kind in ('deposit_in', 'deposit_out');`),
+      ).toBe("deposit_in 19626, deposit_out 11776");
+      expect(byDay(moves(taxed))).toEqual({
+        "2025-12-22": { sales: 120000, vat: 7850 },
+      });
+    } finally {
+      await deleteTenant(taxed);
+    }
+  });
+
+  /** 1,200.00 at 7% with 200.00 off at 10%, paid in full: VAT 78.50 less 18.18. */
+  const twoRates = async () => {
+    const order = await makeOrder(shop);
+    await addCharge(shop, order, {
+      total: satang(1000),
+      groups: [
+        [700, satang(1200)],
+        [1000, -satang(200)],
+      ],
+    });
+    await pay(order, 1000, "2025-12-22");
+    return order;
+  };
+
+  it("a refund over two VAT rates, one group of it negative: its VAT is 78.50 less 18.18", async () => {
+    const order = await twoRates();
+    // By hand: the ledger's own refund never holds a negative group (next test).
+    byHand(`
+      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source,
+        refunds_payment_id, received_at, rate_groups)
+      select p.tenant_id, p.order_id, 'refund', 'cash', p.amount, p.currency, 'system', p.id,
+        '${noon("2025-12-23")}', p.rate_groups
+      from platform.payments p where p.order_id = '${order}';`);
+    expect(byDay(of(order))).toEqual({
+      "2025-12-22": { sales: 100000, vat: 6032 },
+      "2025-12-23": { sales: -100000, vat: -6032 },
+    });
+  });
+
+  it("the ledger's own refund of such a payment takes the 7% group alone, and the report adds up what the ledger stored", async () => {
+    const order = await twoRates();
+    await refund(order, 250, "2025-12-23");
+    await refund(order, 750, "2025-12-24");
+    expect(byDay(of(order))).toEqual({
+      "2025-12-22": { sales: 100000, vat: 6032 },
+      "2025-12-23": { sales: -25000, vat: -1636 },
+      "2025-12-24": { sales: -75000, vat: -4907 },
+    });
+  });
+});
+
 describe("what is not in the rule raises an error, never a 0", () => {
   /** sales_moves() over a shop with one odd row, in a transaction rolled back. */
   const odd = (statements: string) =>
@@ -520,6 +651,49 @@ describe("what is not in the rule raises an error, never a 0", () => {
       ),
     ).toMatch(new RegExp(`sales_move_unknown[\\s\\S]*reversal of ${kind}`));
   });
+
+  // Which plan Postgres picks must not decide whether the page answers.
+  it.each([
+    ["as Postgres plans it", ""],
+    ["no hash join", "set local enable_hashjoin = off;"],
+    ["no nested loop", "set local enable_nestloop = off;"],
+    [
+      "only nested loops",
+      "set local enable_hashjoin = off; set local enable_mergejoin = off;",
+    ],
+    ["joins as written", "set local join_collapse_limit = 1;"],
+    [
+      "joins as written, only nested loops",
+      "set local join_collapse_limit = 1; set local enable_hashjoin = off; set local enable_mergejoin = off;",
+    ],
+    ["the general plan", "set local plan_cache_mode = force_generic_plan;"],
+  ])(
+    "%s: a row that no rule names stops the day and the place it is on, and no other",
+    (_, plan) => {
+      const place = "00000000-0000-4000-8000-0000000000a3";
+      const asked = (from: string, to: string, where: string | null) =>
+        sql(`
+          \\set VERBOSITY verbose
+          begin;
+          set local session_replication_role = replica;
+          alter table platform.payments drop constraint payments_kind_check;
+          insert into platform.locations (id, tenant_id, name, timezone)
+          values ('${place}', '${shop.id}', 'Elsewhere', 'Asia/Bangkok');
+          ${row(A, "tip")}
+          update platform.payments set received_at = '2024-05-10T12:00:00+07:00' where id = '${A}';
+          ${plan}
+          select count(*) from ${movesCall(shop.id, from, to, where)};
+          rollback;`).failed;
+      // The day itself, everywhere and at its own place.
+      expect(asked("2024-05-10", "2024-05-10", null)).toMatch(/tip/);
+      expect(asked("2024-05-10", "2024-05-10", shop.locationId)).toMatch(/tip/);
+      // The day before and the day after, and the day itself elsewhere.
+      expect(asked("2024-05-09", "2024-05-09", null)).toBe("");
+      expect(asked("2024-05-11", "2024-05-11", null)).toBe("");
+      expect(asked("2024-05-10", "2024-05-10", place)).toBe("");
+    },
+    20_000,
+  );
 
   it("an order that has no place, so no day: a shop always has a default location, and none is guessed", () => {
     expect(
