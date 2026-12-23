@@ -2971,7 +2971,8 @@ describe("the source: what no behaviour test can show", () => {
 });
 
 describe("the migration", () => {
-  const MIGRATION = readFileSync(
+  const migration = () =>
+    readFileSync(
     fileURLToPath(
       new URL(
         "../../../../supabase/migrations/20270101002300_platform_job_functions.sql",
@@ -2982,7 +2983,7 @@ describe("the migration", () => {
   );
 
   it("one table lock, in the opening block, under its own 3 seconds", () => {
-    const code = MIGRATION.replace(/--[^\n]*/g, "");
+    const code = migration().replace(/--[^\n]*/g, "");
     const opening = /do \$\$\s*begin([\s\S]*?)end\s*\$\$;/.exec(code)!;
     expect(
       opening[1]!
@@ -2999,7 +3000,7 @@ describe("the migration", () => {
   });
 
   it("nothing Neon has not: no auth schema, no \\d, \\s or \\w", () => {
-    const code = MIGRATION.replace(/--[^\n]*/g, "");
+    const code = migration().replace(/--[^\n]*/g, "");
     expect(code).not.toMatch(/\bauth\./);
     expect(code).not.toMatch(/\\[dswDSW]/);
   });
