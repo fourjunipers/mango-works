@@ -19,6 +19,11 @@ type Saved = {
   opened: () => void;
   /** It saved. `opener` is the button that had opened it, if that can go. */
   saved: (place: SavedPlace, opener?: HTMLElement | null) => void;
+  /**
+   * It was closed after its answer was lost: nothing is confirmed, but the
+   * page is read again, and its button may go.
+   */
+  left: (opener: HTMLElement | null) => void;
 };
 const Context = createContext<Saved | null>(null);
 
@@ -63,6 +68,9 @@ export function CardSaved({
         saved: (at, button) => {
           opener.current = button ?? null;
           setPlace(at);
+        },
+        left: (button) => {
+          opener.current = button;
         },
       }}
     >

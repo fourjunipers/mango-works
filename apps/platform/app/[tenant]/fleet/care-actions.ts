@@ -146,6 +146,8 @@ const lastDoneShape = z.strictObject({
   taskId: z.uuid(),
   /** Null removes the entry. */
   typed: z.strictObject({ date: box, reading: box }).nullable(),
+  /** The yes to "that is more than the odometer shows". */
+  aboveOk: z.literal(true).optional(),
 });
 
 export async function saveLastDoneAction(
@@ -156,7 +158,7 @@ export async function saveLastDoneAction(
   if (!canCare(role, "last_done")) return notAllowed;
   const parsed = lastDoneShape.safeParse(change);
   if (!parsed.success) return invalid;
-  const { unitId, taskId, typed } = parsed.data;
+  const { unitId, taskId, typed, aboveOk } = parsed.data;
   let done: { on: string; km: number } | null = null;
   if (typed) {
     const saved = await getLastDone(tenant.id, unitId);
@@ -173,6 +175,7 @@ export async function saveLastDoneAction(
     { tenantId: tenant.id, unitId, taskId },
     done,
     tenant.distanceUnit,
+    aboveOk,
   );
   if (answer.ok) refresh(tenant.slug);
   return answer;

@@ -36,6 +36,7 @@ import { canManageFleet, canWorkOnUnits } from "@/lib/roles";
 import { dateInZone, formatInstant } from "@/lib/shop-time";
 import { getUnitBookings } from "@/lib/unit-bookings-data";
 import { splitUnitBookings } from "@/lib/unit-bookings";
+import { unitFormValues } from "@/lib/unit-form-values";
 import { cn } from "@/lib/utils";
 import { deleteUnit } from "../../actions";
 import { UnitBookingsPanel } from "./unit-bookings-panel";
@@ -181,7 +182,7 @@ export default async function UnitPage({
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {manage ? (
             <Panel title={tUnit("details")}>
               <UnitForm
@@ -200,22 +201,7 @@ export default async function UnitPage({
                   value: l.id,
                   label: l.name,
                 }))}
-                values={{
-                  id: unit.id,
-                  updated_at: unit.updated_at,
-                  model_choice: `model:${unit.product_id}`,
-                  location_id: unit.location_id,
-                  plate: text(unit.plate),
-                  plate_pending: unit.plate_pending,
-                  frame_number: text(unit.frame_number),
-                  engine_number: text(unit.engine_number),
-                  colour: text(unit.colour),
-                  model_year: unit.model_year ? String(unit.model_year) : "",
-                  odometer: String(
-                    fromKm(unit.current_odometer_km, tenant.distanceUnit),
-                  ),
-                  notes: text(unit.notes),
-                }}
+                values={unitFormValues(unit, tenant.distanceUnit)}
               />
             </Panel>
           ) : (

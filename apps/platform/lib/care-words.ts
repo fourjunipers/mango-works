@@ -98,7 +98,13 @@ export function countedWords(
   unit: DistanceUnit,
   locale: string,
 ): string {
-  return t(`counted.${from.kind}`, {
+  // After a change of the odometer the day and the km are of two moments.
+  const key = !from.odometer_changed
+    ? from.kind
+    : from.kind === "start"
+      ? "start_changed"
+      : "done_changed";
+  return t(`counted.${key}`, {
     date: dayWords(from.on, locale),
     distance: formatDistance(from.km, unit, locale),
   });

@@ -803,7 +803,7 @@
     "merge_target_not_approved": "Choose an approved entry to merge into.",
     "ccRange": "Enter an engine size from 1 to 20000 cc.",
     "staleUnit": "This vehicle was changed by someone else while this form was open. Reload the page to see the latest, then make your change again.",
-    "odometerLower": "That is lower than the reading on record now ({current} {unit}). Nothing was saved. Reload the page to see the latest. To save a lower reading, type it again and confirm.",
+    "odometerLower": "That is lower than the reading on record now ({current} {unit}). Nothing was saved. To save it anyway, press Save again and confirm.",
     "invalidCategory": "Choose one of the categories in the list.",
     "categoryFirst": "Choose a category for this product on the Details tab, save, and then you can send it to Moto Mangos.",
     "unitInUse": "This vehicle is on bookings, so it can't be deleted: past orders need it. You can retire it instead: it leaves the fleet list and can't be rented, and its history is kept.",
@@ -1309,7 +1309,9 @@
     "counted": {
       "job": "Counted from the last job: {date} at {distance}.",
       "last_done": "Counted from when it was last done: {date} at {distance}.",
-      "start": "Counted from the start of the schedule: {date} at {distance}."
+      "start": "Counted from the start of the schedule: {date} at {distance}.",
+      "done_changed": "Last done {date}. Distance counts from {distance} since the odometer was changed.",
+      "start_changed": "Schedule started {date}. Distance counts from {distance} since the odometer was changed."
     },
     "tasks": {
       "title": "Service tasks",
@@ -1405,7 +1407,8 @@
     "refusal": {
       "not_allowed": "Your role can't do this. Nothing was saved.",
       "only_owner_or_manager": "Only an owner or manager can change the cost. Nothing was saved.",
-      "above_odometer": "That is above this vehicle's odometer now ({current}). Nothing was saved. Check the reading, or update the odometer first.",
+      "above_odometer": "That is more than the odometer shows now ({current}). Save it anyway? The service then counts from {typed}.",
+      "above_odometer_yes": "Save it anyway",
       "date_in_future": "That day has not come yet. Nothing was saved. Choose today or an earlier date.",
       "not_a_vehicle": "Only vehicles have a service schedule. Nothing was saved.",
       "unit_not_found": "This vehicle is no longer here. Nothing was saved.",
@@ -1461,7 +1464,7 @@
       "untilClosed": "Blocks this vehicle until the job is done.",
       "until": "Blocks this vehicle until {until}.",
       "later": "Blocks this vehicle from {from}.",
-      "ended": "Its block on this vehicle ended {until}. The vehicle can be rented."
+      "ended": "This job's block on this vehicle ended {until}."
     },
     "form": {
       "tasks": "What was done",
@@ -1487,6 +1490,7 @@
       "until": "Blocked until",
       "closeEnds": "The block on this vehicle ends now.",
       "doneFixed": "Done {done}. To change the day or the odometer, void this job and log it again.",
+      "doneFixedAsk": "Done {done}. To change the day or the odometer, ask an owner or a manager to void this job.",
       "takenOff": "A task you take off counts from the job before it again.",
       "saveLog": "Save job",
       "saveStart": "Start job",
@@ -1512,7 +1516,7 @@
       "belowEarlier": "{typed} is less than {other}, the reading of {when}.",
       "fromVoid": "{typed} is less than the odometer shows, {current}. That reading came from a job that was voided.",
       "aboveLater": "{typed} is more than {other}, the reading after it, of {when}.",
-      "aboveOdometer": "{typed} is more than the odometer shows now, {current}. If that is right, update the odometer first, then save the job.",
+      "aboveOdometer": "{typed} is more than the odometer shows now, {current}.",
       "notYet": "Nothing is saved yet. Which is it?",
       "fix": "Or correct the day or the distance above.",
       "fixOnly": "Nothing is saved yet. Check the day and the distance above."
@@ -1540,9 +1544,9 @@
     },
     "refusal": {
       "not_allowed": "Your role can't do this. Nothing was saved.",
-      "costs_off": "This shop no longer tracks what jobs cost. Nothing was saved. Take the costs out and save again.",
-      "cost_not_allowed": "You can no longer enter costs in this shop. Nothing was saved. Take the costs out and save again.",
-      "key_reused": "This job was saved already, before your last change here. The change was not saved. Reload the page to see the job, then edit it.",
+      "costs_off": "This shop no longer tracks what jobs cost. Nothing was saved. Save again to save the job without costs.",
+      "cost_not_allowed": "You can no longer enter costs in this shop. Nothing was saved. Save again to save the job without costs.",
+      "key_reused": "This job was saved already. Anything you changed here since was not saved. Reload the page to see the job, then edit it.",
       "unit_not_in_fleet": "This vehicle is sold, retired or lost, so no job can start on it and nothing can block it. Nothing was saved. Work that is done can still be logged.",
       "invalid_person": "The person chosen is no longer in the team. Nothing was saved. Choose someone else.",
       "nothing_done": "Tick a task, or write a note. Nothing was saved.",

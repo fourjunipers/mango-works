@@ -12,6 +12,7 @@ import {
 } from "@/components/action-form";
 import { parseDistance } from "@/lib/distance";
 import { renewalKinds, unitStatuses, workStatuses } from "@/lib/fleet";
+import { shownDetails, type UnitFormValues } from "@/lib/unit-form-values";
 import {
   addDowntime,
   addRenewal,
@@ -24,6 +25,8 @@ import {
 } from "./actions";
 
 type Option = { value: string; label: string };
+/** What the actions answer with a lower reading (lowerReading()). */
+type LowerValues = { current: string; unit: string };
 
 /**
  * Whether the reading typed is lower than the one on record. Both are read
@@ -42,23 +45,6 @@ function isLowerReading(
     reading < onRecord
   );
 }
-
-export type UnitFormValues = {
-  id?: string;
-  /** When the bike was last changed, as loaded: a save from an older form is refused. */
-  updated_at?: string;
-  model_choice: string;
-  location_id: string;
-  plate: string;
-  plate_pending: boolean;
-  frame_number: string;
-  engine_number: string;
-  colour: string;
-  model_year: string;
-  /** In the shop's distance unit. */
-  odometer: string;
-  notes: string;
-};
 
 /**
  * A vehicle's details: owners and managers. Its product is one dropdown, A
@@ -84,6 +70,10 @@ export function UnitForm({
   upcomingBookings?: number;
 }) {
   const t = useTranslations("Fleet.unit");
+  // Each box has its own stored value as its key: when that changes under an
+  // open page (somebody else's save, a job), the box is drawn anew. So one
+  // nobody touched never sends an old value back, and what was typed in the
+  // others stays.
   return (
     <ActionForm
       action={saveUnit}
@@ -96,9 +86,13 @@ export function UnitForm({
               upcoming_bookings: String(upcomingBookings),
               // What the odometer box showed: an untouched box is not a reading.
               odometer_shown: values.odometer,
+              // And the rest: a save from an older page goes on when only
+              // the odometer moved since.
+              details_shown: shownDetails(values),
             }
           : {}),
       }}
+      askText={(now) => t("odometerLowerConfirm", now as LowerValues)}
       confirmIf={(data) => {
         if (!values.id) return undefined;
         const questions: string[] = [];
@@ -136,6 +130,7 @@ export function UnitForm({
       <div className="grid gap-5 md:grid-cols-2">
         <div>
           <SelectInput
+            key={`model_choice ${values.model_choice}`}
             name="model_choice"
             label={t("model")}
             help={t("modelHelp")}
@@ -151,6 +146,7 @@ export function UnitForm({
           </Link>
         </div>
         <TextInput
+          key={`model_year ${values.model_year}`}
           name="model_year"
           label={t("modelYear")}
           help={t("modelYearHelp")}
@@ -159,6 +155,7 @@ export function UnitForm({
           defaultValue={values.model_year}
         />
         <TextInput
+          key={`odometer ${values.odometer}`}
           name="odometer"
           label={t("odometer", { unit: distanceUnit })}
           help={values.id ? t("odometerHelp") : undefined}
@@ -168,36 +165,42 @@ export function UnitForm({
         />
         <div className="space-y-2">
           <TextInput
+            key={`plate ${values.plate}`}
             name="plate"
             label={t("plate")}
             maxLength={30}
             defaultValue={values.plate}
           />
           <CheckboxInput
+            key={`plate_pending ${values.plate_pending}`}
             name="plate_pending"
             label={t("platePending")}
             defaultChecked={values.plate_pending}
           />
         </div>
         <TextInput
+          key={`colour ${values.colour}`}
           name="colour"
           label={t("colour")}
           maxLength={40}
           defaultValue={values.colour}
         />
         <TextInput
+          key={`frame_number ${values.frame_number}`}
           name="frame_number"
           label={t("frameNumber")}
           maxLength={40}
           defaultValue={values.frame_number}
         />
         <TextInput
+          key={`engine_number ${values.engine_number}`}
           name="engine_number"
           label={t("engineNumber")}
           maxLength={40}
           defaultValue={values.engine_number}
         />
         <SelectInput
+          key={`location_id ${values.location_id}`}
           name="location_id"
           label={t("location")}
           required
@@ -206,6 +209,7 @@ export function UnitForm({
         />
       </div>
       <TextArea
+        key={`notes ${values.notes}`}
         name="notes"
         label={t("notes")}
         maxLength={2000}
@@ -240,6 +244,7 @@ export function OdometerForm({
       action={updateOdometer}
       onOk={onOk}
       hidden={{ slug, id }}
+      askText={(now) => t("odometerLowerConfirm", now as LowerValues)}
       confirmIf={(data) => {
         if (!isLowerReading(data.get("odometer"), odometer)) return undefined;
         // Sent only if the person says yes: a "no" sends nothing at all.
@@ -251,6 +256,8 @@ export function OdometerForm({
       }}
     >
       <TextInput
+        // As in UnitForm: the box follows the reading on record.
+        key={odometer}
         name="odometer"
         label={t("odometer", { unit: distanceUnit })}
         inputMode="decimal"

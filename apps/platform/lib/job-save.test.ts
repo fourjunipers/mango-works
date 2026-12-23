@@ -95,4 +95,29 @@ describe("miles", () => {
     ).toMatchObject({ reason: "lower_reading" });
     expect(rpc).toHaveBeenCalledTimes(1);
   });
+  it("sent again after its answer was lost: the reading that was saved is found, and it is saved", async () => {
+    const reused = { data: { ok: false, reason: "key_reused", job_id: "j" } };
+    const { rpc, client } = db(reused, { data: { ok: true, repeat: true } });
+    expect(
+      await sendJob(client, "log_job", "t", { odometer_km: 100.4 }, "mi"),
+    ).toEqual({ ok: true });
+    // 100.5 km shows as 62.4 mi too; 100.3 km is 62.3 mi and is not tried.
+    for (const [, args] of rpc.mock.calls)
+      expect(
+        Math.round((args.p_job as { odometer_km: number }).odometer_km / 0.1609344) / 10,
+      ).toBe(62.4);
+  });
+  it("another job under the key stays refused, and in km nothing else is tried", async () => {
+    const reused = { data: { ok: false, reason: "key_reused", job_id: "j" } };
+    const miles = db(reused, reused);
+    expect(
+      await sendJob(miles.client, "log_job", "t", { odometer_km: 100.4 }, "mi"),
+    ).toEqual({ ok: false, reason: "key_reused" });
+    const km = db(reused);
+    expect(await sendJob(km.client, "log_job", "t", { odometer_km: 100.4 }, "km")).toEqual({
+      ok: false,
+      reason: "key_reused",
+    });
+    expect(km.rpc).toHaveBeenCalledTimes(1);
+  });
 });

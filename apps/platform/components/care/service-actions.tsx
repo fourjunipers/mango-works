@@ -105,7 +105,7 @@ function LastDoneForm({
   const [problems, setProblems] = useState<
     Partial<Record<keyof TypedLastDone, Problem>>
   >({});
-  const { pending, refusal, send } = useCareSave();
+  const { pending, refusal, send, clear } = useCareSave();
   const error = (field: keyof TypedLastDone) =>
     problems[field] && t(`problem.${problems[field]}`);
   const props = (field: keyof TypedLastDone) => ({
@@ -113,22 +113,32 @@ function LastDoneForm({
     value: typed[field],
     className: inputClass,
     autoComplete: "off",
+    // What is on its way is what the boxes show.
+    readOnly: pending,
     "aria-invalid": problems[field] ? true : undefined,
     "aria-describedby": describedBy(`last-done-${field}`, {
       error: problems[field],
     }),
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
       const { value } = event.target;
+      // The question was about what the boxes showed: it goes with it.
+      if (refusal?.reason === "above_odometer") clear();
       setTyped((now) => ({ ...now, [field]: value }));
       setProblems((now) => ({ ...now, [field]: undefined }));
     },
   });
-  const save = (value: TypedLastDone | null) =>
+  const save = (value: TypedLastDone | null, yes?: { aboveOk: true }) =>
     send(
       () =>
-        saveLastDoneAction(slug, { unitId, taskId: task.id, typed: value }),
+        saveLastDoneAction(slug, {
+          unitId,
+          taskId: task.id,
+          typed: value,
+          ...yes,
+        }),
       onDone,
     );
+  const read = readLastDone(typed, unit, entry?.km ?? null);
 
   return (
     <form
@@ -136,7 +146,6 @@ function LastDoneForm({
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        const read = readLastDone(typed, unit, entry?.km ?? null);
         const wrong = "errors" in read ? read.errors : {};
         setProblems(wrong);
         const first = Object.keys(wrong)[0];
@@ -160,7 +169,20 @@ function LastDoneForm({
           <input inputMode="decimal" maxLength={12} {...props("reading")} />
         </Field>
       </div>
-      {refusal && <CareRefusalMessage refusal={refusal} unit={unit} />}
+      {refusal && (
+        <CareRefusalMessage
+          refusal={refusal}
+          unit={unit}
+          above={
+            "done" in read
+              ? {
+                  typedKm: read.done.km,
+                  onYes: () => save(typed, { aboveOk: true }),
+                }
+              : undefined
+          }
+        />
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="h-11 px-6" disabled={pending}>
           {t(pending ? "saving" : "save")}

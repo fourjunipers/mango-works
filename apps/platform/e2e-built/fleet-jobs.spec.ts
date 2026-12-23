@@ -234,14 +234,16 @@ test("costs: no box while the shop does not track them; staff see them only with
   await expect(log().first()).toContainText("Parts SGD 71.35");
   await expect(log().first()).toContainText("Done by a garage: Ah Seng");
 
-  const cost = /71\.35|7135/;
+  // On the page as words, and in what the forms are given by its key: a bare
+  // number could be part of an id.
+  const cost = [/SGD\s71\.35/, /parts\\?":7135/];
   const sent = async () =>
     (await page.request.get(`/${SHOP.slug}/fleet/units/${UNIT}`)).text();
-  expect(await sent()).toMatch(cost);
+  for (const way of cost) expect(await sent()).toMatch(way);
   await role("staff");
   try {
     expect(await sent()).toContain("Ah Seng");
-    expect(await sent()).not.toMatch(cost);
+    for (const way of cost) expect(await sent()).not.toMatch(way);
     await openVehicle();
     await expect(section().getByRole("button", { name: /^Void/ })).toHaveCount(0);
     await role("driver");
@@ -251,10 +253,10 @@ test("costs: no box while the shop does not track them; staff see them only with
     await role("owner");
     await flip("Staff can see job costs", true);
     await role("staff");
-    expect(await sent()).toMatch(cost);
+    for (const way of cost) expect(await sent()).toMatch(way);
   } finally {
     await role("owner");
   }
   await flip("Track what jobs cost", false);
-  expect(await sent()).not.toMatch(cost);
+  for (const way of cost) expect(await sent()).not.toMatch(way);
 });

@@ -50,6 +50,18 @@ describe("a job that was not saved", () => {
     });
     expect(asked.match(/<button/g)).toHaveLength(1);
     expect(asked).toContain("The odometer was wrong");
+    const above = html({
+      reason: "above_odometer",
+      question: { ...question, current: 40, answers: ["log_only"] },
+    });
+    expect(above.match(/<button/g)).toHaveLength(1);
+    for (const words of [
+      "50 km is more than the odometer shows now, 40 km.",
+      "Nothing is saved yet. Which is it?",
+      "Save it with 50 km",
+      "The odometer stays at 40 km.",
+    ])
+      expect(above).toContain(words);
     const none = html({ reason: "above_odometer", question: { ...question, answers: [] } });
     expect(none).not.toContain("<button");
     expect(none).toContain("Check the day and the distance above.");

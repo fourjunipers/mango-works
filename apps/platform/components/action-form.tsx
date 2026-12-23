@@ -29,6 +29,11 @@ export type FormState = {
   suggestions?: { label: string; href: string }[];
   /** Another way to get it done, offered with an error, e.g. "retire". */
   offer?: string;
+  /**
+   * Nothing was saved yet: the form asks its `askText`, and on a yes sends
+   * the same boxes again with these fields added.
+   */
+  ask?: Record<string, string>;
 };
 
 export type FormAction = (
@@ -58,6 +63,7 @@ export function ActionForm({
   pendingLabel,
   confirm,
   confirmIf,
+  askText,
   destructive,
   quiet,
   showSubmit = true,
@@ -77,6 +83,8 @@ export function ActionForm({
   confirm?: string;
   /** Ask only when this returns a question for what was typed. */
   confirmIf?: (data: FormData) => string | undefined;
+  /** The question when the action answers with an `ask`, from its values. */
+  askText?: (values: Record<string, string | number>) => string;
   /** An outlined red button; "solid" fills it (deleting for good). */
   destructive?: boolean | "solid";
   /** An outlined button: for an action that isn't its card's main one. */
@@ -159,6 +167,25 @@ export function ActionForm({
     if (!field && !target.hasAttribute("tabindex")) target.tabIndex = -1;
     target.focus();
   }, [state]);
+  // The action asks something the page could not know (the record moved on
+  // while it was open). Each answer is asked about once; a no sends nothing,
+  // and its message stays under the box with everything typed.
+  const sentRef = useRef<FormData>(null);
+  const askTextRef = useRef(askText);
+  const askedRef = useRef<FormState>(null);
+  useEffect(() => {
+    askTextRef.current = askText;
+  });
+  useEffect(() => {
+    const sent = sentRef.current;
+    if (!state.ask || !sent || !askTextRef.current) return;
+    if (askedRef.current === state) return;
+    askedRef.current = state;
+    if (!window.confirm(askTextRef.current(state.values ?? {}))) return;
+    for (const [name, value] of Object.entries(state.ask))
+      sent.set(name, value);
+    startTransition(() => formAction(sent));
+  }, [state, formAction]);
   const error = (field: string) => {
     const key = state.errors?.[field];
     if (!key) return undefined;
@@ -187,6 +214,7 @@ export function ActionForm({
           );
           const question = confirm ?? confirmIf?.(data);
           if (question && !window.confirm(question)) return;
+          sentRef.current = data;
           startTransition(() => formAction(data));
         }}
       >
