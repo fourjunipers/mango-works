@@ -3,8 +3,8 @@
 // refusals, and the reminder after somebody goes or gets a lower role.
 //
 // A link's token is a secret, in a test's output too: none in a test's name or
-// an expect(), no trace (it would hold every body), and the new link's
-// box covered once it is read (newLink()), with no snapshot of a failed page.
+// an expect(), no trace (it would hold every body), and what a failed
+// test keeps of the page in words has any token taken out (afterEach).
 import { randomUUID } from "node:crypto";
 import {
   expect as baseExpect,
@@ -134,17 +134,10 @@ const role = (page: Page) => page.getByLabel("Role", { exact: true });
 const note = (page: Page) => page.getByLabel("Note (only owners and managers see it)");
 const create = (page: Page) => page.getByRole("button", { name: "Create link" });
 const box = (page: Page) => page.getByLabel("Invitation link");
-/**
- * Waits for the new link, reads it and covers it: a failed expect() keeps a
- * picture in words of the whole page, boxes and all.
- */
+/** Waits for the new link and reads it. */
 async function newLink(page: Page): Promise<string> {
   await expect(box(page)).toBeVisible();
-  return box(page).evaluate((el: HTMLInputElement) => {
-    const link = el.value;
-    el.value = "covered";
-    return link;
-  });
+  return box(page).inputValue();
 }
 const waiting = (page: Page) => page.locator("li[data-invitation]");
 const NOT_ALLOWED = "You can't make that change.";
@@ -174,6 +167,16 @@ test.beforeAll(async ({ browser, baseURL }) => {
   process.env[NO_SNAPSHOT] = "1";
   owner = await person(browser, baseURL!, "owner");
   boss = await person(browser, baseURL!, "manager");
+});
+
+// A failed expect() describes the whole page, the new link's box too.
+test.afterEach(({}, info) => {
+  for (const error of info.errors)
+    for (const [key, value] of Object.entries(error))
+      if (value !== undefined)
+        Object.assign(error, {
+          [key]: JSON.parse(JSON.stringify(value).replace(/[0-9a-f]{64}/g, "(a token)")),
+        });
 });
 
 test.afterAll(async () => {
@@ -273,7 +276,7 @@ test("the link is shown once, and its token is in no address, header, log or sto
 
   // Another one, so that the next action is seen not to send the first back.
   await create(page).click();
-  await expect.poll(async () => (await newLink(page)) !== "covered").toBe(true);
+  await expect.poll(async () => (await newLink(page)) !== link).toBe(true);
   await expect(waiting(page)).toHaveCount(2);
   const has = () =>
     page.evaluate(
