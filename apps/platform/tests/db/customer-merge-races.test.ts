@@ -369,7 +369,12 @@ describe("S1: the shop's own delete", () => {
     const [keep, merge] = [await person(other), await person(other)];
     return { other, request: await mergeRequest(keep, merge) };
   };
-  const removeShop = (id: string) => `delete from platform.tenants where id = '${id}'`;
+  // The shop's row, its audit rows (their key has no cascade), then the shop.
+  const removeShop = (id: string) =>
+    [
+      `select 1 from platform.tenants where id = '${id}' for update`,
+      `delete from platform.audit_events where tenant_id = '${id}'; delete from platform.tenants where id = '${id}';`,
+    ] as const;
   const gone = (id: string) => sqlValue(`select count(*) from platform.tenants where id = '${id}';`);
 
   it("the merge first: the delete waits at the shop's row, then deletes the shop with both customers", async () => {
@@ -377,7 +382,7 @@ describe("S1: the shop's own delete", () => {
     keepAudit("disable");
     try {
       const first = await holdAfter(other.members.owner.id, mergeSql(other, request));
-      const second = await waits(null, removeShop(other.id));
+      const second = await waits(null, ...removeShop(other.id));
       expect(answered(await first.finish()).ok).toBe(true);
       expect((await second.run).failed).toBe("");
       expect(gone(other.id)).toBe("0");
@@ -391,7 +396,7 @@ describe("S1: the shop's own delete", () => {
     const { other, request } = await doomed();
     keepAudit("disable");
     try {
-      const first = await holdAfter(null, removeShop(other.id));
+      const first = await holdAfter(null, ...removeShop(other.id));
       const second = await waits(other.members.owner.id, mergeSql(other, request));
       expect((await first.finish()).failed).toBe("");
       expect(answered(await second.run)).toMatchObject({ ok: false, reason: "not_found" });

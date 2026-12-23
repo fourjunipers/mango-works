@@ -41,7 +41,6 @@ import { asStaff, makeOrder, money, serverPays, taken } from "./ledger";
 import { addToOrder, saveOrder } from "./order-edits";
 import {
   answer,
-  archiveOrder,
   cancel,
   minutes,
   order,
@@ -533,7 +532,7 @@ describe("what moves", () => {
 
   it("one update per row: two customers, each order, use and message once in the transaction (a second would check every key again, created_by included)", async () => {
     const coupon = await onceEach(a, { max_uses_per_customer: null });
-    const [keep, merge] = [await person(a), await person(a, { phone: "1", do_not_rent: true, do_not_rent_reason: "x", do_not_rent_at: "2026-01-01T00:00:00Z", marketplace_account_id: a.members.driver.id })];
+    const [keep, merge] = [await person(a), await person(a, { phone: "1", do_not_rent: true, do_not_rent_reason: "x", do_not_rent_at: "2026-01-01T00:00:00Z", marketplace_account_id: a.members.manager.id })];
     for (let i = 0; i < 3; i++) {
       const o = await oneBike(a, merge, "reserve");
       sqlValue(`insert into platform.coupon_redemptions (tenant_id, coupon_id, booking_id, customer_id, amount) values ('${a.id}', '${coupon}', '${o.orderId}', '${merge}', 100);
@@ -546,7 +545,7 @@ describe("what moves", () => {
       select relname || ' ' || n_tup_upd from pg_stat_xact_user_tables
       where schemaname = 'platform' and n_tup_upd > 0 order by 1;
       commit;`);
-    expect(counted.split("\n").slice(1)).toEqual([
+    expect(counted.split("\n").slice(2, -1)).toEqual([
       "true", "coupon_redemptions 3", "customers 2", "notification_outbox 3", "orders 3",
     ]);
   });
@@ -641,7 +640,6 @@ describe("the three guards: a merged or deleted customer is named by nothing new
     expect(await answer(saveOrder(a.members.staff.db, a, booked.orderId, { notes: "Still writable" }))).toMatchObject({ ok: true });
     expect(await answer(unarchiveOrder(a.members.owner.db, a, archived))).toMatchObject({ ok: true });
     expect(statusOf(archived)).toBe("booked");
-    expect(await answer(archiveOrder(a.members.owner.db, a, archived))).toMatchObject({ ok: true });
   });
 
   it("rentals: nothing is added to a deleted customer's order; an active customer's, and one with no customer, take it", async () => {

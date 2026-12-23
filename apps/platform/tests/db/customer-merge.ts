@@ -188,13 +188,12 @@ const race = Math.random().toString(36).slice(2, 8);
  * transaction open and every lock in hand. `finish` checks it is still
  * there, lets it commit, and gives back what it ran.
  */
-export async function holdAfter(userId: string | null, call: string) {
+export async function holdAfter(userId: string | null, call: string, then = "") {
   const id = `cm-${race}-${++races}`;
   const gate = await closedGate();
-  const run = inSession(userId, call, `${id}-first`, gate.wait(`${id}-gate`));
+  const run = inSession(userId, call, `${id}-first`, `${then}\n${gate.wait(`${id}-gate`)}`);
   await holding(`${id}-gate`, run);
   return {
-    still: () => stillHolding(`${id}-gate`),
     async finish(): Promise<Ran> {
       await stillHolding(`${id}-gate`);
       await gate.open();
@@ -203,10 +202,10 @@ export async function holdAfter(userId: string | null, call: string) {
   };
 }
 
-/** `call` in a session of its own, seen waiting for a lock. */
-export async function waits(userId: string | null, call: string) {
+/** `call`, and `then` after it, in a session of its own, seen waiting for a lock at `call`. */
+export async function waits(userId: string | null, call: string, then = "") {
   const marker = `cm-${race}-${++races}-second`;
-  const run = inSession(userId, call, marker);
+  const run = inSession(userId, call, marker, then);
   await seenWaitingForLock(marker);
   return { run, marker };
 }

@@ -38,8 +38,20 @@ import {
   type TestTenant,
 } from "./helpers";
 import { money, serverPays } from "./ledger";
-import { markReturned, outbox, outUntil, queueDue, ts } from "./order-jobs";
-import { answer, deadlocks, minutes, order, pickUp, runOut, service, statusOf, vehicle } from "./order-status";
+import { outbox, outUntil, queueDue, ts } from "./order-jobs";
+import {
+  answer,
+  deadlocks,
+  minutes,
+  order,
+  pickUp,
+  reservationStates,
+  returnRental,
+  runOut,
+  service,
+  statusOf,
+  vehicle,
+} from "./order-status";
 
 vi.setConfig(GATE_TIMEOUTS);
 holdJobsOffForFile();
@@ -162,13 +174,13 @@ describe("M9: a payment, a return and a coupon swap on one of its orders take tu
       sql: `platform.return_rental('${shop.id}', '${o.orderId}', '${o.rentalIds[0]}')`,
       after: async () => {
         expect(await money(shop, o.orderId)).toMatchObject({ paid: baht(900), open: 0 });
-        expect(sqlValue(`select status from platform.rentals where id = '${o.rentalIds[0]}';`)).toBe("returned");
+        expect(reservationStates(o.orderId)).toBe("returned");
       },
     };
   };
   const swapped = async (merge: string) => {
     const [old, next] = [await onceEach(shop), await onceEach(shop)];
-    const id = await made(merge, "reserve", old);
+    const id = await made(merge, "hold", old);
     return {
       id,
       sql: `platform.swap_order_coupon('${shop.id}', '${id}', ${json({
@@ -212,7 +224,7 @@ describe("M10: the email queue, the sender and the archive job", () => {
   const dated = (id: string) => outbox(shop).filter((r) => r.payload.order_id === id && r.recipient === "customer");
   const queueSql = (now: Date) => `platform_private.queue_due_messages(${ts(now)}, '${shop.id}')`;
   const overdue = async (customer: string) =>
-    (await outUntil(shop, minutes(-24 * 60), customer)).orderId;
+    (await outUntil(shop, minutes(-5), customer)).orderId;
 
   it("the queue first: the merge waits for its message's customer, then moves the message too", async () => {
     const keep = await person(shop);
@@ -245,9 +257,12 @@ describe("M10: the email queue, the sender and the archive job", () => {
     expect(dated(id).length).toBeGreaterThan(0);
   });
 
-  const message = (customer: string) =>
-    sqlValue(`insert into platform.notification_outbox (tenant_id, kind, recipient, customer_id, dedupe_key, payload)
-      values ('${shop.id}', 'end_of_rental', 'customer', '${customer}', 'm10:${randomUUID()}', '{}') returning id;`).split("\n")[0];
+  /** A message to the customer, queued and due. */
+  const message = async (customer: string) => {
+    const id = await overdue(customer);
+    expect((await queueDue(shop, new Date())).ran).toBe(true);
+    return String(dated(id)[0].id);
+  };
   const claimSql = () => `platform.claim_outbox_messages(50, now(), 300, '${shop.id}')`;
   const claimed = (ran: { out: string; failed: string }) => {
     expect(ran.failed).toBe("");
@@ -258,8 +273,9 @@ describe("M10: the email queue, the sender and the archive job", () => {
     sqlValue(`select customer_id from platform.notification_outbox where id = ${id};`);
 
   it("the sender first: the merge waits for the message, then moves it", async () => {
-    const [keep, merge] = await pair();
-    const id = message(merge);
+    const keep = await person(shop);
+    const merge = await person(shop, { email: "sender@example.test" });
+    const id = await message(merge);
     const first = await holdAfter(null, claimSql());
     const second = await waits(owner, await merging(keep, merge));
     expect(claimed(await first.finish())).toContain(id);
@@ -268,8 +284,9 @@ describe("M10: the email queue, the sender and the archive job", () => {
   });
 
   it("the merge first: the sender leaves the message for its next run, without waiting", async () => {
-    const [keep, merge] = await pair();
-    const id = message(merge);
+    const keep = await person(shop);
+    const merge = await person(shop, { email: "sender@example.test" });
+    const id = await message(merge);
     const first = await holdAfter(owner, await merging(keep, merge));
     expect(claimed(await runs(null, claimSql()))).not.toContain(id);
     expect(answered(await first.finish()).ok).toBe(true);
@@ -278,8 +295,9 @@ describe("M10: the email queue, the sender and the archive job", () => {
   });
 
   const settled = async (customer: string) => {
-    const out = await outUntil(shop, minutes(-10), customer);
-    markReturned(out.rentalIds[0]);
+    const out = await outUntil(shop, minutes(60), customer, baht(1));
+    expect((await answer(returnRental(shop.members.staff.db, shop, out.orderId, out.rentalIds[0]))).ok).toBe(true);
+    await serverPays(shop, out.orderId, baht(1));
     return out.orderId;
   };
   const archiveSql = () =>
