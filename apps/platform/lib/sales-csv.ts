@@ -98,15 +98,24 @@ export type CsvWords = {
   method: (method: SalesMethod) => string;
 };
 
-/** The time of day at the row's own location: "14:05:09". */
-function clock(row: SalesRow): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: row.timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(row.at));
+/** The time of day at a row's own location: "14:05:09". */
+function clocks() {
+  // One for each zone: making one for every row is slow in a long file.
+  const made = new Map<string, Intl.DateTimeFormat>();
+  return ({ at, timezone }: SalesRow): string => {
+    let format = made.get(timezone);
+    if (!format) {
+      format = new Intl.DateTimeFormat("en-GB", {
+        timeZone: timezone,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      });
+      made.set(timezone, format);
+    }
+    return format.format(new Date(at));
+  };
 }
 
 /**
@@ -118,6 +127,7 @@ export function salesCsv(
   currency: string,
   words: CsvWords,
 ): string {
+  const clock = clocks();
   const amount = (minor: number) => csvAmount(minor, currency);
   const lines = rows.map((row) =>
     [
