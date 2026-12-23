@@ -2042,6 +2042,9 @@ isOneToOne: false
 "review_catalog_request":
 { Args: { "p_approve": boolean,"p_catalog_id": string,"p_merge_into"?: string,"p_notes"?: string,"p_year_from"?: number,"p_year_to"?: number }; Returns: Json
                            },
+"sales_summary":
+{ Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "save_booking_rules":
 { Args: { "p_rules": Json,"p_tenant_id": string }; Returns: Json
                            },
