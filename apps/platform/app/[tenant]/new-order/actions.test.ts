@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, unknown>>,
   /** The database is on main's columns: 42703 for a column of 20270101001600. */
   oldColumns: false,
+  readFails: "",
   rpc: vi.fn(),
   booked: vi.fn(),
   planned: vi.fn(),
@@ -69,6 +70,10 @@ function table(name: string) {
           data: [{ id: "old", full_name: "Old Search", phone: null, email: null }],
           error: null,
         });
+      if (name === "customers" && state.readFails) {
+        if (state.readFails === "throws") throw new Error("fetch failed Ann");
+        return resolve({ data: null, error: { code: state.readFails, message: "boom Ann" } });
+      }
       if (name === "customers" && state.rows[filters.id])
         return resolve({ data: [state.rows[filters.id]], error: null });
       if (name === "customers")
@@ -136,6 +141,7 @@ beforeEach(() => {
   state.staffCanChangePrice = true;
   state.rows = {};
   state.oldColumns = false;
+  state.readFails = "";
   state.rpc.mockReset();
   state.booked.mockReset();
   state.planned.mockReset();
@@ -518,12 +524,34 @@ describe("customer profiles: the customer on New order", () => {
       expect(await place(B)).toMatchObject({ refusal: { reason: "customer_anonymised" } });
     });
 
-    it("only archived, or the second question fails: customer_not_found stays; another refusal asks nothing", async () => {
+    it("only archived: customer_not_found stays; another refusal asks nothing", async () => {
       state.rows = { [B]: row(B) };
       meanwhile({ [B]: row(B) }, notFound);
       expect(await place(B)).toMatchObject({ refusal: { reason: "customer_not_found" } });
       meanwhile({ [B]: row(B, { merged_into_id: A }), [A]: row(A) }, () => ({ ok: false, reason: "try_again" }));
       expect(await place(B)).toMatchObject({ refusal: { reason: "try_again" } });
+    });
+
+    it("the second question fails: what the database said first stays, answered or raised", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      for (const fails of ["08006", "57014", "XX000", "throws"])
+        for (const [answer, reason] of [
+          [notFound, "customer_not_found"],
+          [raised("customer_not_found"), "customer_not_found"],
+          [raised("customer_merged"), "customer_merged"],
+        ] as const) {
+          state.readFails = "";
+          state.rows = { [B]: row(B) };
+          meanwhile({ [B]: row(B, { merged_into_id: A }), [A]: row(A) }, () => {
+            state.readFails = fails;
+            return answer();
+          });
+          const refused = await place(B);
+          expect(refused, `${fails} ${reason}`).toMatchObject({ ok: false, refusal: { reason } });
+          expect(JSON.stringify(refused)).not.toContain("mergedInto");
+        }
+      expect(JSON.stringify(log.mock.calls)).not.toContain("Ann");
+      log.mockRestore();
     });
   });
 });

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { expect as baseExpect, test, type Browser, type Page, type Route } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
+import en from "../messages/en.json" with { type: "json" };
 import th from "../messages/th.json" with { type: "json" };
 import { CashShop, makePeople, removePeople, type People, type Role } from "./cash-shop";
 import { ownClientAddress } from "./steps";
@@ -269,6 +270,189 @@ test("a lost answer: it may have been merged; pressed again it is done. A press 
   }
 });
 
+/** The next press gets no answer; `arrives`: the server did get it. */
+async function loseTheAnswer(page: Page, arrives: boolean) {
+  const drop = async (route: Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    if (arrives) await route.fetch();
+    await route.abort();
+  };
+  await page.route("**/customers/**", drop);
+  await press(page).click();
+  await expect(refusal(page)).toHaveAttribute("data-reason", "no_answer");
+  await page.unroute("**/customers/**", drop);
+}
+/** Runs `sql` in a transaction that stays open until release(). */
+async function hold(sql: string, values: unknown[] = []) {
+  let release = () => {};
+  const gate = new Promise<void>((done) => (release = done));
+  let held = () => {};
+  const ready = new Promise<void>((done) => (held = done));
+  const over = withLocalStackDb(async (c) => {
+    await c.query("begin");
+    await c.query(sql, values);
+    held();
+    await gate;
+    await c.query("rollback");
+  });
+  await Promise.race([ready, over]);
+  return async () => {
+    release();
+    await over;
+  };
+}
+
+test("a lost answer, then a busy row: still \"may have been merged\", never \"nothing was merged\"", async ({ browser }) => {
+  const [keep, gone] = [await customer(john), await customer(jon)];
+  const { page } = await open(browser, "manager", PHONE);
+  await page.goto(mergePath(keep, gone));
+  await tick(page).check();
+  await loseTheAnswer(page, false);
+  const release = await hold("select 1 from platform.customers where id = $1 for update", [gone]);
+  try {
+    await press(page).click();
+    // The database waits six seconds for the row.
+    await expect(refusal(page)).toHaveAttribute("data-reason", "try_again");
+    await expect(refusal(page)).toContainText("may have been merged: look at the profile before you try again");
+    await expect(refusal(page)).not.toContainText("Nothing was merged");
+    await expect(refusal(page).locator("..")).toBeFocused();
+    await expect(page.getByRole("link", { name: /^Open John Smith/ })).toBeVisible();
+    await fits(page);
+    await look(page, "unsure");
+  } finally {
+    await release();
+  }
+  await press(page).click();
+  await expect(page.getByTestId("customer-merged")).toBeVisible();
+  expect([await mergedInto(gone), await merges(keep)]).toEqual([keep, 1]);
+});
+
+test("a lost answer, the choice changed, Merge pressed: one already when it went through, merged the new way when not", async ({ browser }) => {
+  for (const arrives of [true, false]) {
+    const [keep, gone] = [await customer(john), await customer(jon)];
+    const { page } = await open(browser, "manager", PHONE);
+    await page.goto(mergePath(keep, gone));
+    await tick(page).check();
+    await loseTheAnswer(page, arrives);
+    await side(page, "Jon Smith").check();
+    // As true as before the choice was changed.
+    await expect(refusal(page)).toContainText("may have been merged");
+    await expect(tick(page)).not.toBeChecked();
+    await press(page).click();
+    await expect(page.getByText("Tick this first")).toBeVisible();
+    await expect(refusal(page)).toContainText("may have been merged");
+    await tick(page).check();
+    await press(page).click();
+    if (arrives) {
+      await expect(refusal(page)).toHaveAttribute("data-reason", "merged_here");
+      await page.getByRole("link", { name: "Open that customer" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "John Smith" })).toBeVisible();
+      expect([await mergedInto(gone), await mergedInto(keep), await merges(keep)]).toEqual([keep, null, 1]);
+    } else {
+      await expect(page.getByTestId("customer-merged")).toBeVisible();
+      expect([await mergedInto(keep), await mergedInto(gone), await merges(gone)]).toEqual([gone, null, 1]);
+    }
+    await page.context().close();
+  }
+});
+
+test("the page can't be read: said so, with nothing of a merge; Reload shows what is so, the focus on the choice", async ({ browser }) => {
+  const [keep, gone] = [await customer(john), await customer(jon)];
+  const { page } = await open(browser, "owner", PHONE);
+  const table = "lock table platform.customers in access exclusive mode";
+  // The database gives up on the read after eight seconds.
+  let release = await hold(table);
+  try {
+    await page.goto(mergePath(keep, gone));
+    await expect(refusal(page)).toHaveText("These two customers couldn't be read. Try again.");
+    await expect(page.getByRole("main")).not.toContainText("Nothing was merged");
+    await fits(page);
+    await look(page, "read-failed");
+  } finally {
+    await release();
+  }
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(side(page, "John Smith")).toBeFocused();
+  await expect(side(page, "John Smith")).toBeChecked();
+  // Merged, the answer lost, and the page opened again while it can't be read.
+  await tick(page).check();
+  await loseTheAnswer(page, true);
+  expect(await mergedInto(gone)).toBe(keep);
+  release = await hold(table);
+  try {
+    await page.reload();
+    await expect(refusal(page)).toHaveText("These two customers couldn't be read. Try again.");
+  } finally {
+    await release();
+  }
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(refusal(page)).toHaveAttribute("data-reason", "merged_here");
+});
+
+test("a choice tapped before the page is live, or left by a reload: what is shown as chosen is what stays", async ({ browser }) => {
+  const [keep, gone] = [await customer(john), await customer(jon)];
+  const { page } = await open(browser, "manager", PHONE);
+  let live = () => {};
+  const gate = new Promise<void>((done) => (live = done));
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  const agree = async (kept: string, merged: string) => {
+    await expect(page.getByTestId("merge-plan")).toContainText(`${merged} is merged into ${kept}.`);
+    await expect(side(page, kept)).toBeChecked();
+    await expect(side(page, merged)).not.toBeChecked();
+  };
+  await page.goto(mergePath(keep, gone), { waitUntil: "commit" });
+  await expect(side(page, "Jon Smith")).toBeVisible();
+  await page.getByTestId("merge-side").nth(1).click({ force: true });
+  await tick(page).click({ force: true });
+  const early = [await side(page, "Jon Smith").isDisabled(), await tick(page).isDisabled(), await press(page).isDisabled()];
+  live();
+  await page.waitForLoadState("networkidle");
+  await agree("John Smith", "Jon Smith");
+  await expect(tick(page)).not.toBeChecked();
+  expect(early).toEqual([true, true, true]);
+  // Live: a tap counts. After a reload the page starts afresh, whole.
+  await side(page, "Jon Smith").check();
+  await agree("Jon Smith", "John Smith");
+  await tick(page).check();
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(press(page)).toBeEnabled();
+  await agree("John Smith", "Jon Smith");
+  await expect(tick(page)).not.toBeChecked();
+});
+
+for (const locale of ["en", "th"] as const)
+  test(`two customers with the same name: which is which, on the cards, in the sentence and in the links, ${locale}`, async ({ browser }) => {
+    const ann = { full_name: "Ann Demo", notes: "x".repeat(2000) };
+    const keep = await customer({ ...ann, phone: "+66811111111" });
+    const gone = await customer({ ...ann, phone: "+66891112222", marketplace_account_id: people!.staff.id });
+    const { page, errors } = await open(browser, "manager", PHONE, locale);
+    await page.goto(mergePath(keep, gone));
+    const words = locale === "en" ? en : th;
+    const cards = page.getByTestId("merge-side");
+    await expect(cards.nth(0)).toContainText(words.Customers.merge.stays);
+    await expect(cards.nth(1)).toContainText(words.Customers.merge.goes);
+    await expect(page.getByTestId("merge-plan")).toContainText(words.Customers.merge.account);
+    const [first, second] = ["Ann Demo (+66811111111)", "Ann Demo (+66891112222)"];
+    const sentence = page.getByTestId("merge-becomes");
+    await expect(sentence).toHaveText(locale === "en" ? `${second} is merged into ${first}.` : `รวม ${second} เข้ากับ ${first}`);
+    await cards.nth(1).click();
+    await expect(cards.nth(1)).toContainText(words.Customers.merge.stays);
+    await expect(sentence).toHaveText(locale === "en" ? `${first} is merged into ${second}.` : `รวม ${first} เข้ากับ ${second}`);
+    await expect(page.getByTestId("merge-plan")).not.toContainText(words.Customers.merge.account);
+    await tick(page).check();
+    await page.getByRole("button", { name: words.Customers.merge.button, exact: true }).click();
+    await expect(refusal(page)).toHaveAttribute("data-reason", "notes_too_long");
+    for (const who of [first, second]) await expect(page.getByRole("link", { name: who })).toBeVisible();
+    await fits(page);
+    await fingers(page);
+    await look(page, `same-name-${locale}`);
+    expect(errors).toEqual([]);
+  });
+
 test("changed since: Reload shows it, the choice stays and the tick is asked for again", async ({ browser }) => {
   const from = await customer(john);
   const other = await customer(jon);
@@ -285,6 +469,7 @@ test("changed since: Reload shows it, the choice stays and the tick is asked for
   await page.getByRole("button", { name: "Reload" }).click();
   await expect(lost(page)).toContainText("+66800000009");
   await expect(side(page, "Jon Smith")).toBeChecked();
+  await expect(side(page, "Jon Smith")).toBeFocused();
   await expect(tick(page)).not.toBeChecked();
   await expect(page.getByTestId("merge-flag")).toHaveText("The kept customer will be marked Do not rent: Unpaid damage");
   await tick(page).check();

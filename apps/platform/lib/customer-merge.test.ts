@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergePlan, mergeDetails, type MergeDetail, type MergeSide } from "./customer-merge";
+import { afterLostAnswer, mergeDetails, mergePlan, mergeReasons, tellApart, type MergeDetail, type MergeSide } from "./customer-merge";
 
 const none = Object.fromEntries(mergeDetails.map((f) => [f, null])) as Record<MergeDetail, string | null>;
 const side = (id: string, details: Partial<Record<MergeDetail, string | null>> = {}, more: Partial<MergeSide> = {}): MergeSide => ({
@@ -12,6 +12,7 @@ const side = (id: string, details: Partial<Record<MergeDetail, string | null>> =
   reason: null,
   hasNotes: false,
   hasTags: false,
+  hasAccount: false,
   orders: 0,
   ...more,
 });
@@ -66,7 +67,7 @@ describe("what is lost", () => {
 describe("the rest that is said", () => {
   it("nothing to say: two empty customers", () => {
     expect(mergePlan(side(A), side(B))).toEqual({
-      orders: 0, lost: [], filled: [], notes: false, tags: false, comesBack: false, doNotRent: null,
+      orders: 0, lost: [], filled: [], notes: false, tags: false, comesBack: false, account: false, doNotRent: null,
     });
   });
 
@@ -98,5 +99,47 @@ describe("the rest that is said", () => {
     expect(mergePlan(bad(B, "Unpaid"), side(A))).toMatchObject({ doNotRent: "Unpaid" });
     expect(mergePlan(bad(A, "Unpaid"), bad(B, "Crash"))).toMatchObject({ doNotRent: "Unpaid / Crash" });
     expect(mergePlan(bad(A, "Unpaid"), bad(B, "Unpaid"))).toMatchObject({ doNotRent: "Unpaid" });
+  });
+});
+
+describe("the Moto Mangos account", () => {
+  it("moves when only the merged one has it; not when the kept one, both or neither has", () => {
+    const has = (id: string, hasAccount: boolean) => side(id, {}, { hasAccount });
+    expect(mergePlan(has(A, false), has(B, true)).account).toBe(true);
+    for (const [keep, merge] of [[true, false], [true, true], [false, false]])
+      expect(mergePlan(has(A, keep), has(B, merge)).account, `${keep} ${merge}`).toBe(false);
+  });
+});
+
+describe("two with the same name are told apart", () => {
+  it("different names: nothing is added", () => {
+    expect(tellApart(side(A), side(B, { full_name: "Anne Demo" }))).toBeNull();
+  });
+
+  it("by the phone, or the email, or the number of orders, whichever differs first; else by their place", () => {
+    const at = (phone: string | null, email: string | null, orders: number) => ({ details: { phone, email }, orders });
+    const two = (x: ReturnType<typeof at>, y: ReturnType<typeof at>) =>
+      tellApart(side(A, x.details, { orders: x.orders }), side(B, y.details, { orders: y.orders }));
+    expect(two(at("1", "a@b.c", 1), at("2", "d@e.f", 2))).toBe("phone");
+    expect(two(at("1", "a@b.c", 1), at(null, "a@b.c", 1))).toBe("phone");
+    expect(two(at("1", "a@b.c", 1), at("1", "d@e.f", 2))).toBe("email");
+    expect(two(at(null, "a@b.c", 1), at(null, "A@B.C", 2))).toBe("orders");
+    expect(two(at("1", "a@b.c", 1), at("1", "a@b.c", 1))).toBe("place");
+  });
+
+  it("a name in other capitals or with other spaces is read as the same name", () => {
+    expect(tellApart(side(A, { phone: "1" }), side(B, { full_name: "ANN  Demo", phone: "2" }))).toBe("phone");
+  });
+});
+
+describe("after a lost answer", () => {
+  it("only what the database says after reading both is definite; everything else may still have been merged", () => {
+    const definite = ["merged", "merged_here", "not_found", "anonymised", "stale", "two_accounts",
+      "notes_too_long", "reason_too_long", "too_many_tags", "details_lost"];
+    for (const reason of mergeReasons) {
+      const answer = { ok: false as const, reason };
+      expect(afterLostAnswer(answer, false), reason).toEqual(answer);
+      expect(!!afterLostAnswer(answer, true).unsure, reason).toBe(!definite.includes(reason));
+    }
   });
 });

@@ -33,7 +33,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
 const none = Object.fromEntries(mergeDetails.map((f) => [f, null])) as Record<MergeDetail, string | null>;
 const side = (id: string, details: Partial<Record<MergeDetail, string>>, more: Partial<MergeSide> = {}): MergeSide => ({
   id, updatedAt: "x", details: { ...none, ...details }, shown: { ...none, ...details }, archived: false,
-  doNotRent: false, reason: null, hasNotes: false, hasTags: false, orders: 0, ...more,
+  doNotRent: false, reason: null, hasNotes: false, hasTags: false, hasAccount: false, orders: 0, ...more,
 });
 const john = side("k1", { full_name: "John Smith", phone: "+66811111111" });
 const jon = side("m1", { full_name: "Jon Smith", phone: "089 111 2222" }, { orders: 1 });
@@ -114,11 +114,76 @@ describe("refusals", () => {
     expect(text(draw("two_accounts"))).not.toMatch(/try again/i);
   });
 
-  it("Reload only when stale; no answer says it may have been merged and leads to the kept one", () => {
-    for (const reason of mergeReasons) expect(draw(reason).includes("<button"), reason).toBe(reason === "stale");
+  it("Reload only when stale or not read; no answer says it may have been merged and leads to the kept one", () => {
+    for (const reason of mergeReasons) expect(draw(reason).includes("<button"), reason).toBe(reason === "stale" || reason === "read_failed");
     expect(text(draw("no_answer"))).toContain("may have been merged");
     expect(draw("no_answer")).toContain('href="/bsr/customers/k1"');
     expect(draw("merged")).toContain('href="/bsr/customers/z9"');
+  });
+});
+
+describe("after the check of 23 December", () => {
+  const draw = (refusal: object, locale: "en" | "th" = "en") =>
+    text(render(<MergeRefusalMessage slug="bsr" refusal={{ ok: false, ...refusal } as never} keep={john} merge={jon} />, locale));
+
+  it("a page that couldn't be read says so with Reload, and nothing of a merge", () => {
+    const page = (locale: "en" | "th") => render(<MergeScreen slug="bsr" read={{ ok: false, reason: "read_failed" as never }} />, locale);
+    expect(text(page("en")).trim()).toBe("These two customers couldn't be read. Try again. Reload");
+    expect(page("en")).toMatch(/<button[^>]*>Reload/);
+    expect(text(page("th"))).not.toMatch(/รวม/);
+  });
+
+  it("not definite after a lost answer: may have been merged, never that nothing was, and the profile to look at", () => {
+    for (const reason of ["try_again", "server_error", "not_available", "no_answer", "not_allowed", "invalid"]) {
+      const said = draw({ reason, unsure: true });
+      expect(said, reason).toContain("may have been merged: look at the profile before you try again");
+      expect(said, reason).not.toContain("Nothing was merged");
+      expect(said, reason).toContain("Open John Smith");
+      expect(draw({ reason, unsure: true }, "th"), reason).toContain("อาจถูกรวมแล้ว");
+    }
+    expect(draw({ reason: "not_allowed", unsure: true })).toContain("Your role can't do this.");
+  });
+
+  it("nothing can be chosen, ticked or pressed before the page is live, and the browser fills nothing in", () => {
+    const html = screen(john, jon);
+    expect(html).toMatch(/<form[^>]*autoComplete="off"/i);
+    expect(html).toMatch(/<fieldset[^>]*disabled=""/);
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""|<input[^>]*disabled=""[^>]*type="checkbox"/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Merge/);
+  });
+
+  it("each card says which stays and which is merged away", () => {
+    const cards = (locale: "en" | "th") =>
+      screen(john, jon, locale).split('data-testid="merge-side"').slice(1).map((html) => text(`<${html}`));
+    const [first, second] = cards("en");
+    expect(first).toContain("Stays");
+    expect(first).not.toContain("merged away");
+    expect(second).toContain("Is merged away");
+    expect(cards("th")[0]).toContain("เก็บไว้");
+  });
+
+  it("two with one name: the sentence and the links say which is which", () => {
+    const ann = (id: string, details: Partial<Record<MergeDetail, string>>, orders = 0) =>
+      side(id, { full_name: "Ann Demo", ...details }, { orders });
+    const said = (a: MergeSide, b: MergeSide) => text(screen(a, b));
+    expect(said(ann("k1", { phone: "+661" }), ann("m1", { phone: "+662" }))).toContain("Ann Demo (+662) is merged into Ann Demo (+661).");
+    expect(said(ann("k1", { phone: "+661" }), ann("m1", {}))).toContain("Ann Demo (no phone) is merged into Ann Demo (+661).");
+    expect(said(ann("k1", { email: "a@demo.test" }), ann("m1", { email: "b@demo.test" }))).toContain("Ann Demo (b@demo.test) is merged into Ann Demo (a@demo.test).");
+    expect(said(ann("k1", {}), ann("m1", {}, 2))).toContain("Ann Demo (2 orders) is merged into Ann Demo (No orders).");
+    expect(said(ann("k1", {}), ann("m1", {}))).toContain("Ann Demo (the second above) is merged into Ann Demo (the first above).");
+    expect(said(john, jon)).toContain("Jon Smith is merged into John Smith.");
+    const links = text(render(
+      <MergeRefusalMessage slug="bsr" refusal={{ ok: false, reason: "notes_too_long" }} keep={ann("k1", { phone: "+661" })} merge={ann("m1", { phone: "+662" })} />,
+    ));
+    expect(links).toContain("Open Ann Demo (+661)");
+    expect(links).toContain("Open Ann Demo (+662)");
+  });
+
+  it("the Moto Mangos account moves: said only when just the merged one has it", () => {
+    const line = "The Moto Mangos account moves to the kept customer.";
+    expect(text(screen(john, { ...jon, hasAccount: true }))).toContain(line);
+    expect(text(screen({ ...john, hasAccount: true }, jon))).not.toContain(line);
+    expect(screen(john, { ...jon, hasAccount: true }, "th")).toMatch(/บัญชี Moto Mangos/);
   });
 });
 

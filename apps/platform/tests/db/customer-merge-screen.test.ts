@@ -49,6 +49,14 @@ const anonymise = (id: string) =>
   sqlValue(
     `update platform.customers set full_name = 'Deleted customer', anonymised_at = now(), archived_at = now() where id = '${id}';`,
   );
+/** The same moment as the database wrote it, one microsecond later or earlier. */
+function microsecond(at: string, by: number): string {
+  const [, second, fraction = "", zone] = /^(.*:\d\d)(?:\.(\d+))?(\+00:00|Z)$/.exec(at)!;
+  const whole = Number(fraction.padEnd(6, "0"));
+  // At the very edge of a second the other neighbour is as good.
+  const next = whole + by < 0 || whole + by > 999_999 ? whole - by : whole + by;
+  return `${second}.${String(next).padStart(6, "0")}${zone}`;
+}
 async function bike(shop: TestTenant, customer: string, action: "draft" | "reserve") {
   const { id } = await vehicle(shop);
   const now = Date.now();
@@ -61,6 +69,9 @@ describe("the page's read", () => {
     const two = await person(a, { full_name: "Anne Demo", archived_at: "2026-12-01T00:00:00Z" });
     await bike(a, one, "draft");
     await bike(a, one, "reserve");
+    // One time in a thousand it ends in a whole millisecond: written again.
+    while (!/\.\d{4,6}[+Z]/.test((await rowOf(one)).updated_at))
+      await serviceClient().from("customers").update({ notes: `x ${Math.random()}` }).eq("id", one);
     const [first, second] = await sides(a, two, one);
     expect([first.id, second.id]).toEqual([two, one]);
     expect(first).toMatchObject({ orders: 0, archived: true, hasNotes: false, hasTags: false });
@@ -173,12 +184,14 @@ describe("refusals, nothing written", () => {
     expect((await rowOf(merge.id)).merged_into_id).toBeNull();
   });
 
-  it("changed since: stale, even by a microsecond; read again, it goes", async () => {
+  it("changed since: stale, even by a microsecond, of either one; read again, it goes", async () => {
     const [keep, merge] = await sides(a, await person(a), await person(a));
-    // What a round trip through a JavaScript Date leaves of it.
-    const cut = new Date(keep.updatedAt).toISOString();
-    if (!/\.\d{3}(000)?[+Z]/.test(keep.updatedAt))
-      expect(await send(a, { ...request(keep, merge), keepUpdatedAt: cut })).toEqual({ ok: false, reason: "stale" });
+    for (const by of [1, -1])
+      for (const changed of [
+        { keepUpdatedAt: microsecond(keep.updatedAt, by) },
+        { mergeUpdatedAt: microsecond(merge.updatedAt, by) },
+      ])
+        expect(await send(a, { ...request(keep, merge), ...changed }), JSON.stringify(changed)).toEqual({ ok: false, reason: "stale" });
     const edited = await serviceClient().from("customers").update({ notes: "new" }).eq("id", merge.id);
     expect(edited.error).toBeNull();
     expect(await send(a, request(keep, merge))).toEqual({ ok: false, reason: "stale" });
@@ -220,6 +233,39 @@ describe("refusals, nothing written", () => {
     await held.release();
     expect(await send(a, request(keep, merge))).toEqual({ ok: true });
   }, 40_000);
+});
+
+describe("two managers at the same moment, opposite ways", () => {
+  it("one merge is done; the other is told that they are one already, and which one stayed", async () => {
+    for (let round = 0; round < 6; round++) {
+      const [x, y] = await sides(a, await person(a, { phone: "1" }), await person(a, { phone: "2" }));
+      const [one, two] = await Promise.all([
+        send(a, request(x, y), a.members.owner.db),
+        send(a, request(y, x), a.members.manager.db),
+      ]);
+      const [kept, gone] = one.ok ? [x, y] : [y, x];
+      expect([one, two].filter((answer) => answer.ok), JSON.stringify([one, two])).toHaveLength(1);
+      expect(one.ok ? two : one).toEqual({ ok: false, reason: "merged_here", mergedInto: kept.id });
+      expect([(await rowOf(kept.id)).merged_into_id, (await rowOf(gone.id)).merged_into_id]).toEqual([null, kept.id]);
+      expect((await rowOf(kept.id)).phone).toBe(kept.details.phone);
+      expect(
+        sqlValue(`select count(*) from platform.audit_events where entity_id in ('${x.id}', '${y.id}') and action = 'merge';`),
+      ).toBe("1");
+    }
+  });
+});
+
+describe("a Moto Mangos account", () => {
+  it("only the merged one has it: the page says that it moves, and it does; the other way round it stays", async () => {
+    const account = { marketplace_account_id: a.members.mechanic.id };
+    for (const first of [true, false]) {
+      const [x, y] = await sides(a, await person(a, first ? {} : account), await person(a, first ? account : {}));
+      expect(mergePlan(x, y).account).toBe(first);
+      expect(await send(a, request(x, y))).toEqual({ ok: true });
+      expect((await rowOf(x.id)).marketplace_account_id).toBe(a.members.mechanic.id);
+      await serviceClient().from("customers").update({ marketplace_account_id: null }).eq("id", x.id);
+    }
+  });
 });
 
 describe("pressed twice, or again after a lost answer", () => {

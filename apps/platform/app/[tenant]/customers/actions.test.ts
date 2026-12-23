@@ -371,7 +371,7 @@ describe("merging two customers", () => {
     expect(state.rpc).toHaveBeenCalledTimes(2);
   });
 
-  it("each refusal is its own reason, with which customer and where they went", async () => {
+  it("each refusal is its own reason, and a merged one says where they went", async () => {
     state.role = "owner";
     for (const reason of ["two_accounts", "notes_too_long", "reason_too_long", "too_many_tags", "try_again", "same_customer"]) {
       answers({ ok: false, reason });
@@ -411,12 +411,10 @@ describe("merging two customers", () => {
   it("no answer from the database is never \"nothing changed\": it may have been merged", async () => {
     state.role = "owner";
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const code of ["", undefined, "08006", "PGRST001"]) {
+    for (const code of ["", undefined, "08006", "PGRST000", "PGRST001", "XX000"]) {
       state.rpc.mockResolvedValueOnce({ data: null, error: { code, message: "TypeError: fetch failed Ann" } });
       expect(await merge(), String(code)).toEqual({ ok: false, reason: "no_answer" });
     }
-    raise("XX000", "boom Ann");
-    expect(await merge()).toEqual({ ok: false, reason: "server_error" });
     expect(JSON.stringify(log.mock.calls)).not.toContain("Ann");
     log.mockRestore();
   });
