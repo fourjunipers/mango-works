@@ -71,7 +71,7 @@ test("last done: refused above the odometer with nothing lost, then saved, then 
   await sheet.getByLabel("Date").fill(day(-10));
   await sheet.getByLabel("Odometer then (km)").fill("20001");
   await sheet.getByRole("button", { name: "Save" }).click();
-  await expect(sheet.getByRole("alert")).toContainText("odometer now (20,000 km)");
+  await expect(sheet.getByRole("alert")).toContainText("odometer shows now (20,000 km)");
   await expect(sheet.getByLabel("Date")).toHaveValue(day(-10));
 
   await sheet.getByLabel("Odometer then (km)").fill("16660");

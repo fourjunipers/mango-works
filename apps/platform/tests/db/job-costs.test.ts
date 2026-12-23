@@ -539,7 +539,7 @@ describe("the migration", () => {
     ).toEqual([
       "platform.record_renewal 7b74242344c4992d2f01f119654d298d",
       "platform.save_service_schedule 3c05659e96e8fa02f84573bab9f20b98",
-      "platform.service_basis 9b5033f04f8adb4848917eaf4c22331d",
+      "platform.service_basis bae761f179872f210216b914404e314d",
     ]);
   });
 });

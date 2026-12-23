@@ -37,6 +37,11 @@ import { canManageFleet, canWorkOnUnits } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
 import { moveUnit, type StaffDb } from "@/lib/staff-booking";
 import { fromLocalInput } from "@/lib/shop-time";
+import {
+  shownDetails,
+  UNIT_FORM_COLUMNS,
+  unitFormValues,
+} from "@/lib/unit-form-values";
 import { checkCategories } from "@/lib/vehicle-kinds";
 import { createClient } from "@mango/db/platform-server";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
@@ -351,28 +356,44 @@ export async function saveUnit(
   // moveUnit() answers `try_again` when a lock could not be had in time
   // (a booking of this bike or its model being saved): nothing was saved,
   // "Couldn't save. Please try again." is right.
-  let answer: Awaited<ReturnType<typeof moveUnit>>;
-  try {
-    answer = await moveUnit(supabase as unknown as StaffDb, tenant.id, {
+  const send = (updatedAt: string, confirmedLower: boolean) =>
+    moveUnit(supabase as unknown as StaffDb, tenant.id, {
       unitId: id,
       productId: modelId,
       locationId: location_id,
       expectedBookings:
         moving && /^\d+$/.test(warned) ? Number(warned) : undefined,
-      expectedUpdatedAt: field(formData, "updated_at"),
+      expectedUpdatedAt: updatedAt,
       details: {
         ...details,
         ...(edited ? { current_odometer_km: odometer ?? 0 } : {}),
-        ...(edited && confirmed ? { confirm_lower_odometer: true } : {}),
+        ...(edited && confirmedLower ? { confirm_lower_odometer: true } : {}),
       },
     });
+  let updatedAt = field(formData, "updated_at");
+  let answer: Awaited<ReturnType<typeof moveUnit>>;
+  try {
+    answer = await send(updatedAt, confirmed);
+    if (!answer.ok && answer.reason === "stale") {
+      // The page is older than the record. When all that changed of what it
+      // showed is the odometer, a save undoes nothing, so it goes on from the
+      // record of now. A yes given on the page was about the older reading:
+      // it is left out, and a lower one is asked about again.
+      const now = await odometerMoved(supabase, tenant, id, formData);
+      if (now) {
+        updatedAt = now;
+        answer = await send(now, false);
+      }
+    }
   } catch (moveError) {
     return unitError(moveError as Parameters<typeof dbErrorKey>[0]);
   }
   if (!answer.ok) {
     if (answer.reason === "not_allowed") return notAllowed;
     if (answer.reason === "lower_reading")
-      return lowerReading(odometerAnswer(answer), tenant.distanceUnit);
+      return lowerReading(odometerAnswer(answer), tenant.distanceUnit, {
+        updated_at: updatedAt,
+      });
     const key =
       answer.reason === "stale"
         ? "staleUnit"
@@ -386,19 +407,48 @@ export async function saveUnit(
 }
 
 /**
+ * The vehicle's `updated_at` of now, when its odometer is another than the
+ * form showed and nothing else that the form showed has changed; else null.
+ */
+async function odometerMoved(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  tenant: { id: string; distanceUnit: "km" | "mi" },
+  id: string,
+  formData: FormData,
+): Promise<string | null> {
+  const { data } = await atMostOne(
+    supabase
+      .from("units")
+      .select(UNIT_FORM_COLUMNS)
+      .eq("tenant_id", tenant.id)
+      .eq("id", id),
+  );
+  if (!data) return null;
+  const now = unitFormValues(data, tenant.distanceUnit);
+  return now.odometer !== field(formData, "odometer_shown") &&
+    shownDetails(now) === formData.get("details_shown")
+    ? now.updated_at
+    : null;
+}
+
+/**
  * The database found the reading lower than the one on record and nobody
  * confirmed it (the value on record rose while the form was open, or the
- * page asked nothing): said under the box, with the value on record now.
+ * page asked nothing): the form asks, with the value on record now, and a
+ * yes sends the same again with `confirm_lower` and `also`. After a no, or
+ * without JavaScript, the same is said under the box.
  */
 function lowerReading(
   answer: ReturnType<typeof odometerAnswer>,
   unit: "km" | "mi",
+  also: Record<string, string> = {},
 ): FormState {
   if (answer.ok || answer.reason !== "lower_reading")
     return { errors: { form: "saveFailed" } };
   return {
     errors: { odometer: "odometerLower" },
     values: { current: String(fromKm(answer.currentKm, unit)), unit },
+    ask: { ...also, confirm_lower: "1" },
   };
 }
 

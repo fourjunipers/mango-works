@@ -804,7 +804,7 @@
     "merge_target_not_approved": "Choose an approved entry to merge into.",
     "ccRange": "Enter an engine size from 1 to 20000 cc.",
     "staleUnit": "This vehicle was changed by someone else while this form was open. Reload the page to see the latest, then make your change again.",
-    "odometerLower": "That is lower than the reading on record now ({current} {unit}). Nothing was saved. Reload the page to see the latest. To save a lower reading, type it again and confirm.",
+    "odometerLower": "That is lower than the reading on record now ({current} {unit}). Nothing was saved. To save it anyway, press Save again and confirm.",
     "invalidCategory": "Choose one of the categories in the list.",
     "categoryFirst": "Choose a category for this product on the Details tab, save, and then you can send it to Moto Mangos.",
     "unitInUse": "This vehicle is on bookings, so it can't be deleted: past orders need it. You can retire it instead: it leaves the fleet list and can't be rented, and its history is kept.",
@@ -1310,7 +1310,9 @@
     "counted": {
       "job": "Counted from the last job: {date} at {distance}.",
       "last_done": "Counted from when it was last done: {date} at {distance}.",
-      "start": "Counted from the start of the schedule: {date} at {distance}."
+      "start": "Counted from the start of the schedule: {date} at {distance}.",
+      "done_changed": "Last done {date}. Distance counts from {distance} since the odometer was changed.",
+      "start_changed": "Schedule started {date}. Distance counts from {distance} since the odometer was changed."
     },
     "tasks": {
       "title": "Service tasks",

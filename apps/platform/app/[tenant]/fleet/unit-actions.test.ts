@@ -1,0 +1,195 @@
+/**
+ * An outdated page asks, never refuses (fleet care 6, part F): what the
+ * Details form and the staff's odometer box answer when the odometer rose
+ * while the page was open. The session and the database are stand-ins; the
+ * browser's side is in e2e-built/fleet-jobs-answers.spec.ts.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { shownDetails, unitFormValues } from "@/lib/unit-form-values";
+
+const state = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  row: {} as Record<string, unknown>,
+  unit: "km" as "km" | "mi",
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", () => ({ redirect: () => {} }));
+vi.mock("@/lib/session", () => ({
+  requireMembership: async () => ({
+    membership: {
+      role: "owner",
+      tenant: { id: "t1", slug: "bsr", currency: "THB", distanceUnit: state.unit },
+    },
+  }),
+}));
+vi.mock("@mango/db/platform-server", () => {
+  const table = (name: string) => {
+    const query = {
+      select: () => query,
+      eq: () => query,
+      is: () => query,
+      then: (done: (response: object) => unknown) =>
+        Promise.resolve({
+          data: name === "units" ? [state.row] : [{ id: PRODUCT }],
+          error: null,
+        }).then(done),
+    };
+    return query;
+  };
+  return { createClient: async () => ({ rpc: state.rpc, from: table }) };
+});
+
+const UNIT = "00000000-0000-4000-8000-0000000000a1";
+const PRODUCT = "00000000-0000-4000-8000-0000000000b1";
+const PLACE = "00000000-0000-4000-8000-0000000000c1";
+const { saveUnit, updateOdometer } = await import("./actions");
+
+const OPENED = "2026-12-23T01:00:00.123456+00:00";
+const NOW = "2026-12-23T02:00:00.654321+00:00";
+const row = {
+  id: UNIT,
+  updated_at: OPENED,
+  product_id: PRODUCT,
+  location_id: PLACE,
+  plate: "AB 1",
+  plate_pending: false,
+  frame_number: null,
+  engine_number: null,
+  colour: "Red",
+  model_year: 2021,
+  current_odometer_km: 20_000,
+  notes: "Two\nlines",
+};
+
+/** What the page opened at 20,000 km sends, with what was typed since. */
+function form(typed: Record<string, string>) {
+  const v = unitFormValues(row, state.unit);
+  const data = new FormData();
+  for (const [name, value] of Object.entries({
+    slug: "bsr",
+    id: UNIT,
+    updated_at: OPENED,
+    upcoming_bookings: "0",
+    odometer_shown: v.odometer,
+    details_shown: shownDetails(v),
+    model_choice: v.model_choice,
+    location_id: v.location_id,
+    plate: v.plate,
+    frame_number: v.frame_number,
+    engine_number: v.engine_number,
+    colour: v.colour,
+    model_year: v.model_year,
+    odometer: v.odometer,
+    notes: v.notes,
+    ...typed,
+  }))
+    data.set(name, value);
+  return data;
+}
+const sent = () => state.rpc.mock.calls.map(([, args]) => args);
+const STALE = { data: { ok: false, reason: "stale" }, error: null };
+const OK = { data: { ok: true }, error: null };
+const lower = (current: number) => ({
+  data: { ok: false, reason: "lower_reading", current },
+  error: null,
+});
+
+beforeEach(() => {
+  state.unit = "km";
+  state.rpc.mockReset();
+  // The odometer rose to 25,000 while the page was open.
+  state.row = { ...row, updated_at: NOW, current_odometer_km: 25_000 };
+});
+
+describe("Details, opened before the odometer rose", () => {
+  it("a number now below it asks, with the value of now, and what a yes sends saves", async () => {
+    state.rpc.mockResolvedValueOnce(STALE).mockResolvedValueOnce(lower(25_000));
+    const answer = await saveUnit({}, form({ odometer: "21000", colour: "Blue" }));
+    expect(answer).toEqual({
+      errors: { odometer: "odometerLower" },
+      values: { current: "25000", unit: "km" },
+      ask: { updated_at: NOW, confirm_lower: "1" },
+    });
+    // Nothing was confirmed on anybody's behalf.
+    expect(sent()[1].p_expected_updated_at).toBe(NOW);
+    expect(sent()[1].p_details).not.toHaveProperty("confirm_lower_odometer");
+
+    state.rpc.mockResolvedValueOnce(OK);
+    const yes = form({ odometer: "21000", colour: "Blue", ...answer.ask });
+    expect(await saveUnit(answer, yes)).toEqual({ ok: true });
+    expect(sent()[2]).toMatchObject({
+      p_expected_updated_at: NOW,
+      p_details: {
+        colour: "Blue",
+        current_odometer_km: 21_000,
+        confirm_lower_odometer: true,
+      },
+    });
+  });
+
+  it("a yes that was given about the older value is asked again about the value of now", async () => {
+    state.rpc.mockResolvedValueOnce(STALE).mockResolvedValueOnce(lower(25_000));
+    const answer = await saveUnit({}, form({ odometer: "19000", confirm_lower: "1" }));
+    expect(answer.values).toEqual({ current: "25000", unit: "km" });
+    expect(sent()[1].p_details).not.toHaveProperty("confirm_lower_odometer");
+  });
+
+  it("a number that is still higher is saved, and an untouched box is not a reading", async () => {
+    state.rpc.mockResolvedValueOnce(STALE).mockResolvedValueOnce(OK);
+    expect(await saveUnit({}, form({ odometer: "26000" }))).toEqual({ ok: true });
+    expect(sent()[1].p_details.current_odometer_km).toBe(26_000);
+
+    state.rpc.mockReset().mockResolvedValueOnce(STALE).mockResolvedValueOnce(OK);
+    expect(await saveUnit({}, form({ colour: "Blue" }))).toEqual({ ok: true });
+    expect(sent()[1].p_details).not.toHaveProperty("current_odometer_km");
+  });
+
+  it("anything else changed by somebody else is still refused: a save never undoes it", async () => {
+    for (const change of [
+      { colour: "Green" },
+      { notes: "Two" },
+      { plate_pending: true },
+      { location_id: PRODUCT },
+      // Nothing the form shows, and the odometer did not move either.
+      { current_odometer_km: 20_000 },
+    ]) {
+      state.rpc.mockReset().mockResolvedValue(STALE);
+      state.row = { ...row, updated_at: NOW, current_odometer_km: 25_000, ...change };
+      expect(await saveUnit({}, form({ odometer: "21000" }))).toEqual({
+        errors: { form: "staleUnit" },
+      });
+      expect(sent()).toHaveLength(1);
+    }
+  });
+
+  it("changed once more in between: refused, not tried for ever", async () => {
+    state.rpc.mockResolvedValue(STALE);
+    expect(await saveUnit({}, form({ odometer: "21000" }))).toEqual({
+      errors: { form: "staleUnit" },
+    });
+    expect(sent()).toHaveLength(2);
+  });
+});
+
+describe("the staff's odometer box, opened before the odometer rose", () => {
+  const box = (typed: Record<string, string>) => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries({ slug: "bsr", id: UNIT, ...typed }))
+      data.set(name, value);
+    return data;
+  };
+  it("asks with the value of now, in the shop's unit, and saves after the yes", async () => {
+    state.unit = "mi";
+    state.rpc.mockResolvedValueOnce(lower(16_093.4)).mockResolvedValueOnce(OK);
+    const answer = await updateOdometer({}, box({ odometer: "9000" }));
+    expect(answer).toEqual({
+      errors: { odometer: "odometerLower" },
+      values: { current: "10000", unit: "mi" },
+      ask: { confirm_lower: "1" },
+    });
+    expect(sent()[0]).not.toHaveProperty("p_confirm_lower");
+    expect(await updateOdometer(answer, box({ odometer: "9000", ...answer.ask }))).toEqual({ ok: true });
+    expect(sent()[1].p_confirm_lower).toBe(true);
+  });
+});

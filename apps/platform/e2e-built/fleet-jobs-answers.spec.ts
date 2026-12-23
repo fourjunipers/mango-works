@@ -414,3 +414,88 @@ test("somebody changes the plate, Status is saved, then the colour: the new plat
     { plate, notes: "New note" },
   ]);
 });
+
+/** Somebody else's reading, which the open page doesn't know of. */
+const elsewhere = (value: number) =>
+  sql(
+    `select platform.record_odometer($1, $2, $3)
+     from (select set_config('request.jwt.claims', '{"role":"service_role"}', true) offset 0) claims`,
+    SHOP.id, unit, value,
+  );
+const question = (now: string) => `Are you sure? This is lower than the current reading (${now} km).`;
+/** The next question is answered no, and kept as the page's title. */
+const answerNo = () =>
+  page.evaluate(() => {
+    // Once: the browser's own question is back for the next.
+    const browsers = window.confirm;
+    window.confirm = (text) => {
+      window.confirm = browsers;
+      document.title = text ?? "";
+      return false;
+    };
+  });
+
+test("the odometer rose while Details was open: a number now below it asks with the value of now, keeps what was typed, and saves after the yes", async () => {
+  await details().getByLabel("Colour").fill("Blue");
+  await details().getByLabel(/^Odometer/).fill("21000");
+  await elsewhere(25_000);
+  await details().getByRole("button", { name: "Save", exact: true }).click();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  expect(asked).toEqual([question("25000")]);
+  expect(await km()).toBe(21_000);
+  expect(await sql("select colour from platform.units where id = $1", unit)).toEqual([{ colour: "Blue" }]);
+  await expect(details().getByLabel(/^Odometer/)).toHaveValue("21000");
+});
+
+test("the same question answered no: nothing is saved, everything typed is still there, and Save asks again", async () => {
+  await details().getByLabel("Colour").fill("Blue");
+  await details().getByLabel(/^Odometer/).fill("21000");
+  await elsewhere(25_000);
+  await answerNo();
+  await details().getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveTitle(question("25000"));
+  await expect(details().getByText(/lower than the reading on record now \(25000 km\)/)).toBeVisible();
+  await expect(details().getByLabel("Colour")).toHaveValue("Blue");
+  await expect(details().getByLabel(/^Odometer/)).toHaveValue("21000");
+  expect(await km()).toBe(25_000);
+  expect(await sql("select colour from platform.units where id = $1", unit)).toEqual([{ colour: null }]);
+  // Yes this time.
+  await details().getByRole("button", { name: "Save", exact: true }).click();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  expect(asked).toEqual([question("25000")]);
+  expect(await km()).toBe(21_000);
+});
+
+test("the odometer rose while the staff's box was open: it asks with the value of now and saves after the yes", async () => {
+  await role("staff");
+  try {
+    await vehicle();
+    await elsewhere(25_000);
+    const box = page.getByRole("region", { name: "Odometer", exact: true });
+    await box.getByLabel(/^Odometer/).fill("21000");
+    await box.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(box.getByRole("status")).toHaveText("Saved");
+    expect(asked).toEqual([question("25000")]);
+    expect(await km()).toBe(21_000);
+  } finally {
+    await role("owner");
+  }
+});
+
+test("only the odometer rose while a colour was typed: saved, and the reading stays; the notes changed too: refused, and they stay", async () => {
+  await details().getByLabel("Colour").fill("Blue");
+  await elsewhere(25_000);
+  await details().getByRole("button", { name: "Save", exact: true }).click();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  expect(await km()).toBe(25_000);
+
+  await details().getByLabel("Colour").fill("Green");
+  await elsewhere(26_000);
+  await sql("update platform.units set notes = 'New note' where id = $1", unit);
+  await details().getByRole("button", { name: "Save", exact: true }).click();
+  await expect(details().getByText(/changed by someone else while this form was open/)).toBeVisible();
+  expect(asked).toEqual([]);
+  expect(await sql("select colour, notes from platform.units where id = $1", unit)).toEqual([
+    { colour: "Blue", notes: "New note" },
+  ]);
+});

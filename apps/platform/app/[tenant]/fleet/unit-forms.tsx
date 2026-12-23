@@ -12,6 +12,7 @@ import {
 } from "@/components/action-form";
 import { parseDistance } from "@/lib/distance";
 import { renewalKinds, unitStatuses, workStatuses } from "@/lib/fleet";
+import { shownDetails, type UnitFormValues } from "@/lib/unit-form-values";
 import {
   addDowntime,
   addRenewal,
@@ -24,6 +25,8 @@ import {
 } from "./actions";
 
 type Option = { value: string; label: string };
+/** What the actions answer with a lower reading (lowerReading()). */
+type LowerValues = { current: string; unit: string };
 
 /**
  * Whether the reading typed is lower than the one on record. Both are read
@@ -42,23 +45,6 @@ function isLowerReading(
     reading < onRecord
   );
 }
-
-export type UnitFormValues = {
-  id?: string;
-  /** When the bike was last changed, as loaded: a save from an older form is refused. */
-  updated_at?: string;
-  model_choice: string;
-  location_id: string;
-  plate: string;
-  plate_pending: boolean;
-  frame_number: string;
-  engine_number: string;
-  colour: string;
-  model_year: string;
-  /** In the shop's distance unit. */
-  odometer: string;
-  notes: string;
-};
 
 /**
  * A vehicle's details: owners and managers. Its product is one dropdown, A
@@ -100,9 +86,13 @@ export function UnitForm({
               upcoming_bookings: String(upcomingBookings),
               // What the odometer box showed: an untouched box is not a reading.
               odometer_shown: values.odometer,
+              // And the rest: a save from an older page goes on when only
+              // the odometer moved since.
+              details_shown: shownDetails(values),
             }
           : {}),
       }}
+      askText={(now) => t("odometerLowerConfirm", now as LowerValues)}
       confirmIf={(data) => {
         if (!values.id) return undefined;
         const questions: string[] = [];
@@ -250,6 +240,7 @@ export function OdometerForm({
     <ActionForm
       action={updateOdometer}
       hidden={{ slug, id }}
+      askText={(now) => t("odometerLowerConfirm", now as LowerValues)}
       confirmIf={(data) => {
         if (!isLowerReading(data.get("odometer"), odometer)) return undefined;
         // Sent only if the person says yes: a "no" sends nothing at all.

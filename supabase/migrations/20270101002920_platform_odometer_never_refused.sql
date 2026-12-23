@@ -18,10 +18,27 @@
 --       function with five parameters is dropped here: a call that leaves the
 --       sixth out finds this one, and there are never two.
 --
+-- And a new odometer starts the count again. Mark, 23 Dec 2026: "if somebody
+-- puts in a new odometer and updates the odometer to 0, then the 3,000 km
+-- countdown (or whatever mileage they use) starts from there. No need to ask
+-- for last done date or get more in depth."
+--   platform.service_basis()         while the vehicle's odometer is below the
+--       km a task counts from, and a reading at or above that km is in the
+--       log, the distance counts from the first live reading after the last
+--       such one, and `counted_from` says so (`odometer_changed`: true; the
+--       key is left out otherwise). A reading that was only logged is skipped
+--       in both searches. The days go on as they were. Once the odometer is
+--       at or above that km again, the count is as before, so a typing
+--       mistake put right leaves it alone. A task that was never done does the
+--       same from what the odometer showed at its start. Nothing is stored:
+--       it is worked out here, where what a task counts from always was.
+--       Limits: docs/phase-1b-plan.md, section 2.4.
+--
 -- Each function is guarded by the md5 of the text it replaces.
 --
 -- Locks: none is added or changed in either function (root CLAUDE.md › Lock
--- order, the care writers and the job functions). This migration's own lock:
+-- order, the care writers and the job functions; service_basis() is a read and takes
+-- none). This migration's own lock:
 -- maintenance_jobs, once, so that it takes turns with another fleet care
 -- migration, under the 3-second transaction-local lock timeout. It stops no
 -- read and no save. A wait fails with 55P03, nothing is kept and the push can
@@ -44,7 +61,8 @@ begin
   for v in
     select * from (values
       ('platform_private.job_reading(uuid,date,numeric,text)', '350fd21248b09e77f89caf84582b0a82'),
-      ('platform.set_last_done(uuid,uuid,uuid,date,numeric)', '05f3ecbc308d8d68704331613ea05e78')
+      ('platform.set_last_done(uuid,uuid,uuid,date,numeric)', '05f3ecbc308d8d68704331613ea05e78'),
+      ('platform.service_basis(uuid,uuid[])', '9b5033f04f8adb4848917eaf4c22331d')
     ) as f (name, expected)
   loop
     if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure(v.name))
@@ -53,6 +71,11 @@ begin
       raise exception '% is not the version this migration replaces', v.name;
     end if;
   end loop;
+  -- What must be the same afterwards, for the end check.
+  perform set_config('mw.service_basis_before', (
+    select concat_ws(' | ', p.proowner::regrole, p.prosecdef, p.provolatile, p.proacl::text)
+    from pg_proc p
+    where p.oid = 'platform.service_basis(uuid,uuid[])'::regprocedure), true);
 end
 $guard$;
 
@@ -331,6 +354,242 @@ revoke all on function platform.set_last_done(uuid, uuid, uuid, date, numeric, b
 grant execute on function platform.set_last_done(uuid, uuid, uuid, date, numeric, boolean)
   to authenticated, service_role;
 
+-- 3. What a task counts from --------------------------------------------------------------------
+-- As 20270101001200 left it, with 20270101001550's setting, but for the
+-- distance after the odometer was changed (counted, lowered, logs, placed).
+create or replace function platform.service_basis(p_tenant_id uuid, p_unit_ids uuid[] default null)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+set plan_cache_mode = force_custom_plan
+as $function$
+declare
+  v_role text := platform_private.read_role(p_tenant_id);
+  v_defaults jsonb;
+  v_result jsonb;
+begin
+  if p_tenant_id is null or v_role is null or (
+    v_role <> 'service_role'
+    and not (v_role = any (platform_private.care_roles('read')::text[])))
+  then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  select jsonb_build_object('warn_km', t.service_warn_km, 'warn_days', t.service_warn_days)
+  into v_defaults
+  from platform.tenants t where t.id = p_tenant_id;
+  if v_defaults is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+
+  with u as materialized (
+    select u.id, u.product_id, u.location_id, u.status,
+      u.current_odometer_km as current_km, u.created_at, l.timezone
+    from platform.units u
+    join platform.locations l on l.id = u.location_id
+    where u.tenant_id = p_tenant_id
+      and u.product_type = 'vehicle'
+      and u.status in ('active', 'maintenance')
+      and (p_unit_ids is null or u.id = any (p_unit_ids))
+  ),
+  -- The effective row per vehicle and task: the vehicle's own if it has
+  -- one, else its product's. Decided here and nowhere else.
+  pairs as materialized (
+    select u.id as unit_id, e.schedule_id, e.task_id, e.starts_at, e.every_km,
+      t.position
+    from u
+    cross join lateral (
+      select coalesce(us.id, ps.id) as schedule_id,
+        coalesce(us.task_id, ps.task_id) as task_id,
+        coalesce(us.enabled, ps.enabled) as enabled,
+        coalesce(us.starts_at, ps.starts_at) as starts_at,
+        case when us.id is not null then us.every_km else ps.every_km end as every_km
+      from (
+        select s.id, s.task_id, s.enabled, s.starts_at, s.every_km
+        from platform.service_schedules s
+        where s.tenant_id = p_tenant_id and s.product_id = u.product_id
+      ) ps
+      full join (
+        select s.id, s.task_id, s.enabled, s.starts_at, s.every_km
+        from platform.service_schedules s
+        where s.tenant_id = p_tenant_id and s.unit_id = u.id
+      ) us on us.task_id = ps.task_id
+    ) e
+    join platform.service_tasks t
+      on t.id = e.task_id and t.tenant_id = p_tenant_id and t.archived_at is null
+    where e.enabled
+  ),
+  -- What each counts from: the newest done job, else the start.
+  counted as materialized (
+    select p.unit_id, p.schedule_id, p.position, p.every_km,
+      u.current_km, u.timezone, d.done_on, d.done_km, d.is_history,
+      greatest(p.starts_at, u.created_at) as start_at
+    from pairs p
+    join u on u.id = p.unit_id
+    left join lateral (
+      select jt.done_on, jt.done_km, jt.is_history
+      from platform.maintenance_job_tasks jt
+      where jt.unit_id = p.unit_id and jt.task_id = p.task_id
+        and jt.tenant_id = p_tenant_id and jt.done_on is not null
+      order by jt.done_on desc, jt.done_km desc
+      limit 1
+    ) d on true
+  ),
+  -- The vehicles whose distance may have started again: the odometer is
+  -- below a job's km, or was once lowered and a task counts from its start.
+  -- Only their logs are read, each once. "is true" keeps the planner from
+  -- reading the shop's whole log beside each vehicle's own few rows.
+  lowered as materialized (
+    select c.unit_id
+    from (
+      select c.unit_id,
+        bool_or(c.done_on is not null and c.current_km < c.done_km) as below_a_job,
+        bool_or(c.done_on is null) as from_a_start
+      from counted c
+      where c.every_km is not null
+      group by c.unit_id) c
+    where c.below_a_job or (c.from_a_start and exists (
+      select from platform.odometer_readings r
+      where r.unit_id = c.unit_id and r.superseded_by is not null
+        and (r.tenant_id = p_tenant_id) is true))
+  ),
+  -- Each one's readings that moved the odometer, in the order they were
+  -- typed, which is the order of their dates too. One that was only logged (a
+  -- reading with a later date was there when it was typed) is left out: it
+  -- says nothing about when the odometer changed. `kms` and `ats` have the
+  -- corrected ones as well; `lowering` says which are live lower readings,
+  -- the only ones a distance can start again from.
+  -- `live_kms`: those lower readings; beside each, in `live_highest`, the
+  -- highest reading from it on, negated so that the array goes up as
+  -- width_bucket() wants it.
+  logs as materialized (
+    select l.unit_id, m.highest, m.kms, m.ats, g.live_kms, g.live_highest
+    from lowered l
+    cross join lateral (
+      select max(w.km) as highest,
+        array_agg(w.km order by w.seq) as kms,
+        array_agg(w.at order by w.seq) as ats,
+        array_agg(w.lowering order by w.seq) as lowering
+      from (
+        select r.seq, r.km, r.at,
+          r.is_correction and r.superseded_by is null as lowering,
+          max(r.at) over (order by r.seq
+            rows between unbounded preceding and 1 preceding) as latest_before
+        from platform.odometer_readings r
+        where r.unit_id = l.unit_id and (r.tenant_id = p_tenant_id) is true
+      ) w
+      where w.latest_before is null or w.at >= w.latest_before
+    ) m
+    cross join lateral (
+      select array_agg(m.kms[p.n] order by p.n) as live_kms,
+        array_agg(-(select max(x.km) from unnest(m.kms[p.n:]) as x (km)) order by p.n)
+          as live_highest
+      from unnest(array_positions(m.lowering, true)) as p (n)
+    ) g
+  ),
+  -- Where the distance starts again (`again_km`): the first live reading
+  -- after the last one at or above the km it counts from, which is the first
+  -- live one with nothing that high from there on. Null when the odometer
+  -- shows that km or has passed it again, and when no reading ever reached it.
+  -- A full join, though every log has its vehicle in `counted`: it is never
+  -- run as a loop over all pairs, whatever the planner guesses of the two.
+  placed as (
+    select f.unit_id, f.current_km, f.timezone, f.schedule_id, f.position, f.done_on, f.done_km,
+      f.is_history, f.start_at,
+      case when f.every_km is not null and f.from_km <= f.highest then
+        f.live_kms[width_bucket(-f.from_km, f.live_highest) + 1] end as again_km
+    from (
+      select c.unit_id, c.schedule_id, c.position, c.every_km, c.current_km,
+        c.timezone, c.done_on,
+        c.done_km, c.is_history, c.start_at,
+        g.highest, g.live_kms, g.live_highest,
+        -- For a task never done: what the odometer showed at its start,
+        -- corrected since or not.
+        case when c.done_on is not null then c.done_km
+          else g.kms[greatest(1, width_bucket(c.start_at, g.ats))] end as from_km
+      from counted c
+      full join logs g on g.unit_id = c.unit_id
+    ) f
+  ),
+  basis as (
+    select c.unit_id, c.schedule_id, c.position,
+      case
+        -- The days go on from the job or the start; only the distance is new.
+        when c.again_km is not null then jsonb_build_object(
+          'on', coalesce(c.done_on, (c.start_at at time zone c.timezone)::date),
+          'km', c.again_km,
+          'kind', case when c.done_on is null then 'start'
+            when c.is_history then 'last_done' else 'job' end,
+          'odometer_changed', true)
+        when c.done_on is not null then jsonb_build_object(
+          'on', c.done_on, 'km', c.done_km,
+          'kind', case when c.is_history then 'last_done' else 'job' end)
+        else jsonb_build_object(
+          'on', (c.start_at at time zone c.timezone)::date,
+          'km', least(c.current_km, coalesce(
+            (select r.km from platform.odometer_readings r
+             where r.unit_id = c.unit_id and r.tenant_id = p_tenant_id
+               and r.superseded_by is null and r.at <= c.start_at
+             order by r.at desc, r.seq desc limit 1),
+            (select r.km from platform.odometer_readings r
+             where r.unit_id = c.unit_id and r.tenant_id = p_tenant_id
+               and r.superseded_by is null
+             order by r.at asc, r.seq asc limit 1),
+            c.current_km)),
+          'kind', 'start')
+      end as counted_from
+    from placed c
+  ),
+  unit_tasks as (
+    select b.unit_id, jsonb_agg(
+      jsonb_build_object('schedule_id', b.schedule_id, 'counted_from', b.counted_from)
+      order by b.position, b.schedule_id) as tasks
+    from basis b
+    group by b.unit_id
+  )
+  select jsonb_build_object(
+    'ok', true,
+    'as_of', now(),
+    'defaults', v_defaults,
+    'tasks', coalesce((
+      select jsonb_object_agg(t.id, jsonb_build_object(
+        'code', t.code, 'name', t.name, 'position', t.position))
+      from platform.service_tasks t
+      where t.tenant_id = p_tenant_id and t.archived_at is null), '{}'::jsonb),
+    'schedules', coalesce((
+      select jsonb_object_agg(s.id, jsonb_build_object(
+        'task_id', s.task_id,
+        'on', case when s.product_id is not null then 'product' else 'unit' end,
+        'every_km', s.every_km, 'every_days', s.every_days,
+        'every_months', s.every_months, 'warn_km', s.warn_km, 'warn_days', s.warn_days))
+      from platform.service_schedules s
+      where s.tenant_id = p_tenant_id
+        and s.id in (select p.schedule_id from pairs p)), '{}'::jsonb),
+    'locations', coalesce((
+      select jsonb_object_agg(l.id, jsonb_build_object('time_zone', l.timezone))
+      from platform.locations l
+      where l.tenant_id = p_tenant_id
+        and l.id in (select u.location_id from u)), '{}'::jsonb),
+    'units', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'unit_id', u.id, 'product_id', u.product_id, 'location_id', u.location_id,
+        'status', u.status, 'current_km', u.current_km,
+        'out_until', (
+          select max(r.ends_at)
+          from platform.unit_blocks b
+          join platform.reservations r on r.id = b.reservation_id
+          where b.unit_id = u.id and b.tenant_id = p_tenant_id and r.state = 'out'),
+        'tasks', coalesce(ut.tasks, '[]'::jsonb))
+        order by u.id)
+      from u
+      left join unit_tasks ut on ut.unit_id = u.id), '[]'::jsonb))
+  into v_result;
+  return v_result;
+end;
+$function$;
+
 -- End check -------------------------------------------------------------------------------------
 do $check$
 declare
@@ -364,6 +623,22 @@ begin
     where p.pronamespace = 'platform'::regnamespace and p.proname = 'set_last_done') <> 1
   then
     raise exception 'platform.set_last_done: there must be exactly one';
+  end if;
+  if (
+    select array_agg(c order by c) from pg_proc p, unnest(p.proconfig) c
+    where p.oid = 'platform.service_basis(uuid,uuid[])'::regprocedure)
+    is distinct from
+      array['lock_timeout=6s', 'plan_cache_mode=force_custom_plan', 'search_path=""']
+  then
+    raise exception 'platform.service_basis: its settings are not the three expected';
+  end if;
+  if (
+    select concat_ws(' | ', p.proowner::regrole, p.prosecdef, p.provolatile, p.proacl::text)
+    from pg_proc p
+    where p.oid = 'platform.service_basis(uuid,uuid[])'::regprocedure)
+    is distinct from current_setting('mw.service_basis_before', true)
+  then
+    raise exception 'platform.service_basis: its owner, volatility or grants changed';
   end if;
 end
 $check$;
