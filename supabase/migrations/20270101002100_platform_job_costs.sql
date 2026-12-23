@@ -103,7 +103,7 @@ begin
       ('platform_private.care_roles(text)',
         '21c0fa33e9eb0b46bfbba11280cd5ded'),
       ('platform.currency_locked(uuid)',
-        '86ce93caef2cd2fade654ff540eacea0')
+        '09d8e566c082a1abeb9f9134b1b5c947')
     ) as t(name, md5)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
@@ -363,7 +363,7 @@ create policy "Those who may see job costs read them"
 on platform.maintenance_job_costs for select to authenticated
 using (tenant_id = any ((select platform_private.job_cost_tenant_ids())::uuid[]));
 
--- As it stood (20270101001500), plus the last line: a job's cost, hidden or
+-- As it stood (20270101001900), plus the last line: a job's cost, hidden or
 -- not, fixes the shop's currency.
 create or replace function platform.currency_locked(p_tenant_id uuid)
 returns boolean
@@ -386,6 +386,7 @@ as $function$
     or exists (select 1 from platform.orders where tenant_id = p_tenant_id)
     or exists (select 1 from platform.cash_expenses where tenant_id = p_tenant_id)
     or exists (select 1 from platform.cash_closes where tenant_id = p_tenant_id)
+    or exists (select 1 from platform.cash_collections where tenant_id = p_tenant_id)
     or exists (select 1 from platform.maintenance_job_costs where tenant_id = p_tenant_id)
   );
 $function$;
