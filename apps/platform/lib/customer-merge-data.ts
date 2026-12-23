@@ -1,13 +1,12 @@
 import "server-only";
 import type { createClient } from "@mango/db/platform-server";
 import { nameOf } from "./customer-choices";
-import { reasonOfError } from "./customers";
 import {
   isMergeDetail,
   isMergeReason,
   mergeDetails,
-  mergeReasonOf,
   mergeReasonOfError,
+  readReasonOfError,
   type MergeDetail,
   type MergeRead,
   type MergeRefusal,
@@ -22,11 +21,12 @@ import {
 type Client = Awaited<ReturnType<typeof createClient>>;
 
 const columns =
-  "id, full_name, phone, email, line_id, nationality, language, local_address, notes, tags, do_not_rent, do_not_rent_reason, archived_at, updated_at, merged_into_id, anonymised_at";
+  "id, full_name, phone, email, line_id, nationality, language, local_address, notes, tags, do_not_rent, do_not_rent_reason, archived_at, updated_at, merged_into_id, anonymised_at, marketplace_account_id";
 
 /**
  * Both customers in one read, in the caller's own shop, with how many orders
  * each has: every one, drafts and archived ones too, as the merge moves them.
+ * A read that fails is read_failed: it never says whether they were merged.
  */
 export async function readMergePair(
   db: Client,
@@ -47,8 +47,7 @@ export async function readMergePair(
     orders(ids[0]),
     orders(ids[1]),
   ]);
-  if (both.error)
-    return { ok: false, reason: mergeReasonOf(reasonOfError(both.error, "merge: customers")) };
+  if (both.error) return { ok: false, reason: readReasonOfError(both.error) };
   const rows = ids.map((id) => both.data.find((row) => row.id === id));
   if (rows.some((row) => !row)) return { ok: false, reason: "not_found" };
   for (const row of rows)
@@ -63,7 +62,7 @@ export async function readMergePair(
     // A head request's error can come with no code: no count is no page.
     if (error || count === null) {
       console.error("customer call failed", "merge: orders", error?.code ?? "");
-      return { ok: false, reason: "server_error" };
+      return { ok: false, reason: "read_failed" };
     }
   const sides = rows.map((found, i): MergeSide => {
     const row = found!;
@@ -84,6 +83,7 @@ export async function readMergePair(
       reason: row.do_not_rent_reason,
       hasNotes: !!row.notes,
       hasTags: row.tags.length > 0,
+      hasAccount: row.marketplace_account_id !== null,
       orders: counted[i].count!,
     };
   });
@@ -131,7 +131,9 @@ export async function sendMerge(
       },
     });
     if (error) return { ok: false, reason: mergeReasonOfError(error) };
-    const answer = data as unknown as Answer;
+    const answer = data as unknown as Answer | null;
+    // Not what merge_customers() answers: something else did, so it is not known.
+    if (typeof answer?.ok !== "boolean") return { ok: false, reason: "no_answer" };
     if (answer.ok) return { ok: true };
     if (answer.reason === "merged") {
       const into = answer.merged_into;

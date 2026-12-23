@@ -7,7 +7,7 @@
  * so that it can be read before Merge is pressed; a detail the database
  * names and the page did not is shown too, and asked about again.
  */
-import { reasonOfError, type CustomerReason } from "./customers";
+import { reasonOfError } from "./customers";
 
 /** The details of which the kept customer has one, in the database's order. */
 export const mergeDetails = [
@@ -37,6 +37,8 @@ export type MergeSide = {
   reason: string | null;
   hasNotes: boolean;
   hasTags: boolean;
+  /** Has a Moto Mangos account; whose is never sent to the browser. */
+  hasAccount: boolean;
   /** Every order that names them, drafts and archived ones too. */
   orders: number;
 };
@@ -61,6 +63,8 @@ export const mergeReasons = [
   "details_lost",
   "server_error",
   "no_answer",
+  /** The page's own read failed: it knows nothing of a merge. */
+  "read_failed",
 ] as const;
 export type MergeReason = (typeof mergeReasons)[number];
 
@@ -71,6 +75,8 @@ export type MergeRefusal = {
   mergedInto?: string;
   /** With `details_lost`: every detail that would be lost. */
   fields?: MergeDetail[];
+  /** An earlier press got no answer, and this one doesn't settle it (afterLostAnswer()). */
+  unsure?: true;
 };
 
 /** Both customers, the one the person came from first, or why not. */
@@ -79,18 +85,85 @@ export type MergeRead = { ok: true; sides: [MergeSide, MergeSide] } | MergeRefus
 export const isMergeReason = (reason: unknown): reason is MergeReason =>
   (mergeReasons as readonly unknown[]).includes(reason);
 
-/** A customer reason as one of the merge's: the few it has no words for are server_error. */
-export const mergeReasonOf = (reason: CustomerReason): MergeReason =>
-  isMergeReason(reason) ? reason : "server_error";
+/**
+ * The only errors of the merge call that are known to mean "nothing was
+ * written", by their code: Postgres undid the call, or it never ran. Any
+ * other is no answer. The merge may have been done, so a code is added here
+ * only when it is certain.
+ */
+export const nothingWritten = {
+  // A lock or the time ran out, or Postgres broke a deadlock.
+  "55P03": "try_again",
+  "57014": "try_again",
+  "40P01": "try_again",
+  // merge_customers() refused the caller or the request.
+  "42501": "not_allowed",
+  "22023": "invalid",
+  // Raised by a function: the guards' reasons are read from the message.
+  P0001: "server_error",
+  // The function isn't there.
+  PGRST202: "not_available",
+  "42883": "not_available",
+} as const satisfies Record<string, MergeReason>;
+
+/** An error of the merge call as its reason. Only the code is logged. */
+export function mergeReasonOfError(error: { code?: string; message: string }): MergeReason {
+  const { code = "", message } = error;
+  if (!Object.hasOwn(nothingWritten, code)) {
+    console.error("customer call failed", "merge_customers", code);
+    return "no_answer";
+  }
+  if (code === "P0001") {
+    if (message === "try_again") return "try_again";
+    const reason = reasonOfError(error, "merge_customers");
+    return isMergeReason(reason) ? reason : "server_error";
+  }
+  return nothingWritten[code as keyof typeof nothingWritten];
+}
 
 /**
- * An error of the merge call, by its code. One with no code, or a lost
- * connection to the database, is no answer: the merge may have been done, so
- * it is never "nothing was changed".
+ * An error of the page's own read. It says nothing of a merge, whatever
+ * failed: one may have been done a moment before.
  */
-export function mergeReasonOfError(error: { code?: string; message: string }): MergeReason {
-  if (!error.code || error.code.startsWith("08") || error.code === "PGRST001") return "no_answer";
-  return mergeReasonOf(reasonOfError(error, "merge_customers"));
+export function readReasonOfError(error: { code?: string; message: string }): MergeReason {
+  const reason = reasonOfError(error, "merge: read");
+  return reason === "not_allowed" || reason === "not_available" ? reason : "read_failed";
+}
+
+/** What the database says only after it has read both customers under their locks. */
+const definite: readonly MergeReason[] = [
+  "merged",
+  "merged_here",
+  "not_found",
+  "anonymised",
+  "stale",
+  "two_accounts",
+  "notes_too_long",
+  "reason_too_long",
+  "too_many_tags",
+  "details_lost",
+];
+
+/**
+ * A refusal as it may be told. `lost`: an earlier press for these two got no
+ * answer. That one may have merged them, so a later answer that isn't
+ * definite is true of its own press only, and is marked `unsure`.
+ */
+export const afterLostAnswer = (answer: MergeRefusal, lost: boolean): MergeRefusal =>
+  lost && !definite.includes(answer.reason) ? { ...answer, unsure: true } : answer;
+
+const sameName = (name: string | null) => (name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * What tells two customers with the same name apart in a sentence: the
+ * phone, or the email, or the number of orders, or else their place on the
+ * page. Null when their names do it.
+ */
+export function tellApart(a: MergeSide, b: MergeSide): "phone" | "email" | "orders" | "place" | null {
+  if (sameName(a.details.full_name) !== sameName(b.details.full_name)) return null;
+  if (a.details.phone !== b.details.phone) return "phone";
+  if (a.details.email?.toLowerCase() !== b.details.email?.toLowerCase()) return "email";
+  return a.orders !== b.orders ? "orders" : "place";
 }
 
 export type MergePlan = {
@@ -105,6 +178,8 @@ export type MergePlan = {
   tags: boolean;
   /** One is archived: the kept one is active afterwards. */
   comesBack: boolean;
+  /** Only the merged one has a Moto Mangos account: it moves. */
+  account: boolean;
   /** The kept customer's "Do not rent" reason afterwards; null without the mark. */
   doNotRent: string | null;
 };
@@ -140,6 +215,7 @@ export function mergePlan(
     notes: merge.hasNotes,
     tags: merge.hasTags,
     comesBack: keep.archived !== merge.archived,
+    account: merge.hasAccount && !keep.hasAccount,
     doNotRent: keep.doNotRent || merge.doNotRent ? [...new Set(reasons)].join(" / ") : null,
   };
 }

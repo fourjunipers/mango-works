@@ -3070,6 +3070,12 @@
       "button": "Merge",
       "merging": "Merging…",
       "which": "Which one stays?",
+      "stays": "Stays",
+      "goes": "Is merged away",
+      "who": "{name} ({by})",
+      "noPhone": "no phone",
+      "noEmail": "no email",
+      "place": "{place, select, first {the first above} other {the second above}}",
       "what": "What happens",
       "has": "{count, plural, =0 {No orders} one {# order} other {# orders}}",
       "detail": "{field}: {value}",
@@ -3084,8 +3090,10 @@
       "notes": "The notes of both are joined.",
       "tags": "The tags of both are joined.",
       "comesBack": "One of them is archived. The kept customer will be active.",
+      "account": "The Moto Mangos account moves to the kept customer.",
       "doNotRent": "The kept customer will be marked Do not rent: {reason}",
       "noUndo": "This can't be undone.",
+      "unsure": "An earlier press got no answer, so the two may have been merged: look at the profile before you try again. What you chose is kept.",
       "done": "Done. These two are one customer now.",
       "openKept": "Open the customer",
       "openProfile": "Open {name}",
@@ -3107,7 +3115,8 @@
         "too_many_tags": "The two have too many tags together: 20 at most. Nothing was merged. Remove some tags from one first.",
         "details_lost": "More would be lost than this page showed. Nothing was merged. Both customers were read again: check the list and tick it again.",
         "server_error": "The shop's system couldn't do this. Nothing was merged. Try again.",
-        "no_answer": "No answer came back. The two may have been merged: look at the profile before you try again. What you chose is kept."
+        "no_answer": "No answer came back. The two may have been merged: look at the profile before you try again. What you chose is kept.",
+        "read_failed": "These two customers couldn't be read. Try again."
       }
     }
   },
