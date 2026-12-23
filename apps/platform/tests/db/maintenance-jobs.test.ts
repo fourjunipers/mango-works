@@ -2074,7 +2074,7 @@ describe("the reading: the plan's table, today being the 22nd there", () => {
     const unit = await newBike();
     const job = voidedJob(shop, unit);
     setLog(shop.id, unit, [
-      { km: 13_000, at: d20() },
+      { km: 13_000, at: d20(midday) },
       { km: 13_500, at: on(midday, -1, "09:00"), job },
       { km: 13_120, at: ago("1 hour") },
     ]);
