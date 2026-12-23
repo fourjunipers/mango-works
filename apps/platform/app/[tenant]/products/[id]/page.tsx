@@ -27,6 +27,7 @@ import { humanizeKey } from "@/lib/vehicle-kinds";
 import { formatInstant } from "@/lib/shop-time";
 import { cn } from "@/lib/utils";
 import { setModelRetired } from "../../fleet/actions";
+import { ScheduleTab } from "@/components/care/schedule-tab";
 import { DeleteProductButton } from "../delete-product";
 import { ExtrasPanel } from "../extras-tab";
 import { GeneralProductPage } from "../general-product";
@@ -51,6 +52,7 @@ const tabLabel = {
   units: "tabs.units",
   pricing: "tabs.pricing",
   extras: "tabs.extras",
+  service: "tabs.service",
   "moto-mangos": "tabs.motoMangos",
   history: "tabs.history",
 } as const;
@@ -64,6 +66,8 @@ const tabLabel = {
  *   (owners and managers edit, staff read), §9.12;
  * - Extras: the gear and services offered with it (owners and managers
  *   edit; every other member reads), docs/phase-2-plan.md §7;
+ * - Service schedule: how often each service task is due on its vehicles
+ *   (owners and managers), docs/phase-1b-plan.md §2.4;
  * - Moto Mangos: its list entry and listing (motorbikes only; owners and
  *   managers), §5.11;
  * - History: who changed what (owners and managers).
@@ -308,6 +312,10 @@ export default async function ProductPage({
           role={role}
           productId={model.id}
         />
+      )}
+
+      {tab === "service" && (
+        <ScheduleTab slug={slug} tenant={tenant} productId={model.id} />
       )}
 
       {tab === "moto-mangos" && (

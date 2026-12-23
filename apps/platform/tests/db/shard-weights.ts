@@ -59,6 +59,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-care-races.test.ts": 30,
   "tests/db/fleet-care-saves.test.ts": 21,
+  // Issue 337: timed locally beside fleet-care-saves in one sitting (9.1 s : 21.6 s, 20 tests), scaled to its 21.
+  "tests/db/fleet-care-screens.test.ts": 9,
   "tests/db/fleet-care-tables.test.ts": 18,
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 9,
@@ -75,11 +77,21 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/late-charge-history.test.ts": 1,
   "tests/db/lock-strength.test.ts": 1,
   "tests/db/lock-takers.test.ts": 1,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (106.4 s : 97.2 s, 31 tests), scaled to its 96.
+  "tests/db/maintenance-jobs-races.test.ts": 105,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (78.7 s : 96.7 s, 38 tests), scaled to its 96.
+  "tests/db/maintenance-jobs-reading.test.ts": 78,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (77.2 s : 96.7 s, 89 tests), scaled to its 96.
+  "tests/db/maintenance-jobs.test.ts": 77,
   "tests/db/membership-writers.test.ts": 1,
   "tests/db/new-order-place-shape.test.ts": 3,
   "tests/db/new-order-shown-total.test.ts": 7,
   "tests/db/odometer-races.test.ts": 97,
   "tests/db/odometer.test.ts": 9,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (9.7 s : 96.7 s, 3 tests), scaled to its 96.
+  "tests/db/open-jobs-speed.test.ts": 10,
+  // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (6.6 s : 96.7 s, 19 tests), scaled to its 96.
+  "tests/db/open-jobs.test.ts": 7,
   "tests/db/order-changes.test.ts": 111,
   "tests/db/order-core.test.ts": 48,
   "tests/db/order-display-333.test.ts": 4,
@@ -130,6 +142,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/return-time-rule.test.ts": 5,
   "tests/db/review-fixes.test.ts": 5,
   "tests/db/review-followups.test.ts": 6,
+  // Fleet care 5b PR 2: whole file timed locally beside coupon-booked, the slower of the runs (86.9 s : 92.8 s, 17 tests), scaled to its 96.
+  "tests/db/save-job-races.test.ts": 90,
+  // Fleet care 5b PR 2: whole file timed locally beside coupon-booked, the slower of the runs (79.4 s : 92.8 s, 55 tests), scaled to its 96.
+  "tests/db/save-job.test.ts": 82,
   "tests/db/scheduled-jobs-held.test.ts": 1,
   "tests/db/scripts-dry-run.test.ts": 2,
   "tests/db/security-audit.test.ts": 8,

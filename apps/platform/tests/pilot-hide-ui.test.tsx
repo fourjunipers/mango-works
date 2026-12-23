@@ -61,6 +61,7 @@ describe("Settings menu", () => {
       "priceLists",
       "extras",
       "orders",
+      "fleetCare",
     ]);
   });
 });
@@ -96,6 +97,7 @@ describe("Product tabs", () => {
       "units",
       "pricing",
       "extras",
+      "service",
       "history",
     ]);
   });
