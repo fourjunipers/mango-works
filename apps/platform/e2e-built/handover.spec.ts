@@ -260,7 +260,12 @@ test("a phone: Confirm waits for the reading, fuel can be cleared, a lower readi
   await expect(dialog.getByTestId("odometer")).toHaveValue("");
   await expect(pickUpButton(dialog)).toBeDisabled();
 
-  // Fuel: not touched; a tap on Empty is a touch; it can be cleared.
+  // Fuel: not touched; a press let go over it is no touch; a tap on Empty is;
+  // it can be cleared.
+  await dialog.getByText("Check-out", { exact: true }).hover();
+  await page.mouse.down();
+  await dialog.getByTestId("fuel").hover();
+  await page.mouse.up();
   await expect(dialog.getByTestId("fuel-level")).toHaveText("Not touched yet");
   await dialog.getByTestId("fuel").click({ position: { x: 8, y: 22 } });
   await expect(dialog.getByTestId("fuel-level")).toHaveText("Empty");

@@ -295,6 +295,7 @@ function FuelSlider({
   const slider = useRef<HTMLInputElement>(null);
   const before = useRef(value);
   const scrolling = useRef(false);
+  const pressed = useRef(false);
   const set = (next: number) => {
     if (!scrolling.current) onChange(next);
   };
@@ -340,20 +341,26 @@ function FuelSlider({
         value={value ?? 0}
         aria-valuetext={level}
         className={cn("h-11 w-full touch-pan-y accent-primary", value === null && "opacity-40 grayscale")}
-        onPointerDown={() => {
+        onPointerDown={(e) => {
           before.current = value;
           scrolling.current = false;
+          pressed.current = e.button === 0;
         }}
         onPointerCancel={() => {
           scrolling.current = true;
+          pressed.current = false;
           onChange(before.current);
         }}
         onTouchEnd={() => (scrolling.current = false)}
         onTouchCancel={() => (scrolling.current = false)}
         onChange={(e) => set(Number(e.target.value))}
         // Not onClick: a finger's tap on Empty, where the handle rests,
-        // changes nothing and gives a range no click.
-        onPointerUp={(e) => set(Number(e.currentTarget.value))}
+        // changes nothing and gives a range no click. Only a press that began
+        // here, never one let go here.
+        onPointerUp={(e) => {
+          if (pressed.current) set(Number(e.currentTarget.value));
+          pressed.current = false;
+        }}
         onKeyDown={(e) => {
           if (value === null && ["Home", "ArrowLeft", "ArrowDown", "PageDown"].includes(e.key))
             onChange(0);
