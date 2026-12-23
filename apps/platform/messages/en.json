@@ -3477,5 +3477,262 @@
     "fuelSame": "The same",
     "whoWhen": "{who}, {when}",
     "formerMember": "Someone no longer in the team"
+  },
+  "Reports": {
+    "title": "Reports",
+    "menu": "Reports",
+    "tabs": {
+      "sales": "Sales",
+      "owed": "Money owed",
+      "cash-out": "Cash paid out"
+    },
+    "tryAgain": "Try again",
+    "trying": "Trying again…",
+    "problem": {
+      "failed": "These figures could not be read. Nothing is shown, because it might be wrong.",
+      "unavailable": "This report is not available yet. It arrives with the next update of this shop's data.",
+      "invalid": "This report can't be shown with these dates or filters.",
+      "not_allowed": "Only owners and managers can see the reports.",
+      "not_found": "That location is not one of this shop's.",
+      "remainder": "The comparison with the cash close could not be made for this day, so no figure is shown.",
+      "filter": "The address of this page has a filter that can't be read, so nothing is shown.",
+      "clear": "Show all of today"
+    },
+    "period": {
+      "label": "Period",
+      "today": "Today",
+      "week": "This week",
+      "month": "This month",
+      "year": "This year",
+      "own": "Own dates",
+      "range": "{from} to {to}",
+      "unfinished": {
+        "today": "not finished: today is still running",
+        "ahead": "not finished: it ends after today"
+      },
+      "withNote": "{range}, {note}",
+      "from": "First day",
+      "to": "Last day",
+      "show": "Show",
+      "problem": {
+        "missing": "Choose the first and the last day.",
+        "invalid": "One of the dates is not a date this report can show.",
+        "order": "The last day is before the first day.",
+        "tooLong": "Choose 366 days at most."
+      }
+    },
+    "compare": {
+      "with": "Compared with {range}",
+      "note": {
+        "wholeDay": "with the whole of {day}",
+        "wholeDays": "with all of its days",
+        "today": "not finished: today is still running",
+        "ahead": "not finished: it ends after today"
+      },
+      "change": "Change",
+      "plus": "+{amount}",
+      "percent": "{amount} ({percent})"
+    },
+    "filters": {
+      "open": "Filters",
+      "count": "Filters ({count})",
+      "place": "Location",
+      "anyPlace": "All locations",
+      "method": "Method",
+      "anyMethod": "All methods",
+      "who": "Recorded by",
+      "anyone": "Everyone",
+      "noPeople": "The team list could not be read, so this filter can't be chosen now.",
+      "apply": "Show",
+      "clear": "Clear filters",
+      "on": "Filtered: {filters}. This is not the whole of the shop's sales.",
+      "onOwed": "Filtered: {filters}. This is not the whole shop.",
+      "recordedBy": "recorded by {who}",
+      "someone": "someone who is not in the team list",
+      "methodNote": "Rows without a method are left out: money taken back or returned by the bank, and credit written off."
+    },
+    "method": {
+      "cash": "Cash",
+      "transfer": "Transfer",
+      "card": "Card",
+      "promptpay": "PromptPay",
+      "deposit": "From a deposit",
+      "other": "Other",
+      "none": "No method"
+    },
+    "sales": {
+      "total": "Sales",
+      "help": "Money received for rentals, less money given back, on the day it moved. VAT is included. Deposits are not sales.",
+      "vat": "VAT in it",
+      "beforeVat": "Before VAT",
+      "ordersPaid": "Orders that paid"
+    },
+    "byMethod": {
+      "title": "By method",
+      "none": "No payment and no refund in this period.",
+      "moved": "Received {received} · Refunded {refunded}",
+      "fromDeposits": "Kept from deposits",
+      "fromHolds": "Kept from card holds",
+      "bank": "Taken back or returned by the bank",
+      "bankMoved": "Taken back {taken} · Returned {returned}",
+      "total": "Sales"
+    },
+    "deposits": {
+      "title": "Deposits, not sales",
+      "taken": "Taken",
+      "given_back": "Given back",
+      "returned": "Returned by the bank",
+      "kept": "Kept by the shop",
+      "moved": "Taken {taken} · Given back {back}"
+    },
+    "other": {
+      "title": "Beside the sales",
+      "credit": "Credit kept",
+      "creditHelp": "Credit of customers that was written off. Its money was already counted as a sale when it was paid.",
+      "tax": "Tax withheld",
+      "taxHelp": "Kept back by a company for the tax office. Not money received."
+    },
+    "days": {
+      "title": "Day by day",
+      "months": "Month by month",
+      "none": "Nothing was recorded in this period.",
+      "leftOut": "Days with nothing recorded are left out.",
+      "leftOutMonths": "Months with nothing recorded are left out.",
+      "rows": "{count, plural, one {# row} other {# rows}}"
+    },
+    "cash": {
+      "title": "Compare with the cash close",
+      "oneDay": "Open one day to compare its cash with the cash close.",
+      "place": "Location to compare",
+      "about": "{place}, {day}",
+      "sales": "Cash from sales",
+      "deposits": "Cash deposits",
+      "page": "This report",
+      "close": "The cash close",
+      "difference": "Difference",
+      "noClose": "This day has not been closed.",
+      "same": "The two agree.",
+      "openClose": "Open this close",
+      "never": "Opening float, cash paid out, cash collected, cash taken out at closing and the counted difference are not part of this comparison.",
+      "rows": "{count, plural, one {Show # payment} other {Show # payments}}",
+      "order": "Order #{number}",
+      "sentence": {
+        "before_first_close": "{amount} is from before the first close. No close counts it.",
+        "not_counted_next": "{amount} is not counted yet. The next close counts it.",
+        "not_counted_on": "{amount} is not counted yet. A close on or after {day} counts it.",
+        "not_counted_today": "{amount} is not counted yet. It is counted only if the first close is made today.",
+        "not_counted_by": "{amount} is not counted yet. It is counted only if the first close is made by {day}, and then by a close on or after that day.",
+        "counted_in_other_close": "{amount} was counted in the close of {day}, {place}.",
+        "also_from_other_day": "This close also counted {amount} from {day}.",
+        "also_from_other_place": "This close also counted {amount}. It now belongs to {place}."
+      }
+    },
+    "list": {
+      "title": "Every payment",
+      "only": "Only payments received from {from} to {to}.",
+      "onlyDay": "Only payments received on {day}.",
+      "none": "No payments in this period.",
+      "noCustomer": "No customer",
+      "order": "Order #{number}",
+      "notASale": "not a sale",
+      "entered": "Entered {day}",
+      "shown": "{shown} of {count} shown",
+      "more": "Show 50 more",
+      "loading": "Loading…",
+      "moreFailed": "The next rows could not be read. The rows above are still right.",
+      "changed": "The figures changed while this list was read. Refresh the page.",
+      "sums": "All {count, plural, one {# row} other {# rows}} of this period",
+      "sumsHelp": "Four separate sums. Only Sales is the total at the top.",
+      "noSums": "The sums could not be read.",
+      "sales": "Sales",
+      "deposits": "Deposits",
+      "credit": "Credit kept",
+      "tax": "Tax withheld"
+    },
+    "line": {
+      "payment": "Payment",
+      "kept_from_deposit": "Kept from the deposit",
+      "kept_from_hold": "Kept from the card hold",
+      "refund": "Refund",
+      "chargeback": "Taken back by the bank",
+      "refund_returned": "Refund that came back",
+      "chargeback_returned": "Returned by the bank",
+      "deposit_taken": "Deposit taken",
+      "deposit_given_back": "Deposit given back",
+      "deposit_returned": "Deposit that came back",
+      "deposit_kept": "Taken out of the deposit",
+      "credit_written_off": "Credit written off",
+      "write_off_reversed": "Write-off undone",
+      "tax_withheld": "Tax withheld"
+    },
+    "csv": {
+      "button": "Download CSV",
+      "working": "Making the file…",
+      "done": "The file is complete: {count, plural, one {# row} other {# rows}}.",
+      "changed": "The figures changed. Try again.",
+      "failed": "The file could not be made. Nothing was downloaded. Try again.",
+      "not_allowed": "Only owners and managers of this shop can download this. Nothing was downloaded.",
+      "signIn": "Please sign in again. Nothing was downloaded.",
+      "columns": {
+        "date": "Date",
+        "time": "Time",
+        "zone": "Time zone",
+        "place": "Location",
+        "order": "Order number",
+        "line": "What it was",
+        "method": "Method",
+        "sales": "Sales",
+        "deposits": "Deposits",
+        "credit": "Credit kept",
+        "tax": "Tax withheld",
+        "vat": "VAT",
+        "beforeVat": "Before VAT",
+        "currency": "Currency",
+        "who": "Recorded by",
+        "entered": "Entered on"
+      }
+    },
+    "owed": {
+      "title": "Money owed",
+      "intro": "What customers still have to pay, and what the shop holds of theirs.",
+      "asOf": "As of {when}",
+      "customersOwe": "Customers owe",
+      "shopHolds": "The shop holds",
+      "due_now": "Due now",
+      "due_later": "Due later",
+      "credit": "Credit of customers",
+      "deposits_held": "Deposits held",
+      "orders": "{count, plural, one {# order} other {# orders}}",
+      "holds": "An order on hold counts as due until its hold runs out. Drafts and requests nobody has answered owe nothing. Credit and deposits are of every order, canceled ones too.",
+      "list": "Orders",
+      "none": "No order owes anything, and the shop holds no credit or deposit.",
+      "noneHere": "There are no orders on this page of the list.",
+      "first": "Back to the first page",
+      "since": "since {day}",
+      "next": "next on {day}",
+      "page": "Page {page} of {pages}",
+      "older": "Next page",
+      "newer": "Previous page",
+      "pages": "Pages"
+    },
+    "cashOut": {
+      "title": "Cash paid out",
+      "intro": "Cash taken from the drawer to pay for something. Entries that were voided are left out.",
+      "total": "Cash paid out",
+      "count": "{count, plural, one {# entry} other {# entries}}",
+      "byKind": "By kind",
+      "byDay": "Day by day",
+      "none": "No cash was paid out in this period.",
+      "note": "Only cash from the drawer. The same bill may also be typed as a repair's cost, so never take this off a profit.",
+      "kind": {
+        "fuel": "Fuel",
+        "parts": "Parts",
+        "supplies": "Supplies",
+        "repair": "Repair",
+        "delivery": "Delivery",
+        "other": "Other",
+        "unknown": "Another kind"
+      }
+    }
   }
 }
