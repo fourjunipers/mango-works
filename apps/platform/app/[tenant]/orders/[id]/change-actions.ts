@@ -581,18 +581,34 @@ export async function swapRental(
   pricedAt: string,
   /** What the preview showed (R-B). */
   shown: ShownSwap,
+  /**
+   * The odometer and fuel of the vehicle coming back ("in") and of the one
+   * going out ("out") (check-out PR 3); null: nothing to read.
+   */
+  checks: { in: SentCheck | null; out: SentCheck | null } = { in: null, out: null },
 ): Promise<ActionResult<{ refundDue: number }>> {
   const clean = swapChoiceOf(choice);
   const P = pricedAtOf(pricedAt);
   const figures = swapShownOf(shown);
   if (!clean || !P || !figures) return bad();
   if (clean.option === "manual" && !clean.manualReason) return bad();
+  const readings = {
+    in: checks?.in ? checkRequest(checks.in, false) : null,
+    out: checks?.out ? checkRequest(checks.out, false) : null,
+  };
+  if ((checks?.in && !readings.in) || (checks?.out && !readings.out)) return bad();
   let answer: Answer = { ok: false, reason: "try_again" };
   for (let attempt = 0; attempt < 2; attempt++) {
     const o = await open(slug, orderId);
     if (isRefusal(o)) return o;
-    const confirmed = await confirmSwap(o.ctx, rentalId, P, clean, figures, (fn, args) =>
-      orderCall(o.db, fn, args),
+    const confirmed = await confirmSwap(
+      o.ctx,
+      rentalId,
+      P,
+      clean,
+      figures,
+      (fn, args) => orderCall(o.db, fn, args),
+      readings,
     );
     if (!confirmed.sent) {
       if (attempt > 0) done(slug, orderId, confirmed.answer);
@@ -723,11 +739,15 @@ export async function returnEarly(
   pricedAt: string,
   /** What the preview showed (R-B). */
   shown: ShownEarly,
+  /** The vehicle's odometer and fuel (check-out PR 3); null: no vehicle to read. */
+  check: SentCheck | null = null,
 ): Promise<ActionResult<{ refundDue: number }>> {
   const at = instant(returnedAt);
   const price = priceChoiceOf(priceChoice);
   const P = pricedAtOf(pricedAt);
   const figures = earlyShownOf(shown);
+  const checkIn = check === null ? null : checkRequest(check, false);
+  if (check !== null && !checkIn) return bad();
   if (!at || !price || !P || !figures || !["credit", "refund", "no_charge"].includes(leftover))
     return bad();
   const o = await open(slug, orderId);
@@ -741,6 +761,7 @@ export async function returnEarly(
     price,
     figures,
     (fn, args) => orderCall(o.db, fn, args),
+    checkIn,
   );
   if (!confirmed.sent) return refused(confirmed.answer);
   const answer = confirmed.answer;

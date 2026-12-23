@@ -16,6 +16,7 @@ import { ownVehicle, retireOwned, type OwnVehicle } from "./own-fleet";
 import { bangkokNow, dayAfter, releaseMade, service, signInAs, BSR } from "./orders";
 import { ownerClient } from "./shop-settings";
 import { outFromNow, recorded, rentalAction } from "./clock-confirm";
+import { typeReadings } from "./handover";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -180,6 +181,7 @@ test("Swap on a 45-day rental to a bike of the same list price with +20% on 3 da
   await expect(charge.locator("span").first()).toHaveText("Swap charge");
   await expect(charge.locator("span").nth(1)).toHaveText(/^[^\d+\-\u2212]*0(\.00)?$/);
 
+  await typeReadings(sheet);
   await sheet.getByTestId("swap-confirm").click();
   await expect(sheet).toBeHidden();
   const after = await recorded(o.orderId);

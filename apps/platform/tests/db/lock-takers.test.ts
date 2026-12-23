@@ -55,8 +55,10 @@ const REVIEWED: Record<string, string> = {
   "platform.unarchive_order": `${ROOT}: the six status functions (stage 4).`,
   "platform_private.archive_core": `${ROOT}: the six status functions (stage 4); the 7-day job calls it under the order's row with no live reservation (stage 8).`,
   "platform.extend_rental": `${ROOT}: rental changes (stage 6).`,
-  "platform.swap_rental_unit": `${ROOT}: rental changes (stage 6).`,
-  "platform.return_early": `${ROOT}: rental changes (stage 6).`,
+  "platform.swap_rental_unit": `${ROOT}: rental changes (stage 6); the row of a bike that gets a reading for no key update nowait (check-out PR 3).`,
+  "platform.return_early": `${ROOT}: rental changes (stage 6); the row of the unit that gets a reading for no key update nowait (check-out PR 3).`,
+  "platform.correct_check":
+    "Check-out PR 3 (20270101002600): the record's unit lock, the order's row, then the unit's row for no key update nowait; no product-and-location lock, for it moves no block and no money. Root CLAUDE.md, the hand-overs.",
   "platform_private.edit_return": `${ROOT}: the order's row only (stage 6); the core of edit_return_time() and change_late_charge() (CR3b).`,
 
   // ---- The ledger: the order's row only (stage 3).
@@ -78,7 +80,7 @@ const REVIEWED: Record<string, string> = {
   // ---- Units, products, the sweep (Phase 2, Phase 3 stage 1).
   "platform.move_unit": `${ROOT}: one unit per transaction, the marker (stage 1).`,
   "platform_private.write_odometer":
-    "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, pick_up, return_rental; the last two hold the row already). Root CLAUDE.md, the odometer.",
+    "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, and pick_up, return_rental, return_early, swap_rental_unit and correct_check, which hold the row already). Root CLAUDE.md, the odometer.",
   // ---- Fleet care 4 (20270101001200): rows only, no advisory lock.
   "platform.set_last_done":
     "The entry's one history job's row for no key update, then its writes; a first entry is an insert (its key takes the vehicle's row for key share), which waits at the unique index and is tried once more. Holds nothing else. Root CLAUDE.md, the care writers.",

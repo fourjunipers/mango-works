@@ -14,6 +14,10 @@ import type { RefusalAnswer } from "./order-refusals";
 
 /** One hand-over as the database recorded it (platform.inspections). */
 export type CheckRecord = {
+  /** The record's own id, where it can be corrected (the order page). */
+  id?: string;
+  /** Written by Correct reading: `by` is who corrected it. */
+  corrected?: boolean;
   km: number | null;
   /** The reading as typed, in `unit`. */
   typed: number | null;
@@ -38,6 +42,8 @@ export type HandoverVehicle = {
   lastReadingAt: string | null;
   /** Its check-out record (a return's comparison). */
   out: CheckRecord | null;
+  /** What the fields start from (Correct reading: the record's own values). */
+  start?: Pick<CheckEntry, "odometer" | "noReading" | "reason" | "fuel">;
 };
 
 export type HandoverSetup = { unit: DistanceUnit; vehicles: HandoverVehicle[] };
@@ -89,6 +95,8 @@ export const startChecks: ChecksState = {
 };
 
 export type ChecksAction =
+  /** Another vehicle altogether (a swap to another one): nothing typed is kept. */
+  | { type: "reset" }
   | { type: "loading" }
   | { type: "loaded"; setup: HandoverSetup }
   | { type: "loadFailed" }
@@ -127,6 +135,8 @@ export function handoverChecks(
   action: ChecksAction,
 ): ChecksState {
   switch (action.type) {
+    case "reset":
+      return startChecks;
     case "loading":
       return { ...state, phase: "loading" };
     case "loadFailed":
@@ -170,7 +180,7 @@ function loaded(state: ChecksState, setup: HandoverSetup): ChecksState {
     const was = before?.vehicles.find((b) => b.rentalId === v.rentalId);
     const entry = state.entries[v.rentalId];
     if (!entry || (was && was.unitId !== v.unitId)) {
-      entries[v.rentalId] = blank;
+      entries[v.rentalId] = { ...blank, ...v.start };
       continue;
     }
     const otherKm = was !== undefined && was.currentKm !== v.currentKm;
@@ -252,6 +262,8 @@ export function lowerAsked(
   const entry = entryOf(state, rentalId);
   const typed = typedReading(entry);
   if (!state.setup || !vehicle || typed === null) return false;
+  // The record's own reading left as it is (Correct reading): not a new one.
+  if (!entry.asked && entry.odometer === vehicle.start?.odometer) return false;
   if (toKm(typed, state.setup.unit) >= vehicle.currentKm) return false;
   return (
     entry.asked ||
@@ -271,6 +283,46 @@ export function checksReady(state: ChecksState, at: Date | null = null): boolean
     if (typedReading(entry) === null) return false;
     return entry.confirmLower || !lowerAsked(state, rentalId, at);
   });
+}
+
+/** Correct reading: is anything other than what the record says already? */
+export function changesTheRecord(state: ChecksState): boolean {
+  return (state.setup?.vehicles ?? []).some(({ rentalId, start }) => {
+    if (!start) return true;
+    const entry = entryOf(state, rentalId);
+    if (entry.fuel !== start.fuel || entry.noReading !== start.noReading) return true;
+    return entry.noReading
+      ? entry.reason.trim() !== start.reason
+      : typedReading(entry) !== typedReading({ ...entry, odometer: start.odometer });
+  });
+}
+
+/**
+ * What the fields of Correct reading start from. A reading typed in the unit
+ * the shop has since left is never converted: it is typed again.
+ */
+export function startOf(
+  r: Pick<CheckRecord, "typed" | "unit" | "fuel" | "reason">,
+  unit: DistanceUnit,
+): NonNullable<HandoverVehicle["start"]> {
+  return {
+    odometer: r.typed !== null && r.unit === unit ? String(r.typed) : "",
+    noReading: r.reason !== null,
+    reason: r.reason ?? "",
+    fuel: r.fuel,
+  };
+}
+
+/**
+ * Which of a swap's two vehicles a refusal is about: the database names it
+ * ("check"). Anything else is about both, so neither is a dead end.
+ */
+export function swapRefusalFor(refusal: RefusalAnswer): ("in" | "out")[] {
+  if (refusal.reason === "lower_reading") {
+    if (refusal.check === "check_in") return ["in"];
+    if (refusal.check === "check_out") return ["out"];
+  }
+  return ["in", "out"];
 }
 
 // ------------------------------------------------------------ what is sent

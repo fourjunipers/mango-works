@@ -12,7 +12,13 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { ChangeDialogs, type ChangeKind, type ChangeOpen } from "@/components/order/change-dialogs";
+import {
+  ChangeDialogs,
+  type ChangeKind,
+  type ChangeOpen,
+  type Refusal,
+} from "@/components/order/change-dialogs";
+import { RefusalMessage } from "@/components/order/refusal";
 import { Plate } from "@/components/order/bits";
 import {
   barBox,
@@ -28,6 +34,7 @@ import {
   type GanttRow,
   type Timeline,
 } from "@/lib/gantt";
+import { isOnlineChannel, type RefusalContext } from "@/lib/order-refusals";
 import type { OrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { answered } from "@/lib/no-answer";
@@ -104,6 +111,12 @@ type Shown =
   | { kind: "failed"; reason: string }
   | null;
 
+/** A refusal that came after its dialog was closed: it stays until the same change is sent again. */
+type Late = Refusal & { key: string; order: OrderView; action?: RefusalContext["action"] };
+/** Which change of which order. */
+const changeKey = (o: Pick<Opened, "order" | "change">) =>
+  [o.order.id, o.change.kind, o.change.rentalId].join(":");
+
 type Opened = {
   change: ChangeOpen;
   read: OrderViewRead;
@@ -128,6 +141,7 @@ export function Gantt(props: GanttProps) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [shown, setShown] = useState<Shown>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [late, setLate] = useState<Late[]>([]);
   const [opening, startOpening] = useTransition();
   const justDragged = useRef(false);
   const now = Date.parse(props.nowIso);
@@ -442,6 +456,24 @@ export function Gantt(props: GanttProps) {
             : t("openFailed")}
         </p>
       )}
+      {late.map((l) => (
+        <div key={l.key} data-testid="gantt-late-refusal" className="flex flex-col gap-1">
+          <p className="text-sm font-medium">
+            {t("lateRefused", {
+              what: l.order.number !== null ? `#${l.order.number}` : t("held"),
+            })}
+          </p>
+          <RefusalMessage
+            refusal={l.refusal}
+            overlap={l.overlap}
+            currency={l.order.currency}
+            timeZone={l.order.timeZone}
+            action={l.action}
+            online={isOnlineChannel(l.order.channel)}
+            status={l.order.status}
+          />
+        </div>
+      ))}
       {opening && (
         <p role="status" className="text-sm text-muted-foreground">
           {t("opening")}
@@ -558,8 +590,14 @@ export function Gantt(props: GanttProps) {
         <ChangeDialogs
           open={opened.change}
           onClose={() => setOpened(null)}
-          onDone={() => {
-            setOpened(null);
+          // An answer closes its own dialog, never one opened since.
+          onSent={() => setLate((all) => all.filter((l) => l.key !== changeKey(opened)))}
+          onDone={(sentFrom) => {
+            setOpened((now) => (now?.change === sentFrom ? null : now));
+            router.refresh();
+          }}
+          onRefusedClosed={(refused) => {
+            setLate((all) => [...all, { ...refused, key: changeKey(opened), order: opened.order }]);
             router.refresh();
           }}
           slug={props.slug}

@@ -1837,6 +1837,9 @@ isOneToOne: false
 "confirm_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"correct_check":
+{ Args: { "p_inspection_id": string,"p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "coupon_inputs":
 { Args: { "p_booking_id"?: string,"p_code": string,"p_customer_id"?: string,"p_tenant_id": string }; Returns: Json
                            },

@@ -611,7 +611,7 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 
 ## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
 
-Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. No page sends them yet. The dialogs follow these:
+Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. The pickup and Return dialogs send them since check-out PR 2. The dialogs follow these:
 
 - **`lower_reading` carries `rental_id`, `unit_id` and `current`**, and nothing is written. `pick_up()` names only the first lower reading (the lowest rental id), so a pickup of several vehicles may ask more than once.
 - **`lower_reading` can also come without those three.** Two rentals of one order can be on the same vehicle and picked up together, with the second reading below the first. The write itself then refuses it and is undone: the answer has only the reason and `line: null`. The dialog must not rely on `rental_id` being there. `confirm_lower` on the second entry lets it through.
@@ -622,6 +622,15 @@ Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_
 - **Confirming a lower reading on a late return sends the same `returned_at`, `priced_at` and `late_charge` again**, with `confirm_lower` added. The first answer stored no charge. More than 30 minutes after `priced_at` the answer is `stale_price`: price it again.
 - **"Driven" when the shop changed its unit between pickup and return:** one record is in km and one in miles (`odometer_unit`), so "Driven" falls back to km. Every reading has its `odometer_km`.
 - **A record with no reading and no reason reads "No reading".** Every hand-over made without the new keys leaves one.
+
+Check-out PR 3 (`20270101002600`) gave `return_early()` the key `check_in`, `swap_rental_unit()` the keys `check_in` (the old vehicle) and `check_out` (the new one), and added `correct_check()`:
+
+- **A call without the new keys answers, charges and credits as before**, and leaves "No reading" records, as a pickup and a return do.
+- **A swap's `lower_reading` carries `check`** (`check_in` or `check_out`), because both vehicles are on the one rental. The old vehicle is asked about first.
+- **The undo of an early return or of a pickup voids the records of the vehicle the rental has now.** The old vehicle's two records stay: a swap has no undo.
+- **`correct_check()` corrects any live record of a booked order**, for owners and managers. Its own refusals: `check_voided` (undone or corrected meanwhile), `not_booked`, `lower_reading`, `try_again`. A changed reading goes through `write_odometer()`, so the wrong one stays in the log; fuel alone writes no log row.
+- **A reading typed too high asks "lower?" when it is corrected**, because the wrong one is the vehicle's current reading.
+- **`order_history()` does not list a correction.** The order page's block says "Corrected by"; the audit event `correct_check` has both sides.
 
 ## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
 

@@ -2381,6 +2381,7 @@
       "stock_below_zero": "An item for sale has run out of stock.",
       "not_out": "This rental isn't out.",
       "not_returned": "This rental hasn't been returned.",
+      "check_voided": "This reading was undone or corrected meanwhile. Nothing was saved: look at the order again.",
       "in_the_future": "That time is in the future.",
       "before_pickup": "That time is before the pickup.",
       "late_charge_needed": "This return is late (after {time}): take the late charge or waive it with a reason.",
@@ -2704,6 +2705,8 @@
     },
     "swap": {
       "title": "Swap {name}",
+      "comingBack": "Coming back",
+      "goingOut": "Going out",
       "to": "Swap to",
       "noUnits": "No other vehicle is free at this location until the return.",
       "option": "How the new vehicle is charged",
@@ -2847,6 +2850,7 @@
     "readOnlyRole": "You can see bookings here; owners, managers and staff change them.",
     "refusedPrefix": "Not moved ({what}):",
     "openFailed": "The order couldn't be opened. Nothing was changed: try again.",
+    "lateRefused": "The change to {what} was not made:",
     "opening": "Opening the order…",
     "vehicle": "Vehicle",
     "now": "Now",
@@ -3317,6 +3321,11 @@
     "fuelHigher": "{count}/8 higher",
     "fuelSame": "The same",
     "whoWhen": "{who}, {when}",
-    "formerMember": "Someone no longer in the team"
+    "formerMember": "Someone no longer in the team",
+    "correct": "Correct reading",
+    "correctExplain": "Put right what was typed at this hand-over. The price doesn't change, and the old reading stays in the vehicle's log.",
+    "correctSave": "Save the correction",
+    "recordGone": "This reading was undone or corrected meanwhile. Close this and look at the order again.",
+    "correctedWhoWhen": "Corrected by {who}. Hand-over {when}"
   }
 }
