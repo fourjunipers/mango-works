@@ -144,7 +144,7 @@ describe("your own email", () => {
     expect(await shell()).toContain("ploy@shop.test");
     expect(state.reads).toBe(0);
     expect(text(await StartPage())).toContain(
-      "You're signed in as ploy@shop.test, but no shop",
+      "You're signed in as ploy@shop.test, but you're not in a shop's team yet.",
     );
   });
 
@@ -191,7 +191,7 @@ describe("your own email", () => {
 
   it("no shop and no email: a sentence with no gap in it", async () => {
     expect(text(await StartPage())).toContain(
-      "You're signed in, but no shop has added you to its team.",
+      "You're signed in, but you're not in a shop's team yet.",
     );
   });
 });
