@@ -6,8 +6,10 @@ import { FocusedAlert } from "@/components/focused-alert";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/form";
 import type { Role } from "@/lib/roles";
+import { isLowerRole } from "@/lib/team-invitations";
 import { cn } from "@/lib/utils";
 import { changeMember, type TeamActionState } from "./actions";
+import { useReminder } from "./reminder";
 
 export type MemberView = {
   membershipId: string;
@@ -48,8 +50,18 @@ export function MemberRow({
 }) {
   const t = useTranslations("Team");
   const tCommon = useTranslations("Common");
+  const { remind } = useReminder();
   const [state, action, pending] = useActionState<TeamActionState, FormData>(
-    changeMember,
+    async (prev, formData) => {
+      const answer = await changeMember(prev, formData);
+      const to =
+        formData.get("intent") === "remove"
+          ? null
+          : (formData.get("role") as Role);
+      if (answer.ok && isLowerRole(member.role, to))
+        remind({ name: member.name, unnamed: member.unnamed });
+      return answer;
+    },
     {},
   );
   const selectId = `role-${member.membershipId}`;
