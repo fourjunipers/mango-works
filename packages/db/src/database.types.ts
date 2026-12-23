@@ -1608,6 +1608,9 @@ isOneToOne: false
 "cancel_rental":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
                            },
+"cash_close_preview":
+{ Args: { "p_location_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "catalog_requests":
 { Args: Record<PropertyKey, never>; Returns: {
               "cc": number,"created_at": string,"id": string,"make": string,"model": string,"request_note": string,"requested_by_tenant_id": string,"requested_by_tenant_name": string,"slug": string,"status": Database["public"]['Enums']["catalog_status"],"transmission": Database["public"]['Enums']["transmission"],"type": Database["public"]['Enums']["bike_type"],"year_from": number,"year_to": number
@@ -1624,6 +1627,9 @@ isOneToOne: false
                            },
 "claim_outbox_messages":
 { Args: { "p_lease_seconds"?: number,"p_limit"?: number,"p_now"?: string,"p_tenant_id"?: string }; Returns: Json
+                           },
+"close_cash":
+{ Args: { "p_close": Json,"p_tenant_id": string }; Returns: Json
                            },
 "close_expired_holds_on_orders":
 { Args: { "p_tenant_id"?: string }; Returns: Json
@@ -1781,6 +1787,9 @@ isOneToOne: false
                            },
 "remove_member":
 { Args: { "p_membership_id": string }; Returns: undefined
+                           },
+"reopen_cash_close":
+{ Args: { "p_close_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
                            },
 "report_gear_problem":
 { Args: { "p_expected_back"?: string,"p_happened_on"?: string,"p_kind": string,"p_location_id": string,"p_notes"?: string,"p_product_id": string,"p_quantity"?: number,"p_unit_ids"?: (string)[] }; Returns: Json

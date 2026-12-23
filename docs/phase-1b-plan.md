@@ -598,3 +598,8 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 - **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Today only the form that names one is stopped, by `save_customer()` and `set_customer_flag()`.
 - **`marketplace_account_id` moves in the emptying update.** It is unique in a shop (`customers_marketplace_account_key`), so the merged row gives it up in the one update that empties it, and only then can the kept row take it; the guard refuses a later update of the merged row.
 - **The target of a merge can't be deleted.** The key on `merged_into_id` (`customers_tenant_id_merged_into_id_fkey`) refuses the delete of a customer another one was merged into.
+
+## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
+
+- **The screens answer 40P01 (deadlock) and 55P03 (the lock's 6 seconds ran out) with "try again"**, as they do the functions' own `try_again`. Nothing was written in either case.
+- **`cash_close_preview()` reads every cash payment of the shop since the location's first close**, so its cost grows with the shop's history. Timed on 22 Dec 2026 on a shop with 50,006 payments, 30,003 of them cash: 42 ms, limit 250 ms (`cash-close-speed.test.ts`). An index on payments by time comes in a later PR.

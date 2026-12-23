@@ -14,9 +14,10 @@
  *  - The three tables are append-only but for one change each, for every
  *    role, the service role and the database's owner.
  *
- * The close itself (close_cash(), reopen_cash_close(), the preview) comes
- * with cash close 2. Where a case here needs a close row or an item, it is
- * written by hand as the database's owner: nothing else can write one yet.
+ * The close itself is in cash-close-money.test.ts. A case here that needs a
+ * movement counted goes through close_cash() and reopen_cash_close(). Only
+ * the cases that hold a table to its own rules write a close or an item by
+ * hand, as the database's owner: the functions would never send such a row.
  *
  * Its own shops; every ledger row is dated on fixed days in January 2027
  * (Asia/Bangkok, UTC+7) or on the fixed days named in the case.
@@ -35,6 +36,14 @@ import {
   type TestTenant,
 } from "./helpers";
 import { addCharge, ledger, makeOrder, taken } from "./ledger";
+import {
+  closeRequest,
+  jan,
+  middayZone,
+  onFixedDay,
+  type CloseAnswer,
+  type Preview,
+} from "./cash-clock";
 import { exactlyOne } from "@mango/db/rows";
 
 // The Settings action as one shop's owner: its session and its client are
@@ -236,6 +245,53 @@ function insertClose(
   return { id, failed };
 }
 
+let closedPlaces = 0;
+/**
+ * A new location of `bangkok` where it is about midday, with 250 paid out,
+ * closed by its owner through the API on the real clock.
+ */
+async function closedPlace() {
+  const { db } = bangkok.members.owner;
+  const made = await exactlyOne(
+    service
+      .from("locations")
+      .insert({
+        tenant_id: bangkok.id,
+        name: `Closed ${tag} ${++closedPlaces}`,
+        timezone: middayZone(),
+      })
+      .select("id"),
+  );
+  if (made.error) throw made.error;
+  const locationId = made.data.id as string;
+  const spent = await recorded(db, { location_id: locationId });
+  const shown = await db.rpc("cash_close_preview", {
+    p_tenant_id: bangkok.id,
+    p_location_id: locationId,
+  });
+  expect(shown.error).toBeNull();
+  const closed = await db.rpc("close_cash", {
+    p_tenant_id: bangkok.id,
+    p_close: closeRequest(
+      shown.data as unknown as Preview,
+      locationId,
+      thb(750),
+      { opening_float: thb(1000) },
+    ) as never,
+  });
+  expect(closed.error).toBeNull();
+  const answer = closed.data as unknown as CloseAnswer;
+  expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+  const item = await exactlyOne(
+    service
+      .from("cash_close_items")
+      .select("id, expense_id")
+      .eq("close_id", answer.close_id),
+  );
+  expect(item.data?.expense_id).toBe(spent.expense_id);
+  return { id: answer.close_id, itemId: item.data!.id as string };
+}
+
 /** An item written by hand as the database's owner. */
 function insertItem(
   tenant: TestTenant,
@@ -355,9 +411,7 @@ describe("which rows move cash (platform_private.cash_moves)", () => {
       .select("kind, method")
       .eq("order_id", order);
     expect(rows.error).toBeNull();
-    expect(
-      rows.data!.map((r) => `${r.kind} ${r.method}`).sort(),
-    ).toEqual(
+    expect(rows.data!.map((r) => `${r.kind} ${r.method}`).sort()).toEqual(
       [
         "deposit_capture null",
         "deposit_in cash",
@@ -727,61 +781,30 @@ describe("where a movement belongs and which day it is", () => {
   });
 
   it("p_uncounted leaves out a movement a live close has counted, payment or expense, and brings it back when its item is no longer live; with false it is always in", async () => {
-    const order = await makeOrder(bangkok);
-    const paid = await server("record_payment", bangkok, {
-      order_id: order,
-      amount: thb(100),
-      method: "cash",
-      received_at: "2027-01-22T03:00:00Z",
+    await onFixedDay(bangkok, jan(22, "10:00"), async (day) => {
+      const paid = await day.paid(thb(100), jan(22, "10:00"));
+      const spent = await day.spent(thb(250));
+      await day.clock(jan(22, "20:00"));
+      const { answer } = await day.close(thb(850), {
+        opening_float: thb(1000),
+      });
+      expect(answer.ok).toBe(true);
+      const free = await day.paid(thb(200), jan(22, "20:30"));
+      const mine = [paid, free, spent];
+      const seen = async (uncounted: boolean) =>
+        (
+          await day.run(
+            `select string_agg(m.id::text, ' ' order by m.id::text)
+             from platform_private.cash_moves('${bangkok.id}', '${bangkok.locationId}', ${uncounted}, null) m
+             where m.id in ('${mine.join("', '")}');`,
+          )
+        ).split(" ");
+      expect(await seen(true)).toEqual([free]);
+      expect(await seen(false)).toEqual([...mine].sort());
+      expect((await day.reopen(answer.close_id)).ok).toBe(true);
+      expect(await seen(true)).toEqual([...mine].sort());
+      expect(await seen(false)).toEqual([...mine].sort());
     });
-    const free = await server("record_payment", bangkok, {
-      order_id: order,
-      amount: thb(200),
-      method: "cash",
-      received_at: "2027-01-22T04:00:00Z",
-    });
-    const spent = await recorded(bangkok.members.owner.db);
-    const mine = [paid.payment_id, free.payment_id, spent.expense_id];
-    const seen = (uncounted: boolean) =>
-      moves(bangkok, bangkok.locationId, uncounted)
-        .filter((m) => mine.includes(m.id))
-        .map((m) => m.id)
-        .sort();
-    expect(seen(true)).toEqual([...mine].sort());
-
-    const close = insertClose(bangkok, {
-      business_date: "2027-01-22",
-      cash_in: thb(100),
-      cash_paid_out: thb(250),
-      expected_cash: -thb(150),
-      difference: thb(150),
-      note: "By hand, for the test",
-    });
-    expect(close.failed).toBe("");
-    const items = [
-      insertItem(bangkok, close.id, {
-        payment_id: paid.payment_id,
-        bucket: "cash_in",
-        amount: thb(100),
-        business_date: "2027-01-22",
-      }),
-      insertItem(bangkok, close.id, {
-        expense_id: spent.expense_id,
-        bucket: "cash_paid_out",
-        amount: -thb(250),
-      }),
-    ];
-    expect(items.map((i) => i.failed).join("")).toBe("");
-    expect(seen(true)).toEqual([free.payment_id]);
-    expect(seen(false)).toEqual([...mine].sort());
-
-    expect(
-      sql(
-        `update platform.cash_close_items set live = false where close_id = '${close.id}';`,
-      ).failed,
-    ).toBe("");
-    expect(seen(true)).toEqual([...mine].sort());
-    expect(seen(false)).toEqual([...mine].sort());
   });
 });
 
@@ -957,9 +980,10 @@ describe("cash paid out", () => {
       ).toEqual({ ok: false, reason: "key_reused" });
     }
     // Another member with the same key and request: not the same request.
-    expect(
-      (await record(bangkok.members.owner.db, request)).answer,
-    ).toEqual({ ok: false, reason: "key_reused" });
+    expect((await record(bangkok.members.owner.db, request)).answer).toEqual({
+      ok: false,
+      reason: "key_reused",
+    });
     expect(
       sqlValue(
         `select count(*) from platform.cash_expenses where idempotency_key = '${key}';`,
@@ -1023,36 +1047,27 @@ describe("cash paid out", () => {
     ).toEqual({ ok: false, reason: "already_voided" });
   });
 
-  it("an expense a live close has counted is expense_closed; once that item is no longer live it can be voided", async () => {
-    const owner = bangkok.members.owner;
-    const made = await recorded(owner.db, { amount: thb(250) });
-    const close = insertClose(bangkok, {
-      business_date: "2027-01-20",
-      cash_paid_out: thb(250),
-      expected_cash: -thb(250),
-      difference: thb(250),
-      note: "By hand, for the test",
+  it("an expense a live close has counted is expense_closed; once that item is no longer live it can be voided, and then it counts in nothing", async () => {
+    await onFixedDay(bangkok, jan(20, "10:00"), async (day) => {
+      const spent = await day.spent(thb(250));
+      await day.clock(jan(20, "20:00"));
+      const { answer } = await day.close(thb(750), {
+        opening_float: thb(1000),
+      });
+      expect(answer.ok).toBe(true);
+      expect(await day.voidExpense(spent)).toEqual({
+        ok: false,
+        reason: "expense_closed",
+      });
+      expect(
+        await day.run(
+          `select voided_at is null from platform.cash_expenses where id = '${spent}';`,
+        ),
+      ).toBe("t");
+      expect((await day.reopen(answer.close_id)).ok).toBe(true);
+      expect((await day.voidExpense(spent)).ok).toBe(true);
+      expect((await day.preview()).figures.cash_paid_out).toBe(0);
     });
-    expect(close.failed).toBe("");
-    const item = insertItem(bangkok, close.id, {
-      expense_id: made.expense_id,
-      bucket: "cash_paid_out",
-      amount: -thb(250),
-    });
-    expect(item.failed).toBe("");
-    expect((await voidExpense(owner.db, made.expense_id)).answer).toEqual({
-      ok: false,
-      reason: "expense_closed",
-    });
-    expect((await expenseRow(made.expense_id)).voided_at).toBeNull();
-    expect(
-      sql(
-        `update platform.cash_close_items set live = false where id = '${item.id}';`,
-      ).failed,
-    ).toBe("");
-    expect(
-      (await voidExpense(owner.db, made.expense_id)).answer,
-    ).toMatchObject({ ok: true });
   });
 
   it("an expense is its own location's movement and no other's; a location with one can't be deleted: the key refuses (23503), and the location is still there (P23)", async () => {
@@ -1125,22 +1140,8 @@ describe("the three tables are append-only but for one change each (P15)", () =>
 
   it("cash_closes: closed to reopened once, with who, when and why, and nothing else; cash_close_items: live to not live once, and nothing else", async () => {
     const owner = bangkok.members.owner.id;
-    const close = insertClose(bangkok, { business_date: "2027-01-21" });
-    expect(close.failed).toBe("");
-    const order = await makeOrder(bangkok);
-    const paid = await server("record_payment", bangkok, {
-      order_id: order,
-      amount: thb(100),
-      method: "cash",
-      received_at: "2027-01-21T03:00:00Z",
-    });
-    const item = insertItem(bangkok, close.id, {
-      payment_id: paid.payment_id,
-      bucket: "cash_in",
-      amount: thb(100),
-      business_date: "2027-01-21",
-    });
-    expect(item.failed).toBe("");
+    const close = await closedPlace();
+    const item = { id: close.itemId };
     const reopen = `status = 'reopened', reopened_at = now(), reopened_by = '${owner}', reopen_reason = 'Recount'`;
     for (const statement of [
       `update platform.cash_closes set counted_cash = 5, difference = 5, note = 'x' where id = '${close.id}';`,
@@ -1191,7 +1192,10 @@ describe("the three tables are append-only but for one change each (P15)", () =>
           .from(table)
           .insert({ tenant_id: bangkok.id } as never);
         expect(inserted.error?.code, `insert ${table}`).toBe("42501");
-        const deleted = await db.from(table).delete().eq("tenant_id", bangkok.id);
+        const deleted = await db
+          .from(table)
+          .delete()
+          .eq("tenant_id", bangkok.id);
         expect(deleted.error?.code, `delete ${table}`).toBe("42501");
       }
       const updated = await db
@@ -1392,7 +1396,12 @@ describe("what the close tables refuse by themselves", () => {
     const expense = made.answer!.expense_id!;
     const refused: [Record<string, string | number | null>, string][] = [
       [
-        { payment_id: paid.payment_id, expense_id: expense, bucket: "cash_in", amount: 1 },
+        {
+          payment_id: paid.payment_id,
+          expense_id: expense,
+          bucket: "cash_in",
+          amount: 1,
+        },
         "cash_close_items_one_source",
       ],
       // Neither: the bucket's own check names it first (a bucket needs its
@@ -1433,8 +1442,16 @@ describe("what the close tables refuse by themselves", () => {
         JSON.stringify(values),
       ).toContain(constraint);
     }
-    const payment = { payment_id: paid.payment_id, bucket: "cash_in", amount: thb(100) };
-    const paidOut = { expense_id: expense, bucket: "cash_paid_out", amount: -thb(250) };
+    const payment = {
+      payment_id: paid.payment_id,
+      bucket: "cash_in",
+      amount: thb(100),
+    };
+    const paidOut = {
+      expense_id: expense,
+      bucket: "cash_paid_out",
+      amount: -thb(250),
+    };
     const first = insertItem(other, close.id, payment);
     expect(first.failed).toBe("");
     expect(insertItem(other, close.id, paidOut).failed).toBe("");
@@ -1491,11 +1508,7 @@ describe("a cash row fixes the shop's currency (platform.currency_locked)", () =
     const fresh = await createTenant(`cash-cur-e-${tag}`, BANGKOK);
     try {
       expect(await locked(fresh)).toBe(false);
-      const { answer, error } = await record(
-        fresh.members.owner.db,
-        {},
-        fresh,
-      );
+      const { answer, error } = await record(fresh.members.owner.db, {}, fresh);
       expect(error).toBeNull();
       expect(answer).toMatchObject({ ok: true });
       expect(await locked(fresh)).toBe(true);
@@ -1531,23 +1544,7 @@ describe("a cash row fixes the shop's currency (platform.currency_locked)", () =
 
 describe("who reads (P12)", () => {
   it("owner, manager and staff read the three tables of their shop; a mechanic and a driver read no row; another shop's owner reads none of this shop's", async () => {
-    await recorded(bangkok.members.owner.db);
-    const close = insertClose(bangkok, { business_date: "2027-01-28" });
-    expect(close.failed).toBe("");
-    const order = await makeOrder(bangkok);
-    const paid = await server("record_payment", bangkok, {
-      order_id: order,
-      amount: thb(100),
-      method: "cash",
-      received_at: "2027-01-28T03:00:00Z",
-    });
-    expect(
-      insertItem(bangkok, close.id, {
-        payment_id: paid.payment_id,
-        bucket: "cash_in",
-        amount: thb(100),
-      }).failed,
-    ).toBe("");
+    await closedPlace();
     const seen = async (db: Db) => {
       const counts: number[] = [];
       for (const table of [
