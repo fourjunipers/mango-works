@@ -133,10 +133,6 @@ const moveEnd = (rentalId: string, end: Date) =>
   asOwner(
     `update platform.rentals set ends_at = ${ts(end)} where id = '${rentalId}';`,
   );
-const setEmail = (customer: string, email: string) =>
-  asOwner(
-    `update platform.customers set email = '${email}' where id = '${customer}';`,
-  );
 const giveTo = async (orderId: string, customer: string) => {
   const saved = await answer(
     saveOrder(shop.members.staff.db, shop, orderId, { customer_id: customer }),
@@ -435,6 +431,39 @@ describe("a vehicle sold, retired or lost, or a renewal renewed", () => {
   });
 });
 
+describe("the day sending is switched on, much may be waiting", () => {
+  it("a claim with 2,000 waiting renewal reminders and 1,000 vehicles takes well under its 10 seconds", () => {
+    const took = Number(
+      sqlValue(`
+        begin;
+        select set_config('request.jwt.claims', '{"sub":"${shop.members.owner.id}","role":"authenticated"}', true);
+        create temp table u on commit drop as select gen_random_uuid() as id, g from generate_series(1, 1000) g;
+        insert into platform.units (id, tenant_id, product_id, location_id, plate)
+        select u.id, '${shop.id}', '${modelId}', '${shop.locationId}', 'SPEED-' || g from u;
+        create temp table r on commit drop as
+        select gen_random_uuid() as id, u.id as unit_id, k.kind
+        from u, (values ('road_tax'), ('compulsory_insurance')) k(kind);
+        insert into platform.unit_renewals (id, tenant_id, unit_id, kind, expires_at)
+        select r.id, '${shop.id}', unit_id, kind, date '2035-09-20' from r;
+        insert into platform.notification_outbox (tenant_id, kind, dedupe_key, payload, due_at, stale_after)
+        select '${shop.id}', 'renewal_reminder', platform_private.renewal_message_key(r.id, kind, date '2035-09-20', '14'),
+          jsonb_build_object('renewal_id', r.id, 'unit_id', unit_id, 'renewal_kind', kind, 'expires_at', '2035-09-20', 'plate', null),
+          '2035-09-06', '2035-09-21'
+        from r;
+        analyze platform.unit_renewals;
+        create temp table t on commit drop as select clock_timestamp() as began;
+        select 'claimed ' || jsonb_array_length(platform.claim_outbox_messages(20, '2035-09-10', 120, '${shop.id}') -> 'messages');
+        select round(extract(epoch from clock_timestamp() - began) * 1000) from t;
+        rollback;`)
+        .split("\n")
+        .filter((line) => /^\d+$/.test(line))
+        .pop(),
+    );
+    expect(took).toBeGreaterThan(0);
+    expect(took).toBeLessThan(3_000);
+  });
+});
+
 describe("the right person", () => {
   const end = at("2035-08-10");
   const due = plus(end, 2 * MINUTE);
@@ -545,6 +574,62 @@ describe("the right person", () => {
       ]);
     } finally {
       address("shop@example.test");
+    }
+  });
+
+  it("a pin: the renewal job queues a canceled reminder again, but its retry stays what it was: never to the new address, and after 23 hours never again", async () => {
+    asOwner(
+      `delete from platform.unit_renewals where tenant_id = '${shop.id}';`,
+    );
+    const { data, error } = await shop.members.owner.db.rpc("record_renewal", {
+      p_tenant_id: shop.id,
+      p_renewal: {
+        unit_id: await addUnit(shop, modelId),
+        kind: "road_tax",
+        expires_at: "2035-08-20",
+      },
+    });
+    if (error) throw error;
+    const job = async (now: Date) =>
+      expect(
+        (
+          await service.rpc("queue_renewal_notifications", {
+            p_now: now.toISOString(),
+          })
+        ).error,
+      ).toBeNull();
+    const mine = () =>
+      ends(
+        outbox(shop).filter(
+          (x) => x.payload.renewal_id === (data as { id: string }).id,
+        ),
+      );
+    const today = at("2035-08-10");
+    await job(today);
+    const fake = new FakeTransport();
+    fake.failures = 1;
+    expect(await send(fake, today)).toMatchObject({ retried: 1 });
+    asOwner(
+      `update platform.locations set email = 'moved@example.test' where id = '${shop.locationId}';`,
+    );
+    try {
+      for (const hour of [1, 2]) {
+        const now = plus(today, hour * HOUR);
+        await job(now);
+        expect(await send(fake, now)).toMatchObject({ sent: 0, canceled: 1 });
+        expect(mine()).toEqual(["cancelled address_changed"]);
+      }
+      await job(plus(today, 23 * HOUR));
+      await send(fake, plus(today, 23 * HOUR));
+      expect(mine()).toEqual(["failed may_have_been_sent"]);
+      await job(plus(today, 24 * HOUR));
+      await send(fake, plus(today, 24 * HOUR));
+      expect(mine()).toEqual(["failed may_have_been_sent"]);
+      expect(fake.attempts).toBe(1);
+    } finally {
+      asOwner(
+        `update platform.locations set email = 'shop@example.test' where id = '${shop.locationId}';`,
+      );
     }
   });
 

@@ -192,28 +192,31 @@ $function$;
 revoke all on function platform_private.outbox_addresses(uuid, text, uuid)
   from public, anon, authenticated, service_role;
 
--- A renewal that a message may still speak of: its vehicle is not sold,
+-- Whether a message may still speak of a renewal: its vehicle is not sold,
 -- retired or lost, and no later renewal of the same kind replaced it. The
--- rule of queue_renewal_notifications(), for one shop.
-create function platform_private.renewals_now(p_tenant_id uuid)
-returns table (renewal_id uuid, unit_id uuid, plate text, renewal_kind text, expires_at date)
+-- rule of queue_renewal_notifications(). Asked by the renewal's key: a claim
+-- asks it for every waiting reminder.
+create function platform_private.renewal_current(p_tenant_id uuid, p_renewal_id uuid)
+returns boolean
 language sql
 stable
 security definer
 set search_path = ''
 set lock_timeout = '6s'
 as $function$
-  select r.id, r.unit_id, u.plate, r.kind, r.expires_at
-  from platform.unit_renewals r
-  join platform.units u on u.id = r.unit_id and u.tenant_id = r.tenant_id
-  where r.tenant_id = p_tenant_id and u.status not in ('sold', 'retired', 'lost')
-    and not exists (
-      select 1 from platform.unit_renewals later
-      where later.tenant_id = r.tenant_id and later.unit_id = r.unit_id
-        and later.kind = r.kind and later.expires_at > r.expires_at);
+  select exists (
+    select 1
+    from platform.unit_renewals r
+    join platform.units u on u.id = r.unit_id and u.tenant_id = r.tenant_id
+    where r.tenant_id = p_tenant_id and r.id = p_renewal_id
+      and u.status not in ('sold', 'retired', 'lost')
+      and not exists (
+        select 1 from platform.unit_renewals later
+        where later.tenant_id = r.tenant_id and later.unit_id = r.unit_id
+          and later.kind = r.kind and later.expires_at > r.expires_at));
 $function$;
 
-revoke all on function platform_private.renewals_now(uuid)
+revoke all on function platform_private.renewal_current(uuid, uuid)
   from public, anon, authenticated, service_role;
 
 -- A message's facts with what can change read again; null when nothing of it
@@ -242,20 +245,26 @@ as $function$
         and d.ends_at = (p_row.payload ->> 'ends_at')::timestamptz
       having count(*) > 0)
     when p_row.kind in ('renewal_reminder', 'renewal_expired') then (
-      select p_row.payload || jsonb_build_object('plate', n.plate)
-      from platform_private.renewals_now(p_row.tenant_id) n
-      where n.renewal_id = (p_row.payload ->> 'renewal_id')::uuid
-        and n.unit_id = (p_row.payload ->> 'unit_id')::uuid
-        and n.renewal_kind = p_row.payload ->> 'renewal_kind'
-        and n.expires_at = (p_row.payload ->> 'expires_at')::date)
+      select p_row.payload || jsonb_build_object('plate', u.plate)
+      from platform.unit_renewals r
+      join platform.units u on u.id = r.unit_id and u.tenant_id = r.tenant_id
+      where r.tenant_id = p_row.tenant_id
+        and r.id = (p_row.payload ->> 'renewal_id')::uuid
+        and r.unit_id = (p_row.payload ->> 'unit_id')::uuid
+        and r.kind = p_row.payload ->> 'renewal_kind'
+        and r.expires_at = (p_row.payload ->> 'expires_at')::date
+        and platform_private.renewal_current(r.tenant_id, r.id))
     when p_row.kind = 'renewal_digest' then (
       select p_row.payload || jsonb_build_object('items', jsonb_agg(
-          jsonb_build_object('renewal_id', n.renewal_id, 'unit_id', n.unit_id,
-            'plate', n.plate, 'renewal_kind', n.renewal_kind, 'expires_at', n.expires_at)
-          order by n.expires_at, n.plate, n.renewal_id))
-      from platform_private.renewals_now(p_row.tenant_id) n
-      where date_trunc('month', n.expires_at::timestamp)
-        = to_date(p_row.payload ->> 'month', 'YYYY-MM')::timestamp
+          jsonb_build_object('renewal_id', r.id, 'unit_id', r.unit_id,
+            'plate', u.plate, 'renewal_kind', r.kind, 'expires_at', r.expires_at)
+          order by r.expires_at, u.plate, r.id))
+      from platform.unit_renewals r
+      join platform.units u on u.id = r.unit_id and u.tenant_id = r.tenant_id
+      where r.tenant_id = p_row.tenant_id
+        and date_trunc('month', r.expires_at::timestamp)
+          = to_date(p_row.payload ->> 'month', 'YYYY-MM')::timestamp
+        and platform_private.renewal_current(r.tenant_id, r.id)
       having count(*) > 0)
   end;
 $function$;
@@ -269,7 +278,8 @@ revoke all on function platform_private.outbox_facts(platform.notification_outbo
 -- order's rentals out there still has THE BOOKED END THE MESSAGE NAMES; its
 -- renewal's vehicle is sold, retired or lost, or the renewal was renewed; the
 -- month's list is empty. Asked for every waiting message at each claim, so an
--- order's is looked up by its keys, not through outbox_facts().
+-- order's and a renewal's are looked up by their keys here, not through
+-- outbox_facts().
 create or replace function platform_private.outbox_stale(
   p_row platform.notification_outbox, p_now timestamptz)
 returns boolean
@@ -294,7 +304,16 @@ as $function$
             -- elsewhere has its reservation there.
             and n.location_id = (p_row.payload ->> 'location_id')::uuid
             and n.ends_at = (p_row.payload ->> 'ends_at')::timestamptz)
-      when p_row.kind in ('renewal_reminder', 'renewal_expired', 'renewal_digest') then
+      when p_row.kind in ('renewal_reminder', 'renewal_expired') then
+        not exists (
+          select 1 from platform.unit_renewals r
+          where r.tenant_id = p_row.tenant_id
+            and r.id = (p_row.payload ->> 'renewal_id')::uuid
+            and r.unit_id = (p_row.payload ->> 'unit_id')::uuid
+            and r.kind = p_row.payload ->> 'renewal_kind'
+            and r.expires_at = (p_row.payload ->> 'expires_at')::date
+            and platform_private.renewal_current(r.tenant_id, r.id))
+      when p_row.kind = 'renewal_digest' then
         platform_private.outbox_facts(p_row, p_now) is null
       else false
     end;
@@ -306,32 +325,38 @@ $function$;
 --              what became of it
 --   expired    its time is over, or its rentals are back
 --   cancelled  no_longer_true: what it says has changed
+-- plpgsql, so that outbox_stale() is asked once, with its plan kept: a claim
+-- asks this for every waiting message.
 create function platform_private.outbox_ending(
   p_row platform.notification_outbox, p_now timestamptz, out status text, out why text)
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 set lock_timeout = '6s'
 as $function$
-  select
-    case when e.unsure then 'failed' when not e.stale then null
-      when e.over then 'expired' else 'cancelled' end,
-    case when e.unsure then 'may_have_been_sent' when e.stale and not e.over then 'no_longer_true' end
-  from (
-    select
-      coalesce(p_row.first_tried_at <= p_now - interval '23 hours', false) as unsure,
-      platform_private.outbox_stale(p_row, p_now) as stale,
-      coalesce(p_row.stale_after <= p_now, false)
-        or (p_row.kind in ('end_of_rental', 'overdue_staff', 'overdue_customer')
-          and not exists (
-            select 1
-            from jsonb_array_elements(coalesce(p_row.payload -> 'rentals', '[]'::jsonb)) x
-            join platform.reservations r
-              on r.tenant_id = p_row.tenant_id
-              and r.rental_id = (x ->> 'rental_id')::uuid
-              and r.state = 'out')) as over
-  ) e;
+begin
+  if p_row.first_tried_at <= p_now - interval '23 hours' then
+    status := 'failed';
+    why := 'may_have_been_sent';
+  elsif not platform_private.outbox_stale(p_row, p_now) then
+    return;
+  elsif p_row.stale_after <= p_now
+    or (p_row.kind in ('end_of_rental', 'overdue_staff', 'overdue_customer')
+      and not exists (
+        select 1
+        from jsonb_array_elements(coalesce(p_row.payload -> 'rentals', '[]'::jsonb)) x
+        join platform.reservations r
+          on r.tenant_id = p_row.tenant_id
+          and r.rental_id = (x ->> 'rental_id')::uuid
+          and r.state = 'out'))
+  then
+    status := 'expired';
+  else
+    status := 'cancelled';
+    why := 'no_longer_true';
+  end if;
+end;
 $function$;
 
 revoke all on function platform_private.outbox_ending(platform.notification_outbox, timestamptz)
@@ -637,7 +662,7 @@ begin
       ('platform_private.merged_customer(uuid,uuid)', 's', array[]::text[]),
       ('platform_private.outbox_customer(platform.notification_outbox)', 's', array[]::text[]),
       ('platform_private.outbox_addresses(uuid,text,uuid)', 's', array[]::text[]),
-      ('platform_private.renewals_now(uuid)', 's', array[]::text[]),
+      ('platform_private.renewal_current(uuid,uuid)', 's', array[]::text[]),
       ('platform_private.outbox_facts(platform.notification_outbox,timestamptz)', 's',
         array[]::text[]),
       ('platform_private.outbox_ending(platform.notification_outbox,timestamptz)', 's',

@@ -363,7 +363,7 @@ describe("M10: the email queue, the sender and the archive job", () => {
     for (const row of rows) expect(row.customer_id).toBe(keep);
   });
 
-  it("the merge first: the queue waits, then finishes; its message names the emptied customer, who has no address, and is not queued again for that end (a known limit: that email is lost)", async () => {
+  it("the merge first: the queue waits, then finishes; its message names the emptied customer and is not queued again for that end (the sender finds the kept one: outbox-faults.test.ts)", async () => {
     const keep = await person(shop);
     const merge = await person(shop, { email: "merge-first@example.test" });
     const id = await overdue(merge);
