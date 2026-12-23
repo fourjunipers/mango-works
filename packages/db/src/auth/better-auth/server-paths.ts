@@ -50,6 +50,9 @@ function isDeletedDuringRefresh(error: unknown): boolean {
   );
 }
 
+/** Better Auth's own error, as against a wrong setting or any other failure. */
+export const isApiError = (error: unknown) => error instanceof APIError;
+
 async function readSession(fresh: boolean): Promise<CheckedSession | null> {
   const auth = betterAuthInstance();
   let result;

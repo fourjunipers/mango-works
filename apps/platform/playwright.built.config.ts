@@ -33,6 +33,10 @@ export default defineConfig({
     baseURL: origin,
     ...devices["Desktop Chrome"],
     trace: "retain-on-failure",
+    // Once the app's service worker has taken over a page, a request can pass
+    // page.route() unseen (3 of 45 tries, 23 Dec 2026): a test that changes
+    // or blocks a request would then let it through.
+    serviceWorkers: "block",
   },
   webServer: {
     command: `node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON packages/db/testing/built-app-up.mts platform=${port} --fake-providers --sentry-dsn=${sentryDsn}`,

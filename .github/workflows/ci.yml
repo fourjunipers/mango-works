@@ -425,7 +425,8 @@ jobs:
   # 10m17s on 51246024625; the weights are new-stack times, which fit this
   # stack less well, and with them 7 shards predict 9m16s and 8 predict
   # 8m30s, a job spending a median 136 s outside its files;
-  # split by recorded duration as above) and Playwright by test (playwright --shard, 2 shards), each
+  # split by recorded duration as above) and Playwright by test (playwright --shard, 3 shards since
+  # 23 Dec 2026: the slower of 2 took 10m22s to 10m54s that day, the limit being 12m), each
   # entry with its own Supabase. Playwright needs only the demo seed, not
   # what the RLS tests leave behind, so its shards skip the RLS tests. The
   # required check "@mango/platform: RLS + Playwright" is the summary job
@@ -448,8 +449,9 @@ jobs:
           - { part: RLS, shard: 6, of: 8 }
           - { part: RLS, shard: 7, of: 8 }
           - { part: RLS, shard: 8, of: 8 }
-          - { part: Playwright, shard: 1, of: 2 }
-          - { part: Playwright, shard: 2, of: 2 }
+          - { part: Playwright, shard: 1, of: 3 }
+          - { part: Playwright, shard: 2, of: 3 }
+          - { part: Playwright, shard: 3, of: 3 }
     env:
       # Throwaway password for this run's demo users.
       DEMO_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -626,7 +628,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:8
-          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:2
+          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:3
         run: node .github/scripts/ci-shards.mjs summary
 
   # The marketplace's own database tests (RLS, search, the admin queue),

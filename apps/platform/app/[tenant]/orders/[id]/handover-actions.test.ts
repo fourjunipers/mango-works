@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   call: vi.fn(),
   late: vi.fn(),
   setup: vi.fn(),
+  unitSetup: vi.fn(),
+  recordSetup: vi.fn(),
   unit: "km" as "km" | "mi",
   role: "staff",
 }));
@@ -25,7 +27,11 @@ vi.mock("@/lib/session", () => ({
 vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/order-data", () => ({}));
 vi.mock("@/lib/new-order-data", () => ({}));
-vi.mock("@/lib/handover-checks-data", () => ({ readHandoverSetup: state.setup }));
+vi.mock("@/lib/handover-checks-data", () => ({
+  readHandoverSetup: state.setup,
+  readUnitSetup: state.unitSetup,
+  readRecordSetup: state.recordSetup,
+}));
 vi.mock("@/lib/order-calls", async (original) => ({
   ...(await original<typeof import("@/lib/order-calls")>()),
   orderCall: state.call,
@@ -46,9 +52,9 @@ vi.mock("@/lib/order-changes", async (original) => ({
 const ORDER = "00000000-0000-4000-8000-0000000000a1";
 const RENTAL = "00000000-0000-4000-8000-0000000000b1";
 const base = { slug: "bsr", orderId: ORDER };
-const { pickUp } = await import("./actions");
+const { correctReading, pickUp } = await import("./actions");
 const { returnRental } = await import("./change-actions");
-const { handoverSetup } = await import("./handover-actions");
+const { correctSetup, handoverSetup, swapOutSetup } = await import("./handover-actions");
 
 const reading = {
   rentalId: RENTAL,
@@ -173,5 +179,63 @@ describe("handoverSetup() (point 6: a retry loads the shop's unit first)", () =>
     } finally {
       state.role = "staff";
     }
+  });
+});
+
+describe("Swap's 'Going out' and Correct reading (check-out PR 3)", () => {
+  const UNIT = "00000000-0000-4000-8000-0000000000c1";
+  const RECORD = "00000000-0000-4000-8000-0000000000d1";
+  const none = { unit: "km", vehicles: [] };
+  const as = async (role: string, run: () => Promise<void>) => {
+    state.role = role;
+    state.unitSetup.mockReset().mockResolvedValue("read");
+    state.recordSetup.mockReset().mockResolvedValue("read");
+    try {
+      await run();
+    } finally {
+      state.role = "staff";
+    }
+  };
+
+  it("the vehicle chosen is read for whoever may swap, in the shop's unit now; nothing for a driver or a malformed id", async () => {
+    await as("staff", async () => {
+      expect(await swapOutSetup("bsr", RENTAL, UNIT)).toBe("read");
+      expect(state.unitSetup).toHaveBeenCalledWith("t1", "km", RENTAL, UNIT);
+      expect(await swapOutSetup("bsr", RENTAL, "x")).toBeNull();
+    });
+    await as("driver", async () => {
+      expect(await swapOutSetup("bsr", RENTAL, UNIT)).toEqual(none);
+      expect(state.unitSetup).not.toHaveBeenCalled();
+    });
+  });
+
+  it("a record is read for an owner or a manager only", async () => {
+    for (const role of ["owner", "manager"])
+      await as(role, async () => {
+        expect(await correctSetup(base, RECORD)).toBe("read");
+        expect(state.recordSetup).toHaveBeenCalledWith("t1", "km", ORDER, RECORD);
+      });
+    for (const role of ["staff", "mechanic", "driver"])
+      await as(role, async () => {
+        expect(await correctSetup(base, RECORD)).toEqual(none);
+        expect(state.recordSetup).not.toHaveBeenCalled();
+      });
+  });
+
+  it("a correction is sent as one record's reading, with no rental and no price; a wrong shape is refused", async () => {
+    expect(await correctReading(base, RECORD, { ...reading, confirmLower: true })).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledWith(expect.anything(), "correct_check", {
+      p_tenant_id: "t1",
+      p_order_id: ORDER,
+      p_inspection_id: RECORD,
+      p_request: { ...IN_KM, confirm_lower: true },
+    });
+    state.call.mockClear();
+    for (const [id, check] of [["x", reading], [RECORD, { ...reading, fuel: 9 }], [RECORD, null]])
+      expect(await correctReading(base, id as string, check as never)).toMatchObject({
+        ok: false,
+        refusal: { reason: "invalid_request" },
+      });
+    expect(state.call).not.toHaveBeenCalled();
   });
 });

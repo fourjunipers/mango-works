@@ -2,7 +2,7 @@
 title: What each role can do
 summary: A plain list of what owners, managers, staff, mechanics and drivers can see and change in the platform today.
 roles: [owner, manager, staff, mechanic, driver]
-keywords: [roles, permissions, who can, access, owner, manager, staff, mechanic, driver, can't see, missing tab, not allowed, บทบาท, สิทธิ์, เจ้าของ, ผู้จัดการ, พนักงาน, ช่าง, คนขับ]
+keywords: [roles, permissions, invite, who can, access, owner, manager, staff, mechanic, driver, can't see, missing tab, not allowed, บทบาท, สิทธิ์, เจ้าของ, ผู้จัดการ, พนักงาน, ช่าง, คนขับ]
 screens: [/[tenant]/team, /[tenant]/me]
 updated: 2026-12-23
 ---
@@ -11,7 +11,7 @@ updated: 2026-12-23
 
 Everyone in a shop's team has one role: **Owner**, **Manager**, **Staff**, **Mechanic** or **Driver**. The role decides which tabs and pages you see, and what you can change. You can see your own role on **You and this device** ("Your role here: …"). To change someone's role, see [Change a team member's role](change-a-role.md).
 
-This page lists what each role can do **today**. Inviting people comes in a later update.
+This page lists what each role can do **today** on the pages below. For the work on an order, see the articles about orders, for example [Create an order](../orders/create-an-order.md).
 
 ## Who can do this
 
@@ -57,7 +57,11 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | Switch between Active and Maintenance | Yes | Yes | Yes | Yes | No |
 | Add or end downtime | Yes | Yes | Yes | Yes | No |
 | Record road tax, insurance or an inspection | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
+| Correct a tax or insurance record | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Delete a tax or insurance record | Yes | Yes | No | No | No |
+| See what service a vehicle needs | Yes | Yes | Yes | Yes | No |
+| Enter or remove **Last done** | Yes | Yes | No | Yes | No |
+| Give one vehicle its own service schedule | Yes | Yes | No | No | No |
 
 ## Products and prices
 
@@ -72,6 +76,7 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | A product's **History** | Yes | Yes | No | No | No |
 | Coupons (**Settings › Coupons**) | Yes | Yes | No | No | No |
 | Booking rules (**Settings › Booking rules**) | Yes | Yes | No | No | No |
+| A vehicle product's **Service schedule** | Yes | Yes | No | No | No |
 
 On a vehicle product, owners and managers see every tab. Staff see **Units**, **Pricing** and **Extras**. Mechanics and drivers see **Units** and **Extras**.
 
@@ -94,10 +99,12 @@ Changing the quantity of an item for sale is for owners and managers too.
 | Add, change or delete locations, hours and closures | Yes | Yes | No | No | No |
 | Change a location's time zone | Yes | No | No | No | No |
 | Shop details and tax and insurance reminders | Yes | Yes | No | No | No |
+| Service tasks and warnings (**Settings › Fleet care**) | Yes | Yes | No | No | No |
 | Change roles and remove people | Anyone | Staff, mechanics and drivers only | No | No | No |
 | Make someone an owner or a manager | Yes | No | No | No | No |
+| [Invite someone](invite-someone.md), and withdraw an open link | As manager, staff, mechanic or driver | As staff, mechanic or driver | No | No | No |
 
-A shop always keeps at least one owner.
+A shop always keeps at least one owner. Nobody can be invited as an owner: they join as a manager, then an owner changes their role.
 
 ## Common problems
 

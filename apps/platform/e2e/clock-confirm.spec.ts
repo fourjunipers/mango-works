@@ -66,6 +66,7 @@ test("R-B: Return early saves the credit shown, recorded at P", async ({ page })
   const sheet = await rentalAction(page, "Return early");
   const preview = sheet.getByTestId("early-preview");
   await expect(preview).toContainText(/\d/);
+  await typeReadings(sheet);
   const P = await pricedAtOf(preview);
   await page.waitForTimeout(WAIT_MS);
   await sheet.getByTestId("early-confirm").click();
@@ -92,6 +93,7 @@ test("R-B: a swap whose new bike's price changed after the preview is refused to
   const charge = preview.locator("div").filter({ hasText: /^Swap charge/ });
   await expect(charge).toContainText(/\b400\b/);
   const first = await pricedAtOf(preview);
+  await typeReadings(sheet);
   await reprice(to, 600);
   await sheet.getByTestId("swap-confirm").click();
   await expect(sheet.getByRole("alert")).toContainText(/The price changed after it was shown/);

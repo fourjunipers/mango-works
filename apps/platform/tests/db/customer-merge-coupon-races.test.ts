@@ -141,6 +141,130 @@ describe("M7: Reserve of the merged customer's draft with a once-each coupon the
   });
 });
 
+describe("the kept customer gets a use of a once-each coupon while the merge brings another", () => {
+  const useOf = async (customer: string) => {
+    const coupon = await onceEach(shop);
+    return { coupon, used: await made(customer, "reserve", coupon) };
+  };
+
+  it("Reserve of the kept customer's draft, the merge first: it waits at the coupon, then is answered coupon_used_up", async () => {
+    const [keep, merge] = await pair();
+    const { coupon, used } = await useOf(merge);
+    const draft = await made(keep, "draft", coupon);
+    const first = await holdAfter(owner, await merging(keep, merge));
+    const second = await waits(staff, `platform.reserve_order('${shop.id}', '${draft}')`);
+    expect(answered(await first.finish())).toMatchObject({ ok: true, orders_moved: 1 });
+    expect(answered(await second.run)).toMatchObject({ ok: false, reason: "coupon_used_up" });
+    expect([usesOf(keep), statusOf(draft)]).toEqual([`${used} live`, "draft"]);
+  });
+
+  it("Reserve of the kept customer's draft first: the merge waits at the coupon, then brings the second use", async () => {
+    const [keep, merge] = await pair();
+    const { coupon, used } = await useOf(merge);
+    const draft = await made(keep, "draft", coupon);
+    const first = await holdAfter(staff, `platform.reserve_order('${shop.id}', '${draft}')`);
+    const second = await waits(owner, await merging(keep, merge));
+    expect(answered(await first.finish()).ok).toBe(true);
+    expect(answered(await second.run)).toMatchObject({ ok: true, orders_moved: 1 });
+    expect(usesOf(keep).split(",").sort()).toEqual([`${used} live`, `${draft} live`].sort());
+    expect(statusOf(draft)).toBe("booked");
+  });
+
+  const moveSql = (orderId: string, customer: string) =>
+    `platform.save_order('${shop.id}', '${orderId}', ${json({ customer_id: customer })})`;
+
+  it("save_order() moving a third customer's order onto the kept one, the merge first: it waits at the coupon, then is answered coupon_used_up, the order and its use as they were", async () => {
+    const [keep, merge] = await pair();
+    const third = await person(shop);
+    const { coupon, used } = await useOf(merge);
+    const id = await made(third, "reserve", coupon);
+    const first = await holdAfter(owner, await merging(keep, merge));
+    const second = await waits(staff, moveSql(id, keep));
+    expect(answered(await first.finish())).toMatchObject({ ok: true, orders_moved: 1 });
+    expect(answered(await second.run)).toMatchObject({ ok: false, reason: "coupon_used_up" });
+    expect([customerOf(id), usesOf(third), usesOf(keep)]).toEqual([third, `${id} live`, `${used} live`]);
+  });
+
+  it("save_order() moving a third customer's order onto the kept one first: the merge waits at the coupon, then brings the second use", async () => {
+    const [keep, merge] = await pair();
+    const third = await person(shop);
+    const { coupon, used } = await useOf(merge);
+    const id = await made(third, "reserve", coupon);
+    const first = await holdAfter(staff, moveSql(id, keep));
+    const second = await waits(owner, await merging(keep, merge));
+    expect(answered(await first.finish()).ok).toBe(true);
+    expect(answered(await second.run)).toMatchObject({ ok: true, orders_moved: 1 });
+    expect([customerOf(id), usesOf(third)]).toEqual([keep, ""]);
+    expect(usesOf(keep).split(",").sort()).toEqual([`${used} live`, `${id} live`].sort());
+  });
+});
+
+describe("an addition, a confirm and a cancel of the merged customer's order take turns with the merge at the order", () => {
+  type Work = { id: string; sql: string; after: (keep: string) => void };
+  const works: Record<string, (merge: string) => Promise<Work>> = {
+    "add_to_order()": async (merge) => {
+      const id = await made(merge, "reserve");
+      const added = (await vehicle(shop)).id;
+      const [line] = request(merge, added, "reserve").lines as Fields[];
+      return {
+        id,
+        sql: `platform.add_to_order('${shop.id}', '${id}', ${json({ lines: [line] })})`,
+        after: () => {
+          expect(
+            sqlValue(`select count(*) from platform.rentals where order_id = '${id}' and status = 'booked';`),
+          ).toBe("2");
+          expect(reservationStates(id)).toBe("reserved,reserved");
+        },
+      };
+    },
+    "confirm_hold(), through confirm_order(), with a coupon,": async (merge) => {
+      const id = await made(merge, "hold", await onceEach(shop));
+      return {
+        id,
+        sql: `platform.confirm_order('${shop.id}', '${id}')`,
+        after: (keep) =>
+          expect([statusOf(id), reservationStates(id), usesOf(keep)]).toEqual(["booked", "reserved", `${id} live`]),
+      };
+    },
+    "cancel_order() giving the use back": async (merge) => {
+      const id = await made(merge, "reserve", await onceEach(shop));
+      return {
+        id,
+        sql: `platform.cancel_order('${shop.id}', '${id}', 'shop', 'shop_request')`,
+        after: (keep) =>
+          expect([statusOf(id), reservationStates(id), usesOf(keep)]).toEqual([
+            "canceled",
+            "cancelled",
+            `${id} released`,
+          ]),
+      };
+    },
+  };
+  for (const [what, make] of Object.entries(works)) {
+    it(`${what} first: the merge waits, then moves the order as it became`, async () => {
+      const [keep, merge] = await pair();
+      const work = await make(merge);
+      const first = await holdAfter(staff, work.sql);
+      const second = await waits(owner, await merging(keep, merge));
+      expect(answered(await first.finish()).ok).toBe(true);
+      expect(answered(await second.run)).toMatchObject({ ok: true, orders_moved: 1 });
+      expect([customerOf(work.id), usesOf(merge)]).toEqual([keep, ""]);
+      work.after(keep);
+    });
+
+    it(`the merge first: ${what} waits, then is done on the kept customer's order`, async () => {
+      const [keep, merge] = await pair();
+      const work = await make(merge);
+      const first = await holdAfter(owner, await merging(keep, merge));
+      const second = await waits(staff, work.sql);
+      expect(answered(await first.finish())).toMatchObject({ ok: true, orders_moved: 1 });
+      expect(answered(await second.run).ok).toBe(true);
+      expect([customerOf(work.id), usesOf(merge)]).toEqual([keep, ""]);
+      work.after(keep);
+    });
+  }
+});
+
 describe("M9: a payment, a return and a coupon swap on one of its orders take turns with the merge", () => {
   const payment = async (merge: string) => {
     const bike = await vehicle(shop);
@@ -239,7 +363,7 @@ describe("M10: the email queue, the sender and the archive job", () => {
     for (const row of rows) expect(row.customer_id).toBe(keep);
   });
 
-  it("the merge first: the queue waits, then finishes; its message may name the emptied customer (a known limit: it has no address)", async () => {
+  it("the merge first: the queue waits, then finishes; its message names the emptied customer, who has no address, and is not queued again for that end (a known limit: that email is lost)", async () => {
     const keep = await person(shop);
     const merge = await person(shop, { email: "merge-first@example.test" });
     const id = await overdue(merge);
@@ -250,11 +374,11 @@ describe("M10: the email queue, the sender and the archive job", () => {
     for (const row of dated(id)) expect(row.customer_id).toBe(merge);
     expect(dated(id).length).toBeGreaterThan(0);
     expect((await rowOf(merge)).email).toBeNull();
-    // The next message is the kept customer's.
-    sqlValue(`delete from platform.notification_outbox where tenant_id = '${shop.id}';`);
+    // Not a second one for the kept customer.
+    const once = dated(id);
+    expect(once.map((row) => row.kind)).toEqual(["end_of_rental"]);
     expect((await queueDue(shop, new Date())).ran).toBe(true);
-    for (const row of dated(id)) expect(row.customer_id).toBe(keep);
-    expect(dated(id).length).toBeGreaterThan(0);
+    expect(dated(id)).toEqual(once);
   });
 
   /** A message to the customer, queued and due. */

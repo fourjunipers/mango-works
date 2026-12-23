@@ -197,6 +197,25 @@ describe("M3: A into B against B into A, each with an order", () => {
     });
 });
 
+describe("the same request sent twice", () => {
+  it("the second waits, then is answered merged into the request's own keep_id: the first press went through, once", async () => {
+    const [keep, merge] = await pair();
+    await booked(merge);
+    const request = await mergeRequest(keep, merge);
+    const first = await holdAfter(owner, mergeSql(shop, request));
+    const second = await waits(owner, mergeSql(shop, request));
+    expect(answered(await first.finish())).toMatchObject({ ok: true, orders_moved: 1 });
+    const merged = { ok: false, reason: "merged", customer_id: merge, merged_into: keep };
+    expect(answered(await second.run)).toEqual(merged);
+    // And long after.
+    expect((await callMerge(shop.members.owner.db, shop, request)).data).toEqual(merged);
+    expect(ordersOf(keep)).toBe(1);
+    expect(
+      sqlValue(`select count(*) from platform.audit_events where entity_id = '${keep}' and action = 'merge';`),
+    ).toBe("1");
+  });
+});
+
 describe("M4: A into B against B into C", () => {
   it("A into B first: B into C is stale", async () => {
     const [x, y] = await pair();

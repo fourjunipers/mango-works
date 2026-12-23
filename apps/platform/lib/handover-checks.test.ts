@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  changesTheRecord,
   checkRequest,
   checksReady,
   checksToSend,
@@ -19,7 +20,10 @@ import {
   type HandoverSetup,
   type HandoverVehicle,
   lowerAsked,
+  odometerStays,
   startChecks,
+  startOf,
+  swapRefusalFor,
   loadsAgain,
   staysOpen,
   totalDriven,
@@ -386,5 +390,70 @@ describe("a double tap (point 9)", () => {
     expect([gate.take(), gate.take()]).toEqual([true, false]);
     gate.release();
     expect(gate.take()).toBe(true);
+  });
+});
+
+describe("a swap's two readings (check-out PR 3)", () => {
+  it("a lower reading is asked of the vehicle the database names, and of no other", () => {
+    const lower = { ok: false as const, reason: "lower_reading", rental_id: ID(1) };
+    expect(swapRefusalFor({ ...lower, check: "check_in" })).toEqual(["in"]);
+    expect(swapRefusalFor({ ...lower, check: "check_out" })).toEqual(["out"]);
+    // Not said which, or about both: neither may be a dead end.
+    expect(swapRefusalFor(lower)).toEqual(["in", "out"]);
+    expect(swapRefusalFor({ ok: false, reason: "try_again" })).toEqual(["in", "out"]);
+  });
+
+  it("another vehicle chosen: nothing typed for the first is kept, even while it loads", () => {
+    const typed = after(loaded(vehicle(1)), type(1, "12100"));
+    const next = after(typed, { type: "reset" });
+    expect(next).toEqual(startChecks);
+    expect(checksReady(next)).toBe(false);
+  });
+});
+
+describe("Correct reading (check-out PR 3)", () => {
+  const start = { odometer: "120000", noReading: false, reason: "", fuel: 6 };
+  const open = (more: Partial<HandoverVehicle> = {}) => loaded(vehicle(1, { currentKm: 120_000, start, ...more }));
+
+  it("starts from the record's own values, and there is nothing to save until one changes", () => {
+    const state = open();
+    expect(state.entries[ID(1)]).toMatchObject(start);
+    expect(checksReady(state)).toBe(true);
+    expect(changesTheRecord(state)).toBe(false);
+    expect(changesTheRecord(after(state, type(1, "120000.0")))).toBe(false);
+    expect(changesTheRecord(after(state, type(1, "12000")))).toBe(true);
+    expect(changesTheRecord(after(state, edit(1, { fuel: 5 })))).toBe(true);
+    expect(changesTheRecord(after(state, edit(1, { fuel: null })))).toBe(true);
+    expect(changesTheRecord(after(state, edit(1, { noReading: true, reason: "broken" })))).toBe(true);
+  });
+
+  it("the reading left as it is asks nothing though the vehicle has run on; the database's own question is still asked", () => {
+    const state = open({ currentKm: 130_000 });
+    expect(lowerAsked(state, ID(1))).toBe(false);
+    expect(checksReady(after(state, edit(1, { fuel: 5 })))).toBe(true);
+    expect(lowerAsked(after(state, type(1, "12000")), ID(1))).toBe(true);
+    const asked = after(state, refused({ reason: "lower_reading", rental_id: ID(1), current: 130_000 }));
+    expect(lowerAsked(asked, ID(1))).toBe(true);
+  });
+
+  it("a reading turned into No reading leaves the odometer where it is; a record that had none says nothing, and nor does a pickup or a return", () => {
+    const none = edit(1, { noReading: true, reason: "broken" });
+    expect(odometerStays(open({ hadReading: true }), ID(1))).toBe(false);
+    expect(odometerStays(after(open({ hadReading: true }), none), ID(1))).toBe(true);
+    expect(odometerStays(after(open({ hadReading: true }), none, edit(1, { noReading: false })), ID(1))).toBe(false);
+    expect(odometerStays(after(open({ hadReading: false }), none), ID(1))).toBe(false);
+    expect(odometerStays(after(loaded(vehicle(1)), none), ID(1))).toBe(false);
+  });
+
+  it("a reading in the unit the shop has left is typed again, never converted", () => {
+    const was = { typed: 100, unit: "mi" as const, fuel: 8, reason: null };
+    expect(startOf(was, "km")).toEqual({ odometer: "", noReading: false, reason: "", fuel: 8 });
+    expect(startOf(was, "mi").odometer).toBe("100");
+    expect(startOf({ typed: null, unit: null, fuel: null, reason: "broken" }, "km")).toEqual({
+      odometer: "",
+      noReading: true,
+      reason: "broken",
+      fuel: null,
+    });
   });
 });

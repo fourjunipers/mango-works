@@ -94,6 +94,14 @@ export function canSeeArea(role: Role, area: AdminArea): boolean {
   return role === "owner" || role === "manager";
 }
 
+/**
+ * "Correct reading" on the order page: owners and managers. The database
+ * decides (correct_check()); this only shows or hides the button.
+ */
+export function mayCorrectReading(role: Role): boolean {
+  return role === "owner" || role === "manager";
+}
+
 /** Owners and managers set up the fleet: models, units, import, money. */
 export function canManageFleet(role: Role): boolean {
   return role === "owner" || role === "manager";

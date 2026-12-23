@@ -1,13 +1,15 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
 import { keysetPages } from "@mango/db/paged";
+import { atMostOne } from "@mango/db/rows";
 import type { DistanceUnit } from "./distance";
 import { getTeam } from "./fleet-data";
-import type {
-  CheckRecord,
-  HandoverLine,
-  HandoverSetup,
-  HandoverVehicle,
+import {
+  startOf,
+  type CheckRecord,
+  type HandoverLine,
+  type HandoverSetup,
+  type HandoverVehicle,
 } from "./handover-checks";
 import { memberName, personIn } from "./member-name";
 import type { Role } from "./roles";
@@ -114,7 +116,7 @@ async function records(
     const page = supabase
       .from("inspections")
       .select(
-        "id, reservation_id, kind, odometer_km, odometer_typed, odometer_unit, fuel_eighths, no_reading_reason, at, recorded_by",
+        "id, reservation_id, kind, odometer_km, odometer_typed, odometer_unit, fuel_eighths, no_reading_reason, at, recorded_by, via",
         { count: "exact" },
       )
       .eq("tenant_id", tenantId)
@@ -128,6 +130,8 @@ async function records(
     rows.map((r) => [
       `${r.reservation_id}:${r.kind}`,
       {
+        id: r.id,
+        corrected: r.via === "correction",
         km: r.odometer_km,
         typed: r.odometer_typed,
         unit: r.odometer_unit as DistanceUnit | null,
@@ -184,6 +188,95 @@ export async function readHandoverSetup(
     }),
   );
   return { unit, vehicles };
+}
+
+/**
+ * Swap, "Going out": the vehicle chosen, under the rental's id. No vehicle
+ * for one of another shop, or one that isn't there.
+ */
+export async function readUnitSetup(
+  tenantId: string,
+  unit: DistanceUnit,
+  rentalId: string,
+  unitId: string,
+): Promise<HandoverSetup> {
+  const u = await readUnit(tenantId, unitId);
+  return {
+    unit,
+    vehicles: u
+      ? [{ rentalId, ...u, lastReadingAt: await latestReadingAt(tenantId, unitId), out: null }]
+      : [],
+  };
+}
+
+/**
+ * Correct reading: one live record of the order, its vehicle as it is now,
+ * and the fields filled with what the record says. No vehicle: the record
+ * was undone or corrected meanwhile.
+ */
+export async function readRecordSetup(
+  tenantId: string,
+  unit: DistanceUnit,
+  orderId: string,
+  inspectionId: string,
+): Promise<HandoverSetup> {
+  const supabase = await createClient();
+  const { data, error } = await atMostOne(
+    supabase
+      .from("inspections")
+      .select("rental_id, unit_id, odometer_typed, odometer_unit, fuel_eighths, no_reading_reason")
+      .eq("tenant_id", tenantId)
+      .eq("order_id", orderId)
+      .eq("id", inspectionId)
+      .is("voided_at", null),
+  );
+  if (error) throw error;
+  const u = data && (await readUnit(tenantId, data.unit_id));
+  if (!data || !u) return { unit, vehicles: [] };
+  return {
+    unit,
+    vehicles: [
+      {
+        rentalId: data.rental_id,
+        ...u,
+        lastReadingAt: await latestReadingAt(tenantId, data.unit_id),
+        out: null,
+        start: startOf(
+          {
+            typed: data.odometer_typed,
+            unit: data.odometer_unit as DistanceUnit | null,
+            fuel: data.fuel_eighths,
+            reason: data.no_reading_reason,
+          },
+          unit,
+        ),
+        hadReading: data.odometer_typed !== null,
+      },
+    ],
+  };
+}
+
+async function readUnit(tenantId: string, unitId: string) {
+  const supabase = await createClient();
+  const { data: u, error } = await atMostOne(
+    supabase
+      .from("units")
+      .select("id, plate, label, current_odometer_km, product_id")
+      .eq("tenant_id", tenantId)
+      .eq("id", unitId),
+  );
+  if (error) throw error;
+  if (!u) return null;
+  const product = await atMostOne(
+    supabase.from("products").select("name").eq("tenant_id", tenantId).eq("id", u.product_id),
+  );
+  if (product.error) throw product.error;
+  return {
+    unitId: u.id,
+    name: product.data?.name ?? null,
+    plate: u.plate ?? u.label,
+    currentKm: u.current_odometer_km,
+  };
 }
 
 /** When the vehicle's latest live reading was taken: the writer's own order. */

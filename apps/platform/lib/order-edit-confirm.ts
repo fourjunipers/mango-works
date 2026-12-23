@@ -506,6 +506,8 @@ export async function confirmEarly(
   price: PriceChoice,
   shown: ShownEarly,
   send: ConfirmSend,
+  /** "check_in", as the database takes it (check-out PR 3); null: none. */
+  checkIn: Record<string, unknown> | null = null,
 ): Promise<Confirmed> {
   const stale = priceTimeRefusal(pricedAt);
   if (stale) return notSent(stale);
@@ -520,10 +522,17 @@ export async function confirmEarly(
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
     p_rental_id: rentalId,
-    p_request: asNow ? { ...built.request, priced_at: pricedAt.toISOString() } : built.request,
+    p_request: {
+      ...built.request,
+      ...(asNow ? { priced_at: pricedAt.toISOString() } : null),
+      ...(checkIn ? { check_in: checkIn } : null),
+    },
   });
   return { sent: true, answer };
 }
+
+/** A swap's two readings as the database takes them; null: none. */
+export type SwapChecks = Record<"in" | "out", Record<string, unknown> | null>;
 
 /** Swap: swap_rental_unit() priced and recorded at P (a swap is always now). */
 export async function confirmSwap(
@@ -533,6 +542,8 @@ export async function confirmSwap(
   choice: SwapChoice,
   shown: ShownSwap,
   send: ConfirmSend,
+  /** The old vehicle's "check_in" and the new one's "check_out" (check-out PR 3). */
+  checks: SwapChecks = { in: null, out: null },
 ): Promise<Confirmed> {
   const stale = priceTimeRefusal(pricedAt);
   if (stale) return notSent(stale);
@@ -552,7 +563,12 @@ export async function confirmSwap(
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
     p_rental_id: rentalId,
-    p_request: { ...built.request, priced_at: pricedAt.toISOString() },
+    p_request: {
+      ...built.request,
+      priced_at: pricedAt.toISOString(),
+      ...(checks.in ? { check_in: checks.in } : null),
+      ...(checks.out ? { check_out: checks.out } : null),
+    },
   });
   return { sent: true, answer };
 }

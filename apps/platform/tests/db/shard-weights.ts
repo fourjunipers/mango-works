@@ -33,6 +33,12 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/charge-writers.test.ts": 9,
   "tests/db/checkout-races.test.ts": 134,
   "tests/db/checkout-records.test.ts": 40,
+  // Check-out PR 3: timed locally beside checkout-records in one sitting (46.4 s : 54.0 s, 20 tests), scaled to its 27.
+  "tests/db/checkout-swap-early-money.test.ts": 23,
+  // Check-out PR 3: timed locally beside checkout-records in one sitting (68.1 s : 54.0 s, 26 tests), scaled to its 27.
+  "tests/db/checkout-swap-early-races.test.ts": 34,
+  // Check-out PR 3: timed locally beside checkout-records in one sitting (62.4 s : 54.0 s, 28 tests), scaled to its 27.
+  "tests/db/checkout-swap-early.test.ts": 31,
   "tests/db/clock-change-days.test.ts": 6,
   "tests/db/clock-confirm.test.ts": 28,
   "tests/db/coupon-278.test.ts": 23,
@@ -71,6 +77,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-care-races.test.ts": 30,
   "tests/db/fleet-care-saves.test.ts": 21,
+  // Issue 337: timed locally beside fleet-care-saves in one sitting (9.1 s : 21.6 s, 20 tests), scaled to its 21.
+  "tests/db/fleet-care-screens.test.ts": 9,
   "tests/db/fleet-care-tables.test.ts": 18,
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 9,
@@ -152,6 +160,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/return-time-rule.test.ts": 5,
   "tests/db/review-fixes.test.ts": 5,
   "tests/db/review-followups.test.ts": 6,
+  // Fleet care 5b PR 2: whole file timed locally beside coupon-booked, the slower of the runs (86.9 s : 92.8 s, 17 tests), scaled to its 96.
+  "tests/db/save-job-races.test.ts": 90,
+  // Fleet care 5b PR 2: whole file timed locally beside coupon-booked, the slower of the runs (79.4 s : 92.8 s, 55 tests), scaled to its 96.
+  "tests/db/save-job.test.ts": 82,
   "tests/db/scheduled-jobs-held.test.ts": 1,
   "tests/db/scripts-dry-run.test.ts": 2,
   "tests/db/security-audit.test.ts": 8,
