@@ -13,9 +13,12 @@
 --   platform.add_staff_charge(tenant, request)   owner, manager, staff: the
 --                                       order and the bike.
 --   platform.add_unit_charge(tenant, request)    the same three and the
---                                       mechanic: the bike alone. It answers
---                                       "saved" or a reason, nothing of the
---                                       order.
+--                                       mechanic: the bike and the hand-over
+--                                       he was shown. It answers "saved" or
+--                                       a reason, nothing of the order.
+--   platform.unit_charge_target(tenant, unit)    the same four: whether the
+--                                       bike is out or came back, since when,
+--                                       and the id of that hand-over. A read.
 --   platform.void_staff_charge(tenant, request)  owner, manager, staff.
 --   platform_private: staff_charge_roles(), staff_charge_limit(),
 --     staff_charge_vat(), unit_handover(), add_staff_charge_core(),
@@ -52,8 +55,11 @@
 -- Locks (root CLAUDE.md, Lock order): the order's row `for no key update`
 -- first, with nothing in hand; then the bike's row `for key share` (3.2);
 -- then the charge and its row (3.9). No advisory lock: no block moves.
--- add_unit_charge() finds the hand-over with no lock, and finds it again
--- under the order's row (try_again when it moved). 6-second lock timeout.
+-- add_unit_charge() finds the order of the hand-over it was sent with no lock
+-- (a reservation never changes its order), and asks under that order's row
+-- whether it is still the bike's hand-over (handover_changed when it is not:
+-- the next customer is never charged unseen). 6-second lock timeout.
+-- unit_charge_target() is a read: stable, no lock.
 --
 -- This migration's own locks: SHARE ROW EXCLUSIVE on the tables the new keys
 -- point at, then ACCESS EXCLUSIVE on order_charges for its kind check, under
@@ -316,19 +322,30 @@ for each row execute function platform_private.staff_charges_audit();
 -- 4. The hand-over of a bike ----------------------------------------------------------------------
 -- The bike's hand-over that is out now, else the last that came back (a bike
 -- swapped out came back at the swap); on one order when it is named. No row:
--- the bike never left (on that order). A read: no lock.
+-- the bike never left (on that order). since: when it went out (at the swap,
+-- for a bike that was swapped in), or came back. A read: no lock.
 create function platform_private.unit_handover(
   p_tenant_id uuid,
   p_unit_id uuid,
   p_order_id uuid default null
 )
-returns table (order_id uuid, rental_id uuid, reservation_id uuid)
+returns table (
+  order_id uuid,
+  rental_id uuid,
+  reservation_id uuid,
+  is_out boolean,
+  since timestamptz
+)
 language sql
 stable
 security definer
 set search_path = ''
 as $function$
-  select r.booking_id, r.rental_id, r.id
+  select r.booking_id, r.rental_id, r.id, r.state = 'out',
+    case when r.state = 'out' then coalesce((
+      select max(x.swapped_at) from platform.reservations x
+      where x.tenant_id = r.tenant_id and x.rental_id = r.rental_id), n.picked_up_at)
+    else coalesce(r.swapped_at, n.returned_at) end
   from platform.unit_blocks b
   join platform.reservations r on r.tenant_id = b.tenant_id and r.id = b.reservation_id
   join platform.rentals n on n.tenant_id = r.tenant_id and n.id = r.rental_id
@@ -345,7 +362,8 @@ revoke all on function platform_private.unit_handover(uuid, uuid, uuid)
 
 -- 5. Adding one -----------------------------------------------------------------------------------
 -- What both ways in share. The caller has checked the role. p_order_id null:
--- by the bike alone. p_request: the keys both take, and nothing else.
+-- by the bike and the hand-over the screen showed ("handover_id").
+-- p_request: the keys its caller let through, and nothing else.
 create function platform_private.add_staff_charge_core(
   p_tenant_id uuid,
   p_order_id uuid,
@@ -360,6 +378,8 @@ as $function$
 declare
   v_me uuid := (select platform_private.app_uid());
   v_unit_id uuid;
+  v_handover_id uuid;
+  v_now_id uuid;
   v_reason text;
   v_note text;
   v_amount bigint;
@@ -377,8 +397,10 @@ begin
   v_unit_id := platform_private.json_uuid(p_request, 'unit_id', 'invalid_request');
   v_amount := platform_private.json_int(p_request, 'amount', 'invalid_request');
   v_key := platform_private.json_uuid(p_request, 'idempotency_key', 'invalid_request');
+  v_handover_id := platform_private.json_uuid(p_request, 'handover_id', 'invalid_request');
   v_reason := p_request ->> 'reason';
   if v_unit_id is null or v_amount is null
+    or (v_handover_id is null) <> (p_order_id is not null)
     or jsonb_typeof(p_request -> 'reason') is distinct from 'string'
     or v_reason not in ('damage', 'lost_item', 'fuel', 'cleaning', 'other')
     or coalesce(jsonb_typeof(p_request -> 'note'), 'null') not in ('string', 'null')
@@ -397,7 +419,8 @@ begin
   end if;
 
   -- By the bike: which order. A press seen before keeps its own, whoever has
-  -- the bike now. Read with no lock, and again under the order's row.
+  -- the bike now; a new one goes to the order of the hand-over it was sent
+  -- with. Read with no lock: neither ever changes its order.
   if p_order_id is null then
     if not exists (
       select 1 from platform.units u
@@ -410,10 +433,11 @@ begin
     from platform.staff_charges s
     where s.tenant_id = p_tenant_id and s.idempotency_key = v_key;
     if not found then
-      select h.order_id into v_order_id
-      from platform_private.unit_handover(p_tenant_id, v_unit_id) h;
+      select r.booking_id into v_order_id
+      from platform.reservations r
+      where r.tenant_id = p_tenant_id and r.id = v_handover_id;
       if not found then
-        return jsonb_build_object('ok', false, 'reason', 'not_rented');
+        return jsonb_build_object('ok', false, 'reason', 'handover_changed');
       end if;
     end if;
   end if;
@@ -445,10 +469,15 @@ begin
     v_repeat := true;
     v_charge_id := v_row.charge_id;
   else
-    if p_order_id is null and v_order_id is distinct from (
-      select h.order_id from platform_private.unit_handover(p_tenant_id, v_unit_id) h
-    ) then
-      return jsonb_build_object('ok', false, 'reason', 'try_again');
+    -- By the bike: the hand-over the screen showed is still the bike's. A
+    -- bike that went out to the next customer meanwhile is not charged to
+    -- anybody until the screen has shown that.
+    if p_order_id is null then
+      select h.reservation_id into v_now_id
+      from platform_private.unit_handover(p_tenant_id, v_unit_id) h;
+      if v_now_id is distinct from v_handover_id then
+        return jsonb_build_object('ok', false, 'reason', 'handover_changed');
+      end if;
     end if;
     -- The order's state.
     if v_order.status = 'canceled' then
@@ -517,12 +546,13 @@ begin
       v_charge_id, p_tenant_id, v_order_id, v_rental_id, v_unit_id, v_reason, v_note, v_me,
       clock_timestamp(), v_key
     );
-    -- The order's History: the reason's code and the amount, never the note.
+    -- The order's History: the reason's code and what the charge comes to
+    -- (its total, as the void's entry says it), never the note.
     perform platform_private.audit(
       p_tenant_id, 'bookings', v_order_id::text, 'add_staff_charge', null,
       jsonb_build_object(
         'charge_id', v_charge_id, 'rental_id', v_rental_id, 'unit_id', v_unit_id,
-        'reason', v_reason, 'amount', v_amount));
+        'reason', v_reason, 'amount', v_vat -> 'total'));
   end if;
 
   return (
@@ -598,7 +628,8 @@ begin
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   for v_key in select jsonb_object_keys(p_request) loop
-    if v_key not in ('unit_id', 'reason', 'note', 'amount', 'idempotency_key') then
+    if v_key not in ('unit_id', 'handover_id', 'reason', 'note', 'amount', 'idempotency_key')
+    then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
   end loop;
@@ -615,6 +646,48 @@ begin
         then 'ask_owner_or_manager'
       else v_answer ->> 'reason' end,
     'max', v_answer -> 'max'));
+end;
+$function$;
+
+-- What the mechanic's screen shows before he types: whether the bike is out
+-- or came back, since when, and the hand-over's id, which add_unit_charge()
+-- takes. No order, no number, no customer, no money.
+create function platform.unit_charge_target(p_tenant_id uuid, p_unit_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_now record;
+begin
+  if not platform_private.has_role(
+    p_tenant_id, platform_private.staff_charge_roles('add_by_unit'))
+  then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  if not exists (
+    select 1 from platform.units u
+    join platform.products p on p.tenant_id = u.tenant_id and p.id = u.product_id
+    where u.tenant_id = p_tenant_id and u.id = p_unit_id and p.type = 'vehicle'
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  select h.reservation_id, h.is_out, h.since, o.status into v_now
+  from platform_private.unit_handover(p_tenant_id, p_unit_id) h
+  join platform.orders o on o.tenant_id = p_tenant_id and o.id = h.order_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_rented');
+  end if;
+  if v_now.status in ('archived', 'canceled') then
+    return jsonb_build_object('ok', false, 'reason', 'ask_owner_or_manager');
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'state', case when v_now.is_out then 'out' else 'returned' end,
+    'since', v_now.since,
+    'handover_id', v_now.reservation_id);
 end;
 $function$;
 
@@ -726,12 +799,14 @@ revoke all on function platform_private.add_staff_charge_core(uuid, uuid, jsonb)
 revoke all on function
   platform.add_staff_charge(uuid, jsonb),
   platform.add_unit_charge(uuid, jsonb),
+  platform.unit_charge_target(uuid, uuid),
   platform.void_staff_charge(uuid, jsonb)
 from public, anon, authenticated, service_role;
 -- Members' only: a charge typed by a person has that person's name.
 grant execute on function
   platform.add_staff_charge(uuid, jsonb),
   platform.add_unit_charge(uuid, jsonb),
+  platform.unit_charge_target(uuid, uuid),
   platform.void_staff_charge(uuid, jsonb)
 to authenticated;
 
@@ -998,6 +1073,8 @@ begin
         array['lock_timeout=6s', 'search_path=""'], 'v', array['authenticated']),
       ('platform.add_unit_charge(uuid,jsonb)', true,
         array['lock_timeout=6s', 'search_path=""'], 'v', array['authenticated']),
+      ('platform.unit_charge_target(uuid,uuid)', true, array['search_path=""'], 's',
+        array['authenticated']),
       ('platform.void_staff_charge(uuid,jsonb)', true,
         array['lock_timeout=6s', 'search_path=""'], 'v', array['authenticated']),
       ('platform_private.replace_charges(uuid,uuid,jsonb,boolean,boolean)', true,
