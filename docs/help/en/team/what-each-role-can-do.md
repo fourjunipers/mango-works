@@ -32,7 +32,7 @@ Everyone can read this page. Only owners and managers change roles.
 | **Team** | Yes | Yes | No | No | No |
 | **Shop settings** | Yes | Yes | **Extras** only, read only | No | No |
 
-A mechanic opens the app on **Maintenance**; everyone else opens on **Dashboard**. The **Orders** tab is there, but the orders themselves arrive in a later update.
+A mechanic opens the app on **Maintenance**; everyone else opens on **Dashboard**. Orders are made with **New order** and listed on **Orders**: see [Create an order](../orders/create-an-order.md).
 
 Staff have **Shop settings** in the menu (the sidebar, or **You and this device** on a phone): it opens **Settings › Extras**, which they can read but not change. The link on a vehicle's **Extras** tab leads there too.
 
