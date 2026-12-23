@@ -3,8 +3,8 @@
 // refusals, and the reminder after somebody goes or gets a lower role.
 //
 // A link's token is a secret, in a test's output too: none in a test's name or
-// an expect(), no trace (it would hold every body), and no snapshot of the page
-// when a test fails (it would hold the new link's box).
+// an expect(), no trace (it would hold every body), and the new link's
+// box covered once it is read (newLink()), with no snapshot of a failed page.
 import { randomUUID } from "node:crypto";
 import {
   expect as baseExpect,
@@ -134,6 +134,18 @@ const role = (page: Page) => page.getByLabel("Role", { exact: true });
 const note = (page: Page) => page.getByLabel("Note (only owners and managers see it)");
 const create = (page: Page) => page.getByRole("button", { name: "Create link" });
 const box = (page: Page) => page.getByLabel("Invitation link");
+/**
+ * Waits for the new link, reads it and covers it: a failed expect() keeps a
+ * picture in words of the whole page, boxes and all.
+ */
+async function newLink(page: Page): Promise<string> {
+  await expect(box(page)).toBeVisible();
+  return box(page).evaluate((el: HTMLInputElement) => {
+    const link = el.value;
+    el.value = "covered";
+    return link;
+  });
+}
 const waiting = (page: Page) => page.locator("li[data-invitation]");
 const NOT_ALLOWED = "You can't make that change.";
 const MAYBE = "No answer came back. A link may have been made";
@@ -194,7 +206,7 @@ test("make a link on the Team page, copy it, and join with it", async ({ browser
   await role(page).selectOption("mechanic");
   await note(page).fill("Somchai, new mechanic");
   await create(page).click();
-  await expect(box(page)).toBeVisible();
+  const link = await newLink(page);
   await expect(page.getByText(/^This link works once, until \w+day \d+ \w+\. Send it only to/)).toBeVisible();
   await expect(note(page)).toHaveValue("");
   await expect(waiting(page)).toHaveCount(1);
@@ -204,7 +216,6 @@ test("make a link on the Team page, copy it, and join with it", async ({ browser
 
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  const link = await box(page).inputValue();
   expect((await page.evaluate(() => navigator.clipboard.readText())) === link, "the copied text is the link").toBe(true);
   expect(link.startsWith(`${baseURL}/join?openExternalBrowser=1#`)).toBe(true);
 
@@ -252,8 +263,7 @@ test("the link is shown once, and its token is in no address, header, log or sto
   });
   await openTeam(page, shop);
   await create(page).click();
-  await expect(box(page)).toBeVisible();
-  const link = await box(page).inputValue();
+  const link = await newLink(page);
   const token = link.split("#")[1];
   await page.getByRole("button", { name: "Send in LINE" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { shared: string[] }).shared.length)).toBe(2);
@@ -263,6 +273,7 @@ test("the link is shown once, and its token is in no address, header, log or sto
 
   // Another one, so that the next action is seen not to send the first back.
   await create(page).click();
+  await expect.poll(async () => (await newLink(page)) !== "covered").toBe(true);
   await expect(waiting(page)).toHaveCount(2);
   const has = () =>
     page.evaluate(
@@ -297,7 +308,7 @@ test("no share list: copy only; copying refused: says how; Close hides the link"
   });
   await openTeam(page, shop);
   await create(page).click();
-  await expect(box(page)).toBeVisible();
+  await newLink(page);
   await expect(page.getByRole("button", { name: "Send in LINE" })).toHaveCount(0);
   await expect(page.getByText("Copy the link, then paste it into a LINE chat.")).toBeVisible();
   await page.getByRole("button", { name: "Copy link" }).click();
@@ -406,7 +417,7 @@ test("no answer came back: a link may have been made, what was typed stays, and 
 
   // Nobody has that link: a new one takes its place, for the same person.
   await waiting(page).getByRole("button", { name: "Make a new link" }).click();
-  await expect(box(page)).toBeVisible();
+  await newLink(page);
   await expect(page.getByText(MAYBE)).toHaveCount(0);
   await expect(waiting(page)).toHaveCount(1);
   await expect(waiting(page)).toContainText("Nok");
@@ -433,7 +444,7 @@ test("20 open links: says so and keeps what was typed; one withdrawn makes room"
   await waiting(page).first().getByRole("button", { name: "Withdraw" }).click();
   await expect(waiting(page)).toHaveCount(19);
   await create(page).click();
-  await expect(box(page)).toBeVisible();
+  await newLink(page);
   await context.close();
 });
 
@@ -455,7 +466,7 @@ test("the session ended elsewhere: sign in on the page, nothing made or lost, th
   await expect(note(page)).toHaveValue("still here");
   await expect(role(page)).toHaveValue("manager");
   await create(page).click();
-  await expect(box(page)).toBeVisible();
+  await newLink(page);
   await expect(waiting(page)).toContainText("still here");
   await context.close();
 });
@@ -490,6 +501,7 @@ test("the reminder: after a removal and after a lower role, until the last link 
   await expect(reminder).toHaveText("1 invitation link is still open. Withdraw it if Team leaver may have it.");
   // A link made now can't be one they have.
   await create(page).click();
+  await newLink(page);
   await expect(waiting(page)).toHaveCount(2);
   await expect(reminder).toHaveText("1 invitation link is still open. Withdraw it if Team leaver may have it.");
   await waiting(page).last().getByRole("button", { name: "Withdraw" }).click();
@@ -533,11 +545,11 @@ for (const width of [375, 1280])
       await page.locator("#invite-note").fill("Somchai, a note that is as long as a note may be, all eighty characters of it ok");
       await page.getByRole("button", { name: words.create, exact: true }).click();
       await expect(page.getByLabel(words.link)).toBeVisible();
+      // Never the token in a picture, or in a failed expect().
+      await page.getByLabel(words.link).evaluate((el: HTMLInputElement) => (el.value = `${el.value.split("#")[0]}#…`));
       await expect(waiting(page)).toHaveCount(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       if (process.env.TEAM_SHOTS) {
-        // Never the token in a picture.
-        await page.getByLabel(words.link).evaluate((el: HTMLInputElement) => (el.value = el.value.split("#")[0] + "#…"));
         await page.screenshot({ path: `${process.env.TEAM_SHOTS}/team-${width}-${locale}.png`, fullPage: true });
       }
       await context.close();
