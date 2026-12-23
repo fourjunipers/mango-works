@@ -206,6 +206,11 @@ function compared(c: Case, readings: Record<string, unknown>): [Left, Left, Left
     const batches = [...new Set([...rests[i]!.matchAll(/"batch": (\d+)/g)].map((m) => Number(m[1])))].sort((x, y) => x - y);
     const text = rests[i]!.replace(/"batch": (\d+)/g, (_, n) => `"batch": ${batches.indexOf(Number(n)) + 1}`);
     const rest = JSON.parse(clock(text)) as Record<string, unknown>;
+    // order_money_core() lists the charges by due time, then created_at, then
+    // id: two made by one call tie on both times, and their ids are random.
+    const money = rest.money as { charges: unknown[] };
+    const plain = (x: unknown) => blank(JSON.stringify(x));
+    money.charges.sort((x, y) => (plain(x) < plain(y) ? -1 : 1));
     const sorted = Object.entries(rest).map(([table, list]) => {
       if (!Array.isArray(list)) return [table, list];
       const texts = list.map((r) => JSON.stringify(r));
