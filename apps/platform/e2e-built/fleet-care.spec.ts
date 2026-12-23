@@ -283,6 +283,7 @@ test("Settings, Fleet care: a task of the shop's own, moved, renamed and archive
 
   await page.getByRole("button", { name: "Move up: Chain" }).click();
   await expect(tasks.nth(7)).toContainText("Chain");
+  await expect(page.getByRole("status").getByText("“Chain” is now number 8 of 9.")).toBeAttached();
   await page.getByRole("button", { name: "Rename: Chain" }).click();
   const sheet = page.getByRole("dialog", { name: "Rename: Chain" });
   await sheet.getByLabel("Task name").fill("Chain and sprocket");
@@ -322,8 +323,9 @@ test("a task's own warning stays open, with the focus, while it is typed, emptie
   await expect(box).toBeFocused();
   await page.keyboard.type("250");
   await expect(box).toHaveValue("250");
-  // The person closes it.
+  // The person closes it, and it stays closed while something else is typed.
   await oil.getByText("Its own warning").click();
+  await oil.getByLabel("Every (km)").fill("3100");
   await expect(box).toBeHidden();
 });
 
