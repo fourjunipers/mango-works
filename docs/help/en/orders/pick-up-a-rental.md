@@ -31,7 +31,7 @@ If a reading is lower than the vehicle's current one, the dialog asks **"Are you
 
 The pickup is recorded first, then the deposit. If the deposit is refused, the vehicle is still picked up: take the deposit afterwards with **Take deposit** in the **Security deposit** box (see [Take, give back or keep a security deposit](security-deposit.md)). Items for sale on the order leave stock at pickup.
 
-If no answer comes back, the deposit is not recorded, whether or not the pickup was. The dialog then says **"The deposit is NOT recorded. If you took it, record it on the order with Take deposit."** Nothing records it for you later. If the vehicle turns out not to be picked up, pressing **Pick up** again records both.
+If no answer comes back, the deposit is not recorded, whether or not the pickup was. If **Take the deposit now** was ticked, the dialog then says **"The deposit is NOT recorded. If you took it, record it on the order with Take deposit."** Nothing records it for you later. If the vehicle turns out not to be picked up, pressing **Pick up** again records both.
 
 The order's History shows **Picked up**, and the rental on the order page gets a **Check-out / Check-in** box with the reading, the fuel, who handed the vehicle over and when. A rental picked up before these fields existed says **No reading**.
 
@@ -41,11 +41,12 @@ The order's History shows **Picked up**, and the rental on the order page gets a
 
 ## Common problems
 
-A refusal shows at the top of the order page. Questions about the readings, "try again" and a lost answer show inside the dialog, which stays open with everything you typed. If you closed the dialog while it was working, they show at the top of the page instead.
+A refusal shows at the top of the order page. Questions about the readings, "try again" and a lost answer show inside the dialog, which stays open with everything you typed. If you closed the dialog while it was working, they show at the top of the page instead, and stay there until you send the same action again or load the page again.
 
+- **"Nothing was saved: an odometer reading needs a look. Open the dialog again and check it."** You closed the dialog before the answer came. Press **Pick up** again and check the reading.
 - **"It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer."** Give the rental a vehicle with **Change bike**, check the vehicle isn't in repair or still out on another rental, and add a customer to the order.
 - **"It's too early to pick this up. Change the dates first."** Use **Change dates** (see [Change a rental's dates](change-rental-dates.md)).
-- **"Nothing on this order is waiting to be picked up."** It was picked up already.
+- **"Nothing on this order is waiting to be picked up."** It was picked up already, or a colleague cancelled the rental. The order page shows which.
 - **"An item for sale has run out of stock."** Change the quantity of the item (see [Change the quantity of an item for sale and read its stock history](../products/item-for-sale-stock.md)).
 - **"Say which location the items for sale leave from."** The order has items for sale and its vehicles are at more than one location, and this screen can't choose one. Tell a manager.
 - **"The order isn't booked (its hold may have run out), so this wasn't done."** Reserve the order again.
@@ -54,4 +55,4 @@ A refusal shows at the top of the order page. Questions about the readings, "try
 - **"The vehicles on this order changed. Check each one before you confirm."** Someone changed a vehicle while the dialog was open.
 - **"The last readings could not be loaded."** Press **Load again**.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
-- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** The dialog stays open. Press **Pick up** again: a pickup is never recorded twice. If the answer is then **"Nothing on this order is waiting to be picked up."**, the first press was saved: close the dialog, and record the deposit if you took one.
+- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** The dialog stays open. Press **Pick up** again: a pickup is never recorded twice. If the answer is then **"Nothing on this order is waiting to be picked up."**, the first press was probably saved: check that the rental shows **Out** (a colleague may have cancelled it instead). With the deposit ticked, that answer shows in the dialog: close it, and record the deposit if you took one. Without it, the dialog closes and the answer shows at the top of the page.

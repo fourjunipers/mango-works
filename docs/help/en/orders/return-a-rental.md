@@ -40,8 +40,9 @@ If the price shown is more than 30 minutes old when you press **Return**, it is 
 
 ## Common problems
 
-A refusal shows inside the dialog. If you closed the dialog while it was working, it shows at the top of the order page instead.
+A refusal shows inside the dialog. If you closed the dialog while it was working, it shows at the top of the order page instead, and stays there until you send the same return again or load the page again.
 
+- **"Nothing was saved: an odometer reading needs a look. Open the dialog again and check it."** You closed the dialog before the answer came. Press **Return** again and check the reading.
 - **"A return dated before now needs the permission to edit return times. Return it now, or ask a manager."**
 - **"Say why the return is dated before now."**
 - **"That time is in the future."** and **"That time is before the pickup."**
