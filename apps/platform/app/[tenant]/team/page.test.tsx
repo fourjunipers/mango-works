@@ -44,7 +44,14 @@ vi.mock("@mango/db/platform-server", () => ({
   }),
 }));
 vi.mock("./actions", () => ({ changeMember: async () => ({}) }));
+vi.mock("./invitation-actions", () => ({}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({}),
+}));
+vi.mock("@/lib/qr", () => ({ siteOrigin: async () => "https://platform.example.test" }));
 vi.mock("next-intl/server", () => ({
+  getLocale: async () => state.locale,
   getTranslations: async (namespace: string) =>
     createTranslator({
       locale: state.locale,
