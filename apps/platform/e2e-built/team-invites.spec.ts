@@ -535,7 +535,8 @@ test("a manager can't put a new link in the place of an owner's link for a manag
   const { context, page } = await pageOf(browser, baseURL!, boss);
   await openTeam(page, shop);
   const changed = await rewrite(page, shop, "replaces", target);
-  await page.getByRole("button", { name: "Make a new link" }).click();
+  // The newest first: the manager's own.
+  await waiting(page).first().getByRole("button", { name: "Make a new link" }).click();
   await expect(page.getByText(NOT_ALLOWED)).toBeVisible();
   expect(changed()).toBe(1);
   await expect(box(page)).toHaveCount(0);
@@ -701,6 +702,14 @@ test("the reminder on a phone: on screen with the focus, once for each person", 
   await expect(reminder(page)).toContainText("2 invitation links are still open.");
   await expect(withdrawnMessage(page)).toBeFocused();
   await inSight(withdrawnMessage(page));
+
+  await withdrawBehind(owner, (await waiting(page).first().getAttribute("data-invitation"))!);
+  await row(page, "Team crew1").getByRole("combobox").selectOption("staff");
+  await row(page, "Team crew1").getByRole("button", { name: "Save" }).click();
+  await expect(reminder(page)).toContainText("1 invitation link is still open.");
+  await expect(reminder(page)).toContainText("Team crew8");
+  await expect(row(page, "Team crew1").getByText("Saved")).toBeVisible();
+  await expect(reminder(page)).not.toBeFocused();
 
   // A new person, by a lower role this time: again.
   await setRole(shop, crew[6], "mechanic");
