@@ -68,6 +68,9 @@ const everyCall = () => ({
   save: actions.saveCustomer("bsr", { changes: { full_name: "A" } }),
   archive: actions.archiveCustomer("bsr", ID, true, AT),
   flag: actions.setCustomerFlag("bsr", ID, { on: true, reason: "x", expectedUpdatedAt: AT }),
+  merge: actions.mergeCustomers("bsr", {
+    keepId: ID, mergeId: "00000000-0000-4000-8000-0000000000c2", keepUpdatedAt: AT, mergeUpdatedAt: AT, accepted: [],
+  }),
 });
 
 it("a mechanic and a driver are refused by every action, and the database is never asked", async () => {
@@ -313,5 +316,115 @@ describe("adding someone who may be a customer already", () => {
     state.rows = [row()];
     answer({ ok: false, reason: "stale" });
     expect(await add({ email: "a@b.c" })).toEqual({ ok: false, reason: "stale" });
+  });
+});
+
+describe("merging two customers", () => {
+  const TWO = "00000000-0000-4000-8000-0000000000c2";
+  const OTHER = "00000000-0000-4000-8000-0000000000c3";
+  const AT2 = "2026-12-22T04:00:00.654321+00:00";
+  const merge = (more: Record<string, unknown> = {}) =>
+    actions.mergeCustomers("bsr", {
+      keepId: ID, mergeId: TWO, keepUpdatedAt: AT, mergeUpdatedAt: AT2, accepted: [], ...more,
+    } as never);
+  const sent = (accept_lost: boolean) => ({
+    p_tenant_id: "t1",
+    p_request: { keep_id: ID, merge_id: TWO, keep_updated_at: AT, merge_updated_at: AT2, accept_lost },
+  });
+  const done = { ok: true, id: ID, orders_moved: 1, updated_at: AT };
+  const lost = (...fields: string[]) => ({ ok: false, reason: "details_lost", fields });
+  const answers = (...all: unknown[]) => {
+    for (const data of all) state.rpc.mockResolvedValueOnce({ data, error: null });
+  };
+
+  it("staff can't: the database is never asked. An owner and a manager can", async () => {
+    expect(await merge()).toEqual({ ok: false, reason: "not_allowed" });
+    expect(state.rpc).not.toHaveBeenCalled();
+    for (const role of ["owner", "manager"]) {
+      state.role = role;
+      answers(done);
+      expect(await merge()).toEqual({ ok: true });
+      expect(state.rpc).toHaveBeenLastCalledWith("merge_customers", sent(false));
+    }
+  });
+
+  it("both updated_at go back to the microsecond; the database is asked what is lost before anything is accepted", async () => {
+    state.role = "owner";
+    answers(lost("full_name", "phone"), done);
+    expect(await merge({ accepted: ["phone", "full_name"] })).toEqual({ ok: true });
+    expect(state.rpc.mock.calls).toEqual([
+      ["merge_customers", sent(false)],
+      ["merge_customers", sent(true)],
+    ]);
+  });
+
+  it("a detail that would be lost and was not ticked: nothing is accepted, and it is named", async () => {
+    state.role = "owner";
+    answers(lost("full_name", "email"));
+    expect(await merge({ accepted: ["full_name"] })).toEqual({
+      ok: false, reason: "details_lost", fields: ["full_name", "email"],
+    });
+    expect(state.rpc).toHaveBeenCalledTimes(1);
+    // One this screen has no name for can't be shown, so it is never accepted.
+    answers(lost("full_name", "shoe_size"));
+    expect(await merge({ accepted: ["full_name", "shoe_size"] })).toEqual({ ok: false, reason: "server_error" });
+    expect(state.rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("each refusal is its own reason, with which customer and where they went", async () => {
+    state.role = "owner";
+    for (const reason of ["two_accounts", "notes_too_long", "reason_too_long", "too_many_tags", "try_again", "same_customer"]) {
+      answers({ ok: false, reason });
+      expect(await merge(), reason).toEqual({ ok: false, reason });
+    }
+    for (const reason of ["stale", "not_found", "anonymised"]) {
+      answers({ ok: false, reason, customer_id: TWO });
+      expect(await merge(), reason).toEqual({ ok: false, reason });
+    }
+    answers({ ok: false, reason: "merged", customer_id: TWO, merged_into: OTHER });
+    expect(await merge()).toEqual({ ok: false, reason: "merged", mergedInto: OTHER });
+    answers({ ok: false, reason: "never heard of" });
+    expect(await merge()).toEqual({ ok: false, reason: "server_error" });
+  });
+
+  it("a busy row is try again; a role taken away; a database without the merge", async () => {
+    state.role = "owner";
+    for (const code of ["55P03", "57014", "40P01"]) {
+      raise(code);
+      expect(await merge(), code).toEqual({ ok: false, reason: "try_again" });
+    }
+    raise("42501");
+    expect(await merge()).toEqual({ ok: false, reason: "not_allowed" });
+    raise("PGRST202");
+    expect(await merge()).toEqual({ ok: false, reason: "not_available" });
+  });
+
+  it("pressed again after a lost answer: merged into the very customer that was kept is done, not a refusal", async () => {
+    state.role = "owner";
+    answers({ ok: false, reason: "merged", customer_id: TWO, merged_into: ID });
+    expect(await merge()).toEqual({ ok: true });
+    // The other way round: they are one already, but not as asked.
+    answers({ ok: false, reason: "merged", customer_id: ID, merged_into: TWO });
+    expect(await merge()).toEqual({ ok: false, reason: "merged_here", mergedInto: TWO });
+  });
+
+  it("no answer from the database is never \"nothing changed\": it may have been merged", async () => {
+    state.role = "owner";
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const code of ["", undefined, "08006", "PGRST001"]) {
+      state.rpc.mockResolvedValueOnce({ data: null, error: { code, message: "TypeError: fetch failed Ann" } });
+      expect(await merge(), String(code)).toEqual({ ok: false, reason: "no_answer" });
+    }
+    raise("XX000", "boom Ann");
+    expect(await merge()).toEqual({ ok: false, reason: "server_error" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Ann");
+    log.mockRestore();
+  });
+
+  it("anything the browser made up is refused before the database is asked", async () => {
+    state.role = "owner";
+    for (const bad of [{ keepId: "x" }, { mergeId: "" }, { keepUpdatedAt: "" }, { mergeUpdatedAt: undefined }, { accepted: "full_name" }])
+      expect(await merge(bad), JSON.stringify(bad)).toEqual({ ok: false, reason: "invalid" });
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 });

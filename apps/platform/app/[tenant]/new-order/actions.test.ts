@@ -482,4 +482,48 @@ describe("customer profiles: the customer on New order", () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain("Ann");
     log.mockRestore();
   });
+
+  // The check before the call passed, and then someone merged or deleted
+  // them: the database says only customer_not_found (they are archived).
+  describe("customer_not_found from the database is asked about once more", () => {
+    const place = (customerId: string) => placeOrder("bsr", draft({ customerId }), "reserve", KEY, SHOWN);
+    /** While the order is being placed, the customers become these. */
+    const meanwhile = (rows: typeof state.rows, answer: () => unknown) =>
+      state.booked.mockImplementationOnce(async () => {
+        state.rows = rows;
+        return answer();
+      });
+    const notFound = () => ({ ok: false, reason: "customer_not_found" });
+    const raised = (message: string) => () => {
+      throw Object.assign(new Error(message), { code: "P0001" });
+    };
+
+    it("just merged: leads to the kept one, answered or raised, named by the check or by the guard", async () => {
+      for (const answer of [notFound, raised("customer_not_found"), raised("customer_merged"), () => ({ ok: false, reason: "customer_merged" })]) {
+        state.rows = { [B]: row(B) };
+        meanwhile(
+          { [B]: row(B, { merged_into_id: A }), [A]: row(A, { do_not_rent: true, do_not_rent_reason: "Unpaid damage" }) },
+          answer,
+        );
+        expect(await place(B)).toEqual({
+          ok: false,
+          refusal: { ok: false, reason: "customer_merged", mergedInto: kept },
+        });
+      }
+    });
+
+    it("just deleted: says so", async () => {
+      state.rows = { [B]: row(B) };
+      meanwhile({ [B]: row(B, { anonymised_at: "2026-12-23T00:00:00Z" }) }, notFound);
+      expect(await place(B)).toMatchObject({ refusal: { reason: "customer_anonymised" } });
+    });
+
+    it("only archived, or the second question fails: customer_not_found stays; another refusal asks nothing", async () => {
+      state.rows = { [B]: row(B) };
+      meanwhile({ [B]: row(B) }, notFound);
+      expect(await place(B)).toMatchObject({ refusal: { reason: "customer_not_found" } });
+      meanwhile({ [B]: row(B, { merged_into_id: A }), [A]: row(A) }, () => ({ ok: false, reason: "try_again" }));
+      expect(await place(B)).toMatchObject({ refusal: { reason: "try_again" } });
+    });
+  });
 });
