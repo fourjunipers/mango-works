@@ -288,11 +288,13 @@ comment on function platform.sales_rows(uuid, jsonb, jsonb, integer) is
 --                - the rows this close counted that the page puts elsewhere
 --
 -- and every such row is in exactly one sentence. Sales and cash deposits are
--- compared apart. A kept deposit and a refund that came back carry no
--- method cash, so they move none.
+-- compared apart. A kept deposit, a refund that came back and tax the
+-- customer kept back move no cash, whatever method is stored with them.
 --
 -- Answers { ok: false, reason } (not_allowed, not_found); or
 --   currency, location_id, day, timezone
+--   today        the location's own date now
+--   ever_closed  the location has a close, a reopened one too
 --   close      the day's live close: id, business_date, at, closed_by; null
 --              when there is none ("close" is then 0 below)
 --   sales, deposits   each { page, close, difference }
@@ -310,6 +312,19 @@ comment on function platform.sales_rows(uuid, jsonb, jsonb, integer) is
 --                             "location" now
 --              amount is as the money moved: less than 0 where more went
 --              out than came in.
+--
+-- The words for not_counted_yet follow from ever_closed, today and the day
+-- asked for. "The next close counts it" is not always true:
+--   ever_closed, day not after today    "The next close counts it."
+--   ever_closed, day after today        "A close on or after [day] counts it."
+--   never closed, day not after today   "Counted only if the first close is
+--                                       made today." Tomorrow the same row
+--                                       is before_first_close.
+--   never closed, day after today       "Counted only if the first close is
+--                                       made by [day]", and then by a close
+--                                       on or after it.
+-- before_first_close is final in every case: "No close counts it."
+--
 -- A remainder between the two sides raises cash_check_remainder: it can't
 -- be, and it is never shown.
 create function platform.sales_cash_check(p_tenant_id uuid, p_location_id uuid, p_day date)
@@ -322,6 +337,8 @@ as $function$
 declare
   v_zone text;
   v_currency text;
+  v_today date;
+  v_ever_closed boolean;
   v_start_date date;
   v_start_zone text;
   v_close platform.cash_closes%rowtype;
@@ -353,8 +370,10 @@ begin
   from platform.cash_closes c
   where c.tenant_id = p_tenant_id and c.location_id = p_location_id
   order by c.at, c.id limit 1;
-  if not found then
-    v_start_date := platform_private.cash_business_date(clock_timestamp(), v_zone);
+  v_ever_closed := found;
+  v_today := platform_private.cash_business_date(clock_timestamp(), v_zone);
+  if not v_ever_closed then
+    v_start_date := v_today;
     v_start_zone := v_zone;
   end if;
 
@@ -372,6 +391,9 @@ begin
       m.sales + m.deposits as amount
     from platform_private.sales_moves(p_tenant_id, p_day, p_day, p_location_id) m
     where m.method = 'cash'
+      -- Only what moves cash: tax the customer kept back may be stored with
+      -- the method of its payment.
+      and m.line in ('payment', 'refund', 'deposit_taken', 'deposit_given_back')
   ),
   counted as materialized (
     select i.payment_id, i.amount, i.bucket
@@ -463,6 +485,8 @@ begin
     'location_id', p_location_id,
     'day', p_day,
     'timezone', v_zone,
+    'today', v_today,
+    'ever_closed', v_ever_closed,
     'close', case when v_close.id is not null then jsonb_build_object(
       'id', v_close.id, 'business_date', v_close.business_date, 'at', v_close.at,
       'closed_by', v_close.closed_by) end,
