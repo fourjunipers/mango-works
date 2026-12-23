@@ -149,6 +149,8 @@ test("the four buttons: each saves, closes and changes the card", async () => {
   await expect
     .poll(async () => (await db("select status from platform.units where id = $1", [UNIT])).rows[0].status)
     .toBe("maintenance");
+  // Beside the plate, on the card itself.
+  await expect(page.getByRole("heading", { level: 1, name: PLATE }).locator("..").getByText("Maintenance", { exact: true })).toBeVisible();
 
   await button("Record a renewal").click();
   const renewal = page.getByRole("dialog", { name: "Record a renewal" });
@@ -181,6 +183,92 @@ test("the four buttons: each saves, closes and changes the card", async () => {
   await expect(page.getByRole("region", { name: "Find a vehicle" }).getByRole("link", { name: PLATE })).toBeVisible();
   await fitsThePhone(page);
   await role("owner");
+});
+
+test("a job logged, changed and closed is confirmed on the card, and an open job's task starts unticked", async () => {
+  // 3,000 km later the oil is overdue again, and an open job has it.
+  await role("mechanic");
+  await db(
+    `with j as (
+       insert into platform.maintenance_jobs (tenant_id, unit_id, status) values ($1, $2, 'open') returning id)
+     insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id)
+     select $1, j.id, $2, t.id from j, platform.service_tasks t where t.tenant_id = $1 and t.code = 'oil'`,
+    [SHOP.id, UNIT],
+  );
+  await go(`maintenance/units/${UNIT}`);
+  const jobs = page.getByRole("region", { name: "Open jobs", exact: true });
+  const saved = page.getByRole("main").getByText("Saved", { exact: true }).filter({ visible: true });
+  await button("Update odometer").click();
+  const odometer = page.getByRole("dialog", { name: "Update odometer" });
+  await odometer.getByLabel("Odometer (km)").fill("23200");
+  await odometer.getByRole("button", { name: "Save" }).click();
+  await expect(odometer).toBeHidden();
+  await expect(due()).toContainText("Oil change: overdue by 100 km");
+  await expect(saved).toHaveCount(1);
+
+  // The next form takes the earlier "Saved" away, and closing it unsaved brings none back.
+  await button("Log a job").click();
+  const log = page.getByRole("dialog", { name: "Log a job that is done" });
+  await expect(saved).toHaveCount(0);
+  await expect(log.getByRole("checkbox", { name: "Oil change" })).not.toBeChecked();
+  await expect(log).toContainText("on an open job is not ticked");
+  await fitsThePhone(page);
+  await log.getByRole("button", { name: "Close" }).click();
+  await expect(log).toBeHidden();
+  await expect(saved).toHaveCount(0);
+  await button("Log a job").click();
+  await log.getByRole("checkbox", { name: "Belt" }).check();
+  await log.getByLabel("Odometer that day (km)").fill("23200");
+  await log.getByRole("button", { name: "Save job" }).click();
+  await expect(log).toBeHidden();
+  await expect(saved).toHaveCount(1);
+  await expect(button("Log a job")).toBeFocused();
+
+  // Changed: the same word, beside the open jobs.
+  await jobs.getByRole("button", { name: /^Edit/ }).click();
+  const edit = page.getByRole("dialog", { name: "Edit this job" });
+  await expect(saved).toHaveCount(0);
+  // Nothing changed is nothing saved.
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toBeHidden();
+  await expect(saved).toHaveCount(0);
+  await jobs.getByRole("button", { name: /^Edit/ }).click();
+  await edit.getByLabel(/^Note/).fill("Waiting for oil");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toBeHidden();
+  await expect(jobs).toContainText("Waiting for oil");
+  await expect(jobs.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(jobs.getByRole("button", { name: /^Edit/ })).toBeFocused();
+
+  // Closed: its button is gone, so the focus is on the part's heading.
+  await jobs.getByRole("button", { name: /^Mark done/ }).click();
+  await expect(saved).toHaveCount(0);
+  const done = page.getByRole("dialog", { name: "Mark this job done" });
+  await done.getByLabel("Odometer that day (km)").fill("23200");
+  await done.getByRole("button", { name: "Mark done" }).click();
+  await expect(jobs).toContainText("No open jobs.");
+  await expect(jobs.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(jobs.getByRole("heading", { name: "Open jobs" })).toBeFocused();
+  await expect(due()).not.toContainText("overdue");
+  await fitsThePhone(page);
+  await role("owner");
+});
+
+test("when only the open jobs can't be read, the card opens, says so, and its job form ticks nothing", async () => {
+  await db("revoke execute on function platform.open_jobs(uuid, uuid[]) from authenticated");
+  try {
+    await go(`maintenance/units/${UNIT}`);
+    await expect(due()).toContainText("Brakes: due in 3 days");
+    await expect(page.getByRole("region", { name: "Open jobs", exact: true })).toContainText("The open jobs couldn't be read.");
+    await expect(page.getByText("No open jobs.")).toHaveCount(0);
+    await button("Log a job").click();
+    const log = page.getByRole("dialog", { name: "Log a job that is done" });
+    await expect(log).toContainText("no task is ticked");
+    await expect(log.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await fitsThePhone(page);
+  } finally {
+    await db("grant execute on function platform.open_jobs(uuid, uuid[]) to authenticated");
+  }
 });
 
 test("when the read fails every page still opens and says so", async () => {

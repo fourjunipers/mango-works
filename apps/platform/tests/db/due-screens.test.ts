@@ -35,6 +35,7 @@ import {
 import {
   addGear,
   addModel,
+  addPlace,
   asOwner,
   BANGKOK_SHOP,
   builtInTasks,
@@ -45,16 +46,34 @@ import {
   saveSchedule,
   type TaskCode,
 } from "./fleet-care";
-import { bike, costSettings, key, openJob } from "./maintenance-jobs";
+import { bike, costSettings, key, openJob, voidJob } from "./maintenance-jobs";
 import en from "@/messages/en.json";
 
 const signedIn = vi.hoisted(() => ({
   user: null as null | { id: string; db: unknown },
   /** The database functions asked for, by name. */
   asked: [] as string[],
-  /** One that fails, as when the API's time runs out. */
+  /** One that fails, as when the API's time runs out; or a table's reads. */
   fails: null as null | string,
+  /** Run once, straight after this function has answered. */
+  after: null as null | { name: string; run: () => void },
+  /** What the bike card's buttons were last given. */
+  buttons: null as null | {
+    ticked: string[];
+    help?: string;
+    shop: { tasks: { id: string }[] };
+  },
 }));
+vi.mock("@/components/care/unit-card-actions", async (original) => {
+  const { UnitCardActions: Real } =
+    await original<typeof import("@/components/care/unit-card-actions")>();
+  return {
+    UnitCardActions: (props: Parameters<typeof Real>[0]) => {
+      signedIn.buttons = props;
+      return createElement(Real, props);
+    },
+  };
+});
 vi.mock("@mango/db/platform-server", () => ({
   createClient: async () =>
     new Proxy(signedIn.user!.db as Record<string, unknown>, {
@@ -66,7 +85,16 @@ vi.mock("@mango/db/platform-server", () => ({
             signedIn.asked.push(String(args[0]));
             if (args[0] === signedIn.fails)
               return Promise.resolve({ data: null, error: { code: "57014" } });
+            const { after } = signedIn;
+            if (args[0] === after?.name)
+              return own.apply(db, args).then((answer: unknown) => {
+                signedIn.after = null;
+                after!.run();
+                return answer;
+              });
           }
+          if (name === "from" && args[0] === signedIn.fails)
+            return own.apply(db, ["no_such_table"]);
           return own.apply(db, args);
         };
       },
@@ -74,6 +102,11 @@ vi.mock("@mango/db/platform-server", () => ({
 }));
 vi.mock("@mango/db/auth/server", () => ({
   getSessionUser: async () => signedIn.user && { id: signedIn.user.id },
+}));
+// The vehicle page asks for its own address, for the sticker's code.
+vi.mock("next/headers", async (original) => ({
+  ...(await original<typeof import("next/headers")>()),
+  headers: async () => new Headers({ host: "shop.example" }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", async (original) => ({
@@ -94,6 +127,7 @@ vi.mock("next-intl/server", async () => {
 
 import DashboardPage from "@/app/[tenant]/dashboard/page";
 import FleetPage from "@/app/[tenant]/fleet/page";
+import VehiclePage from "@/app/[tenant]/fleet/units/[id]/page";
 import DuePage from "@/app/[tenant]/maintenance/due/page";
 import MaintenancePage from "@/app/[tenant]/maintenance/page";
 import BikeCardPage from "@/app/[tenant]/maintenance/units/[id]/page";
@@ -239,6 +273,8 @@ beforeAll(async () => {
 beforeEach(() => {
   signedIn.asked = [];
   signedIn.fails = null;
+  signedIn.after = null;
+  signedIn.buttons = null;
 });
 afterAll(async () => {
   await Promise.all([
@@ -395,6 +431,128 @@ describe("the bike card", () => {
     const failed = await open(units.over.id);
     expect(failed).toContain(FAILED);
     expect(failed).not.toContain(en.FleetDue.card.nothing);
+  });
+
+  /** The buttons in the card's first box. */
+  const buttons = (page: string) =>
+    parts(
+      page.split('data-testid="card-actions"')[1]!.split("<section")[0]!,
+      "<button",
+      "</button>",
+    ).map((button) => text(`<button${button}`));
+
+  it.each(["open_jobs", "maintenance_jobs"])(
+    "%s fails: the card opens with what is due and its buttons, says so, and ticks nothing",
+    async (name) => {
+      as("mechanic");
+      signedIn.fails = name;
+      const said = text(await open(units.over.id));
+      expect(said).toContain("Oil change: overdue by 340 km");
+      expect(said).toContain("The open jobs couldn't be read.");
+      expect(said).not.toContain(en.FleetDue.card.noJobs);
+      expect(signedIn.buttons!.shop.tasks.length).toBeGreaterThan(0);
+      expect(signedIn.buttons!.ticked).toEqual([]);
+      expect(signedIn.buttons!.help).toContain("no task is ticked");
+    },
+  );
+
+  it.each(["open_jobs", "maintenance_jobs"])(
+    "%s fails: the vehicle page opens too, and says so",
+    async (name) => {
+      as("mechanic");
+      signedIn.fails = name;
+      const said = text(await html(VehiclePage, { id: units.over.id }));
+      expect(said).toContain("The jobs couldn't be read.");
+      expect(said).not.toContain(en.FleetJobs.none);
+      expect(said).toContain("Log a job");
+    },
+  );
+
+  it("a due task on an open job starts unticked, and the help line says why", async () => {
+    as("mechanic");
+    await open(units.over.id);
+    expect(signedIn.buttons!.ticked).toEqual([tasks.oil]);
+    expect(signedIn.buttons!.help).toBe(en.FleetDue.card.ticked);
+    const { db } = shop.members.owner;
+    const { job_id: job } = await ok(
+      openJob(db, shop.id, {
+        unit_id: units.over.id,
+        idempotency_key: key(),
+        tasks: [{ task_id: tasks.oil, note: null }],
+      }),
+    );
+    try {
+      await open(units.over.id);
+      expect(signedIn.buttons!.ticked).toEqual([]);
+      expect(signedIn.buttons!.help).toMatch(/on an open job is not ticked/);
+      expect(signedIn.buttons!.help).not.toContain(en.FleetDue.card.ticked);
+    } finally {
+      await ok(voidJob(db, shop.id, job as string));
+    }
+  });
+
+  it("a task archived between the card's reads is neither ticked nor on the form", async () => {
+    as("mechanic");
+    const archived = (at: string) =>
+      asOwner(
+        `update platform.service_tasks set archived_at = ${at} where id = '${tasks.oil}';`,
+      );
+    signedIn.after = { name: "service_basis", run: () => archived("now()") };
+    try {
+      await open(units.over.id);
+      expect(signedIn.after).toBeNull();
+      expect(signedIn.buttons!.shop.tasks.map(({ id }) => id)).not.toContain(
+        tasks.oil,
+      );
+      expect(signedIn.buttons!.ticked).toEqual([]);
+      expect(signedIn.buttons!.help).toBe("");
+    } finally {
+      archived("null");
+    }
+  });
+
+  it("a sold and a retired vehicle: only a job that was done, and no ticks", async () => {
+    const id = await bike(shop, model, 13_000);
+    ownerLastDone(shop.id, id, tasks.oil, dayAt("Asia/Bangkok"), 9_000);
+    try {
+      as("mechanic");
+      await open(id);
+      expect(signedIn.buttons!.ticked).toEqual([tasks.oil]);
+      for (const status of ["sold", "retired"]) {
+        asOwner(`
+          begin;
+          set local session_replication_role = replica;
+          update platform.units set status = '${status}' where id = '${id}';
+          commit;`);
+        for (const role of ["mechanic", "owner"] as const) {
+          as(role);
+          const page = await open(id);
+          expect(buttons(page), status).toEqual(["Log a job"]);
+          expect(signedIn.buttons!.ticked, status).toEqual([]);
+          expect(signedIn.buttons!.help, status).toBe("");
+          expect(text(page), status).toContain(en.FleetCare.vehicle.gone);
+        }
+      }
+    } finally {
+      asOwner(`
+        begin;
+        set local session_replication_role = replica;
+        update platform.units set status = 'active' where id = '${id}';
+        commit;
+        delete from platform.units where id = '${id}';`);
+    }
+  });
+
+  it("no cost for anyone while the shop doesn't track them, whatever the staff switch says", async () => {
+    costSettings(shop.id, false, true);
+    try {
+      for (const role of readers) {
+        as(role);
+        expect(await open(units.over.id), role).not.toMatch(/713\.5|71350/);
+      }
+    } finally {
+      costSettings(shop.id, true, false);
+    }
   });
 
   it("no card for a driver, a stranger, another shop's vehicle, gear or a wrong address", async () => {
@@ -591,5 +749,109 @@ describe("the Fleet list", () => {
     const page = await html(FleetPage);
     expect(page).toContain(FAILED);
     expect(page).toContain(units.over.plate);
+  });
+});
+
+/** The other shop, step by step: each test leaves it as the next one needs it. */
+describe("a shop with little due, then a lot", () => {
+  let product: string;
+  const due = (page: Page, query: object = {}) =>
+    html(page, { tenant: other.slug }, query);
+
+  it("a schedule on a product with no vehicle in use: said as that, with the way there for those who may", async () => {
+    await ok(
+      saveSchedule(other.members.owner.db, other.id, {
+        product_id: await addModel(other),
+        tasks: [
+          {
+            task_id: (await builtInTasks(other)).oil,
+            enabled: true,
+            every_km: 3000,
+            every_days: null,
+            every_months: null,
+            warn_km: null,
+            warn_days: null,
+          },
+        ],
+      }),
+    );
+    for (const role of readers) {
+      signedIn.user = other.members[role];
+      for (const page of [await due(DuePage), await due(MaintenancePage)]) {
+        const said = text(page);
+        expect(said, role).not.toContain("schedule is saved");
+        expect(said, role).toContain(
+          "No vehicle in use has a service task switched on",
+        );
+        expect(
+          page.split("switched on")[1]!.includes(`"/${other.slug}/products"`),
+          role,
+        ).toBe(role === "owner" || role === "manager");
+      }
+    }
+  });
+
+  it("a filter in the address and nothing due at all: says that nothing is due", async () => {
+    signedIn.user = other.members.staff;
+    product = sqlValue(
+      `select product_id from platform.units where id = '${theirs}';`,
+    );
+    await ok(
+      saveSchedule(other.members.owner.db, other.id, {
+        product_id: product,
+        tasks: [
+          {
+            task_id: (await builtInTasks(other)).oil,
+            enabled: true,
+            every_km: 3000,
+            every_days: 30,
+            every_months: null,
+            warn_km: null,
+            warn_days: null,
+          },
+        ],
+      }),
+    );
+    for (const page of [DuePage, MaintenancePage]) {
+      const said = text(await due(page, { state: "overdue" }));
+      expect(said).toContain(en.FleetDue.none);
+      expect(said).not.toContain(en.FleetDue.noneMatch);
+    }
+  });
+
+  it("51 overdue: the one 5,000 km over is first of the first 50, before 50 that are over by days", async () => {
+    signedIn.user = other.members.staff;
+    const { oil } = await builtInTasks(other);
+    const last = (plates: string, on: string, km: number) => `
+      with j as (
+        insert into platform.maintenance_jobs (
+          tenant_id, unit_id, status, is_history, done_on, closed_at, odometer_km)
+        select tenant_id, id, 'done', true, (now() at time zone 'Asia/Bangkok')::date - ${on}, now(), ${km}
+        from platform.units where tenant_id = '${other.id}' and plate like '${plates}'
+        returning id, unit_id)
+      insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id)
+      select '${other.id}', j.id, j.unit_id, '${oil}' from j;`;
+    asOwner(`
+      insert into platform.units (tenant_id, product_id, location_id, plate, current_odometer_km)
+      select '${other.id}', '${product}', '${other.locationId}',
+        case when n = 0 then 'FAR' else 'DAYS ' || n end, 13000
+      from generate_series(0, 50) n;
+      ${last("FAR", "1", 5_000)}
+      ${last("DAYS %", "31 - substr((select plate from platform.units u where u.id = units.id), 6)::int", 13_000)}`);
+    const listed = lines(await due(MaintenancePage));
+    expect(listed).toHaveLength(50);
+    expect(listed[0]).toContain("FAR");
+    expect(listed[0]).toContain("Oil change: overdue by 5,000 km");
+    expect(listed[1]).toMatch(/DAYS 50 .*overdue by 51 days/);
+    expect(lines(await due(DuePage))).toHaveLength(51);
+  });
+
+  it("another shop's place in the address is no filter", async () => {
+    signedIn.user = other.members.staff;
+    await addPlace(other, "Asia/Tokyo");
+    const page = await due(DuePage, { location: shop.locationId });
+    expect(lines(page)).toHaveLength(51);
+    expect(text(page)).toContain("Filters (0)");
+    expect(page).not.toContain(shop.locationId);
   });
 });
