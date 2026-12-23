@@ -383,6 +383,76 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
+                },"file_access_log": {
+                  Row: {
+                    "action": string,"at": string,"file_id": string,"id": number,"tenant_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"at"?: string,"file_id": string,"id"?: never,"tenant_id": string,"user_id": string
+                  }
+                  Update: {
+                    "action"?: string,"at"?: string,"file_id"?: string,"id"?: never,"tenant_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "file_access_log_file_fkey"
+      columns: ["tenant_id","file_id"]
+isOneToOne: false
+      referencedRelation: "files"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "file_access_log_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "file_access_log_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"files": {
+                  Row: {
+                    "created_at": string,"created_by": string,"delete_problem": string | null,"delete_reason": string | null,"deleted_at": string | null,"deleted_by": string | null,"drive_file_id": string | null,"file_type": string,"gone_at": string | null,"id": string,"last_send_at": string,"last_try_at": string | null,"mime": string,"original_fingerprint": string | null,"problem": string | null,"ready_at": string | null,"record_gone_at": string | null,"record_id": string,"record_kind": string,"said_gone_by": string | null,"sends": NonNullable<Json>,"sha256": string | null,"size": number | null,"state": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at": string,"created_by": string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type": string,"gone_at"?: string | null,"id"?: string,"last_send_at": string,"last_try_at"?: string | null,"mime": string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_gone_at"?: string | null,"record_id": string,"record_kind": string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type"?: string,"gone_at"?: string | null,"id"?: string,"last_send_at"?: string,"last_try_at"?: string | null,"mime"?: string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_gone_at"?: string | null,"record_id"?: string,"record_kind"?: string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "files_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_deleted_by_fkey"
+      columns: ["deleted_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_said_gone_by_fkey"
+      columns: ["said_gone_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"inspections": {
                   Row: {
                     "at": string,"corrects_id": string | null,"created_at": string,"fuel_eighths": number | null,"id": string,"kind": string,"no_reading_reason": string | null,"odometer_km": number | null,"odometer_typed": number | null,"odometer_unit": string | null,"order_id": string,"reading_id": string | null,"recorded_by": string | null,"rental_id": string,"reservation_id": string,"seq": number,"tenant_id": string,"unit_id": string,"via": string,"voided_at": string | null,"voided_by": string | null
@@ -1885,8 +1955,14 @@ isOneToOne: false
 "delete_price_template":
 { Args: { "p_template_id": string }; Returns: undefined
                            },
+"disconnect_drive":
+{ Args: { "p_secret": string,"p_tenant_id": string }; Returns: Json
+                           },
 "disconnect_listing":
 { Args: { "p_product_id": string }; Returns: Json
+                           },
+"drive_connection_status":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "edit_return_time":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
@@ -2060,6 +2136,9 @@ isOneToOne: false
 "save_customer":
 { Args: { "p_customer": Json,"p_tenant_id": string }; Returns: Json
                            },
+"save_drive_connection":
+{ Args: { "p_account_email": string,"p_account_id": string,"p_binder": string,"p_secret": string,"p_state": string,"p_token": string }; Returns: Json
+                           },
 "save_fleet_care_settings":
 { Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -2119,6 +2198,9 @@ isOneToOne: false
                            },
 "set_stock_quantity":
 { Args: { "p_location_id": string,"p_product_id": string,"p_quantity": number }; Returns: Json
+                           },
+"start_drive_connection":
+{ Args: { "p_binder_hash": string,"p_state_hash": string,"p_tenant_id": string }; Returns: Json
                            },
 "submit_product_to_catalog":
 { Args: { "p_cc"?: number,"p_make"?: string,"p_model"?: string,"p_note"?: string,"p_product_id": string,"p_transmission"?: Database["public"]['Enums']["transmission"],"p_type": Database["public"]['Enums']["bike_type"],"p_year"?: number }; Returns: string
@@ -2725,6 +2807,9 @@ isOneToOne: true
 "create_shop_invite":
 { Args: { "p_shop_id": string }; Returns: string
                            },
+"drive_checked":
+{ Args: { "p_folder_ids"?: Json,"p_new_token"?: string,"p_outcome": string,"p_reason"?: string,"p_root_folder_id"?: string,"p_secret": string,"p_tenant_id": string,"p_token": string }; Returns: Json
+                           },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -2756,6 +2841,9 @@ isOneToOne: true
 { Args: { "p_bike_model_id": string,"p_end": string,"p_start": string }; Returns: {
               "free": number,"mode": string
             }[]
+                           },
+"next_drive_check":
+{ Args: { "p_secret": string,"p_tenant_id"?: string }; Returns: Json
                            },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string

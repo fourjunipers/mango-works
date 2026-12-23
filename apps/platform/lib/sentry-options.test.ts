@@ -167,3 +167,49 @@ it("both callbacks are the cleaner, and every trace is refused", () => {
   expect(sentryOptions).not.toHaveProperty("tracesSampleRate");
   expect(sentryOptions).not.toHaveProperty("includeLocalVariables");
 });
+
+/**
+ * File storage (the building plan, revision 2, section 4): "Google's answers
+ * never go into an error. The Sentry filter also learns the look of Google's
+ * tokens." Made-up values of each look.
+ */
+describe("Google's tokens", () => {
+  const tail = randomBytes(40).toString("base64url");
+  const looks = {
+    "an access token": `ya29.a0${tail}`,
+    "a refresh token": `1//04${tail}`,
+    "an authorisation code": `4/0A${tail}`,
+    "a client secret": `GOCSPX-${tail.slice(0, 28)}`,
+    "an ID token": `eyJ${tail.slice(0, 20)}.eyJ${tail}.${tail.slice(0, 30)}`,
+  };
+
+  it.each(Object.entries(looks))("%s goes from any text", (_what, token) => {
+    for (const text of [`Google said: invalid token ${token}.`, `{"refresh_token":"${token}"}`, `token=${token}`, token]) {
+      const cleaned = cleanText(text);
+      expect(cleaned).not.toContain(token);
+      expect(cleaned).not.toContain(tail.slice(0, 16));
+    }
+  });
+
+  it("an error that quotes a Google token reaches Sentry without it", () => {
+    const token = looks["a refresh token"];
+    const sent = cleanEvent(
+      event({
+        message: `refresh failed for ${token}`,
+        exception: { values: [{ type: "Error", value: `invalid_grant: ${token}` }] },
+        extra: { body: `{"refresh_token":"${token}","access_token":"${looks["an access token"]}"}` },
+        breadcrumbs: [{ message: `POST https://oauth2.googleapis.com/token ${token}` }],
+      }),
+    );
+    const text = JSON.stringify(sent);
+    expect(text).not.toContain(token);
+    expect(text).not.toContain(looks["an access token"]);
+    expect(text).toContain("[Filtered]");
+  });
+
+  it.each(["version 1//2 of the page", "4/0 done", "eyJ is three letters", "ya29 alone", "Order 4/5 picked up"])(
+    "%s stays as it is",
+    (text) => expect(cleanText(text)).toBe(text),
+  );
+});
+
