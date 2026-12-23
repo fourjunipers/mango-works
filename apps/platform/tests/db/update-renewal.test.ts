@@ -35,6 +35,7 @@ import {
   NO_SUCH,
   service,
   tag,
+  tried,
 } from "./fleet-care";
 
 vi.setConfig(GATE_TIMEOUTS);
@@ -443,4 +444,139 @@ describe("two at once (each order forced)", () => {
     await release();
     expect(rowOf(id)).toContain('"provider": "First"');
   });
+});
+
+describe("a correction with a cost, and the shop being deleted (each order forced)", () => {
+  let markers = 0;
+  /** A session as the database's owner that runs `statements` and waits at a gate, its transaction open. */
+  async function held(statements: string, then = "") {
+    const gate = await closedGate();
+    const marker = `upd-renewal-shop-${tag}-${++markers}`;
+    const session = sqlBackground(
+      ["begin;", statements, gate.wait(marker), then, "commit;"].join("\n"),
+    );
+    await holding(marker, session);
+    return async () => {
+      await gate.open();
+      expect((await session).failed).toBe("");
+    };
+  }
+  const holdRenewal = (id: string) =>
+    held(
+      `select id from platform.unit_renewals where id = '${id}' for no key update;`,
+    );
+  /** The shop's row, as its delete takes it first. */
+  const takeShop = (id: string) =>
+    `select /* shop delete ${id} */ id from platform.tenants where id = '${id}' for update;`;
+  /** Then the rest, as deleteTenant() does it: the audit rows, then the shop. */
+  const deleteShop = (id: string) => `
+    set local session_replication_role = replica;
+    delete from platform.audit_events where tenant_id = '${id}';
+    set local session_replication_role = origin;
+    delete /* shop delete ${id} */ from platform.tenants where id = '${id}';`;
+  /** Whether another session could lock the shop's row in that strength now. */
+  const shopRow = (id: string, strength: string) =>
+    tried(
+      `perform 1 from platform.tenants where id = '${id}' for ${strength} nowait`,
+    );
+  const shopsLeft = (id: string) =>
+    sqlValue(`select count(*) from platform.tenants where id = '${id}';`);
+
+  /** A shop of the test's own, which the test deletes. */
+  async function leavingShop() {
+    const leaving = await createTenant("upd-renewal-gone", BANGKOK_SHOP);
+    unitOf.set(leaving.id, await addUnit(leaving, await addModel(leaving)));
+    return leaving;
+  }
+
+  it.each(["owner", "manager"] as const)(
+    "a %s's call with a cost holds the shop's row, for key share, before it has the renewal's",
+    async (role) => {
+      const id = await record(shop);
+      const release = await holdRenewal(id);
+      expect(shopRow(shop.id, "update")).toBe("passed");
+      const call = update(shop.members[role].db, shop.id, {
+        ...VALID,
+        id,
+        cost: "300",
+      });
+      await seenWaitingForLock("update_renewal");
+      expect(shopRow(shop.id, "update")).toMatch(/^55P03 /);
+      expect(shopRow(shop.id, "no key update")).toBe("passed");
+      await release();
+      expect(await call).toEqual({ id });
+      expect(costOf(id)).toBe("300 THB");
+    },
+  );
+
+  it("a call with no cost, or one that removes it, takes no lock on the shop's row before the renewal's", async () => {
+    const id = await record(shop, "100");
+    for (const [role, extra] of [
+      ["staff", {}],
+      ["owner", {}],
+      ["manager", { cost: null }],
+    ] as const) {
+      const release = await holdRenewal(id);
+      const call = update(shop.members[role].db, shop.id, {
+        ...VALID,
+        id,
+        ...extra,
+      });
+      await seenWaitingForLock("update_renewal");
+      expect(shopRow(shop.id, "update"), role).toBe("passed");
+      await release();
+      expect(await call, role).toEqual({ id });
+    }
+  });
+
+  it.each(["owner", "manager"] as const)(
+    "the delete first: a %s's correction waits for it, then answers renewal_not_found, nothing written, no deadlock",
+    async (role) => {
+      const leaving = await leavingShop();
+      const id = await record(leaving);
+      const before = deadlocks();
+      const release = await held(takeShop(leaving.id), deleteShop(leaving.id));
+      const call = update(leaving.members[role].db, leaving.id, {
+        ...VALID,
+        id,
+        cost: "300",
+      });
+      await seenWaitingForLock("update_renewal");
+      await release();
+      expect(await call).toBe("P0001 renewal_not_found");
+      expect(rowOf(id)).toBe("gone no cost");
+      expect(shopsLeft(leaving.id)).toBe("0");
+      expect(await deadlocksReported()).toBe(before);
+      await deleteTenant(leaving);
+    },
+  );
+
+  it.each(["owner", "manager"] as const)(
+    "a %s's correction first: it saves, the delete waits for it and then goes through, no deadlock",
+    async (role) => {
+      const leaving = await leavingShop();
+      const id = await record(leaving);
+      const before = deadlocks();
+      // The correction is stopped at the renewal's row, so the delete comes
+      // while it is under way.
+      const release = await holdRenewal(id);
+      const call = update(leaving.members[role].db, leaving.id, {
+        ...VALID,
+        id,
+        cost: "300",
+      });
+      await seenWaitingForLock("update_renewal");
+      const deleting = sqlBackground(
+        `begin; ${takeShop(leaving.id)} ${deleteShop(leaving.id)} commit;`,
+      );
+      await seenWaitingForLock(`shop delete ${leaving.id}`);
+      await release();
+      expect(await call).toEqual({ id });
+      expect((await deleting).failed).toBe("");
+      expect(rowOf(id)).toBe("gone no cost");
+      expect(shopsLeft(leaving.id)).toBe("0");
+      expect(await deadlocksReported()).toBe(before);
+      await deleteTenant(leaving);
+    },
+  );
 });
