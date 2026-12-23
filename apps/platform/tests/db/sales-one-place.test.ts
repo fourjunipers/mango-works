@@ -56,6 +56,12 @@ const READERS = `
 const REVIEWED: Record<string, string> = {
   // The reports.
   "platform.sales_summary": "Adds up sales_moves() and nothing else.",
+  "platform.sales_rows":
+    "Hands on sales_moves()'s rows, a page at a time; the ledger itself only says where the next row can be. sales-rows.test.ts.",
+  "platform.sales_cash_check":
+    "Adds up sales_moves()'s cash rows of one day beside the close's own figures; a remainder is an error. sales-cash-check.test.ts.",
+  "platform.money_owed":
+    "Its own sum of open, credit and deposits held: order_money_core()'s rules for a whole shop. money-owed.test.ts, sales-parity.test.ts.",
   "platform_private.sales_moves":
     "The one place a sign is decided for a report. sales-parity.test.ts.",
   "platform_private.sales_unknown":
@@ -210,6 +216,12 @@ const PINNED: Record<string, string> = {
   "platform_private.customer_order_money(uuid,uuid)":
     "a522ca6a2575aa481022ce40acba93b6",
   "platform_private.deposit_left(uuid)": "157904273097cc40ffd4df7618d780cc",
+  // What a charge has open, and which charges are in no figure: money_owed()
+  // writes these two again.
+  "platform_private.is_flag_only_charge(text,bigint)":
+    "a3f03d2e78c0946df080960e9bc5efa2",
+  "platform_private.order_charge_money(uuid,uuid)":
+    "8226ea26e769f8edaf72020a1ac72277",
   "platform_private.keep_written_off_credit(uuid,uuid)":
     "4e29def432e9e73c4f3ab6a4f9937574",
   "platform_private.order_balance(uuid,uuid)":

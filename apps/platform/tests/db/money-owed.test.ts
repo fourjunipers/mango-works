@@ -36,7 +36,6 @@ let returned: string;
 let months: string;
 let credit: string;
 let holding: string;
-let canceled: string;
 
 const JAN = "2040-01-01T00:00:00+07:00";
 const FEB = "2040-02-01T00:00:00+07:00";

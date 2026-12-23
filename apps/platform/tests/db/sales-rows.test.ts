@@ -333,7 +333,7 @@ describe("every kind of row, under every filter", () => {
     );
   });
 
-  it("two places a day apart at the same hour: the order holds on whatever day the period ends", async () => {
+  it("two places a day apart at the same hour: the order holds wherever a step of the read begins", async () => {
     // Kiritimati's 10 July begins at 10:00 UTC on the 9th; New York's 9
     // July is still running at 20:00 UTC, later than both of its rows.
     const place = await salesShop("sales-rows-edge");
@@ -345,14 +345,29 @@ describe("every kind of row, under every filter", () => {
       const c = await asServer.pay(place, east, 100, "2026-07-09T10:30:00Z");
       const a = await asServer.pay(place, east, 200, "2026-07-09T11:00:00Z");
       const b = await asServer.pay(place, west, 300, "2026-07-09T20:00:00Z");
-      for (let to = 10; to <= 31; to++) {
-        const { rows } = await rowsOf(
-          place,
-          dates("2026-07-01", `2026-07-${to}`, "2025-07-01", "2025-07-31"),
-          1,
+      const z = await asServer.pay(place, west, 400, "2026-07-31T12:00:00Z");
+      const read = async (from: string, to: string, limit: number) =>
+        (
+          await rowsOf(
+            place,
+            dates(from, to, "2025-07-01", "2025-07-31"),
+            limit,
+          )
+        ).rows.map((r) => r.payment_id);
+      // The first step of a page goes back a few days from the newest row:
+      // on one of these its first day is the 10th, between the two places.
+      for (let day = 10; day <= 31; day++) {
+        byHand(
+          `update platform.payments set received_at = '2026-07-${day}T12:00:00Z' where id = '${z}';`,
         );
-        expect(rows.map((r) => r.payment_id)).toEqual([b, a, c]);
+        for (const limit of [1, 2, 3])
+          expect(
+            await read("2026-07-01", "2026-07-31", limit),
+            `${day} July, ${limit} at a time`,
+          ).toEqual([z, b, a, c]);
       }
+      // From the 10th on, only Kiritimati's rows, taken on the 9th in UTC.
+      expect(await read("2026-07-10", "2026-07-30", 50)).toEqual([a, c]);
     } finally {
       await deleteTenant(place);
     }
