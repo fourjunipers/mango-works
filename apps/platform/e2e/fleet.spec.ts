@@ -337,7 +337,7 @@ test("a mechanic: one status control, the odometer with a confirmation when lowe
   await expect
     .poll(() => question)
     .toBe(
-      `Are you sure? This is lower than the current reading (${reading + 10} km).`,
+      `Are you sure? ${reading + 4} km is lower than the current reading (${reading + 10} km).`,
     );
   await page.reload();
   await expect(panel(page, "Odometer").getByLabel("Odometer (km)")).toHaveValue(

@@ -4,7 +4,7 @@ summary: Type in the current odometer reading of a vehicle, in km or miles.
 roles: [owner, manager, staff, mechanic]
 keywords: [odometer, mileage, km, kilometres, miles, reading, meter, เลขไมล์, ระยะทาง, กิโลเมตร, อัปเดตเลขไมล์]
 screens: [/[tenant]/fleet/units/[id], /[tenant]/maintenance]
-updated: 2026-11-26
+updated: 2026-12-23
 ---
 
 # Update a vehicle's odometer
@@ -17,7 +17,7 @@ Who can do this: owners, managers, staff and mechanics. Drivers see the reading 
 2. On the vehicle's page:
    - Owners and managers: change **Odometer (km)** under **Details** and press **Save**.
    - Staff and mechanics: type the reading in **Odometer (km)** under **Odometer** and press **Save**.
-3. If the new reading is lower than the current one, confirm "Are you sure? This is lower than the current reading ({current} {unit})." Everyone who can update the odometer can do this; the change is recorded with who made it.
+3. If the new reading is lower than the current one, confirm "Are you sure? {typed} {unit} is lower than the current reading ({current} {unit})." Everyone who can update the odometer can do this; the change is recorded with who made it.
 
 The reading is in the shop's distance unit: km or miles, set under **Distances** in **Shop settings**. With miles, the box says **Odometer (mi)**.
 

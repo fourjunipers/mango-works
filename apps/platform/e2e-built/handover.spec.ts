@@ -288,7 +288,7 @@ test("a phone: Confirm waits for the reading, fuel can be cleared, a lower readi
   // Lower than the current reading: asked before Confirm.
   await dialog.getByTestId("odometer").fill("11900");
   await expect(dialog.getByTestId("lower-reading")).toContainText(
-    "Are you sure? This is lower than the current reading (12,000 km).",
+    "Are you sure? 11,900 km is lower than the current reading (12,000 km).",
   );
   await expect(pickUpButton(dialog)).toBeDisabled();
   await dialog.getByTestId("odometer").fill("12050");

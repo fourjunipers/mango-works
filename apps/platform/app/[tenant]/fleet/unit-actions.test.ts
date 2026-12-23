@@ -1,7 +1,7 @@
 /**
  * An outdated page asks, never refuses (fleet care 6, part F): what the
- * Details form and the staff's odometer box answer when the odometer rose
- * while the page was open. The session and the database are stand-ins; the
+ * Details form and the staff's odometer box answer when the odometer was
+ * changed, up or down, while the page was open. The session and the database are stand-ins; the
  * browser's side is in e2e-built/fleet-jobs-answers.spec.ts.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -135,10 +135,46 @@ describe("Details, opened before the odometer rose", () => {
     expect(sent()[1].p_details).not.toHaveProperty("confirm_lower_odometer");
   });
 
-  it("a number that is still higher is saved, and an untouched box is not a reading", async () => {
+  it.each([
+    ["still higher", 25_000, "26000"],
+    ["a new odometer at 0 since: it would be undone", 0, "20100"],
+    ["31,000 corrected to 13,000 since", 13_000, "20100"],
+  ])("a higher number is asked about too: %s", async (_, now, typed) => {
+    state.row = { ...row, updated_at: NOW, current_odometer_km: now };
+    state.rpc.mockResolvedValueOnce(STALE);
+    const answer = await saveUnit({}, form({ odometer: typed, colour: "Blue" }));
+    expect(answer).toEqual({
+      errors: { odometer: "odometerChanged" },
+      values: { current: String(now), unit: "km" },
+      ask: { updated_at: NOW },
+    });
+    // Nothing was sent after the refusal.
+    expect(sent()).toHaveLength(1);
+
+    state.rpc.mockResolvedValueOnce(OK);
+    const yes = form({ odometer: typed, colour: "Blue", ...answer.ask });
+    expect(await saveUnit(answer, yes)).toEqual({ ok: true });
+    expect(sent()[1]).toMatchObject({
+      p_expected_updated_at: NOW,
+      p_details: { colour: "Blue", current_odometer_km: Number(typed) },
+    });
+  });
+
+  it("a yes to that question after a colleague changed the colour: refused, and nothing is sent again", async () => {
+    state.row = { ...row, updated_at: NOW, current_odometer_km: 0 };
+    state.rpc.mockResolvedValue(STALE);
+    const answer = await saveUnit({}, form({ odometer: "20100" }));
+    state.row = { ...state.row, updated_at: "2026-12-23T03:00:00+00:00", colour: "Green" };
+    expect(await saveUnit(answer, form({ odometer: "20100", ...answer.ask }))).toEqual({
+      errors: { form: "staleUnit" },
+    });
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("the very number of now asks nothing and is not sent; an untouched box is not a reading", async () => {
     state.rpc.mockResolvedValueOnce(STALE).mockResolvedValueOnce(OK);
-    expect(await saveUnit({}, form({ odometer: "26000" }))).toEqual({ ok: true });
-    expect(sent()[1].p_details.current_odometer_km).toBe(26_000);
+    expect(await saveUnit({}, form({ odometer: "25,000" }))).toEqual({ ok: true });
+    expect(sent()[1].p_details).not.toHaveProperty("current_odometer_km");
 
     state.rpc.mockReset().mockResolvedValueOnce(STALE).mockResolvedValueOnce(OK);
     expect(await saveUnit({}, form({ colour: "Blue" }))).toEqual({ ok: true });
@@ -191,5 +227,24 @@ describe("the staff's odometer box, opened before the odometer rose", () => {
     expect(sent()[0]).not.toHaveProperty("p_confirm_lower");
     expect(await updateOdometer(answer, box({ odometer: "9000", ...answer.ask }))).toEqual({ ok: true });
     expect(sent()[1].p_confirm_lower).toBe(true);
+  });
+
+  it("a yes is about the reading its question named: at another one by now it asks again, with that", async () => {
+    state.rpc.mockResolvedValueOnce(lower(25_000));
+    const yes = { odometer: "19000", confirm_lower: "1", confirm_about: "20000" };
+    expect(await updateOdometer({}, box(yes))).toEqual({
+      errors: { odometer: "odometerLower" },
+      values: { current: "25000", unit: "km" },
+      ask: { confirm_lower: "1" },
+    });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).not.toHaveProperty("p_confirm_lower");
+  });
+
+  it("at the reading it was about, the yes is passed on", async () => {
+    state.rpc.mockResolvedValueOnce(lower(20_000)).mockResolvedValueOnce(OK);
+    const yes = { odometer: "19000", confirm_lower: "1", confirm_about: "20000" };
+    expect(await updateOdometer({}, box(yes))).toEqual({ ok: true });
+    expect(sent()[1]).toMatchObject({ p_km: 19_000, p_confirm_lower: true });
   });
 });

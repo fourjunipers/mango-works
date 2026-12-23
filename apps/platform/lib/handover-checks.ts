@@ -238,6 +238,15 @@ export function typedReading(entry: CheckEntry): number | null {
   return typeof value === "number" ? value : null;
 }
 
+/** Every reading typed, in km: what the question about all of them names. */
+export function typedReadings(state: ChecksState): number[] {
+  const { setup } = state;
+  return (setup?.vehicles ?? []).flatMap(({ rentalId }) => {
+    const typed = typedReading(entryOf(state, rentalId));
+    return typed === null ? [] : [toKm(typed, setup!.unit)];
+  });
+}
+
 /**
  * Is this vehicle's reading asked about? Lower than its current one, unless
  * the return is dated strictly before its latest reading (the writer's own

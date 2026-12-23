@@ -24,6 +24,7 @@ import {
   maxReason,
   startChecks,
   typedReading,
+  typedReadings,
   type CheckRecord,
   type ChecksAction,
   type ChecksState,
@@ -97,6 +98,7 @@ export function HandoverCheckFields({
   at?: Date | null;
 }) {
   const t = useTranslations("HandoverChecks");
+  const locale = useLocale();
   const { phase, setup, unitChanged } = state;
   if (phase === "ready" && setup?.vehicles.length === 0 && !state.vehiclesChanged)
     return null;

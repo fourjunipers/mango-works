@@ -23,6 +23,7 @@ import {
   loadsAgain,
   staysOpen,
   totalDriven,
+  withYes,
 } from "./handover-checks";
 import { oneAtATime } from "./one-at-a-time";
 
@@ -168,6 +169,33 @@ describe("a lower reading is a question (point 4)", () => {
     expect(checksToSend(yes)?.map((c) => c.confirmLower)).toEqual([true, true]);
   });
 
+  it("each yes goes with the reading it was about, and only that one is confirmed", async () => {
+    const s = after(
+      loaded(vehicle(1), vehicle(2, { currentKm: 12_600 })),
+      type(1, "11900"),
+      type(2, "12050"),
+      edit(1, { confirmLower: true }),
+      edit(2, { confirmLower: true }),
+    );
+    const sent = checksToSend(s)!;
+    expect(sent.map((c) => c.confirmedKm)).toEqual([12_000, 12_600]);
+    const built = sent.map((c) => checkRequest(c, true)!);
+    const seen: unknown[][] = [];
+    const vehicles: Record<string, number> = { [ID(1)]: 12_000, [ID(2)]: 12_700 };
+    const answer = await withYes(sent, built, async (checks) => {
+      seen.push(checks.map((c) => c.confirm_lower ?? false));
+      const below = checks.find((c) => !c.confirm_lower)!;
+      return {
+        ok: false,
+        reason: "lower_reading",
+        rental_id: below.rental_id,
+        current: vehicles[below.rental_id as string],
+      };
+    });
+    expect(seen).toEqual([[false, false], [true, false]]);
+    expect(answer).toMatchObject({ rental_id: ID(2), current: 12_700 });
+  });
+
   it("without the vehicle or the figure it is asked in general words, and only a yes marks every entry", () => {
     const asked = after(
       loaded(vehicle(1), vehicle(2)),
@@ -181,6 +209,8 @@ describe("a lower reading is a question (point 4)", () => {
     const yes = after(asked, { type: "general", yes: true });
     expect(checksReady(yes)).toBe(true);
     expect(checksToSend(yes)?.map((c) => c.confirmLower)).toEqual([true, true]);
+    // It named no reading, so the yes is about none.
+    expect(checksToSend(yes)?.some((c) => "confirmedKm" in c)).toBe(false);
     // Another reading is another question.
     const changed = after(yes, type(2, "12200"));
     expect(checksToSend(changed)?.map((c) => c.confirmLower)).toEqual([false, false]);

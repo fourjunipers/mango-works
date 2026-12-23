@@ -383,12 +383,13 @@ test("last done above the odometer: asked, then saved; a changed box takes the q
   await form.getByRole("button", { name: "Save", exact: true }).click();
   const alert = form.getByRole("alert");
   await expect(alert).toContainText(
-    "That is more than the odometer shows now (20,000 km). Save it anyway? The service then counts from 25,001 km.",
+    "25,001 km is more than the odometer shows now (20,000 km). Save it anyway?",
   );
+  await expect(alert).not.toContainText("counts from");
   await typed.fill("25000");
   await expect(alert).toBeHidden();
   await form.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(alert).toContainText("counts from 25,000 km.");
+  await expect(alert).toContainText("25,000 km is more than");
   await fitsThePhone(page);
   await alert.getByRole("button", { name: "Save it anyway" }).click();
   await expect(form).toBeHidden();
@@ -415,14 +416,20 @@ test("somebody changes the plate, Status is saved, then the colour: the new plat
   ]);
 });
 
-/** Somebody else's reading, which the open page doesn't know of. */
+/** Somebody else's reading, a lower one with the yes, which the open page doesn't know of. */
 const elsewhere = (value: number) =>
   sql(
-    `select platform.record_odometer($1, $2, $3)
+    `select platform.record_odometer($1, $2, $3, p_confirm_lower => true)
      from (select set_config('request.jwt.claims', '{"role":"service_role"}', true) offset 0) claims`,
     SHOP.id, unit, value,
   );
-const question = (now: string) => `Are you sure? This is lower than the current reading (${now} km).`;
+const lower = (now: string, typed: string) =>
+  `Are you sure? ${typed} km is lower than the current reading (${now} km).`;
+const changed = (now: string, typed: string) =>
+  `The odometer was changed meanwhile: it shows ${now} km now. Save ${typed} km anyway?`;
+const saveDetails = () => details().getByRole("button", { name: "Save", exact: true }).click();
+const colour = async () =>
+  (await sql<{ colour: string | null }>("select colour from platform.units where id = $1", unit))[0]!.colour;
 /** The next question is answered no, and kept as the page's title. */
 const answerNo = () =>
   page.evaluate(() => {
@@ -441,7 +448,7 @@ test("the odometer rose while Details was open: a number now below it asks with 
   await elsewhere(25_000);
   await details().getByRole("button", { name: "Save", exact: true }).click();
   await expect(details().getByRole("status")).toHaveText("Saved");
-  expect(asked).toEqual([question("25000")]);
+  expect(asked).toEqual([changed("25000", "21000")]);
   expect(await km()).toBe(21_000);
   expect(await sql("select colour from platform.units where id = $1", unit)).toEqual([{ colour: "Blue" }]);
   await expect(details().getByLabel(/^Odometer/)).toHaveValue("21000");
@@ -453,7 +460,7 @@ test("the same question answered no: nothing is saved, everything typed is still
   await elsewhere(25_000);
   await answerNo();
   await details().getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page).toHaveTitle(question("25000"));
+  await expect(page).toHaveTitle(changed("25000", "21000"));
   await expect(details().getByText(/lower than the reading on record now \(25000 km\)/)).toBeVisible();
   await expect(details().getByLabel("Colour")).toHaveValue("Blue");
   await expect(details().getByLabel(/^Odometer/)).toHaveValue("21000");
@@ -462,7 +469,7 @@ test("the same question answered no: nothing is saved, everything typed is still
   // Yes this time.
   await details().getByRole("button", { name: "Save", exact: true }).click();
   await expect(details().getByRole("status")).toHaveText("Saved");
-  expect(asked).toEqual([question("25000")]);
+  expect(asked).toEqual([changed("25000", "21000")]);
   expect(await km()).toBe(21_000);
 });
 
@@ -475,7 +482,7 @@ test("the odometer rose while the staff's box was open: it asks with the value o
     await box.getByLabel(/^Odometer/).fill("21000");
     await box.getByRole("button", { name: "Save", exact: true }).click();
     await expect(box.getByRole("status")).toHaveText("Saved");
-    expect(asked).toEqual([question("25000")]);
+    expect(asked).toEqual([changed("25000", "21000")]);
     expect(await km()).toBe(21_000);
   } finally {
     await role("owner");
@@ -498,4 +505,173 @@ test("only the odometer rose while a colour was typed: saved, and the reading st
   expect(await sql("select colour, notes from platform.units where id = $1", unit)).toEqual([
     { colour: "Blue", notes: "New note" },
   ]);
+});
+
+for (const [what, readings, typed, now] of [
+  ["a new odometer at 0", [0], "20100", "0"],
+  ["31,000 corrected to 13,000", [31_000, 13_000], "31100", "13000"],
+] as const)
+  test(`${what} while Details was open with a higher number typed: asked; a no keeps it, a yes saves the number`, async () => {
+    await details().getByLabel("Colour").fill("Blue");
+    await details().getByLabel(/^Odometer/).fill(typed);
+    for (const value of readings) await elsewhere(value);
+    await answerNo();
+    await saveDetails();
+    await expect(page).toHaveTitle(changed(now, typed));
+    await expect(details().getByText(`it shows ${now} km now. Nothing was saved.`)).toBeVisible();
+    expect(await km()).toBe(Number(now));
+    expect(await colour()).toBeNull();
+    await expect(details().getByLabel(/^Odometer/)).toHaveValue(typed);
+    await expect(details().getByLabel("Colour")).toHaveValue("Blue");
+    await saveDetails();
+    await expect(details().getByRole("status")).toHaveText("Saved");
+    expect(asked).toEqual([changed(now, typed)]);
+    expect(await km()).toBe(Number(typed));
+    expect(await colour()).toBe("Blue");
+  });
+
+test("the number typed in Details is the one the odometer shows by now: saved, nothing asked", async () => {
+  await details().getByLabel("Colour").fill("Blue");
+  await details().getByLabel(/^Odometer/).fill("25000");
+  await elsewhere(25_000);
+  await saveDetails();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  expect(asked).toEqual([]);
+  expect(await km()).toBe(25_000);
+  expect(await colour()).toBe("Blue");
+});
+
+test("a yes to the late question after a colleague changed the colour: refused, and that colour stays", async () => {
+  await details().getByLabel(/^Odometer/).fill("20100");
+  await elsewhere(0);
+  // The colleague's save lands while the question is on the screen.
+  await page.exposeFunction(`colleague_${unit.slice(0, 8)}`, () =>
+    sql("update platform.units set colour = 'Green' where id = $1", unit));
+  await page.evaluate((name) => {
+    const browsers = window.confirm;
+    window.confirm = (text) => {
+      window.confirm = browsers;
+      document.title = text ?? "";
+      (window as unknown as { landed: Promise<unknown> }).landed =
+        (window as unknown as Record<string, () => Promise<unknown>>)[name]!();
+      return true;
+    };
+  }, `colleague_${unit.slice(0, 8)}`);
+  // The yes goes out once the colour is there.
+  let saves = 0;
+  await page.route("**/fleet/units/**", async (route) => {
+    if (route.request().method() === "POST" && ++saves === 2)
+      await expect.poll(colour).toBe("Green");
+    await route.fallback();
+  });
+  await saveDetails();
+  await expect(details().getByText(/changed by someone else while this form was open/)).toBeVisible();
+  await expect(page).toHaveTitle(changed("0", "20100"));
+  expect(saves).toBe(2);
+  expect(await colour()).toBe("Green");
+  expect(await km()).toBe(0);
+});
+
+test("while Details is saving its boxes can't be changed; after Enter the focus is in the same box again", async () => {
+  const reading = details().getByLabel(/^Odometer/);
+  await reading.fill("20100");
+  const { letGo, onItsWay } = await hold();
+  await reading.press("Enter");
+  await onItsWay;
+  await reading.press("ControlOrMeta+a");
+  await reading.pressSequentially("999");
+  await expect(reading).toHaveValue("20100");
+  await expect(details().getByLabel("Colour")).not.toBeEditable();
+  await expect(details().getByLabel("Notes")).not.toBeEditable();
+  await expect(details().getByLabel("Location")).toBeDisabled();
+  letGo();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  await expect(reading).toBeFocused();
+  await expect(reading).toBeEditable();
+  expect(await km()).toBe(20_100);
+  // And in a box of text.
+  const box = details().getByLabel("Colour");
+  await box.fill("Blue");
+  await box.press("Enter");
+  await expect.poll(colour).toBe("Blue");
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  await expect(box).toBeFocused();
+});
+
+test("the box can't be changed before the late question comes: the number asked about is the one saved", async () => {
+  const reading = details().getByLabel(/^Odometer/);
+  await reading.fill("21000");
+  await elsewhere(25_000);
+  const { letGo, onItsWay } = await hold();
+  await reading.press("Enter");
+  await onItsWay;
+  await reading.press("ControlOrMeta+a");
+  await reading.pressSequentially("22000");
+  letGo();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  expect(asked).toEqual([changed("25000", "21000")]);
+  expect(await km()).toBe(21_000);
+});
+
+test("the staff's box: a yes about 20,000 when the odometer shows 25,000 by now asks again, and its box can't be changed meanwhile", async () => {
+  await role("staff");
+  try {
+    await vehicle();
+    await elsewhere(25_000);
+    const box = page.getByRole("region", { name: "Odometer", exact: true });
+    const reading = box.getByLabel(/^Odometer/);
+    await reading.fill("19000");
+    const { letGo, onItsWay } = await hold();
+    await reading.press("Enter");
+    await onItsWay;
+    await reading.press("ControlOrMeta+a");
+    await reading.pressSequentially("18000");
+    await expect(reading).toHaveValue("19000");
+    expect(await km()).toBe(25_000);
+    letGo();
+    await expect(box.getByRole("status")).toHaveText("Saved");
+    expect(asked).toEqual([lower("20000", "19000"), changed("25000", "19000")]);
+    expect(await km()).toBe(19_000);
+    await expect(reading).toBeFocused();
+  } finally {
+    await role("owner");
+  }
+});
+
+test("a job's answer about 20,000 when the odometer shows 20,300 by now asks again", async () => {
+  await logForm("Chain", "19950");
+  await save();
+  const alert = sheet(LOG).getByRole("alert");
+  await expect(alert).toContainText("The odometer already shows 20,000 km, more than 19,950 km.");
+  await elsewhere(20_300);
+  await sheet(LOG).getByRole("button", { name: "The odometer was wrong" }).click();
+  await expect(alert).toContainText("The odometer already shows 20,300 km, more than 19,950 km.");
+  expect(await km()).toBe(20_300);
+  await sheet(LOG).getByRole("button", { name: "The odometer was wrong" }).click();
+  await expect(log()).toHaveCount(1);
+  expect(await km()).toBe(19_950);
+});
+
+test("last done above a new odometer: the question says nothing of the count, and the page then counts from the new one", async () => {
+  await vehicle(30_000);
+  await sql(
+    `insert into platform.service_schedules (tenant_id, unit_id, task_id, enabled, every_km, starts_at)
+     select $1, $2, id, true, 3000, now() from platform.service_tasks where tenant_id = $1 and code = 'oil'`,
+    SHOP.id, unit);
+  await elsewhere(50);
+  await page.reload();
+  await page.getByRole("button", { name: "Last done: Oil change" }).click();
+  const form = sheet("Last done: Oil change");
+  await form.getByLabel("Date").fill("2026-03-01");
+  await form.getByLabel("Odometer then (km)").fill("30100");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form.getByRole("alert").locator("p")).toHaveText(
+    "30,100 km is more than the odometer shows now (50 km). Save it anyway?",
+  );
+  await form.getByRole("button", { name: "Save it anyway" }).click();
+  await expect(form).toBeHidden();
+  const line = page.getByTestId("service-tasks");
+  await expect(line).toContainText("Distance counts from 50 km since the odometer was changed.");
+  await expect(line).toContainText("due in 3,000 km");
+  expect(await km()).toBe(50);
 });
