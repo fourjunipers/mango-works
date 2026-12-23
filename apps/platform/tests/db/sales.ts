@@ -425,3 +425,68 @@ export async function rowsOf(
   } while (next);
   return { rows, pages };
 }
+
+export type Owed = {
+  order_id: string;
+  order_number: number;
+  status: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  location_id: string;
+  location_name: string;
+  due_now: number;
+  due_since: string | null;
+  due_later: number;
+  next_due: string | null;
+  credit: number;
+  deposits_held: number;
+};
+type OwedSums = Record<
+  "due_now" | "due_later" | "credit" | "deposits_held",
+  number
+>;
+export type MoneyOwed = {
+  ok: boolean;
+  reason?: string;
+  currency: string;
+  as_of: string;
+  filters: { location_id: string | null };
+  totals: OwedSums;
+  orders: OwedSums;
+  page: number;
+  page_size: number;
+  total: number;
+  rows: Owed[];
+};
+
+/** A report's function as a member calls it, through the API. */
+export async function report<T>(
+  db: Db,
+  fn: string,
+  tenant: TestTenant,
+  p_filters: unknown,
+) {
+  return (await db.rpc(
+    fn as never,
+    { p_tenant_id: tenant.id, p_filters } as never,
+  )) as unknown as {
+    data: (T & { ok: boolean; reason?: string }) | null;
+    error: { code: string; message: string } | null;
+  };
+}
+
+/** money_owed() as the owner. */
+export async function moneyOwed(
+  tenant: TestTenant,
+  filters: Record<string, unknown> = {},
+): Promise<MoneyOwed> {
+  const { data, error } = await report<MoneyOwed>(
+    tenant.members.owner.db,
+    "money_owed",
+    tenant,
+    filters,
+  );
+  if (error) throw new Error(`${error.code} ${error.message}`);
+  expect(data).toMatchObject({ ok: true });
+  return data!;
+}

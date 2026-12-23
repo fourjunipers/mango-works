@@ -42,6 +42,7 @@ import {
   byHand,
   dated,
   type Move,
+  moneyOwed,
   moves,
   movesCall,
   ownerDoes,
@@ -441,6 +442,48 @@ describe("1. each order, against order_money_core()", () => {
       tax_withheld: 0,
       vat: 6542,
     });
+  });
+});
+
+describe("1b. what is owed on each order, against order_money_core()", () => {
+  it("money_owed(): open (but not a draft's), credit and deposit_held, for every order of the run", async () => {
+    const core = json<
+      Record<
+        string,
+        { status: string; open: number; credit: number; held: number }
+      >
+    >(`
+      select jsonb_object_agg(o.id, jsonb_build_object('status', o.status,
+        'open', m.money -> 'open', 'credit', m.money -> 'credit', 'held', m.money -> 'deposit_held'))
+      from platform.orders o
+      cross join lateral (select platform_private.order_money_core(o.tenant_id, o.id) as money) m
+      where o.tenant_id = '${shop.id}';`);
+    const expected = Object.fromEntries(
+      Object.entries(core)
+        .map(([id, m]): [string, number[]] => [
+          id,
+          [m.status === "draft" ? 0 : m.open, m.credit, m.held],
+        ])
+        .filter(([, figures]) => figures.some((n) => n !== 0)),
+    );
+    const owed = await moneyOwed(shop, { page_size: 1000 });
+    expect(
+      Object.fromEntries(
+        owed.rows.map((r) => [
+          r.order_id,
+          [r.due_now + r.due_later, r.credit, r.deposits_held],
+        ]),
+      ),
+    ).toEqual(expected);
+    // Every kind of answer is in the run.
+    for (const at of [0, 1, 2])
+      expect(
+        Object.values(expected).filter((f) => f[at] > 0).length,
+      ).toBeGreaterThan(1);
+    expect(
+      Object.values(core).filter((m) => m.status === "draft" && m.open > 0)
+        .length,
+    ).toBeGreaterThan(0);
   });
 });
 
