@@ -247,6 +247,26 @@ const REVIEWED: Record<string, string> = {
   // ---- Neon step 4.4 (20261223000100), reviewed with that PR.
   "platform_private.sync_admin_role":
     "Neon step 4.4, Moto Mangos' admin role at sign-in (the session-create after-hook, after the session's commit): reads our users row, Better Auth's user and shop_members with no lock; takes one row, the profile's, `for no key update`, and updates it only when the role changes (refuse_disabled_user() runs on that update and takes no lock). One row only, so no order to keep with link_user, disable_user or wipe_user, which take the users row and then this profile's. No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's (better-auth-role-sync.test.ts checks the rows it leaves free).",
+
+  // ---- File storage, part 1 (20270101003100). Building plan, revision 2,
+  // section 9: the shop's storage connection comes just before the files;
+  // no call to Google while a lock is held.
+  "platform.save_drive_connection":
+    "The one-time state's row (its delete), then the shop's connection row for update, then it looks for files with no lock: an upload's start holds that row for share, so no upload slips into an account that is being replaced. No advisory lock and no other row. Root CLAUDE.md, files.",
+  "platform.disconnect_drive":
+    "The shop's connection row for update, its one-time states (their delete), the audit. Nothing else. Root CLAUDE.md, files.",
+};
+
+/**
+ * File storage's server-only functions stand in schema public (the building
+ * plan, revision 2, section 3: anon gets no right on platform), so they are
+ * read by a list of their own, the same way.
+ */
+const REVIEWED_PUBLIC: Record<string, string> = {
+  "public.next_drive_check":
+    "One connection's row, for no key update skip locked: it never waits, and holds nothing else. The building plan, section 9 (the sweep's rule, for connections).",
+  "public.drive_checked":
+    "The shop's connection row for update, then its update and the audit. Nothing else.",
 };
 
 const LOCKS =
@@ -259,11 +279,12 @@ const code = (body: string) =>
     .replace(/\s+/g, " ")
     .toLowerCase();
 
-function lockTakers(): string[] {
+function lockTakers(schemas = "'platform', 'platform_private'"): string[] {
   const { out, failed } = sql(`
     select json_agg(json_build_object('name', n.nspname || '.' || p.proname, 'body', p.prosrc))
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('platform', 'platform_private') and p.prokind in ('f', 'p');`);
+    where n.nspname in (${schemas}) and p.prokind in ('f', 'p')
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e');`);
   expect(failed).toBe("");
   const all = JSON.parse(out) as { name: string; body: string }[];
   return [
@@ -301,5 +322,18 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
     ).toEqual([]);
     for (const [name, reason] of Object.entries(REVIEWED))
       expect(reason.length, name).toBeGreaterThan(20);
+  });
+
+  // File storage: the functions in schema public (their own list, above).
+  it("schema public: no unreviewed lock taker; no stale line", () => {
+    const found = lockTakers("'public'");
+    expect(
+      found.filter((name) => !(name in REVIEWED_PUBLIC)),
+      "takes locks but is not on the reviewed list",
+    ).toEqual([]);
+    expect(
+      Object.keys(REVIEWED_PUBLIC).filter((name) => !found.includes(name)),
+      "on the reviewed list but takes no lock (or is gone)",
+    ).toEqual([]);
   });
 });

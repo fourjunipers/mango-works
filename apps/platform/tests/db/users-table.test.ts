@@ -295,6 +295,12 @@ const USER_KEYS = [
   "platform.customers.marketplace_account_id no action",
   // Customer profiles (20270101001600): who merged a customer away.
   "platform.customers.merged_by no action",
+  // File storage, part 1 (20270101003100): who opened or deleted a file,
+  // who added it, who marked it and who said it is gone from Drive.
+  "platform.file_access_log.user_id no action",
+  "platform.files.created_by no action",
+  "platform.files.deleted_by no action",
+  "platform.files.said_gone_by no action",
   "platform.inspections.recorded_by no action",
   "platform.inspections.voided_by no action",
   "platform.maintenance_jobs.created_by no action",
@@ -316,6 +322,11 @@ const USER_KEYS = [
   "platform.team_invitations.withdrawn_by no action",
   "platform.unit_blocks.created_by no action",
   "platform.unit_renewals.recorded_by no action",
+  // File storage, part 1 (20270101003100): a one-time state goes with its
+  // person; who connected and who disconnected the shop's Drive.
+  "platform_private.storage_connect_states.user_id cascade",
+  "platform_private.storage_connections.connected_by no action",
+  "platform_private.storage_connections.disconnected_by no action",
   "public.profiles.id cascade",
 ];
 

@@ -87,7 +87,13 @@ const tenantColumn = (table: string) =>
  * team invitations, read through their functions alone): a
  * member's read is refused outright, which shows them nothing.
  */
-const closedToMembers = new Set(["order_counters", "team_invitations"]);
+const closedToMembers = new Set([
+  "order_counters",
+  "team_invitations",
+  // File storage, part 1 (20270101003100): read through their functions alone.
+  "files",
+  "file_access_log",
+]);
 
 /** One fixture row in every tenant-scoped table, for one tenant. */
 async function addFixtures(tenant: TestTenant): Promise<Fixture> {
@@ -549,6 +555,18 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   });
   if (invited.error) throw new Error(invited.error.message);
   const invitationId = (invited.data as { invitation_id: string }).invitation_id;
+  // File storage, part 1 (20270101003100): a file's row and one line of its
+  // access log, as the database's owner (nobody is granted a write; part 2's
+  // functions will write them).
+  const fileId = sqlValue(`
+    insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state,
+      drive_file_id, last_send_at, created_by, created_at, ready_at)
+    values ('${tenant.id}', 'customer', gen_random_uuid(), 'passport', 'image/jpeg', 'ready',
+      'fixture-drive-id', now(), '${tenant.members.owner.id}', now(), now())
+    returning id;`);
+  sqlValue(`
+    insert into platform.file_access_log (tenant_id, file_id, user_id, action)
+    values ('${tenant.id}', '${fileId}', '${tenant.members.owner.id}', 'opened');`);
   // Check-out PR 1. inspections is written only by the hand-overs: a second
   // vehicle, reserved for a customer and picked up with a reading.
   const second = ok(
@@ -940,6 +958,26 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     last_day: "2027-04-05",
     expires_at: "2027-04-06T00:00:00Z",
   }),
+  // File storage, part 1.
+  files: (t, userId) => ({
+    tenant_id: t.id,
+    record_kind: "customer",
+    record_id: t.customerId,
+    file_type: "passport",
+    mime: "image/jpeg",
+    state: "ready",
+    drive_file_id: "stolen-drive-id",
+    last_send_at: "2027-04-02T03:00:00Z",
+    created_by: userId,
+    created_at: "2027-04-02T03:00:00Z",
+    ready_at: "2027-04-02T03:00:00Z",
+  }),
+  file_access_log: (t, userId) => ({
+    tenant_id: t.id,
+    file_id: "00000000-0000-4000-8000-000000000001",
+    user_id: userId,
+    action: "opened",
+  }),
   audit_events: (t) => ({
     tenant_id: t.id,
     entity: "units",
@@ -997,6 +1035,9 @@ const changes: Record<string, Row> = {
   order_lines: { amount: 0 },
   order_counters: { next_number: 999 },
   team_invitations: { role: "manager" },
+  // File storage, part 1.
+  files: { state: "deleted" },
+  file_access_log: { action: "deleted" },
   audit_events: { action: "hijacked" },
 };
 
@@ -1056,6 +1097,8 @@ describe("every tenant table", () => {
       "coupon_redemptions",
       "coupons",
       "customers",
+      "file_access_log",
+      "files",
       "inspections",
       "location_closures",
       "location_hours",
