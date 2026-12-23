@@ -11,7 +11,7 @@ import { PaperContentError } from "./check";
 import type { Paper } from "./content";
 import { drawPaper, UnprintableTextError } from "./draw";
 import { longName, sample, samples } from "./samples";
-import { templates } from "./templates";
+import { templates, type TemplateSet } from "./templates/index";
 
 type Options = Parameters<typeof drawPaper>[1];
 const read = async (paper: Paper, options: Partial<Options> = {}) =>
@@ -508,9 +508,12 @@ describe("templates", () => {
   it("an old one still draws beside a new one", async () => {
     const paper = sample("01-tax-invoice-company").paper;
     const before = await drawPaper(paper, { test: true, copy: false });
-    const two = {
+    const two: Record<number, TemplateSet> = {
       ...templates,
-      2: { ...templates[1]!, tax_invoice: templates[1]!.receipt },
+      2: {
+        ...templates[1]!,
+        tax_invoice: ({ sheet }) => sheet.text("version two"),
+      },
     };
     const old = await drawPaper(paper, {
       test: true,
@@ -522,7 +525,8 @@ describe("templates", () => {
       { templates: two },
     );
     expect(Buffer.from(old).equals(before)).toBe(true);
-    hasNot(paperText(next), "ใบกำกับภาษี");
+    has(paperText(next), "version two");
+    hasNot(paperText(next), "1,500.00");
   });
   it("a version nobody has is refused", async () => {
     const paper = {

@@ -19,6 +19,8 @@
     "seed": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/seed.mts",
     "seed:staging": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/seed.mts --staging",
     "seed:new-stack": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local --env-file-if-exists=../../.env.local tests/new-stack/seed.mts",
+    "papers:thai-proof": "node --import ./scripts/ts-resolve.mjs scripts/papers-thai-proof.mts",
+    "papers:samples": "node --import ./scripts/ts-resolve.mjs scripts/papers-samples.mts",
     "load:bsr-pricing": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/load-bsr-pricing.mts"
   },
   "dependencies": {

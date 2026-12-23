@@ -152,7 +152,7 @@ export type Buyer = {
   /** Personal: may be erased. */
   tax_id: string | null;
   branch: Branch | null;
-  /** Agreement only; null on every other paper. Kept after a delete. */
+  /** Printed on the agreement only. Kept after a delete. */
   nationality: string | null;
   /**
    * Agreement only: the passport number as file storage encrypts it, never
