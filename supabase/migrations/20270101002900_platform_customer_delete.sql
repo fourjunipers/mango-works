@@ -172,9 +172,9 @@ $$;
 --     customer whose merges lead here;
 --   * the name and the nationality stay in both. The row is archived.
 -- No order, charge, payment, deposit, coupon use or message is touched. A
--- message that waits has no address of its own: the sender reads the
--- customer's email when it claims it, finds none, and ends it as failed,
--- no_address.
+-- message that waits is about rentals that were out, and none is any more:
+-- the sender ends it as expired. Should a return be undone after this, it
+-- reads the customer's email, finds none, and ends it as failed, no_address.
 --
 -- Answers { ok: true, id }, or { ok: false, reason }, with nothing written:
 --   not_found         (another shop's is the same)
