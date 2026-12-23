@@ -168,6 +168,9 @@ const REVIEWED: Record<string, string> = {
   // ---- Customer merge (20270101002700)
   "platform.merge_customers":
     "No advisory lock. The shop's row and the rows of the users it writes `for key share`, the merged customer's orders `for no key update`, the coupons of their live uses `for no key update` (never `for update`), all their uses `for update nowait`, both customers (the kept one `for no key update`, the merged one `for update`), then their messages; each class in id order; read again under them (root CLAUDE.md, the Customer merge line).",
+  // ---- Customer delete (20270101002900)
+  "platform.anonymise_customer":
+    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`; then its writes: that row once, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
   "platform_private.orders_customer_guard":
     "The order's customer `for key share`, as the order's own foreign key takes it next, in every order function that writes the customer or holds or books the order (root CLAUDE.md, the Customer merge line).",
   "platform_private.rentals_customer_guard":

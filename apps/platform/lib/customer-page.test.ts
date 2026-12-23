@@ -3,7 +3,7 @@ import { canSeeCustomers, managesCustomers } from "./customers";
 import { roles } from "./roles";
 
 /** Who gets into a customer's page, and where a merged one leads. */
-const state = vi.hoisted(() => ({ role: "owner", read: vi.fn(), list: vi.fn(), ready: vi.fn() }));
+const state = vi.hoisted(() => ({ role: "owner", read: vi.fn(), list: vi.fn(), ready: vi.fn(), pair: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -24,17 +24,19 @@ vi.mock("./customers-data", () => ({
   readCustomerList: state.list,
   customersReady: state.ready,
 }));
+vi.mock("./customer-merge-data", () => ({ readMergePair: state.pair }));
 vi.mock("@/app/[tenant]/customers/actions", () => ({}));
 vi.mock("../app/[tenant]/customers/actions", () => ({}));
 
 const { customerForPage } = await import("./customer-page");
 const { default: CustomersPage } = await import("@/app/[tenant]/customers/page");
 const { default: NewCustomerPage } = await import("@/app/[tenant]/customers/new/page");
+const { default: MergePage } = await import("@/app/[tenant]/customers/[id]/merge/[other]/page");
 const ID = "00000000-0000-4000-8000-0000000000c1";
 
 beforeEach(() => {
   state.role = "owner";
-  for (const f of [state.read, state.list, state.ready]) f.mockReset();
+  for (const f of [state.read, state.list, state.ready, state.pair]) f.mockReset();
 });
 
 it("owners, managers and staff see customers; owners and managers set the flag", () => {
@@ -68,4 +70,26 @@ it("before PR 1's migration the list says not available yet", async () => {
     searchParams: Promise.resolve({}),
   } as never);
   expect(JSON.stringify(page)).toContain('"reason":"not_available"');
+});
+
+it("the merge page: only an owner and a manager; for anyone else nothing is read", async () => {
+  const TWO = "00000000-0000-4000-8000-0000000000c2";
+  const open = async (id = ID, other = TWO) =>
+    JSON.stringify(await MergePage({ params: Promise.resolve({ tenant: "bsr", id, other }), searchParams: Promise.resolve({}) } as never));
+  for (const role of ["staff", "mechanic", "driver"]) {
+    state.role = role;
+    expect(await open(), role).toContain('"reason":"not_allowed"');
+  }
+  state.role = "owner";
+  expect(await open("x")).toContain('"reason":"not_found"');
+  expect(await open(ID, "y")).toContain('"reason":"not_found"');
+  expect(await open(ID, ID.toUpperCase())).toContain('"reason":"same_customer"');
+  expect(state.pair).not.toHaveBeenCalled();
+  state.pair.mockResolvedValue({ ok: false, reason: "try_again" });
+  for (const role of ["owner", "manager"]) {
+    state.role = role;
+    await open();
+  }
+  expect(state.pair).toHaveBeenCalledTimes(2);
+  expect(state.pair).toHaveBeenLastCalledWith({}, "t1", ID, TWO, "en");
 });

@@ -91,6 +91,9 @@ export const canSeeCustomers = (role: Role) => canBooking(role, "orders");
  */
 export const managesCustomers = (role: Role) => role === "owner" || role === "manager";
 
+/** Who deletes a customer: the owner (anonymise_customer() is the real check). */
+export const deletesCustomers = (role: Role) => role === "owner";
+
 // ------------------------------------------------------------ the list
 
 export const listShows = ["all", "do_not_rent", "archived"] as const;
