@@ -8,6 +8,7 @@ import type {
   MainAction,
   MoreActionKey,
   OrderView,
+  RentalView,
   OtherOrderView,
   RentalActionKey,
 } from "@/lib/order-view";
@@ -94,6 +95,7 @@ export function OrderPageView({
   handlers = {},
   banner,
   asideEnd,
+  rentalBelow,
 }: {
   order: OrderView;
   /** The shop's clock, for the Moto Mangos no-show rule. */
@@ -110,6 +112,8 @@ export function OrderPageView({
   banner?: ReactNode;
   /** The sidebar's last sections (History). */
   asideEnd?: ReactNode;
+  /** Under each rental's lines: the Check-out / Check-in block. */
+  rentalBelow?: (rental: RentalView) => ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const [cancelFor, setCancelFor] = useState<{
@@ -153,6 +157,7 @@ export function OrderPageView({
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines
             order={order}
+            rentalBelow={rentalBelow}
             dateEdit={
               dateEdit
                 ? { ...dateEdit, stepMinutes: timeStepMinutes }

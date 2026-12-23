@@ -8,6 +8,7 @@ import {
   readOrderView,
   readUnitRenewals,
 } from "@/lib/order-data";
+import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { depositSourcesOf } from "@/lib/order-page";
@@ -67,10 +68,11 @@ export default async function OrderPage({
       ),
     ),
   ];
-  const [history, rows, renewals] = await Promise.all([
+  const [history, rows, renewals, handovers] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
+    readHandoverLines(tenantId, id, membership.role),
   ]);
   return (
     <OrderPageClient
@@ -78,6 +80,7 @@ export default async function OrderPage({
       read={read}
       order={order}
       renewals={renewals}
+      handovers={handovers}
       history={history}
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}

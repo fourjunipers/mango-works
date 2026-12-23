@@ -9,6 +9,11 @@ import {
   MethodField,
   type Money,
 } from "@/components/order/dialog-bits";
+import {
+  HandoverCheckFields,
+  type HandoverChecks,
+} from "@/components/order/handover-check-fields";
+import { checksReady, checksToSend, type SentCheck } from "@/lib/handover-checks";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import {
   depositStatus,
@@ -24,6 +29,7 @@ export function PickUpForm({
   renewals,
   now,
   pending,
+  checks,
   onClose,
   onConfirm,
 }: {
@@ -33,8 +39,14 @@ export function PickUpForm({
   renewals: Renewal[];
   now: Date;
   pending: boolean;
+  /** Each vehicle's odometer and fuel; Confirm waits for them. */
+  checks: HandoverChecks;
   onClose: () => void;
-  onConfirm: (rentalIds: string[] | null, deposit: Money | null) => void;
+  onConfirm: (
+    rentalIds: string[] | null,
+    deposit: Money | null,
+    checks: SentCheck[] | null,
+  ) => void;
 }) {
   const t = useTranslations("OrderActions.pickUp");
   const tM = useTranslations("OrderActions.money");
@@ -46,7 +58,7 @@ export function PickUpForm({
     (d) => rentals.some((r) => r.id === d.rentalId) && depositStatus(d).owed,
   );
   const depositTotal = owed.reduce((s, d) => s + d.amount, 0);
-  // A warning only: nothing here disables Confirm or changes what it sends.
+  // A warning only: nothing in it disables Confirm or changes what it sends.
   const warned = rentals
     .map((r) => ({
       rental: r,
@@ -70,16 +82,18 @@ export function PickUpForm({
   const [key] = useState(() => crypto.randomUUID());
   const minor = parseMoney(amount, order.currency);
   const invalid = take && depositTotal > 0 && (minor === null || minor <= 0);
+  const ready = checksReady(checks.state);
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (invalid) return;
+        if (invalid || !ready) return;
         onConfirm(
           rentalId ? [rentalId] : null,
           take && depositTotal > 0 && minor
             ? { amount: minor, method, note: null, idempotencyKey: key }
             : null,
+          checksToSend(checks.state),
         );
       }}
     >
@@ -94,6 +108,7 @@ export function PickUpForm({
           </li>
         ))}
       </ul>
+      <HandoverCheckFields kind="out" checks={checks} />
       {warned.length > 0 && <HandoverWarnings warned={warned} />}
       {depositTotal > 0 ? (
         <div className="mt-4 rounded-lg border p-3">
@@ -122,7 +137,7 @@ export function PickUpForm({
       ) : (
         <p className="mt-3 text-sm text-muted-foreground">{t("noDeposit")}</p>
       )}
-      <Footer pending={pending} onClose={onClose} confirm={t("confirm")} disabled={invalid} />
+      <Footer pending={pending} onClose={onClose} confirm={t("confirm")} disabled={invalid || !ready} />
     </form>
   );
 }

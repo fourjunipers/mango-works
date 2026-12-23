@@ -13,6 +13,8 @@ import {
   HistoryCard,
   type HistoryEntry,
 } from "@/components/order/history-card";
+import { HandoverBlock } from "@/components/order/handover-block";
+import { useHandoverChecks } from "@/components/order/handover-check-fields";
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
@@ -26,13 +28,23 @@ import {
 import { PickUpForm } from "@/components/order/pickup-form";
 import { OrderSheet } from "@/components/order/sheet";
 import type { Renewal } from "@/lib/renewals";
+import {
+  staysOpen,
+  type HandoverLine,
+  type SentCheck,
+} from "@/lib/handover-checks";
 import type { ActionResult } from "@/lib/order-calls";
+import { oneAtATime } from "@/lib/one-at-a-time";
 import {
   holdRanOut,
   revertChoices,
   type DepositSource,
 } from "@/lib/order-page";
-import { isOnlineChannel, type RefusalContext } from "@/lib/order-refusals";
+import {
+  isOnlineChannel,
+  type RefusalAnswer,
+  type RefusalContext,
+} from "@/lib/order-refusals";
 import type { OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
@@ -56,6 +68,7 @@ import {
   writeOffCredit,
 } from "./actions";
 import { cancelRental } from "./change-actions";
+import { handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
   action?: RefusalContext["action"];
@@ -94,6 +107,7 @@ export function OrderPageClient({
   read,
   order,
   renewals,
+  handovers,
   history,
   nowIso,
   depositSources,
@@ -104,6 +118,8 @@ export function OrderPageClient({
   order: OrderView;
   /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
   renewals: Renewal[];
+  /** The Check-out / Check-in block's lines, of every rental. */
+  handovers: HandoverLine[];
   history: HistoryEntry[];
   nowIso: string;
   depositSources: DepositSource[];
@@ -128,18 +144,24 @@ export function OrderPageClient({
   }, []);
   const ranOut = holdRanOut(order, now);
 
+  // Two quick taps on a Confirm send it once.
+  const [gate] = useState(oneAtATime);
   const send = (
     call: () => Promise<ActionResult>,
     after?: () => void,
     action?: RefusalContext["action"],
+    /** True: the dialog shows this refusal itself, and stays open. */
+    kept?: (refusal: RefusalAnswer) => boolean,
   ) => {
+    if (!gate.take()) return;
     setFailed(null);
     start(async () => {
       const answer = await answered(call, NO_ANSWER);
+      gate.release();
       if (answer.ok) {
         setDialog(null);
         after?.();
-      } else {
+      } else if (!kept?.(answer.refusal)) {
         setFailed({ ...answer, action });
         setDialog(null);
       }
@@ -186,6 +208,13 @@ export function OrderPageClient({
             )}
           </>
         }
+        rentalBelow={(rental) => (
+          <HandoverBlock
+            lines={handovers.filter((l) => l.rentalId === rental.id)}
+            currency={order.currency}
+            timeZone={order.timeZone}
+          />
+        )}
         asideEnd={
           <HistoryCard
             events={history}
@@ -279,16 +308,19 @@ export function OrderPageClient({
         renewals={renewals}
         now={now}
         pending={pending}
+        loadChecks={(rentalId) => handoverSetup(base, "reserved", rentalId ? [rentalId] : null)}
         onClose={() => setDialog(null)}
-        onConfirm={(rentalIds, deposit) =>
+        onConfirm={(rentalIds, deposit, checks, kept) =>
           send(
-            () => pickUp(base, rentalIds),
+            () => pickUp(base, rentalIds, checks),
             deposit
               ? () =>
                   send(() =>
                     recordDeposit(base, { ...deposit, kind: "deposit_in" }),
                   )
               : undefined,
+            undefined,
+            kept,
           )
         }
       />
@@ -387,38 +419,68 @@ export function OrderPageClient({
 
 // ------------------------------------------------------------ dialogs
 
-function PickUpDialog({
-  open,
-  order,
-  renewals,
-  now,
-  pending,
-  onClose,
-  onConfirm,
-}: {
+type PickUpDialogProps = {
   open: { rentalId: string | null } | null;
   order: OrderView;
   renewals: Renewal[];
   now: Date;
   pending: boolean;
+  loadChecks: (rentalId: string | null) => ReturnType<typeof handoverSetup>;
   onClose: () => void;
-  onConfirm: (rentalIds: string[] | null, deposit: Money | null) => void;
-}) {
+  onConfirm: (
+    rentalIds: string[] | null,
+    deposit: Money | null,
+    checks: SentCheck[] | null,
+    kept: (refusal: RefusalAnswer) => boolean,
+  ) => void;
+};
+
+function PickUpDialog(props: PickUpDialogProps) {
   const t = useTranslations("OrderActions.pickUp");
+  const { open, onClose } = props;
   return (
     <OrderSheet open={open !== null} onClose={onClose} title={t("title")}>
-      {open && (
-        <PickUpForm
-          rentalId={open.rentalId}
-          order={order}
-          renewals={renewals}
-          now={now}
-          pending={pending}
-          onClose={onClose}
-          onConfirm={onConfirm}
+      {open && <PickUpBody {...props} rentalId={open.rentalId} />}
+    </OrderSheet>
+  );
+}
+
+/** Drawn only while the sheet is open: the readings start fresh each time. */
+function PickUpBody({
+  rentalId,
+  order,
+  loadChecks,
+  onConfirm,
+  ...form
+}: PickUpDialogProps & { rentalId: string | null }) {
+  const checks = useHandoverChecks(() => loadChecks(rentalId));
+  const [again, setAgain] = useState<RefusalAnswer | null>(null);
+  return (
+    <>
+      <PickUpForm
+        {...form}
+        rentalId={rentalId}
+        order={order}
+        checks={checks}
+        onConfirm={(rentalIds, deposit, sent) => {
+          setAgain(null);
+          onConfirm(rentalIds, deposit, sent, (refusal) => {
+            if (!staysOpen(refusal.reason)) return false;
+            checks.refused(refusal);
+            if (refusal.reason === "try_again") setAgain(refusal);
+            return true;
+          });
+        }}
+      />
+      {again && (
+        <RefusalMessage
+          className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+          refusal={again}
+          currency={order.currency}
+          timeZone={order.timeZone}
         />
       )}
-    </OrderSheet>
+    </>
   );
 }
 

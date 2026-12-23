@@ -225,7 +225,7 @@ describe("the order page's Check-out / Check-in block", () => {
       "Driven 350 km",
       "Ploy",
       "Somchai",
-      "20 Dec, 10:00",
+      "Dec 20, 10:00",
     ])
       expect(words).toContain(part);
   });

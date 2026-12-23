@@ -31,8 +31,11 @@ import {
   type AddOption,
   type SentPriceChoice,
 } from "@/app/[tenant]/orders/[id]/change-actions";
+import { handoverSetup } from "@/app/[tenant]/orders/[id]/handover-actions";
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
+import { asksAboutReadings, checksReady, checksToSend } from "@/lib/handover-checks";
+import { oneAtATime } from "@/lib/one-at-a-time";
 import type { ActionResult } from "@/lib/order-calls";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type {
@@ -79,6 +82,7 @@ import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
 import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
+import { HandoverCheckFields, useHandoverChecks } from "./handover-check-fields";
 import { LateDiscountWords } from "./late-discount-words";
 import { RefusalMessage } from "./refusal";
 import { OrderSheet } from "./sheet";
@@ -165,6 +169,8 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   const f = useOrderFormat(props.order.currency, props.order.timeZone);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [busy, start] = useTransition();
+  // Two quick taps on a Confirm send it once.
+  const [gate] = useState(oneAtATime);
   const kind = props.open?.kind;
   const rental =
     props.order.rentals.find((r) => r.id === props.open?.rentalId) ?? null;
@@ -177,15 +183,18 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   }
   if (!props.open || kind === "cancel_rental" || !kind) return null;
 
-  const submit: Inner["submit"] = (run, after) =>
+  const submit: Inner["submit"] = (run, after) => {
+    if (!gate.take()) return;
     start(async () => {
       setRefusal(null);
       const result = await answered(run, NO_ANSWER);
+      gate.release();
       if (result.ok) {
         after?.(result as Record<string, unknown>);
         props.onDone();
       } else setRefusal({ refusal: result.refusal, overlap: result.overlap });
     });
+  };
   const inner: Inner = { ...props, rental, f, refusal, setRefusal, submit, busy };
   const title = t(titleKey[kind] as "return.title", {
     name: rental?.productName ?? "",
@@ -219,7 +228,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         {kind === "coupon" && !isPilotHidden("coupons") && <CouponBody {...inner} />}
         {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
         {(kind === "reserve" || kind === "hold") && <ReserveBody {...inner} how={kind} />}
-        {refusal && (
+        {refusal && !(kind === "return" && asksAboutReadings(refusal.refusal.reason)) && (
           <RefusalMessage
             refusal={refusal.refusal}
             overlap={refusal.overlap}
@@ -549,6 +558,11 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
   // member who may edit a return time picks one, with a reason.
   const [because, setBecause] = useState("");
   const backDated = picked !== null && Date.parse(picked) < p.now.getTime() - BACK_DATED_AFTER_MS;
+  // The odometer and fuel of the vehicle coming back (check-out PR 2).
+  const checks = useHandoverChecks(() =>
+    handoverSetup({ slug: p.slug, orderId: p.order.id }, "out", [p.rental.id]),
+  );
+  const readAt = picked === null ? null : new Date(picked);
   const preview = usePreview<{ preview: LatePreview; pricedAt: string; pricedAs: PricedAs }>(
     () => previewReturn(p.slug, p.order.id, p.rental.id, at),
     [at, round],
@@ -619,6 +633,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
           {t("return.now", { time: p.f.when(pricedAt ?? p.now.toISOString()) })}
         </p>
       )}
+      <HandoverCheckFields kind="in" checks={checks} at={readAt} />
       <div
         data-testid="late-preview"
         data-priced-at={pricedAt}
@@ -710,6 +725,7 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         busy={p.busy}
         disabled={
           !late ||
+          !checksReady(checks.state, readAt) ||
           waiver.needsReason ||
           (backDated && because.trim() === "") ||
           override === "bad" ||
@@ -724,9 +740,9 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
         onConfirm={() =>
           late &&
           preview.value &&
-          p.submit(() =>
+          p.submit(async () => {
             // Issue 234 R-B: P and the figures shown go back with Confirm.
-            confirmOnce(
+            const result = await confirmOnce(
               () =>
                 returnRental(
                   p.slug,
@@ -751,10 +767,15 @@ function ReturnBody(p: Inner & { rental: RentalView }) {
                           ? (withTaxPreview.value?.preview.amount ?? null)
                           : override.amount,
                   },
+                  checksToSend(checks.state, readAt)?.[0] ?? null,
                 ),
               () => setRound((n) => n + 1),
-            ),
-          )
+            );
+            // A lower reading is asked about; Confirm then sends the same P
+            // and the same figures again, with the yes.
+            if (!result.ok) checks.refused(result.refusal);
+            return result;
+          })
         }
       />
     </>
