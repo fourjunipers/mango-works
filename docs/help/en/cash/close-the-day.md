@@ -53,7 +53,7 @@ You see **"The cash moved while you were counting. Nothing was saved. Look at th
 - **"Type an amount; 0 is fine."** or **"Type an amount like {example}."**
 - **"A note is needed."** or **"A note is needed. Nothing was saved."**
 - **"Not more than was counted in the drawer."** You typed more to take out than you counted.
-- **"Not more than the {amount} that was taken out. More taken out now goes in \"Taken out now\"."**
+- **"Not more than the {amount} that was taken out. More taken out now goes in “Taken out now”."**
 - **"It is past midnight: this close is now for {day}. Nothing was saved. Check it, then close again."**
 - **"Today is already closed."**, **"The day was already closed. Nothing was saved."** or **"Closed at {time} by {who}. Nothing was saved."**
 - **"A later day is closed already, so this day can't be closed."**
