@@ -715,3 +715,12 @@ Three rules for the form:
 ## 16. Notes for fleet care 6
 
 - Possible later, not decided: ask "Is this right?" when a typed reading is far above the last one.
+
+## 17. Extra charges typed by staff (23 Dec 2026)
+
+Migration `20270101002950`. A charge staff type for a vehicle that is out or came back: damage, a lost item, fuel, cleaning, other.
+
+- **The typed texts stay when a customer is deleted.** The note of such a charge and the reason it was removed (`platform.staff_charges.note` and `void_reason`) are not blanked by the delete. Mark decided that what staff typed elsewhere stays, and the delete page says so. Neither text is in the audit log, in History, in a log or in an error: the audit rows hold only that there is one.
+- **The mechanic's sheet** shows whether the vehicle is out or came back, and since when (`unit_charge_target()`), and sends the id of that hand-over with the charge. When the vehicle has changed hands meanwhile, the answer is `handover_changed` and nothing is written: the sheet shows the new hand-over and waits for another press. The sheet is `components/maintenance/unit-charge.tsx`; the button on the vehicle's card comes with the card.
+- **Whether a charge counts is `order_charges.status`**, never `staff_charges.voided_at`: a canceled order voids its charges there alone.
+- **VAT on them waits for the accountant.** One place decides it: `platform_private.staff_charge_vat()`. Both History entries already say the charge's total, not the typed amount.

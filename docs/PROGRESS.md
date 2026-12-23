@@ -30,12 +30,6 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
-## 23 Dec 2026: extra charges typed by staff, the database part (branch `platform/extra-charges`, not merged)
-
-- **Migration `20270101002950`** (and Neon-only `20270101002960`): the charge kind `staff_charge`, `platform.staff_charges`, `add_staff_charge()`, `add_unit_charge()` (the mechanic: the bike alone, answered "saved" or a reason), `void_staff_charge()`. `replace_charges()` and `order_history()` re-created. The price-writing functions are 16 now.
-- **Decided (Mark, 23 Dec 2026):** owner, manager, staff and mechanic may add one; the amount is always typed, no price list; profit per vehicle counts a damage charge for the bike it names. Voiding, keeping the deposit and refunds stay with who may do them today.
-- **Open:** VAT on them waits for the accountant. One place decides it: `platform_private.staff_charge_vat()`. The screens are the second part, in the same PR.
-
 ## 23 Dec 2026: PRs 353-371, check-out, cash, customers, fleet care 5a, team invitations 1
 
 Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).
