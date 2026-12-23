@@ -281,6 +281,9 @@ const USER_KEYS = [
   "platform.audit_events.actor no action",
   "platform.cash_closes.closed_by no action",
   "platform.cash_closes.reopened_by no action",
+  "platform.cash_collections.collected_by no action",
+  "platform.cash_collections.recorded_by no action",
+  "platform.cash_collections.voided_by no action",
   "platform.cash_expenses.paid_by no action",
   "platform.cash_expenses.recorded_by no action",
   "platform.cash_expenses.voided_by no action",
@@ -292,6 +295,8 @@ const USER_KEYS = [
   "platform.customers.marketplace_account_id no action",
   // Customer profiles (20270101001600): who merged a customer away.
   "platform.customers.merged_by no action",
+  "platform.inspections.recorded_by no action",
+  "platform.inspections.voided_by no action",
   "platform.maintenance_jobs.created_by no action",
   "platform.maintenance_jobs.done_by_user no action",
   "platform.maintenance_jobs.voided_by no action",

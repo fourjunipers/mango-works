@@ -48,9 +48,9 @@ const REVIEWED: Record<string, string> = {
   "platform.unreserve_order": `${ROOT}: the order edits (stage 5).`,
   "platform.restore_order": `${ROOT}: the order edits (stage 5).`,
   "platform.swap_order_coupon": `${ROOT}: both coupon rows in id order (stage 5).`,
-  "platform.pick_up": `${ROOT}: the six status functions (stage 4).`,
+  "platform.pick_up": `${ROOT}: the six status functions (stage 4); the row of a unit that gets a reading for no key update nowait, every other for key share, one pass in id order (check-out PR 1).`,
   "platform.revert_pickup": `${ROOT}: the six status functions (stage 4).`,
-  "platform.return_rental": `${ROOT}: the six status functions (stage 4).`,
+  "platform.return_rental": `${ROOT}: the six status functions (stage 4); the row of the unit that gets a reading for no key update nowait, every other for key share, one pass in id order (check-out PR 1).`,
   "platform.revert_return": `${ROOT}: the six status functions (stage 4).`,
   "platform.unarchive_order": `${ROOT}: the six status functions (stage 4).`,
   "platform_private.archive_core": `${ROOT}: the six status functions (stage 4); the 7-day job calls it under the order's row with no live reservation (stage 8).`,
@@ -78,7 +78,7 @@ const REVIEWED: Record<string, string> = {
   // ---- Units, products, the sweep (Phase 2, Phase 3 stage 1).
   "platform.move_unit": `${ROOT}: one unit per transaction, the marker (stage 1).`,
   "platform_private.write_odometer":
-    "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, later pick_up and return_rental). Root CLAUDE.md, the odometer.",
+    "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, pick_up, return_rental; the last two hold the row already). Root CLAUDE.md, the odometer.",
   // ---- Fleet care 4 (20270101001200): rows only, no advisory lock.
   "platform.set_last_done":
     "The entry's one history job's row for no key update, then its writes; a first entry is an insert (its key takes the vehicle's row for key share), which waits at the unique index and is tried once more. Holds nothing else. Root CLAUDE.md, the care writers.",
@@ -149,6 +149,12 @@ const REVIEWED: Record<string, string> = {
     "The place's row while its hours are rewritten (Phase 2).",
   "platform.void_cash_expense":
     "Cash close 1 (20270101001500): ONE waitable lock, the expense's location row `for no key update`, with nothing else in hand, then the expense's own row. Root CLAUDE.md, the cash close.",
+  "platform.void_cash_collection":
+    "Cash collected (20270101001900): ONE waitable lock, the collection's location row `for no key update`, with nothing else in hand, then the collection's own row. Root CLAUDE.md, the cash close.",
+  "platform.close_cash":
+    "Cash close 2 (20270101001700): ONE waitable row lock, the location's row `for no key update`, first and with nothing in hand; then the insert of the close and its items. Root CLAUDE.md, the cash close.",
+  "platform.reopen_cash_close":
+    "Cash close 2 (20270101001700): ONE waitable row lock, the close's location row `for no key update`, with nothing in hand, then the close's own row and its items. Root CLAUDE.md, the cash close.",
   "platform.save_price_rule": "Its price list's rows (Phase 2 pricing).",
   "platform.save_price_template": "Its price list's rows (Phase 2 pricing).",
   "platform.delete_price_template": "Its price list's rows (Phase 2 pricing).",
