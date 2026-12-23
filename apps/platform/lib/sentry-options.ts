@@ -1,0 +1,168 @@
+import type { Breadcrumb, ErrorEvent } from "@sentry/nextjs";
+
+/**
+ * What Sentry may be sent, for both Sentry.init calls (instrumentation.ts,
+ * instrumentation-client.ts): never cookies, request bodies, IP addresses,
+ * the query of an address, or anything after its #. Sentry's own defaults
+ * send all of these (@sentry/nextjs 11.11.0).
+ *
+ * `dataCollection` stops what Sentry collects itself. It does not reach what
+ * follows # in an address, nor an address quoted in other text or used as a
+ * stack frame's file name, so every event and breadcrumb is also cleaned
+ * here. If the cleaner throws, Sentry drops the event.
+ */
+
+const FILTERED = "[Filtered]";
+
+/**
+ * Any run of 64 or more hex characters (a one-time token). "Or more", so a
+ * token written as %23<token>, whose "23" joins the run, goes whole.
+ */
+const hideTokens = (text: string) => text.replace(/[0-9a-f]{64,}/gi, FILTERED);
+
+/** A string that is an address: cut at the first ? or #. */
+export const cleanAddress = (address: string) =>
+  hideTokens(address.split(/[?#]/, 1)[0]);
+
+/**
+ * Any other text: in each word that holds an address (https://…, app://…,
+ * /path), the query and what follows # go. "Order #12" stays. A word ends at
+ * a character an address never holds as it is: a space, a quote ("), <, >
+ * or a backtick.
+ */
+export function cleanText(text: string): string {
+  return hideTokens(
+    text.replace(/[^\s"<>`]+/g, (word) => {
+      const slash = word.indexOf("/");
+      if (slash === -1) return word;
+      const end = word.slice(slash).search(/[?#]./);
+      return end === -1 ? word : word.slice(0, slash + end);
+    }),
+  );
+}
+
+/** Every string inside plain data (what Sentry has made ready to send), as a copy. */
+function cleanAll(value: unknown): unknown {
+  if (typeof value === "string") return cleanText(value);
+  if (Array.isArray(value)) return value.map(cleanAll);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [cleanText(key), cleanAll(item)]),
+  );
+}
+
+/**
+ * A string, or the strings of a list. Anything else is left alone: a fresh
+ * console breadcrumb holds the app's own live objects. Sentry turns those
+ * into plain data before an event is sent, and cleanEvent() cleans that.
+ */
+function cleanStrings(value: unknown): unknown {
+  const clean = (item: unknown) => (typeof item === "string" ? cleanText(item) : item);
+  return Array.isArray(value) ? value.map(clean) : clean(value);
+}
+
+const ADDRESS_DATA = new Set(["url", "from", "to"]);
+/** Sentry's names for the parts it splits off the address of a request. */
+const SPLIT_OFF = new Set(["url.query", "url.fragment", "http.query", "http.fragment"]);
+
+export function cleanBreadcrumb(
+  breadcrumb: Breadcrumb,
+  clean: (value: unknown) => unknown = cleanStrings,
+): Breadcrumb {
+  const { message, data } = breadcrumb;
+  return {
+    ...breadcrumb,
+    ...(message && { message: cleanText(message) }),
+    ...(data && {
+      data: Object.fromEntries(
+        Object.entries(data)
+          .filter(([key]) => !SPLIT_OFF.has(key))
+          .map(([key, value]) => [
+            key,
+            ADDRESS_DATA.has(key) && typeof value === "string" ? cleanAddress(value) : clean(value),
+          ]),
+      ),
+    }),
+  };
+}
+
+type WithFrames = NonNullable<NonNullable<ErrorEvent["threads"]>["values"]>[number];
+
+/** The addresses of a stack's frames: with no script address, the page's own. */
+function cleanFrames<T extends Pick<WithFrames, "stacktrace">>(from: T): T {
+  if (!from.stacktrace?.frames) return from;
+  const frames = from.stacktrace.frames.map((frame) => ({
+    ...frame,
+    ...(frame.filename && { filename: cleanAddress(frame.filename) }),
+    ...(frame.abs_path && { abs_path: cleanAddress(frame.abs_path) }),
+  }));
+  return { ...from, stacktrace: { ...from.stacktrace, frames } };
+}
+
+function cleanRequest(request: NonNullable<ErrorEvent["request"]>) {
+  return {
+    ...request,
+    ...(request.url && { url: cleanAddress(request.url) }),
+    ...(request.headers && {
+      headers: Object.fromEntries(
+        Object.entries(request.headers).map(([name, value]) => [
+          name,
+          name.toLowerCase() === "referer" ? cleanAddress(value) : value,
+        ]),
+      ),
+    }),
+  };
+}
+
+/** The fields whose every string is cleaned. */
+const TEXT_FIELDS = ["message", "logentry", "transaction", "contexts", "extra", "tags", "debug_meta"] as const;
+
+/**
+ * A cleaned copy of an event. Named fields only: sdkProcessingMetadata holds
+ * live request objects, and Sentry deletes it before it sends the event.
+ */
+export function cleanEvent(event: ErrorEvent): ErrorEvent {
+  const { request, exception, threads, breadcrumbs } = event;
+  return {
+    ...event,
+    ...Object.fromEntries(
+      TEXT_FIELDS.filter((field) => event[field]).map((field) => [field, cleanAll(event[field])]),
+    ),
+    ...(request && { request: cleanRequest(request) }),
+    ...(exception?.values && {
+      exception: {
+        ...exception,
+        values: exception.values.map((e) => ({
+          ...cleanFrames(e),
+          ...(e.value && { value: cleanText(e.value) }),
+        })),
+      },
+    }),
+    ...(threads?.values && { threads: { ...threads, values: threads.values.map(cleanFrames) } }),
+    ...(breadcrumbs && { breadcrumbs: breadcrumbs.map((b) => cleanBreadcrumb(b, cleanAll)) }),
+  };
+}
+
+export const sentryOptions = {
+  dataCollection: {
+    // In the browser this also tells Sentry not to work out the IP address.
+    userInfo: false,
+    cookies: false,
+    // Every other request header keeps its name; its value is "[Filtered]".
+    httpHeaders: { request: { allow: ["user-agent"] }, response: false },
+    httpBodies: [],
+    urlQueryParams: false,
+    stackFrameVariables: false,
+    databaseQueryData: false,
+    // Not used today; off in case they are added.
+    graphQL: { document: false, variables: false },
+    genAI: { inputs: false, outputs: false },
+    mcp: { inputs: false, outputs: false },
+    queues: false,
+  },
+  // Not tracesSampleRate: 0. With only a rate, a visitor's own sentry-trace
+  // header can switch a trace on, and beforeSend never sees a trace.
+  tracesSampler: () => 0,
+  beforeBreadcrumb: (breadcrumb: Breadcrumb) => cleanBreadcrumb(breadcrumb),
+  beforeSend: (event: ErrorEvent) => cleanEvent(event),
+};
