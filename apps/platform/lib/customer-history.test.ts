@@ -93,4 +93,31 @@ describe("a customer's changes, from the audit rows", () => {
     expect(ordersMovedFrom(rows, "c3")).toBeNull();
     expect(ordersMovedFrom(rows, "c4")).toBeNull();
   });
+
+  it('a deleted customer\'s rows (20270101002900): "erased" in place of a text, a list of tags, a contact and a reason', () => {
+    expect(
+      customerHistory([
+        row({
+          id: 3,
+          before: { notes: "erased", tags: "erased", phone: "erased", do_not_rent: true, do_not_rent_reason: "erased", marketplace_account_id: "erased", anonymised_at: null },
+          after: { notes: null, tags: [], phone: null, do_not_rent: false, do_not_rent_reason: null, marketplace_account_id: null, anonymised_at: "x" },
+        }),
+        row({ id: 2, before: { tags: "erased", language: null }, after: { tags: "erased", language: "erased" } }),
+        row({ id: 1, before: { do_not_rent: false, do_not_rent_reason: null }, after: { do_not_rent: true, do_not_rent_reason: "erased" } }),
+        row({ id: 0, action: "anonymise", after: { money_acknowledged: false, merged_customers: 2 } }),
+      ]).map((l) => l.changes),
+    ).toEqual([
+      [
+        { kind: "flagCleared" },
+        { kind: "contact", field: "phone", how: "removed" },
+        { kind: "field", field: "notes", from: "erased", to: null },
+        { kind: "field", field: "tags", from: "erased", to: null },
+      ],
+      [
+        { kind: "field", field: "language", from: null, to: "erased" },
+        { kind: "field", field: "tags", from: "erased", to: "erased" },
+      ],
+      [{ kind: "flagSet", reason: "erased" }],
+    ]);
+  });
 });

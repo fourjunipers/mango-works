@@ -563,6 +563,37 @@ describe("maintenance_jobs: its own rules, for the database's owner too", () => 
     }
   });
 
+  it("fleet care 5b: a key and its fingerprint come as a pair, once per shop; a last-done entry has neither, and no earlier holds", async () => {
+    const [mine, id] = ["7d0c0b0e-0000-4000-8000-0000000000a1", NO_SUCH];
+    const pair = { idempotency_key: `'${mine}'`, request_hash: "'x'" };
+    expect(tried(job(pair))).toBe("passed");
+    for (const half of [
+      { idempotency_key: `'${mine}'` },
+      { request_hash: "'x'" },
+    ] as Record<string, string>[])
+      expect(tried(job(half)), JSON.stringify(half)).toMatch(
+        /\[maintenance_jobs_key_pair\]$/,
+      );
+    const earlier = { earlier_block_ids: `array['${id}']::uuid[]` };
+    expect(tried(job(earlier))).toBe("passed");
+    expect(tried(job({ earlier_block_ids: "null" }))).toMatch(/^23502 /);
+    for (const extra of [pair, earlier] as Record<string, string>[])
+      expect(
+        tried(job({ ...DONE, is_history: "true", ...extra })),
+        JSON.stringify(extra),
+      ).toMatch(/\[maintenance_jobs_history_has_no_call\]$/);
+    expect(tried(job(pair), `${job(pair)};`)).toMatch(
+      /^23505 .*\[maintenance_jobs_idempotency_key\]$/,
+    );
+    const theirs = await addUnit(other, otherModelId);
+    expect(
+      tried(
+        `insert into platform.maintenance_jobs (tenant_id, unit_id, idempotency_key, request_hash) values ('${other.id}', '${theirs}', '${mine}', 'x')`,
+        `${job(pair)};`,
+      ),
+    ).toBe("passed");
+  });
+
   it("the reading is 0 or more; done by in house or a garage; the texts have their lengths", () => {
     expect(tried(job({ ...DONE, odometer_km: "-0.1" }))).toMatch(
       /\[maintenance_jobs_odometer_km\]$/,

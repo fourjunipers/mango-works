@@ -577,14 +577,14 @@ isOneToOne: false
                   ]
                 },"maintenance_jobs": {
                   Row: {
-                    "block_id": string | null,"closed_at": string | null,"created_at": string,"created_by": string | null,"done_by_kind": string | null,"done_by_user": string | null,"done_on": string | null,"garage_name": string | null,"id": string,"is_history": boolean,"notes": string | null,"odometer_km": number | null,"opened_at": string,"status": string,"tenant_id": string,"unit_id": string,"updated_at": string,"void_reason": string | null,"voided_by": string | null
+                    "block_id": string | null,"closed_at": string | null,"created_at": string,"created_by": string | null,"done_by_kind": string | null,"done_by_user": string | null,"done_on": string | null,"earlier_block_ids": (string)[],"garage_name": string | null,"id": string,"idempotency_key": string | null,"is_history": boolean,"notes": string | null,"odometer_km": number | null,"opened_at": string,"request_hash": string | null,"status": string,"tenant_id": string,"unit_id": string,"updated_at": string,"void_reason": string | null,"voided_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "block_id"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"done_by_kind"?: string | null,"done_by_user"?: string | null,"done_on"?: string | null,"garage_name"?: string | null,"id"?: string,"is_history"?: boolean,"notes"?: string | null,"odometer_km"?: number | null,"opened_at"?: string,"status"?: string,"tenant_id": string,"unit_id": string,"updated_at"?: string,"void_reason"?: string | null,"voided_by"?: string | null
+                    "block_id"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"done_by_kind"?: string | null,"done_by_user"?: string | null,"done_on"?: string | null,"earlier_block_ids"?: (string)[],"garage_name"?: string | null,"id"?: string,"idempotency_key"?: string | null,"is_history"?: boolean,"notes"?: string | null,"odometer_km"?: number | null,"opened_at"?: string,"request_hash"?: string | null,"status"?: string,"tenant_id": string,"unit_id": string,"updated_at"?: string,"void_reason"?: string | null,"voided_by"?: string | null
                   }
                   Update: {
-                    "block_id"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"done_by_kind"?: string | null,"done_by_user"?: string | null,"done_on"?: string | null,"garage_name"?: string | null,"id"?: string,"is_history"?: boolean,"notes"?: string | null,"odometer_km"?: number | null,"opened_at"?: string,"status"?: string,"tenant_id"?: string,"unit_id"?: string,"updated_at"?: string,"void_reason"?: string | null,"voided_by"?: string | null
+                    "block_id"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"done_by_kind"?: string | null,"done_by_user"?: string | null,"done_on"?: string | null,"earlier_block_ids"?: (string)[],"garage_name"?: string | null,"id"?: string,"idempotency_key"?: string | null,"is_history"?: boolean,"notes"?: string | null,"odometer_km"?: number | null,"opened_at"?: string,"request_hash"?: string | null,"status"?: string,"tenant_id"?: string,"unit_id"?: string,"updated_at"?: string,"void_reason"?: string | null,"voided_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1781,6 +1781,9 @@ isOneToOne: false
 "add_to_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"anonymise_customer":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "archive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -1833,6 +1836,9 @@ isOneToOne: false
                            },
 "close_expired_holds_on_orders":
 { Args: { "p_tenant_id"?: string }; Returns: Json
+                           },
+"close_job":
+{ Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
                            },
 "confirm_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
@@ -1897,6 +1903,9 @@ isOneToOne: false
 "list_team_invitations":
 { Args: { "p_tenant_id": string }; Returns: Json
                            },
+"log_job":
+{ Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "merge_customers":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -1905,6 +1914,12 @@ isOneToOne: false
                            },
 "move_unit":
 { Args: { "p_details"?: Json,"p_expected_bookings"?: number,"p_expected_updated_at"?: string,"p_location_id": string,"p_product_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
+                           },
+"open_job":
+{ Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"open_jobs":
+{ Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
 "order_deposits":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
@@ -2136,6 +2151,9 @@ isOneToOne: false
                            },
 "void_cash_expense":
 { Args: { "p_expense_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
+                           },
+"void_job":
+{ Args: { "p_job_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
                            },
 "withdraw_team_invitation":
 { Args: { "p_invitation_id": string }; Returns: Json
