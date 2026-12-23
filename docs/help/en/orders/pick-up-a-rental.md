@@ -4,7 +4,7 @@ summary: Record that the customer has taken a booked vehicle, and take the secur
 roles: [owner, manager, staff]
 keywords: [pick up, pickup, hand over, give the vehicle, start rental, deposit at pickup, vehicle out, รับรถ, ส่งมอบรถ, เริ่มเช่า, มัดจำตอนรับรถ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-20
+updated: 2026-12-23
 ---
 
 # Pick up a rental
@@ -20,12 +20,18 @@ Who can do this: owners, managers and staff. No staff permission is needed. Mech
 1. Open the order. It must be **Reserved**. A **Held** order needs **Confirm** first, and a **Draft** needs **Reserve**.
 2. Press **Pick up** at the top of the page, or in the rental's own row. With several vehicles the top button names the first one waiting; the other vehicles have their own **Pick up**.
 3. The **Pick up** dialog lists the rentals being picked up, each with its plate and when it is booked.
-4. If the vehicle has a security deposit, **Take the deposit now ({amount})** is ticked. Check the **Amount**, choose **Paid by** (**Cash**, **Transfer** or **Other**). Untick it to hand over the vehicle without the deposit. With no deposit the dialog says **"No deposit is asked for."**
-5. Press **Pick up** in the dialog.
+4. Under **Check-out**, each vehicle has its own fields:
+   - **Odometer**, in the shop's distance unit. The vehicle's last reading is shown under the box.
+   - If you can't read it, tick **No reading** and type why, for example that the odometer is broken.
+   - **Fuel**: move the slider to the level. You can leave it: the order then says **Fuel not recorded**. **Clear** takes a level away again.
+5. If the vehicle has a security deposit, **Take the deposit now ({amount})** is ticked. Check the **Amount**, choose **Paid by** (**Cash**, **Transfer** or **Other**). Untick it to hand over the vehicle without the deposit. With no deposit the dialog says **"No deposit is asked for."**
+6. Press **Pick up** in the dialog. It waits until every vehicle has a reading, or a reason for having none.
+
+If a reading is lower than the vehicle's current one, the dialog asks **"Are you sure? This is lower than the current reading ({current})."** Check the number, then tick **Yes, this reading is right**. With several vehicles you may be asked about one after the other.
 
 The pickup is recorded first, then the deposit. If the deposit is refused, the vehicle is still picked up: take the deposit afterwards with **Take deposit** in the **Security deposit** box (see [Take, give back or keep a security deposit](security-deposit.md)). Items for sale on the order leave stock at pickup.
 
-The order's History shows **Picked up**.
+The order's History shows **Picked up**, and the rental on the order page gets a **Check-out / Check-in** box with the reading, the fuel, who handed the vehicle over and when. A rental picked up before these fields existed says **No reading**.
 
 ## Undo a pickup
 
@@ -33,7 +39,7 @@ The order's History shows **Picked up**.
 
 ## Common problems
 
-A refusal shows at the top of the order page.
+A refusal shows at the top of the order page. Questions about the readings, and "try again", show inside the dialog, which stays open with everything you typed.
 
 - **"It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer."** Give the rental a vehicle with **Change bike**, check the vehicle isn't in repair or still out on another rental, and add a customer to the order.
 - **"It's too early to pick this up. Change the dates first."** Use **Change dates** (see [Change a rental's dates](change-rental-dates.md)).
@@ -41,6 +47,9 @@ A refusal shows at the top of the order page.
 - **"An item for sale has run out of stock."** Change the quantity of the item (see [Change the quantity of an item for sale and read its stock history](../products/item-for-sale-stock.md)).
 - **"Say which location the items for sale leave from."** The order has items for sale and its vehicles are at more than one location, and this screen can't choose one. Tell a manager.
 - **"The order isn't booked (its hold may have run out), so this wasn't done."** Reserve the order again.
-- **"Someone else was changing this order. Nothing was saved: try again."**
+- **"Someone else was changing this order. Nothing was saved: try again."** Press **Pick up** again: what you typed is still there.
+- **"The shop's distance unit changed from {from} to {to}. Type the odometer again in {to}."** Someone changed the shop's unit while the dialog was open.
+- **"The vehicles on this order changed. Check each one before you confirm."** Someone changed a vehicle while the dialog was open.
+- **"The last readings could not be loaded."** Press **Load again**.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
 - **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload the order and look at its status before pressing **Pick up** again.

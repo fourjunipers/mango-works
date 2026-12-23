@@ -16,7 +16,8 @@ import { readHandoverLines, readHandoverSetup } from "@/lib/handover-checks-data
 import { BANGKOK, bikes, briefs, reserved } from "./checkout";
 import { createTenant, type Db, deleteTenant, sql, type TestTenant } from "./helpers";
 import { keysIn } from "./order-reads";
-import { type Answer, order } from "./order-status";
+import { type Answer, answer, order } from "./order-status";
+import { swapCharge, swapUnit } from "./rental-changes";
 
 const state = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@mango/db/platform-server", () => ({ createClient: async () => state.client }));
@@ -137,6 +138,43 @@ describe("the order page's lines", () => {
     await undo(o.orderId);
     await pick(o.orderId, [entry(o.rentalIds[0], 12_020)]);
     expect((await readHandoverLines(shop.id, o.orderId, "staff")).map((l) => l.out?.km)).toEqual([12_020]);
+  });
+});
+
+describe("after a swap (plan 1.4, 1.6)", () => {
+  it("two lines, the first vehicle first; the swap wrote no record, so its two sides read as missing", async () => {
+    const a = await bikes(shop, 5_000);
+    const b = await bikes(shop, 6_000);
+    const now = Date.now();
+    const to = new Date(now + 47 * 3_600_000);
+    const o = await order(
+      shop,
+      [{ product: a.product, unit: a.units[0], from: new Date(now - 3_600_000), to }],
+      { charge: 2_000 },
+    );
+    const rental = o.rentalIds[0];
+    expect(await pick(o.orderId, [entry(rental, 5_000)])).toMatchObject({ ok: true });
+    // By the database's clock: after the pickup it has just stamped.
+    const at = new Date(sql("select to_json(clock_timestamp()) #>> '{}';").out.trim());
+    expect(
+      await answer(
+        swapUnit(shop.members.owner.db, shop, o.orderId, rental, {
+          unit_id: b.units[0],
+          was_unit_id: a.units[0],
+          at: at.toISOString(),
+          charge: swapCharge(b.product, a.product, at, to, 1_000, 1_000),
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+    as(shop.members.staff.db);
+    const lines = await readHandoverLines(shop.id, o.orderId, "staff");
+    expect(lines).toMatchObject([
+      { rentalId: rental, returned: true, out: { km: 5_000 }, in: null },
+      { rentalId: rental, returned: false, out: null, in: null },
+    ]);
+    // Return asks about the vehicle the rental has now, and only that one.
+    const setup = await readHandoverSetup(shop.id, "km", o.orderId, "out", [rental]);
+    expect(setup.vehicles).toMatchObject([{ unitId: b.units[0], currentKm: 6_000, out: null }]);
   });
 });
 
