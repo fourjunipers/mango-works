@@ -7,6 +7,7 @@ import { TriangleAlert } from "lucide-react";
 import { ActionForm, Panel } from "@/components/action-form";
 import { BackLink } from "@/components/back-link";
 import { CorrectRenewal } from "@/components/care/correct-renewal";
+import { JobsSection } from "@/components/care/jobs-section";
 import { ServiceSection } from "@/components/care/service-section";
 import { StatusBadge } from "@/components/fleet/unit-bits";
 import { UnitSticker } from "@/components/fleet/unit-sticker";
@@ -311,6 +312,17 @@ export default async function UnitPage({
               role={role}
               unit={unit}
               productName={model?.name ?? ""}
+              now={now}
+            />
+          )}
+          {canCare(role, "read") && (
+            <JobsSection
+              slug={slug}
+              tenant={tenant}
+              role={role}
+              unit={unit}
+              zone={zone}
+              stepMinutes={orderSettings.timeStepMinutes}
               now={now}
             />
           )}

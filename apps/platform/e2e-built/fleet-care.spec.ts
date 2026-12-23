@@ -4,139 +4,29 @@
 // own schedule and back; a renewal corrected; the shop's tasks; and an
 // answer that never comes.
 //
-// The shop is made here, as the stack's owner (no seed in this job): a
-// place, one motorbike with one unit at 20,000 km, and one road tax record.
-// Every row is taken away after. The tests follow one another on the one
-// vehicle, so they run in order and stop at the first that fails.
-import { randomUUID } from "node:crypto";
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+// The shop is made by careShop() and taken away after. The tests follow one
+// another on the one vehicle, so they run in order and stop at the first
+// that fails.
+import { test, type Page } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, ownClientAddress } from "./steps";
+import { careShop, day, expect, fitsThePhone as fits } from "./care-shop";
 
-// Each step waits on the server.
-const expect = baseExpect.configure({ timeout: 15_000 });
 test.describe.configure({ mode: "serial" });
 
-const run = randomUUID().slice(0, 8);
-const SHOP = { id: randomUUID(), name: `Built care ${run}`, slug: `built-care-${run}` };
-const BIKE = { id: randomUUID(), name: `Care bike ${run}` };
-const UNIT = randomUUID();
-const EMAIL = address("care");
-const PASSWORD = `correct horse battery staple ${run}`;
-const DAY = 86_400_000;
-const day = (n: number) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+const { SHOP, BIKE, UNIT, open, close, role } = careShop("care");
 
 let page: Page;
 
 test.beforeAll(async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
-  await withLocalStackDb(async (c) => {
-    await c.query("begin");
-    await c.query(
-      `insert into platform.tenants (id, name, slug, country, currency, locale)
-       values ($1, $2, $3, 'SG', 'SGD', 'en-SG')`,
-      [SHOP.id, SHOP.name, SHOP.slug],
-    );
-    const place = await c.query<{ id: string }>(
-      `insert into platform.locations (tenant_id, name, is_default, timezone)
-       values ($1, 'Main', true, 'Asia/Singapore') returning id`,
-      [SHOP.id],
-    );
-    await c.query(
-      `insert into platform.products (id, tenant_id, name, type, vehicle_type)
-       values ($1, $2, $3, 'vehicle', 'motorbike')`,
-      [BIKE.id, SHOP.id, BIKE.name],
-    );
-    await c.query(
-      `insert into platform.units (id, tenant_id, product_id, location_id, plate, current_odometer_km)
-       values ($1, $2, $3, $4, $5, 20000)`,
-      [UNIT, SHOP.id, BIKE.id, place.rows[0].id, `CARE-${run}`.toUpperCase()],
-    );
-    await c.query("commit");
-  });
-
-  // The owner: signed up, verified and signed in through the app (its
-  // platform user is made then), then given the membership.
-  const context = await browser.newContext({
-    baseURL,
-    viewport: { width: 375, height: 812 },
-  });
-  await ownClientAddress(context);
-  page = await context.newPage();
-  page.setDefaultTimeout(15_000);
-  // Every confirmation is answered yes.
-  page.on("dialog", (dialog) => void dialog.accept());
-  await page.goto("/login");
-  const up = await page.request.post("/auth/api/sign-up/email", {
-    headers: { origin: baseURL! },
-    data: { email: EMAIL, password: PASSWORD, name: "Built Owner" },
-  });
-  expect(up.status()).toBe(200);
-  await page.goto((await lastMail(EMAIL)).url);
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(EMAIL);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "You're not in a shop yet" })).toBeVisible();
-  await withLocalStackDb(async (c) => {
-    await c.query(
-      `insert into platform.memberships (tenant_id, user_id, role)
-       select $1, id, 'owner' from better_auth."user" where email = $2`,
-      [SHOP.id, EMAIL],
-    );
-    // Recorded as the owner: the database takes the recorder from the session.
-    await c.query("begin");
-    await c.query(
-      `select set_config('request.jwt.claims', json_build_object('sub', id, 'role', 'authenticated')::text, true)
-       from better_auth."user" where email = $1`,
-      [EMAIL],
-    );
-    await c.query(
-      `insert into platform.unit_renewals (tenant_id, unit_id, kind, provider, expires_at)
-       values ($1, $2, 'road_tax', 'Wrong office', $3)`,
-      [SHOP.id, UNIT, day(200)],
-    );
-    await c.query("commit");
-  });
+  page = await open(browser, baseURL);
 });
-
-test.afterAll(async () => {
-  await page?.context().close();
-  await withLocalStackDb(async (c) => {
-    await c.query("begin");
-    await c.query("set local lock_timeout = '5s'");
-    // Audit rows refuse a delete (append-only); a test's own shop may go.
-    await c.query("set local session_replication_role = replica");
-    await c.query("delete from platform.audit_events where tenant_id = $1", [SHOP.id]);
-    await c.query("set local session_replication_role = origin");
-    await c.query("delete from platform.tenants where id = $1", [SHOP.id]);
-    const users = (
-      await c.query<{ id: string }>(`select id from better_auth."user" where email = $1`, [EMAIL])
-    ).rows.map((r) => r.id);
-    await c.query(`delete from better_auth.verification where identifier like '%' || $1 || '%' or value like '%' || $1 || '%'`, [EMAIL]);
-    await c.query(`delete from better_auth.session where "userId" = any($1::uuid[])`, [users]);
-    await c.query(`delete from better_auth.account where "userId" = any($1::uuid[])`, [users]);
-    await c.query(`delete from better_auth."user" where id = any($1::uuid[])`, [users]);
-    await c.query("delete from public.profiles where id = any($1::uuid[])", [users]);
-    await c.query("delete from platform.users where id = any($1::uuid[])", [users]);
-    await c.query("commit");
-  });
-});
+test.afterAll(close);
 
 const service = () => page.getByRole("region", { name: "Service", exact: true });
 const lines = () => service().getByTestId("service-tasks").getByRole("listitem");
 const openVehicle = () => page.goto(`/${SHOP.slug}/fleet/units/${UNIT}`);
-/** Nothing is wider than the phone: the page, nor an open sheet, which scrolls by itself. */
-const fitsThePhone = async () =>
-  expect(
-    await page.evaluate(() =>
-      Math.max(
-        ...[document.documentElement, ...document.querySelectorAll("dialog[open]")].map(
-          (box) => box.scrollWidth,
-        ),
-      ),
-    ),
-  ).toBeLessThanOrEqual(375);
+const fitsThePhone = () => fits(page);
 
 test("a shop with no schedule: nothing is due, and the button leads to where it is set", async () => {
   await openVehicle();
@@ -246,14 +136,6 @@ test("a staff member's vehicle page holds no cost, neither on screen nor in what
   const cost = /80\.50?|8050/;
   // The owner's holds the cost saved just now: the probe finds it when it is there.
   expect(await sent()).toMatch(cost);
-  const role = (to: string) =>
-    withLocalStackDb(async (c) => {
-      await c.query("begin");
-      // The shop's only owner: the rule that keeps one is set aside here.
-      await c.query("set local session_replication_role = replica");
-      await c.query("update platform.memberships set role = $2 where tenant_id = $1", [SHOP.id, to]);
-      await c.query("commit");
-    });
   await role("staff");
   try {
     const html = await sent();

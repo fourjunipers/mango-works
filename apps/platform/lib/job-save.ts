@@ -19,7 +19,7 @@ export const JOB_REASONS = {
   task_not_found: ["P0001"],
   task_archived: ["P0001"],
   date_in_future: ["P0001"],
-  not_a_vehicle: ["22023"],
+  not_a_vehicle: ["22023", "P0001"],
   invalid_request: ["22023"],
 } as const;
 
