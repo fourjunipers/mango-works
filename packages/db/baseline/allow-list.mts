@@ -37,7 +37,7 @@ export const ALLOW_LIST: Allowed[] = [
     why: "Every database has schema public already; nothing in the catalog differs",
   },
   {
-    what: "pg_cron: the extension and its five schedules (cron.job)",
+    what: "pg_cron: the extension and its six schedules (cron.job)",
     where: "schemas pg_catalog and cron, outside the three dumped schemas",
     why: "Stage 7 schedules the jobs on live only (spike point 8); staging has none. platform_private.schedule_order_jobs() stays, byte for byte: it names cron.schedule() but runs only when called",
   },
