@@ -95,8 +95,10 @@ function depositSlip(job: Job) {
   head(job);
   notice(job, words.notASale);
   buyer(job);
-  if (deposit_slip_number)
+  if (deposit_slip_number) {
     detail(job, say(paper, words.depositSlip), deposit_slip_number, true);
+    job.sheet.gap(8);
+  }
   table(job, { rates: false });
   figures(job, [totalFigure(paper, taken ? words.total : words.totalReturned)]);
   payment(job, taken ? words.paidBy : words.returnedBy);

@@ -99,7 +99,7 @@ export const words = {
     "Not a receipt, not a tax invoice",
   ],
   depositSlip: ["ใบรับเงินประกันเลขที่", "Deposit slip no."],
-  stillHeld: ["เงินประกันที่ร้านยังถือไว้", "Deposit still held by the shop"],
+  stillHeld: ["เงินประกันที่ร้านยังถือไว้", "Deposit still held"],
   orderTotal: ["ยอดรวมของออเดอร์", "Order total"],
   paid: ["ชำระแล้ว", "Paid"],
   due: ["ยอดค้างชำระ", "Amount due"],

@@ -1,4 +1,4 @@
-page 1 5a55fbbf6097f545d821396b3bd14434c56dcf1fa1cec1140fe16e0f13b55d03
+page 1 a00441b48f3a70d46f280e97280a6788282368d881ef2b773fa03dbb49a1df79
 340.28 50.68 10 Sarabun-Bold  "เลขท"
 362.73 50.68 10 Sarabun-Bold  "ี"
 362.73 50.68 10 Sarabun-Bold  "่"
@@ -105,8 +105,7 @@ page 1 5a55fbbf6097f545d821396b3bd14434c56dcf1fa1cec1140fe16e0f13b55d03
 113.32 365.36 9 Sarabun-Regular  "ื"
 113.41 365.36 9 Sarabun-Regular  "อไว"
 126.72 365.36 9 Sarabun-Regular  "้"
-126.81 365.36 9 Sarabun-Regular  " / Deposit still held by"
-40.00 378.86 9 Sarabun-Regular  "the shop"
+126.81 365.36 9 Sarabun-Regular  " / Deposit still held"
 225.00 366.43 10 Sarabun-Regular  "3,000.00 THB"
 40.00 804.43 8 Sarabun-Regular  "ขอบคุณท"
 71.26 804.43 8 Sarabun-Regular  "ี"
