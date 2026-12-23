@@ -987,6 +987,8 @@ const PERMISSIONS = [
   "revert",
   "refund",
   "write_off_credit",
+  // Fleet care 5a (20270101002100).
+  "see_job_costs",
 ] as const;
 type Permission = (typeof PERMISSIONS)[number];
 const setting = (p: Permission) => `staff_can_${p}` as const;
@@ -997,9 +999,10 @@ const DEFAULTS: Record<Permission, boolean> = {
   revert: false,
   refund: false,
   write_off_credit: false,
+  see_job_costs: false,
 };
 
-describe("the six staff permissions (decision 6)", () => {
+describe("the seven staff permissions (decision 6; fleet care 5a)", () => {
   const savePermissions = (db: Db, shop: TestTenant, permissions: Row) =>
     db.rpc("save_staff_permissions", {
       p_tenant_id: shop.id,
@@ -1018,7 +1021,7 @@ describe("the six staff permissions (decision 6)", () => {
     ) as Record<Permission, boolean>;
   };
 
-  /** staff_may() for all six, as that user would be answered. */
+  /** staff_may() for all seven, as that user would be answered. */
   const mayAs = (userId: string, shop: TestTenant) => {
     const { failed, answers } = answersAs(userId, [
       `select 'ans:' || string_agg(p || '=' || platform_private.staff_may('${shop.id}', p), ' ' order by o)
@@ -1039,7 +1042,7 @@ describe("the six staff permissions (decision 6)", () => {
       boolean
     >;
 
-  it("a new shop starts with price changes, late-charge waivers and return-time edits on, and reverts, refunds and write-offs off", async () => {
+  it("a new shop starts with price changes, late-charge waivers and return-time edits on, and reverts, refunds, write-offs and job costs off", async () => {
     expect(await settingsOf(a)).toEqual(DEFAULTS);
     expect(await settingsOf(b)).toEqual(DEFAULTS);
     // Every member reads them.
@@ -1081,7 +1084,7 @@ describe("the six staff permissions (decision 6)", () => {
 
     await check(DEFAULTS, "as a new shop has them");
 
-    // Each setting alone on, the other five off; then alone off.
+    // Each setting alone on, the other six off; then alone off.
     for (const value of [true, false]) {
       for (const one of PERMISSIONS) {
         const settings = { ...all(!value), [one]: value };

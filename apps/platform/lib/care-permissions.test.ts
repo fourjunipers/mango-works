@@ -3,8 +3,9 @@ import { canCare, careActions, careRoles } from "./care-permissions";
 import { roles } from "./roles";
 
 describe("who may do what in fleet care", () => {
-  it("the five actions", () => {
+  it("the six actions", () => {
     expect([...careActions].sort()).toEqual([
+      "cost",
       "job",
       "last_done",
       "read",

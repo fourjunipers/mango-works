@@ -10,6 +10,7 @@ export const careActions = [
   "read",
   "job",
   "last_done",
+  "cost",
   "void",
   "setup",
 ] as const;
@@ -22,6 +23,12 @@ const allowed: Record<CareAction, readonly Role[]> = {
   job: ["owner", "manager", "staff", "mechanic"],
   /** Set, replace or remove a vehicle's "last done" entry. */
   last_done: ["owner", "manager", "mechanic"],
+  /**
+   * See and enter what a job cost. Staff too when the shop's setting is on
+   * (tenants.staff_can_see_job_costs), and nobody while it does not track
+   * costs: the database's job_cost_tenant_ids() has the whole rule.
+   */
+  cost: ["owner", "manager", "mechanic"],
   /** Void a job. */
   void: ["owner", "manager"],
   /** Tasks, schedules and the Fleet care settings. */
