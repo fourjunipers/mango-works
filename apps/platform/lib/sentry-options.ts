@@ -9,7 +9,9 @@ import type { Breadcrumb, ErrorEvent } from "@sentry/nextjs";
  * `dataCollection` stops what Sentry collects itself. It does not reach what
  * follows # in an address, nor an address quoted in other text or used as a
  * stack frame's file name, so every event and breadcrumb is also cleaned
- * here. If the cleaner throws, Sentry drops the event.
+ * here. The cleaner is a second lock too: of the request it passes only the
+ * method, the address and the headers, and it drops the user, whatever the
+ * settings do. If the cleaner throws, Sentry drops the event.
  */
 
 const FILTERED = "[Filtered]";
@@ -24,19 +26,23 @@ const hideTokens = (text: string) => text.replace(/[0-9a-f]{64,}/gi, FILTERED);
 export const cleanAddress = (address: string) =>
   hideTokens(address.split(/[?#]/, 1)[0]);
 
+/** The start of a query or fragment by its look: ?name=, &name=, #name=, plain or encoded. */
+const QUERY = /(?:[?&#]|%3F|%26|%23)[\w.-]+(?:=|%3D)/i;
+
 /**
  * Any other text: in each word that holds an address (https://…, app://…,
- * /path), the query and what follows # go. "Order #12" stays. A word ends at
- * a character an address never holds as it is: a space, a quote ("), <, >
- * or a backtick.
+ * /path), the query and what follows # go; in any word, so does what follows
+ * the start of a query (?code=…), slash or none. "Order #12" stays. A word
+ * ends at a character an address never holds as it is: a space, a quote ("),
+ * <, > or a backtick.
  */
 export function cleanText(text: string): string {
   return hideTokens(
     text.replace(/[^\s"<>`]+/g, (word) => {
       const slash = word.indexOf("/");
-      if (slash === -1) return word;
-      const end = word.slice(slash).search(/[?#]./);
-      return end === -1 ? word : word.slice(0, slash + end);
+      const afterSlash = slash === -1 ? -1 : word.slice(slash).search(/[?#]./);
+      const ends = [afterSlash === -1 ? -1 : slash + afterSlash, word.search(QUERY)];
+      return word.slice(0, Math.min(word.length, ...ends.filter((end) => end !== -1)));
     }),
   );
 }
@@ -99,9 +105,10 @@ function cleanFrames<T extends Pick<WithFrames, "stacktrace">>(from: T): T {
   return { ...from, stacktrace: { ...from.stacktrace, frames } };
 }
 
-function cleanRequest(request: NonNullable<ErrorEvent["request"]>) {
+/** Only these three: never query_string, cookies, data or env. */
+function cleanRequest(request: NonNullable<ErrorEvent["request"]>): ErrorEvent["request"] {
   return {
-    ...request,
+    ...(request.method && { method: request.method }),
     ...(request.url && { url: cleanAddress(request.url) }),
     ...(request.headers && {
       headers: Object.fromEntries(
@@ -118,12 +125,13 @@ function cleanRequest(request: NonNullable<ErrorEvent["request"]>) {
 const TEXT_FIELDS = ["message", "logentry", "transaction", "contexts", "extra", "tags", "debug_meta"] as const;
 
 /**
- * A cleaned copy of an event. Named fields only: sdkProcessingMetadata holds
+ * A cleaned copy of an event, with no user (the app never sets one). Named
+ * fields only: sdkProcessingMetadata holds
  * live request objects, and Sentry deletes it before it sends the event.
  */
 export function cleanEvent(event: ErrorEvent): ErrorEvent {
   const { request, exception, threads, breadcrumbs } = event;
-  return {
+  const cleaned: ErrorEvent = {
     ...event,
     ...Object.fromEntries(
       TEXT_FIELDS.filter((field) => event[field]).map((field) => [field, cleanAll(event[field])]),
@@ -141,6 +149,8 @@ export function cleanEvent(event: ErrorEvent): ErrorEvent {
     ...(threads?.values && { threads: { ...threads, values: threads.values.map(cleanFrames) } }),
     ...(breadcrumbs && { breadcrumbs: breadcrumbs.map((b) => cleanBreadcrumb(b, cleanAll)) }),
   };
+  delete cleaned.user;
+  return cleaned;
 }
 
 export const sentryOptions = {
