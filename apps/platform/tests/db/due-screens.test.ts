@@ -725,6 +725,64 @@ describe("the Dashboard", () => {
     },
   );
 
+  it("Late has the overdue in the due list's order; an expired renewal stands by its date among those over by days", async () => {
+    const day = (days: number) => dayAt("Asia/Bangkok", days);
+    const made: string[] = [];
+    const plate = (name: string) =>
+      `${name}-${shop.slug.slice(-8)}`.toUpperCase();
+    const overdue = async (name: string, km: number, brakes: number) => {
+      const id = await bike(shop, model, 13_000, { plate: plate(name) });
+      made.push(id);
+      ownerLastDone(shop.id, id, tasks.oil, day(0), km);
+      ownerLastDone(shop.id, id, tasks.brakes, day(brakes), 5_000);
+      return id;
+    };
+    try {
+      await overdue("a5days", 13_000, -35);
+      await overdue("b15days", 13_000, -45);
+      await overdue("a50km", 9_950, -70);
+      const most = await overdue("z900km", 9_100, 0);
+      const { error } = await shop.members.owner.db
+        .from("unit_renewals")
+        .insert({
+          tenant_id: shop.id,
+          unit_id: most,
+          kind: "road_tax",
+          expires_at: day(-10),
+        });
+      expect(error).toBeNull();
+      as("staff");
+      const names = ["a5days", "b15days", "a50km", "z900km", "over"];
+      const named = (said: string) =>
+        names.find((name) => said.includes(plate(name)));
+      const inOrder = ["z900km", "over", "a50km", "b15days", "a5days"];
+      expect(
+        lines(await html(DuePage, {}, { state: "overdue" })).map(named),
+      ).toEqual(inOrder);
+      const page = await html(DashboardPage);
+      expect(services(page, "late").map(named)).toEqual(inOrder);
+      // Beside the renewal, which the card has too.
+      expect(
+        [...panel(page, "late").matchAll(/data-kind="(service|renewal)"/g)].map(
+          ([, kind]) => kind,
+        ),
+      ).toEqual([
+        "service",
+        "service",
+        "service",
+        "service",
+        "renewal",
+        "service",
+      ]);
+    } finally {
+      asOwner(
+        made
+          .map((id) => `delete from platform.units where id = '${id}';`)
+          .join("\n"),
+      );
+    }
+  });
+
   it("a driver has no services, no card for them, and the read is not asked for", async () => {
     as("driver");
     const page = await html(DashboardPage);

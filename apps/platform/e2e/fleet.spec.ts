@@ -285,6 +285,8 @@ test("a mechanic: one status control, the odometer with a confirmation when lowe
     .click();
   // A mechanic's result opens the bike card; the vehicle page is one click on.
   await page.getByRole("link", { name: "Open full page" }).click();
+  // The card's heading is the plate as well: only the address says it is here.
+  await expect(page).toHaveURL(/\/fleet\/units\//);
   await expect(
     page.getByRole("heading", { name: plate, level: 1 }),
   ).toBeVisible();

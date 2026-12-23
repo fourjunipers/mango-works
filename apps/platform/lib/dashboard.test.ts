@@ -151,6 +151,44 @@ describe("buildBoard", () => {
     ]);
   });
 
+  it("Late: vehicles over by distance first, in the due list's order; then by date, a service before a renewal of the same day", () => {
+    const late = (
+      id: string,
+      distance: boolean,
+      order: number,
+      day?: number,
+    ) => ({
+      ...item(id, "service", day ? on(day) : undefined),
+      place: { tab: "late", section: "overdueMaintenance" } as const,
+      late: { distance, order },
+    });
+    const items = [
+      item("renewal-20", "renewal", on(20)),
+      item("a-renewal-25", "renewal", on(25)),
+      late("a-over-50-km-and-days", true, 1, 1),
+      late("a-over-9-days", false, 4, 21),
+      late("b-over-5-days", false, 6, 25),
+      late("c-over-5-days", false, 5, 25),
+      late("z-over-900-km", true, 0),
+      late("a-over-1-km", true, 2),
+    ];
+    for (const given of [items, [...items].reverse()])
+      expect(
+        buildBoard(given, today).late.sections.overdueMaintenance?.map(
+          (i) => i.id,
+        ),
+      ).toEqual([
+        "z-over-900-km",
+        "a-over-50-km-and-days",
+        "a-over-1-km",
+        "renewal-20",
+        "a-over-9-days",
+        "c-over-5-days",
+        "b-over-5-days",
+        "a-renewal-25",
+      ]);
+  });
+
   it("is empty with no items (Phase 0)", () => {
     const board = buildBoard([], today);
     for (const tab of Object.values(board)) expect(tab.count).toBe(0);

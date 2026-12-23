@@ -20,7 +20,7 @@ import { canBooking } from "@/lib/booking-permissions";
 import { canCare } from "@/lib/care-permissions";
 import { changedWords, stateWords, taskName } from "@/lib/care-words";
 import { getShopBasis } from "@/lib/due-data";
-import { serviceDay, vehicleStates } from "@/lib/due-list";
+import { lateOrder, serviceDay, vehicleStates } from "@/lib/due-list";
 import { unitPath } from "@/lib/unit-path";
 import { Chip } from "@/components/order/bits";
 import { getTodayBoard } from "@/lib/today-board-data";
@@ -161,9 +161,13 @@ export default async function DashboardPage({
       model.units.map((unit) => [unit.id, model.name] as const),
     ),
   );
-  const serviceItems: DashboardItem[] = (
-    basis ? vehicleStates(basis, now) : []
-  ).flatMap((vehicle) => {
+  const vehicles = basis ? vehicleStates(basis, now) : [];
+  // Late lists them as the due list does; a renewal stands by its date.
+  const late = lateOrder(
+    vehicles,
+    new Map([...bikes].map(([id, unit]) => [id, unit.plate] as const)),
+  );
+  const serviceItems: DashboardItem[] = vehicles.flatMap((vehicle) => {
     const day = serviceDay(vehicle);
     if (!day) return [];
     return [
@@ -178,6 +182,7 @@ export default async function DashboardPage({
               : ("servicesDue" as const),
         },
         date: day.date ? parseIsoDate(day.date) : undefined,
+        late: late.get(vehicle.unitId),
         title: [
           bikes.get(vehicle.unitId)?.plate ?? tFleet("noPlate"),
           productOf.get(vehicle.unitId),

@@ -8,6 +8,7 @@ import {
   dueTasks,
   dueVehicles,
   filterDue,
+  lateOrder,
   noDueFilter,
   parseDueFilter,
   serviceDay,
@@ -302,6 +303,25 @@ describe("the day on the Dashboard", () => {
     const item = day(byDate("oil", 3), byKm("brakes", -10), byKm("belt", 2000));
     expect(item!.tab).toBe("late");
     expect(item!.tasks.map((t) => t.taskId)).toEqual(["brakes", "oil"]);
+  });
+});
+
+describe("the order under Late", () => {
+  it("only the overdue, in the due list's order, and which of them are over by distance", () => {
+    const units: Made[] = [
+      { id: "2-days", tasks: [byDate("oil", -2)] },
+      { id: "both", tasks: [byDate("oil", -8), byKm("belt", -50)] },
+      { id: "due", tasks: [byKm("oil", 0)] },
+      { id: "900-km", tasks: [byKm("oil", -900)] },
+      { id: "5-days-and-near", tasks: [byDate("oil", -5), byKm("belt", 5)] },
+    ];
+    const vehicles = vehicleStates(basisOf(units), NOW);
+    expect([...lateOrder(vehicles, plates(units))]).toEqual([
+      ["900-km", { distance: true, order: 0 }],
+      ["both", { distance: true, order: 1 }],
+      ["5-days-and-near", { distance: false, order: 2 }],
+      ["2-days", { distance: false, order: 3 }],
+    ]);
   });
 });
 

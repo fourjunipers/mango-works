@@ -125,6 +125,24 @@ export function dueVehicles(
     .map(({ vehicle }) => vehicle);
 }
 
+/**
+ * The overdue vehicles' order under Late on the Dashboard: the due list's
+ * own, and which of them are over by distance (those come first).
+ */
+export const lateOrder = (
+  vehicles: readonly VehicleStates[],
+  plates: ReadonlyMap<string, string | null>,
+): Map<string, { distance: boolean; order: number }> =>
+  new Map(
+    dueVehicles(
+      vehicles.filter((vehicle) => worstDue(vehicle) === "overdue"),
+      plates,
+    ).map((vehicle, order) => [
+      vehicle.unitId,
+      { distance: soonest(vehicle).days === -Infinity, order },
+    ]),
+  );
+
 /** The due list's filters; "" is any. */
 export type DueFilter = {
   state: DueState | "";
