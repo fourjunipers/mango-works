@@ -51,9 +51,13 @@ export function PickUpForm({
   const t = useTranslations("OrderActions.pickUp");
   const tM = useTranslations("OrderActions.money");
   const f = useOrderFormat(order.currency, order.timeZone);
-  const rentals = order.rentals.filter(
+  const reserved = order.rentals.filter(
     (r) => r.stage === "reserved" && (!rentalId || r.id === rentalId),
   );
+  // Those it opened with stay: after a lost answer the order read again may
+  // say they are out, and what was typed (the deposit too) is kept.
+  const [first] = useState(() => reserved.map((r) => r.id));
+  const rentals = order.rentals.filter((r) => reserved.includes(r) || first.includes(r.id));
   const owed = order.deposits.filter(
     (d) => rentals.some((r) => r.id === d.rentalId) && depositStatus(d).owed,
   );

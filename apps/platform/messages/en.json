@@ -2483,6 +2483,7 @@
       "takeDeposit": "Take the deposit now ({amount})",
       "depositApart": "Asked once for this rental, never with later months.",
       "noDeposit": "No deposit is asked for.",
+      "depositNotRecorded": "The deposit is NOT recorded. If you took it, record it on the order with Take deposit.",
       "confirm": "Pick up",
       "warnings": {
         "title": "Before handing over",

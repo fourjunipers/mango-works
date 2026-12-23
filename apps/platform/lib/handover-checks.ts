@@ -1,4 +1,4 @@
-import { maxOdometer, parseDistance, toKm, type DistanceUnit } from "./distance";
+import { maxOdometer, parseDistance, toKm, withUnit, type DistanceUnit } from "./distance";
 import type { RefusalAnswer } from "./order-refusals";
 
 /**
@@ -102,7 +102,7 @@ export type ChecksAction =
 
 /** Refusals the dialog answers itself: it stays open, with everything typed. */
 export function staysOpen(reason: string): boolean {
-  return reason === "try_again" || asksAboutReadings(reason);
+  return reason === "try_again" || reason === "no_answer" || asksAboutReadings(reason);
 }
 
 /** Of those, the ones the fields put in words themselves. */
@@ -114,9 +114,12 @@ export function asksAboutReadings(reason: string): boolean {
   );
 }
 
-/** Refusals after which the shop's unit and the vehicles are loaded again. */
+/**
+ * Refusals after which the shop's unit and the vehicles are loaded again.
+ * Not after no answer: the vehicle may be out by now, and its fields would go.
+ */
 export function loadsAgain(reason: string): boolean {
-  return staysOpen(reason) && reason !== "lower_reading";
+  return staysOpen(reason) && reason !== "lower_reading" && reason !== "no_answer";
 }
 
 export function handoverChecks(
@@ -427,10 +430,5 @@ export function formatReading(
   unit: DistanceUnit,
   locale: string,
 ): string {
-  return new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: unit === "mi" ? "mile" : "kilometer",
-    unitDisplay: "short",
-    maximumFractionDigits: 1,
-  }).format(value);
+  return withUnit(value, unit, locale);
 }

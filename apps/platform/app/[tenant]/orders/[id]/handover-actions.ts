@@ -9,7 +9,8 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
  * What the pickup ("reserved") and Return ("out") dialogs' readings start
  * from (check-out PR 2). The shop's distance unit is read from the shop at
- * every call: after a try_again it may be another one. Null: not an order.
+ * every call: after a try_again it may be another one. Null: a malformed
+ * id; an order that isn't there, and any order for a driver, has no vehicle.
  */
 export async function handoverSetup(
   { slug, orderId }: { slug: string; orderId: string },
@@ -25,5 +26,7 @@ export async function handoverSetup(
     return null;
   const { membership } = await requireMembership(slug);
   const { id, distanceUnit } = membership.tenant;
+  // Drivers hand nothing over: the answer of an order that isn't there.
+  if (membership.role === "driver") return { unit: distanceUnit, vehicles: [] };
   return readHandoverSetup(id, distanceUnit, orderId, state, rentalIds);
 }

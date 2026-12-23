@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -28,11 +28,7 @@ import {
 import { PickUpForm } from "@/components/order/pickup-form";
 import { OrderSheet } from "@/components/order/sheet";
 import type { Renewal } from "@/lib/renewals";
-import {
-  staysOpen,
-  type HandoverLine,
-  type SentCheck,
-} from "@/lib/handover-checks";
+import { asksAboutReadings, type HandoverLine, type SentCheck } from "@/lib/handover-checks";
 import type { ActionResult } from "@/lib/order-calls";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import {
@@ -51,6 +47,7 @@ import { moneyInputValue, parseMoney } from "@/lib/money";
 import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
+import { pickupRefused } from "@/lib/pickup-refusal";
 import {
   archiveOrder,
   cancelOrder,
@@ -72,7 +69,12 @@ import { handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
   action?: RefusalContext["action"];
+  /** The pickup's ticked deposit: not recorded, and staff are told. */
+  depositNotRecorded?: boolean;
 };
+
+/** Where a pickup's refusal goes (lib/pickup-refusal.ts). */
+type Kept = (refusal: RefusalAnswer) => ReturnType<typeof pickupRefused>;
 
 type Dialog =
   | { kind: "pick_up"; rentalId: string | null }
@@ -150,10 +152,11 @@ export function OrderPageClient({
     call: () => Promise<ActionResult>,
     after?: () => void,
     action?: RefusalContext["action"],
-    /** True: the dialog shows this refusal itself, and stays open. */
-    kept?: (refusal: RefusalAnswer) => boolean,
-  ) => {
-    if (!gate.take()) return;
+    /** Does the dialog show this refusal itself, and stay open? */
+    kept?: Kept,
+  ): boolean => {
+    // False: another call is on its way, and nothing was sent.
+    if (!gate.take()) return false;
     setFailed(null);
     start(async () => {
       const answer = await answered(call, NO_ANSWER);
@@ -161,12 +164,16 @@ export function OrderPageClient({
       if (answer.ok) {
         setDialog(null);
         after?.();
-      } else if (!kept?.(answer.refusal)) {
-        setFailed({ ...answer, action });
-        setDialog(null);
+      } else {
+        const { stays = false, depositNotRecorded } = kept?.(answer.refusal) ?? {};
+        if (!stays) {
+          setFailed({ ...answer, action, depositNotRecorded });
+          setDialog(null);
+        }
       }
       router.refresh();
     });
+    return true;
   };
 
 
@@ -176,6 +183,7 @@ export function OrderPageClient({
         order={order}
         now={now}
         timeStepMinutes={timeStep}
+        pending={pending}
         otherOrders={others}
         orderHref={(id) => `/${slug}/orders/${id}`}
         banner={
@@ -190,6 +198,7 @@ export function OrderPageClient({
                   action={failed.action}
                   online={isOnlineChannel(order.channel)}
                 />
+                {failed.depositNotRecorded && <DepositNotRecorded />}
               </div>
             )}
             {ranOut && (
@@ -226,7 +235,7 @@ export function OrderPageClient({
           onMainAction: (main) => {
             switch (main.action) {
               case "confirm":
-                return send(() => confirmOrder(base));
+                return void send(() => confirmOrder(base));
               case "reserve":
                 // Issue 119: priced again and shown first, even unchanged.
                 return setChange({ kind: "reserve", rentalId: null });
@@ -407,6 +416,10 @@ export function OrderPageClient({
           setFailed(null);
           router.refresh();
         }}
+        onRefusedClosed={(refused) => {
+          setFailed({ ok: false, ...refused });
+          router.refresh();
+        }}
         slug={slug}
         order={order}
         read={read}
@@ -431,7 +444,7 @@ type PickUpDialogProps = {
     rentalIds: string[] | null,
     deposit: Money | null,
     checks: SentCheck[] | null,
-    kept: (refusal: RefusalAnswer) => boolean,
+    kept: Kept,
   ) => void;
 };
 
@@ -455,6 +468,15 @@ function PickUpBody({
 }: PickUpDialogProps & { rentalId: string | null }) {
   const checks = useHandoverChecks(() => loadChecks(rentalId));
   const [again, setAgain] = useState<RefusalAnswer | null>(null);
+  // Closed while it was sending: the refusal shows on the page instead.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  const [depositLost, setDepositLost] = useState(false);
   return (
     <>
       <PickUpForm
@@ -465,10 +487,17 @@ function PickUpBody({
         onConfirm={(rentalIds, deposit, sent) => {
           setAgain(null);
           onConfirm(rentalIds, deposit, sent, (refusal) => {
-            if (!staysOpen(refusal.reason)) return false;
-            checks.refused(refusal);
-            if (refusal.reason === "try_again") setAgain(refusal);
-            return true;
+            const shown = pickupRefused(refusal.reason, {
+              open: open.current,
+              depositTicked: deposit !== null,
+              depositLost,
+            });
+            if (shown.stays) {
+              checks.refused(refusal);
+              setDepositLost(shown.depositNotRecorded);
+              if (!asksAboutReadings(refusal.reason)) setAgain(refusal);
+            }
+            return shown;
           });
         }}
       />
@@ -480,7 +509,21 @@ function PickUpBody({
           timeZone={order.timeZone}
         />
       )}
+      {depositLost && <DepositNotRecorded />}
     </>
+  );
+}
+
+function DepositNotRecorded() {
+  const t = useTranslations("OrderActions.pickUp");
+  return (
+    <p
+      role="alert"
+      data-testid="deposit-not-recorded"
+      className="mt-2 rounded-lg border border-highlight-border bg-highlight px-3 py-2.5 text-sm font-medium text-highlight-foreground"
+    >
+      {t("depositNotRecorded")}
+    </p>
   );
 }
 

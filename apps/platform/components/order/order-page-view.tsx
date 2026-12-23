@@ -68,7 +68,8 @@ export type OrderPageHandlers = {
   onCancel?: (
     target: { rentalId: string | null },
     choice: CancelChoice | null,
-  ) => void;
+    /** False: not sent (another call is on its way); the dialog stays. */
+  ) => boolean;
   onTakePayment?: () => void;
   onRefund?: () => void;
   onTakeDeposit?: (rentalId: string) => void;
@@ -93,6 +94,7 @@ export function OrderPageView({
   orderHref,
   paidByRental,
   handlers = {},
+  pending = false,
   banner,
   asideEnd,
   rentalBelow,
@@ -108,6 +110,8 @@ export function OrderPageView({
   /** What has been paid toward each rental, for "stays as credit" when one is canceled. */
   paidByRental?: Record<string, number>;
   handlers?: OrderPageHandlers;
+  /** A call is on its way: the cancel dialog's button waits. */
+  pending?: boolean;
   /** Under the header: a refusal, the hold running out. */
   banner?: ReactNode;
   /** The sidebar's last sections (History). */
@@ -249,8 +253,9 @@ export function OrderPageView({
             : order.payments.paid
         }
         releasesHold={heldHere}
+        pending={pending}
         onConfirm={(choice) => {
-          if (cancelFor) handlers.onCancel?.(cancelFor, choice);
+          if (cancelFor && handlers.onCancel?.(cancelFor, choice) === false) return;
           setCancelFor(null);
         }}
       />

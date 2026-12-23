@@ -276,7 +276,11 @@ function typedRecord(state: ChecksState, rentalId: string): CheckRecord {
 
 /**
  * Nine stops, Empty to Full. Until it is touched it says so and its handle is
- * faint; a tap on Empty (where the handle rests) counts as a touch too.
+ * faint; a tap on Empty (where the handle rests) counts as a touch too. Only
+ * the slider itself is touched: the word beside it is its name, not a label
+ * (a tap on a label clicks its control). A finger that starts on it and
+ * scrolls the page sets a level as it lands; when the browser takes the
+ * gesture over (pointercancel) the level from before is put back.
  */
 function FuelSlider({
   value,
@@ -288,13 +292,19 @@ function FuelSlider({
   const t = useTranslations("HandoverChecks");
   const words = useHandoverWords();
   const id = useId();
+  const slider = useRef<HTMLInputElement>(null);
+  const before = useRef(value);
+  const scrolling = useRef(false);
+  const set = (next: number) => {
+    if (!scrolling.current) onChange(next);
+  };
   const level = value === null ? t("notTouched") : words.fuel(value);
   return (
     <div>
       <div className="flex min-h-11 items-center justify-between gap-3">
-        <label htmlFor={id} className="font-medium">
+        <span id={id} className="font-medium">
           {t("fuel")}
-        </label>
+        </span>
         <span className="flex items-center gap-2">
           <span
             data-testid="fuel-level"
@@ -308,7 +318,11 @@ function FuelSlider({
               variant="outline"
               className="h-11 sm:h-8"
               data-testid="fuel-clear"
-              onClick={() => onChange(null)}
+              onClick={() => {
+                onChange(null);
+                // This button goes: the focus stays with the fuel.
+                slider.current?.focus();
+              }}
             >
               {t("clear")}
             </Button>
@@ -316,7 +330,8 @@ function FuelSlider({
         </span>
       </div>
       <input
-        id={id}
+        ref={slider}
+        aria-labelledby={id}
         data-testid="fuel"
         type="range"
         min={0}
@@ -324,11 +339,22 @@ function FuelSlider({
         step={1}
         value={value ?? 0}
         aria-valuetext={level}
-        className={cn("h-11 w-full accent-primary", value === null && "opacity-40 grayscale")}
-        onChange={(e) => onChange(Number(e.target.value))}
-        onClick={(e) => onChange(Number(e.currentTarget.value))}
+        className={cn("h-11 w-full touch-pan-y accent-primary", value === null && "opacity-40 grayscale")}
+        onPointerDown={() => {
+          before.current = value;
+          scrolling.current = false;
+        }}
+        onPointerCancel={() => {
+          scrolling.current = true;
+          onChange(before.current);
+        }}
+        onTouchEnd={() => (scrolling.current = false)}
+        onTouchCancel={() => (scrolling.current = false)}
+        onChange={(e) => set(Number(e.target.value))}
+        onClick={(e) => set(Number(e.currentTarget.value))}
         onKeyDown={(e) => {
-          if (value === null && ["Home", "ArrowLeft", "ArrowDown"].includes(e.key)) onChange(0);
+          if (value === null && ["Home", "ArrowLeft", "ArrowDown", "PageDown"].includes(e.key))
+            onChange(0);
         }}
       />
       <div aria-hidden className="flex justify-between text-xs text-muted-foreground">

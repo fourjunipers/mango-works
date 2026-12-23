@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, useTransition } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import type { LeftoverChoice } from "@mango/core/rental-period";
 import {
@@ -130,6 +130,8 @@ export type ChangeDialogsProps = {
   onClose: () => void;
   /** After a change the database took: the page reads the order again. */
   onDone: () => void;
+  /** A refusal, or no answer, that came after its dialog was closed. */
+  onRefusedClosed?: (refused: Refusal & Pick<RefusalContext, "action">) => void;
   slug: string;
   order: OrderView;
   read: OrderViewRead;
@@ -137,7 +139,7 @@ export type ChangeDialogsProps = {
   now: Date;
 };
 
-type Refusal = { refusal: RefusalAnswer; overlap?: Overlap | null };
+export type Refusal = { refusal: RefusalAnswer; overlap?: Overlap | null };
 
 type Inner = ChangeDialogsProps & {
   rental: RentalView | null;
@@ -181,7 +183,15 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
     setShown(key);
     setRefusal(null);
   }
+  // The dialog open now, for an answer that comes after its own was closed.
+  const openNow = useRef(props.open);
+  useEffect(() => {
+    openNow.current = props.open;
+  });
   if (!props.open || kind === "cancel_rental" || !kind) return null;
+  const sentFrom = props.open;
+  const action: RefusalContext["action"] =
+    kind === "coupon" ? "swap_coupon" : kind === "change_dates" ? "change_dates" : undefined;
 
   const submit: Inner["submit"] = (run, after) => {
     if (!gate.take()) return;
@@ -192,7 +202,11 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
       if (result.ok) {
         after?.(result as Record<string, unknown>);
         props.onDone();
-      } else setRefusal({ refusal: result.refusal, overlap: result.overlap });
+      } else {
+        const refused = { refusal: result.refusal, overlap: result.overlap };
+        if (openNow.current === sentFrom || !props.onRefusedClosed) setRefusal(refused);
+        else props.onRefusedClosed({ ...refused, action });
+      }
     });
   };
   const inner: Inner = { ...props, rental, f, refusal, setRefusal, submit, busy };
@@ -234,9 +248,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
             overlap={refusal.overlap}
             currency={props.order.currency}
             timeZone={props.order.timeZone}
-            action={
-              kind === "coupon" ? "swap_coupon" : kind === "change_dates" ? "change_dates" : undefined
-            }
+            action={action}
             online={isOnlineChannel(props.order.channel)}
             status={props.order.status}
           />
