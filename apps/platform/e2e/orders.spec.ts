@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
+import { typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import {
@@ -139,11 +140,13 @@ test("Phase 3 accept: full new → returned lifecycle in Playwright: new → res
   // A deposit asked at pickup is kept apart; this test takes none.
   const deposit = sheet.getByRole("checkbox", { name: /Take the deposit now/ });
   if (await deposit.isVisible()) await deposit.uncheck();
+  await typeReadings(sheet);
   await sheet.getByRole("button", { name: "Pick up" }).click();
   await expect(status(page)).toHaveText("Picked up");
 
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("late-preview")).toContainText(/On time/);
+  await typeReadings(page.getByRole("dialog"));
   await page.getByTestId("return-confirm").click();
   await expect(status(page)).toHaveText("Returned");
 
@@ -505,6 +508,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
       .getByRole("dialog")
       .getByRole("checkbox", { name: /Take the deposit now/ });
     if (await deposit.isVisible()) await deposit.uncheck();
+    await typeReadings(page.getByRole("dialog"));
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Pick up" })
@@ -571,6 +575,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     await sheet.getByLabel("Returned at: Time").selectOption(earlier.time);
     const reason = sheet.getByLabel("Why it is dated before now");
     await expect(reason).toBeVisible();
+    await typeReadings(sheet);
     await expect(sheet.getByTestId("return-confirm")).toBeDisabled();
     await reason.fill("Came back an hour ago, entered late");
     await sheet.getByTestId("return-confirm").click();
@@ -621,6 +626,7 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
       .getByRole("dialog")
       .getByRole("checkbox", { name: /Take the deposit now/ });
     if (await deposit.isVisible()) await deposit.uncheck();
+    await typeReadings(page.getByRole("dialog"));
     await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
     await expect(status(page)).toHaveText("Picked up");
 
@@ -629,6 +635,7 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
     const sheet = page.getByTestId("change-return");
     await expect(sheet.getByTestId("return-now")).toBeVisible();
     await expect(sheet.getByTestId("late-preview")).toContainText(/Late: the grace ran out/);
+    await typeReadings(sheet);
     await sheet.getByTestId("return-confirm").click();
     // Returned, or a refusal: if refused, the failure says it in words.
     await expect(
@@ -684,6 +691,7 @@ test("a late return with nothing more to pay is taken late, no charge, by staff 
       .getByRole("dialog")
       .getByRole("checkbox", { name: /Take the deposit now/ });
     if (await deposit.isVisible()) await deposit.uncheck();
+    await typeReadings(page.getByRole("dialog"));
     await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
     await expect(status(page)).toHaveText("Picked up");
 
@@ -694,6 +702,7 @@ test("a late return with nothing more to pay is taken late, no charge, by staff 
       "Late, but nothing more to pay: the time is already paid for.",
     );
     await expect(sheet.getByRole("checkbox", { name: /Waive/ })).toHaveCount(0);
+    await typeReadings(sheet);
     await sheet.getByTestId("return-confirm").click();
     await expect(
       status(page).filter({ hasText: "Returned" }).or(page.getByTestId("refusal")),
@@ -735,9 +744,11 @@ test("Change late charge: a returned late rental's late charge is halved, the re
     .getByRole("dialog")
     .getByRole("checkbox", { name: /Take the deposit now/ });
   if (await deposit.isVisible()) await deposit.uncheck();
+  await typeReadings(page.getByRole("dialog"));
   await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
   await expect(status(page)).toHaveText("Picked up");
   await page.getByTestId("main-action").click();
+  await typeReadings(page.getByTestId("change-return"));
   await page.getByTestId("change-return").getByTestId("return-confirm").click();
   await expect(status(page)).toHaveText("Returned");
 

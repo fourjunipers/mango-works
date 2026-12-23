@@ -35,6 +35,8 @@ export type CancelFormProps = {
   paidStaysAsCredit: number;
   /** Whether a card hold is released by the cancel. */
   releasesHold: boolean;
+  /** Another call of the page is on its way: Confirm waits for it. */
+  pending?: boolean;
   /** Cancel order's answers; null for Cancel rental, which asks nothing. */
   onConfirm: (choice: CancelChoice | null) => void;
   onBack: () => void;
@@ -75,7 +77,7 @@ export function CancelForm(p: CancelFormProps) {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!ready) return;
+        if (!ready || p.pending) return;
         if (!asks) return p.onConfirm(null);
         if (reason !== null && by !== null) p.onConfirm({ by, reason });
       }}
@@ -176,7 +178,7 @@ export function CancelForm(p: CancelFormProps) {
           type="submit"
           variant="destructive"
           className="h-11 sm:h-9"
-          disabled={!ready}
+          disabled={!ready || p.pending}
         >
           {t(p.target.kind === "order" ? "confirmOrder" : "confirmRental")}
         </Button>

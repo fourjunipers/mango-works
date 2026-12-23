@@ -11,6 +11,7 @@ import th from "../../messages/th.json";
 import type { Renewal } from "@/lib/renewals";
 import { FIXTURE_NOW, reservedOrder } from "@/lib/order-view-fixtures";
 import type { OrderView } from "@/lib/order-view";
+import { handoverChecks, startChecks, type ChecksAction } from "@/lib/handover-checks";
 import { PickUpForm } from "./pickup-form";
 
 // reservedOrder's Honda Click is booked 28 Nov → 5 Dec 2026 (Bangkok); the
@@ -35,6 +36,36 @@ const renewal = (id: string, more: Partial<Renewal>): Renewal => ({
   ...more,
 });
 
+/** The vehicle's reading is typed (check-out PR 2; handover-checks.test.tsx). */
+const checks = {
+  state: (
+    [
+      {
+        type: "loaded",
+        setup: {
+          unit: "km",
+          vehicles: order.rentals.map((r) => ({
+            rentalId: r.id,
+            unitId: "u1",
+            name: r.productName,
+            plate: r.plate,
+            currentKm: 12_000,
+            lastReadingAt: null,
+            out: null,
+          })),
+        },
+      },
+      ...order.rentals.map((r) => ({
+        type: "edit" as const,
+        rentalId: r.id,
+        patch: { odometer: "12100" },
+      })),
+    ] satisfies ChecksAction[]
+  ).reduce(handoverChecks, startChecks),
+  dispatch: vi.fn(),
+  reload: vi.fn(),
+};
+
 function render(renewals: Renewal[], locale: "en" | "th" = "en") {
   return renderToStaticMarkup(
     <NextIntlClientProvider
@@ -51,6 +82,7 @@ function render(renewals: Renewal[], locale: "en" | "th" = "en") {
         renewals={renewals}
         now={FIXTURE_NOW}
         pending={false}
+        checks={checks}
         onClose={vi.fn()}
         onConfirm={vi.fn()}
       />
@@ -106,6 +138,7 @@ describe("PickUpForm › Before handing over", () => {
           renewals={[renewal("a", { expires_at: "2026-11-23" })]}
           now={FIXTURE_NOW}
           pending={false}
+          checks={checks}
           onClose={vi.fn()}
           onConfirm={vi.fn()}
         />

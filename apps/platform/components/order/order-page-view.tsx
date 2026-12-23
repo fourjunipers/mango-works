@@ -8,6 +8,7 @@ import type {
   MainAction,
   MoreActionKey,
   OrderView,
+  RentalView,
   OtherOrderView,
   RentalActionKey,
 } from "@/lib/order-view";
@@ -67,7 +68,8 @@ export type OrderPageHandlers = {
   onCancel?: (
     target: { rentalId: string | null },
     choice: CancelChoice | null,
-  ) => void;
+    /** False: not sent (another call is on its way); the dialog stays. */
+  ) => boolean;
   onTakePayment?: () => void;
   onRefund?: () => void;
   onTakeDeposit?: (rentalId: string) => void;
@@ -93,8 +95,10 @@ export function OrderPageView({
   customerProfile,
   paidByRental,
   handlers = {},
+  pending = false,
   banner,
   asideEnd,
+  rentalBelow,
 }: {
   order: OrderView;
   /** The shop's clock, for the Moto Mangos no-show rule. */
@@ -109,10 +113,14 @@ export function OrderPageView({
   /** What has been paid toward each rental, for "stays as credit" when one is canceled. */
   paidByRental?: Record<string, number>;
   handlers?: OrderPageHandlers;
+  /** A call is on its way: the cancel dialog's button waits. */
+  pending?: boolean;
   /** Under the header: a refusal, the hold running out. */
   banner?: ReactNode;
   /** The sidebar's last sections (History). */
   asideEnd?: ReactNode;
+  /** Under each rental's lines: the Check-out / Check-in block. */
+  rentalBelow?: (rental: RentalView) => ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const [cancelFor, setCancelFor] = useState<{
@@ -156,6 +164,7 @@ export function OrderPageView({
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines
             order={order}
+            rentalBelow={rentalBelow}
             dateEdit={
               dateEdit
                 ? { ...dateEdit, stepMinutes: timeStepMinutes }
@@ -247,8 +256,9 @@ export function OrderPageView({
             : order.payments.paid
         }
         releasesHold={heldHere}
+        pending={pending}
         onConfirm={(choice) => {
-          if (cancelFor) handlers.onCancel?.(cancelFor, choice);
+          if (cancelFor && handlers.onCancel?.(cancelFor, choice) === false) return;
           setCancelFor(null);
         }}
       />
