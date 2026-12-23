@@ -77,12 +77,24 @@ export const CASH_ARTICLES = [
   "cash/past-closes.md",
 ];
 
+/**
+ * The fleet care screens (fleet care 6), in English and Thai. The Thai texts
+ * wait for review.
+ */
+export const FLEET_CARE_ARTICLES = [
+  "shop-settings/set-up-fleet-care.md",
+  "products/set-a-service-schedule.md",
+  "fleet/see-what-service-is-due.md",
+  "fleet/record-tax-and-insurance.md",
+];
+
 /** Every article this file checks. */
 const ALL_ARTICLES = [
   ...STAGE_12_ARTICLES,
   ...ORDER_SCREEN_ARTICLES,
   ...CUSTOMER_ARTICLES,
   ...CASH_ARTICLES,
+  ...FLEET_CARE_ARTICLES,
 ];
 
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */

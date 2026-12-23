@@ -4,7 +4,7 @@ summary: What the Maintenance tab shows, who has it, and how to see the vehicles
 roles: [owner, manager, staff, mechanic]
 keywords: [maintenance, mechanic, repair, workshop, in maintenance, off road, due list, service reminders, ซ่อมบำรุง, ช่าง, ซ่อม, รถที่กำลังซ่อม, อู่]
 screens: [/[tenant]/maintenance]
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 # Use the Maintenance tab
@@ -14,7 +14,7 @@ The **Maintenance** tab is where mechanics and staff find a vehicle to work on. 
 - **Find a vehicle**: search by plate, frame or engine number, or scan the vehicle's QR sticker. With nothing typed, it lists the vehicles that are in **Maintenance** status now.
 - **Due and overdue across the fleet**: not built yet. It says "Service and renewal alerts come in a later update." Tax and insurance renewals already show on the **Dashboard**: see [What each dashboard section means](../dashboard/dashboard-sections.md).
 
-The Maintenance tab doesn't keep a log of repair jobs, parts or costs. The work itself is done on the vehicle's page: its status, downtime and odometer. See [Take a vehicle in for repair and bring it back](repair-a-vehicle.md).
+The Maintenance tab doesn't keep a log of repair jobs, parts or costs. The work itself is done on the vehicle's page: its status, downtime and odometer. The page's **Service** section shows what that one vehicle needs: see [See what service a vehicle needs](../fleet/see-what-service-is-due.md). See [Take a vehicle in for repair and bring it back](repair-a-vehicle.md).
 
 ## Who can do this
 

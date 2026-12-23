@@ -61,6 +61,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 - [Change your shop's name, country, currency and formats](en/shop-settings/shop-details.md)
 - [Set tax and insurance reminders](en/shop-settings/tax-and-insurance-reminders.md)
+- [Set the service tasks and when a warning starts (Settings › Fleet care)](en/shop-settings/set-up-fleet-care.md)
 - [Set up how orders run (Settings › Orders)](en/shop-settings/order-settings.md): time step, overdue alerts, archive after days, staff permissions
 
 ### Fleet (`en/fleet`)
@@ -73,7 +74,8 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Take a vehicle off the road (maintenance or retire)](en/fleet/change-status.md)
 - [Mark a vehicle as sold](en/fleet/mark-as-sold.md)
 - [Block a vehicle for dates (downtime)](en/fleet/block-with-downtime.md)
-- [Record road tax, insurance or an inspection](en/fleet/record-tax-and-insurance.md)
+- [Record road tax, insurance or an inspection](en/fleet/record-tax-and-insurance.md): add or renew, correct a mistake
+- [See what service a vehicle needs](en/fleet/see-what-service-is-due.md): "Last done", a vehicle's own schedule
 - [Print QR stickers for your vehicles](en/fleet/print-qr-stickers.md)
 - [Scan a vehicle's QR sticker](en/fleet/scan-a-qr-sticker.md)
 - [Delete a vehicle](en/fleet/delete-a-vehicle.md)
@@ -112,6 +114,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Use a shared price list on a product](en/products/use-a-price-list.md)
 - [Set a flat fee, fixed price or free](en/products/flat-fixed-or-free-price.md)
 - [Set a deposit on a vehicle](en/products/vehicle-deposit.md)
+- [Set a product's service schedule](en/products/set-a-service-schedule.md): when counting starts and starts again
 - [Choose the tax on a product](en/products/product-tax.md)
 - [Offer extras with a vehicle](en/products/offer-extras-with-a-vehicle.md)
 - [Check a price](en/products/check-a-price.md)
@@ -202,6 +205,10 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ปิดยอดวันนี้](th/cash/close-the-day.md)
 - [เปิดยอดวันนี้ใหม่](th/cash/reopen-todays-close.md)
 - [ดูการปิดยอดที่ผ่านมา](th/cash/past-closes.md)
+- [ตั้งรายการเช็กระยะและเวลาที่เริ่มเตือน](th/shop-settings/set-up-fleet-care.md)
+- [ตั้งรอบเช็กระยะของสินค้า](th/products/set-a-service-schedule.md)
+- [ดูว่ารถต้องเช็กระยะอะไร](th/fleet/see-what-service-is-due.md)
+- [บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ](th/fleet/record-tax-and-insurance.md)
 
 ### Not covered yet
 
