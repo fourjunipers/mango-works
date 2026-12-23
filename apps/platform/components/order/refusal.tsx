@@ -64,7 +64,9 @@ export function RefusalMessage({
           })
       : words.key === "unknown"
         ? t("unknown", words.values)
-        : t(refusalMessageKey(words.key, { action, online, status }), words.values);
+        : words.key === "look_at_readings"
+          ? t("look_at_readings")
+          : t(refusalMessageKey(words.key, { action, online, status }), words.values);
   return (
     <p
       ref={box}

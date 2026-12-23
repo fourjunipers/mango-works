@@ -8,6 +8,7 @@
  * do (record_renewal).
  */
 import { expect as baseExpect, test } from "@playwright/test";
+import { typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import {
@@ -78,6 +79,7 @@ test("a pickup with expired insurance shows the warning and still confirms", asy
   // A warning, not a block.
   const deposit = dialog.getByRole("checkbox", { name: /Take the deposit now/ });
   if (await deposit.isVisible()) await deposit.uncheck();
+  await typeReadings(dialog);
   const confirm = dialog.getByRole("button", { name: "Pick up" });
   await expect(confirm).toBeEnabled();
   await confirm.click();

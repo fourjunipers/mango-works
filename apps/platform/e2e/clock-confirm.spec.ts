@@ -12,6 +12,7 @@
  * these are skipped against a deploy preview.
  */
 import { expect as baseExpect, test } from "@playwright/test";
+import { typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import { releaseMade, service, signInAs, status, BSR } from "./orders";
@@ -47,6 +48,7 @@ test("R-B: Return now is recorded at the time its preview priced at, not when Co
   const sheet = await rentalAction(page, "Return");
   await expect(sheet.getByTestId("late-preview")).toContainText(/On time/);
   const P = await pricedAtOf(sheet.getByTestId("late-preview"));
+  await typeReadings(sheet);
   await page.waitForTimeout(WAIT_MS);
   const pressed = Date.now();
   await sheet.getByTestId("return-confirm").click();
