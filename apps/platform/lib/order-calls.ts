@@ -48,6 +48,8 @@ export type OrderFunction =
   | "cancel_rental"
   | "restore_order"
   | "swap_order_coupon"
+  | "add_staff_charge"
+  | "add_unit_charge"
   | "extend_rental"
   | "swap_rental_unit"
   | "return_early"

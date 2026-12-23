@@ -39,3 +39,8 @@ tables (the earlier checks passed a table with SELECT only), that schema `better
 `account`, `session`, `user` and `verification`, that no `pg_default_acl` entry is made by or names the
 role, and that the role's attributes are `bootstrap.sql`'s (login, noinherit; no superuser, createrole,
 createdb, replication or bypassrls). It then restates the fourth file's whole check.
+
+Sixth file: extra charges typed by staff, `20270101002960_platform_staff_charge_grants.sql`:
+`platform.add_staff_charge()` and `platform.add_unit_charge()` take an amount from the caller, so they
+leave `authenticated` and go to `platform_server`, as the 14 of the first file did. Its end check
+restates the first file's for all 16, and that nobody else holds the two.

@@ -1473,6 +1473,56 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"staff_charges": {
+                  Row: {
+                    "charge_id": string,"created_at": string,"created_by": string,"idempotency_key": string,"note": string | null,"order_id": string,"reason": string,"rental_id": string,"tenant_id": string,"unit_id": string,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "charge_id": string,"created_at": string,"created_by": string,"idempotency_key": string,"note"?: string | null,"order_id": string,"reason": string,"rental_id": string,"tenant_id": string,"unit_id": string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "charge_id"?: string,"created_at"?: string,"created_by"?: string,"idempotency_key"?: string,"note"?: string | null,"order_id"?: string,"reason"?: string,"rental_id"?: string,"tenant_id"?: string,"unit_id"?: string,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "staff_charges_charge_fkey"
+      columns: ["tenant_id","order_id","charge_id"]
+isOneToOne: false
+      referencedRelation: "order_charges"
+      referencedColumns: ["tenant_id","order_id","id"]
+    },{
+      foreignKeyName: "staff_charges_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_charges_rental_fkey"
+      columns: ["tenant_id","order_id","rental_id"]
+isOneToOne: false
+      referencedRelation: "rentals"
+      referencedColumns: ["tenant_id","order_id","id"]
+    },{
+      foreignKeyName: "staff_charges_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_charges_unit_fkey"
+      columns: ["tenant_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "staff_charges_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"stock_movements": {
                   Row: {
                     "created_at": string,"created_by": string | null,"id": string,"kind": string,"location_id": string,"note": string | null,"order_line_id": string | null,"product_id": string,"product_type": string,"quantity": number,"tenant_id": string
@@ -1778,8 +1828,14 @@ isOneToOne: false
             "accept_team_invitation":
 { Args: { "p_invitation_id": string,"p_token": string,"p_user_id": string }; Returns: Json
                            },
+"add_staff_charge":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "add_to_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"add_unit_charge":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "archive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
@@ -2151,6 +2207,9 @@ isOneToOne: false
                            },
 "void_job":
 { Args: { "p_job_id": string,"p_reason": string,"p_tenant_id": string }; Returns: Json
+                           },
+"void_staff_charge":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "withdraw_team_invitation":
 { Args: { "p_invitation_id": string }; Returns: Json

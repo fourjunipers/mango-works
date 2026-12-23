@@ -309,7 +309,7 @@ Each waiting function has `lock_timeout = '6s'`; its caller answers `try_again` 
 | Maintenance cost | Yes: for each `done` job, what was typed, or its copied standard costs when nothing was typed (§2.3); left out when tracking is off | |
 | Days owned, days rented, days idle | Yes, from purchase date and the unit's ended and running `out` reservations | |
 | Cost per km, revenue per day owned | Yes | |
-| Rental revenue | **As billed:** the vehicle's own period lines on non-void charges of non-canceled rentals, late-return and extension lines included, net of the line's discount; extras and items for sale are not a vehicle's revenue | **As paid** (the spec's "by payment date"), card fees and card refunds: Phase 7 |
+| Rental revenue | **As billed:** the vehicle's own period lines on non-void charges of non-canceled rentals, late-return and extension lines included, net of the line's discount; extras and items for sale are not a vehicle's revenue. **Extra charges typed by staff** (`20270101002950`): a damage charge counts for the vehicle it names (`staff_charges.unit_id`, not the rental's vehicle now), while its `order_charges` row is open (Mark, 23 Dec 2026) | **As paid** (the spec's "by payment date"), card fees and card refunds: Phase 7 |
 | Fleet-wide profit report, utilisation, export | | Phase 10 |
 
 The page labels revenue "billed" until Phase 7. A swap splits a rental's lines by period, and each line belongs to the vehicle whose reservation was live in that period.
