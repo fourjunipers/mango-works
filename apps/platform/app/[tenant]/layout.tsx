@@ -11,6 +11,7 @@ import { canSeeCustomers } from "@/lib/customers";
 import { ownLabel } from "@/lib/own-label";
 import { parseTabBar, tabBarCookie } from "@/lib/preferences";
 import { tabsFor } from "@/lib/roles";
+import { canReport } from "@/lib/report-permissions";
 import { menuAreasFor } from "@/lib/settings-access";
 import { requireMembership } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -28,9 +29,13 @@ export default async function TenantLayout({
   params,
 }: LayoutProps<"/[tenant]">) {
   const { tenant: slug } = await params;
-  const [{ user, membership, memberships }, cookieStore, t] = await Promise.all(
-    [requireMembership(slug), cookies(), getTranslations("Nav")],
-  );
+  const [{ user, membership, memberships }, cookieStore, t, tReports] =
+    await Promise.all([
+      requireMembership(slug),
+      cookies(),
+      getTranslations("Nav"),
+      getTranslations("Reports"),
+    ]);
   const { tenant, role } = membership;
   const own = await ownLabel(user, tenant.id);
   const tabBar = parseTabBar(cookieStore.get(tabBarCookie)?.value);
@@ -64,6 +69,11 @@ export default async function TenantLayout({
   // The daily close (lib/cash-permissions.ts): a card on the Dashboard too.
   const cash: NavItem | null = canCash(role, "read")
     ? { key: "cash", href: `${base}/cash`, label: t("cash") }
+    : null;
+
+  // Reports (lib/report-permissions.ts): on Me on a phone.
+  const reports: NavItem | null = canReport(role)
+    ? { key: "reports", href: `${base}/reports`, label: tReports("menu") }
     : null;
 
   const tabBarNav = (
@@ -112,6 +122,7 @@ export default async function TenantLayout({
               <SidebarLink item={calendar} />
               {customers && <SidebarLink item={customers} />}
               {cash && <SidebarLink item={cash} />}
+              {reports && <SidebarLink item={reports} />}
             </div>
             {areas.length > 0 && (
               <div className="flex flex-col gap-1">

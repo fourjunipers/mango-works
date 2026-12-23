@@ -85,3 +85,14 @@ export function reportHref(
   const text = s.toString();
   return `/${slug}/reports/${report}${text ? `?${text}` : ""}`;
 }
+
+/** Money owed's pages: how many there are, and the ones beside this one. */
+export function owedPages(page: number, size: number, total: number) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  return {
+    pages,
+    beyond: page > pages,
+    before: page > 1 && page <= pages ? page - 1 : null,
+    after: page < pages ? page + 1 : null,
+  };
+}

@@ -1,3 +1,5 @@
+import { dateInZone } from "./shop-time";
+
 /**
  * The periods of the reports, and what each is compared with (sales plan,
  * section 3). The database is given all four dates and works out none of
@@ -34,6 +36,12 @@ const text = (year: number, month: number, day: number) =>
 const parts = (day: string) => day.split("-").map(Number);
 /** Midnight UTC of a date: only ever turned back into a date. */
 const stamp = (day: string) => Date.parse(`${day}T00:00:00Z`);
+
+/** The calendar date at an instant, on the wall of a place. */
+export function dayAt(instant: Date, timeZone: string): string {
+  const { year, month, day } = dateInZone(instant, timeZone);
+  return text(year, month, day);
+}
 
 /** A calendar date there is, in a year a shop can have. */
 export function isDay(value: unknown): value is string {
@@ -136,5 +144,19 @@ export function resolvePeriod(
         : unfinished === "ahead"
           ? "wholeDays"
           : null),
+  };
+}
+
+/** The days of a month ("2026-12") that lie in the period. */
+export function monthWithin(
+  month: string,
+  period: Pick<SalesPeriod, "from" | "to">,
+): { from: string; to: string } {
+  const [year, number] = parts(month);
+  const first = text(year, number, 1);
+  const last = dayIn(year, number, 31);
+  return {
+    from: first < period.from ? period.from : first,
+    to: last > period.to ? period.to : last,
   };
 }
