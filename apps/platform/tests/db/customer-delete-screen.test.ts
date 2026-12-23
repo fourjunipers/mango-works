@@ -11,12 +11,13 @@ import { moneyKey, type DeleteCustomer } from "@/lib/customer-delete";
 import { readDeleteCustomer, sendDelete, wasDeleted } from "@/lib/customer-delete-data";
 import { cardHold, details, giveBackDeposit, historyOf, numberOf, pickedUp, returned, takeDeposit } from "./customer-delete";
 import { baht, holdRow, mergeInto, person, rowOf, THAILAND } from "./customer-merge";
-import { createTenant, type Db, deleteTenant, serviceClient, sqlValue, type TestTenant } from "./helpers";
+import { createTenant, createUser, type Db, deleteTenant, deleteUser, serviceClient, sqlValue, type TestTenant, type TestUser } from "./helpers";
 import { serverPays } from "./ledger";
 import { minutes, order, vehicle } from "./order-status";
 
 let a: TestTenant;
 let b: TestTenant;
+let both: TestUser | undefined;
 beforeAll(async () => {
   a = await createTenant("delete-screen-a", THAILAND);
   b = await createTenant("delete-screen-b");
@@ -24,6 +25,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await deleteTenant(a);
   await deleteTenant(b);
+  await deleteUser(both);
 }, 120_000);
 
 type Client = Parameters<typeof readDeleteCustomer>[0];
@@ -59,6 +61,23 @@ describe("the page's read", () => {
     const theirs = await person(b);
     expect(await read(a, theirs)).toEqual({ ok: false, reason: "not_found" });
     expect(await readDeleteCustomer(as(a.members.owner.db), b.id, theirs)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("the owner of two shops: a customer of the one is not found at the other's address, not deleted from there, and not said to be", async () => {
+    both = await createUser("delete-both");
+    const { error } = await serviceClient()
+      .from("memberships")
+      .insert([a, b].map((shop) => ({ tenant_id: shop.id, user_id: both!.id, role: "owner" as const })))
+      .select("id");
+    expect(error).toBeNull();
+    const theirs = await person(b);
+    expect(await read(a, theirs, both.db)).toEqual({ ok: false, reason: "not_found" });
+    const page = await read(b, theirs, both.db);
+    if (!page.ok) throw new Error(page.reason);
+    expect(await send(a, page.customer, null, both.db)).toEqual({ ok: false, reason: "not_found" });
+    expect(await send(b, page.customer, null, both.db)).toEqual({ ok: true });
+    expect(await wasDeleted(as(both.db), a.id, theirs)).toBe(false);
+    expect(await wasDeleted(as(both.db), b.id, theirs)).toBe(true);
   });
 });
 
