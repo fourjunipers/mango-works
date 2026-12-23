@@ -133,7 +133,10 @@ test("adding a customer shows a possible duplicate, and \"Add as a new customer\
   // Enter does not save past the choices: it goes to them.
   await page.keyboard.press("Enter");
   await expect(hint).toBeFocused();
-  await hint.getByRole("button", { name: "Add as a new customer" }).press("Enter");
+  const asNew = hint.getByRole("button", { name: "Add as a new customer" });
+  // The choices take no press for the first half second.
+  await expect(asNew).toBeEnabled();
+  await asNew.press("Enter");
   await expect(
     page.getByRole("heading", { level: 1, name: `Second ${first.digits} Demo` }),
   ).toBeVisible();
@@ -319,6 +322,8 @@ test("New order's quick add shows a possible duplicate: one tap uses them, warni
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(use).toBeFocused();
+  // The choices take no press for the first half second.
+  await expect(use).toBeEnabled();
   await page.keyboard.press("Enter");
   await expect(picked).toHaveText(who.name);
   await expect(page.getByTestId("do-not-rent")).toContainText(why);
