@@ -693,6 +693,26 @@ test("New order: a check cancelled on its way never replaces the customer picked
   await found(page, who.digits, "No customer matches.");
 });
 
+test("New order: a check cancelled on its way saves nothing when the form is opened again", async ({ page }) => {
+  const who = person("Reopened");
+  await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
+  // What was searched for is the name the form opens with, both times.
+  await page.getByLabel("Find a customer").fill(who.name);
+  const open = page.getByRole("button", { name: "Add a new customer" });
+  await open.click();
+  const held = await hold(page);
+  await page.getByLabel("Phone", { exact: true }).fill(who.phone);
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await open.click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(who.name);
+  held.go();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("new-customer")).toHaveCount(0);
+  await expect(page.getByLabel("Phone", { exact: true })).toHaveValue(who.phone);
+  await found(page, who.digits, "No customer matches.");
+});
+
 test("an archived customer is in the Do not rent list, which says so, and can't be used on New order", async ({
   page,
 }) => {
