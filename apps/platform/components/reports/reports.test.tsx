@@ -254,6 +254,14 @@ describe("the list", () => {
     const tax = listRow({ line: "tax_withheld", is_sale: false, amount: 50000, sales: 0, tax_withheld: 50000, vat: 0, before_vat: 0 });
     expect(text(list({ first: rows(tax) }))).toMatch(/Tax withheld · Cash · Nok.*not a sale/);
   });
+  it("on a phone the time stands in the second line, and a kept deposit says so once", () => {
+    // Two lines: the order with its amount, then all the rest.
+    expect(html(list())).toMatch(/lg:hidden[^>]*>Dec 23, 10:00/);
+    const kept = listRow({ line: "kept_from_deposit", method: "deposit" });
+    const page = text(list({ first: rows(kept) }));
+    expect(page).toContain("Kept from the deposit · Nok");
+    expect(page).not.toContain("From a deposit");
+  });
   it("a row typed on another day says when", () => {
     expect(text(list({ first: rows(listRow({ day: "2026-12-21", entered_day: "2026-12-22" })) }))).toContain("Entered Dec 22");
     expect(text(list())).not.toContain("Entered");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { moreSales } from "@/app/[tenant]/reports/sales/actions";
@@ -48,18 +48,22 @@ function Row({
   );
   const what = [
     t(`line.${row.line}`),
-    row.method && t(`method.${row.method}`),
+    // Kept from a deposit: its method, "From a deposit", says it again.
+    row.method &&
+      row.line !== "kept_from_deposit" &&
+      t(`method.${row.method}`),
     who,
     manyPlaces && row.location_name,
   ].filter(Boolean);
+  const when = momentText(row.at, row.timezone, locale);
   return (
     <li data-testid="sales-row">
       <Link
         href={`/${slug}/orders/${row.order_id}`}
         className="-mx-2 grid min-h-11 grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 rounded-md px-2 py-2.5 hover:bg-muted/50 lg:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)_8rem_8rem] lg:items-center"
       >
-        <span className="order-3 text-sm text-muted-foreground tabular-nums lg:order-1">
-          {momentText(row.at, row.timezone, locale)}
+        <span className="hidden text-sm text-muted-foreground tabular-nums lg:order-1 lg:block">
+          {when}
         </span>{" "}
         <span className="order-1 min-w-0 break-words lg:order-2">
           <span className="font-medium">
@@ -67,8 +71,11 @@ function Row({
           </span>{" "}
           {row.customer_name ?? t("list.noCustomer")}
         </span>{" "}
-        <span className="order-5 col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground lg:order-3 lg:col-span-1">
-          <span className="min-w-0 break-words">{what.join(" · ")}</span>{" "}
+        <span className="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground lg:order-3 lg:col-span-1">
+          <span className="min-w-0 break-words">
+            <span className="tabular-nums lg:hidden">{when} · </span>
+            {what.join(" · ")}
+          </span>{" "}
           {row.entered_day !== row.day && (
             <Chip tone="highlight">
               {t("list.entered", { day: day(row.entered_day) })}
@@ -157,12 +164,21 @@ export function SalesList({
   const [failed, setFailed] = useState<{ kind: ReadProblem } | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLUListElement>(null);
+  /** The first row that was asked for, until it is there. */
+  const wanted = useRef<number | null>(null);
   // The page was read again: its first rows are the list's new start.
   if (state.from !== first) {
     setState(start(first));
     setFailed(null);
   }
   const { rows, next } = state;
+  // The button may be gone: the keyboard goes on at the first new row.
+  useEffect(() => {
+    const at = wanted.current;
+    if (at === null || rows.length <= at) return;
+    wanted.current = null;
+    list.current?.querySelectorAll<HTMLAnchorElement>("a")[at]?.focus();
+  }, [rows.length]);
 
   const more = async () => {
     if (!next || busy) return;
@@ -171,7 +187,7 @@ export function SalesList({
     setBusy(false);
     if (answer.kind !== "ready") return setFailed({ kind: answer.kind });
     setFailed(null);
-    const before = rows.length;
+    wanted.current = rows.length;
     setState((now) =>
       // Read again meanwhile: these rows belong to the older list.
       now.from === first && now.next === next
@@ -181,10 +197,6 @@ export function SalesList({
             next: answer.data.next,
           }
         : now,
-    );
-    // The button may be gone: the keyboard goes on at the first new row.
-    requestAnimationFrame(() =>
-      list.current?.querySelectorAll<HTMLAnchorElement>("a")[before]?.focus(),
     );
   };
 

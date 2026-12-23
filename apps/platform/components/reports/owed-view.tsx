@@ -98,7 +98,7 @@ function Row({
                   {t(`owed.${part}`)}{" "}
                   {when[part] && (
                     <span className="text-sm font-normal text-muted-foreground">
-                      {when[part]}
+                      · {when[part]}
                     </span>
                   )}
                 </span>{" "}
