@@ -3,7 +3,12 @@
 // the switch on against the local new stack. Every test has a shop of its
 // own (cash-shop.ts), so none meets another's drawer. The arithmetic of
 // every example is in tests/db/cash-screens.test.ts; here a person does it.
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import {
+  expect as baseExpect,
+  test,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { localeCookie } from "../i18n/config";
 import messagesEn from "../messages/en.json" with { type: "json" };
 import messages from "../messages/th.json" with { type: "json" };
@@ -465,6 +470,117 @@ for (const width of [375, 1280])
       await button(page, "Close the day").click();
       await expect(main(page)).toContainText("Owner took 500");
       expect(errors).toEqual([]);
+    });
+
+    test.describe("the half second after a button's meaning changed", () => {
+      /**
+       * Presses "label", waits for `changed`, then presses again at once,
+       * by tap and by Enter, and once more after the pause. The page's clock
+       * stands still meanwhile, so a slow machine is never too late.
+       */
+      async function late(
+        page: Page,
+        label: string,
+        after: string,
+        changed: Locator,
+      ) {
+        let sent = 0;
+        page.on("request", (r) => {
+          if (r.method() === "POST" && r.headers()["next-action"]) sent++;
+        });
+        await page.clock.install();
+        await page.clock.pauseAt(Date.now() + 1000);
+        // Not click(): it waits for a frame, and the clock stands still.
+        await button(page, label).focus();
+        await page.keyboard.press("Enter");
+        await expect(changed).toBeVisible();
+        const again = button(page, after);
+        await expect(again).toBeEnabled();
+        await expect(again).toBeFocused();
+        const looks = await again.evaluate((b) => b.outerHTML);
+        sent = 0;
+        await again.evaluate((b: HTMLElement) => b.click());
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(700);
+        expect(sent, "the late second press sends nothing").toBe(0);
+        expect(await again.evaluate((b) => b.outerHTML)).toBe(looks);
+        await expect(again).toBeFocused();
+        await page.clock.runFor(501);
+        await page.keyboard.press("Enter");
+        await expect.poll(() => sent, "after the pause it is sent").toBe(1);
+        await page.clock.resume();
+      }
+      const collections = () =>
+        shop.one(
+          "select count(*)::int v from platform.cash_collections where tenant_id = $1",
+        );
+
+      test("Collect cash, the day closed meanwhile", async ({ browser }) => {
+        await shop.closedYesterday(2000);
+        const { page, errors } = await shop.open(browser, "staff", width);
+        const other = await shop.open(browser, "manager", width);
+        await cash(page);
+        await collect(page, "500", "Mark");
+        await cash(other.page);
+        await startClose(other.page);
+        await box(other.page, "Cash counted in the drawer").fill("2000");
+        await button(other.page, "Close the day").click();
+        await expect(other.page.getByTestId("close-difference")).toBeVisible();
+        await late(
+          page,
+          "Record",
+          "Not entered yet: record it",
+          page.getByText("Was it already entered as taken out at closing?"),
+        );
+        await expect(drawer(page)).toHaveText("฿1,500");
+        expect(await collections()).toBe(1);
+        expect(errors).toEqual([]);
+      });
+
+      test("Collect cash, a colleague's collection just listed", async ({
+        browser,
+      }) => {
+        await shop.closedYesterday(9000);
+        const { page, errors } = await shop.open(browser, "staff", width);
+        const other = await shop.open(browser, "manager", width);
+        await cash(page);
+        await collect(page, "500", "Mark");
+        await cash(other.page);
+        await collect(other.page, "8000", "Mark");
+        await button(other.page, "Record").click();
+        await expect(drawer(other.page)).toHaveText("฿1,000");
+        await late(
+          page,
+          "Record",
+          "Record",
+          page.getByTestId("collected-today"),
+        );
+        await expect(drawer(page)).toHaveText("฿500");
+        expect(await collections()).toBe(2);
+        expect(errors).toEqual([]);
+      });
+
+      test("the close, the figures changed and a note typed", async ({
+        browser,
+      }) => {
+        await shop.closedYesterday(2000);
+        const { page, errors } = await shop.open(browser, "staff", width);
+        await cash(page);
+        await startClose(page);
+        await box(page, "Cash counted in the drawer").fill("1980");
+        await box(page, /^Note/).fill("Wrong change given");
+        await shop.paid(300);
+        await late(
+          page,
+          "Close the day",
+          "Close the day",
+          page.getByTestId("figures-changed"),
+        );
+        await expect(page.getByTestId("close-difference")).toHaveText(
+          "฿320 short",
+        );
+        expect(errors).toEqual([]);
+      });
     });
 
     test("the Dashboard's card is the default location's, named once there are two", async ({
