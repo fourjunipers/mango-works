@@ -9,19 +9,22 @@ import { Field, inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import type { OAuthProvider } from "@/lib/auth/providers";
 import type { Role } from "@/lib/roles";
-import type {
-  InvitationList,
-  InviteProblem,
-  MadeLink,
-  OpenLink,
-  WithdrawAnswer,
+import {
+  linkIsGone,
+  type InvitationList,
+  type InviteProblem,
+  type MadeLink,
+  type OpenLink,
+  type WithdrawAnswer,
 } from "@/lib/team-invitations";
 import { makeLink, withdrawLink, type MakeResult } from "./invitation-actions";
 import { OPEN_LINKS_ID, useReminder } from "./reminder";
 
 const card = "rounded-lg border bg-card p-4";
 
-type Said = { problem: InviteProblem } | { usedBy: string | null };
+type Said =
+  /** `typed`: what was typed in the form is still there, worth saying. */
+  { problem: InviteProblem; typed?: boolean } | { usedBy: string | null };
 
 /**
  * Invitation links on the Team page: make one, send it, and the ones still
@@ -52,13 +55,33 @@ export function Invitations({
   const { linkMade } = useReminder();
   const [role, setRole] = useState<Role>("staff");
   const [note, setNote] = useState("");
-  const [made, setMade] = useState<MadeLink | null>(null);
+  /** The new link, and the list there was when it came. */
+  const [shown, setShown] = useState<{
+    made: MadeLink;
+    before: InvitationList | null;
+  } | null>(null);
+  const latest = useRef(list);
+  useEffect(() => {
+    latest.current = list;
+  }, [list]);
+  // Used, withdrawn or replaced meanwhile: a dead link is not left to be sent.
+  if (shown && linkIsGone(shown.made.id, list, shown.before)) setShown(null);
   /** What the last press was told, and beside which part it is shown. */
   const [said, setSaid] = useState<(Said & { at: "form" | "list" }) | null>(null);
-  const [withdrawn, setWithdrawn] = useState(false);
+  /** A new object for each link withdrawn. */
+  const [withdrawn, setWithdrawn] = useState<object | null>(null);
+  const withdrawnMessage = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (withdrawn) withdrawnMessage.current?.focus();
+  }, [withdrawn]);
+  const createButton = useRef<HTMLButtonElement>(null);
+  /** The button a sign-in on the page goes back to. */
+  const pressed = useRef<HTMLElement>(null);
   const [busy, startTransition] = useTransition();
 
   function make(replaces?: OpenLink) {
+    const typed = !replaces && note.trim() !== "";
+    setWithdrawn(null);
     const data = new FormData();
     data.set("slug", slug);
     data.set("role", replaces?.role ?? role);
@@ -75,13 +98,12 @@ export function Invitations({
         router.refresh();
       }
       startTransition(() => {
-        setWithdrawn(false);
         if ("problem" in result) {
-          setSaid({ ...result, at: replaces ? "list" : "form" });
+          setSaid({ ...result, typed, at: replaces ? "list" : "form" });
           return;
         }
         setSaid(null);
-        setMade(result.made);
+        setShown({ made: result.made, before: latest.current });
         linkMade(result.made.id);
         if (!replaces) setNote("");
       });
@@ -92,6 +114,7 @@ export function Invitations({
     const data = new FormData();
     data.set("slug", slug);
     data.set("invitation", link.id);
+    setWithdrawn(null);
     startTransition(async () => {
       let answer: WithdrawAnswer;
       try {
@@ -103,9 +126,9 @@ export function Invitations({
       }
       startTransition(() => {
         const done = "ok" in answer;
-        setWithdrawn(done);
+        setWithdrawn(done ? {} : null);
         setSaid("ok" in answer ? null : { ...answer, at: "list" });
-        if (done) setMade((shown) => (shown?.id === link.id ? null : shown));
+        if (done) setShown((now) => (now?.made.id === link.id ? null : now));
       });
     });
   }
@@ -121,6 +144,10 @@ export function Invitations({
             : said.usedBy
               ? t("invite.usedBy", { name: said.usedBy })
               : t("invite.usedByNoName")}
+          {"problem" in said &&
+            said.problem === "invite.maybeMade" &&
+            said.typed &&
+            ` ${t("invite.typedKept")}`}
         </FocusedAlert>
         {again && (
           <div className="max-w-sm">
@@ -128,7 +155,11 @@ export function Invitations({
               providers={providers}
               next={`/${slug}/team`}
               error={null}
-              onSignedIn={() => setSaid(null)}
+              onSignedIn={() => {
+                setSaid(null);
+                const back = pressed.current;
+                (back?.isConnected ? back : createButton.current)?.focus();
+              }}
             />
           </div>
         )}
@@ -145,7 +176,10 @@ export function Invitations({
         <div className={`${card} space-y-4`}>
           {hasAddress ? (
             <form
-              action={() => make()}
+              action={() => {
+                pressed.current = createButton.current;
+                make();
+              }}
               // React empties a form after its action; what was typed stays.
               onReset={(event) => event.preventDefault()}
               className="grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)_auto] md:items-end"
@@ -175,7 +209,12 @@ export function Invitations({
                   className={inputClass}
                 />
               </Field>
-              <Button type="submit" className="h-11" disabled={busy}>
+              <Button
+                ref={createButton}
+                type="submit"
+                className="h-11"
+                disabled={busy}
+              >
                 {t("invite.create")}
               </Button>
             </form>
@@ -185,27 +224,36 @@ export function Invitations({
             </p>
           )}
           {told("form")}
-          {made && (
+          {shown && (
             <Made
-              key={made.id}
-              made={made}
+              key={shown.made.id}
+              made={shown.made}
               shop={shop}
-              onClose={() => setMade(null)}
+              onClose={() => {
+                setShown(null);
+                createButton.current?.focus();
+              }}
             />
           )}
         </div>
       </section>
 
       <section aria-labelledby={OPEN_LINKS_ID} className="space-y-3">
-        <h2 id={OPEN_LINKS_ID} className="scroll-mt-20 text-lg font-semibold">
-          {t("invite.waiting")}
-        </h2>
-        {told("list")}
-        {withdrawn && !busy && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {t("invite.withdrawn")}
+        <div>
+          <h2 id={OPEN_LINKS_ID} className="scroll-mt-20 text-lg font-semibold">
+            {t("invite.waiting")}
+          </h2>
+          {/* There from the start, so that a screen reader hears it change. */}
+          <p
+            ref={withdrawnMessage}
+            role="status"
+            tabIndex={-1}
+            className="scroll-mt-20 text-sm text-muted-foreground"
+          >
+            {withdrawn && t("invite.withdrawn")}
           </p>
-        )}
+        </div>
+        {told("list")}
         {!list && (
           <p role="alert" className="text-sm text-destructive">
             {t("invite.listFailed")}
@@ -240,7 +288,10 @@ export function Invitations({
                           variant="outline"
                           className="h-10"
                           disabled={busy}
-                          onClick={() => make(link)}
+                          onClick={(event) => {
+                            pressed.current = event.currentTarget;
+                            make(link);
+                          }}
                         >
                           {t("invite.again")}
                         </Button>
@@ -250,7 +301,10 @@ export function Invitations({
                         variant="destructive"
                         className="h-10"
                         disabled={busy}
-                        onClick={() => withdraw(link)}
+                        onClick={(event) => {
+                          pressed.current = event.currentTarget;
+                          withdraw(link);
+                        }}
                       >
                         {t("invite.withdraw")}
                       </Button>
@@ -300,6 +354,8 @@ export function Made({
   const t = useTranslations("Team");
   const tCommon = useTranslations("Common");
   const [copied, setCopied] = useState<"yes" | "failed">();
+  const [shareFailed, setShareFailed] = useState(false);
+  const sharing = useRef(false);
   const box = useRef<HTMLInputElement>(null);
   const top = useRef<HTMLDivElement>(null);
   // So the new link is not missed below the fold, or by a screen reader.
@@ -318,14 +374,20 @@ export function Made({
   }
 
   async function send() {
+    // One share list at a time: a second press waits for the first.
+    if (sharing.current) return;
+    sharing.current = true;
     try {
       await navigator.share({
         text: t("invite.message", { shop, link: made.link }),
       });
     } catch (error) {
-      // Closed without choosing: nothing went wrong.
+      // Closed without choosing: nothing went wrong. Anything else: how to
+      // copy it is said, and nothing is copied unasked.
       if ((error as { name?: string } | null)?.name !== "AbortError")
-        await copy();
+        setShareFailed(true);
+    } finally {
+      sharing.current = false;
     }
   }
 
@@ -366,7 +428,9 @@ export function Made({
       <p role="status" className="text-sm text-muted-foreground">
         {copied === "failed"
           ? t("invite.copyFailed")
-          : t(canShare ? "invite.sendHelp" : "invite.pasteHelp")}
+          : t(
+              canShare && !shareFailed ? "invite.sendHelp" : "invite.pasteHelp",
+            )}
       </p>
     </div>
   );

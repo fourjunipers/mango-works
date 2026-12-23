@@ -6,7 +6,7 @@ import { FocusedAlert } from "@/components/focused-alert";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/form";
 import type { Role } from "@/lib/roles";
-import { isLowerRole } from "@/lib/team-invitations";
+import { isHigherRole } from "@/lib/team-invitations";
 import { cn } from "@/lib/utils";
 import { changeMember, type TeamActionState } from "./actions";
 import { useReminder } from "./reminder";
@@ -58,7 +58,7 @@ export function MemberRow({
         formData.get("intent") === "remove"
           ? null
           : (formData.get("role") as Role);
-      if (answer.ok && isLowerRole(member.role, to))
+      if (answer.ok && !isHigherRole(member.role, to))
         remind({ name: member.name, unnamed: member.unnamed });
       return answer;
     },

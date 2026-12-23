@@ -72,9 +72,12 @@ export default async function TeamPage({
         }
       />
       <Reminder
-        links={(invitations?.open ?? [])
-          .filter((link) => link.canWithdraw)
-          .map((link) => link.id)}
+        links={
+          invitations &&
+          invitations.open
+            .filter((link) => link.canWithdraw)
+            .map((link) => link.id)
+        }
       />
       <div className="overflow-hidden rounded-lg border bg-card">
         <div

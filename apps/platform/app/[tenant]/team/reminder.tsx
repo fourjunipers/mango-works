@@ -5,7 +5,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -49,40 +51,65 @@ export function ReminderProvider({ children }: { children: ReactNode }) {
   return <Reminding value={value}>{children}</Reminding>;
 }
 
-/** `links`: the open ones this viewer may withdraw, as the server last read them. */
-export function Reminder({ links }: { links: string[] }) {
+/**
+ * `links`: the open ones this viewer may withdraw, as the server last read
+ * them; null when they couldn't be read.
+ */
+export function Reminder({ links }: { links: string[] | null }) {
   const { person, madeSince } = useReminder();
   return (
     <ReminderLine
       person={person}
-      count={links.filter((id) => !madeSince.includes(id)).length}
+      count={links && links.filter((id) => !madeSince.includes(id)).length}
     />
   );
 }
 
+/**
+ * It takes the focus when it appears, as FocusedAlert does, so that a phone
+ * scrolls up to it from the person's row; once for each time somebody goes or
+ * gets another role, and not again when only the number changes.
+ */
 export function ReminderLine({
   person,
   count,
 }: {
   person: Person | null;
-  count: number;
+  /** Null when the links couldn't be read: there may be some. */
+  count: number | null;
 }) {
   const t = useTranslations("Team");
+  const box = useRef<HTMLDivElement>(null);
+  const focusedFor = useRef<Person | null>(null);
+  const shown = person !== null && count !== 0;
+  useEffect(() => {
+    if (!shown || focusedFor.current === person) return;
+    focusedFor.current = person;
+    box.current?.focus();
+  }, [shown, person]);
   if (!person || count === 0) return null;
+  const name = person.unnamed ? t("invite.thisPerson") : person.name;
   return (
-    <div role="status" className="mb-4 rounded-md border bg-card p-3 text-sm">
+    <div
+      ref={box}
+      role="status"
+      tabIndex={-1}
+      // The bar at the top of the page must not cover it.
+      className="mb-4 scroll-mt-20 rounded-md border bg-card p-3 text-sm"
+    >
       <p className="break-words">
-        {t("invite.reminder", {
-          count,
-          name: person.unnamed ? t("invite.thisPerson") : person.name,
-        })}
+        {count === null
+          ? t("invite.reminderUnread", { name })
+          : t("invite.reminder", { count, name })}
       </p>
-      <a
-        href={`#${OPEN_LINKS_ID}`}
-        className={cn(buttonVariants({ variant: "outline" }), "mt-2 h-10")}
-      >
-        {t("invite.seeOpen")}
-      </a>
+      {count !== null && (
+        <a
+          href={`#${OPEN_LINKS_ID}`}
+          className={cn(buttonVariants({ variant: "outline" }), "mt-2 h-10")}
+        >
+          {t("invite.seeOpen")}
+        </a>
+      )}
     </div>
   );
 }

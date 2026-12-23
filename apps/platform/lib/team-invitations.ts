@@ -164,6 +164,22 @@ export function readWithdrawn(data: unknown): WithdrawAnswer {
   return { problem: "errorGeneric" };
 }
 
-/** Whether a change gives someone a lower role, in the order the Team page lists them; null takes them off the team. */
-export const isLowerRole = (from: Role, to: Role | null) =>
-  to === null || roles.indexOf(to) > roles.indexOf(from);
+/**
+ * Whether `to` is a higher role than `from`, in the order the Team page lists
+ * them; null takes them off the team. `from` is the role on the page, which
+ * may be old: only a clearly higher role is no reason for the reminder.
+ */
+export const isHigherRole = (from: Role, to: Role | null) =>
+  to !== null && roles.indexOf(to) < roles.indexOf(from);
+
+/**
+ * Whether a link still shown is used, withdrawn or replaced by now. `before`
+ * is the list there was when the link was made: it can't have it yet. A list
+ * that couldn't be read says nothing.
+ */
+export const linkIsGone = (
+  id: string,
+  list: InvitationList | null,
+  before: InvitationList | null,
+) =>
+  list !== null && list !== before && !list.open.some((link) => link.id === id);

@@ -313,8 +313,10 @@
       "noteTooLong": "The note can have at most 80 characters.",
       "noAddress": "Links can't be made here: this site's address isn't set.",
       "noMainLocation": "This shop has no main location, so no link can be made. Set it on the Locations page first.",
-      "maybeMade": "No answer came back. A link may have been made: look under Waiting to join. If it is there, press Make a new link on it. What you typed is kept.",
+      "maybeMade": "No answer came back. A link may have been made: look under Waiting to join. If it is there, press Make a new link on it.",
+      "typedKept": "What you typed is kept.",
       "reminder": "{count, plural, =1 {1 invitation link is still open. Withdraw it if {name} may have it.} other {# invitation links are still open. Withdraw any that {name} may have.}}",
+      "reminderUnread": "Invitation links may still be open, but they couldn't be read. Refresh the page and look at the open links. Withdraw any that {name} may have.",
       "thisPerson": "this person",
       "seeOpen": "See open links"
     },
