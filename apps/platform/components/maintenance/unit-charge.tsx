@@ -149,15 +149,18 @@ export function UnitChargeView({
   // Said in its own words: nothing was sent, so nothing "may have been saved".
   const notRead =
     target?.ok === false && ["no_answer", "server_error", "try_again"].includes(target.reason);
+  // Changed hands, and nobody can be charged now: the line under it says all.
+  const said =
+    refusal?.reason === "handover_changed" && target?.ok === false && !notRead ? null : refusal;
   return (
     <form
       data-testid="unit-charge"
       className="flex flex-col gap-3 text-sm"
       onSubmit={(e) => e.preventDefault()}
     >
-      {refusal && (
+      {said && (
         <RefusalMessage
-          refusal={refusal}
+          refusal={said}
           action="unit_charge"
           currency={currency}
           timeZone={timeZone}
@@ -184,7 +187,7 @@ export function UnitChargeView({
           action="unit_charge"
           currency={currency}
           timeZone={timeZone}
-          quiet={refusal !== null}
+          quiet={said !== null}
         />
       )}
       {/* What was typed stays on screen whatever the hand-over became. */}

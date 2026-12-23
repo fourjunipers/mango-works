@@ -258,9 +258,12 @@ export async function recordDeposit(
     return refused({ ok: false, reason: "invalid_request" });
   if (money.kind !== "deposit_in" && !(money.sourceId && UUID.test(money.sourceId)))
     return refused({ ok: false, reason: "invalid_deposit" });
+  const { method, ...rest } = request;
   return run(base, "record_deposit", {
     p_deposit: {
-      ...request,
+      ...rest,
+      // Kept money changes no hands: record_deposit() refuses a method on it.
+      ...(money.kind !== "deposit_capture" ? { method } : {}),
       kind: money.kind,
       ...(money.kind !== "deposit_in" ? { deposit_source_id: money.sourceId } : {}),
     },

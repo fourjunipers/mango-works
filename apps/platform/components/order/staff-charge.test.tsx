@@ -270,6 +270,17 @@ describe("the mechanic's sheet", () => {
     expect(t).toContain("Amount (THB)");
   });
 
+  it("changed hands and nobody has it now: only that is said, never a time below that is not there", () => {
+    const t = text(
+      sheet({
+        refusal: { ok: false, reason: "handover_changed" },
+        target: { ok: false, reason: "not_rented" },
+      }),
+    );
+    expect(t).toContain("nobody to charge");
+    expect(t).not.toContain("time below");
+  });
+
   it("nobody to charge, and a last rental that is closed: in words, and nothing can be saved", () => {
     for (const [reason, words] of [
       ["not_rented", "nobody to charge"],
