@@ -1344,14 +1344,12 @@
       "per": "Days or months",
       "perDays": "days",
       "perMonths": "months",
-      "off": "Off",
       "ownWarning": "Its own warning",
       "warnKm": "Warn before ({unit})",
       "warnDays": "Warn before (days)",
       "warnKmHelp": "Blank uses the shop's: {value}. 0 means no warning.",
       "save": "Save schedule",
-      "noTasks": "Every service task is archived. Bring one back on Settings, Fleet care.",
-      "unchanged": "Nothing has changed."
+      "noTasks": "Every service task is archived. Bring one back on Settings, Fleet care."
     },
     "vehicle": {
       "title": "Service",
@@ -1384,7 +1382,6 @@
       "save": "Save correction",
       "costHelp": "Leave it blank for no cost."
     },
-    "cancel": "Cancel",
     "save": "Save",
     "saving": "Saving…",
     "saved": "Saved",
