@@ -295,11 +295,12 @@ describe("return_early() with check_in", () => {
     expect(log(s.a)).toEqual(["12000 first", "12400 manual", "12350 check_in"]);
   });
 
-  it("the function's own refusals come first: not_early, before_pickup, not_out; then the distance unit: try_again, before the lower question", async () => {
+  it("the function's own refusals come first: in_the_future, before_pickup, not_out; then the distance unit: try_again, before the lower question", async () => {
     const s = await out();
     const low = { check_in: km(1) };
-    const past = new Date(s.to.getTime());
-    await refused(s, () => early(s, low, undefined, past), { reason: "in_the_future" });
+    await refused(s, () => early(s, low, undefined, new Date(Date.now() + 60_000)), {
+      reason: "in_the_future",
+    });
     await refused(s, () => early(s, low, undefined, new Date(Date.now() - 2 * HOUR)), {
       reason: "before_pickup",
     });

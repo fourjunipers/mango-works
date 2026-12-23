@@ -111,7 +111,16 @@ type Case = {
   request: Record<string, unknown>;
 };
 /** What one call left behind, its new ids numbered and its clock times one word. */
-type Left = { answer: Record<string, unknown>; audit: Record<string, unknown>[]; rest: string };
+type Left = {
+  answer: Record<string, unknown>;
+  /** The order's audit events, without the readings of the call's own. */
+  audit: Record<string, unknown>[];
+  /** Those readings, by their key. */
+  read: Record<string, unknown[]>;
+  rest: string;
+};
+/** The keys the readings have in each function's audit event. */
+const READ: Record<string, string[]> = { swap: ["check_in", "check_out"], return_early: ["checks"] };
 
 const rows = (table: string, where: string) =>
   `(select coalesce(jsonb_agg(to_jsonb(x)), '[]') from platform.${table} x where ${where})`;
@@ -211,9 +220,19 @@ function compared(c: Case, readings: Record<string, unknown>): [Left, Left, Left
         if (!numbered.has(id)) numbered.set(id, `<new ${numbered.size + 1}>`);
         return numbered.get(id)!;
       });
+    // The readings' ids are new too: taken out before anything is numbered.
+    const read: Left["read"] = {};
+    const events = JSON.parse(clock(audits[i]!)) as { action: string; after: Record<string, unknown> | null }[];
+    for (const e of events)
+      for (const key of READ[e.action] ?? [])
+        if (e.after && key in e.after) {
+          read[key] = e.after[key] as unknown[];
+          delete e.after[key];
+        }
     return {
       answer: JSON.parse(number(clock(answers[i]!))),
-      audit: JSON.parse(number(clock(audits[i]!))),
+      audit: JSON.parse(number(JSON.stringify(events))),
+      read,
       rest: number(JSON.stringify(sorted, null, 1)),
     };
   }) as [Left, Left, Left];
@@ -232,16 +251,14 @@ function same(c: Case) {
 
   expect(withReadings.answer).toEqual(before.answer);
   expect(withReadings.rest).toBe(before.rest);
-  const events = withReadings.audit.map((e) => {
-    const after = { ...(e.after as Record<string, unknown> | null) };
-    const own = e.action === "swap" ? ["check_in", "check_out"] : e.action === "return_early" ? ["checks"] : [];
-    for (const key of own) {
-      expect(after[key], key).toHaveLength(1);
-      delete after[key];
-    }
-    return { ...e, after: e.after === null ? null : after };
-  });
-  expect(events).toEqual(before.audit);
+  expect(withReadings.audit).toEqual(before.audit);
+  // The readings are written when the call goes through, and only when sent.
+  expect([before.read, now.read]).toEqual([{}, {}]);
+  if (before.answer.ok === true)
+    expect(Object.fromEntries(Object.entries(withReadings.read).map(([k, v]) => [k, v.length]))).toEqual(
+      c.fn === "swap_rental_unit" ? { check_in: 1, check_out: 1 } : { checks: 1 },
+    );
+  else expect(withReadings.read).toEqual({});
   return before;
 }
 
