@@ -13,8 +13,8 @@
 --
 -- customer_view() worked out its totals with one order_money_core() call per
 -- order: right, and slow (500 orders took over a second). The new function
--- reads the customer's orders, charges, allocations and payments once each
--- and groups them by order. The answer of customer_view() is the same, key
+-- reads all the customer's orders in one go, each charge and ledger row by its
+-- index, and adds them up by order. The answer of customer_view() is the same, key
 -- for key and figure for figure.
 --
 -- THE RULES ARE order_money_core()'S, WRITTEN A SECOND TIME. The migration
@@ -94,54 +94,38 @@ as $function$
     from platform.orders o
     where o.tenant_id = p_tenant_id and o.customer_id = p_customer_id
   ),
-  allocations as materialized (
-    select a.order_id, a.charge_id, a.payment_id, a.amount
+  -- One charge: its total and what is still open of it. A charge that only
+  -- carries a flag has a total of 0, so it is in no figure.
+  charge_money as (
+    select c.order_id, c.total,
+      c.total - coalesce((
+        select sum(a.amount) from platform.payment_allocations a where a.charge_id = c.id
+      ), 0) as open
     from orders o
-    join platform.payment_allocations a on a.tenant_id = p_tenant_id and a.order_id = o.id
+    join platform.order_charges c on c.tenant_id = p_tenant_id and c.order_id = o.id
+    where c.status <> 'void'
   ),
-  payments as materialized (
-    select p.order_id, p.id, p.kind, p.amount, p.reverses_payment_id,
+  -- One ledger row: its family, whether it was reversed, and what it placed.
+  payment_rows as materialized (
+    select p.order_id, p.id, p.kind, p.amount,
       case
         when p.kind in ('payment', 'withholding', 'deposit_in', 'deposit_hold') then p.id
         when p.kind in ('refund', 'credit_write_off') then p.refunds_payment_id
         when p.kind = 'chargeback' then p.reverses_payment_id
         else p.deposit_source_id
-      end as family
+      end as family,
+      exists (
+        select 1 from platform.payments v
+        where v.kind = 'reversal' and v.reverses_payment_id = p.id
+      ) as reversed,
+      coalesce((
+        select sum(a.amount) from platform.payment_allocations a where a.payment_id = p.id
+      ), 0) as placed
     from orders o
     join platform.payments p on p.tenant_id = p_tenant_id and p.order_id = o.id
   ),
-  -- One charge: its total and what is placed on it. A charge that only
-  -- carries a flag has a total of 0, so it is in no figure.
-  charge_money as (
-    select c.order_id, c.total, c.total - coalesce(a.placed, 0) as open
-    from orders o
-    join platform.order_charges c on c.tenant_id = p_tenant_id and c.order_id = o.id
-    left join (
-      select x.charge_id, sum(x.amount) as placed from allocations x group by x.charge_id
-    ) a on a.charge_id = c.id
-    where c.status <> 'void'
-  ),
-  charge_sums as (
-    select m.order_id, sum(m.total) as charged,
-      sum(m.open) filter (where m.total > 0 and m.open > 0) as open,
-      sum(-m.open) filter (where m.total < 0 and m.open < 0) as credit
-    from charge_money m
-    group by m.order_id
-  ),
-  -- One ledger row: was it reversed, and what it placed.
-  payment_rows as (
-    select p.order_id, p.id, p.kind, p.amount, p.family, v.id is not null as reversed,
-      coalesce(a.placed, 0) as placed
-    from payments p
-    left join (
-      select x.id, x.reverses_payment_id from payments x where x.kind = 'reversal'
-    ) v on v.reverses_payment_id = p.id
-    left join (
-      select x.payment_id, sum(x.amount) as placed from allocations x group by x.payment_id
-    ) a on a.payment_id = p.id
-  ),
-  -- One payment, deposit or card hold: what is left of it. free is worked
-  -- out here, per payment, so that one below 0 never lowers another's.
+  -- One payment, deposit or card hold: what is left of it. What is free is
+  -- judged per payment, so that one below 0 never lowers another's.
   families as (
     select r.order_id,
       min(r.kind) filter (where r.id = r.family) as kind,
@@ -153,31 +137,44 @@ as $function$
     where r.family is not null
     group by r.order_id, r.family
   ),
-  family_sums as (
-    select f.order_id,
-      sum(f.kept) filter (where f.kind in ('payment', 'withholding')) as paid,
-      sum(f.kept - f.placed) filter (
-        where f.kind in ('payment', 'withholding') and f.kept - f.placed > 0) as free,
-      sum(f.kept) filter (where f.kind = 'deposit_in' and not f.reversed) as deposit_held,
-      sum(f.kept) filter (where f.kind = 'deposit_hold' and not f.reversed) as holds_open
+  -- What each of them adds to its order's figures. Added up by one group by
+  -- at the end, not joined: a join here is planned for one order and takes
+  -- the square of a customer's orders.
+  parts (order_id, charged, paid, open, credit, deposit_held, holds_open) as (
+    select m.order_id, m.total,
+      0,
+      case when m.total > 0 and m.open > 0 then m.open else 0 end,
+      case when m.total < 0 and m.open < 0 then -m.open else 0 end,
+      0, 0
+    from charge_money m
+    union all
+    select f.order_id, 0, f.kept, 0, greatest(f.kept - f.placed, 0), 0, 0
     from families f
-    group by f.order_id
-  ),
-  -- A credit charge written off names no payment: the shop kept that money.
-  kept_sums as (
-    select r.order_id, sum(r.amount) as kept
+    where f.kind in ('payment', 'withholding')
+    union all
+    select f.order_id, 0, 0, 0, 0,
+      case when f.kind = 'deposit_in' then f.kept else 0 end,
+      case when f.kind = 'deposit_hold' then f.kept else 0 end
+    from families f
+    where f.kind in ('deposit_in', 'deposit_hold') and not f.reversed
+    union all
+    -- A credit charge written off names no payment: the shop kept that money.
+    select r.order_id, 0, -r.amount, 0, 0, 0, 0
     from payment_rows r
     where r.kind = 'credit_write_off' and r.family is null and not r.reversed
-    group by r.order_id
+    union all
+    select o.id, 0, 0, 0, 0, 0, 0 from orders o
   )
-  select o.id, o.status, o.currency, coalesce(c.charged, 0)::bigint,
-    (coalesce(f.paid, 0) - coalesce(k.kept, 0))::bigint, coalesce(c.open, 0)::bigint,
-    (coalesce(c.credit, 0) + coalesce(f.free, 0))::bigint,
-    coalesce(f.deposit_held, 0)::bigint, coalesce(f.holds_open, 0)::bigint
-  from orders o
-  left join charge_sums c on c.order_id = o.id
-  left join family_sums f on f.order_id = o.id
-  left join kept_sums k on k.order_id = o.id;
+  select o.id, o.status, o.currency, s.charged::bigint, s.paid::bigint, s.open::bigint,
+    s.credit::bigint, s.deposit_held::bigint, s.holds_open::bigint
+  from (
+    select p.order_id, sum(p.charged) as charged, sum(p.paid) as paid, sum(p.open) as open,
+      sum(p.credit) as credit, sum(p.deposit_held) as deposit_held,
+      sum(p.holds_open) as holds_open
+    from parts p
+    group by p.order_id
+  ) s
+  join platform.orders o on o.id = s.order_id;
 $function$;
 
 -- Called only by customer_view(), which runs as its owner and has checked
