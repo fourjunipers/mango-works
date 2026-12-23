@@ -43,7 +43,7 @@ const env = process.env;
 // Every key set, or none (a skip); some set fails (neon-proof-env.mts).
 const READY = neonProofEnv(env);
 
-/** The 14 price-writing functions (§8a point 7). */
+/** The 16 price-writing functions (§8a point 7; the last two since 20270101002960). */
 const FOURTEEN: Record<string, string[]> = {
   create_order: ["p_tenant_id", "p_order"],
   hold_order: ["p_tenant_id", "p_order_id", "p_request"],
@@ -59,6 +59,8 @@ const FOURTEEN: Record<string, string[]> = {
   return_early: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
   edit_return_time: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
   change_late_charge: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
+  add_staff_charge: ["p_tenant_id", "p_request"],
+  add_unit_charge: ["p_tenant_id", "p_request"],
 };
 
 /**
@@ -331,15 +333,15 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     expect(loaded.rows).toEqual(REPLAY.rows);
   });
 
-  it("the grants snapshot equals the replay's apart from the Neon-only step's 14 (and platform_server's USAGE on platform) and step 5.1's three", () => {
+  it("the grants snapshot equals the replay's apart from the Neon-only steps' 16 (and platform_server's USAGE on platform) and step 5.1's three", () => {
     const onlyReplay = REPLAY.grants.filter((g) => !loaded.grants.includes(g));
     const onlyNeon = loaded.grants.filter((g) => !REPLAY.grants.includes(g));
     expect(onlyReplay.map(ALLOWED.grantsOnlyOnReplay).sort()).toEqual(
       [...Object.keys(FOURTEEN), PUBLIC_ON_PUBLIC].sort(),
     );
     expect(onlyNeon.filter((g) => !ALLOWED.grantsOnlyOnNeon(g))).toEqual([]);
-    // 15: the 14 and the USAGE; 3: step 5.1's function.
-    expect(onlyNeon).toHaveLength(18);
+    // 17: the 16 and the USAGE; 3: step 5.1's function.
+    expect(onlyNeon).toHaveLength(20);
     for (const g of STEP_5_1_GRANTS) expect(onlyNeon).toContain(g);
   });
 
@@ -533,7 +535,7 @@ describe.runIf(READY)("the baseline on a Neon branch (row 2f)", () => {
     expect(r.status).toBe(401);
   });
 
-  it("through the Data API: authenticated is refused each of the 14 (42501); platform_server reaches each, and the function itself refuses a shop that does not exist (200, not_allowed)", async () => {
+  it("through the Data API: authenticated is refused each of the 16 (42501); platform_server reaches each, and the function itself refuses a shop that does not exist (200, not_allowed)", async () => {
     const args = (fn: string) =>
       Object.fromEntries(
         FOURTEEN[fn].map((a) => [
