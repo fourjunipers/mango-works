@@ -2994,3 +2994,25 @@ New Thai help articles (Claude's translations), each mirroring the English one a
 | `team/change-a-role.md` | `docs/help/en/team/change-a-role.md` |
 | `team/what-each-role-can-do.md` | `docs/help/en/team/what-each-role-can-do.md` |
 | `account/sign-in.md` | `docs/help/en/account/sign-in.md` |
+
+## Customers: help for merging and deleting a customer (23 Dec 2026)
+
+New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/help-articles.test.ts`), so a corrected line is corrected in the article too.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `customers/merge-two-customers.md` | `docs/help/en/customers/merge-two-customers.md` |
+| `customers/delete-a-customer.md` | `docs/help/en/customers/delete-a-customer.md` |
+
+New lines in Thai articles there already were.
+
+| Article (`docs/help/th/…`) | New Thai |
+| --- | --- |
+| `customers/archive-a-customer.md` | การเก็บเข้าคลังไม่ลบข้อมูลใด ถ้าต้องการลบข้อมูลของลูกค้า ดู [ลบลูกค้า] ถ้าคนเดียวกันอยู่ในรายการสองครั้ง ดู [รวมลูกค้าสองราย] |
+| `customers/find-a-customer.md` | อาจเป็นลูกค้าซ้ำ (เจ้าของและผู้จัดการ): กด รวม ถ้าสองรายเป็นคนเดียวกัน ดู [รวมลูกค้าสองราย] |
+| `customers/find-a-customer.md` | ด้านล่าง ลบลูกค้า (เจ้าของร้านเท่านั้น) ดู [ลบลูกค้า] |
+| `customers/add-or-edit-a-customer.md` | ถ้าคนเดียวกันอยู่ในรายการสองครั้ง ดู [รวมลูกค้าสองราย] ถ้าต้องการลบข้อมูลของลูกค้า ดู [ลบลูกค้า] |
+| `customers/do-not-rent.md` | การรวมและการลบ |
+| `customers/do-not-rent.md` | เมื่อรวมลูกค้า คำเตือนจะอยู่กับรายที่เก็บไว้ |
+| `customers/do-not-rent.md` | เมื่อลบลูกค้า คำเตือนและเหตุผลจะหายไป รวมถึงในประวัติการแก้ไข |
+| `team/what-each-role-can-do.md` | รวมลูกค้าสองราย, ลบลูกค้า (two rows of the table) |

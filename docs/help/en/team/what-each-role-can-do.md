@@ -42,6 +42,8 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | --- | --- | --- | --- | --- | --- |
 | Find, add, edit and archive customers | Yes | Yes | Yes | No | No |
 | Set, change or clear **Do not rent** | Yes | Yes | No | No | No |
+| [Merge two customers](../customers/merge-two-customers.md) | Yes | Yes | No | No | No |
+| [Delete a customer](../customers/delete-a-customer.md) | Yes | No | No | No | No |
 | See the drawer, record cash paid out, collect cash, close the day | Yes | Yes | Yes | No | No |
 | Void a cash entry, reopen today's close | Yes | Yes | No | No | No |
 

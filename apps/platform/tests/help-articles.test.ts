@@ -62,6 +62,8 @@ export const CUSTOMER_ARTICLES = [
   "customers/add-or-edit-a-customer.md",
   "customers/do-not-rent.md",
   "customers/archive-a-customer.md",
+  "customers/merge-two-customers.md",
+  "customers/delete-a-customer.md",
 ];
 
 /**

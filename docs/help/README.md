@@ -23,6 +23,8 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Add or edit a customer](en/customers/add-or-edit-a-customer.md): when the phone or email is already saved
 - [Mark a customer "Do not rent"](en/customers/do-not-rent.md): a warning, never a block
 - [Archive a customer and bring one back](en/customers/archive-a-customer.md)
+- [Merge two customers](en/customers/merge-two-customers.md) (owners and managers)
+- [Delete a customer](en/customers/delete-a-customer.md) (the owner)
 
 ### Cash drawer (`en/cash`)
 
@@ -205,6 +207,8 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [เพิ่มหรือแก้ไขลูกค้า](th/customers/add-or-edit-a-customer.md)
 - [ตั้งลูกค้าเป็น "ห้ามให้เช่า"](th/customers/do-not-rent.md)
 - [เก็บลูกค้าเข้าคลังและนำกลับมา](th/customers/archive-a-customer.md)
+- [รวมลูกค้าสองราย](th/customers/merge-two-customers.md)
+- [ลบลูกค้า](th/customers/delete-a-customer.md)
 - [ยอดในลิ้นชักเงินสดหมายถึงอะไร](th/cash/what-the-drawer-figure-means.md)
 - [บันทึกเงินสดจ่ายออก](th/cash/record-cash-paid-out.md)
 - [เก็บเงินสดออก](th/cash/collect-cash.md)
