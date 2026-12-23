@@ -28,13 +28,15 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained: [#336](https://github.com/fourjunipers/mango-works/issues/336) (a), `order-edits-races` "against the hold sweep at the expiry instant"** (PR 335's first run, RLS [3/7], Supabase stack; the re-run was cancelled by the fix-round push; the next full run (PR 335 at `91100c4`) passed). Cause: pg_cron's minute sweep can land between `runOut()` and the baseline History read, so the baseline already holds the sweep's rows. Fixed by PR 355 (tests only).
 - **[#256](https://github.com/fourjunipers/mango-works/issues/256): `e2e/orders.spec.ts:795` and `:811`, the "Price check" heading not visible** (15 Dec, and 17 Dec on PR 291; and 20 Dec on PR 341's run, now at lines 793 and 809, "mechanics and drivers can't open an order or New order"; it passed a targeted re-run). Open, watching.
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
+- **Explained, fixed by PR 376: `apps/platform/e2e-built/join.spec.ts`, "the address, the history, and every request's address, headers and body"** (run 51336869590, 23 Dec). Likely cause: a request that started after the list was collected was still being read when the browser closed. Recording now stops first.
+- **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
-## 23 Dec 2026: PRs 353-371, check-out, cash, customers, fleet care 5a, team invitations 1
+## 23 Dec 2026: PRs 353-376, check-out, cash, customers, fleet care, team invitations
 
 Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).
 
-**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`08c366f` after PR 371) and, for migrations, on staging.
+**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`5ce998a` after PR 376) and, for migrations, on staging.
 
 ### A. Merged, in merge order
 
@@ -83,7 +85,7 @@ PR 357 (`4fb7e8b`, the 22 Dec docs) is not listed.
   - Known: "Cash collected" doesn't open to its entries on the count page; on a phone Cash is reached only through the Dashboard card.
 - **PR 366** `ea4067a9e78fb77bd84af4b8abcbea96b66de321`: check-out 2, the screens for odometer and fuel at pickup and return. No migration.
   - Pickup, Return and the order page take and show each vehicle's reading and fuel; a lower reading is asked about. The rules for the dialogs: `docs/phase-1b-plan.md` section 13. Help: pick up and return a rental.
-  - **Known, being fixed in check-out 3:** in the calendar, Extend and Swap show no refusal when the dialog was closed early.
+  - Extend and Swap in the calendar showed no refusal when the dialog was closed early; fixed by PR 374.
 - **PR 367** `c92acb93fcf920cf3a8ebf89ea33302d4b9ddb7a`: the database tests' shard weights refreshed (11 new-stack and 8 RLS parts, below); help for Customers and Cash, English and Thai; PROGRESS for PRs 353-365.
 - **PR 368** `1337a32a5beadebc01437d9957c8a3e5651f21fd`: customer profiles 3, a customer's totals read at once, migration `20270101002400`.
   - `customer_view()` with 500 orders takes 9 to 16 ms in CI (1,039 to 1,797 ms before); the limit is now 100 ms.
@@ -94,7 +96,31 @@ PR 357 (`4fb7e8b`, the 22 Dec docs) is not listed.
 - **PR 370** `588fc08c1dc9a812a07cbf184607397a74d4a8d4`: fleet care 6, first half: **Settings › Fleet care**, a product's service schedule, a vehicle's **Service** section and correcting a renewal. No migration.
 - **PR 371** `08c366fcb3927ee1da718230edd7038986b6e18c`: fleet care 5b part 2, migration `20270101002550`: `save_job()`.
   - A form sends `hold_seen` back exactly as it was given, never through a JavaScript `Date`.
-- **This PR:** CI runs the browser tests in three parts; help for fleet care, English and Thai; the lines above.
+- **PR 372** `5de0830`: CI runs the browser tests in three parts; help for fleet care, English and Thai; PROGRESS for PRs 366-371.
+- **PR 373** `d854ec4`: team invitations 2, the `/join` page and the Team page's links. No migration; it uses PR 364's database part.
+  - Owners and managers make a one-time link on the Team page. It is shown once, with "Send in LINE" (the device's share list) and "Copy link". Open links can be withdrawn or replaced, and a reminder follows a removal or a lower role.
+  - The token stands only after the `#`. `/join` takes it out of the address at once.
+  - Help: "Invite someone to the team" is new and four articles changed, English and Thai. SPEC change request 57. The Thai "What each role can do" also has the rows for Customers, Cash and fleet care.
+  - Built-app browser tests now block the service worker: without that, 3 of 45 requests got past a test's block.
+  - **Android** (real phone, 23 Dec): a link tapped in a LINE chat opens inside LINE despite `openExternalBrowser=1`, and the part after the `#` is kept, also when copied to Chrome. The iPhone opens its own browser and keeps it.
+  - **Known limits:** Google sign-in inside LINE's own browser isn't solved, on `/join`, `/login` and the Team page's "sign in again" (a version without the Google button is on `refs/backup/2026-12-23/line-browser-note`). On Supabase, an emailed sign-in link opened in another browser can say "That link has expired or was already used", and a session ended elsewhere can send the person to sign-in, losing what was typed on the Team page.
+- **PR 374** `d962f0971db7d89d5d9b2f1414a7b09594da5484`: check-out 3, migration `20270101002600`: readings on Swap and Return early, "Correct reading" (`correct_check()`), late refusals of Extend and Swap in the calendar. On staging, not on live.
+  - At the publish the migration goes before the app: with the new app on the old database a vehicle can't be swapped or returned early (a clean refusal, nothing written).
+  - **Known limits:** a reading typed too low and confirmed takes the readings before it out of the count, and correcting it doesn't bring them back (the cure is in `write_odometer()`). The History card doesn't list corrections.
+  - Two job tests clear their run-out hold (Refs [#337](https://github.com/fourjunipers/mango-works/issues/337)).
+- **PR 375** `f7bffa90506502d918ddb8e98697f00d67b75898`: customer profiles 4, merging two customers, migration `20270101002700`. On staging, not on live. Database only.
+  - `platform.merge_customers()` (owners and managers): every order, coupon use and message moves to the kept customer; no payment, charge or deposit changes. The merged row stays, emptied and archived, and names who it became. No undo.
+  - Three guards refuse a merged or deleted customer on a new, moved, held or booked order, a new rental and a new coupon use (`customer_merged`, `customer_anonymised`, `P0001`).
+  - `two_accounts` is final: two customers with a Moto Mangos account each can't be merged.
+  - 2,000 orders merge in about 0.3 s locally (limit 6 s). Staging had 0 live coupon uses naming another customer than their order (23 Dec).
+  - The standard check after it gave the same on a fresh new stack and on staging.
+  - **Known limits:** a Reserve in the same instant can keep a returning discount from the old count; an end-of-rental email queued in that instant is lost (only the daily overdue series goes on to the kept customer); a merge, a save of the kept customer and the delete of the user who saves it, all at once, can end in a deadlock Postgres breaks, with nothing lost.
+- **PR 376** `5ce998a6893ad2bfca4bb55943374c19e2a0bdb3`: customer profiles 5, the merge screen and deleting a customer, migration `20270101002900`.
+  - An owner deletes a customer from the profile: what is erased and what stays, a tick, and a second tick when money is open. A lost answer says it may have been deleted, never that nothing was.
+  - After Reload everything is asked again, with the focus on the customer. Only the button deletes or merges, never Enter in a choice or a tick.
+  - CI: `built-apps-e2e` runs in three shards; the old job name is their summary.
+  - **Known limits:** a payment, refund or charge in the instant between the page's two questions isn't seen. Beyond 50 orders with money open only the count is compared, not the amounts. A deposit can be taken on a deleted customer's order at any later time, and can be given back there.
+- **This PR:** help for merging and deleting a customer, English and Thai; the lines above.
 
 ### B. Staging pushes (23 Dec 2026)
 
@@ -111,6 +137,9 @@ The figures are staging's after each push.
 | 13:17 | `20270101002400` | 127 | 397 | `b7f7814685ffec15428e7752c2bd1eba` |
 | see the PR | `20270101002500` | 128 | 409 | see the PR |
 | see the PR | `20270101002550` | 129 | 410 | see the PR |
+| see the PR | `20270101002600` | 130 | 412 | `f4c956264542821033de6d1824b545eb` |
+| see the PR | `20270101002700` | 131 | 416 | `cf384c3481d8130c9022e8c6aaff513c` |
+| 21:28 | `20270101002900` | 132 | 417 | `236682e7a5f4a949a5805e7669333bda` |
 
 - At 10:19, 6 renewal messages got new keys and none was cancelled.
 - `platform-clear-invitation-notes` (03:23 UTC) is the sixth scheduled job on staging.
@@ -119,19 +148,23 @@ The figures are staging's after each push.
 
 ### C. Open
 
-- **Before publishing:** live needs, among the unpublished migrations, `20270101001500`, `20270101001700` and `20270101001900` for the Cash screens and `20270101001600` for Customers. Before `20270101001650`, count live's locations whose time zone is not a named one: it must be 0.
+- **Before publishing:** live needs, among the unpublished migrations, `20270101001500`, `20270101001700` and `20270101001900` for the Cash screens and `20270101001600` for Customers. Before `20270101001650`, count live's locations whose time zone is not a named one: it must be 0. Check-out 3's migration `20270101002600` goes before the app.
+- **Before Moto Mangos books online for real:** `bookOnline()` must map `try_again`, `customer_merged` and `customer_anonymised`.
+- **Before sending is switched on (Phase 6):** let the sender follow `merged_into_id`.
+- `save-job.test.ts` can fail when it runs across a full minute.
+- A Thai speaker's check of PR 373's new lines, and "Send in LINE" on a real phone.
 - LINE and Google sign-in on the staff test site are still to be tried.
 - Thai for Customers and Cash (screens and help) and for the fleet care help waits for Korn's review (`docs/platform/thai-review-products.md`).
 - `Customers.profile.archivedNote` says an archived customer is "not in the list", but they show under **Archived**, and under **Do not rent** when flagged. To reword later.
 - Some English help articles (coupons, fleet, gear and services) still say orders come in a later update.
-- Being built: check-out 3, the rest of fleet care (screens for maintenance jobs, the fleet-wide due list), the `/join` page. Then merging two customers and deleting one.
+- Being built: fleet care's job screens, due list and the odometer that is never refused; extra charges when a bike comes back; the sales reports.
 
-### D. `main`'s counts after PR 365 (`1863030`)
+### D. `main`'s counts after PR 376 (`5ce998a`)
 
-- Platform database tests: 139 files, 4,161 passed / 12 skipped on the new stack; 4,154 / 19 in RLS. Playwright: 388 / 26 / 0 flaky.
-- Unit: platform 2,272; `@mango/db` 1,796; core 1,115; marketplace 578; booking 127.
-- Marketplace database tests: 234, and 221 / 13. Migration job: 62 and 267. Key set: 8. Built apps: 28. Built-app browser tests: platform 41, Moto Mangos 8.
-- Slowest shards: new stack 9m18s, RLS 10m17s, Playwright 9m20s.
+- Platform database tests: 160 files, 4,771 passed / 12 skipped on the new stack; 160 files, 4,764 / 19 in RLS. Playwright: 396 / 26 / 0 flaky.
+- Unit: platform 2,727; `@mango/db` 1,825; core 1,115; marketplace 578; booking 127.
+- Marketplace database tests: 234, and 221 / 13. Migration job: 62 and 267. Key set: 8. Built apps: 28. Built-app browser tests: 160 (71 + 38 + 51), Moto Mangos 8.
+- Slowest shard: 581 s (RLS 8 of 8).
 
 ### E. Decisions
 
