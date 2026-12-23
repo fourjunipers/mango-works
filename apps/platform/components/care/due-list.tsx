@@ -94,7 +94,7 @@ export function DueLines({
               <span
                 key={task.taskId}
                 data-testid="due-task"
-                className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm"
+                className="flex items-start gap-2 text-sm"
               >
                 <StateBadge state={task.state.state} />{" "}
                 <span className="min-w-0 [overflow-wrap:anywhere]">

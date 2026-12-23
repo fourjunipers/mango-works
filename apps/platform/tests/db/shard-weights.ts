@@ -55,6 +55,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/default-grants.test.ts": 7,
   "tests/db/deposit-follow-ups.test.ts": 2,
   "tests/db/disabled-user-guard.test.ts": 9,
+  // Fleet care 7: whole file timed locally on its own (13.0 s, 23 tests), rounded up by the scale of the fleet care files below.
+  "tests/db/due-screens.test.ts": 14,
   "tests/db/extend-add-shown-total.test.ts": 16,
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-care-races.test.ts": 30,
