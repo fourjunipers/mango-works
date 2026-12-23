@@ -311,6 +311,69 @@ test.describe("joining", () => {
   });
 });
 
+test.describe("inside LINE's own browser", () => {
+  const LINE = {
+    Android:
+      "Mozilla/5.0 (Linux; Android 14; SM-A546E Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36 Line/14.2.0/IAB",
+    iPhone:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.2.0",
+  };
+  const ON_JOIN =
+    "You're inside LINE, where Google sign-in doesn't work. To use Google, copy the invitation link from the chat and open it in your browser, such as Chrome or Safari.";
+  const ON_LOGIN =
+    "You're inside LINE, where Google sign-in doesn't work. To use Google, open this site in your browser, such as Chrome or Safari.";
+  const inside = (page: Page) => page.getByText("You're inside LINE");
+  const lineContext = async (browser: Browser, baseURL: string, userAgent?: string) => {
+    const context = await browser.newContext({ baseURL, userAgent, viewport: { width: 375, height: 812 } });
+    await ownClientAddress(context);
+    return context;
+  };
+
+  test("/join and /login: no Google button, and one line that says why; any other browser as before", async ({ browser, baseURL }) => {
+    const token = await link(ONE);
+    for (const userAgent of [LINE.Android, LINE.iPhone, undefined]) {
+      const context = await lineContext(browser, baseURL!, userAgent);
+      const page = await context.newPage();
+      for (const [open, words] of [
+        [() => openLink(page, token), ON_JOIN],
+        [() => page.goto("/login").then(() => {}), ON_LOGIN],
+      ] as const) {
+        await open();
+        await expect(line(page)).toBeEnabled();
+        await expect(page.getByLabel("Password")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Email me a sign-in link instead" })).toBeVisible();
+        await expect(google(page)).toHaveCount(userAgent ? 0 : 1);
+        await expect(inside(page)).toHaveCount(userAgent ? 1 : 0);
+        if (userAgent) await expect(page.getByText(words, { exact: true })).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      }
+      await context.close();
+    }
+  });
+
+  test("the emailed sign-in link opens in another browser, without the invitation: says to open the link again", async ({ browser, baseURL }) => {
+    const who = await person(browser, baseURL!, "mailed");
+    const token = await link(ONE);
+    const inLine = await lineContext(browser, baseURL!, LINE.Android);
+    const page = await inLine.newPage();
+    await openLink(page, token);
+    await page.getByRole("button", { name: "Email me a sign-in link instead" }).click();
+    await page.getByLabel("Email").fill(who.email);
+    await page.getByRole("button", { name: "Email me a link" }).click();
+    await expect(page.getByText("Check your email for a sign-in link. It works for one hour.")).toBeVisible();
+    const mail = await lastMail(who.email);
+    await inLine.close();
+    const other = await lineContext(browser, baseURL!);
+    const there = await other.newPage();
+    const opened = await there.goto(mail.url).then(() => true, () => false);
+    expect(opened, "the emailed link opened").toBe(true);
+    await expect(there).toHaveURL(/\/join$/);
+    await expect(there.getByText(AGAIN)).toBeVisible();
+    expect(await roleOf(ONE.id, who.id)).toBe("");
+    await other.close();
+  });
+});
+
 test.describe("every way back to /join", () => {
   test("cancelled, and a LINE email that belongs to a Google account: the same address and the same words", async ({ page, browser, baseURL }) => {
     const email = address("join-match");

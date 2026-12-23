@@ -35,6 +35,7 @@ export function LoginForm({
   error,
   chooseAccount = false,
   onSignedIn,
+  note,
 }: {
   providers: OAuthProvider[];
   next: string;
@@ -43,6 +44,8 @@ export function LoginForm({
   chooseAccount?: boolean;
   /** Called after a password sign-in, for a page that stays open (/join). */
   onSignedIn?: () => void;
+  /** One line under the form, about signing in from this browser. */
+  note?: string;
 }) {
   const t = useTranslations("Login");
   const router = useRouter();
@@ -189,6 +192,8 @@ export function LoginForm({
           </Button>
         </form>
       )}
+
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
   );
 }
