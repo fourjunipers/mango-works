@@ -1453,15 +1453,21 @@ describe("Neon step 5.1: public.request_settings() (20261224000100)", () => {
     ]);
   });
 
-  it.runIf(NEW_STACK)("platform_server and better_auth_login may not: neither holds USAGE on public (new stack)", () => {
-    expect(
-      lines(`
+  it.runIf(NEW_STACK)(
+    "platform_server and better_auth_login may not: neither holds USAGE on public (new stack)",
+    () => {
+      expect(
+        lines(`
         select r || ' ' || has_schema_privilege(r, 'public', 'usage') || ' '
           || has_function_privilege(r, 'public.request_settings()', 'execute')
         from unnest(array['better_auth_login', 'platform_server']) r order by r;
       `),
-    ).toEqual(["better_auth_login false false", "platform_server false false"]);
-  });
+      ).toEqual([
+        "better_auth_login false false",
+        "platform_server false false",
+      ]);
+    },
+  );
 });
 
 describe("fleet care 1: the odometer readings log (20270101001100)", () => {
@@ -2033,15 +2039,18 @@ describe("check-out 1: the hand-over records (20270101001800)", () => {
     ]);
   });
 
-  it.runIf(NEW_STACK)("platform_server and better_auth_login get nothing on it (new stack)", () => {
-    expect(
-      lines(`
+  it.runIf(NEW_STACK)(
+    "platform_server and better_auth_login get nothing on it (new stack)",
+    () => {
+      expect(
+        lines(`
         select r || ' ' || has_table_privilege(r, 'platform.inspections',
           'select, insert, update, delete, truncate, references, trigger')
         from unnest(array['better_auth_login', 'platform_server']) r order by r;
       `),
-    ).toEqual(["better_auth_login false", "platform_server false"]);
-  });
+      ).toEqual(["better_auth_login false", "platform_server false"]);
+    },
+  );
 
   it("row level security is on, with one policy: owners, managers, staff and mechanics of the shop read, through the helper and not auth.uid()", () => {
     expect(
@@ -2143,6 +2152,32 @@ describe("team invites 1: the table and its functions", () => {
       'platform_private.team_invitation_expiry false false false false | false s search_path=""',
       'platform_private.team_invitation_state false false false false | true s search_path=""',
       'platform_private.team_person_label false false false false | true s search_path=""',
+    ]);
+  });
+});
+
+describe("sales reports 1: the roles, the rows and the summary (20270101003000)", () => {
+  it("sales_summary() is members' only (it checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('platform', 'platform_private')
+          and (p.proname like 'sales%' or p.proname = 'report_roles')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.sales_summary false true false false | true s search_path=""',
+      'platform_private.report_roles false false false false | true s search_path=""',
+      'platform_private.sales_moves false false false false | true s search_path=""',
+      'platform_private.sales_unknown false false false false | true s search_path=""',
     ]);
   });
 });

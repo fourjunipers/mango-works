@@ -223,6 +223,26 @@ describe("sales_moves() on 70,000 ledger rows of one shop, among 60 small ones",
   );
 });
 
+describe("the place and the day on that shop", () => {
+  // The migration writes the date's expression in instead of calling
+  // cash_business_date() once a row: the plan asks for this when it does.
+  it("all 70,000 rows have cash_location()'s place and cash_business_date()'s day", () => {
+    expect(
+      sqlValue(`
+        with places as materialized (
+          select o.id, platform_private.cash_location(o.tenant_id, o.id) as place
+          from platform.orders o where o.tenant_id = '${shop.id}'
+        )
+        select count(*) || ' ' || count(distinct m.location_id) || ' ' || count(*) filter (where
+          m.location_id is distinct from p.place
+          or m.day is distinct from platform_private.cash_business_date(m.at, l.timezone))
+        from ${movesCall(shop.id)} m
+        left join places p on p.id = m.order_id
+        left join platform.locations l on l.id = p.place;`),
+    ).toBe(`${ROWS} 3 0`);
+  }, 120_000);
+});
+
 describe("sales_summary() on that shop", () => {
   const call = ([from, to, before, until]: Dates, more = "") => `
     select (s -> 'totals' ->> 'rows')::int + (s -> 'compare' ->> 'rows')::int || ' '

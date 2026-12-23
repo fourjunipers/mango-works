@@ -1,0 +1,379 @@
+/**
+ * The ledger's rules stand in one more place, and nobody forgets it (the
+ * sales plan's section 5, "No figure in two places", points 5 to 7).
+ *
+ *  - Every function of the database that reads the ledger, straight from
+ *    platform.payments or through a function that adds it up, is on a list
+ *    here, reviewed. A new one fails until someone has looked at it.
+ *  - Every function that holds a money rule sales_moves() repeats is pinned
+ *    by the md5 of its body. A change fails with "check sales_moves()":
+ *    change sales_moves() with it (root CLAUDE.md), run
+ *    sales-parity.test.ts, then put the new md5 here.
+ *  - Every kind of ledger row, and every pair of a reversal and what it
+ *    reverses, is named in sales_moves().
+ *
+ * These are pins: they pass on the day they are written. Each has a test
+ * beside it that shows it fail, in a transaction that is rolled back.
+ */
+import { describe, expect, it } from "vitest";
+import { sqlValue } from "./helpers";
+
+/** Statements first, then the query, all rolled back. */
+const after = (statements: string, query: string) =>
+  sqlValue(`begin;\n${statements}\n\\echo ANSWER\n${query}\nrollback;`)
+    .split("ANSWER\n")[1]
+    .split("\n")
+    .filter((line) => line !== "" && line !== "ROLLBACK");
+
+// ------------------------------------------------------------ who reads the ledger
+
+/** The ways to the ledger's money. */
+const SOURCES = [
+  "platform\\.payments\\M",
+  "\\mpayment_money\\(",
+  "\\morder_money_core\\(",
+  "\\mdeposit_left\\(",
+  "\\mcash_moves\\(",
+  "\\morder_balances?\\(",
+  "\\mcustomer_order_money\\(",
+  "\\msales_moves\\(",
+];
+
+const READERS = `
+  select n.nspname || '.' || p.proname
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('public', 'platform', 'platform_private')
+    and regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') ~* '${SOURCES.join("|")}'
+  group by 1 order by 1;`;
+
+/**
+ * Reviewed: what each does with the ledger's money. "Its own sum" is a
+ * second copy of a rule, and says what holds it to the others.
+ */
+const REVIEWED: Record<string, string> = {
+  // The reports.
+  "platform.sales_summary": "Adds up sales_moves() and nothing else.",
+  "platform_private.sales_moves":
+    "The one place a sign is decided for a report. sales-parity.test.ts.",
+  "platform_private.sales_unknown":
+    "Names sales_moves() in its error; reads nothing.",
+
+  // An order's money: the rules sales_moves() repeats, pinned below.
+  "platform_private.order_money_core": "The order's figures.",
+  "platform_private.order_balance": "What an order owes.",
+  "platform_private.order_balances": "The same for many orders.",
+  "platform_private.payment_money": "What is left of each payment.",
+  "platform_private.payment_free_parts":
+    "What is left of one payment, by VAT rate.",
+  "platform_private.deposit_left": "What is left of a deposit or a card hold.",
+
+  // Its own sum, on the list by name.
+  "platform_private.customer_order_money":
+    "Its own sum of paid and deposits, per customer: customer-profiles-totals.test.ts, and sales-parity.test.ts per customer.",
+  "platform.customer_view": "Adds up customer_order_money().",
+
+  // The cash close.
+  "platform_private.cash_moves":
+    "Its own signs, for the drawer: sales-parity.test.ts, row by row.",
+  "platform.cash_close_preview":
+    "Its own sum of today's other takings: sales-parity.test.ts.",
+  "platform.close_cash": "Adds up cash_moves().",
+
+  // One order's page, lists and answers: they show rows, or the figures above.
+  "platform.order_view":
+    "Shows the rows, and each row's own VAT: sales-parity.test.ts.",
+  "platform.order_money": "Answers order_money_core().",
+  "platform.order_history": "Shows the rows, with no total of money.",
+  "platform.order_list": "Shows each order's balance.",
+  "platform.customer_orders": "Shows each order's balance.",
+  "platform.today_board": "Shows each order's balance.",
+  "platform_private.order_deposits":
+    "Shows an order's deposits, and what is left of each.",
+  "platform_private.ledger_answer":
+    "The answer of a ledger call: the row and the balance.",
+  "platform_private.ledger_repeat": "Finds the row an earlier call wrote.",
+
+  // The writers: they add up one order to decide what may be written.
+  "platform_private.record_payment": "Writes.",
+  "platform_private.record_refund": "Writes; adds up what may be given back.",
+  "platform_private.record_deposit":
+    "Writes; asks what is left of the deposit.",
+  "platform_private.record_chargeback":
+    "Writes; adds up what the payment has left.",
+  "platform_private.record_reversal": "Writes.",
+  "platform_private.write_off_credit": "Writes.",
+  "platform_private.keep_written_off_credit": "Writes.",
+  "platform_private.apply_order_credit": "Writes; sum 0 by rule.",
+  "platform_private.void_order_charges": "Moves money off voided charges.",
+  "platform_private.take_free_parts":
+    "Splits what is left of one payment by VAT rate.",
+
+  // Order calls: one order's figures, to decide or to answer.
+  "platform.swap_rental_unit": "One order's figures before and after.",
+  "platform.return_early": "One order's figures, answered.",
+  "platform.revert_return":
+    "One order: what was paid on the charges it takes back.",
+  "platform_private.edit_return":
+    "One order: what was paid on the charge it changes.",
+  "platform_private.archive_core": "One order: whether it is settled.",
+  "platform_private.archive_settled": "One order: whether it is settled.",
+};
+
+const NOT_REVIEWED =
+  "reads the ledger and is not reviewed: a report adds up sales_moves(); for anything else say here what it adds up";
+const unreviewed = (names: string[]) =>
+  names.filter((n) => !(n in REVIEWED)).map((n) => `${n} ${NOT_REVIEWED}`);
+
+describe("who adds up the ledger", () => {
+  it("is this list, each one reviewed; and none on it is gone", () => {
+    const found = sqlValue(READERS).split("\n");
+    expect(unreviewed(found)).toEqual([]);
+    expect(Object.keys(REVIEWED).filter((n) => !found.includes(n))).toEqual([]);
+  });
+
+  it.each([
+    ["platform.payments", "select sum(amount) from platform.payments"],
+    [
+      "payment_money()",
+      "select sum(amount) from platform_private.payment_money(null, null)",
+    ],
+    [
+      "order_money_core()",
+      "select sum((platform_private.order_money_core(tenant_id, id) ->> 'paid')::bigint) from platform.orders",
+    ],
+    [
+      "deposit_left()",
+      "select sum(platform_private.deposit_left(id)) from platform.orders",
+    ],
+    [
+      "cash_moves()",
+      "select sum(amount) from platform_private.cash_moves(null, null, false, null)",
+    ],
+  ])("a new function that adds up %s fails it", (_, body) => {
+    expect(
+      unreviewed(
+        after(
+          `create function platform.zz_new_total() returns numeric language sql as $$ ${body} $$;`,
+          READERS,
+        ),
+      ),
+    ).toEqual([`platform.zz_new_total ${NOT_REVIEWED}`]);
+  });
+
+  it("no view reads the ledger", () => {
+    expect(
+      sqlValue(`
+        select count(*) from pg_depend d join pg_rewrite r on r.oid = d.objid
+        where d.classid = 'pg_rewrite'::regclass and d.refobjid = 'platform.payments'::regclass;`),
+    ).toBe("0");
+  });
+});
+
+// ------------------------------------------------------------ the pinned rules
+
+/** Every function that holds a money rule, or an order's place or day. */
+const PINNED: Record<string, string> = {
+  "platform.cash_close_preview(uuid,uuid)": "f72ceb5e9f44908aa5ac8665c4c8838e",
+  "platform.close_cash(uuid,jsonb)": "6f9d273afd6bf9f379ad75544154d693",
+  "platform_private.apply_order_credit(uuid,uuid)":
+    "61ab839f5badaffe78f7dbbef3bab0d2",
+  "platform_private.cash_business_date(timestamp with time zone,text)":
+    "e43ab8dcac93e275ced6a62ffd554f9b",
+  "platform_private.cash_location(uuid,uuid)":
+    "7462187fb940958a2b381c7636cc2780",
+  "platform_private.cash_moves(uuid,uuid,boolean,timestamp with time zone)":
+    "5bf3ce64c2df4a7e6397dc2285414a90",
+  "platform_private.customer_order_money(uuid,uuid)":
+    "a522ca6a2575aa481022ce40acba93b6",
+  "platform_private.deposit_left(uuid)": "157904273097cc40ffd4df7618d780cc",
+  "platform_private.keep_written_off_credit(uuid,uuid)":
+    "4e29def432e9e73c4f3ab6a4f9937574",
+  "platform_private.order_balance(uuid,uuid)":
+    "526c0506129d889af33524bbeb05d52c",
+  "platform_private.order_balances(uuid)": "e4d500b94bd05e7372e7bf35bd606911",
+  "platform_private.order_money_core(uuid,uuid)":
+    "0ecbc2877ddbd4efe769620715fe7cde",
+  "platform_private.payment_money(uuid,uuid)":
+    "6353156d2baa5a4fbce479edc6541e6b",
+  "platform_private.payment_vat(jsonb)": "f5121d0648b675203ba7d34d11c9ec40",
+  "platform_private.record_chargeback(uuid,jsonb)":
+    "de3d61945fb65fc639883e185c82fe53",
+  "platform_private.record_deposit(uuid,jsonb,boolean)":
+    "4339c41333ff8bf8892b6782cc48f0d8",
+  "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
+    "d389f061162bc59803ccc54fb224e138",
+  "platform_private.record_refund(uuid,jsonb,boolean)":
+    "626e9e4e4035a527bce6a3f3f8e252c0",
+  "platform_private.record_reversal(uuid,jsonb)":
+    "a8237eaa55cc659ab2ba7daa7841e23b",
+  "platform_private.void_order_charges(uuid,uuid)":
+    "293493d5262d6d062424e3b3dc8375a9",
+  "platform_private.write_off_credit(uuid,uuid,text,boolean)":
+    "267b78191f58520149d94be29ed2fa68",
+};
+
+const FINGERPRINTS = `
+  select p.oid::regprocedure::text || ' ' || md5(p.prosrc) from pg_proc p
+  where p.oid = any (array[${Object.keys(PINNED)
+    .map((n) => `to_regprocedure('${n}')`)
+    .join(", ")}]::oid[]);`;
+
+/** What is not as it was reviewed, in the words the reader needs. */
+function changed(lines: string[]): string[] {
+  const now = new Map(
+    lines.map((line) => {
+      const cut = line.lastIndexOf(" ");
+      return [line.slice(0, cut), line.slice(cut + 1)];
+    }),
+  );
+  return Object.entries(PINNED)
+    .filter(([name, md5]) => now.get(name) !== md5)
+    .map(
+      ([name]) =>
+        `${name} is ${now.has(name) ? `another text (md5 ${now.get(name)})` : "gone"}: check sales_moves()`,
+    );
+}
+
+describe("the rules sales_moves() repeats", () => {
+  it("are the texts it was written from; if this fails, check sales_moves()", () => {
+    expect(changed(sqlValue(FINGERPRINTS).split("\n"))).toEqual([]);
+  });
+
+  it("no second function of one of these names is outside the pins", () => {
+    const names = [
+      ...new Set(Object.keys(PINNED).map((n) => n.slice(0, n.indexOf("(")))),
+    ];
+    expect(
+      sqlValue(`
+        select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname || '.' || p.proname in (${names.map((n) => `'${n}'`).join(", ")});`)
+        .split("\n")
+        .sort(),
+    ).toEqual(Object.keys(PINNED).sort());
+  });
+
+  it("a changed rule, and one that is gone, each fail with 'check sales_moves()'", () => {
+    const lines = after(
+      `create or replace function platform_private.cash_business_date(p_at timestamptz, p_zone text)
+         returns date language sql stable set search_path to '' as $$ select (p_at at time zone 'UTC')::date $$;
+       alter function platform_private.deposit_left(uuid) rename to zz_gone;`,
+      // As it runs in a deploy: a fresh look at every name.
+      FINGERPRINTS,
+    );
+    expect(changed(lines)).toEqual([
+      expect.stringMatching(
+        /^platform_private\.cash_business_date\(.*\) is another text \(md5 [0-9a-f]{32}\): check sales_moves\(\)$/,
+      ),
+      "platform_private.deposit_left(uuid) is gone: check sales_moves()",
+    ]);
+  });
+});
+
+// ------------------------------------------------------------ every kind and pair
+
+const SALES_MOVES = sqlValue(
+  "select regexp_replace(prosrc, '--[^\\n]*', '', 'g') from pg_proc where oid = to_regprocedure('platform_private.sales_moves(uuid,date,date,uuid)');",
+);
+/** The kinds a `case <what>.kind` names, the nth such case of the function. */
+const casesOn = (what: string) =>
+  [
+    ...SALES_MOVES.matchAll(
+      new RegExp(`case ${what}\\.kind\\s([\\s\\S]*?)\\selse\\s`, "g"),
+    ),
+  ].map((m) => m[1]);
+const quoted = (text: string) =>
+  [...text.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+const KINDS =
+  "select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'platform.payments'::regclass and conname = 'payments_kind_check';";
+/** Kinds named in no `when` of the row's own kind. */
+const unnamed = (constraint: string) =>
+  quoted(constraint).filter(
+    (kind) =>
+      !new RegExp(`when '${kind}' then`).test(
+        SALES_MOVES.split("case d.kind")[1],
+      ),
+  );
+
+describe("every kind of ledger row is decided", () => {
+  it("each kind payments_kind_check allows is named in sales_moves()", () => {
+    const constraint = sqlValue(KINDS);
+    expect(quoted(constraint)).toHaveLength(12);
+    expect(unnamed(constraint)).toEqual([]);
+  });
+
+  it("a new kind fails it", () => {
+    const [constraint] = after(
+      `alter table platform.payments drop constraint payments_kind_check;
+       alter table platform.payments add constraint payments_kind_check
+         check (kind in ('payment', 'tip')) not valid;`,
+      KINDS,
+    );
+    expect(unnamed(constraint)).toEqual(["tip"]);
+  });
+
+  it("each kind a reversal may name is decided: the three of record_reversal(), and the write-off keep_written_off_credit() reverses", () => {
+    const body = (name: string) =>
+      sqlValue(
+        `select prosrc from pg_proc where oid = to_regprocedure('${name}');`,
+      );
+    const target = /p\.kind in \(([^)]*)\)/.exec(
+      body("platform_private.record_reversal(uuid,jsonb)"),
+    )![1];
+    const written = [
+      ...quoted(target),
+      ...quoted(
+        /and p\.kind = ('[a-z_]+')/.exec(
+          body("platform_private.keep_written_off_credit(uuid,uuid)"),
+        )![1],
+      ),
+    ].sort();
+    expect(written).toEqual([
+      "chargeback",
+      "credit_write_off",
+      "deposit_out",
+      "refund",
+    ]);
+    const reversals = casesOn("about").find((text) =>
+      text.includes("refund_returned"),
+    )!;
+    expect(
+      [...reversals.matchAll(/when '([a-z_]+)'/g)].map((m) => m[1]).sort(),
+    ).toEqual(written);
+  });
+
+  it("only these functions write a reversal or any other ledger row: a new writer may bring a new pair", () => {
+    expect(
+      sqlValue(`
+        select string_agg(distinct p.pronamespace::regnamespace || '.' || p.proname, ' ' order by p.pronamespace::regnamespace || '.' || p.proname)
+        from pg_proc p
+        where regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') ~* 'insert into platform\\.payments\\M';`).split(
+        " ",
+      ),
+    ).toEqual(
+      [
+        "apply_order_credit",
+        "keep_written_off_credit",
+        "record_chargeback",
+        "record_deposit",
+        "record_payment",
+        "record_refund",
+        "record_reversal",
+        "write_off_credit",
+      ].map((n) => `platform_private.${n}`),
+    );
+  });
+
+  it("every line a row can be given is in the table of signs, or is 'nothing'", () => {
+    const table = /join \(values([\s\S]*?)\) as r\(/.exec(SALES_MOVES)![1];
+    const signed = [...table.matchAll(/\('([a-z_]+)'/g)].map((m) => m[1]);
+    const given = [
+      ...new Set(
+        [
+          ...SALES_MOVES.split("case d.kind")[1].matchAll(/then '([a-z_]+)'/g),
+        ].map((m) => m[1]),
+      ),
+    ];
+    expect(signed).toHaveLength(14);
+    expect(given.sort()).toEqual([...signed, "nothing"].sort());
+  });
+});
