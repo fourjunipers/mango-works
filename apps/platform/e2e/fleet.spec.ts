@@ -283,6 +283,8 @@ test("a mechanic: one status control, the odometer with a confirmation when lowe
     .getByRole("region", { name: "Find a vehicle" })
     .getByRole("link", { name: new RegExp(plate) })
     .click();
+  // A mechanic's result opens the bike card; the vehicle page is one click on.
+  await page.getByRole("link", { name: "Open full page" }).click();
   await expect(
     page.getByRole("heading", { name: plate, level: 1 }),
   ).toBeVisible();
