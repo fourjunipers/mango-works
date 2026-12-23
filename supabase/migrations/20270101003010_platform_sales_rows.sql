@@ -76,9 +76,9 @@ $guard$;
 --          recorded_by, recorded_by_name.
 --   next   the cursor of the next page; null on the last.
 --
--- A page is read from the last days backwards, a few days first and then
--- four times as many, until it is full: a page of a year does not read the
--- year. The days are sales_moves()'s own, asked for by its own arguments.
+-- A page is read from the last days that have a row backwards, a few days
+-- first and then as many as should fill it, each day once: a page of a year
+-- does not read the year, unless the filter leaves too little to fill it. The days are sales_moves()'s own, asked for by its own arguments.
 create function platform.sales_rows(
   p_tenant_id uuid,
   p_filters jsonb,
@@ -102,8 +102,10 @@ declare
   v_id uuid;
   v_first date;
   v_last date;
+  v_newest timestamptz;
+  v_days integer := 0;
   v_width integer := 4;
-  v_page jsonb;
+  v_page jsonb := '[]';
   v_found integer;
   v_answer jsonb;
 begin
@@ -174,27 +176,55 @@ begin
   -- No calendar date is more than a day past the date in UTC.
   v_last := least(v_dates[2], coalesce((v_at at time zone 'UTC')::date + 1, v_dates[2]));
   loop
+    -- Where the next row can be at all. A row keeps its own method and
+    -- person whatever it counts for; its day and place are not judged here.
+    select max(p.received_at) into v_newest
+    from platform.payments p
+    where p.tenant_id = p_tenant_id
+      and p.received_at >= (v_dates[1] - 2)::timestamp at time zone 'UTC'
+      and p.received_at < (v_last + 3)::timestamp at time zone 'UTC'
+      and (v_at is null or p.received_at <= v_at)
+      and (v_method is null or p.method = v_method)
+      and (v_recorded_by is null or p.recorded_by = v_recorded_by);
+    exit when v_newest is null;
+    v_last := least(v_last, (v_newest at time zone 'UTC')::date + 1);
+    exit when v_last < v_dates[1];
     v_first := greatest(v_dates[1], v_last - v_width);
-    select coalesce(jsonb_agg(to_jsonb(x) order by x.at desc, x.payment_id desc), '[]'),
-      count(*)
-      into v_page, v_found
+    -- Of these days, at most what a whole page can take.
+    select v_page || coalesce(jsonb_agg(to_jsonb(x)), '[]') into v_page
     from (
       select m.*
       from platform_private.sales_moves(p_tenant_id, v_first, v_last, v_location_id) m
       where (v_method is null or m.method = v_method)
         and (v_recorded_by is null or m.who = v_recorded_by)
         and (v_at is null or (m.at, m.payment_id) < (v_at, v_id))
-        -- An earlier day at a place far behind UTC can hold a later time
-        -- than v_first's own at another place: only what is past all of
-        -- those is sure to be next. With the whole period read, all is.
-        and (v_first = v_dates[1]
-          or m.at >= (v_first + 1)::timestamp at time zone 'UTC')
       order by m.at desc, m.payment_id desc
       limit p_limit + 1
     ) x;
-    exit when v_found > p_limit or v_first <= v_dates[1];
-    v_width := v_width * 4;
+    exit when v_first <= v_dates[1];
+    -- An earlier day at a place far behind UTC can hold a later time than
+    -- v_first's own at another place: only what is past all of those is
+    -- sure to come next.
+    select count(*) into v_found
+    from jsonb_array_elements(v_page) e
+    where (e.value ->> 'at')::timestamptz >= (v_first + 1)::timestamp at time zone 'UTC';
+    exit when v_found > p_limit;
+    -- As many days as the rows still wanted should take, and half as many
+    -- again, going by the days read; all that are left when they had none.
+    v_days := v_days + v_last - v_first + 1;
+    v_found := jsonb_array_length(v_page);
+    v_width := case when v_found = 0 then 366
+      else least(366, 4 + (v_days::bigint * (p_limit + 1) * 3) / (v_found * 2)) end;
+    v_last := v_first - 1;
   end loop;
+  select coalesce(jsonb_agg(x.value order by x.at desc, x.id desc), '[]'), count(*)
+    into v_page, v_found
+  from (
+    select e.value, (e.value ->> 'at')::timestamptz as at, (e.value ->> 'payment_id')::uuid as id
+    from jsonb_array_elements(v_page) e
+    order by 2 desc, 3 desc
+    limit p_limit + 1
+  ) x;
 
   select jsonb_build_object(
     'ok', true,
