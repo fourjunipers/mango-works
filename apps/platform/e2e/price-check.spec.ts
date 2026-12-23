@@ -70,13 +70,17 @@ async function seeded() {
     const get = (type: string) => parts.find((p) => p.type === type)!.value;
     return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
   };
-  const booked: Booked[] = (data ?? []).map((r) => ({
-    name: (r.products as unknown as { name: string }).name,
-    quantity: r.quantity as number,
-    shortage: r.shortage as number,
-    starts: local(r.starts_at as string),
-    ends: local(r.ends_at as string),
-  }));
+  const booked: Booked[] = (data ?? [])
+    .map((r) => ({
+      name: (r.products as unknown as { name: string }).name,
+      quantity: r.quantity as number,
+      shortage: r.shortage as number,
+      starts: local(r.starts_at as string),
+      ends: local(r.ends_at as string),
+    }))
+    // Not the bikes other specs make for themselves ("Zz ...", own-fleet.ts):
+    // one can be taken away again while this test looks at it.
+    .filter((b) => !b.name.startsWith("Zz "));
   return { db, tenantId, booked, zone, locationId: location.id as string };
 }
 
