@@ -1453,21 +1453,15 @@ describe("Neon step 5.1: public.request_settings() (20261224000100)", () => {
     ]);
   });
 
-  it.runIf(NEW_STACK)(
-    "platform_server and better_auth_login may not: neither holds USAGE on public (new stack)",
-    () => {
-      expect(
-        lines(`
+  it.runIf(NEW_STACK)("platform_server and better_auth_login may not: neither holds USAGE on public (new stack)", () => {
+    expect(
+      lines(`
         select r || ' ' || has_schema_privilege(r, 'public', 'usage') || ' '
           || has_function_privilege(r, 'public.request_settings()', 'execute')
         from unnest(array['better_auth_login', 'platform_server']) r order by r;
       `),
-      ).toEqual([
-        "better_auth_login false false",
-        "platform_server false false",
-      ]);
-    },
-  );
+    ).toEqual(["better_auth_login false false", "platform_server false false"]);
+  });
 });
 
 describe("fleet care 1: the odometer readings log (20270101001100)", () => {
@@ -2039,18 +2033,15 @@ describe("check-out 1: the hand-over records (20270101001800)", () => {
     ]);
   });
 
-  it.runIf(NEW_STACK)(
-    "platform_server and better_auth_login get nothing on it (new stack)",
-    () => {
-      expect(
-        lines(`
+  it.runIf(NEW_STACK)("platform_server and better_auth_login get nothing on it (new stack)", () => {
+    expect(
+      lines(`
         select r || ' ' || has_table_privilege(r, 'platform.inspections',
           'select, insert, update, delete, truncate, references, trigger')
         from unnest(array['better_auth_login', 'platform_server']) r order by r;
       `),
-      ).toEqual(["better_auth_login false", "platform_server false"]);
-    },
-  );
+    ).toEqual(["better_auth_login false", "platform_server false"]);
+  });
 
   it("row level security is on, with one policy: owners, managers, staff and mechanics of the shop read, through the helper and not auth.uid()", () => {
     expect(

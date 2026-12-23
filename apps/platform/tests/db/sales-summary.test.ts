@@ -299,7 +299,8 @@ describe("the four dates are the caller's", () => {
   });
 
   const good = dates("2026-03-01", "2026-03-31", "2026-02-01", "2026-02-28");
-  const { compare_to: _, ...three } = good;
+  // Undefined is not sent.
+  const three = { ...good, compare_to: undefined };
   it.each([
     ["one of the four is missing", three],
     ["one is null", { ...good, compare_from: null }],

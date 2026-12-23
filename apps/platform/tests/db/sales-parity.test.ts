@@ -35,7 +35,7 @@ import {
   setChargeStatus,
 } from "./ledger";
 import { bookWithDeposit, orderView } from "./order-reads";
-import { minutes, vehicle } from "./order-status";
+import { between, vehicle } from "./order-status";
 import {
   addLocation,
   asServer,
@@ -78,11 +78,12 @@ function numbers(seed: number) {
 
 /** A booked order of a real vehicle, which can go back to draft and be booked again; its own charge is void. */
 async function bookedOrder(): Promise<string> {
+  const { start, end } = between(300 * 24 * 60, 302 * 24 * 60);
   const { orderId, chargeId } = await bookWithDeposit(
     shop,
     bike,
-    minutes(300 * 24 * 60),
-    minutes(302 * 24 * 60),
+    start,
+    end,
     1_000,
     0,
   );
@@ -566,8 +567,9 @@ describe("3. the cash close", () => {
       const here = await makeOrder(today);
       const there = await makeOrder(today);
       rentalAt(today, there, second);
-      const now = new Date().toISOString();
-      const yesterday = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const moment = Date.now();
+      const now = new Date(moment).toISOString();
+      const yesterday = new Date(moment - 24 * 3600_000).toISOString();
       for (const [n, order] of [here, there].entries()) {
         await addCharge(today, order, { total: satang(5000) });
         for (const [k, method] of [
