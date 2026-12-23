@@ -892,7 +892,7 @@ const takePayment = async (page: Page) => {
   return dialog;
 };
 
-test("fuel: where a tap doesn't move the handle, it takes the stop under the finger; a key counts after a scroll", async ({
+test("fuel: where a tap doesn't move the handle, it takes the stop under the finger, Empty only at its end", async ({
   page,
   baseURL,
 }) => {
@@ -915,7 +915,19 @@ test("fuel: where a tap doesn't move the handle, it takes the stop under the fin
   await dialog.getByTestId("fuel-clear").click();
   await tap(4);
   await expect(level).toHaveText("Empty");
+});
 
+test("fuel: a key pressed after a scroll that began on the slider counts", async ({
+  page,
+  baseURL,
+}) => {
+  await signIn(page, baseURL!);
+  await reserve(page, 1, 0, 24 * 60);
+  const dialog = await openPickup(page);
+  const slider = dialog.getByTestId("fuel");
+  const level = dialog.getByTestId("fuel-level");
+  await setFuel(dialog, 0);
+  await expect(level).toHaveText("Empty");
   // The browser takes the gesture over, and no touchend follows.
   await slider.dispatchEvent("pointercancel");
   await slider.focus();
@@ -923,19 +935,18 @@ test("fuel: where a tap doesn't move the handle, it takes the stop under the fin
   await expect(level).toHaveText("1/8");
 });
 
-test("an answer closes only its own dialog: a payment being typed, and another change, stay open", async ({
+test("an answer closes only its own dialog: a payment being typed stays open, whatever the pickup's answer", async ({
   page,
   baseURL,
 }) => {
   test.setTimeout(120_000);
   await signIn(page, baseURL!);
   await depositAsked(null);
-  const orderId = await reserve(page, 2, 0, 24 * 60);
-  for (const { unit_id } of await vehicles(orderId)) await readMeanwhile(unit_id, 2_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  await readMeanwhile((await vehicles(orderId))[0].unit_id, 2_000);
   const lost = onItsWay(neverSent);
   const good = onItsWay();
-  const back = onItsWay();
-  await onConfirms(page, lost.handle, good.handle, back.handle);
+  await onConfirms(page, lost.handle, good.handle);
   for (const [answer, reason] of [
     [lost, "no_answer"],
     [good, null],
@@ -953,9 +964,24 @@ test("an answer closes only its own dialog: a payment being typed, and another c
     await expect(payment.getByLabel("Amount")).toHaveValue("12.34");
     await close(page);
   }
+});
 
+test("a Return's answer closes only its own dialog: another change opened meanwhile stays", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await depositAsked(null);
+  const orderId = await reserve(page, 2, 0, 24 * 60);
+  for (const { unit_id } of await vehicles(orderId)) await readMeanwhile(unit_id, 2_000);
+  const sheet = await openPickup(page);
+  await sheet.getByTestId("odometer").fill("2010");
+  await pickUpButton(sheet).click();
+  await expect(page.getByTestId("handover-block")).toHaveCount(1);
+  const back = onItsWay();
+  await onConfirms(page, back.handle);
   await page.getByRole("button", { name: "Return", exact: true }).first().click();
-  const sheet = page.getByRole("dialog");
   await expect(sheet.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
   await sheet.getByTestId("odometer").fill("2040");
   await sheet.getByTestId("return-confirm").click();
