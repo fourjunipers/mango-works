@@ -356,7 +356,7 @@ test("a reserved rental's Change vehicle shows no check fields", async ({ page, 
   await expect(dialog).not.toContainText(/odometer|fuel|check-out/i);
 });
 
-test("a late return: lower, confirmed at the same time and charge; a changed price is shown before it can be confirmed", async ({
+test("a late return: a changed price is shown before it can be confirmed; a lower reading is confirmed at the same time and charge", async ({
   page,
   baseURL,
 }) => {
@@ -364,6 +364,7 @@ test("a late return: lower, confirmed at the same time and charge; a changed pri
   await signIn(page, baseURL!);
   const orderId = await reserve(page, 1, -(2 * 24 * 60 + 180), -180);
   const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 500);
   const pickup = await openPickup(page);
   await pickup.getByTestId("odometer").fill("500");
   await pickUpButton(pickup).click();
@@ -374,26 +375,38 @@ test("a late return: lower, confirmed at the same time and charge; a changed pri
   const late = dialog.getByTestId("late-preview");
   await expect(late).toContainText(/Late: the grace ran out/);
   await expect(late).toContainText("40.00");
-  const P = (await late.getAttribute("data-priced-at"))!;
   await dialog.getByTestId("odometer").fill("600");
-  await readMeanwhile(unit, 700);
-  await dialog.getByTestId("return-confirm").click();
-  await expect(dialog.getByTestId("lower-reading")).toContainText("(700 km)");
-  await expect(late).toHaveAttribute("data-priced-at", P);
-  await expect(late).toContainText("40.00");
-  await dialog.getByTestId("lower-reading").getByRole("checkbox").check();
+  await setFuel(dialog, 2);
 
-  // The price goes up before the yes is sent: the new figure is shown and
-  // nothing is written until staff confirm that one.
+  // Someone else reads 700 km, and the price goes up. "Now" is priced 30
+  // seconds back, and a return dated before the vehicle's latest reading
+  // asks nothing: so the new price must be worked out after that reading.
+  await readMeanwhile(unit, 700);
   await rows("update platform.product_pricing set price_amount = 5000 where product_id = $1", [
     productId,
   ]);
+  await page.waitForTimeout(31_000);
+
+  // The new figure is shown, and nothing is written until staff confirm it.
   await dialog.getByTestId("return-confirm").click();
   await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "total_changed");
   await expect(late).toContainText("50.00");
-  expect((await inspections(orderId)).map((i) => i.kind)).toEqual(["out"]);
   await expect(dialog.getByTestId("odometer")).toHaveValue("600");
+  await expect(dialog.getByTestId("return-confirm")).toBeEnabled();
   const shown = (await late.getAttribute("data-priced-at"))!;
+
+  // Confirmed: the database asks about the reading, and writes nothing.
+  await dialog.getByTestId("return-confirm").click();
+  await expect(dialog.getByTestId("lower-reading")).toContainText("(700 km)");
+  await expect(dialog.getByTestId("refusal")).toHaveCount(0);
+  await expect(dialog.getByTestId("return-confirm")).toBeDisabled();
+  expect((await inspections(orderId)).map((i) => i.kind)).toEqual(["out"]);
+  await expect(dialog.getByTestId("fuel-level")).toHaveText("2/8");
+
+  // Yes: the same time and the same charge as shown before the question.
+  await expect(late).toHaveAttribute("data-priced-at", shown);
+  await expect(late).toContainText("50.00");
+  await dialog.getByTestId("lower-reading").getByRole("checkbox").check();
   await dialog.getByTestId("return-confirm").click();
   await expect(page.getByTestId("order-status")).toHaveText("Returned");
   expect(
@@ -403,6 +416,7 @@ test("a late return: lower, confirmed at the same time and charge; a changed pri
       [orderId],
     ),
   ).toEqual([{ total: 5000, at: new Date(shown) }]);
+  expect(await odometer(unit)).toBe(600);
   await rows("update platform.product_pricing set price_amount = 4000 where product_id = $1", [
     productId,
   ]);
@@ -414,6 +428,7 @@ test("the shop's unit changes under the open dialog: said, the box empty in the 
 }) => {
   await signIn(page, baseURL!);
   const orderId = await reserve(page, 1, 0, 24 * 60);
+  await readMeanwhile((await vehicles(orderId))[0].unit_id, 900);
   const dialog = await openPickup(page);
   await dialog.getByTestId("odometer").fill("1000");
   await setFuel(dialog, 4);
@@ -430,7 +445,7 @@ test("the shop's unit changes under the open dialog: said, the box empty in the 
   await rows("update platform.tenants set distance_unit = 'km' where id = $1", [SHOP.id]);
 });
 
-test("one vehicle and three, 375 and 1280, English and Thai: every screen fits, and three vehicles' lower readings are asked one after the other", async ({
+test("one vehicle and three, 375 and 1280, English and Thai: every screen fits; three vehicles are handed over one after the other, each with its own answer", async ({
   page,
   context,
   baseURL,
@@ -440,86 +455,68 @@ test("one vehicle and three, 375 and 1280, English and Thai: every screen fits, 
   const speak = async (locale: "en" | "th") => {
     await context.addCookies([{ name: "mw_locale", value: locale, url: baseURL! }]);
     await page.reload();
+    await page.setViewportSize(DESKTOP);
   };
   for (const count of [1, 3]) {
     await speak("en");
-    await page.setViewportSize(DESKTOP);
     const orderId = await reserve(page, count, 0, 24 * 60);
     const units = await vehicles(orderId);
     expect(units).toHaveLength(count);
     for (const { unit_id } of units) await readMeanwhile(unit_id, 5_000);
 
-    const fill = async (dialog: Locator) => {
-      const each = dialog.getByTestId(/^handover-check-/);
-      await expect(each).toHaveCount(count);
-      for (let i = 0; i < count; i++) {
-        const box = each.nth(i);
-        if (i === 1) {
-          await box.getByTestId("no-reading").check();
-          await box.getByTestId("no-reading-reason").fill("odometer broken");
-        } else await box.getByTestId("odometer").fill(i === 0 ? "4900" : "5100");
-        if (i !== 2) await setFuel(box, 6);
-      }
-    };
     for (const locale of ["th", "en"] as const) {
       await speak(locale);
-      await page.setViewportSize(DESKTOP);
       const dialog = await openPickup(page);
+      // The page hands over one vehicle at a time: its fields, no other's.
+      await expect(dialog.getByTestId("odometer")).toHaveCount(1);
       await look(page, `pickup-empty-${count}-${locale}`);
-      await fill(dialog);
-      await expect(dialog.getByTestId("lower-reading")).toHaveCount(1);
+      await dialog.getByTestId("odometer").fill("4900");
+      await setFuel(dialog, 6);
+      await expect(dialog.getByTestId("lower-reading")).toBeVisible();
       await look(page, `pickup-filled-${count}-${locale}`);
     }
-
-    const dialog = page.getByRole("dialog");
-    await dialog.getByTestId("lower-reading").getByRole("checkbox").check();
-    if (count === 3) {
-      // Two vehicles were read meanwhile: the database names one at a time.
-      const each = dialog.getByTestId(/^handover-check-/);
-      await each.nth(1).getByTestId("no-reading").uncheck();
-      await each.nth(1).getByTestId("odometer").fill("5200");
-      const ids = await each.evaluateAll((all) =>
-        all.map((e) => e.getAttribute("data-testid")!.replace("handover-check-", "")),
-      );
-      const unitOf = new Map(units.map((u) => [u.rental_id, u.unit_id]));
-      await readMeanwhile(unitOf.get(ids[1])!, 5_300);
-      await readMeanwhile(unitOf.get(ids[2])!, 5_300);
-      for (const asked of [2, 3]) {
-        await pickUpButton(dialog).click();
-        await expect(dialog.getByTestId("lower-reading")).toHaveCount(asked);
-        expect(await inspections(orderId)).toEqual([]);
-        const open = dialog.getByTestId("lower-reading").getByRole("checkbox", { checked: false });
-        await expect(open).toHaveCount(1);
-        await open.check();
+    // The first: a lower reading. The second: none. The third: fuel not touched.
+    for (let i = 0; i < count; i++) {
+      const dialog = i === 0 ? page.getByRole("dialog") : await openPickup(page);
+      if (i === 0) await dialog.getByTestId("lower-reading").getByRole("checkbox").check();
+      if (i === 1) {
+        await dialog.getByTestId("no-reading").check();
+        await dialog.getByTestId("no-reading-reason").fill("odometer broken");
       }
+      if (i === 2) await dialog.getByTestId("odometer").fill("5100");
+      await pickUpButton(dialog).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByTestId("handover-block")).toHaveCount(i + 1);
     }
-    await pickUpButton(dialog).click();
     await expect(page.getByTestId("order-status")).toHaveText("Picked up");
-    expect(await inspections(orderId)).toHaveLength(count);
-    if (count === 1) {
-      for (const locale of ["th", "en"] as const) {
-        await speak(locale);
-        await page.setViewportSize(DESKTOP);
-        await page.getByTestId("main-action").click();
-        const back = page.getByRole("dialog");
-        await expect(back.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
-        await back.getByTestId("odometer").fill("5250.5");
-        await setFuel(back, 3);
-        await look(page, `return-${count}-${locale}`);
-      }
-      await page.getByRole("dialog").getByTestId("return-confirm").click();
-      await expect(page.getByTestId("order-status")).toHaveText("Returned");
-    } else {
-      // One of the three back with no reading.
-      await page.getByRole("button", { name: "Return", exact: true }).first().click();
+    expect(await inspections(orderId)).toEqual(
+      [
+        { kind: "out", km: 4_900, fuel: 6, reason: null },
+        { kind: "out", km: null, fuel: null, reason: "odometer broken" },
+        { kind: "out", km: 5_100, fuel: null, reason: null },
+      ].slice(0, count),
+    );
+
+    for (const locale of ["th", "en"] as const) {
+      await speak(locale);
+      await page.getByTestId("main-action").click();
       const back = page.getByRole("dialog");
+      await expect(back.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
+      await back.getByTestId("odometer").fill("5250.5");
+      await setFuel(back, 3);
+      await look(page, `return-${count}-${locale}`);
+    }
+    const back = page.getByRole("dialog");
+    if (count === 3) {
       await back.getByTestId("no-reading").check();
       await back.getByTestId("no-reading-reason").fill("odometer broken");
       await expect(back.getByTestId("comparison")).toContainText("No check-in reading");
-      await back.getByTestId("return-confirm").click();
-      await expect(back).toBeHidden();
-      await expect(page.getByTestId("driven")).toContainText("Can't be worked out");
     }
+    await back.getByTestId("return-confirm").click();
+    await expect(back).toBeHidden();
+    await expect(page.getByTestId("driven")).toContainText(
+      count === 1 ? "350.5 km" : "Can't be worked out",
+    );
     for (const locale of ["th", "en"] as const) {
       await speak(locale);
       await expect(page.getByTestId("handover-block")).toHaveCount(count);
