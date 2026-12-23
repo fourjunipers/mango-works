@@ -37,7 +37,16 @@ describe("other text", () => {
     ["two addresses", `${page}#one to ${page}#two`, `${page} to ${page}`],
   ])("%s: the part after the address goes", (_what, from, to) => expect(cleanText(from)).toBe(to));
 
-  it.each(["Order #12", "Order #12 at /a-shop/orders", "What now? #1", "Minified React error #418; ok"])(
+  it.each([
+    ["?code=abc", ""],
+    ["?code=abc&next=/me", ""],
+    ["me?code=abc", "me"],
+    ["https%3A%2F%2Fs.test%2Fme%3Fcode%3Dabc", "https%3A%2F%2Fs.test%2Fme"],
+    // A quote ends a word: what stands between two may stay.
+    [`/me?x="a"&code=abc`, `/me"a"`],
+  ])("a query with no slash before it: %s becomes %s", (from, to) => expect(cleanText(from)).toBe(to));
+
+  it.each(["Order #12 stays", "a ? b : c", "x === undefined", "Order #12", "Order #12 at /a-shop/orders", "What now? #1", "Minified React error #418; ok"])(
     "%s stays as it is",
     (text) => expect(cleanText(text)).toBe(text),
   );
@@ -108,6 +117,21 @@ describe("an event", () => {
     ],
     ["breadcrumbs", { breadcrumbs: [{ message: dirty, data: { arguments: [{ at: dirty }] } }] }, { breadcrumbs: [{ message: page, data: { arguments: [{ at: page }] } }] }],
   ])("%s", (_field, from, to) => expect(cleanEvent(event(from))).toEqual(event(to)));
+
+  it.each([
+    ["query_string", "code=abc"],
+    ["cookies", { a: "b" }],
+    ["data", "a body"],
+    ["env", { REMOTE_ADDR: "203.0.113.9" }],
+  ])("request.%s never passes", (field, value) => {
+    const request = { method: "GET", url: page, headers: { "User-Agent": "A/1" } };
+    expect(cleanEvent(event({ request: { ...request, [field]: value } })).request).toStrictEqual(request);
+  });
+
+  it("the user never passes", () => {
+    const from = event({ message: "m", user: { id: "1", ip_address: "203.0.113.9" } });
+    expect(cleanEvent(from)).toStrictEqual(event({ message: "m" }));
+  });
 
   it("with parts missing: nothing is added and nothing fails", () => {
     expect(cleanEvent(event({}))).toStrictEqual(event({}));

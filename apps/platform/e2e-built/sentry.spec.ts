@@ -19,6 +19,7 @@ const ME = `/${SHOP.slug}/me`;
 
 type Crumb = { category?: string; message?: string; data?: Record<string, unknown> };
 type BrowserEvent = {
+  sdk?: { settings?: { infer_ip?: string } };
   request?: { url?: string; headers?: Record<string, string> };
   exception?: { values?: { value?: string; stacktrace?: { frames?: { filename?: string }[] } }[] };
   breadcrumbs?: Crumb[];
@@ -108,14 +109,19 @@ baseTest.afterAll(async () => {
   });
 });
 
-/** Opens the Me page with a value after # and one in the query. */
+/**
+ * Opens the Me page with two values after # and one in the query. `part` is
+ * 64 hex characters, which are filtered wherever they are; `marker` is not,
+ * so it goes only if the address is cut.
+ */
 async function openMe(page: Page) {
   sent.length = 0;
   const part = randomBytes(32).toString("hex");
+  const marker = `marker${randomBytes(9).toString("hex")}`;
   const code = `code${randomBytes(9).toString("hex")}`;
-  await page.goto(`${ME}?code=${code}#${part}`);
+  await page.goto(`${ME}?code=${code}#${part}-${marker}`);
   await expect(page.getByRole("button", { name: "English" })).toBeVisible();
-  return { part, code };
+  return { part, marker, code };
 }
 
 /** The language changed: a server action, sent to the page's address. */
@@ -143,10 +149,11 @@ async function eventWith(message: string): Promise<BrowserEvent> {
   return find()!;
 }
 
-/** Neither value is anywhere in anything sent. */
-function nowhere({ part, code }: { part: string; code: string }) {
+/** None of the values is anywhere in anything sent. */
+function nowhere({ part, marker, code }: { part: string; marker: string; code: string }) {
   const all = sent.join("\n");
   expect(all.includes(part), "the value after # was sent").toBe(false);
+  expect(all.includes(marker), "the marker after # was sent").toBe(false);
   expect(all.includes(code), "the query was sent").toBe(false);
 }
 
@@ -208,4 +215,11 @@ test("an error whose text quotes the page's address: clean", async ({ page }) =>
   expect(text, "the text quotes the page's address").toContain(ME);
   expect(text).not.toMatch(/[?#]/);
   nowhere(values);
+});
+
+test("Sentry is told not to work out the visitor's IP address", async ({ page }) => {
+  await openMe(page);
+  const message = `forced ${randomUUID()}`;
+  await throwLater(page, message);
+  expect((await eventWith(message)).sdk?.settings?.infer_ip).toBe("never");
 });

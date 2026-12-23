@@ -149,11 +149,12 @@ describe("an error through onRequestError", () => {
   });
 });
 
-it("does not send the body of a request", async () => {
+it("does not send the body of a request, or the query of its address", async () => {
   const body = made("body");
+  const code = made("query");
   await new Promise<void>((resolve, reject) => {
     const req = http.request(
-      `${origin}/fails`,
+      `${origin}/fails?code=${code}`,
       { method: "POST", headers: { "content-type": "text/plain" } },
       (res) => res.resume().on("end", resolve),
     );
@@ -163,6 +164,7 @@ it("does not send the body of a request", async () => {
   const event = await theEvent();
   expect(event.request?.url, "the request is on the event").toBe(`${origin}/fails`);
   expect(everything()).not.toContain(body);
+  expect(everything()).not.toContain(code);
 });
 
 describe("a breadcrumb of the server's own request", () => {
