@@ -1,7 +1,7 @@
 /**
  * Fleet care 5b PR 2: save_job() beside everything else that takes a
  * vehicle's lock, its row, the job's row or its hold's block (migration
- * 20270101002800_platform_save_job; root CLAUDE.md › Lock order, the job
+ * 20270101002550_platform_save_job; root CLAUDE.md › Lock order, the job
  * functions).
  *
  * Every race is FORCED, as in maintenance-jobs-races.test.ts: queued() lines
@@ -452,6 +452,37 @@ describe("the hold's block", () => {
       await no(note, "stale");
     });
     expect(blocksOf(j.unit)).toEqual([]);
+  });
+
+  it("a note has the job's row before Remove downtime commits: saved, its answer still shows the hold; the next save from that form is stale", async () => {
+    const j = await withHold();
+    const { answered, removed } = await noDeadlock(async () => {
+      const note = await held(saveSql(form(j, { notes: "x" })), staff().id);
+      const removal = whole(
+        `delete from platform.unit_blocks where id = '${j.block}';`,
+      )();
+      // The block is gone in the removal; its key waits for the job's row.
+      await until(
+        `select 'seen' from pg_stat_activity a where a.wait_event_type = 'Lock'
+           and a.wait_event in ('transactionid', 'tuple')
+           and a.query ilike '%delete from%unit_blocks%' and a.pid <> pg_backend_pid() limit 1;`,
+      );
+      await note.still();
+      const answered = said(await note.release());
+      return { answered, removed: await removal };
+    });
+    expect(removed.failed).toBe("");
+    expect(answered).toMatchObject({ ok: true, hold: { block_id: j.block } });
+    expect(blocksOf(j.unit)).toEqual([]);
+    expect(jobRow(j.job)).toMatchObject({ notes: "x", block_id: null });
+    await no(
+      save({
+        id: j.job,
+        expected_updated_at: answered.updated_at,
+        notes: "y",
+      }),
+      "stale",
+    );
   });
 });
 

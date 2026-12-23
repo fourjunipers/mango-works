@@ -1,7 +1,7 @@
 /**
  * Fleet care 5b PR 2: save_job(), which changes a job that is there: its
  * tasks, note, who did it, costs and hold (migration
- * 20270101002800_platform_save_job; issue 337). The races are in
+ * 20270101002550_platform_save_job; issue 337). The races are in
  * save-job-races.test.ts.
  *
  * The letters are the plan's examples; "fault n" and "point n" the reviews'
@@ -1064,6 +1064,103 @@ describe("the hold", () => {
     expect(blocksOf(j.unit)).toHaveLength(2);
   });
 
+  /** A vehicle whose rental was picked up two hours ago. */
+  async function out() {
+    const v = await vehicle(shop, 1, { after: 30 });
+    const unit = v.units[0]!;
+    const span = between(-120, 420);
+    const o = await order(shop, [
+      { product: v.id, unit, from: span.start, to: span.end },
+    ]);
+    const done = async (called: Parameters<typeof answer>[0]) =>
+      expect(await answer(called)).toMatchObject({ ok: true });
+    await done(pickUp(db("staff"), shop, o.orderId));
+    return {
+      unit,
+      o,
+      back: () =>
+        done(returnRental(db("staff"), shop, o.orderId, o.rentalIds[0]!)),
+      undo: () =>
+        done(revertReturn(db("staff"), shop, o.orderId, o.rentalIds[0]!)),
+    };
+  }
+
+  it("not begun yet, behind a returned rental's buffer: lengthened and shortened from its own start, and ended by removing it", async () => {
+    const rental = await out();
+    await rental.back();
+    const j = await opened({ hold: true, hold_until: null }, rental.unit);
+    const [buffer, made] = blocksOf(j.unit);
+    expect(made!.from > iso("clock_timestamp()")).toBe(true);
+    expect(made!.from >= buffer!.until!).toBe(true);
+    const start = `'${made!.from}'::timestamptz`;
+    // Open-ended to dated is shorter; then longer, dated and open-ended.
+    for (const until of [
+      iso(`${start} + interval '2 hours'`),
+      iso(`${start} + interval '1 hour'`),
+      iso(`${start} + interval '3 hours'`),
+      null,
+    ]) {
+      const a = await ok(save(await holding(j, until)));
+      expect(a.hold).toMatchObject({ block_id: made!.id });
+      expect(blocksOf(j.unit)).toEqual([buffer, { ...made!, until }]);
+    }
+    // Later than now, but not than its start.
+    const early = await no(
+      save(
+        await holding(
+          j,
+          iso("clock_timestamp() + interval '5 minutes'"),
+        ),
+      ),
+      "hold_until_past",
+    );
+    expect(same(early.earliest)).toBe(made!.from);
+    expect((await ok(save(form(j, { hold: false })))).hold).toBeNull();
+    expect(blocksOf(j.unit)).toEqual([buffer]);
+    expect(jobRow(j.job)).toMatchObject({
+      status: "open",
+      block_id: null,
+      earlier_block_ids: [],
+    });
+  });
+
+  it("running on a vehicle that is out again, a late return undone: longer is unit_taken, out: true; shorter and ending it work", async () => {
+    const rental = await out();
+    await rental.back();
+    // Booked to end 90 minutes ago, buffer to an hour ago; back 30 ago.
+    setBlock(blocksOf(rental.unit)[0]!.id, ago("2 hours"), ago("30 minutes"));
+    asOwner(`
+      begin; set local session_replication_role = replica;
+      update platform.reservations set starts_at = ${ago("4 hours")}, ends_at = ${ago("90 minutes")},
+        block_period = tstzrange(${ago("5 hours")}, ${ago("60 minutes")}, '[)')
+      where id = '${rental.o.reservationIds[0]}';
+      commit;`);
+    const j = await opened(
+      { hold: true, hold_until: iso(ahead("5 hours")) },
+      rental.unit,
+    );
+    // Begun a while ago, so that ending it does not remove it.
+    const { until } = blockRow(j.hold!.block_id)!;
+    setBlock(j.hold!.block_id, ago("20 minutes"), `'${until}'`);
+    await rental.undo();
+    await unchanged(shop.id, async () => {
+      for (const longer of [iso(ahead("6 hours")), null])
+        expect(
+          await no(save(await holding(j, longer)), "unit_taken"),
+        ).toMatchObject({
+          free_until: null,
+          conflict: { kind: "booking", order_id: rental.o.orderId, out: true },
+        });
+    });
+    const shorter = iso(ahead("1 hour"));
+    await ok(save(await holding(j, shorter)));
+    expect(blockRow(j.hold!.block_id)!.until).toBe(shorter);
+    await ok(save(form(j, { hold: false })));
+    expect(
+      blockRow(j.hold!.block_id)!.until! <= iso("clock_timestamp()"),
+    ).toBe(true);
+  });
+
   it.each(["sold", "retired", "lost"])(
     "H: a vehicle %s: a note works; a new or a longer hold is unit_not_in_fleet",
     async (status) => {
@@ -1185,6 +1282,26 @@ describe("the hold as the form saw it (fault 4, point 5)", () => {
         earlier_block_ids: [],
       });
     }
+  });
+
+  it("hold: false from an old form, after End downtime shortened the hold: it stays as it is, and the rest is saved", async () => {
+    const j = await heldJob(ago("2 hours"), ahead("5 hours"));
+    const old = form(j, { hold: false, notes: "Ready" });
+    const { data, error } = await db("mechanic")
+      .from("unit_blocks")
+      .update({ period: `[${iso(ago("2 hours"))},${iso(ago("10 minutes"))})` })
+      .eq("id", j.hold!.block_id)
+      .select("id");
+    expect(error).toBeNull();
+    expect(data).toHaveLength(1);
+    const was = blocksOf(j.unit);
+    const a = await ok(save(old));
+    expect(blocksOf(j.unit)).toEqual(was);
+    expect(same((a.hold as Hold).until)).toBe(was[0]!.until);
+    expect(jobRow(j.job)).toMatchObject({
+      notes: "Ready",
+      block_id: j.hold!.block_id,
+    });
   });
 
   it("hold: false on a hold moved to another vehicle leaves it alone there", async () => {
