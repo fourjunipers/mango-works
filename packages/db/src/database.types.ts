@@ -1781,6 +1781,9 @@ isOneToOne: false
 "add_to_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"anonymise_customer":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "archive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },

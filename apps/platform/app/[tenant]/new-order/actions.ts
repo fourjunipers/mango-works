@@ -111,6 +111,25 @@ async function customerProblem(m: Member, customerId: string): Promise<Problem |
   return { reason: "customer_not_found" };
 }
 
+/**
+ * Why the database refused the order's customer, exactly. create_order()
+ * says customer_not_found for anyone archived, and a customer is archived by
+ * a merge and by a delete; its guard says customer_merged with no name. When
+ * they were merged or deleted after the check above, it is asked once more,
+ * so that a merged one leads to the one they became. Null: nothing more is
+ * known, and the refusal stays as it came.
+ */
+async function customerSince(
+  m: Member,
+  draft: NewOrderDraft,
+  reason: string,
+): Promise<Problem | null> {
+  if (!draft.customerId || (reason !== "customer_not_found" && reason !== "customer_merged"))
+    return null;
+  const problem = await customerProblem(m, draft.customerId).catch(() => null);
+  return problem?.reason === "server_error" ? null : problem;
+}
+
 async function orderProblem(m: Member, draft: NewOrderDraft): Promise<string | null> {
   const problem = draftProblem(draft);
   if (problem) return problem;
@@ -322,11 +341,14 @@ export async function placeOrder(
       shown,
     });
   } catch (error) {
-    return refused(errorRefusal(error));
+    const refusal = errorRefusal(error);
+    return refused({ ...refusal, ...(await customerSince(m, draft, refusal.reason)) });
   }
   if (answer.ok) {
     return { ok: true, orderId: answer.booking_id, number: answer.number };
   }
+  const since = await customerSince(m, draft, answer.reason);
+  if (since) return refused({ ok: false, ...since });
   // The coupon's refusal detail stays on the server; the reason is shown.
   const refusal = { ok: false as const, reason: answer.reason, line: answer.line };
   if (
