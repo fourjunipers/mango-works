@@ -18,7 +18,7 @@ import { getOverdueAlerts } from "@/lib/overdue-alerts-data";
 import { overdueItems } from "@/lib/overdue-alerts";
 import { canBooking } from "@/lib/booking-permissions";
 import { canCare } from "@/lib/care-permissions";
-import { stateWords, taskName } from "@/lib/care-words";
+import { changedWords, stateWords, taskName } from "@/lib/care-words";
 import { getShopBasis } from "@/lib/due-data";
 import { serviceDay, vehicleStates } from "@/lib/due-list";
 import { unitPath } from "@/lib/unit-path";
@@ -185,14 +185,17 @@ export default async function DashboardPage({
           .filter(Boolean)
           .join(" · "),
         when: [
-          ...day.tasks.map((task) =>
+          ...day.tasks.flatMap((task) => [
             tCare("vehicle.line", {
               task: taskName(tCare, task),
               state: stateWords(tCare, task.state, tenant.distanceUnit, locale),
             }),
-          ),
-          ...(vehicle.outUntil !== null ? [tDue("out")] : []),
-        ].join(" · "),
+            changedWords(tCare, task.countedFrom, tenant.distanceUnit, locale),
+          ]),
+          vehicle.outUntil !== null && tDue("out"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
         href: unitPath(slug, role, vehicle.unitId),
       },
     ];

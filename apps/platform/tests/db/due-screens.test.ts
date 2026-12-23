@@ -43,6 +43,7 @@ import {
   NO_SUCH,
   ok,
   ownerLastDone,
+  reading,
   saveSchedule,
   type TaskCode,
 } from "./fleet-care";
@@ -624,6 +625,45 @@ describe("a vehicle that is out on a rental", () => {
         delete from platform.orders where tenant_id = '${shop.id}';
         commit;
         delete from platform.units where id = '${id}';`);
+    }
+  });
+});
+
+describe("a new odometer", () => {
+  it("the list, the card, the Dashboard and the vehicle's page say the same: from what the distance counts since", async () => {
+    const plate = `NEW-${shop.slug.slice(-8)}`.toUpperCase();
+    const id = await bike(shop, model, 30_500, { plate });
+    try {
+      ownerLastDone(shop.id, id, tasks.oil, dayAt("Asia/Bangkok"), 30_000);
+      await reading(shop.id, id, 0, { confirm: true });
+      await reading(shop.id, id, 2_800);
+      const words =
+        /Last done \w+ \d+, \d{4}\. Distance counts from 0 km since the odometer was changed\./;
+      as("mechanic");
+      const list = await html(DuePage);
+      const line = lines(list).find((x) => x.includes(plate))!;
+      expect(line).toContain("Oil change: due in 200 km");
+      const said = words.exec(text(await html(VehiclePage, { id })))![0];
+      expect(line).toContain(said);
+      expect(
+        text(
+          parts(list, 'data-testid="due-vehicle"', "</tbody>").find((row) =>
+            row.includes(plate),
+          )!,
+        ),
+      ).toContain(said);
+      expect(text(await html(BikeCardPage, { id }))).toContain(said);
+      const board = await html(DashboardPage);
+      const item = parts(board, 'data-kind="service"', "</li>").find((x) =>
+        x.includes(plate),
+      )!;
+      expect(text(`<li${item}`)).toContain(said);
+      // Only where it is so: a vehicle whose odometer was never changed says none.
+      expect(
+        lines(list).find((x) => x.includes(units.now.plate)),
+      ).not.toContain("odometer was changed");
+    } finally {
+      asOwner(`delete from platform.units where id = '${id}';`);
     }
   });
 });

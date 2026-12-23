@@ -110,6 +110,14 @@ export function countedWords(
   });
 }
 
+/**
+ * The same words where a screen says them only when the odometer was changed
+ * since (a line of the due list, an item of the Dashboard); else null.
+ */
+export const changedWords = (
+  ...of: Parameters<typeof countedWords>
+): string | null => (of[1].odometer_changed ? countedWords(...of) : null);
+
 const rank: Record<ServiceStateName, number> = {
   overdue: 0,
   due: 1,

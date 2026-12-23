@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Wrench } from "lucide-react";
-import { countedWords, dayWords, stateWords, taskName } from "@/lib/care-words";
+import {
+  changedWords,
+  countedWords,
+  dayWords,
+  stateWords,
+  taskName,
+} from "@/lib/care-words";
 import { formatDistance, type DistanceUnit } from "@/lib/distance";
 import type { OpenJob } from "@/lib/due-data";
 import { dueTasks, type VehicleStates, type VehicleTask } from "@/lib/due-list";
@@ -102,6 +108,9 @@ export function DueLines({
                     task: taskName(t, task),
                     state: stateWords(t, task.state, unit, locale),
                   })}
+                  <span className="block text-muted-foreground">
+                    {changedWords(t, task.countedFrom, unit, locale)}
+                  </span>
                 </span>
               </span>
             ))}
