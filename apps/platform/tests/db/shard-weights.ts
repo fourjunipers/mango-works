@@ -59,6 +59,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-care-races.test.ts": 30,
   "tests/db/fleet-care-saves.test.ts": 21,
+  // Issue 337: timed locally beside fleet-care-saves in one sitting (9.1 s : 21.6 s, 20 tests), scaled to its 21.
+  "tests/db/fleet-care-screens.test.ts": 9,
   "tests/db/fleet-care-tables.test.ts": 18,
   "tests/db/fleet-rework.test.ts": 2,
   "tests/db/fleet.test.ts": 9,

@@ -135,6 +135,7 @@ test("products list: one row per product, filters, and a product's tabs", async 
     /^Units\s*\d+$/,
     "Pricing",
     "Extras",
+    "Service schedule",
     "Moto Mangos",
     "History",
   ]);
