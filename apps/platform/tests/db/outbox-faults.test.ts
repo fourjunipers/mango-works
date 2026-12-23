@@ -23,6 +23,7 @@ import type { OutboxStore } from "@/lib/outbox/types";
 import { mergeInto, person } from "./customer-merge";
 import {
   addModel,
+  addPlace,
   addUnit,
   asOwner,
   BANGKOK_SHOP,
@@ -246,6 +247,23 @@ describe("the booked end moved", () => {
     expect(ends(rows(out.orderId, "end_of_rental"))).toEqual([
       "cancelled no_longer_true",
     ]);
+  });
+
+  it("a pin: a bike moved to another place while it is out keeps its message, about the place it was booked at", async () => {
+    const out = await outUntil(
+      shop,
+      friday,
+      await person(shop, { email: "moved-bike@example.test" }),
+    );
+    await queueDue(shop, plus(friday, MINUTE));
+    const other = await addPlace(shop, "Asia/Tokyo");
+    asOwner(
+      `update platform.reservations set location_id = '${other}' where rental_id = '${out.rentalIds[0]}';`,
+    );
+    const fake = new FakeTransport();
+    expect(await send(fake, plus(friday, 2 * MINUTE))).toMatchObject({
+      sent: 1,
+    });
   });
 
   it("two bikes in one message, one of them extended: the email names only the one that is still due then", async () => {

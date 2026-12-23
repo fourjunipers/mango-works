@@ -74,7 +74,7 @@ function memoryStore(
       limits.push(limit);
       return {
         expired: 2,
-        canceled: 0,
+        cancelled: 0,
         failed: 0,
         messages: claims === 1 ? messages : [],
       };

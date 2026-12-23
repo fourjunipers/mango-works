@@ -10,60 +10,79 @@
  * first claim marks `expired` whatever went stale while it was off (the
  * database's outbox_stale()): no flood of old messages.
  *
- * Never one message twice (review of PR 105; Mark, 2 Dec 2026: fixed now,
- * not in Phase 6):
+ * Only a yes sends (migration 20270101003200). Just before each send the
+ * database is asked (start_outbox_send): is this message still this run's,
+ * is what it says still true, is it still for the same person? A claim is
+ * only a list of messages; it carries no facts and no address.
+ *
+ * Never one message twice (review of PR 105; Mark, 2 Dec 2026):
  *  - a claim takes a lease on each row (`for update skip locked`), and only
- *    the claim holding it may record its outcome;
- *  - the run stops before its lease is nearly over, and each send is given
- *    a timeout shorter than what is left of the lease, so a message is never
- *    still being sent when the next run may claim it again;
- *  - every attempt at a message carries the same idempotency key
- *    (`outbox-<environment>-<id>`): when a send was accepted but its outcome
- *    could not be recorded (the database call failed, the run stopped), the
- *    next run's send is answered by the provider with the first result, or
- *    refused as a repeat with other words (Resend's 409
- *    invalid_idempotent_request, after the customer's language changed),
- *    and nothing is sent again: both count as sent.
+ *    the claim holding it, by the database's word, may start a send or
+ *    record its outcome;
+ *  - the first try's email is kept word for word before the provider gets
+ *    it, and a retry is exactly that email to the same address, or nothing;
+ *  - every try carries the same idempotency key (`outbox-<environment>-<id>`):
+ *    when a send was accepted but its outcome could not be recorded (the
+ *    database call failed, the run stopped), the next run's send is answered
+ *    by the provider with the first result, and nothing is sent again. The
+ *    provider knows a key for 24 hours, so 23 hours after its first try the
+ *    database lets a message go no more: "may have been sent".
+ *
+ * A run is short: Netlify's timer, which calls the route, has 30 seconds.
  */
 import { retryAt } from "./backoff";
 import { outboxKey, type SenderConfig } from "./config";
 import type {
-  ClaimedMessage,
   EmailTransport,
   Outcome,
   OutboxStore,
+  SentWords,
+  StartedMessage,
 } from "./types";
 import { wordMessage } from "./wording";
 
 export type SendReport = {
   enabled: boolean;
+  /** Not sent: too old, or the rentals are back. */
   expired: number;
+  /** Not sent: what they said, or whom they were for, has changed. */
+  canceled: number;
   sent: number;
   retried: number;
+  /** Given up: refused five times, no address, or "may have been sent". */
   failed: number;
-  /** Claimed but not tried: the lease was nearly over. The next run has them. */
+  /** Claimed but not sent and not ended: the next run has them. */
   left: number;
   /** Tried, but the outcome could not be recorded: the next run sends them again, under the same key. */
   unrecorded: number;
 };
 
-/** What a run keeps in hand before its lease ends: one send's timeout and the record. */
-export const LEASE_MARGIN_MS = 60_000;
+/** How many messages one run claims. */
+export const MAX_MESSAGES = 20;
 /** The longest one send may take. */
-export const SEND_TIMEOUT_MS = 30_000;
+export const SEND_TIMEOUT_MS = 8_000;
+/** No send starts later than this after the run began. */
+export const NEW_SENDS_FOR_MS = 15_000;
+/** The run is over by then: the last send, and two seconds to record it. */
+export const RUN_ENDS_WITHIN_MS = 25_000;
+/** The longest the claim, and any other call to the database, may take. */
+const CLAIM_TIMEOUT_MS = 10_000;
+const CALL_TIMEOUT_MS = 5_000;
+/**
+ * How long a claim holds a message before another run may take it: well past
+ * the end of its run, and well before the next (every 5 minutes), which so
+ * finds what this one left.
+ */
+export const LEASE_SECONDS = 120;
 
 export type SendOptions = {
   config: SenderConfig;
   store: OutboxStore;
   transport: EmailTransport;
-  /** The time the claim and the retries are dated with. */
+  /** The time the claim, the starts and the retries are dated with. */
   now?: () => Date;
-  /** Elapsed time, in milliseconds, for the lease (a monotonic clock). */
+  /** Elapsed time, in milliseconds, for the limits (a monotonic clock). */
   clock?: () => number;
-  /** How many messages one run claims. */
-  limit?: number;
-  /** How long a claim holds a message before another run may take it. */
-  leaseSeconds?: number;
   /** One shop only (tests; a by-hand run). */
   tenantId?: string;
 };
@@ -74,6 +93,7 @@ export async function sendDueMessages(
   const report: SendReport = {
     enabled: options.config.enabled,
     expired: 0,
+    canceled: 0,
     sent: 0,
     retried: 0,
     failed: 0,
@@ -88,49 +108,125 @@ export async function sendDueMessages(
   if (!environment)
     throw new Error("OUTBOX_ENVIRONMENT must be set when EMAIL_SENDING is on");
 
+  const { store, transport } = options;
   const now = options.now ?? (() => new Date());
   const clock = options.clock ?? (() => performance.now());
-  const leaseSeconds = options.leaseSeconds ?? 300;
-  // The lease is counted from just before the claim, so this run's own
-  // deadline is never later than the database's.
-  const leaseEnds = clock() + leaseSeconds * 1000;
-  const claimed = await options.store.claim({
-    limit: options.limit ?? 50,
+  const began = clock();
+  /** What is left of the time in which a send may start. */
+  const forSending = () => NEW_SENDS_FOR_MS - (clock() - began);
+  const beforeSending = () => ({
     now: now(),
-    leaseSeconds,
+    timeoutMs: Math.min(CALL_TIMEOUT_MS, forSending()),
+  });
+
+  const claimed = await store.claim({
+    limit: MAX_MESSAGES,
+    now: now(),
+    leaseSeconds: LEASE_SECONDS,
     tenantId: options.tenantId,
+    timeoutMs: CLAIM_TIMEOUT_MS,
   });
   report.expired = claimed.expired;
+  report.canceled = claimed.cancelled;
+  report.failed = claimed.failed;
 
-  for (const [index, message] of claimed.messages.entries()) {
-    const remaining = leaseEnds - clock();
-    if (remaining <= LEASE_MARGIN_MS) {
-      // Too close to the end of the lease to send and record: leave the
-      // rest for the next run, which may claim them once the lease is over.
-      report.left = claimed.messages.length - index;
+  for (const [index, { id, attempt }] of claimed.messages.entries()) {
+    if (forSending() <= 0) {
+      report.left += claimed.messages.length - index;
       break;
     }
-    const timeoutMs = Math.min(SEND_TIMEOUT_MS, remaining - LEASE_MARGIN_MS);
-    const outcome = await sendOne(
-      message,
-      from,
-      environment,
-      options,
-      now,
-      timeoutMs,
-    );
+
+    // 1. May it go, and what exactly? Then its words, kept before anybody
+    // gets them. Without a yes to both, nothing is sent.
+    let outcome: Outcome | null = null;
+    let message: StartedMessage;
+    let words: SentWords | null = null;
     try {
-      await options.store.finish(message.id, message.attempt, outcome);
+      const answer = await store.start(id, attempt, beforeSending());
+      if (!answer.ok) {
+        if (answer.reason !== "ended") report.left++;
+        else if (answer.status === "cancelled") report.canceled++;
+        else report[answer.status]++;
+        continue;
+      }
+      message = answer.message;
+      // Nobody to send to (a customer without an address, a shop without
+      // one): trying again would not help.
+      if (message.channel !== "email")
+        outcome = { outcome: "failed", error: "channel_not_built" };
+      else if (message.to.length === 0)
+        outcome = { outcome: "failed", error: "no_address" };
+      else if (message.words) words = message.words;
+      else {
+        try {
+          words = {
+            from,
+            reply_to: message.reply_to,
+            ...wordMessage(message),
+          };
+        } catch (cause) {
+          outcome = again(message, now(), cause);
+        }
+        if (
+          words &&
+          (forSending() <= 0 ||
+            !(await store.keep(id, attempt, words, beforeSending())))
+        ) {
+          report.left++;
+          continue;
+        }
+      }
+    } catch (cause) {
+      // Said in the log, with the message's id and what went wrong only (no
+      // address, no words: review of PR 105). Its lease runs out, and the
+      // next run asks again.
+      report.left++;
+      console.error(
+        `outbox: could not start message ${id} (attempt ${attempt}): ${said(cause)}`,
+      );
+      continue;
+    }
+
+    // 2. The send, unless those two calls took too long.
+    if (words) {
+      if (forSending() <= 0) {
+        report.left++;
+        continue;
+      }
+      try {
+        await transport.send(
+          {
+            from: words.from,
+            to: message.to,
+            ...(words.reply_to ? { replyTo: words.reply_to } : {}),
+            subject: words.subject,
+            text: words.text,
+            html: words.html,
+            idempotencyKey: outboxKey(environment, id),
+          },
+          { timeoutMs: SEND_TIMEOUT_MS },
+        );
+        outcome = { outcome: "sent" };
+      } catch (cause) {
+        outcome = again(message, now(), cause);
+      }
+    }
+    if (!outcome) continue;
+
+    // 3. What became of it.
+    try {
+      await store.finish(id, attempt, outcome, {
+        timeoutMs: Math.min(
+          CALL_TIMEOUT_MS,
+          RUN_ENDS_WITHIN_MS - (clock() - began),
+        ),
+      });
     } catch (cause) {
       // Not recorded: the message stays claimed until its lease is over,
       // then the next run tries it again under the same idempotency key.
-      // Said in the log, with the message's id and what went wrong only (no
-      // address, no words: review of PR 105).
       report.unrecorded++;
       console.error(
-        `outbox: could not record message ${message.id} (attempt ${message.attempt}, ${outcome.outcome}): ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
+        `outbox: could not record message ${id} (attempt ${attempt}, ${outcome.outcome}): ${said(cause)}`,
       );
       continue;
     }
@@ -145,39 +241,14 @@ export async function sendDueMessages(
   return report;
 }
 
-async function sendOne(
-  message: ClaimedMessage,
-  from: string,
-  environment: string,
-  options: SendOptions,
-  now: () => Date,
-  timeoutMs: number,
-): Promise<Outcome> {
-  // Nobody to send to (a customer without an address, a shop without one):
-  // trying again would not help.
-  if (message.channel !== "email" || message.to.length === 0)
-    return {
-      outcome: "failed",
-      error: message.channel !== "email" ? "channel_not_built" : "no_address",
-    };
-  try {
-    const words = wordMessage(message);
-    await options.transport.send(
-      {
-        from,
-        to: message.to,
-        ...(message.reply_to ? { replyTo: message.reply_to } : {}),
-        ...words,
-        idempotencyKey: outboxKey(environment, message.id),
-      },
-      { timeoutMs },
-    );
-    return { outcome: "sent" };
-  } catch (cause) {
-    const error = cause instanceof Error ? cause.message : String(cause);
-    const again = retryAt(message.attempt, now());
-    return again
-      ? { outcome: "retry", retryAt: again, error }
-      : { outcome: "failed", error };
-  }
+const said = (cause: unknown) =>
+  cause instanceof Error ? cause.message : String(cause);
+
+/** A try that failed: when to try again, or that it was the last. */
+function again(message: StartedMessage, now: Date, cause: unknown): Outcome {
+  const error = said(cause);
+  const next = retryAt(message.try, now);
+  return next
+    ? { outcome: "retry", retryAt: next, error }
+    : { outcome: "failed", error };
 }

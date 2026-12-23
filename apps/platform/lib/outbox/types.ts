@@ -1,6 +1,7 @@
 /**
  * The outbox as the sender sees it (Phase 3 stage 8, migration
- * 20261205000100_platform_order_jobs; docs/phase-3-plan.md §3.6).
+ * 20261205000100_platform_order_jobs; docs/phase-3-plan.md §3.6; the email
+ * faults, 20270101003200_platform_outbox_faults).
  *
  * The database queues facts (platform.notification_outbox); the sender, in
  * the app, words them in the reader's language and hands them to a
@@ -18,43 +19,108 @@ export const outboxKinds = [
 ] as const;
 export type OutboxKind = (typeof outboxKinds)[number];
 
-/** One message the sender has claimed (platform.claim_outbox_messages). */
+/**
+ * One message the sender has claimed (platform.claim_outbox_messages): which
+ * one, and no more. What it says and to whom is asked just before its send
+ * (`StartedMessage`): by then the claim may be old.
+ */
 export type ClaimedMessage = {
   id: number;
   tenant_id: string;
   kind: OutboxKind;
   channel: "email" | "line";
   recipient: "shop" | "customer";
-  /** This claim's attempt number: 1 for the first try. */
+  /** This claim's number: what tells one run's claim from the next. */
   attempt: number;
   due_at: string;
-  /** The facts the job queued (see the migration's section 6). */
+};
+
+export type ClaimResult = {
+  /** Ended by the claim, never sent: too old, or the rentals are back. */
+  expired: number;
+  /** Ended by the claim: what they said is no longer true. */
+  cancelled: number;
+  /** Ended by the claim: tried long ago, "may have been sent". */
+  failed: number;
+  messages: ClaimedMessage[];
+};
+
+/** An email word for word, but not to whom: what the first try keeps and a retry sends. */
+export type SentWords = {
+  from: string;
+  reply_to: string | null;
+  subject: string;
+  text: string;
+  html: string;
+};
+
+/** A message that may go now (platform.start_outbox_send), as it is now. */
+export type StartedMessage = ClaimedMessage & {
+  /** Which try this is, 1 for the first: what the backoff counts. */
+  try: number;
+  /** The facts, read again (migration 20270101003200, outbox_facts). */
   payload: Record<string, unknown>;
   shop_name: string;
   /** BCP 47, the customer's or the shop's. */
   language: string | null;
-  /** Addresses read when claimed. Empty: nobody to send to. */
+  /** Empty: nobody to send to. */
   to: string[];
   /** The shop's address, for a customer message (decision 16). */
   reply_to: string | null;
+  /** A retry's: sent exactly so. Null on a first try. */
+  words: SentWords | null;
 };
 
-export type ClaimResult = { expired: number; messages: ClaimedMessage[] };
+/** May this message go? Only a yes sends. */
+export type StartAnswer =
+  | { ok: true; message: StartedMessage }
+  /** Another run's by now, or its row is locked: left alone. */
+  | { ok: false; reason: "stale_claim" | "busy" }
+  /** Ended by the database, never sent. `why`: see start_outbox_send(). */
+  | {
+      ok: false;
+      reason: "ended";
+      status: "expired" | "cancelled" | "failed";
+      why: string | null;
+    };
 
 export type Outcome =
   | { outcome: "sent" }
   | { outcome: "retry"; retryAt: Date; error: string }
   | { outcome: "failed"; error: string };
 
-/** Where the sender reads and records messages. */
+/** How long a call to the database may take before it is given up. */
+export type CallLimit = { timeoutMs: number };
+
+/** Where the sender reads and records messages. Every call may throw. */
 export interface OutboxStore {
-  claim(options: {
-    limit: number;
-    now: Date;
-    leaseSeconds: number;
-    tenantId?: string;
-  }): Promise<ClaimResult>;
-  finish(id: number, attempt: number, outcome: Outcome): Promise<void>;
+  claim(
+    options: {
+      limit: number;
+      now: Date;
+      leaseSeconds: number;
+      tenantId?: string;
+    } & CallLimit,
+  ): Promise<ClaimResult>;
+  /** Asked just before each send. */
+  start(
+    id: number,
+    attempt: number,
+    options: { now: Date } & CallLimit,
+  ): Promise<StartAnswer>;
+  /** Keeps a first try's words before the provider gets them. False: not ours any more, don't send. */
+  keep(
+    id: number,
+    attempt: number,
+    words: SentWords,
+    options: { now: Date } & CallLimit,
+  ): Promise<boolean>;
+  finish(
+    id: number,
+    attempt: number,
+    outcome: Outcome,
+    options: CallLimit,
+  ): Promise<void>;
 }
 
 /** An email, worded and addressed. */
