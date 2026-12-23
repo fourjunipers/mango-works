@@ -2146,3 +2146,60 @@ describe("team invites 1: the table and its functions", () => {
     ]);
   });
 });
+
+describe("extra charges typed by staff (20270101002950)", () => {
+  it("staff_charges: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; row level security is on, with one policy", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.staff_charges', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+          unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' | ' || c.relrowsecurity || ' ' || c.relforcerowsecurity
+        from pg_class c where c.oid = 'platform.staff_charges'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.staff_charges'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false | true false",
+      "Owners, managers and staff read staff charges | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.my_tenant_ids(platform_private.staff_charge_roles('read'::text)) AS my_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("the three functions are members' only (the two that take an amount through platform_server on the new stack), never the service role's; the rest is granted to nobody but the policy's role list", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('add_staff_charge', 'add_unit_charge', 'void_staff_charge',
+          'add_staff_charge_core', 'staff_charge_roles', 'staff_charge_limit', 'staff_charge_vat',
+          'unit_handover', 'staff_charges_guard', 'staff_charges_audit')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.add_staff_charge false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
+      `platform.add_unit_charge false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
+      'platform.void_staff_charge false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.add_staff_charge_core false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.staff_charge_limit false false false false | false i search_path=""',
+      'platform_private.staff_charge_roles false true false false | false i search_path=""',
+      'platform_private.staff_charge_vat false false false false | false s search_path=""',
+      'platform_private.staff_charges_audit false false false false | true v search_path=""',
+      'platform_private.staff_charges_guard false false false false | true v search_path=""',
+      'platform_private.unit_handover false false false false | true s search_path=""',
+    ]);
+  });
+});

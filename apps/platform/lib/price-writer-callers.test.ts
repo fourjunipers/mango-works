@@ -117,6 +117,8 @@ const ORDER_FUNCTIONS = Object.keys({
   cancel_rental: 1,
   restore_order: 1,
   swap_order_coupon: 1,
+  add_staff_charge: 1,
+  add_unit_charge: 1,
   extend_rental: 1,
   swap_rental_unit: 1,
   return_early: 1,

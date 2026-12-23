@@ -59,6 +59,12 @@ const REVIEWED: Record<string, string> = {
   "platform.return_early": `${ROOT}: rental changes (stage 6).`,
   "platform_private.edit_return": `${ROOT}: the order's row only (stage 6); the core of edit_return_time() and change_late_charge() (CR3b).`,
 
+  // ---- Extra charges typed by staff (20270101002950).
+  "platform_private.add_staff_charge_core":
+    "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike alone the order is found with no lock and found again under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
+  "platform.void_staff_charge":
+    "The order's row `for no key update` only, with nothing in hand; then the charge and its staff_charges row (3.9).",
+
   // ---- The ledger: the order's row only (stage 3).
   "platform_private.record_payment":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",

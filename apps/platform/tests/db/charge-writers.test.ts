@@ -124,6 +124,7 @@ const REVIEWED: Record<string, Reviewed> = {
       "platform.save_order",
       "platform.swap_order_coupon",
       "platform.swap_rental_unit",
+      "platform_private.add_staff_charge_core",
       "platform_private.edit_return",
       "platform_private.reserve_core",
     ],
@@ -133,7 +134,7 @@ const REVIEWED: Record<string, Reviewed> = {
     notACall:
       /platform_private\.store_charges\([^;]*?, false(, [a-z_]+|, array\['[a-z_]+'\])?\)/g,
     reason:
-      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first.",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all.",
   },
   "platform_private.replace_charges": {
     how: "held",
@@ -150,6 +151,11 @@ const REVIEWED: Record<string, Reviewed> = {
     notACall: /platform_private\.replace_charges\([^;]*?, false\)/g,
     reason:
       "Stage 5 (20261202000100): voids the charges an edit re-prices that hold no money, and checks the rest under the order's row. Every caller takes the order's row (in reserve_core, inside the attempt for an addition or a draft priced again at Reserve or Hold) before its first counted call.",
+  },
+  "platform.void_staff_charge": {
+    how: "takes",
+    reason:
+      "Extra charges typed by staff (20270101002950): voids one charge of kind staff_charge with no payment on it, after taking the order's row `for no key update`, its only lock.",
   },
   "platform.restore_order": {
     how: "takes",
@@ -419,13 +425,15 @@ describe("the writers of platform.order_charges (static)", () => {
   // restore_order (point 7, "take no amount"), and the four payment
   // functions, whose money staff counted (point 7, "not on the list": they
   // stay on the user's own token).
-  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the 14, apart from six named", () => {
+  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the price writers, apart from seven named", () => {
     const allowed = [
       "platform.record_deposit",
       "platform.record_payment",
       "platform.record_refund",
       "platform.restore_order",
       "platform.revert_return",
+      // Takes no amount (20270101002950).
+      "platform.void_staff_charge",
       "platform.write_off_credit",
     ];
     const ledger = [
