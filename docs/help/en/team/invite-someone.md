@@ -70,4 +70,5 @@ Links also stop working when the person who made them leaves the team, or gets a
 What the new person may see:
 
 - **"This link has expired. Ask the shop for a new one."**, **"This link has already been used. Ask the shop for a new one."** or **"This link no longer works. Ask the shop for a new one."** Make a new link and send it.
-- **"Open the invitation link again from your chat."** They go back to the chat and tap the link again.
+- **"Open the invitation link again from your chat."** They go back to the chat and tap the link again. This also happens when they asked for an emailed sign-in link: the email opens in another browser, which doesn't have the invitation.
+- **"You're inside LINE, where Google sign-in doesn't work. To use Google, copy the invitation link from the chat and open it in your browser, such as Chrome or Safari."** On many Android phones a link tapped in a LINE chat opens inside LINE, and Google doesn't allow signing in there. Signing in with LINE, or with an email, works there. To use Google, they press and hold the link in the chat, copy it, and paste it into the address bar of their browser.

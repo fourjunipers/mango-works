@@ -2659,6 +2659,8 @@ New Thai lines on the branch `platform/team-invites-panel`. The English is final
 | `Team.invite.seeOpen` | See open links | ดูลิงก์ที่เปิดอยู่ |
 | `Picker.noShopBody` | You're signed in as {email}, but you're not in a shop's team yet. Ask the shop for an invitation link. | คุณเข้าสู่ระบบในชื่อ {email} แต่ยังไม่ได้อยู่ในทีมของร้านใด โปรดขอลิงก์คำเชิญจากร้าน |
 | `Picker.noShopBodyNoEmail` | You're signed in, but you're not in a shop's team yet. Ask the shop for an invitation link. | คุณเข้าสู่ระบบแล้ว แต่ยังไม่ได้อยู่ในทีมของร้านใด โปรดขอลิงก์คำเชิญจากร้าน |
+| `Join.insideLine` | You're inside LINE, where Google sign-in doesn't work. To use Google, copy the invitation link from the chat and open it in your browser, such as Chrome or Safari. | คุณกำลังเปิดหน้านี้ใน LINE ซึ่งเข้าสู่ระบบด้วย Google ไม่ได้ หากต้องการใช้ Google ให้คัดลอกลิงก์คำเชิญจากแชต แล้วเปิดในเบราว์เซอร์ เช่น Chrome หรือ Safari |
+| `Login.insideLine` | You're inside LINE, where Google sign-in doesn't work. To use Google, open this site in your browser, such as Chrome or Safari. | คุณกำลังเปิดหน้านี้ใน LINE ซึ่งเข้าสู่ระบบด้วย Google ไม่ได้ หากต้องการใช้ Google ให้เปิดเว็บไซต์นี้ในเบราว์เซอร์ เช่น Chrome หรือ Safari |
 
 New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/help-articles.test.ts`), so a corrected line is corrected in the article too.
 
