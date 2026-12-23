@@ -165,6 +165,15 @@ const REVIEWED: Record<string, string> = {
   // ---- Customers (customer profiles, 20270101001600)
   "platform.set_customer_flag":
     "Its one customer row `for no key update`, as save_customer() takes it, and nothing else (root CLAUDE.md, lock order 3.6).",
+  // ---- Customer merge (20270101002700)
+  "platform.merge_customers":
+    "No advisory lock. The shop's row and the rows of the users it writes `for key share`, the merged customer's orders `for no key update`, the coupons of their live uses `for no key update` (never `for update`), all their uses `for update nowait`, both customers (the kept one `for no key update`, the merged one `for update`), then their messages; each class in id order; read again under them (root CLAUDE.md, the Customer merge line).",
+  "platform_private.orders_customer_guard":
+    "The order's customer `for key share`, as the order's own foreign key takes it next, in every order function that writes the customer or holds or books the order (root CLAUDE.md, the Customer merge line).",
+  "platform_private.rentals_customer_guard":
+    "The order's customer `for key share`, before a new rental (root CLAUDE.md, the Customer merge line).",
+  "platform_private.coupon_redemptions_customer_guard":
+    "The use's customer `for key share`, as the use's own foreign key takes it next (root CLAUDE.md, the Customer merge line).",
   // ---- end of Customers
   "platform.save_location_hours":
     "The place's row while its hours are rewritten (Phase 2).",
