@@ -92,6 +92,7 @@ describe("onFixedDay()", () => {
       sqlValue(
         `select (select count(*) from platform.cash_closes where tenant_id = '${shop.id}')
            + (select count(*) from platform.cash_expenses where tenant_id = '${shop.id}')
+           + (select count(*) from platform.cash_collections where tenant_id = '${shop.id}')
            + (select count(*) from platform.payments where tenant_id = '${shop.id}');`,
       );
     await onFixedDay(shop, jan(4, "20:00"), async (day) => {
@@ -100,6 +101,7 @@ describe("onFixedDay()", () => {
       expect((await day.preview()).today).toBe("2038-01-05");
       await day.paid(100, jan(5, "10:00"));
       await day.spent(100);
+      await day.collected(100);
       // Another session, meanwhile.
       expect(sqlValue(STORED_MD5S)).toBe(before);
     });

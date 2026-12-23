@@ -17,16 +17,18 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/board-wording.test.ts": 1,
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 6,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (4.6 s : 112.0 s, 10 tests), scaled to its 96.
-  "tests/db/cash-clock.test.ts": 4,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (66.4 s : 112.0 s, 48 tests), scaled to its 96.
-  "tests/db/cash-close-money.test.ts": 57,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (28.6 s : 112.0 s, 21 tests), scaled to its 96.
-  "tests/db/cash-close-races.test.ts": 25,
-  // Cash close 2: whole file timed locally beside cash-close-money in one sitting (20.3 s : 67.1 s, 3 tests), scaled to its 57.
-  "tests/db/cash-close-speed.test.ts": 17,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (22.3 s : 112.0 s, 35 tests), scaled to its 96.
-  "tests/db/cash-close.test.ts": 19,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (5.4 s : 106.7 s, 12 tests), scaled to its 96.
+  "tests/db/cash-clock.test.ts": 5,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (75.3 s : 106.7 s, 48 tests), scaled to its 96.
+  "tests/db/cash-close-money.test.ts": 68,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (41.2 s : 106.7 s, 33 tests), scaled to its 96.
+  "tests/db/cash-close-races.test.ts": 37,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (34.6 s : 61.0 s, 5 tests), scaled to its 68.
+  "tests/db/cash-close-speed.test.ts": 39,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (24.4 s : 106.7 s, 36 tests), scaled to its 96.
+  "tests/db/cash-close.test.ts": 22,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (24.5 s : 61.0 s, 34 tests), scaled to its 68.
+  "tests/db/cash-collected.test.ts": 27,
   // Run 50468901626: the 139 moved tests (318.7 s) plus the whole file's setup and hooks (87.2 s), the original's figure.
   "tests/db/charge-rules-callers-2.test.ts": 406,
   // Run 50468901626 (its slowest, 459.9 s): the 48 tests that stay (54.0 s) plus the whole file's setup and hooks (87.2 s).

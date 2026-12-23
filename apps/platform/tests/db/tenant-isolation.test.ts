@@ -475,6 +475,20 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (spent.error) throw new Error(spent.error.message);
   const expense = spent.data as { ok: boolean; expense_id: string };
   if (!expense.ok) throw new Error(JSON.stringify(expense));
+  const collected = await tenant.members.owner.db.rpc(
+    "record_cash_collection",
+    {
+      p_tenant_id: tenant.id,
+      p_collection: {
+        location_id: tenant.locationId,
+        amount: 80,
+        idempotency_key: randomUUID(),
+      },
+    },
+  );
+  if (collected.error) throw new Error(collected.error.message);
+  if (!(collected.data as { ok: boolean }).ok)
+    throw new Error(JSON.stringify(collected.data));
   const closeId = randomUUID();
   sqlValue(`
     insert into platform.cash_closes (
@@ -667,6 +681,16 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     category: "other",
     description: "Forged",
     paid_by: userId,
+    recorded_by: userId,
+    at: "2027-04-02T03:00:00Z",
+    idempotency_key: randomUUID(),
+  }),
+  cash_collections: (t, userId) => ({
+    tenant_id: t.id,
+    location_id: t.locationId,
+    amount: 100,
+    currency: t.currency,
+    collected_by: userId,
     recorded_by: userId,
     at: "2027-04-02T03:00:00Z",
     idempotency_key: randomUUID(),
@@ -910,6 +934,7 @@ const changes: Record<string, Row> = {
   notification_outbox: { status: "cancelled" },
   cash_expenses: { amount: 1 },
   cash_closes: { counted_cash: 999 },
+  cash_collections: { amount: 1 },
   cash_close_items: { amount: 1 },
   odometer_readings: { note: "Hijacked" },
   inspections: { fuel_eighths: 1 },
@@ -992,6 +1017,7 @@ describe("every tenant table", () => {
       "audit_events",
       "cash_close_items",
       "cash_closes",
+      "cash_collections",
       "cash_expenses",
       "coupon_products",
       "coupon_redemptions",
