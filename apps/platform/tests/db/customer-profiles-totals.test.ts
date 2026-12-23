@@ -510,8 +510,8 @@ describe("customer_order_money() says of each order what order_money_core() says
     const core = JSON.parse(
       sqlValue(`select platform_private.order_money_core('${shop.id}', '${id}');`),
     ) as Figures;
-    const { charged: _, ...five } = { ...NOTHING, ...expected };
-    expect(core).toMatchObject(five);
+    const { paid, open, credit, deposit_held, holds_open } = { ...NOTHING, ...expected };
+    expect(core).toMatchObject({ paid, open, credit, deposit_held, holds_open });
   });
 
   it("every order of the shop's customers, all five figures, after 240 mixed ledger calls on 12 more orders too", async () => {
