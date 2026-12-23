@@ -426,6 +426,8 @@ export async function confirmReturn(
   override: LateOverride | null,
   shown: ShownReturn,
   send: ConfirmSend,
+  /** What staff entered about the vehicle coming back (check-out PR 2). */
+  checkIn: Record<string, unknown> | null = null,
 ): Promise<Confirmed> {
   const stale = priceTimeRefusal(pricedAt);
   if (stale) return notSent(stale);
@@ -451,7 +453,10 @@ export async function confirmReturn(
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
     p_rental_id: rentalId,
-    p_request: lateReturnRequest(built, asNow, at, pricedAt, waiveReason, reason),
+    p_request: {
+      ...lateReturnRequest(built, asNow, at, pricedAt, waiveReason, reason),
+      ...(checkIn ? { check_in: checkIn } : null),
+    },
   });
   return { sent: true, answer };
 }

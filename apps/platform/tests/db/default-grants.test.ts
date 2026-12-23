@@ -1916,6 +1916,24 @@ describe("customer profiles: the flag, the four reads, the guard and the helpers
   });
 });
 
+/** Customer profiles, PR 3 (20270101002400): the money of a customer's orders, read at once. */
+describe("customer profiles: the money behind the totals", () => {
+  it("customer_order_money() is granted to nobody, the server included: only customer_view() calls it, after it has checked the caller; it is stable and runs as its owner with the search path pinned", () => {
+    expect(
+      lines(`
+        select has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p
+        where p.oid = 'platform_private.customer_order_money(uuid,uuid)'::regprocedure;
+      `),
+    ).toEqual(['false false false false | true s search_path=""']);
+  });
+});
+
 describe("cash collected (20270101001900)", () => {
   it("cash_collections: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; row level security is on, with the cash tables' one policy", () => {
     expect(
@@ -2068,6 +2086,63 @@ describe("check-out 1: the hand-over records (20270101001800)", () => {
       // A trigger fires without EXECUTE on its function.
       `platform_private.inspections_guard false false false false | true v ${config}`,
       `platform_private.write_checks false false false false | true v ${config}`,
+    ]);
+  });
+});
+
+describe("team invites 1: the table and its functions", () => {
+  it("team_invitations: nobody signed in or out has any right, the server reads; row level security is on with one policy that shows no row", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.team_invitations', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+             unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce(bool_or(a.grantee = 0), false)
+        from pg_class c, aclexplode(c.relacl) a where c.oid = 'platform.team_invitations'::regclass;
+        select c.relrowsecurity || ' | ' || p.polname || ' | ' || p.polcmd::text || ' | '
+          || p.polroles::regrole[]::text || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_class c join pg_policy p on p.polrelid = c.oid
+        where c.oid = 'platform.team_invitations'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated none",
+      "service_role select",
+      "PUBLIC false",
+      "true | No signed-in user reads team invitations | r | {authenticated} | false",
+    ]);
+  });
+
+  it("the five functions are a signed-in person's alone (each checks the caller); the rules, the state and the job are granted to nobody; every search path is pinned, and all but the rules have the 6-second lock timeout", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || coalesce(array_to_string(p.proconfig, ','), 'none')
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('platform', 'platform_private')
+        and (p.proname like '%team_invitation%' or p.proname in ('can_give_role', 'team_person_label'))
+      order by 1;
+    `);
+    expect(rows).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.accept_team_invitation false true false false | true v search_path="",lock_timeout=6s',
+      // Volatile though it writes nothing: only so can it refuse a GET, where
+      // the token would stand in the address (a stable one runs read-only by POST too).
+      'platform.check_team_invitation false true false false | true v search_path="",lock_timeout=6s',
+      'platform.create_team_invitation false true false false | true v search_path="",lock_timeout=6s',
+      'platform.list_team_invitations false true false false | true s search_path="",lock_timeout=6s',
+      'platform.withdraw_team_invitation false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.can_give_role false false false false | false i search_path=""',
+      'platform_private.clear_team_invitation_notes false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.team_invitation_expiry false false false false | false s search_path=""',
+      'platform_private.team_invitation_state false false false false | true s search_path=""',
+      'platform_private.team_person_label false false false false | true s search_path=""',
     ]);
   });
 });

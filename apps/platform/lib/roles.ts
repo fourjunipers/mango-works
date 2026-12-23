@@ -1,4 +1,5 @@
 import type { Database } from "@mango/db/database.types";
+import { canCash } from "./cash-permissions";
 
 /** Staff roles (SPEC › Data model, memberships). */
 export type Role = Database["platform"]["Enums"]["platform_role"];
@@ -26,7 +27,12 @@ export const staffTabs = [
  * tab for mechanics and drivers (counts only), and a link from New order
  * for everyone else.
  */
-export const staffPages = [...staffTabs, "price-check", "calendar"] as const;
+export const staffPages = [
+  ...staffTabs,
+  "price-check",
+  "calendar",
+  "cash",
+] as const;
 export type StaffTab = (typeof staffPages)[number];
 
 /** Desktop-admin areas beside the tabs. */
@@ -72,6 +78,10 @@ export function canSeeTab(role: Role, tab: string): tab is StaffTab {
   // managers and staff change bookings on it. Not a tab (the staff app keeps
   // its four): the sidebar on a desktop, a link from the Dashboard.
   if (tab === "calendar") return true;
+  // The Cash page (daily close): who may read the drawer, by its own table
+  // (lib/cash-permissions.ts). Not a tab: the sidebar on a desktop, a card
+  // on the Dashboard. Mechanics and drivers have no way in.
+  if (tab === "cash") return canCash(role, "read");
   return (tabsByRole[role] as readonly string[]).includes(tab);
 }
 

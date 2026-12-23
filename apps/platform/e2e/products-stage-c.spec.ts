@@ -108,6 +108,7 @@ test("Moto Mangos tab: Connect, the switch, counts and lead time, Change model, 
     /^Units/,
     "Pricing",
     "Extras",
+    "Service schedule",
     "Moto Mangos",
     "History",
   ]);

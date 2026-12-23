@@ -5,6 +5,7 @@ export const productTabs = [
   "units",
   "pricing",
   "extras",
+  "service",
   "moto-mangos",
   "history",
 ] as const;

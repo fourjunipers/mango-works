@@ -14,6 +14,7 @@ import {
   readProductOrders,
 } from "@/lib/order-data";
 import type { OtherOrderView } from "@/lib/order-view";
+import { checkRequest, type SentCheck } from "@/lib/handover-checks";
 import { requireMembership } from "@/lib/session";
 
 /**
@@ -60,11 +61,23 @@ export async function confirmOrder(base: Base) {
   return run(base, "confirm_order", { p_order_id: base.orderId });
 }
 
-export async function pickUp(base: Base, rentalIds: string[] | null) {
+/** `checks`: each vehicle's odometer and fuel (check-out PR 2); null: no vehicle to read. */
+export async function pickUp(
+  base: Base,
+  rentalIds: string[] | null,
+  checks: SentCheck[] | null,
+) {
   const asked = ids(rentalIds);
+  const built =
+    checks === null ? [] : Array.isArray(checks) ? checks.map((c) => checkRequest(c, true)) : [null];
+  if ((checks !== null && built.length === 0) || built.includes(null))
+    return refused({ ok: false, reason: "invalid_request" });
   return run(base, "pick_up", {
     p_order_id: base.orderId,
-    p_request: asked ? { rental_ids: asked } : null,
+    p_request:
+      asked || checks
+        ? { ...(asked ? { rental_ids: asked } : null), ...(checks ? { checks: built } : null) }
+        : null,
   });
 }
 
