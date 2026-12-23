@@ -1897,6 +1897,9 @@ isOneToOne: false
 "list_team_invitations":
 { Args: { "p_tenant_id": string }; Returns: Json
                            },
+"merge_customers":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "move_product":
 { Args: { "p_current_order"?: (string)[],"p_place": string,"p_product_id": string,"p_target_id": string }; Returns: undefined
                            },
