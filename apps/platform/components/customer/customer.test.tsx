@@ -162,6 +162,14 @@ it("every page's components render in Thai with every word translated", () => {
   render(<TotalsCards totals={[]} completedRentals={0} />, "th");
 });
 
+it("Do not rent set by someone with no name reads No name yet", () => {
+  const notice = (by: string | null, locale: "en" | "th" = "en") =>
+    text(render(<FlagNotice flag={{ do_not_rent: true, reason: "Unpaid", at: "2026-12-22T00:00:00Z", by }} timeZone="UTC" />, locale));
+  expect(notice("Mali Demo")).toContain("Set by Mali Demo,");
+  for (const nobody of [null, " "]) expect(notice(nobody)).toContain("Set by No name yet,");
+  expect(notice(null, "th")).toContain(th.Team.noName);
+});
+
 it("a change by someone who left the team says so; System is only the system", () => {
   const card = (actor: string | null, locale: "en" | "th" = "en") =>
     text(
