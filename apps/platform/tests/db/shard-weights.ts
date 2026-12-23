@@ -61,6 +61,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   // Customer merge (20270101002700): twice the local times of 23 Dec 2026 (29 s, 33 s, 26 s), until a CI run is read.
   "tests/db/customer-merge-coupon-races.test.ts": 58,
   "tests/db/customer-merge-races.test.ts": 66,
+  // The merge page: twice its local time of 23 Dec 2026 (12 s), until a CI run is read.
+  "tests/db/customer-merge-screen.test.ts": 24,
   "tests/db/customer-merge.test.ts": 52,
   // Customer profiles (20270101001600): about twice the local times of 22 Dec 2026, until a CI run is read.
   "tests/db/customer-profiles-paging.test.ts": 15,
