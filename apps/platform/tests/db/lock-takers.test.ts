@@ -63,7 +63,7 @@ const REVIEWED: Record<string, string> = {
 
   // ---- Extra charges typed by staff (20270101002950).
   "platform_private.add_staff_charge_core":
-    "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike alone the order is found with no lock and found again under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
+    "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike, the order of the hand-over it was sent with is read with no lock, since a reservation never changes its order, and whether it is still the bike's hand-over is asked under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
   "platform.void_staff_charge":
     "The order's row `for no key update` only, with nothing in hand; then the charge and its staff_charges row (3.9).",
 

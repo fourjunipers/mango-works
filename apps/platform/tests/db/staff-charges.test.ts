@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import {
   createTenant,
   createUser,
+  deleteAccount,
   deleteTenant,
   deleteUser,
   NEW_STACK,
@@ -40,6 +41,7 @@ import {
   bringBack,
   broken,
   done,
+  handoverOf,
   keepDeposit,
   must,
   outBike,
@@ -48,6 +50,7 @@ import {
   run,
   staffChargesOf,
   stored,
+  unitChargeTarget,
   voidStaffCharge,
 } from "./staff-charges";
 
@@ -340,7 +343,7 @@ describe("the same press sent twice makes one charge", () => {
     expect(staffChargesOf(o.orderId)).toBe("open 500");
   });
 
-  it("by the bike: a second press is saved, once, even when the bike has gone out to somebody else since", async () => {
+  it("by the bike: a second press is saved, once, even when the bike has gone out to somebody else since; a new press with the old hand-over is handover_changed and charges nobody", async () => {
     const bike = await vehicle(shop);
     // Six seconds of the first are left: back before its end, and the next
     // can leave from its own start.
@@ -350,7 +353,12 @@ describe("the same press sent twice makes one charge", () => {
     ]);
     must(await answer(pickUp(staff(), shop, one.orderId)));
     must(await answer(returnRental(staff(), shop, one.orderId, one.rentalIds[0])));
-    const request = byBike({ unitId: bike.units[0] }, { idempotency_key: randomUUID() });
+    const before = await unitChargeTarget(mechanic(), shop, bike.units[0]);
+    expect(before).toMatchObject({ ok: true, state: "returned" });
+    const request = byBike(
+      { unitId: bike.units[0] },
+      { handover_id: before.handover_id, idempotency_key: randomUUID() },
+    );
     expect((await addUnitCharge(mechanic(), shop, request)).data).toEqual({ ok: true });
     const next = { start: first.end, end: between(0, 600).end };
     const two = await order(shop, [
@@ -364,23 +372,38 @@ describe("the same press sent twice makes one charge", () => {
     );
     expect(staffChargesOf(one.orderId)).toBe("open 500");
     expect(staffChargesOf(two.orderId)).toBe("");
-    // A new press goes to the one who has the bike now.
-    expect((await addUnitCharge(mechanic(), shop, byBike({ unitId: bike.units[0] }))).data).toEqual({
-      ok: true,
-    });
+    // A new press from the old screen: the bike came back from A, B has it.
+    expect(
+      (await addUnitCharge(mechanic(), shop, { ...request, idempotency_key: randomUUID() })).data,
+    ).toEqual(refused("handover_changed"));
+    expect([one, two].map((o) => staffChargesOf(o.orderId))).toEqual(["open 500", ""]);
+    // The screen shows B's, and only then is B charged.
+    const now = await unitChargeTarget(mechanic(), shop, bike.units[0]);
+    expect(now).toMatchObject({ ok: true, state: "out" });
+    expect(now.handover_id).not.toBe(before.handover_id);
+    expect(Date.parse(now.since!)).toBeGreaterThan(Date.parse(before.since!));
+    expect(
+      (
+        await addUnitCharge(
+          mechanic(),
+          shop,
+          byBike({ unitId: bike.units[0] }, { handover_id: now.handover_id }),
+        )
+      ).data,
+    ).toEqual({ ok: true });
     expect(staffChargesOf(two.orderId)).toBe("open 500");
   });
 });
 
-describe("the mechanic's way in: the bike alone", () => {
-  it("the last that came back; never out: not_rented; another shop's bike and a helmet: not_found; the amount and the note as for staff", async () => {
+describe("the mechanic's way in: the bike and its hand-over", () => {
+  it("the last that came back; never out: handover_changed; another shop's bike and a helmet: not_found; the amount and the note as for staff", async () => {
     const o = await outBike(shop);
     await bringBack(shop, o);
     expect((await addUnitCharge(mechanic(), shop, byBike(o))).data).toEqual({ ok: true });
     expect(staffChargesOf(o.orderId)).toBe("open 500");
     const fresh = await vehicle(shop);
     expect((await addUnitCharge(mechanic(), shop, byBike({ unitId: fresh.units[0] }))).data).toEqual(
-      refused("not_rented"),
+      refused("handover_changed"),
     );
     const theirs = await outBike(other);
     const helmet = await gear(shop);
@@ -398,10 +421,72 @@ describe("the mechanic's way in: the bike alone", () => {
     expect((await addUnitCharge(mechanic(), shop, byBike(o, { reason: "other" }))).data).toEqual(
       refused("note_needed"),
     );
+    // The hand-over is needed, and is an id; another bike's is not this one's.
+    for (const handover_id of [null, "1"])
+      expect((await addUnitCharge(mechanic(), shop, byBike(o, { handover_id }))).error?.code).toBe(
+        "22023",
+      );
+    const twin = await outBike(shop);
+    for (const handover_id of [handoverOf(shop, twin.unitId), handoverOf(other, theirs.unitId)])
+      expect((await addUnitCharge(mechanic(), shop, byBike(o, { handover_id }))).data).toEqual(
+        refused("handover_changed"),
+      );
+    expect(staffChargesOf(twin.orderId)).toBe("");
+    // Staff, who name the order, name no hand-over.
+    expect(
+      (await addStaffCharge(staff(), shop, fuel(o, { handover_id: handoverOf(shop, o.unitId) })))
+        .error?.code,
+    ).toBe("22023");
     // The order is never his to name.
     expect(
       (await addUnitCharge(mechanic(), shop, byBike(o, { order_id: o.orderId }))).error?.code,
     ).toBe("22023");
+  });
+
+  it("unit_charge_target(): the same four roles; out or back, since when, and the hand-over's id, and not one word more", async () => {
+    const o = await outBike(shop);
+    for (const db of [shop.members.driver.db, removed.db, outsider.db, other.members.mechanic.db])
+      expect(await unitChargeTarget(db, shop, o.unitId)).toEqual(refused("not_allowed"));
+    const at = (column: string) =>
+      Date.parse(
+        sqlValue(
+          `select to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from platform.rentals where id = '${o.rentalId}';`,
+        ),
+      );
+    for (const role of ["owner", "manager", "staff", "mechanic"] as const) {
+      const got = await unitChargeTarget(shop.members[role].db, shop, o.unitId);
+      expect(Object.keys(got).sort(), role).toEqual(["handover_id", "ok", "since", "state"]);
+      expect(got).toMatchObject({ ok: true, state: "out" });
+      expect(got.handover_id).toBe(handoverOf(shop, o.unitId));
+      expect(Math.abs(Date.parse(got.since!) - at("picked_up_at"))).toBeLessThan(2);
+    }
+    await bringBack(shop, o);
+    const back = await unitChargeTarget(mechanic(), shop, o.unitId);
+    expect(back).toMatchObject({ ok: true, state: "returned" });
+    expect(Math.abs(Date.parse(back.since!) - at("returned_at"))).toBeLessThan(2);
+    const fresh = await vehicle(shop);
+    expect(await unitChargeTarget(mechanic(), shop, fresh.units[0])).toEqual(refused("not_rented"));
+    const theirs = await outBike(other);
+    const helmet = sqlValue(
+      `select id from platform.units where product_id = '${await gear(shop)}' limit 1;`,
+    );
+    for (const unitId of [theirs.unitId, helmet, randomUUID()])
+      expect(await unitChargeTarget(mechanic(), shop, unitId)).toEqual(refused("not_found"));
+    must(await answer(archiveOrder(shop.members.owner.db, shop, o.orderId)));
+    expect(await unitChargeTarget(mechanic(), shop, o.unitId)).toEqual(
+      refused("ask_owner_or_manager"),
+    );
+  });
+
+  it("a pickup undone while the mechanic types: handover_changed, and there is nobody to charge", async () => {
+    const o = await outBike(shop);
+    const shown = await unitChargeTarget(mechanic(), shop, o.unitId);
+    must(await answer(revertPickup(shop.members.owner.db, shop, o.orderId)));
+    expect(
+      (await addUnitCharge(mechanic(), shop, byBike(o, { handover_id: shown.handover_id }))).data,
+    ).toEqual(refused("handover_changed"));
+    expect(await unitChargeTarget(mechanic(), shop, o.unitId)).toEqual(refused("not_rented"));
+    expect(staffChargesOf(o.orderId)).toBe("");
   });
 
   it("the last one is archived: ask_owner_or_manager; unarchived, it is saved", async () => {
@@ -431,6 +516,15 @@ describe("the mechanic's way in: the bike alone", () => {
         }),
       ),
     );
+    // The first came back at the swap, the second went out then.
+    const [first, second] = [
+      await unitChargeTarget(mechanic(), shop, two.units[0]),
+      await unitChargeTarget(mechanic(), shop, two.units[1]),
+    ];
+    expect(first).toMatchObject({ ok: true, state: "returned" });
+    expect(second).toMatchObject({ ok: true, state: "out" });
+    expect(second.since).toBe(first.since);
+    expect(second.handover_id).not.toBe(first.handover_id);
     expect((await addUnitCharge(mechanic(), shop, byBike({ unitId: two.units[0] }))).data).toEqual({
       ok: true,
     });
@@ -521,6 +615,33 @@ describe("the typed text and the History", () => {
 });
 
 describe("platform.staff_charges, the table", () => {
+  it("a staff member who typed one, and one who voided one, are deleted: wiped and disabled, and the charge, its note and who stay", async () => {
+    const gone = await createUser("extra-typed", { via: "feeder" });
+    run(
+      `insert into platform.memberships (tenant_id, user_id, role) values ('${shop.id}', '${gone.id}', 'staff');`,
+    );
+    const o = await outBike(shop);
+    const made = done(await addStaffCharge(gone.db, shop, fuel(o, { note: "Scratched left side" })));
+    const second = done(await addStaffCharge(staff(), shop, fuel(o)));
+    done(await voidStaffCharge(gone.db, shop, String(second.charge_id), "Typed twice"));
+    const { error } = await deleteAccount(gone.id);
+    expect(error).toBeNull();
+    expect(
+      sqlValue(`select (disabled_at is not null) || ' ' || (email is null) from platform.users where id = '${gone.id}';`),
+    ).toBe("true true");
+    expect(stored(String(made.charge_id))).toMatchObject({
+      status: "open",
+      total: 500,
+      row: { created_by: gone.id, note: "Scratched left side" },
+    });
+    expect(stored(String(second.charge_id))).toMatchObject({
+      status: "void",
+      row: { voided_by: gone.id, void_reason: "Typed twice" },
+    });
+    // Their charge can still be taken off, by somebody else.
+    done(await voidStaffCharge(staff(), shop, String(made.charge_id)));
+  });
+
   it("nobody writes it but the functions; it is append-only but for one void, for the database's owner too; never truncated", async () => {
     const o = await outBike(shop);
     const id = String(done(await addStaffCharge(staff(), shop, fuel(o))).charge_id);

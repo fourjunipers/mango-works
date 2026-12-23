@@ -37,11 +37,13 @@ import {
   bringBack,
   broken,
   done,
+  handoverOf,
   must,
   outBike,
   type Out,
   staffChargesOf,
   sums,
+  unitChargeTarget,
 } from "./staff-charges";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
@@ -118,10 +120,12 @@ const add = (o: Out, amount: number, key: string = randomUUID()): Call => ({
     idempotency_key: key,
   })})`,
 });
+/** By the bike, with the hand-over it has when this is written. */
 const addByBike = (unitId: string, amount: number, key: string = randomUUID()): Call => ({
   who: "mechanic",
   call: `platform.add_unit_charge('${shop.id}', ${lit({
     unit_id: unitId,
+    handover_id: handoverOf(shop, unitId),
     reason: "damage",
     amount,
     idempotency_key: key,
@@ -407,7 +411,7 @@ describe("against the order's own changes", () => {
 });
 
 describe("the bike moves on while the mechanic presses", () => {
-  it("back from one customer and out to the next in between: try_again, nothing written; the next press goes to the one who has it now", async () => {
+  it("back from one customer and out to the next in between: handover_changed, nobody is charged; the screen shows the next one, and only then is he", async () => {
     const bike = await vehicle(shop);
     // The first has six seconds left; the next starts at its end.
     const now = between(-60, 0.1);
@@ -429,12 +433,15 @@ describe("the bike moves on while the mechanic presses", () => {
       addByBike(bike.units[0], 800),
     );
     expect(got[0]).toMatchObject(OK);
-    expect(got[1]).toEqual({ ok: false, reason: "try_again" });
+    expect(got[1]).toEqual({ ok: false, reason: "handover_changed" });
     expect(staffChargesOf(one.orderId) + staffChargesOf(two.orderId)).toBe("");
+    const shown = await unitChargeTarget(shop.members.mechanic.db, shop, bike.units[0]);
+    expect(shown).toMatchObject({ ok: true, state: "out" });
     expect(
       (
         await addUnitCharge(shop.members.mechanic.db, shop, {
           unit_id: bike.units[0],
+          handover_id: shown.handover_id,
           reason: "damage",
           amount: 800,
         })

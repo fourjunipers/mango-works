@@ -33,9 +33,38 @@ async function rpc(client: Db, fn: string, tenant: TestTenant, request: unknown)
 export const addStaffCharge = (client: Db, tenant: TestTenant, request: Record<string, unknown>) =>
   rpc(client, "add_staff_charge", tenant, { idempotency_key: randomUUID(), ...request });
 
-/** add_unit_charge(): the way in that names the bike alone. */
+/**
+ * add_unit_charge(): the way in that names the bike and the hand-over the
+ * screen showed. Unless the test sends one, the bike's hand-over now.
+ */
 export const addUnitCharge = (client: Db, tenant: TestTenant, request: Record<string, unknown>) =>
-  rpc(client, "add_unit_charge", tenant, { idempotency_key: randomUUID(), ...request });
+  rpc(client, "add_unit_charge", tenant, {
+    idempotency_key: randomUUID(),
+    ...("handover_id" in request ? {} : { handover_id: handoverOf(tenant, request.unit_id) }),
+    ...request,
+  });
+
+/** The bike's hand-over now, as the database finds it; an id that is nowhere when it has none. */
+export const handoverOf = (tenant: TestTenant, unitId: unknown) =>
+  sqlValue(
+    `select reservation_id from platform_private.unit_handover('${tenant.id}', '${unitId}');`,
+  ) || randomUUID();
+
+/** unit_charge_target(): what the mechanic's screen shows of the bike. */
+export async function unitChargeTarget(client: Db, tenant: TestTenant, unitId: string) {
+  const { data, error } = await client.rpc("unit_charge_target" as never, {
+    p_tenant_id: tenant.id,
+    p_unit_id: unitId,
+  } as never);
+  if (error) throw new Error(`${error.code} ${error.message}`);
+  return data as unknown as {
+    ok: boolean;
+    reason?: string;
+    state?: "out" | "returned";
+    since?: string;
+    handover_id?: string;
+  };
+}
 
 export const voidStaffCharge = (
   client: Db,

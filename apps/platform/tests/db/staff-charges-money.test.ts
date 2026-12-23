@@ -267,6 +267,38 @@ describe("void_staff_charge(), with figures", () => {
     });
   });
 
+  it("a refund that fails after the void leaves everything as it was: more than is left of the payment, and one that would open a paid charge unseen", async () => {
+    const o = await outBike(shop, { charge: thb(1500) });
+    const id = String((await damage(o, thb(800))).charge_id);
+    const paid = await pay(shop, o.orderId, thb(2300));
+    const refund = (amount: number, more: Record<string, unknown> = {}) =>
+      asStaff(shop.members.owner.db, "record_refund", shop, {
+        order_id: o.orderId,
+        amount,
+        method: "cash",
+        payment_id: paid.payment_id,
+        ...more,
+      });
+    taken(await refund(thb(800), { charge_id: id }));
+    done(await voidStaffCharge(staff(), shop, id));
+    const before = [await sums(shop, o.orderId), chargesOf(o.orderId), stored(id)];
+    expect(before[0]).toEqual({ open: 0, held: 0, credit: 0, balance: 0 });
+    // Sent once more by mistake: the charge is gone, nothing is owed back.
+    expect((await refund(thb(800), { charge_id: id })).data).toMatchObject({
+      ok: false,
+      reason: "invalid_charge",
+    });
+    expect((await refund(thb(800), { owed_again: 0 })).data).toMatchObject({
+      ok: false,
+      reason: "credit_changed",
+    });
+    expect((await refund(thb(1501))).data).toMatchObject({
+      ok: false,
+      reason: "refund_exceeds_payment",
+    });
+    expect([await sums(shop, o.orderId), chargesOf(o.orderId), stored(id)]).toEqual(before);
+  });
+
   it("free money that paid it by itself is money on it: has_payments until it is given back", async () => {
     const o = await paidWithDeposit();
     const extra = await serverPays(shop, o.orderId, thb(500));
@@ -293,6 +325,130 @@ describe("void_staff_charge(), with figures", () => {
     expect(made).toMatchObject({ open: thb(300) });
     done(await voidStaffCharge(staff(), shop, String(made.charge_id)));
     expect(await sums(shop, o.orderId)).toMatchObject({ open: 0, credit: thb(500) });
+  });
+});
+
+describe("VAT", () => {
+  const vatRental = async () => {
+    const bike = await vehicle(shop);
+    const { start, end } = between(-60, 23 * 60);
+    // 1,000.00 with 7% inside it: 934.58 and 65.42.
+    const o = await order(shop, [{ product: bike.id, from: start, to: end, unit: bike.units[0] }]);
+    sqlValue(`
+      insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, total,
+        tax_total, deposit, rate_groups, snapshot)
+      values ('${shop.id}', '${o.orderId}', 'booking', 'THB', now(), 100000, 6542, 0,
+        '[{"rate_bp": 700, "net": "93458", "vat": "6542", "gross": "100000"}]', '{"non_taxable": "0"}');`);
+    must(await answer(pickUp(staff(), shop, o.orderId)));
+    return { ...o, unitId: bike.units[0], rentalId: o.rentalIds[0] };
+  };
+
+  it("one payment over a rental with 7% and a charge without: only the rental's part carries VAT, to the satang", async () => {
+    const o = await vatRental();
+    await damage(o, 80_001);
+    const paid = await pay(shop, o.orderId, 180_001);
+    const groups = (id: string) =>
+      JSON.parse(
+        sqlValue(`select rate_groups from platform.payments where id = '${id}';`),
+      ) as { rate_bp: number | null }[];
+    const byRate = (list: { rate_bp: number | null }[]) =>
+      [...list].sort((x, y) => (y.rate_bp ?? -1) - (x.rate_bp ?? -1));
+    expect(byRate(groups(paid.payment_id))).toEqual([
+      { rate_bp: 700, gross: "100000", net: "93458", vat: "6542" },
+      { rate_bp: null, gross: "80001", net: "80001", vat: "0" },
+    ]);
+
+    // Paid in two parts: what the charge gets carries none, in either.
+    const p = await vatRental();
+    await damage(p, 80_001);
+    const [one, two] = [
+      await pay(shop, p.orderId, 120_000),
+      await pay(shop, p.orderId, 60_001),
+    ];
+    expect(byRate(groups(one.payment_id))).toEqual([
+      { rate_bp: 700, gross: "100000", net: "93458", vat: "6542" },
+      { rate_bp: null, gross: "20000", net: "20000", vat: "0" },
+    ]);
+    expect(groups(two.payment_id)).toEqual([
+      { rate_bp: null, gross: "60001", net: "60001", vat: "0" },
+    ]);
+  });
+
+  it("the day VAT comes on top (staff_charge_vat() with 7%, in a transaction that is rolled back): stored, paid, voided, and both History entries say the charge's total", async () => {
+    const o = await outBike(shop);
+    const who = `select set_config('request.jwt.claims', '${JSON.stringify({
+      sub: shop.members.staff.id,
+      role: "authenticated",
+    })}', true);`;
+    const key = randomUUID();
+    const add = (amount: number, idempotency_key: string = randomUUID()) =>
+      `select platform.add_staff_charge('${shop.id}', '${JSON.stringify({
+        order_id: o.orderId,
+        unit_id: o.unitId,
+        reason: "damage",
+        amount,
+        idempotency_key,
+      })}'::jsonb)::text;`;
+    const out = sqlValue(`
+      begin;
+      create or replace function platform_private.staff_charge_vat(
+        p_tenant_id uuid, p_reason text, p_amount bigint)
+      returns jsonb language sql stable set search_path = '' as $vat$
+        select jsonb_build_object(
+          'total', p_amount + x.vat, 'tax_total', x.vat, 'non_taxable', 0,
+          'rate_groups', jsonb_build_array(jsonb_build_object('rate_bp', 700,
+            'net', p_amount::text, 'vat', x.vat::text, 'gross', (p_amount + x.vat)::text)),
+          'line', jsonb_build_object('tax_rate_bp', 700, 'tax_inclusive', false, 'tax_amount', x.vat))
+        from (select round(p_amount * 7 / 100.0)::bigint as vat) x;
+      $vat$;
+      ${who}
+      ${add(80_001, key)}
+      ${add(80_001, key)}
+      select platform.record_payment('${shop.id}', '${JSON.stringify({
+        order_id: o.orderId,
+        amount: 85_601,
+        method: "cash",
+        idempotency_key: randomUUID(),
+      })}'::jsonb)::text;
+      select jsonb_build_object('paid', p.rate_groups)::text from platform.payments p
+        where p.order_id = '${o.orderId}' and p.kind = 'payment';
+      ${add(10_000)}
+      select platform.void_staff_charge('${shop.id}', jsonb_build_object('charge_id', s.charge_id,
+          'reason', 'Wrong bike'))::text
+        from platform.staff_charges s join platform.order_charges c on c.id = s.charge_id
+        where s.order_id = '${o.orderId}' and c.total = 10700;
+      select jsonb_build_object('stored', jsonb_agg(jsonb_build_array(c.status, c.total,
+          c.tax_total, l.amount, l.tax_amount, l.tax_rate_bp) order by c.seq))::text
+        from platform.order_charges c join platform.order_lines l on l.charge_id = c.id
+        where c.order_id = '${o.orderId}' and c.kind = 'staff_charge';
+      select jsonb_build_object('history', jsonb_agg(jsonb_build_array(e.value ->> 'event',
+          e.value -> 'detail' -> 'amount') order by e.ord))::text
+        from jsonb_array_elements(
+          platform.order_history('${shop.id}', '${o.orderId}') -> 'events') with ordinality e(value, ord)
+        where e.value ->> 'event' like '%staff_charge';
+      rollback;`);
+    const [first, again, payment, groups, second, voided, kept, history] = out
+      .split("\n")
+      .filter((l) => l.startsWith("{") && !l.includes('"sub"'))
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(first).toMatchObject({ ok: true, amount: 85_601, open: 85_601, balance: 85_601 });
+    expect(again).toEqual({ ...first, repeat: true });
+    expect(payment).toMatchObject({ ok: true, balance: 0 });
+    expect(groups.paid).toEqual([{ rate_bp: 700, gross: "85601", net: "80001", vat: "5600" }]);
+    expect(second).toMatchObject({ ok: true, amount: 10_700, open: 10_700 });
+    expect(voided).toMatchObject({ ok: true, balance: 0 });
+    expect(kept.stored).toEqual([
+      ["open", 85_601, 5_600, 80_001, 5_600, 700],
+      ["void", 10_700, 700, 10_000, 700, 700],
+    ]);
+    expect(history.history).toEqual([
+      ["add_staff_charge", 85_601],
+      ["add_staff_charge", 10_700],
+      ["void_staff_charge", 10_700],
+    ]);
+    // Rolled back: no VAT, and nothing of it is left.
+    expect(staffChargesOf(o.orderId)).toBe("");
+    expect(await damage(o, 80_001)).toMatchObject({ amount: 80_001 });
   });
 });
 
@@ -572,6 +728,54 @@ describe("the order afterwards", () => {
     expect(stored(String(made.charge_id))).toMatchObject({ currency: "JPY", total: 800 });
     taken(await keepDeposit(tokyo, o.orderId, o.depositId!, 800));
     expect(await sums(tokyo, o.orderId)).toMatchObject({ open: 0, held: 2200 });
+  });
+
+  it("a pickup undone, then the charged rental canceled (another stays): the charge stays, open, and still names its bike", async () => {
+    const [a, b] = [await vehicle(shop), await vehicle(shop)];
+    const { start, end } = between(-60, 23 * 60);
+    const o = await order(shop, [
+      { product: a.id, from: start, to: end, unit: a.units[0] },
+      { product: b.id, from: start, to: end, unit: b.units[0] },
+    ]);
+    must(
+      await answer(pickUp(staff(), shop, o.orderId, { rental_ids: [o.rentalIds[0]] })),
+    );
+    const id = String((await damage({ orderId: o.orderId, unitId: a.units[0] }, thb(800))).charge_id);
+    must(await answer(revertPickup(shop.members.owner.db, shop, o.orderId, [o.rentalIds[0]])));
+    must(
+      await answer(
+        cancelRental(staff(), shop, o.orderId, o.rentalIds[0], { priced_as: "booked" }),
+      ),
+    );
+    expect(stored(id)).toMatchObject({
+      status: "open",
+      total: thb(800),
+      row: { rental_id: o.rentalIds[0], unit_id: a.units[0] },
+    });
+    expect(await sums(shop, o.orderId)).toMatchObject({ open: thb(800) });
+    done(await voidStaffCharge(staff(), shop, id));
+    expect(await sums(shop, o.orderId)).toMatchObject({ open: 0 });
+  });
+
+  it("one bike on two rentals of one order: while it is out the second time, the charge is on the second", async () => {
+    const bike = await vehicle(shop);
+    const first = between(-120, 0.1);
+    const next = { start: first.end, end: between(0, 600).end };
+    const o = await order(shop, [
+      { product: bike.id, from: first.start, to: first.end, unit: bike.units[0] },
+      { product: bike.id, from: next.start, to: next.end, unit: bike.units[0] },
+    ]);
+    const at = { orderId: o.orderId, unitId: bike.units[0] };
+    const rentalOf = async (amount: number) =>
+      stored(String((await damage(at, amount)).charge_id)).row.rental_id;
+    must(await answer(pickUp(staff(), shop, o.orderId, { rental_ids: [o.rentalIds[0]] })));
+    must(await answer(returnRental(staff(), shop, o.orderId, o.rentalIds[0])));
+    expect(await rentalOf(1)).toBe(o.rentalIds[0]);
+    sqlValue(`select pg_sleep_until('${next.start.toISOString()}');`);
+    must(await answer(pickUp(staff(), shop, o.orderId, { rental_ids: [o.rentalIds[1]] })));
+    expect(await rentalOf(2)).toBe(o.rentalIds[1]);
+    must(await answer(returnRental(staff(), shop, o.orderId, o.rentalIds[1])));
+    expect(await rentalOf(3)).toBe(o.rentalIds[1]);
   });
 
   it("a swap: the first bike and the second can each be charged, each on its own; the swap itself leaves a charge alone", async () => {
