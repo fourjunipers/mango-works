@@ -78,8 +78,9 @@ export async function recordEntry(
 }
 
 /**
- * Closes the day. A float that is not what the last close left needs a note
- * (Mark, 22 Dec 2026): close_cash() asks for one only when the count is off,
+ * Closes the day. A float that is not what the last close left (or, when the
+ * only close was reopened, not that close's own float) needs a note
+ * (Mark, 22 and 23 Dec 2026): close_cash() asks for one only when the count is off,
  * and another float would be a way around that. So a close with no note reads
  * the drawer first, and compares with what the database says was left, never
  * with what the page sent.
@@ -105,18 +106,21 @@ export async function sendClose(
         : answer;
     const read = previewFrom(answer);
     if (read.kind !== "ready") return { ok: false, reason: "unavailable" };
-    const { float_carried, last_close, closed_today, today } = read.preview;
+    const { float_carried, reopened_float, last_close, closed_today, today } =
+      read.preview;
+    const start = float_carried ?? reopened_float;
     if (
       !closed_today &&
       request.business_date === today &&
-      float_carried !== null &&
-      request.opening_float !== float_carried
+      start !== null &&
+      request.opening_float !== start
     )
       return {
         ok: false,
         reason: "note_needed",
-        float_carried,
-        float_from: last_close?.business_date ?? null,
+        ...(float_carried === null
+          ? { reopened_float }
+          : { float_carried, float_from: last_close?.business_date ?? null }),
       };
   }
   return cashCall(db, "close_cash", {

@@ -169,6 +169,8 @@ export type CloseState = {
   /** What the last close left, and that close's day. */
   carried: number | null;
   carriedFrom: string | null;
+  /** With no live close: the opening float of the one that was reopened. */
+  reopened: number | null;
   /** The figures as received: sent back as they are. */
   seen: Figures;
   /** The figures they replaced, when they moved while the form was open. */
@@ -191,6 +193,7 @@ export function openClose(preview: CashPreview, key: string): CloseState {
     date: preview.today,
     carried: preview.float_carried,
     carriedFrom: preview.last_close?.business_date ?? null,
+    reopened: preview.reopened_float,
     seen: figures,
     was: null,
     typed: {
@@ -234,7 +237,7 @@ export type CloseReading = {
   /** Taken out in all since the last close. */
   removed: number | null;
   nextFloat: number | null;
-  /** The count is off, cash was put back, or the float isn't what was left. */
+  /** The count is off, cash was put back, or the float isn't the one to start from. */
   noteNeeded: boolean;
   problems: Partial<Record<CloseField, FieldProblem>>;
 };
@@ -287,15 +290,19 @@ export function readClose(state: CloseState): CloseReading {
   };
 }
 
-/** How far the typed float is from what the last close left; null when it isn't. */
+/**
+ * How far the typed float is from what the last close left, or, when the
+ * only close was reopened, from that close's own float (no date then); null
+ * when it isn't, and on a first close.
+ */
 export function floatFlag(
   state: CloseState,
 ): { by: number; date: string | null } | null {
   const float = readAmount(state.typed.float, state.currency);
-  if (state.carried === null || typeof float !== "number") return null;
-  return float === state.carried
-    ? null
-    : { by: float - state.carried, date: state.carriedFrom };
+  const start = state.carried ?? state.reopened;
+  if (start === null || typeof float !== "number" || float === start)
+    return null;
+  return { by: float - start, date: state.carriedFrom };
 }
 
 /** close_cash()'s request, or null while something typed is wrong. */
@@ -342,6 +349,16 @@ export function afterAnswer(state: CloseState, answer: Refused): CloseState {
       carried: answer.float_carried,
       carriedFrom:
         typeof answer.float_from === "string" ? answer.float_from : null,
+    };
+  if (
+    answer.reason === "note_needed" &&
+    typeof answer.reopened_float === "number"
+  )
+    return {
+      ...next,
+      carried: null,
+      carriedFrom: null,
+      reopened: answer.reopened_float,
     };
   if (answer.reason === "date_changed" && typeof answer.today === "string")
     return { ...next, date: answer.today };

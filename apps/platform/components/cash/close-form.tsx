@@ -67,9 +67,6 @@ export function CloseForm({
       slug={slug}
       timezone={preview.timezone}
       state={state}
-      firstEver={
-        preview.float_carried === null && preview.reopened_float === null
-      }
       tried={tried}
       pending={pending}
       people={people}
@@ -108,7 +105,6 @@ export function CloseView({
   slug,
   timezone,
   state,
-  firstEver = false,
   tried,
   pending,
   people,
@@ -118,7 +114,6 @@ export function CloseView({
   slug: string;
   timezone: string;
   state: CloseState;
-  firstEver?: boolean;
   tried: boolean;
   pending: boolean;
   people: Person[];
@@ -169,7 +164,7 @@ export function CloseView({
       ? t("close.floatLeft", {
           day: state.carriedFrom ? day(state.carriedFrom) : "",
         })
-      : t(firstEver ? "close.firstFloat" : "close.floatReopened");
+      : t(state.reopened === null ? "close.firstFloat" : "close.floatReopened");
   const changed = state.was
     ? figureKeys.filter((key) => state.was![key] !== seen[key])
     : [];
@@ -191,9 +186,16 @@ export function CloseView({
           <div className="mt-2">
             <Hint>
               <p>
-                {t(flag.by < 0 ? "close.floatLess" : "close.floatMore", {
-                  amount: money(Math.abs(flag.by)),
-                })}
+                {t(
+                  state.carried !== null
+                    ? flag.by < 0
+                      ? "close.floatLess"
+                      : "close.floatMore"
+                    : flag.by < 0
+                      ? "close.reopenedLess"
+                      : "close.reopenedMore",
+                  { amount: money(Math.abs(flag.by)) },
+                )}
               </p>
             </Hint>
           </div>
