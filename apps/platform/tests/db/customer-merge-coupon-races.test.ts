@@ -390,7 +390,7 @@ describe("M10: the email queue, the sender and the archive job", () => {
   const claimSql = () => `platform.claim_outbox_messages(50, now(), 300, '${shop.id}')`;
   const claimed = (ran: { out: string; failed: string }) => {
     expect(ran.failed).toBe("");
-    const line = ran.out.split("\n").find((l) => l.startsWith('{"expired"') || l.startsWith('{"messages"'));
+    const line = ran.out.split("\n").find((l) => l.startsWith("{") && l.includes('"messages"'));
     return (JSON.parse(line!) as { messages: { id: number }[] }).messages.map((m) => String(m.id));
   };
   const named = (id: string) =>
