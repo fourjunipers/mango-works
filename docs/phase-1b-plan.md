@@ -615,7 +615,7 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 
 **The merge and anonymise PR**
 
-- **The audit keeps what the anonymise blanks.** Earlier audit events keep the name, notes, tags and "Do not rent" reason of an anonymised customer, and the blanking update writes them once more as "before". The scrub runs after that update and covers its event too.
+- **The audit keeps what the anonymise erases.** Settled by the delete (below): earlier audit events hold the notes, tags and "Do not rent" reason of an anonymised customer, and the erasing update writes them once more as "before". The scrub runs after that update and covers its event too. The name and the nationality are not erased, in the row or in the history (Mark, 23 Dec 2026).
 - **A chain of merges.** Settled by the merge (below): nothing is re-pointed. A into B, then B into C, leaves A naming B and B naming C; every order is C's. A page opened with A's address has to follow the names to the end.
 - **The flag's reason** (with "Do not rent" itself, its time and who set it) is cleared in the same update that sets `anonymised_at`: the guard refuses a second one.
 - **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Built with the merge (below), as three guards on the tables.
@@ -635,6 +635,25 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
   - A Reserve in the same instant as a merge can keep a returning-customer discount worked out from the count before the merge.
   - An email queued in the same instant as a merge can still name the emptied customer. It has no address, so it fails; the next one goes to the kept customer.
   - A merge, a save of the kept customer and the delete of the user who saves it, all at once, can end in a deadlock that Postgres breaks. Nothing is lost.
+
+**Customer profiles PR 5: the delete** (`20270101002900`, the database only; no screen yet)
+
+- **`platform.anonymise_customer(p_tenant_id, p_request)`**, for owners only. The request: `customer_id`, `expected_updated_at` (what the page showed) and `acknowledge_money` (true or false; false when left out). It answers `ok` with the `id`, or `ok: false` with a `reason` and nothing written. There is no undo.
+- **What goes** (Mark, 23 Dec 2026), from the row and from the change history: phone, email, LINE, local address, notes, tags, language, the Moto Mangos link, and "Do not rent" with its reason, time and person. In the history a detail reads `"erased"`; that the flag was on, its times and who set it stay there. **The name and the nationality stay**, on the row, on past orders and in the history. The history of every customer merged into this one, however long the chain, is erased with it.
+- **For the screens:**
+  - `merged` carries `merged_into`: the customer to open instead. `anonymised`: deleted already. `stale`: load the page again.
+  - `has_open_orders` (`id`, `number`, `state`), `deposit_held` (`id`, `number`, `currency`, `deposit_held`, `holds_open`) and `money_open` (`id`, `number`, `currency`, `owed`, `credit`) carry `orders`, by order number, at most 50, and `count`, all of them. They come one at a time, in this order. `state` is `order_state()`'s: `new` is a hold.
+  - Only `money_open` has a way on: show the amounts, ask for the tick, and send the request again with `acknowledge_money: true`. A deposit or a card hold is given back first, tick or not.
+  - `55P03`, `57014` and `40P01` are answered with "try again". Nothing was written.
+  - Say before the owner confirms: it can't be undone; the name stays on past orders; what staff typed elsewhere (a note on an order, a reason for a price change) stays.
+  - The Changes card reads `"erased"` in place of a text and of a list of tags without breaking (`lib/customer-history.ts`); the screens' PR gives it words in English and Thai. The profile of a deleted customer shows no card at all.
+- **A message that waits** has no address of its own. The sender reads the customer's email when it claims the message, finds none, and ends it as failed, `no_address`, with no retry.
+- **Known limits:**
+  - A deposit taken in the same instant can be left on a deleted customer's order. It can still be given back there.
+  - A return undone in the same instant can leave a bike "out" under a deleted customer.
+  - A returned order of a deleted customer can still have a sale item added, or its return undone.
+  - A message the sender had claimed already may still go out.
+  - What staff typed elsewhere, emails sent, backups and the customer's own Moto Mangos account aren't reached.
 
 ## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
 
