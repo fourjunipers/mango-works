@@ -38,7 +38,8 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
   const router = useRouter();
   const [done, setDone] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<DeleteRefusal | null>(null);
-  const [understood, setUnderstood] = useState(false);
+  /** The copy (updated_at) "I understand" was ticked for: another copy is to be looked at first. */
+  const [understoodFor, setUnderstoodFor] = useState<string | null>(null);
   const [unticked, setUnticked] = useState(false);
   /** The money the database named last. It stays on the page while other refusals come and go. */
   const [money, setMoney] = useState<Listed<MoneyOrder> | null>(null);
@@ -48,22 +49,30 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
   const [lost, setLost] = useState(false);
   const [deleting, startDeleting] = useTransition();
   const [reading, startReading] = useTransition();
+  const archive = useTransition();
+  const [archiving, startArchiving] = archive;
   const tick = useRef<HTMLInputElement>(null);
-  const toTick = useRef(false);
+  const who = useRef<HTMLDivElement>(null);
+  const toWho = useRef(false);
   const ids = useId();
   const live = useLive();
-  const busy = !live || deleting || reading;
+  const busy = !live || deleting || reading || archiving;
 
-  // After Reload the button is gone: the focus goes to the tick, which can
-  // take it once the page is read. A refusal instead takes it itself.
+  // After Reload everything is asked again, as on a page just opened: a
+  // second Enter or click must not delete a customer nobody has looked at.
+  // The focus goes to the customer, to be read. A refusal takes it itself.
   useEffect(() => {
-    if (reading || !toTick.current) return;
-    toTick.current = false;
-    tick.current?.focus();
+    if (reading || !toWho.current) return;
+    toWho.current = false;
+    who.current?.focus();
   }, [reading]);
   const reload = () => {
     setRefusal(null);
-    toTick.current = true;
+    setUnderstoodFor(null);
+    setUnticked(false);
+    setMoney(null);
+    setAccepted(null);
+    toWho.current = true;
     startReading(() => router.refresh());
   };
 
@@ -90,6 +99,7 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
 
   const { customer } = read;
   const profile = `/${slug}/customers/${customer.id}`;
+  const understood = understoodFor === customer.updatedAt;
   const shown = money && moneyKey(money);
   const anyway = shown !== null && accepted === shown;
 
@@ -121,7 +131,10 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
       }
       if (answer.reason === "no_answer") setLost(true);
       if (answer.money) {
-        const changed = shown !== null && moneyKey(answer.money) !== shown;
+        const other = moneyKey(answer.money) !== shown;
+        const changed = shown !== null && other;
+        // Not only hidden by the comparison: the same amounts may come back.
+        if (other) setAccepted(null);
         setMoney(answer.money);
         setRefusal(changed ? { ...answer, changed } : answer);
       } else setRefusal(answer);
@@ -135,14 +148,32 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
       // that was never given.
       autoComplete="off"
       className="max-w-2xl space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
+      // Enter in a tick submits a form. Only the button deletes.
+      onSubmit={(event) => event.preventDefault()}
     >
-      <div data-testid="delete-who">
-        <p className="text-lg font-semibold break-words">{customer.name}</p>{" "}
-        <p className="text-sm text-muted-foreground">{t("orders", { count: customer.orders })}</p>
+      <div
+        ref={who}
+        data-testid="delete-who"
+        role="group"
+        tabIndex={-1}
+        aria-labelledby={`${ids}-who`}
+        aria-describedby={customer.doNotRent ? `${ids}-flag` : undefined}
+        className="scroll-mt-24 space-y-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"
+      >
+        <div id={`${ids}-who`}>
+          <p className="text-lg font-semibold break-words">{customer.name}</p>{" "}
+          <p className="text-sm text-muted-foreground">{t("orders", { count: customer.orders })}</p>{" "}
+        </div>
+        {customer.doNotRent && (
+          <p
+            id={`${ids}-flag`}
+            data-testid="delete-flag"
+            className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+          >
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span className="min-w-0">{t("flagged")}</span>
+          </p>
+        )}
       </div>
       <OrderCard title={t("erased.title")}>
         <Lines>
@@ -160,15 +191,6 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
           <li>{t("stays.history")}</li>
         </Lines>
       </OrderCard>
-      {customer.doNotRent && (
-        <p
-          data-testid="delete-flag"
-          className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-        >
-          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <span className="min-w-0">{t("flagged")}</span>
-        </p>
-      )}
       {!customer.archived && (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">{t("archiveHelp")}</p>
@@ -179,7 +201,10 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
             archived={false}
             label={t("archive")}
             disabled={busy}
-            onDone={() => router.replace(profile)}
+            transition={archive}
+            // Still archiving until the profile is there.
+            onDone={() => startArchiving(() => router.replace(profile))}
+            onReload={reload}
           />
         </div>
       )}
@@ -217,7 +242,7 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
           invalid={unticked}
           describedBy={unticked ? `${ids}-tick` : undefined}
           onChange={(on) => {
-            setUnderstood(on);
+            setUnderstoodFor(on ? customer.updatedAt : null);
             setUnticked(false);
           }}
         >
@@ -230,10 +255,11 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
         )}
       </div>
       <Button
-        type="submit"
+        type="button"
         variant="destructive"
         className="h-11 w-full sm:w-auto sm:px-8"
         disabled={busy}
+        onClick={send}
       >
         {t(deleting ? "deleting" : "button")}
       </Button>

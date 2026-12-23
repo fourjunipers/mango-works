@@ -3363,7 +3363,7 @@
         "not_found": "This customer isn't in this shop.",
         "merged": "This customer was merged into another customer.",
         "anonymised": "This customer was deleted already.",
-        "stale": "Someone changed this customer after this page was opened. Nothing was deleted. Reload to see the customer as they are now; your tick is kept.",
+        "stale": "Someone changed this customer after this page was opened. Nothing was deleted. Press Reload. Look at them again, then tick again.",
         "invalid": "This can't be sent. Nothing was deleted. Open the page again from the customer.",
         "try_again": "Someone else was working on this customer. Nothing was deleted: try again.",
         "has_open_orders": "{count, plural, one {# order is still open} other {# orders are still open}}. Nothing was deleted. First return what is out and cancel what won't go ahead, then press Delete customer again.",

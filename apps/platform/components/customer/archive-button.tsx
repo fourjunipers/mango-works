@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type TransitionStartFunction } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { archiveCustomer } from "@/app/[tenant]/customers/actions";
@@ -11,7 +11,8 @@ import { CustomerRefusalMessage } from "./refusal";
 
 /**
  * Archives the customer, or brings one back. Nothing is deleted. The delete
- * page offers it too, in its own words, and goes to the profile afterwards.
+ * page offers it too, in its own words: it waits while this runs
+ * (`transition`), goes to the profile afterwards and has a Reload of its own.
  */
 export function ArchiveButton({
   slug,
@@ -21,6 +22,8 @@ export function ArchiveButton({
   label,
   disabled = false,
   onDone,
+  onReload,
+  transition,
 }: {
   slug: string;
   customerId: string;
@@ -29,11 +32,15 @@ export function ArchiveButton({
   label?: string;
   disabled?: boolean;
   onDone?: () => void;
+  onReload?: () => void;
+  /** The page's own useTransition(), when it must know that this is running. */
+  transition?: readonly [boolean, TransitionStartFunction];
 }) {
   const t = useTranslations("Customers");
   const router = useRouter();
   const [refusal, setRefusal] = useState<CustomerRefusal | null>(null);
-  const [pending, start] = useTransition();
+  const own = useTransition();
+  const [pending, start] = transition ?? own;
   return (
     <div className="space-y-2">
       <Button
@@ -62,7 +69,8 @@ export function ArchiveButton({
           slug={slug}
           onReload={() => {
             setRefusal(null);
-            start(() => router.refresh());
+            if (onReload) onReload();
+            else start(() => router.refresh());
           }}
         />
       )}

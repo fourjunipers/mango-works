@@ -658,6 +658,7 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 - **A message that waits** has no address of its own, and is about rentals that were out. A deleted customer has none out, so the sender ends it as `expired`. If a return is undone after the delete, the sender reads the customer's email, finds none, and ends it as failed, `no_address`, with no retry. Nothing is sent either way.
 - **Known limits:**
   - A deposit can be taken on a deleted customer's order at any later time, not only in the same instant: `record_deposit()` never looks at the customer, and an archived order can be unarchived first. It can still be given back there.
+  - The delete page asks twice: first what money is open, then, when exactly that was shown and ticked, for the delete. A payment, a refund or a charge in the instant between the two isn't seen. Of more than 50 orders with money open, the first 50 are named, so beyond them only the count is compared, not the amounts.
   - A return undone in the same instant can leave a bike "out" under a deleted customer.
   - A returned order of a deleted customer can still have a sale item added, or its return undone.
   - A message the sender had claimed already may still go out.
