@@ -290,13 +290,13 @@ describe("N7: the delete of the caller's own user, who also added the customer",
   const removed = (id: string) => `delete from ${AUTH_USERS} where id = '${id}'`;
   // The user is wiped and disabled, never removed: the customer names them.
   const wiped = (id: string) => sqlValue(`select disabled_at is not null from platform.users where id = '${id}';`);
-  const second = async () => {
+  const second = async (named = true) => {
     const user = await createUser("delete-owner", { via: "feeder" });
     users.push(user);
     const { error } = await service
       .from("memberships").insert({ tenant_id: shop.id, user_id: user.id, role: "owner" }).select("id");
     if (error) throw new Error(error.message);
-    return { user: user.id, id: await someone({ created_by: user.id }) };
+    return { user: user.id, id: named ? await someone({ created_by: user.id }) : "" };
   };
 
   it("the customer's delete first: the user's waits at the user's row, then wipes the user; both are done", async () => {
@@ -310,7 +310,45 @@ describe("N7: the delete of the caller's own user, who also added the customer",
     expect((await rowOf(id)).anonymised_by).toBe(user);
   });
 
-  it("the user's delete first, stopped with the user's row in hand: the customer's waits for it, then is role_not_allowed with nothing written", async () => {
+  it("the user's delete first, a user nothing names: the customer's waits, the user is gone: role_not_allowed, nothing written", async () => {
+    const { user } = await second(false);
+    const id = await someone();
+    const sql = await deleting(id);
+    const first = await holdAfter(null, removed(user));
+    const other = await waits(user, sql);
+    expect((await first.finish()).failed).toBe("");
+    expect(sqlValue(`select count(*) from platform.users where id = '${user}';`)).toBe("0");
+    expect((await other.run).failed).toContain("role_not_allowed");
+    await untouched(id);
+  });
+
+  // The wipe changes no key of the user's row, so the customer's delete, which
+  // takes that row for key share, doesn't wait for one that is under way.
+  it("the user's delete first, wiped but not committed: the customer's doesn't wait, and both are done", async () => {
+    const { user, id } = await second();
+    const sql = await deleting(id);
+    const first = await holdAfter(null, removed(user));
+    expect(answered(await runs(user, sql)).ok).toBe(true);
+    expect((await first.finish()).failed).toBe("");
+    expect(wiped(user)).toBe("t");
+    await erased(id);
+  });
+
+  it("the user's delete first, committed while the customer's is at the history: its audit event is refused, and nothing is written", async () => {
+    const { user, id } = await second();
+    const sql = await deleting(id);
+    const event = sqlValue(`select min(id) from platform.audit_events where entity_id = '${id}';`);
+    const first = await holdAfter(null, removed(user));
+    const row = await holdRow(`select 1 from platform.audit_events where id = ${event} for update;`);
+    const other = await waits(user, sql);
+    expect((await first.finish()).failed).toBe("");
+    await row.release();
+    expect((await other.run).failed).toContain("audit_not_allowed");
+    expect(wiped(user)).toBe("t");
+    await untouched(id);
+  });
+
+  it("the user's delete first, stopped with the user's row in hand: the customer's waits for it; then one of the outcomes above, whole, and no deadlock", async () => {
     const { user, id } = await second();
     const sql = await deleting(id);
     // A third session holds the customer the user's delete reads for its key.
@@ -323,9 +361,15 @@ describe("N7: the delete of the caller's own user, who also added the customer",
         and d.pid = any (pg_blocking_pids(m.pid));`);
     await row.release();
     expect((await first.run).failed).toBe("");
-    expect((await other.run).failed).toContain("role_not_allowed");
+    const done = await other.run;
     expect(wiped(user)).toBe("t");
-    await untouched(id);
+    if (done.failed) {
+      expect(done.failed).toMatch(/role_not_allowed|audit_not_allowed/);
+      await untouched(id);
+    } else {
+      expect(answered(done).ok).toBe(true);
+      await erased(id);
+    }
   });
 
   it("the user's delete in the middle of the customer's: it waits at the user's row, holding nothing the other still needs", async () => {
