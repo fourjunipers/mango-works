@@ -209,7 +209,6 @@ describe("every kind of row, under every filter", () => {
           order_id: order,
           amount: satang(200),
           method: "transfer",
-          source: "staff",
         }),
       );
       byHand(`
@@ -319,6 +318,45 @@ describe("every kind of row, under every filter", () => {
       );
     }
   });
+
+  it("the amount is the ledger row's own, whichever column it counts in", async () => {
+    const { rows } = await rowsOf(shop, ALL, 1000);
+    const own = new Map(
+      sqlValue(
+        `select id || ' ' || amount from platform.payments where tenant_id = '${shop.id}';`,
+      )
+        .split("\n")
+        .map((l) => l.split(" ") as [string, string]),
+    );
+    expect(rows.map((r) => Math.abs(r.amount))).toEqual(
+      rows.map((r) => Number(own.get(r.payment_id))),
+    );
+  });
+
+  it("two places a day apart at the same hour: the order holds on whatever day the period ends", async () => {
+    // Kiritimati's 10 July begins at 10:00 UTC on the 9th; New York's 9
+    // July is still running at 20:00 UTC, later than both of its rows.
+    const place = await salesShop("sales-rows-edge");
+    try {
+      const east = await makeOrder(place);
+      const west = await makeOrder(place);
+      rentalAt(place, east, addLocation(place, "East", "Pacific/Kiritimati"));
+      rentalAt(place, west, addLocation(place, "West", "America/New_York"));
+      const c = await asServer.pay(place, east, 100, "2026-07-09T10:30:00Z");
+      const a = await asServer.pay(place, east, 200, "2026-07-09T11:00:00Z");
+      const b = await asServer.pay(place, west, 300, "2026-07-09T20:00:00Z");
+      for (let to = 10; to <= 31; to++) {
+        const { rows } = await rowsOf(
+          place,
+          dates("2026-07-01", `2026-07-${to}`, "2025-07-01", "2025-07-31"),
+          1,
+        );
+        expect(rows.map((r) => r.payment_id)).toEqual([b, a, c]);
+      }
+    } finally {
+      await deleteTenant(place);
+    }
+  }, 60_000);
 
   it("a row says its order, its customer, its place and zone, and who recorded it", async () => {
     const { rows } = await rowsOf(
