@@ -1502,3 +1502,182 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
   await closeLate.click();
   await expect(late).toHaveCount(0);
 });
+
+/** Each extra charge of the order, as the database has it, oldest first. */
+const extraCharges = (orderId: string) =>
+  rows<{ status: string; total: number; reason: string; note: string | null }>(
+    `select c.status, c.total::int total, s.reason, s.note
+       from platform.staff_charges s join platform.order_charges c on c.id = s.charge_id
+      where s.order_id = $1 order by c.seq`,
+    [orderId],
+  );
+
+test("an extra charge on a phone: only the button saves, a lost answer pressed again is one charge, kept from the deposit; another one removed with its reason; undoing the return says they stay", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(3_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  const charges = page.getByRole("region", { name: "Charges" });
+  const addButton = charges.getByRole("button", { name: "Add a charge" });
+  // Nothing has gone out yet: nothing to charge for.
+  await expect(charges).toBeVisible();
+  await expect(addButton).toHaveCount(0);
+  const pickup = await openPickup(page);
+  await pickup.getByTestId("odometer").fill("2010");
+  await pickUpButton(pickup).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  await expect.poll(() => depositsTaken(orderId)).toEqual([3_000]);
+
+  const sheet = page.getByRole("dialog");
+  const save = sheet.getByRole("button", { name: "Save charge" });
+  await addButton.click();
+  await expect(sheet.getByText("This is added to what the customer owes.")).toBeVisible();
+  // The only vehicle is chosen already.
+  await expect(sheet.locator('input[name="charge-vehicle"]')).toBeChecked();
+  await sheet.getByLabel("Other").check();
+  await sheet.getByLabel("Amount (SGD)").fill("8.50");
+  await expect(save).toBeDisabled();
+  await sheet.getByLabel("Note (needed for Other)").fill("Left mirror");
+  await expect(save).toBeEnabled();
+  await sheet.getByLabel("Amount (SGD)").press("Enter");
+  await page.waitForTimeout(500);
+  expect(await extraCharges(orderId)).toEqual([]);
+  for (const box of [save, sheet.getByRole("button", { name: "Back" })])
+    expect((await box.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  // Saved, but the answer is lost: said, nothing typed lost, and no second charge.
+  let lose = true;
+  await page.route("**/orders/**", async (route) => {
+    if (lose && route.request().method() === "POST") {
+      lose = false;
+      await answerLost(route);
+    } else await route.fallback();
+  });
+  await save.click();
+  await expect(sheet.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await expect(sheet.getByTestId("refusal")).toContainText("look at the order");
+  await expect(sheet.getByTestId("refusal")).toBeFocused();
+  await expect(sheet.getByLabel("Amount (SGD)")).toHaveValue("8.50");
+  await expect(sheet.getByLabel("Note (needed for Other)")).toHaveValue("Left mirror");
+  await look(page, "charge-lost");
+  await page.setViewportSize(PHONE);
+  await save.click();
+  await expect(sheet).toBeHidden();
+  const kept = { status: "open", total: 850, reason: "other", note: "Left mirror" };
+  expect(await extraCharges(orderId)).toEqual([kept]);
+  await expect(charges).toContainText("Left mirror");
+  await expect(charges).toContainText("Added by Hana Staff");
+  await expect(page.getByTestId("history")).toContainText("Extra charge added");
+
+  // Kept from the deposit, by the dialog that keeps it today. What is kept
+  // pays the order's open charges, the oldest first: the rental is paid before.
+  await page.getByRole("button", { name: "Take payment" }).click();
+  await sheet.getByLabel("Amount").fill("40");
+  await sheet.getByRole("button", { name: "Record" }).click();
+  await expect(sheet).toBeHidden();
+  await charges.getByRole("button", { name: "Keep it from the deposit" }).click();
+  await expect(sheet.getByLabel("Keep it (in part or whole)")).toBeChecked();
+  await expect(sheet.getByLabel("Amount")).toHaveValue("8.50");
+  await sheet.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("due-now")).toContainText("0.00");
+  await expect(charges).toContainText("an owner or a manager gives the money back first");
+  await expect(charges.getByRole("button", { name: "Remove this charge" })).toHaveCount(0);
+
+  // A second one, typed by mistake.
+  await addButton.click();
+  await sheet.getByLabel("Fuel").check();
+  await sheet.getByLabel("Amount (SGD)").fill("5");
+  await save.click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("due-now")).toContainText("5.00");
+  await charges.getByRole("button", { name: "Remove this charge" }).click();
+  const remove = sheet.getByRole("button", { name: "Remove charge" });
+  await expect(remove).toBeDisabled();
+  await sheet.getByLabel("Why is it removed?").fill("Tank was full");
+  await look(page, "charge-remove");
+  await page.setViewportSize(PHONE);
+  await remove.click();
+  await expect(sheet).toBeHidden();
+  await expect(charges.getByTestId("charge-removed")).toContainText("Tank was full");
+  await expect(page.getByTestId("due-now")).toContainText("0.00");
+  expect(await extraCharges(orderId)).toEqual([
+    kept,
+    { status: "void", total: 500, reason: "fuel", note: null },
+  ]);
+
+  // Undoing the last step says that the charge stays.
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Undo the last step" }).click();
+  await expect(sheet.getByTestId("revert-charges-stay")).toBeVisible();
+  await close(page);
+
+  for (const locale of ["th", "en"] as const) {
+    await context.addCookies([{ name: "mw_locale", value: locale, url: baseURL! }]);
+    await page.reload();
+    await look(page, `charges-${locale}`);
+    await charges
+      .or(page.getByRole("region", { name: "รายการเรียกเก็บ" }))
+      .getByRole("button", { name: locale === "en" ? "Add a charge" : "เพิ่มค่าใช้จ่าย" })
+      .click();
+    await expect(page.getByTestId("add-charge")).toBeVisible();
+    await look(page, `charge-add-${locale}`);
+  }
+});
+
+test("money lands on an extra charge while its removal is typed: refused in the sheet, the reason kept", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const o = await out(page, 4_000, 1);
+  const charges = page.getByRole("region", { name: "Charges" });
+  const sheet = page.getByRole("dialog");
+  await charges.getByRole("button", { name: "Add a charge" }).click();
+  await sheet.getByLabel("Damage").check();
+  await sheet.getByLabel("Amount (SGD)").fill("20");
+  await sheet.getByRole("button", { name: "Save charge" }).click();
+  await expect(sheet).toBeHidden();
+  await charges.getByRole("button", { name: "Remove this charge" }).click();
+  await sheet.getByLabel("Why is it removed?").fill("Was there before");
+  // Somebody else takes the customer's money for everything meanwhile.
+  await db(async (c) => {
+    await c.query("begin");
+    await c.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: userId, role: "authenticated" }),
+    ]);
+    const open = await c.query<{ open: number }>(
+      "select (platform_private.order_money_core($1, $2) ->> 'open')::int open",
+      [SHOP.id, o.orderId],
+    );
+    await c.query("set local role authenticated");
+    const { rows: answered } = await c.query<{ a: { ok: boolean } }>(
+      "select platform.record_payment($1, $2::jsonb) a",
+      [
+        SHOP.id,
+        JSON.stringify({
+          order_id: o.orderId,
+          amount: open.rows[0].open,
+          method: "cash",
+          idempotency_key: randomUUID(),
+        }),
+      ],
+    );
+    if (!answered[0].a.ok) throw new Error(JSON.stringify(answered[0].a));
+    await c.query("commit");
+  });
+  await sheet.getByRole("button", { name: "Remove charge" }).click();
+  await expect(sheet.getByTestId("refusal")).toHaveAttribute("data-reason", "has_payments");
+  await expect(sheet.getByLabel("Why is it removed?")).toHaveValue("Was there before");
+  expect(await extraCharges(o.orderId)).toMatchObject([{ status: "open", total: 2_000 }]);
+});

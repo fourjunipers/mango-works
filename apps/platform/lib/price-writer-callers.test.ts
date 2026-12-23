@@ -120,6 +120,8 @@ const ORDER_FUNCTIONS = Object.keys({
   swap_order_coupon: 1,
   add_staff_charge: 1,
   add_unit_charge: 1,
+  void_staff_charge: 1,
+  unit_charge_target: 1,
   extend_rental: 1,
   swap_rental_unit: 1,
   return_early: 1,
