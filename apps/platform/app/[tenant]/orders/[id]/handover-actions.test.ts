@@ -263,7 +263,19 @@ describe("Swap's 'Going out' and Correct reading (check-out PR 3)", () => {
       p_inspection_id: RECORD,
       p_request: { ...IN_KM, confirm_lower: true },
     });
-    state.call.mockClear();
+    // A yes is about the reading its question named (withYes()).
+    const lower = (current: number) => ({
+      ok: false, reason: "lower_reading", rental_id: RENTAL, unit_id: "u", current,
+    });
+    const yes = { ...reading, confirmLower: true, confirmedKm: 13_000 };
+    const requests = () => state.call.mock.calls.map((c) => c[2].p_request);
+    state.call.mockReset().mockResolvedValueOnce(lower(14_000));
+    expect(await correctReading(base, RECORD, yes)).toEqual({ ok: false, refusal: lower(14_000) });
+    expect(requests()).toEqual([IN_KM]);
+    state.call.mockReset().mockResolvedValueOnce(lower(13_000)).mockResolvedValueOnce({ ok: true });
+    expect(await correctReading(base, RECORD, yes)).toEqual({ ok: true });
+    expect(requests()).toEqual([IN_KM, { ...IN_KM, confirm_lower: true }]);
+    state.call.mockReset();
     for (const [id, check] of [["x", reading], [RECORD, { ...reading, fuel: 9 }], [RECORD, null]])
       expect(await correctReading(base, id as string, check as never)).toMatchObject({
         ok: false,

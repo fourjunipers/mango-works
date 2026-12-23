@@ -492,8 +492,9 @@ function distance(
 /**
  * A typed odometer reading: owners, managers, staff and mechanics, through
  * platform.record_odometer(). Every reading is kept in the readings log. A
- * lower one is saved only after the form's question was answered yes, as a
- * correction; the audit trail records who changed the vehicle's value, from
+ * lower one, and any other than the reading of now when that is not what the
+ * page showed (`odometer_shown`), is saved only after the form's question was
+ * answered yes; the audit trail records who changed the vehicle's value, from
  * what, to what.
  */
 export async function updateOdometer(
@@ -507,19 +508,45 @@ export async function updateOdometer(
   if (odometer === "invalid" || odometer === null)
     return { errors: { odometer: "invalidDistance" } };
 
+  // A yes is about the reading its question named (`confirm_about`).
+  const about = formData.has("confirm_about")
+    ? field(formData, "confirm_about")
+    : null;
+  // The number was typed beside an older reading: always asked about first,
+  // as in Details (saveUnit()). A higher one would undo a new odometer.
+  if (formData.has("odometer_shown")) {
+    const { data, error } = await atMostOne(
+      supabase
+        .from("units")
+        .select("current_odometer_km")
+        .eq("tenant_id", tenant.id)
+        .eq("id", field(formData, "id")),
+    );
+    if (error) return { errors: { form: "saveFailed" } };
+    // No such vehicle here: the database says so below.
+    const now =
+      data && String(fromKm(data.current_odometer_km, tenant.distanceUnit));
+    if (
+      now !== null &&
+      now !== field(formData, "odometer_shown") &&
+      now !== String(parseDistance(field(formData, "odometer"))) &&
+      now !== about
+    )
+      return askAboutReading("odometerChanged", now, tenant.distanceUnit, {
+        confirm_lower: "1",
+      });
+  }
+
   const record = (confirmLower: boolean) =>
     recordOdometer(supabase as unknown as OdometerDb, tenant.id, {
       unitId: field(formData, "id"),
       km: odometer,
       confirmLower,
     });
-  // A yes is about the reading its question named (`confirm_about`): it is
-  // passed on only when the database asks about that very one. The record may
-  // have moved on since, and then it asks again, with the reading of now.
+  // The yes is passed on only when the database asks about the very reading
+  // it was about. The record may have moved on since, and then it asks again,
+  // with the reading of now.
   const yes = field(formData, "confirm_lower") === "1";
-  const about = formData.has("confirm_about")
-    ? field(formData, "confirm_about")
-    : null;
   let answer = await record(yes && about === null);
   if (
     yes &&

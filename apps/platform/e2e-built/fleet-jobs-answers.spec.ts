@@ -489,6 +489,33 @@ test("the odometer rose while the staff's box was open: it asks with the value o
   }
 });
 
+for (const [what, readings, typed, now] of [
+  ["a new odometer at 0", [0], "20100", "0"],
+  ["31,000 corrected to 13,000", [31_000, 13_000], "31100", "13000"],
+] as const)
+  test(`${what} while the staff's box was open with a higher number typed: asked; a no keeps it, a yes saves the number`, async () => {
+    await role("staff");
+    try {
+      await vehicle();
+      for (const value of readings) await elsewhere(value);
+      const box = page.getByRole("region", { name: "Odometer", exact: true });
+      const saveBox = () => box.getByRole("button", { name: "Save", exact: true }).click();
+      await box.getByLabel(/^Odometer/).fill(typed);
+      await answerNo();
+      await saveBox();
+      await expect(page).toHaveTitle(changed(now, typed));
+      await expect(box.getByText(`it shows ${now} km now. Nothing was saved.`)).toBeVisible();
+      await expect(box.getByLabel(/^Odometer/)).toHaveValue(typed);
+      expect(await km()).toBe(Number(now));
+      await saveBox();
+      await expect(box.getByRole("status")).toHaveText("Saved");
+      expect(asked).toEqual([changed(now, typed)]);
+      expect(await km()).toBe(Number(typed));
+    } finally {
+      await role("owner");
+    }
+  });
+
 test("only the odometer rose while a colour was typed: saved, and the reading stays; the notes changed too: refused, and they stay", async () => {
   await details().getByLabel("Colour").fill("Blue");
   await elsewhere(25_000);

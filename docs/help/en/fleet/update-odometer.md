@@ -17,7 +17,7 @@ Who can do this: owners, managers, staff and mechanics. Drivers see the reading 
 2. On the vehicle's page:
    - Owners and managers: change **Odometer (km)** under **Details** and press **Save**.
    - Staff and mechanics: type the reading in **Odometer (km)** under **Odometer** and press **Save**.
-3. If the new reading is lower than the current one, confirm "Are you sure? {typed} {unit} is lower than the current reading ({current} {unit})." Everyone who can update the odometer can do this; the change is recorded with who made it.
+3. If the new reading is lower than the current one, confirm "Are you sure? {typed} {unit} is lower than the current reading ({current} {unit})." Everyone who can update the odometer can do this; the change is recorded with who made it. If somebody changed the odometer while you had the page open, you are asked "The odometer was changed meanwhile: it shows {current} {unit} now. Save {typed} {unit} anyway?", also for a higher number.
 
 The reading is in the shop's distance unit: km or miles, set under **Distances** in **Shop settings**. With miles, the box says **Odometer (mi)**.
 

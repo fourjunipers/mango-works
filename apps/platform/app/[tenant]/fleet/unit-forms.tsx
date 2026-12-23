@@ -263,7 +263,7 @@ export function OdometerForm({
     <ActionForm
       action={updateOdometer}
       onOk={onOk}
-      hidden={{ slug, id }}
+      hidden={{ slug, id, odometer_shown: odometer }}
       steady
       askText={(now, sent) => {
         sent.set("confirm_about", String(now.current));

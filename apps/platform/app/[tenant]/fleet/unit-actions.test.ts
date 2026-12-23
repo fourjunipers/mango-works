@@ -247,4 +247,50 @@ describe("the staff's odometer box, opened before the odometer rose", () => {
     expect(await updateOdometer({}, box(yes))).toEqual({ ok: true });
     expect(sent()[1]).toMatchObject({ p_km: 19_000, p_confirm_lower: true });
   });
+
+  // Its page showed 20,000 (the form sends that along).
+  const shown = { odometer_shown: "20000" };
+  it.each([
+    ["a new odometer at 0 since: it would be undone", 0, "20100"],
+    ["31,000 corrected to 13,000 since", 13_000, "20100"],
+    ["it rose, and the number is still higher", 25_000, "26000"],
+    ["it rose, and the number is lower", 25_000, "21000"],
+  ])("changed since the page was opened: asked first, lower or higher: %s", async (_, now, typed) => {
+    state.row = { ...row, current_odometer_km: now };
+    const answer = await updateOdometer({}, box({ ...shown, odometer: typed }));
+    expect(answer).toEqual({
+      errors: { odometer: "odometerChanged" },
+      values: { current: String(now), unit: "km" },
+      ask: { confirm_lower: "1" },
+    });
+    expect(sent()).toHaveLength(0);
+
+    // The yes, about the reading of now (the form sends it along).
+    if (Number(typed) < now) state.rpc.mockResolvedValueOnce(lower(now));
+    state.rpc.mockResolvedValueOnce(OK);
+    const yes = box({ ...shown, odometer: typed, ...answer.ask, confirm_about: String(now) });
+    expect(await updateOdometer(answer, yes)).toEqual({ ok: true });
+    expect(sent().at(-1)).toMatchObject({ p_km: Number(typed) });
+  });
+
+  it("a yes given on the page, about 20,000, is not one about the new odometer; one about 0 is not one about 50", async () => {
+    state.row = { ...row, current_odometer_km: 0 };
+    const first = { ...shown, odometer: "19000", confirm_lower: "1", confirm_about: "20000" };
+    expect(await updateOdometer({}, box(first))).toMatchObject({ values: { current: "0" } });
+    state.row = { ...row, current_odometer_km: 50 };
+    const second = { ...first, confirm_about: "0" };
+    expect(await updateOdometer({}, box(second))).toMatchObject({ values: { current: "50" } });
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("the very number of now asks nothing; nor does a page that is not outdated, in miles too", async () => {
+    state.rpc.mockResolvedValue(OK);
+    state.row = { ...row, current_odometer_km: 25_000 };
+    expect(await updateOdometer({}, box({ ...shown, odometer: "25,000" }))).toEqual({ ok: true });
+    state.unit = "mi";
+    state.row = { ...row, current_odometer_km: 16_093.4 };
+    const miles = { odometer_shown: "10000", odometer: "10050" };
+    expect(await updateOdometer({}, box(miles))).toEqual({ ok: true });
+    expect(sent()).toHaveLength(2);
+  });
 });

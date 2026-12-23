@@ -49,6 +49,7 @@ import {
   confirmReturn,
   confirmSwap,
   earlyReturnPriced,
+  type ConfirmSend,
   type ShownAdd,
   type ShownEarly,
   type ShownReturn,
@@ -324,6 +325,36 @@ const isRefusal = (
   x: Ctx | { ok: false; refusal: RefusalAnswer },
 ): x is { ok: false; refusal: RefusalAnswer } => "refusal" in x;
 
+type Readings<T> = Partial<Record<"check_in" | "check_out", T | null>>;
+/**
+ * How a Confirm with readings beside its price is sent: a yes to "lower than
+ * the current reading" goes only with the reading it was about (withYes()).
+ * `built` are checkRequest()'s, under the names the database takes them by.
+ */
+const sendReadings =
+  (
+    db: Db,
+    sent: Readings<SentCheck>,
+    built: Readings<Record<string, unknown>>,
+  ): ConfirmSend =>
+  (fn, args) => {
+    const names = (["check_in", "check_out"] as const).filter((n) => built[n]);
+    return withYes(
+      names.map((n) => sent[n]!),
+      names.map((n) => built[n]!),
+      (checks) =>
+        orderCall(db, fn, {
+          ...args,
+          p_request: {
+            ...(args.p_request as object),
+            ...Object.fromEntries(names.map((n, i) => [n, checks[i]])),
+          },
+        }),
+      // Only a swap has two, and only its answer names one.
+      "check_out" in built ? names : undefined,
+    );
+  };
+
 function done(slug: string, orderId: string, answer: Answer) {
   revalidatePath(`/${slug}/orders/${orderId}`);
   return answer;
@@ -434,15 +465,7 @@ export async function returnRental(
     reason,
     own,
     figures,
-    (fn, args) =>
-      check && checkIn
-        ? withYes([check], [checkIn], ([check_in]) =>
-            orderCall(o.db, fn, {
-              ...args,
-              p_request: { ...(args.p_request as object), check_in },
-            }),
-          )
-        : orderCall(o.db, fn, args),
+    sendReadings(o.db, { check_in: check }, { check_in: checkIn }),
     checkIn,
   );
   if (!confirmed.sent) return refused(confirmed.answer);
@@ -615,7 +638,11 @@ export async function swapRental(
       P,
       clean,
       figures,
-      (fn, args) => orderCall(o.db, fn, args),
+      sendReadings(
+        o.db,
+        { check_in: checks?.in, check_out: checks?.out },
+        { check_in: readings.in, check_out: readings.out },
+      ),
       readings,
     );
     if (!confirmed.sent) {
@@ -768,7 +795,7 @@ export async function returnEarly(
     leftover,
     price,
     figures,
-    (fn, args) => orderCall(o.db, fn, args),
+    sendReadings(o.db, { check_in: check }, { check_in: checkIn }),
     checkIn,
   );
   if (!confirmed.sent) return refused(confirmed.answer);

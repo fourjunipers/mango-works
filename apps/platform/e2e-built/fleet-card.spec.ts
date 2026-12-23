@@ -49,10 +49,12 @@ async function vehicle(km = 20_000) {
 /** An open job on it, with a note. */
 const openJob = () =>
   sql("insert into platform.maintenance_jobs (tenant_id, unit_id, status, notes) values ($1, $2, 'open', 'Chain')", SHOP.id, unit);
+const changed = (now: string, typed: string) =>
+  `The odometer was changed meanwhile: it shows ${now} km now. Save ${typed} km anyway?`;
 /** Somebody else's reading, which the open card doesn't know of. */
 const elsewhere = (km: number) =>
   sql(
-    `select platform.record_odometer($1, $2, $3)
+    `select platform.record_odometer($1, $2, $3, p_confirm_lower => true)
      from (select set_config('request.jwt.claims', '{"role":"service_role"}', true) offset 0) claims`,
     SHOP.id, unit, km,
   );
@@ -95,10 +97,30 @@ test("the odometer rose while the card was open: it asks with the value of now, 
   await elsewhere(25_000);
   await odometer("21000");
   await expect(sheet("Update odometer")).toBeHidden();
-  expect(asked).toEqual(["Are you sure? This is lower than the current reading (25000 km)."]);
+  expect(asked).toEqual([changed("25000", "21000")]);
   await expect(saved()).toHaveCount(1);
   await expect(header()).toContainText("21,000 km");
   expect(await km()).toBe(21_000);
+});
+
+test("a new odometer at 0 while the card was open, and a higher number typed: asked, never saved in silence; the number of now asks nothing", async () => {
+  await vehicle(30_500);
+  await elsewhere(0);
+  await odometer("30600");
+  await expect(sheet("Update odometer")).toBeHidden();
+  expect(asked).toEqual([changed("0", "30600")]);
+  await expect(saved()).toHaveCount(1);
+  expect(await km()).toBe(30_600);
+
+  // Another new odometer: the number it shows is typed on the outdated card.
+  asked = [];
+  await elsewhere(0);
+  await odometer("0");
+  // Lower than what this card shows: the page's own question, and no second one.
+  await expect(sheet("Update odometer")).toBeHidden();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain("0 km is lower than the current reading (30600 km)");
+  expect(await km()).toBe(0);
 });
 
 test("a new odometer at 0 on a bike with 30,500 km: yes, and the card counts the distance from there", async () => {

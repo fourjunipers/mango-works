@@ -439,7 +439,8 @@ export function checkRequest(
  * first without it, then, when the database asks about the very reading that
  * the question named, with it. If the vehicle shows another one by now, the
  * database's own question comes back and nothing was written. `checks` are
- * checkRequest()'s, in the order of `sent`.
+ * checkRequest()'s, in the order of `sent`. A swap's two are of one rental:
+ * the answer's "check" says which, and `names` has theirs in that order.
  */
 export async function withYes<
   A extends { ok: boolean } & Record<string, unknown>,
@@ -447,6 +448,7 @@ export async function withYes<
   sent: SentCheck[],
   checks: Record<string, unknown>[],
   send: (checks: Record<string, unknown>[]) => Promise<A>,
+  names?: readonly string[],
 ): Promise<A> {
   const held = new Set(
     sent.flatMap((s, i) =>
@@ -466,6 +468,7 @@ export async function withYes<
     const meant = [...held].find(
       (i) =>
         sent[i]!.rentalId === answer.rental_id &&
+        (!names || names[i] === answer.check) &&
         sent[i]!.confirmedKm === answer.current,
     );
     if (meant === undefined) return answer;

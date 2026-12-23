@@ -1388,6 +1388,84 @@ test("Correct reading on a phone: the record's own values, a lower one asked abo
   }
 });
 
+/** The tick of "lower than the current reading", named with its figure. */
+const sayYes = async (side: Locator, current: string) => {
+  const asked = side.getByTestId("lower-reading");
+  await expect(asked).toContainText(`(${current} km)`);
+  await expect(asked.getByRole("checkbox")).not.toBeChecked();
+  await asked.getByRole("checkbox").check();
+};
+
+test("a yes is about one figure, in Swap (each vehicle its own), Return early and Correct reading: at another one by now it asks again", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize(PHONE);
+  await signIn(page, baseURL!);
+
+  // Swap: both ticked, then both moved.
+  let o = await out(page, 12_000, 2);
+  const [next] = await spare(1);
+  await readAtPickup(o.orderId, next.id, 5_000);
+  let sheet = await openChange(page, "Swap vehicle");
+  const back = sheet.getByTestId("swap-coming-back");
+  const going = sheet.getByTestId("swap-going-out");
+  await sheet.getByRole("radio", { name: new RegExp(`${next.plate}$`) }).check();
+  await expect(sheet.getByTestId("swap-preview")).toBeVisible();
+  await back.getByTestId("odometer").fill("11900");
+  await sayYes(back, "12,000");
+  await going.getByTestId("odometer").fill("4900");
+  await sayYes(going, "5,000");
+  await readAtPickup(o.orderId, o.unit, 12_050);
+  await readAtPickup(o.orderId, next.id, 5_100);
+  await sheet.getByTestId("swap-confirm").click();
+  await expect(back.getByTestId("lower-reading")).toContainText("(12,050 km)");
+  expect([await odometer(o.unit), await odometer(next.id)]).toEqual([12_050, 5_100]);
+  await expect(going.getByTestId("lower-reading").getByRole("checkbox")).toBeChecked();
+  await sayYes(back, "12,050");
+  await sheet.getByTestId("swap-confirm").click();
+  await expect(going.getByTestId("lower-reading")).toContainText("(5,100 km)");
+  await expect(back.getByTestId("lower-reading").getByRole("checkbox")).toBeChecked();
+  expect(await inspections(o.orderId)).toHaveLength(1);
+  await sayYes(going, "5,100");
+  await sheet.getByTestId("swap-confirm").click();
+  await expect(sheet).toBeHidden();
+  expect([await odometer(o.unit), await odometer(next.id)]).toEqual([11_900, 4_900]);
+
+  // Return early.
+  o = await out(page, 3_000, 3);
+  sheet = await openChange(page, "Return early");
+  await expect(sheet.getByTestId("early-preview")).toBeVisible();
+  await sheet.getByTestId("odometer").fill("2900");
+  await sayYes(sheet, "3,000");
+  await readAtPickup(o.orderId, o.unit, 3_100);
+  await sheet.getByTestId("early-confirm").click();
+  await expect(sheet.getByTestId("lower-reading")).toContainText("(3,100 km)");
+  expect(await odometer(o.unit)).toBe(3_100);
+  await sayYes(sheet, "3,100");
+  await sheet.getByTestId("early-confirm").click();
+  await expect(page.getByTestId("order-status")).toHaveText("Returned");
+  expect(await odometer(o.unit)).toBe(2_900);
+
+  // Correct reading.
+  o = await out(page, 80_000);
+  await page.getByTestId("correct-reading").click();
+  sheet = page.getByRole("dialog");
+  const form = sheet.getByTestId("correct-dialog");
+  const save = form.locator('button[type="submit"]');
+  await form.getByTestId("odometer").fill("8000");
+  await sayYes(form, "80,000");
+  await readAtPickup(o.orderId, o.unit, 80_500);
+  await save.click();
+  await expect(form.getByTestId("lower-reading")).toContainText("(80,500 km)");
+  expect(await odometer(o.unit)).toBe(80_500);
+  await sayYes(form, "80,500");
+  await save.click();
+  await expect(sheet).toBeHidden();
+  expect(await odometer(o.unit)).toBe(8_000);
+});
+
 test("the calendar: a Swap and an Extend refused after their dialog was closed say so above the timeline, until sent again", async ({
   page,
   baseURL,

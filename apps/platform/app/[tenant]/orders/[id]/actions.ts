@@ -110,11 +110,12 @@ export async function correctReading(base: Base, inspectionId: string, check: Se
   const request = checkRequest(check, false);
   if (!UUID.test(inspectionId) || !request)
     return refused({ ok: false, reason: "invalid_request" });
-  return run(base, "correct_check", {
-    p_order_id: base.orderId,
-    p_inspection_id: inspectionId,
-    p_request: request,
-  });
+  return run(
+    base,
+    "correct_check",
+    { p_order_id: base.orderId, p_inspection_id: inspectionId },
+    (call) => withYes([check], [request], ([p_request]) => call({ p_request })),
+  );
 }
 
 export async function archiveOrder(base: Base) {
