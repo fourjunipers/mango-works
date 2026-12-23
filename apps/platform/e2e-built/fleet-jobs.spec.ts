@@ -29,7 +29,7 @@ const running = () => section().getByTestId("open-jobs").getByRole("listitem");
 const press = (name: string | RegExp) => section().getByRole("button", { name }).click();
 const sheet = (name: string) => page.getByRole("dialog", { name });
 const tick = (name: string, task: string) =>
-  sheet(name).getByRole("checkbox", { name: task }).check();
+  sheet(name).getByRole("checkbox", { name: task, exact: true }).check();
 const one = <T>(query: string) =>
   withLocalStackDb(async (c) => (await c.query(query, [UNIT])).rows[0] as T);
 const blocks = () =>
@@ -132,7 +132,7 @@ test("a job blocks the vehicle; a second one is told what is in the way and keep
   await fitsThePhone(page);
   await form.getByRole("button", { name: "Start job" }).click();
   await expect(form.getByRole("alert")).toContainText("Another maintenance job blocks this vehicle from");
-  await expect(form.getByRole("checkbox", { name: "Battery" })).toBeChecked();
+  await expect(form.getByRole("checkbox", { name: "Battery", exact: true })).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(running()).toHaveCount(1);
 });
@@ -152,7 +152,7 @@ test("changing the note leaves the block as it is; changing the block changes it
   await form.getByLabel("Blocked until", { exact: true }).last().fill("2099-01-02T10:30");
   await form.getByRole("button", { name: "Save changes" }).click();
   await expect(form).toBeHidden();
-  await expect(running()).toContainText("Blocks this vehicle until 2 Jan 2099");
+  await expect(running()).toContainText("Blocks this vehicle until Jan 2, 2099, 10:30");
   // 10:30 at the vehicle's place, Singapore.
   expect((await blocks()).all).toContain("2099-01-02 02:30:00+00");
 });
@@ -200,11 +200,7 @@ test("void needs a reason, and the job stays in the log, marked", async () => {
   await expect(line.getByRole("button")).toHaveCount(0);
 });
 
-test("costs: no box until the shop tracks them; staff see them only with the second switch; drivers no job at all", async () => {
-  await press("Edit: Belt");
-  await expect(sheet("Edit this job").getByLabel("Who did it")).toHaveCount(1);
-  await expect(sheet("Edit this job").getByLabel("Parts (SGD)")).toHaveCount(0);
-
+test("costs: no box while the shop does not track them; staff see them only with the second switch; drivers no job at all", async () => {
   const costs = page.getByTestId("job-costs");
   const flip = async (name: string, on: boolean) => {
     await page.goto(`/${SHOP.slug}/settings/fleet-care`);
@@ -212,8 +208,12 @@ test("costs: no box until the shop tracks them; staff see them only with the sec
     await expect(costs.getByRole("status")).toHaveText("Saved");
     await fitsThePhone(page);
   };
-  await page.goto(`/${SHOP.slug}/settings/fleet-care`);
+  await flip("Track what jobs cost", false);
   await expect(costs.getByRole("checkbox")).toHaveCount(1);
+  await openVehicle();
+  await press("Edit: Belt");
+  await expect(sheet("Edit this job").getByLabel("Who did it")).toHaveCount(1);
+  await expect(sheet("Edit this job").getByLabel("Parts (SGD)")).toHaveCount(0);
   await flip("Track what jobs cost", true);
   await expect(costs.getByRole("checkbox")).toHaveCount(2);
 
@@ -231,7 +231,7 @@ test("costs: no box until the shop tracks them; staff see them only with the sec
   await fitsThePhone(page);
   await form.getByRole("button", { name: "Save changes" }).click();
   await expect(form).toBeHidden();
-  await expect(log().first()).toContainText("Parts $71.35");
+  await expect(log().first()).toContainText("Parts SGD 71.35");
   await expect(log().first()).toContainText("Done by a garage: Ah Seng");
 
   const cost = /71\.35|7135/;

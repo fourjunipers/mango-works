@@ -47,7 +47,7 @@ describe("the odometer's questions", () => {
     });
     expect(words("odometer_wrong")).toEqual({
       label: "The odometer was wrong",
-      help: "It is set to 12,500 km.",
+      help: "The odometer is set to 12,500 km.",
     });
   });
 });

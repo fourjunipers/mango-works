@@ -1522,7 +1522,7 @@
       "log_only": "Save it with {typed}",
       "odometer_wrong": "The odometer was wrong",
       "stays": "The odometer stays at {current}.",
-      "becomes": "It is set to {typed}."
+      "becomes": "The odometer is set to {typed}."
     },
     "taken": {
       "period": "from {from} until {until}",
