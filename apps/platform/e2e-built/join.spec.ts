@@ -13,6 +13,7 @@ import {
   type Browser,
   type BrowserContext,
   type Page,
+  type Request,
 } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { address, lastMail, lineSub, ownClientAddress, playProvider, refuseProvider } from "./steps";
@@ -469,7 +470,7 @@ test.describe("the token is nowhere it should not be", () => {
     const token = await link(ONE);
     const context = await browserOf(browser, baseURL!, who);
     const requests: Promise<{ url: string; method: string; headers: Record<string, string>; body: string }>[] = [];
-    context.on("request", (r) =>
+    const record = (r: Request) => {
       requests.push(
         (async () => ({
           url: r.url(),
@@ -477,8 +478,9 @@ test.describe("the token is nowhere it should not be", () => {
           headers: await r.allHeaders(),
           body: r.postDataBuffer()?.toString("latin1") ?? "",
         }))(),
-      ),
-    );
+      );
+    };
+    context.on("request", record);
     // Every 10 ms from the first script on, page after page: does the address
     // have a # part?
     const seen: boolean[] = [];
@@ -534,6 +536,9 @@ test.describe("the token is nowhere it should not be", () => {
     await expect(page).toHaveURL(new RegExp(`/${ONE.slug}/`));
     expect(await has()).toEqual(nowhere);
 
+    // No more are recorded, then every recorded one is read: one that started
+    // later would still be being read when the browser closes.
+    context.off("request", record);
     const all = await Promise.all(requests);
     // A request's own record may keep the # part; what goes out never does.
     const wire = (url: string) => url.split("#", 1)[0];
