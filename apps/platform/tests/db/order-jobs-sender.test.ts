@@ -56,6 +56,7 @@ afterAll(async () => {
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const plus = (d: Date, ms: number) => new Date(d.getTime() + ms);
+const LIMIT = { timeoutMs: 10_000 };
 const ON = {
   enabled: true,
   from: "Mango Works <sender@example.test>",
@@ -71,6 +72,8 @@ function countingStore() {
       store.claims++;
       return inner.claim(options);
     },
+    start: (...args) => inner.start(...args),
+    keep: (...args) => inner.keep(...args),
     finish: (...args) => inner.finish(...args),
   };
   return store;
@@ -118,6 +121,7 @@ describe("sending off (Phase 3): nothing reaches the transport", () => {
     expect(report).toEqual({
       enabled: false,
       expired: 0,
+      canceled: 0,
       sent: 0,
       retried: 0,
       failed: 0,
@@ -338,8 +342,20 @@ describe("sending on (against the fake transport)", () => {
     const store = databaseOutboxStore();
     const now = plus(end, 2 * MINUTE);
     const [a, b] = await Promise.all([
-      store.claim({ limit: 2, now, leaseSeconds: 300, tenantId: shop.id }),
-      store.claim({ limit: 50, now, leaseSeconds: 300, tenantId: shop.id }),
+      store.claim({
+        limit: 2,
+        now,
+        leaseSeconds: 300,
+        tenantId: shop.id,
+        timeoutMs: 10_000,
+      }),
+      store.claim({
+        limit: 50,
+        now,
+        leaseSeconds: 300,
+        tenantId: shop.id,
+        timeoutMs: 10_000,
+      }),
     ]);
     const ids = [...a.messages, ...b.messages].map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -351,17 +367,18 @@ describe("sending on (against the fake transport)", () => {
       now,
       leaseSeconds: 300,
       tenantId: shop.id,
+      timeoutMs: 10_000,
     });
     expect(third.messages).toEqual([]);
     // Only the claim that holds a message records it.
     const one = a.messages[0] ?? b.messages[0]!;
-    await store.finish(one.id, one.attempt + 1, { outcome: "sent" });
+    await store.finish(one.id, one.attempt + 1, { outcome: "sent" }, LIMIT);
     expect(
       sql(
         `select status from platform.notification_outbox where id = ${one.id};`,
       ).out,
     ).toBe("queued");
-    await store.finish(one.id, one.attempt, { outcome: "sent" });
+    await store.finish(one.id, one.attempt, { outcome: "sent" }, LIMIT);
     expect(
       sql(
         `select status from platform.notification_outbox where id = ${one.id};`,
@@ -382,6 +399,8 @@ describe("sending on (against the fake transport)", () => {
     let failFinish = 1;
     const store: OutboxStore = {
       claim: (o) => inner.claim(o),
+      start: (...args) => inner.start(...args),
+      keep: (...args) => inner.keep(...args),
       finish: (...args) =>
         failFinish-- > 0
           ? Promise.reject(new Error("connection reset"))
@@ -400,7 +419,7 @@ describe("sending on (against the fake transport)", () => {
     expect(rowOf(r.orderId)).toMatchObject({ status: "sent", attempts: 2 });
   });
 
-  it("a resend after the customer's language changed: Resend refuses the same key with other words (409); it counts as sent, no second email, not failed", async () => {
+  it("a resend after the customer's language changed: the first try's words again, under the same key; the provider answers it as a repeat, no second email, not failed", async () => {
     const end = new Date("2035-08-12T03:00:00Z");
     const customer = await customerWith(shop, {
       email: "lang@example.test",
@@ -413,6 +432,8 @@ describe("sending on (against the fake transport)", () => {
     let failFinish = 1;
     const store: OutboxStore = {
       claim: (o) => inner.claim(o),
+      start: (...args) => inner.start(...args),
+      keep: (...args) => inner.keep(...args),
       finish: (...args) =>
         failFinish-- > 0
           ? Promise.reject(new Error("connection reset"))
@@ -431,7 +452,8 @@ describe("sending on (against the fake transport)", () => {
     );
     const again = await run(fake, plus(end, 8 * MINUTE), ON, store);
     expect(again).toMatchObject({ sent: 1, failed: 0, retried: 0 });
-    expect(fake.conflicts).toBe(1);
+    // 3.1: the words are kept at the first try, so the body is the same.
+    expect([fake.repeats, fake.conflicts]).toEqual([1, 0]);
     expect(
       fake.sent.filter((e) => e.to.includes("lang@example.test")),
     ).toHaveLength(1);
@@ -474,7 +496,7 @@ describe("sending on (against the fake transport)", () => {
     for (const o of orders) expect(rowOf(o.orderId).status).toBe("sent");
   });
 
-  it("a run stops before its lease is over and gives each send a timeout within it; the next run sends the rest, each once", async () => {
+  it("a run starts no send after 15 seconds and gives each 8; the next run sends the rest, each once", async () => {
     const end = new Date("2035-08-11T03:00:00Z");
     for (let i = 0; i < 5; i++)
       await outUntil(
@@ -485,7 +507,7 @@ describe("sending on (against the fake transport)", () => {
     await queueDue(shop, plus(end, MINUTE));
     const clock = new FakeClock();
     const provider = new FakeTransport(clock);
-    provider.latencyMs = 25_000;
+    provider.latencyMs = 7_000;
     const start = plus(end, 2 * MINUTE);
     const runWith = (now: Date) =>
       sendDueMessages({
@@ -494,21 +516,22 @@ describe("sending on (against the fake transport)", () => {
         transport: provider,
         now: () => now,
         clock: clock.now,
-        leaseSeconds: 100,
         tenantId: shop.id,
       });
+    // At 0, 7 and 14 seconds; the provider is too slow for the third.
+    provider.beforeSend = async (_email, call) => {
+      if (call === 3) provider.latencyMs = 9_000;
+    };
     const first = await runWith(start);
-    // 100 s of lease, 60 s kept in hand: the first send gets 30 s and takes
-    // 25; the second gets the 15 s left inside the lease, overruns it and is
-    // given up (the provider may have taken it: here it did); then it stops.
-    expect(first).toMatchObject({ sent: 1, retried: 1, left: 3 });
-    expect(provider.timeouts).toEqual([30_000, 15_000]);
-    // The next run, once the lease is over, sends the other three and the
-    // one that timed out, under its key: the provider answers it as a repeat.
-    // (The provider is quick again by then.)
+    expect(first).toMatchObject({ sent: 2, retried: 1, left: 2 });
+    expect(provider.timeouts).toEqual([8_000, 8_000, 8_000]);
+    expect(clock.ms).toBe(22_000);
+    // The next run sends the other two and the one that timed out, under
+    // its key: the provider had taken it and answers it as a repeat.
+    provider.beforeSend = undefined;
     provider.latencyMs = 0;
-    const second = await runWith(plus(start, 101_000));
-    expect(second.sent).toBe(4);
+    const second = await runWith(plus(start, 5 * MINUTE));
+    expect(second.sent).toBe(3);
     expect(provider.repeats).toBe(1);
     const recipients = provider.sent.flatMap((e) => e.to).sort();
     expect(recipients).toEqual(
